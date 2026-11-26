@@ -763,6 +763,60 @@ class TestMaterializeInferred:
         assert count == 2
         store.insert_triples.assert_called_once()
 
+    def test_replace_empties_the_companion_before_the_insert(self):
+        store = MagicMock()
+        store.insert_triples.return_value = 1
+        calls = []
+        store.replace_inferred_companion.side_effect = lambda t: calls.append("replace")
+        store.insert_triples.side_effect = lambda *a, **k: calls.append("insert") or 1
+        svc = ReasoningService(_domain_session(), triplestore_backend=store)
+        result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple("http://ex.org/a", "http://ex.org/p", "http://ex.org/b", "t"),
+            ]
+        )
+        svc.materialize_inferred(result, replace=True)
+        assert calls == ["replace", "insert"]
+
+    def test_default_is_append_without_replace(self):
+        store = MagicMock()
+        store.insert_triples.return_value = 1
+        svc = ReasoningService(_domain_session(), triplestore_backend=store)
+        result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple("http://ex.org/a", "http://ex.org/p", "http://ex.org/b", "t"),
+            ]
+        )
+        svc.materialize_inferred(result)
+        store.replace_inferred_companion.assert_not_called()
+
+
+class TestSharesInferredTable:
+    def _svc(self, store):
+        return ReasoningService(_domain_session(), triplestore_backend=store)
+
+    def test_same_table_matches_ignoring_case_and_backticks(self):
+        store = MagicMock()
+        store.inferred_table_fqn.return_value = "Cat.Sch.sales_inferred"
+        assert self._svc(store).shares_inferred_table("`cat`.`sch`.`sales_inferred`") is True
+
+    def test_different_table_does_not_match(self):
+        store = MagicMock()
+        store.inferred_table_fqn.return_value = "cat.sch.sales_inferred"
+        assert self._svc(store).shares_inferred_table("cat.sch.export") is False
+
+    def test_store_without_resolver_never_shares(self):
+        store = MagicMock(spec=["insert_triples"])
+        assert self._svc(store).shares_inferred_table("cat.sch.t") is False
+
+    def test_no_store_never_shares(self):
+        assert self._svc(None).shares_inferred_table("cat.sch.t") is False
+
+    def test_resolution_failure_falls_back_to_distinct(self):
+        store = MagicMock()
+        store.inferred_table_fqn.side_effect = ValueError("cannot resolve")
+        assert self._svc(store).shares_inferred_table("cat.sch.t") is False
+
     def test_calls_optimize_inferred_companion_when_available(self):
         store = MagicMock()
         store.insert_triples.return_value = 1

@@ -1,0 +1,56 @@
+## fix(dtwin): stop Materialise double-writing inferred triples on a Lakehouse backend (PR #246)
+
+Context: on a Lakehouse (Delta) backend, ticking both "Write to Delta table" and
+"Append to graph database" wrote every inferred triple twice, because the graph
+store's inferred companion IS the `…_inferred` table that the Delta target
+defaults to. Original diagnosis and first fix by AlexPicard10 (PR #246, retargeted
+to 0.9.4). Reworked on 0.9.4 to fix four gaps in the first version:
+- the scheduled / API inference path (append_graph + materialize) had the same
+  overlap and was not covered;
+- collapsing to a bare append dropped the replace semantics of the Delta write
+  (DELETE FROM), so repeated runs would have grown the table;
+- moving get_store out of its try/except made a store failure abort the whole call
+  and skip the Delta write;
+- table-resolution failures were swallowed silently.
+
+Changes:
+1. src/back/core/graphdb/delta/DeltaFlatStore.py — `inferred_table_fqn()` (public
+   view of the inferred companion) and `replace_inferred_companion()` (create the
+   companion if needed, then TRUNCATE; raises on SQL failure instead of degrading
+   to an accumulating append).
+2. src/back/core/reasoning/ReasoningService.py — `shares_inferred_table()` detects
+   that a Delta target is the store's inferred table (case/backtick-insensitive;
+   logs a warning and treats targets as distinct if resolution fails);
+   `materialize_inferred(..., replace=False)` empties the companion before the
+   insert when asked.
+3. src/back/objects/digitaltwin/build/TwinInferredMaterialize.py — manual Materialise:
+   graph store/service set-up stays inside try/except; when targets coincide it runs
+   one replace-write through the graph path (adjacency rebuilt) and mirrors the
+   count under `materialize_count` / `materialize_table`.
+4. src/back/objects/digitaltwin/TwinBackgroundTasks.py — same collapse for scheduled
+   / API inference; the append and Delta steps are extracted into
+   `_append_inferred_to_graph` and `_materialize_inferred_to_delta` (size budget).
+   A failed graph append falls back to the separate Delta write.
+5. tests — tests/units/dtwin/test_v090_twin_build_prepare.py,
+   tests/units/dtwin/test_v090_twin_background_tasks.py,
+   tests/units/ontology/test_reasoning_service.py,
+   tests/units/graphdb/test_materialized_inference_purge.py.
+
+Behaviour notes: a collapsed run replaces the whole `…_inferred` table, exactly as
+the old Delta write did (rows from other writers in that table are cleared, as
+before). Non-coincident targets (export table, Lakebase, Neo4j) keep both writes.
+Materialising to the graph alone still appends across runs (Purge first for a
+clean count).
+
+Modified files:
+- src/back/core/graphdb/delta/DeltaFlatStore.py
+- src/back/core/reasoning/ReasoningService.py
+- src/back/objects/digitaltwin/build/TwinInferredMaterialize.py
+- src/back/objects/digitaltwin/TwinBackgroundTasks.py
+- tests/units/dtwin/test_v090_twin_build_prepare.py
+- tests/units/dtwin/test_v090_twin_background_tasks.py
+- tests/units/ontology/test_reasoning_service.py
+- tests/units/graphdb/test_materialized_inference_purge.py
+- changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9768 passed, 337 skipped, 8 deselected.
