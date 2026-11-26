@@ -321,6 +321,68 @@ class TestInferredMaterialize:
         assert result["materialize_count"] == 1
         assert result["materialize_graph_count"] == 1
 
+    def test_both_targets_distinct_by_default_keep_both_writes(self):
+        # A Delta target that is NOT the graph store's inferred table (export
+        # table, or a non-SQL graph backend) keeps both writes.
+        svc = MagicMock()
+        svc.shares_inferred_table.return_value = False
+        result, cls, svc, *_ = _materialize(svc=svc, mat_table="c.s.export")
+
+        cls.materialize_to_delta.assert_called_once()
+        assert svc.materialize_inferred.call_args.kwargs == {"replace": False}
+        assert result["materialize_count"] == 1
+        assert result["materialize_graph_count"] == 1
+
+    def test_coincident_delta_and_graph_target_write_once_with_replace(self):
+        # Lakehouse backend: the graph store's inferred table IS the Delta
+        # target, so the Delta write collapses into one replace-write through
+        # the graph path (which also rebuilds adjacency) — no double write.
+        svc = MagicMock()
+        svc.shares_inferred_table.return_value = True
+        result, cls, svc, *_ = _materialize(svc=svc, mat_table="c.s.inferred")
+
+        svc.shares_inferred_table.assert_called_once_with("c.s.inferred")
+        cls.materialize_to_delta.assert_not_called()
+        svc.materialize_inferred.assert_called_once()
+        assert svc.materialize_inferred.call_args.kwargs == {"replace": True}
+        assert result["materialize_graph_count"] == 1
+        # Mirrored under the Delta keys so the UI still reports the table.
+        assert result["materialize_count"] == 1
+        assert result["materialize_table"] == "c.s.inferred"
+
+    def test_coincident_target_with_graph_failure_reports_graph_error_only(self):
+        svc = MagicMock()
+        svc.shares_inferred_table.return_value = True
+        svc.materialize_inferred.side_effect = RuntimeError("boom")
+        result, cls, *_ = _materialize(svc=svc, mat_table="c.s.inferred")
+
+        cls.materialize_to_delta.assert_not_called()
+        assert result["materialize_graph_error"] == "Materialise to graph failed"
+        assert "materialize_count" not in result
+
+    def test_graph_store_unavailable_still_writes_delta(self):
+        result, cls, *_ = _materialize(store=None)
+
+        cls.materialize_to_delta.assert_called_once()
+        assert result["materialize_graph_error"] == "Graph store not available"
+        assert result["materialize_count"] == 1
+
+    def test_get_store_failure_does_not_skip_the_delta_write(self):
+        reasoning_cls = MagicMock()
+        reasoning_cls.materialize_to_delta.return_value = 1
+        with patch.object(_MAT_MODULE, "ReasoningService", reasoning_cls):
+            result = TwinInferredMaterialize.run(
+                _domain(), MagicMock(), task_id="t1", do_delta=True, do_graph=True,
+                mat_table="c.s.inferred", get_task=lambda tid: _task([_GOOD]),
+                get_store=MagicMock(side_effect=RuntimeError("no warehouse")),
+                get_client=MagicMock(return_value=MagicMock()),
+            )
+
+        reasoning_cls.materialize_to_delta.assert_called_once()
+        assert result["materialize_graph_error"] == "Materialise to graph failed"
+        assert result["materialize_count"] == 1
+        assert result["success"] is True
+
     def test_non_three_part_table_skips_delta(self):
         result, cls, *_ = _materialize(do_graph=False, mat_table="s.inferred")
         cls.materialize_to_delta.assert_not_called()

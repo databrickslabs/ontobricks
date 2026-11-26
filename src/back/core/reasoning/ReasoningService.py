@@ -521,8 +521,41 @@ class ReasoningService:
             materialize=materialize,
         )
 
-    def materialize_inferred(self, result: ReasoningResult) -> int:
+    def shares_inferred_table(self, delta_table: str) -> bool:
+        """True when *delta_table* is the physical table this store writes
+        inferred triples to.
+
+        On a Lakehouse (Delta) backend the graph store's inferred companion IS
+        the ``…_inferred`` table users name as the "write to Delta" target, so
+        running both sinks writes every triple twice. Stores that do not expose
+        ``inferred_table_fqn`` (Lakebase, Neo4j, …) never share a table.
+        """
+        resolver = getattr(self._store, "inferred_table_fqn", None)
+        if not callable(resolver):
+            return False
+        try:
+            target = resolver(self._get_graph_name())
+        except Exception as exc:  # noqa: BLE001 — falls back to two writes
+            logger.warning(
+                "Cannot resolve the inferred table of the graph store (%s); "
+                "Delta and graph targets are treated as distinct",
+                exc,
+            )
+            return False
+
+        def norm(name: str) -> str:
+            return (name or "").replace("`", "").strip().lower()
+
+        return bool(target) and norm(target) == norm(delta_table)
+
+    def materialize_inferred(
+        self, result: ReasoningResult, *, replace: bool = False
+    ) -> int:
         """Insert inferred triples into the triplestore.
+
+        With ``replace=True`` the store's inferred companion is emptied first
+        (see ``replace_inferred_companion``), so this single write can stand in
+        for a "write to Delta table" materialise of the same table.
 
         Returns the number of triples inserted.
         """
@@ -538,6 +571,8 @@ class ReasoningService:
         if not triples:
             return 0
 
+        if replace:
+            self._store.replace_inferred_companion(table_name)
         count = self._store.insert_triples(table_name, triples)
         if count > 0:
             optimize_fn = getattr(self._store, "optimize_inferred_companion", None)
