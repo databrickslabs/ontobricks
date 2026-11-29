@@ -66,8 +66,42 @@ def test_auto_resume_is_armed_only_on_idle_expiry_paths():
     assert "armAutoResume();" in js.split("if (lockKey && stickyGet() === lockKey)", 1)[1].split(
         "} else {", 1
     )[0]
-    # A lease lost to a take-over must never arm it (no auto-reclaim).
-    assert "armAutoResume" not in _function_body(js, "onLeaseLost")
+    # A lost lease (lapsed in a throttled background tab, or taken over) arms
+    # it too: the acquire is non-forcing, so it can never wrest the lock from
+    # a new holder — it only succeeds when the lock is free.
+    assert "armAutoResume();" in _function_body(js, "onLeaseLost")
+
+
+def test_auto_resume_always_tries_when_focus_returns():
+    js = _js()
+    arm = _function_body(js, "armAutoResume")
+    assert "window.addEventListener('focus', onAutoResumeFocus)" in arm
+    assert "document.addEventListener('visibilitychange', onAutoResumeFocus)" in arm
+    focus = _function_body(js, "onAutoResumeFocus")
+    # Skips only while hidden / in flight / within the short burst debounce —
+    # never the 30s input throttle.
+    assert "document.hidden" in focus
+    assert "AUTO_RESUME_FOCUS_GAP_MS" in focus
+    assert "AUTO_RESUME_RETRY_MS" not in focus
+    assert "tryAutoResume();" in focus
+
+
+def test_failed_attempt_does_not_burn_the_retry_throttle():
+    body = _function_body(_js(), "tryAutoResume")
+    assert body.count("autoResumeLastAt = 0;") == 2  # backend blip + network error
+
+
+def test_tab_return_after_lost_lease_resumes_immediately():
+    onvisible = _function_body(_js(), "onVisible")
+    assert "await doRenew();" in onvisible
+    assert "onAutoResumeFocus();" in onvisible
+
+
+def test_idle_expiry_right_after_return_verifies_instead_of_releasing():
+    body = _function_body(_js(), "expireByIdle")
+    guard, rest = body.split("stickySet(lockKey)", 1)
+    assert "RETURN_GRACE_MS" in guard and "doRenew();" in guard
+    assert "releaseLock();" in rest
 
 
 def test_resume_button_fallback_is_kept():

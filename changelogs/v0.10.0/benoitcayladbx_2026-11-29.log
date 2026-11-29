@@ -153,3 +153,41 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
 
 Tests: docs-only change; code tests unchanged (11919 passed, 334 skipped, 8 deselected).
+
+----------------------------------------------------------------------
+Edit lock: always try auto-resume when focus returns to the app
+----------------------------------------------------------------------
+
+Context: the edit-lock auto-resume after an idle expiry was unreliable. It only
+reacted to click / keydown / touchstart, behind a 30s throttle, and never to the
+user coming back to the window or tab. Also, when a backgrounded tab (throttled
+timers) discovered its lapsed lease through a failed renew, the "lease lost"
+path never armed auto-resume (Resume button only), and stopRenew() dropped the
+visibilitychange listener.
+
+Changes:
+1. src/front/static/global/js/edit-lock.js — auto-resume now also fires on window
+   `focus` and `visibilitychange` (tab visible), with only a 2s burst debounce
+   instead of the 30s input throttle. Still a non-forcing acquire, so it can
+   never take the lock from another holder.
+2. src/front/static/global/js/edit-lock.js — onLeaseLost() arms auto-resume
+   (lapsed-while-backgrounded and take-over both end read-only; the non-forcing
+   acquire only succeeds if the lock is free).
+3. src/front/static/global/js/edit-lock.js — onVisible() awaits the renew and, if
+   the lease turned out lost, retries the acquire immediately; the keep-alive also
+   listens to window `focus`.
+4. src/front/static/global/js/edit-lock.js — expireByIdle() no longer releases the
+   lock when a throttled timer fires within 5s of the user returning; it verifies
+   with a renew instead.
+5. src/front/static/global/js/edit-lock.js — a failed attempt (network blip /
+   backend error) resets the throttle so the next focus or input retries at once.
+6. tests/units/front/test_edit_lock_auto_resume_contract.py — updated the
+   onLeaseLost contract and added tests for focus/visibility triggers, throttle
+   reset, tab-return resume and the idle-expiry grace.
+
+Modified files:
+- src/front/static/global/js/edit-lock.js
+- tests/units/front/test_edit_lock_auto_resume_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11923 passed, 334 skipped, 8 deselected.

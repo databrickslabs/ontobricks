@@ -34,7 +34,8 @@
 //      (sessionStorage) then keeps it read-only across incidental reloads /
 //      navigation — the still-free lock is not silently re-grabbed. The user
 //      gets editing back by coming back with a deliberate input (click, key,
-//      touch): that tries a non-forcing re-acquire and, if the lock is still
+//      touch) or by returning to the app (window focus / tab visible — always
+//      attempted): that tries a non-forcing re-acquire and, if the lock is still
 //      free, reloads the page. Plain mouse movement / scrolling does not count,
 //      and the **Resume editing** button stays as the explicit fallback. A
 //      lease lost to a take-over / stale
@@ -208,10 +209,20 @@
     // accident. Only the idle-expiry path arms this; a lease lost to a
     // take-over never auto-reclaims from the new holder.
 
+    //
+    // Coming *back to the app* (window focus / tab becoming visible) is also a
+    // deliberate act, so it always triggers an attempt too — with only a short
+    // debounce, because a user returning after a break must not wait out the
+    // input throttle. Safe because the acquire is non-forcing.
+
     var AUTO_RESUME_EVENTS = ['click', 'keydown', 'touchstart'];
-    // Minimum gap between two acquire attempts, so a flurry of clicks does not
-    // hammer the backend while the lock is held by someone else.
+    // Minimum gap between two acquire attempts triggered by *inputs*, so a
+    // flurry of clicks does not hammer the backend while the lock is held by
+    // someone else.
     var AUTO_RESUME_RETRY_MS = 30000;
+    // Minimum gap for focus-return attempts (focus + visibilitychange usually
+    // fire together; this only collapses that burst).
+    var AUTO_RESUME_FOCUS_GAP_MS = 2000;
     var autoResumeArmed = false;
     var autoResumeBusy = false;
     var autoResumeLastAt = 0;
@@ -223,12 +234,23 @@
         tryAutoResume();
     }
 
+    // The user is back on the app (window focused / tab visible): always try,
+    // regardless of the input throttle.
+    function onAutoResumeFocus() {
+        if (document.hidden) return;
+        if (autoResumeBusy) return;
+        if (Date.now() - autoResumeLastAt < AUTO_RESUME_FOCUS_GAP_MS) return;
+        tryAutoResume();
+    }
+
     function armAutoResume() {
         if (autoResumeArmed) return;
         autoResumeArmed = true;
         AUTO_RESUME_EVENTS.forEach(function (ev) {
             document.addEventListener(ev, onAutoResumeInput, true);
         });
+        window.addEventListener('focus', onAutoResumeFocus);
+        document.addEventListener('visibilitychange', onAutoResumeFocus);
     }
 
     async function tryAutoResume() {
@@ -260,8 +282,12 @@
                     'warning'
                 );
             }
+            // A transient backend failure must not burn the retry throttle.
+            if (!data || !data.success) autoResumeLastAt = 0;
         } catch (e) {
-            // Network hiccup — the next deliberate input retries (after the gap).
+            // Network hiccup (e.g. still offline right after wake-up): let the
+            // very next focus / input retry instead of waiting out the gap.
+            autoResumeLastAt = 0;
         } finally {
             autoResumeBusy = false;
         }
@@ -311,6 +337,9 @@
     var renewEveryMs = 0;
     var warnLeadMs = 0;
     var warnShown = false;
+    // How recent activity must be for an idle expiry to be treated as "the
+    // user just came back" (see expireByIdle).
+    var RETURN_GRACE_MS = 5000;
 
     // Passive signals that the holder is still working. Bound on the capture
     // phase so app handlers cannot swallow them before we see them.
@@ -338,6 +367,7 @@
             idleTimer = null;
         }
         document.removeEventListener('visibilitychange', onVisible);
+        window.removeEventListener('focus', onVisible);
         ACTIVITY_EVENTS.forEach(function (ev) {
             document.removeEventListener(ev, markActivity, true);
         });
@@ -350,12 +380,25 @@
         window.editLockMode = 'view';
         enterReadOnly({});
         renderResumeEditingButton();
+        // The cause is ambiguous client-side (lease lapsed while the tab was
+        // throttled in the background, or an admin took over). Arming is safe
+        // either way: the re-acquire is non-forcing, so it succeeds only when
+        // the lock is free and never wrests it from a new holder.
+        armAutoResume();
     }
 
     // Lease lapsed through inactivity: give the lock up server-side (so another
     // user can take it now, not only after the stale TTL) and remember we did,
     // so a later reload / navigation does not silently re-grab it.
     function expireByIdle() {
+        // A throttled background timer can fire the instant the user returns,
+        // before the renew from the focus handler has landed. The user is
+        // plainly back, so verify with a renew instead of giving the lock up
+        // (a genuinely lost lease is then handled by onLeaseLost).
+        if (!document.hidden && Date.now() - lastActivityAt < RETURN_GRACE_MS) {
+            doRenew();
+            return;
+        }
         if (lockKey) stickySet(lockKey);
         releaseLock();
         onLeaseLost();
@@ -412,12 +455,17 @@
         }
     }
 
-    function onVisible() {
+    async function onVisible() {
         if (document.hidden) return;
         // Returning to the tab counts as activity.
         lastActivityAt = Date.now();
         hideIdleWarning();
-        doRenew();
+        await doRenew();
+        // Timers are throttled while the tab is in the background, so the
+        // lease may have lapsed without the idle watcher noticing; the renew
+        // above then reports it lost. Try to win the lock back right away
+        // (the user is back, and the acquire is non-forcing).
+        if (window.editLockMode === 'view') onAutoResumeFocus();
     }
 
     function startRenew(ttlSeconds) {
@@ -434,6 +482,7 @@
         renewTimer = setInterval(onRenewTick, renewEveryMs);
         idleTimer = setInterval(onIdleTick, 1000);
         document.addEventListener('visibilitychange', onVisible);
+        window.addEventListener('focus', onVisible);
         ACTIVITY_EVENTS.forEach(function (ev) {
             document.addEventListener(ev, markActivity, true);
         });
