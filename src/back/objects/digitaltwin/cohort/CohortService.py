@@ -18,6 +18,8 @@ backward compatibility.
 from __future__ import annotations
 
 import re
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from back.core.databricks.uc.identifiers import quote_uc_identifier
@@ -35,6 +37,33 @@ logger = get_logger(__name__)
 #: Interim guard pending the SQL-pushdown / async rewrite in
 #: databricks-labs/ontobricks#248.
 PREVIEW_MAX_TRIPLES = 100_000
+
+#: The designer fires ~3 counters per edit; reuse the triple count for a few
+#: seconds so the size check costs one warehouse ``COUNT`` per burst, not three
+#: per keystroke.  Only a guard -- slight staleness is harmless.
+_PREVIEW_COUNT_TTL_S = 30.0
+_preview_count_cache: Dict[str, Any] = {}
+_preview_count_lock = threading.Lock()
+
+
+def _reset_preview_count_cache() -> None:
+    """Drop cached triple counts (used by tests)."""
+    with _preview_count_lock:
+        _preview_count_cache.clear()
+
+
+def _cached_triple_count(store: Any, graph_name: str) -> int:
+    """Return ``store.count_triples(graph_name)``, cached for a short TTL."""
+    now = time.monotonic()
+    with _preview_count_lock:
+        hit = _preview_count_cache.get(graph_name)
+        if hit is not None and now - hit[0] < _PREVIEW_COUNT_TTL_S:
+            return hit[1]
+    n = store.count_triples(graph_name)
+    if isinstance(n, int):
+        with _preview_count_lock:
+            _preview_count_cache[graph_name] = (now, n)
+    return n
 
 
 class CohortService:
@@ -312,12 +341,21 @@ class CohortService:
         Uses the backend's cheap ``count_triples`` COUNT pushdown so we decide
         *without* loading the whole graph. If the count can't be obtained (an
         engine without a cheap count), we don't block — the preview falls back
-        to its existing behaviour. See databricks-labs/ontobricks#248.
+        to its existing behaviour. An unexpected failure is logged at WARNING
+        because the fallback is the unbounded full-graph load.
+        See databricks-labs/ontobricks#248.
         """
         try:
-            n = store.count_triples(graph_name)
+            n = _cached_triple_count(store, graph_name)
+        except NotImplementedError:
+            logger.debug("Cohort preview size check unsupported by this backend")
+            return None
         except Exception as exc:  # noqa: BLE001 — best-effort sizing
-            logger.debug("Cohort preview size check skipped: %s", exc)
+            logger.warning(
+                "Cohort preview size check failed (%s); falling back to an "
+                "unbounded full-graph preview",
+                exc,
+            )
             return None
         if isinstance(n, int) and n > PREVIEW_MAX_TRIPLES:
             return {
@@ -411,6 +449,9 @@ class CohortService:
         graph_name: str,
         limit: int = 20,
     ) -> Dict[str, Any]:
+        blocked = self._preview_blocked(store, graph_name)
+        if blocked is not None:
+            return {"values": [], **blocked}
         builder = self._builder(store, graph_name)
         values = builder.sample_property_values(class_uri, property_uri, limit=limit)
         return {"values": values}

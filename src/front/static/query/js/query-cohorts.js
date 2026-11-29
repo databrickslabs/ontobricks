@@ -532,7 +532,8 @@ const CohortModule = {
         el.textContent = '—';
         const n = (data.triple_count ?? 0).toLocaleString();
         el.title = `Graph too large for live preview (${n} triples). ` +
-                   `Use Materialise instead, or narrow the rule.`;
+                   `Live preview is disabled above ${(data.preview_cap ?? 0).toLocaleString()} ` +
+                   `triples to protect the app.`;
         return true;
     },
 
@@ -1718,6 +1719,13 @@ const CohortModule = {
                 return;
             }
             const data = await r.json();
+            if (data && data.too_large) {
+                target.innerHTML = `<div class="text-muted">
+                    Graph too large to trace live (${(data.triple_count ?? 0).toLocaleString()}
+                    triples; limit ${(data.preview_cap ?? 0).toLocaleString()}).
+                </div>`;
+                return;
+            }
             target.innerHTML = this._renderTraceHtml(data);
         } catch (e) {
             target.innerHTML = `<div class="text-danger">${this._esc(String(e))}</div>`;
@@ -1894,6 +1902,10 @@ const CohortModule = {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const data = await r.json();
             values = (data.values || []).map(v => String(v));
+            if (data.too_large) {
+                listEl.innerHTML = '<div class="text-muted small fst-italic px-2 py-3">' +
+                    'Graph too large to list sample values live — type a value below.</div>';
+            }
         } catch (e) {
             listEl.innerHTML = `<div class="text-danger small px-2 py-3">Failed to load values: ${this._esc(e.message || e)}</div>`;
         }

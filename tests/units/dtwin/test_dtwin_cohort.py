@@ -38,6 +38,18 @@ def _graph() -> List[Dict[str, str]]:
     return triples
 
 
+@pytest.fixture(autouse=True)
+def _fresh_preview_count_cache():
+    """The preview guard caches triple counts per graph name; isolate tests."""
+    from back.objects.digitaltwin.cohort.CohortService import (
+        _reset_preview_count_cache,
+    )
+
+    _reset_preview_count_cache()
+    yield
+    _reset_preview_count_cache()
+
+
 def _store():
     s = MagicMock()
     s.query_triples.return_value = _graph()
@@ -312,11 +324,51 @@ class TestPreviewHelpers:
             dt.cohort_edge_count(good_rule_dict, store, "graph"),
             dt.cohort_node_count(good_rule_dict, store, "graph"),
             dt.cohort_path_trace(good_rule_dict, store, "graph"),
+            dt.cohort_sample_values(PERSON, STATUS, store, "graph"),
         ):
             assert out["too_large"] is True
             assert out["triple_count"] == PREVIEW_MAX_TRIPLES + 1
         # The expensive full-graph load was never triggered.
         store.query_triples.assert_not_called()
+
+    def test_sample_values_blocked_on_large_graph_returns_no_values(self, domain):
+        from back.objects.digitaltwin.cohort.CohortService import PREVIEW_MAX_TRIPLES
+
+        store = _store()
+        store.count_triples.return_value = PREVIEW_MAX_TRIPLES + 1
+        out = DigitalTwin(domain).cohort_sample_values(PERSON, STATUS, store, "graph")
+        assert out["values"] == []
+        assert out["too_large"] is True
+
+    def test_preview_runs_at_exactly_the_budget(self, domain):
+        from back.objects.digitaltwin.cohort.CohortService import PREVIEW_MAX_TRIPLES
+
+        store = _store()
+        store.count_triples.return_value = PREVIEW_MAX_TRIPLES
+        out = DigitalTwin(domain).cohort_class_stats(PERSON, store, "graph")
+        assert out["instance_count"] == 5
+
+    def test_preview_size_check_is_cached_per_burst(self, domain):
+        store = _store()
+        dt = DigitalTwin(domain)
+        for _ in range(3):
+            dt.cohort_class_stats(PERSON, store, "graph")
+        assert store.count_triples.call_count == 1
+
+    def test_unexpected_count_failure_warns_and_falls_back(self, domain, monkeypatch):
+        import importlib
+
+        cs_mod = importlib.import_module(
+            "back.objects.digitaltwin.cohort.CohortService"
+        )
+
+        log = MagicMock()
+        monkeypatch.setattr(cs_mod, "logger", log)
+        store = _store()
+        store.count_triples.side_effect = RuntimeError("warehouse down")
+        out = DigitalTwin(domain).cohort_class_stats(PERSON, store, "graph")
+        assert out["instance_count"] == 5
+        log.warning.assert_called_once()
 
     def test_previews_run_when_count_unavailable(self, domain):
         # A backend that can't cheaply count must not be blocked — fall back.
