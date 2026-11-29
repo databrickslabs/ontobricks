@@ -364,6 +364,89 @@ class TestAggregateRuleEngine:
         assert "SUM(TRY_CAST(t_agg.object AS DOUBLE))" in sql
         assert "CAST(" not in sql.replace("TRY_CAST(", "")
 
+    def test_matching_row_emits_classification_triple_without_materialize(
+        self, sample_rule
+    ):
+        # The engine must RETURN its rdf:type <result_class> triple even when
+        # materialize=False (the UI Run defers the write to the Materialise
+        # step) — otherwise aggregate rules never persist (PR #247).
+        engine = AggregateRuleEngine()
+        store = MagicMock()
+        store.sql_table_reference.return_value = "triples"
+        store.execute_query.return_value = [
+            {"s": "http://test.org/c/1", "agg_val": 7}
+        ]
+        result = engine.execute_rules(
+            [sample_rule],
+            store,
+            "g",
+            {"base_uri": "http://test.org/ontology#"},
+            materialize=False,
+        )
+        assert len(result.inferred_triples) == 1
+        triple = result.inferred_triples[0]
+        assert triple.subject == "http://test.org/c/1"
+        assert triple.predicate.endswith("#type")
+        assert triple.object == "http://test.org/ontology#FrequentBuyer"
+        assert triple.rule_name == sample_rule["name"]
+        assert triple.provenance == f"aggregate:{sample_rule['name']}"
+
+    def test_materialize_flag_does_not_change_inferred_triples(self, sample_rule):
+        engine = AggregateRuleEngine()
+        store = MagicMock()
+        store.sql_table_reference.return_value = "triples"
+        store.execute_query.return_value = [
+            {"s": "http://test.org/c/1", "agg_val": 7}
+        ]
+        ontology = {"base_uri": "http://test.org/ontology#"}
+        off = engine.execute_rules([sample_rule], store, "g", ontology, materialize=False)
+        on = engine.execute_rules([sample_rule], store, "g", ontology, materialize=True)
+        assert off.inferred_triples == on.inferred_triples
+        assert len(on.inferred_triples) == 1
+
+    def test_global_count_does_not_classify_target_class(self, sample_rule):
+        # No group-by / aggregate property -> the query's subject is the target
+        # class URI itself; it must never be typed with the result class.
+        engine = AggregateRuleEngine()
+        store = MagicMock()
+        store.sql_table_reference.return_value = "triples"
+        store.execute_query.return_value = [
+            {"s": "http://test.org/ontology#Customer", "agg_val": 12}
+        ]
+        rule = {**sample_rule, "group_by_property": "", "aggregate_property": ""}
+        rule.pop("group_by_property_uri", None)
+        rule.pop("aggregate_property_uri", None)
+        result = engine.execute_rules(
+            [rule], store, "g", {"base_uri": "http://test.org/ontology#"}
+        )
+        assert result.inferred_triples == []
+        assert len(result.violations) == 1
+
+    def test_validate_result_class_requires_property(self):
+        errors = AggregateRuleEngine.validate_rule(
+            {
+                "name": "Global",
+                "target_class": "Customer",
+                "aggregate_function": "count",
+                "result_class": "Big",
+            }
+        )
+        assert any("result class" in e.lower() for e in errors)
+
+    def test_no_result_class_reports_only_violation(self, sample_rule):
+        engine = AggregateRuleEngine()
+        store = MagicMock()
+        store.sql_table_reference.return_value = "triples"
+        store.execute_query.return_value = [
+            {"s": "http://test.org/c/1", "agg_val": 7}
+        ]
+        rule = {**sample_rule, "result_class": "", "result_class_uri": ""}
+        result = engine.execute_rules(
+            [rule], store, "g", {"base_uri": "http://test.org/ontology#"}
+        )
+        assert result.inferred_triples == []
+        assert len(result.violations) == 1
+
     def test_validate_valid_rule(self, sample_rule):
         errors = AggregateRuleEngine.validate_rule(sample_rule)
         assert errors == []
