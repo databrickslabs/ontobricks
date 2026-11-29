@@ -77,9 +77,49 @@ _SHAPE_COLUMNS = (
     ("focus_pattern_id", "STRING"),
 )
 
-# User-set flag per (saved run, pattern). NULL / false = not certified, which
-# is the default for every pattern: Save never writes this column.
+# User-set review state per (saved run, pattern), stored in the tri-state
+# ``certified`` column: NULL = to verify (the default for every pattern, Save
+# never writes it), TRUE = certified, FALSE = not certified (reviewed and
+# rejected).
 _CERT_COLUMNS = (("certified", "BOOLEAN"),)
+
+STATUS_TO_VERIFY = "to_verify"
+STATUS_CERTIFIED = "certified"
+STATUS_NOT_CERTIFIED = "not_certified"
+PATTERN_STATUSES = (STATUS_TO_VERIFY, STATUS_CERTIFIED, STATUS_NOT_CERTIFIED)
+
+# ``certified`` column value written for each status.
+_STATUS_SQL = {
+    STATUS_TO_VERIFY: "NULL",
+    STATUS_CERTIFIED: "TRUE",
+    STATUS_NOT_CERTIFIED: "FALSE",
+}
+# Integer code aggregated by ``max()`` in the catalog read (see _STATUS_CODE_SQL).
+_STATUS_BY_CODE = {
+    0: STATUS_TO_VERIFY,
+    1: STATUS_CERTIFIED,
+    2: STATUS_NOT_CERTIFIED,
+}
+_STATUS_CODE_SQL = (
+    "max(CASE WHEN certified IS NULL THEN 0 WHEN certified THEN 1 ELSE 2 END)"
+)
+
+
+def _status_filter_sql(status: str) -> str:
+    """WHERE fragment on the ``certified`` column for one status."""
+    if status == STATUS_TO_VERIFY:
+        return "certified IS NULL"
+    return f"certified = {_STATUS_SQL[status]}"
+
+
+def check_status(status: Any) -> str:
+    """Return *status* when valid, else raise :class:`ValidationError`."""
+    value = str(status or "").strip()
+    if value not in PATTERN_STATUSES:
+        raise ValidationError(
+            f"status must be one of: {', '.join(PATTERN_STATUSES)}"
+        )
+    return value
 
 
 def slug_saved_id(label: str, pattern_id: str) -> str:
@@ -296,7 +336,7 @@ class SavedPatternStore(SavedKpiBackfill):
             "max(focus_pattern_id) AS focus_pattern_id, "
             "max(anchor_count) AS anchor_count, "
             "max(population_count) AS population_count, "
-            "max(CASE WHEN certified THEN 1 ELSE 0 END) AS certified, "
+            f"{_STATUS_CODE_SQL} AS status_code, "
             "max(support) AS size "
             f"FROM {self._saved} WHERE saved_id = {_lit(saved_id)} "
             "GROUP BY pattern_id ORDER BY support DESC, pattern_id"
@@ -306,8 +346,7 @@ class SavedPatternStore(SavedKpiBackfill):
         anchor_count = 0
         population_count = 0
         covered = 0
-        certified_count = 0
-        certified_covered = 0
+        counts = {st: [0, 0] for st in PATTERN_STATUSES}  # patterns, entities
         for row in rows:
             pid = str(row.get("id") or "")
             if not pid:
@@ -317,10 +356,11 @@ class SavedPatternStore(SavedKpiBackfill):
             label = str(row.get("label") or "") or pid[:8]
             support = _as_int(row.get("support")) or _as_int(row.get("size"))
             covered += support
-            certified = bool(_as_int(row.get("certified")))
-            if certified:
-                certified_count += 1
-                certified_covered += support
+            status = _STATUS_BY_CODE.get(
+                _as_int(row.get("status_code")), STATUS_TO_VERIFY
+            )
+            counts[status][0] += 1
+            counts[status][1] += support
             anchor_count = max(anchor_count, _as_int(row.get("anchor_count")))
             population_count = max(
                 population_count, _as_int(row.get("population_count"))
@@ -334,7 +374,8 @@ class SavedPatternStore(SavedKpiBackfill):
                     "type_count": _as_int(row.get("type_count")),
                     "relation_count": _as_int(row.get("relation_count")),
                     "size": _as_int(row.get("size")),
-                    "certified": certified,
+                    "status": status,
+                    "certified": status == STATUS_CERTIFIED,
                 }
             )
         return {
@@ -348,20 +389,28 @@ class SavedPatternStore(SavedKpiBackfill):
                 "population_count": population_count,
                 "covered_count": covered,
                 "pattern_count": len(patterns),
-                "certified_pattern_count": certified_count,
-                "certified_count": certified_covered,
+                # Per review status: patterns, and entities they cover.
+                "certified_pattern_count": counts[STATUS_CERTIFIED][0],
+                "certified_count": counts[STATUS_CERTIFIED][1],
+                "to_verify_pattern_count": counts[STATUS_TO_VERIFY][0],
+                "to_verify_count": counts[STATUS_TO_VERIFY][1],
+                "not_certified_pattern_count": counts[STATUS_NOT_CERTIFIED][0],
+                "not_certified_count": counts[STATUS_NOT_CERTIFIED][1],
             },
         }
 
-    def set_certified(
-        self, saved_id: str, pattern_id: str, certified: bool
+    def set_status(
+        self, saved_id: str, pattern_id: str, status: str
     ) -> Dict[str, Any]:
-        """Mark one pattern of a saved run as certified (or not).
+        """Set the review status of one pattern of a saved run.
 
-        Certification is a per-snapshot, user-set flag: Detect and Save never
-        touch it, and every pattern starts non-certified.
+        *status* is ``to_verify`` (default), ``certified`` or
+        ``not_certified``. The status is a per-snapshot, user-set value:
+        Detect and Save never touch it, and every pattern starts as
+        ``to_verify``.
         """
         self._check_saved_id(saved_id)
+        status = check_status(status)
         pid = (pattern_id or "").strip()
         if not pid:
             raise ValidationError("pattern_id is required")
@@ -369,9 +418,15 @@ class SavedPatternStore(SavedKpiBackfill):
         where = f"saved_id = {_lit(saved_id)} AND pattern_id = {_lit(pid)}"
         if not self._member_count_where(where):
             raise ValidationError(f"Unknown pattern {pid!r} in saved run {saved_id!r}")
-        flag = "TRUE" if certified else "FALSE"
-        self._execute(f"UPDATE {self._saved} SET certified = {flag} WHERE {where}")
-        return {"saved_id": saved_id, "pattern_id": pid, "certified": bool(certified)}
+        self._execute(
+            f"UPDATE {self._saved} SET certified = {_STATUS_SQL[status]} WHERE {where}"
+        )
+        return {
+            "saved_id": saved_id,
+            "pattern_id": pid,
+            "status": status,
+            "certified": status == STATUS_CERTIFIED,
+        }
 
     def members(
         self,
@@ -379,25 +434,27 @@ class SavedPatternStore(SavedKpiBackfill):
         offset: int = 0,
         limit: int = DEFAULT_MEMBERS_PAGE,
         pattern_id: str = "",
-        certified: Optional[bool] = None,
+        status: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Page of members for a saved run.
 
-        With no *pattern_id*, *certified* narrows the page to the patterns
-        that are (``True``) or are not (``False``) certified.
+        With no *pattern_id*, *status* (one of :data:`PATTERN_STATUSES`)
+        narrows the page to the patterns holding that review status.
 
         Catalog saves keep no member rows: members are read from the live
         Detect output while that run is still current. Legacy member-row
         snapshots still page from the saved table.
         """
         self._check_saved_id(saved_id)
+        if status is not None:
+            status = check_status(status)
         self._ensure_table()
         page = max(1, min(_as_int(limit) or DEFAULT_MEMBERS_PAGE, MEMBERS_PAGE_MAX))
         start = max(0, _as_int(offset))
         pid = (pattern_id or "").strip()
         if self._has_member_rows(saved_id, pid):
-            return self._members_from_saved(saved_id, pid, start, page, certified)
-        return self._members_from_detect(saved_id, pid, start, page, certified)
+            return self._members_from_saved(saved_id, pid, start, page, status)
+        return self._members_from_detect(saved_id, pid, start, page, status)
 
     def shape(
         self, saved_id: str, pattern_id: str = ""
@@ -577,13 +634,13 @@ class SavedPatternStore(SavedKpiBackfill):
         pattern_id: str,
         start: int,
         page: int,
-        certified: Optional[bool] = None,
+        status: Optional[str] = None,
     ) -> Dict[str, Any]:
         where = f"saved_id = {_lit(saved_id)} AND coalesce(anchor_uri, '') <> ''"
         if pattern_id:
             where += f" AND pattern_id = {_lit(pattern_id)}"
-        elif certified is not None:
-            where += f" AND coalesce(certified, FALSE) = {'TRUE' if certified else 'FALSE'}"
+        elif status is not None:
+            where += f" AND {_status_filter_sql(status)}"
         total = self._member_count_where(where)
         rows = self._rows(
             "SELECT anchor_uri AS uri, anchor_label AS label, type_uri "
@@ -598,16 +655,16 @@ class SavedPatternStore(SavedKpiBackfill):
         pattern_id: str,
         start: int,
         page: int,
-        certified: Optional[bool] = None,
+        status: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Page members from the live Detect output for patterns in this save."""
         catalog = self.patterns(saved_id)
         allowed = {str(p["id"]) for p in catalog.get("patterns") or []}
-        if certified is not None and not pattern_id:
+        if status is not None and not pattern_id:
             allowed = {
                 str(p["id"])
                 for p in catalog.get("patterns") or []
-                if bool(p.get("certified")) == certified
+                if p.get("status") == status
             }
         if pattern_id:
             if pattern_id not in allowed:

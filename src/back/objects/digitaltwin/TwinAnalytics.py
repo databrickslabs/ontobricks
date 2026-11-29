@@ -349,10 +349,10 @@ class TwinAnalytics:
         limit: int = 100,
         settings: Any = None,
         pattern_id: str = "",
-        certified: Optional[bool] = None,
+        status: Optional[str] = None,
     ) -> Dict[str, Any]:
         return self.build_saved_patterns(self._domain, settings, graph_name).members(
-            saved_id, offset, limit, pattern_id=pattern_id, certified=certified
+            saved_id, offset, limit, pattern_id=pattern_id, status=status
         )
 
     def saved_pattern_patterns(
@@ -373,16 +373,16 @@ class TwinAnalytics:
             saved_id, pattern_id=pattern_id
         )
 
-    def certify_saved_pattern(
+    def set_saved_pattern_status(
         self,
         graph_name: str,
         saved_id: str,
         pattern_id: str,
-        certified: bool,
+        status: str,
         settings: Any = None,
     ) -> Dict[str, Any]:
-        return self.build_saved_patterns(self._domain, settings, graph_name).set_certified(
-            saved_id, pattern_id, certified
+        return self.build_saved_patterns(self._domain, settings, graph_name).set_status(
+            saved_id, pattern_id, status
         )
 
     def delete_saved_pattern(

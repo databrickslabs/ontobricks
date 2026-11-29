@@ -191,3 +191,48 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
 
 Tests: uv run --frozen pytest -q -m "not scenario" — 11923 passed, 334 skipped, 8 deselected.
+
+## Saved patterns: new "To verify" review status (default)
+
+Context: a saved pattern could only be certified or not. A third status, "To
+verify" (not reviewed yet), is added and becomes the default. The tri-state
+lives in the existing `certified BOOLEAN` column (NULL = to verify, TRUE =
+certified, FALSE = not certified), so no schema migration is needed; existing
+NULL rows now read as "to verify" and rows explicitly un-certified earlier read
+as "not certified".
+
+Changes:
+1. src/back/core/graph_analysis/pattern/SavedPatternStore.py — status constants
+   and validation (`check_status`); `set_certified(bool)` replaced by
+   `set_status(saved_id, pattern_id, status)`; the catalog read returns `status`
+   per pattern (plus the derived `certified` bool) and per-status
+   `to_verify_*` / `not_certified_*` stats; `members(...)` filters by `status`
+   instead of `certified`.
+2. src/back/objects/digitaltwin/TwinAnalytics.py — `certify_saved_pattern` ->
+   `set_saved_pattern_status`; members take `status`.
+3. src/api/routers/internal/dtwin.py — `PUT .../saved/{id}/certification` takes
+   `{pattern_id, status}`; `GET .../saved/{id}/members` takes `?status=`.
+4. src/front/static/intelligence/js/intelligence-patterns.js — status dropdown
+   (To verify / Certified / Not certified) replaces the Certify toggle; chart
+   bars, legend, gauge and "Group by status" use three statuses.
+5. src/front/static/intelligence/css/intelligence.css — green/amber/red bar,
+   swatch, meter, icon and gauge styles; status dropdown alignment.
+6. src/front/templates/partials/intelligence/_intel_patterns_saved.html — help
+   text describes the three statuses.
+7. docs/architecture.md — documents the status model and API.
+8. tests/units/core/test_saved_pattern_store.py,
+   tests/units/front/test_intelligence_page_contract.py — updated and new tests.
+
+Modified files:
+- src/back/core/graph_analysis/pattern/SavedPatternStore.py
+- src/back/objects/digitaltwin/TwinAnalytics.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/intelligence/js/intelligence-patterns.js
+- src/front/static/intelligence/css/intelligence.css
+- src/front/templates/partials/intelligence/_intel_patterns_saved.html
+- docs/architecture.md
+- tests/units/core/test_saved_pattern_store.py
+- tests/units/front/test_intelligence_page_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11924 passed, 334 skipped, 8 deselected.

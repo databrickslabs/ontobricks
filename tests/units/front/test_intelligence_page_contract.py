@@ -1006,27 +1006,30 @@ def test_patterns_section_owns_discovery():
     assert "_coveragePct" in js
     # Each bar also shows its share of the type population in parentheses.
     assert "pat-chart-bar-pct" in js
-    # Certified patterns: per-pattern toggle (saved runs only), green/red bars,
-    # certified/not-certified gauge beside "Matching entities".
-    assert "data-pat-certify" in js
+    # Pattern review status (saved runs only): to verify (default) / certified /
+    # not certified dropdown, green/amber/red bars, per-status gauge beside
+    # "Matching entities".
+    assert "data-pat-status=" in js
+    assert "STATUSES" in js
+    assert "to_verify" in js
     assert "/certification`" in js
     assert "method: 'PUT'" in js
     assert "_certGaugeHtml" in js
     assert "_certStats" in js
-    assert "pat-chart-bar--certified" in js
-    assert "pat-chart-bar--uncertified" in js
+    assert "pat-chart-bar--${it.tone}" in js
     assert js.index("data-pat-members") < js.index("${this._certGaugeHtml()}")
     pat_css = _read(FRONT / "static/intelligence/css/intelligence.css")
     assert ".pat-cert-gauge" in pat_css
-    assert "--db-status-success" in pat_css.split(".pat-chart-bar--certified .pat-chart-bar-rect", 1)[1].split("}", 1)[0]
-    assert "--db-status-danger" in pat_css.split(".pat-chart-bar--uncertified .pat-chart-bar-rect", 1)[1].split("}", 1)[0]
+    assert "--db-status-success" in pat_css.split(".pat-chart-bar--ok .pat-chart-bar-rect", 1)[1].split("}", 1)[0]
+    assert "--db-status-warning" in pat_css.split(".pat-chart-bar--warn .pat-chart-bar-rect", 1)[1].split("}", 1)[0]
+    assert "--db-status-danger" in pat_css.split(".pat-chart-bar--bad .pat-chart-bar-rect", 1)[1].split("}", 1)[0]
     assert ".pat-cert-btn" in _read(FRONT / "static/global/css/permissions.css")
-    # Group-by-certification switch: two bars + a detail canvas listing the group.
+    # Group-by-status switch: three bars + a detail canvas listing the group.
     assert "data-pat-group-toggle" in js
     assert "data-pat-group=" in js
     assert "toggleGrouping" in js
     assert "_groupBodyHtml" in js
-    assert "certified=${this._groupSel === 'certified'}" in js
+    assert "?status=${encodeURIComponent(this._groupSel)}" in js
     assert ".pat-chart-group-switch" in pat_css
     assert ".pat-group-table" in pat_css
     # Outside bar: entities in no pattern, shown in both chart modes, not clickable.
@@ -1091,11 +1094,11 @@ def test_patterns_section_owns_discovery():
 
 def _toggle_certified_body() -> str:
     js = _read(FRONT / "static/intelligence/js/intelligence-patterns.js")
-    start = js.index("async toggleCertified()")
+    start = js.index("async setStatus(status)")
     return js[start : js.index("\n    },\n", start)]
 
 
-def test_certify_button_shows_a_spinner_while_saving():
+def test_status_button_shows_a_spinner_while_saving():
     """Same in-button spinner as Save / Detect while the PUT runs."""
     js = _read(FRONT / "static/intelligence/js/intelligence-patterns.js")
     body = _toggle_certified_body()
@@ -1125,3 +1128,13 @@ def test_certify_failure_restores_the_button():
     body = _toggle_certified_body()
     catch = body[body.index("} catch (err) {") :]
     assert "_setCertifyBusy(btn, false)" in catch
+
+
+def test_pattern_status_has_three_values_with_to_verify_as_default():
+    js = _read(FRONT / "static/intelligence/js/intelligence-patterns.js")
+    for status in ("'certified'", "'to_verify'", "'not_certified'"):
+        assert f"id: {status}" in js
+    # An unreviewed (or legacy) pattern without a status reads as to verify.
+    assert "(hit && hit.status) || 'to_verify'" in js
+    assert "(p.status || 'to_verify') === kind" in js
+    assert "body: JSON.stringify({ pattern_id: patternId, status })" in js

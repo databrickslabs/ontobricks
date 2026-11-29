@@ -407,53 +407,73 @@ def test_catalog_survives_a_new_detect_run(wh):
     assert store.shape(sid, pattern_id=PID)["diagram"]["nodes"]
 
 
-def test_no_pattern_is_certified_by_default(wh):
+def test_every_pattern_is_to_verify_by_default(wh):
     store = wh.store()
     sid = store.save(PID, "FR buyers")["saved_id"]
     catalog = store.patterns(sid)
+    assert [p["status"] for p in catalog["patterns"]] == ["to_verify", "to_verify"]
     assert [p["certified"] for p in catalog["patterns"]] == [False, False]
-    assert catalog["stats"]["certified_pattern_count"] == 0
-    assert catalog["stats"]["certified_count"] == 0
+    stats = catalog["stats"]
+    assert stats["certified_pattern_count"] == 0
+    assert stats["certified_count"] == 0
+    assert stats["not_certified_pattern_count"] == 0
+    assert stats["to_verify_pattern_count"] == 2
+    assert stats["to_verify_count"] == 3  # support 2 + 1
 
 
-def test_certify_flags_one_pattern_and_reports_certified_entities(wh):
+def test_set_status_moves_one_pattern_between_the_three_states(wh):
     store = wh.store()
     sid = store.save(PID, "FR buyers")["saved_id"]
-    out = store.set_certified(sid, PID, True)
-    assert out == {"saved_id": sid, "pattern_id": PID, "certified": True}
+    out = store.set_status(sid, PID, "certified")
+    assert out == {
+        "saved_id": sid,
+        "pattern_id": PID,
+        "status": "certified",
+        "certified": True,
+    }
+    store.set_status(sid, PID2, "not_certified")
     catalog = store.patterns(sid)
-    by_id = {p["id"]: p["certified"] for p in catalog["patterns"]}
-    assert by_id == {PID: True, PID2: False}
+    by_id = {p["id"]: p["status"] for p in catalog["patterns"]}
+    assert by_id == {PID: "certified", PID2: "not_certified"}
+    stats = catalog["stats"]
     # PID has support 2 → 2 certified entities out of population 10.
-    assert catalog["stats"]["certified_pattern_count"] == 1
-    assert catalog["stats"]["certified_count"] == 2
-    store.set_certified(sid, PID, False)
-    assert store.patterns(sid)["stats"]["certified_pattern_count"] == 0
+    assert stats["certified_pattern_count"] == 1
+    assert stats["certified_count"] == 2
+    assert stats["not_certified_pattern_count"] == 1
+    assert stats["not_certified_count"] == 1
+    assert stats["to_verify_pattern_count"] == 0
+    # Back to the default: the column returns to NULL.
+    store.set_status(sid, PID, "to_verify")
+    catalog = store.patterns(sid)
+    assert {p["id"]: p["status"] for p in catalog["patterns"]}[PID] == "to_verify"
+    assert catalog["stats"]["certified_pattern_count"] == 0
+    assert catalog["stats"]["to_verify_pattern_count"] == 1
 
 
-def test_certification_is_scoped_to_its_saved_run(wh):
+def test_status_is_scoped_to_its_saved_run(wh):
     store = wh.store()
     a = store.save(PID, "A")["saved_id"]
     b = store.save(PID, "B")["saved_id"]
-    store.set_certified(a, PID, True)
+    store.set_status(a, PID, "certified")
     assert store.patterns(a)["stats"]["certified_pattern_count"] == 1
     assert store.patterns(b)["stats"]["certified_pattern_count"] == 0
 
 
-def test_members_can_be_narrowed_to_certified_or_not_certified_patterns(wh):
+def test_members_can_be_narrowed_to_one_status(wh):
     store = wh.store()
     sid = store.save(PID, "A")["saved_id"]
-    store.set_certified(sid, PID, True)
-    certified = store.members(sid, certified=True)
+    store.set_status(sid, PID, "certified")
+    certified = store.members(sid, status="certified")
     assert {m["uri"] for m in certified["members"]} == {"http://ex/Alice", "http://ex/Bob"}
-    rest = store.members(sid, certified=False)
-    assert {m["uri"] for m in rest["members"]} == {"http://ex/Carol"}
-    # No filter: both groups; an explicit pattern_id wins over the filter.
+    to_verify = store.members(sid, status="to_verify")
+    assert {m["uri"] for m in to_verify["members"]} == {"http://ex/Carol"}
+    assert store.members(sid, status="not_certified")["total"] == 0
+    # No filter: all groups; an explicit pattern_id wins over the filter.
     assert store.members(sid)["total"] == 3
-    assert store.members(sid, pattern_id=PID2, certified=True)["total"] == 1
+    assert store.members(sid, pattern_id=PID2, status="certified")["total"] == 1
 
 
-def test_members_certified_filter_on_legacy_member_rows(wh):
+def test_members_status_filter_on_legacy_member_rows(wh):
     wh.conn.execute(
         f"CREATE TABLE {SAVED} (saved_id TEXT, saved_label TEXT, pattern_id TEXT, "
         "focus_pattern_id TEXT, anchor_uri TEXT, anchor_label TEXT, type_uri TEXT, "
@@ -463,22 +483,36 @@ def test_members_certified_filter_on_legacy_member_rows(wh):
     )
     wh.conn.executemany(
         f"INSERT INTO {SAVED} (saved_id, pattern_id, anchor_uri, support) VALUES (?, ?, ?, 1)",
-        [("old-1", "p1", "http://ex/a"), ("old-1", "p2", "http://ex/b")],
+        [
+            ("old-1", "p1", "http://ex/a"),
+            ("old-1", "p2", "http://ex/b"),
+            ("old-1", "p3", "http://ex/c"),
+        ],
     )
     wh.conn.commit()
     store = wh.store()
-    store.set_certified("old-1", "p1", True)
-    assert [m["uri"] for m in store.members("old-1", certified=True)["members"]] == ["http://ex/a"]
-    assert [m["uri"] for m in store.members("old-1", certified=False)["members"]] == ["http://ex/b"]
+    store.set_status("old-1", "p1", "certified")
+    store.set_status("old-1", "p2", "not_certified")
+
+    def uris(status):
+        return [m["uri"] for m in store.members("old-1", status=status)["members"]]
+
+    assert uris("certified") == ["http://ex/a"]
+    assert uris("not_certified") == ["http://ex/b"]
+    assert uris("to_verify") == ["http://ex/c"]
 
 
-def test_certify_rejects_unknown_pattern_and_missing_id(wh):
+def test_set_status_rejects_unknown_pattern_missing_id_and_bad_status(wh):
     store = wh.store()
     sid = store.save(PID, "A")["saved_id"]
     with pytest.raises(ValidationError, match="Unknown pattern"):
-        store.set_certified(sid, "nope", True)
+        store.set_status(sid, "nope", "certified")
     with pytest.raises(ValidationError, match="pattern_id is required"):
-        store.set_certified(sid, " ", True)
+        store.set_status(sid, " ", "certified")
+    with pytest.raises(ValidationError, match="status must be one of"):
+        store.set_status(sid, PID, "maybe")
+    with pytest.raises(ValidationError, match="status must be one of"):
+        store.members(sid, status="maybe")
 
 
 def test_certified_column_is_added_to_tables_saved_before_it_existed(wh):
@@ -494,9 +528,9 @@ def test_certified_column_is_added_to_tables_saved_before_it_existed(wh):
     )
     wh.conn.commit()
     store = wh.store()
-    assert store.patterns("old-1")["patterns"][0]["certified"] is False
-    store.set_certified("old-1", "p1", True)
-    assert store.patterns("old-1")["patterns"][0]["certified"] is True
+    assert store.patterns("old-1")["patterns"][0]["status"] == "to_verify"
+    store.set_status("old-1", "p1", "certified")
+    assert store.patterns("old-1")["patterns"][0]["status"] == "certified"
 
 
 def test_save_rejects_unknown_or_empty_pattern(wh):

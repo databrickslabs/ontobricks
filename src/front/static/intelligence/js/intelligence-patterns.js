@@ -18,6 +18,17 @@ const IntelligencePatterns = {
     _openingDetails: false,
 
     MEMBERS_PAGE: 100,
+
+    // Review status of a saved pattern. 'to_verify' is the default; the
+    // order is the display order (chart bars, menu, legend).
+    STATUSES: [
+        { id: 'certified', label: 'Certified', icon: 'bi-patch-check-fill', tone: 'ok',
+          hint: 'Certified — validated' },
+        { id: 'to_verify', label: 'To verify', icon: 'bi-patch-question', tone: 'warn',
+          hint: 'To verify — not reviewed yet' },
+        { id: 'not_certified', label: 'Not certified', icon: 'bi-patch-exclamation', tone: 'bad',
+          hint: 'Not certified — reviewed and rejected' },
+    ],
     LAST_KEY: 'ontobricks-patterns-last',
     DISCOVER_TITLE: 'Pattern discovery',
     DISCOVER_SUBTITLE: 'Discover recurring neighbourhood shapes for a chosen entity type on Databricks. '
@@ -60,8 +71,9 @@ const IntelligencePatterns = {
                     this.openMembersModal();
                     return;
                 }
-                if (e.target.closest('[data-pat-certify]')) {
-                    this.toggleCertified();
+                const stat = e.target.closest('[data-pat-status]');
+                if (stat && stat.dataset.patStatus) {
+                    this.setStatus(stat.dataset.patStatus);
                     return;
                 }
                 if (e.target.closest('[data-pat-chart-toggle]')) {
@@ -426,81 +438,107 @@ const IntelligencePatterns = {
         return !!this._viewingSavedId;
     },
 
-    _isCertified(patternId) {
-        const hit = this._patternOf(patternId);
-        return !!(hit && hit.certified);
+    _statusMeta(id) {
+        return this.STATUSES.find((st) => st.id === id) || this.STATUSES[1];
     },
 
-    // Share of the entities of the type that follow a certified pattern.
-    // Denominator = the run's whole population (runs saved before it was
-    // persisted fall back to the entities covered by a pattern); everything
-    // else — uncertified patterns and entities outside any pattern — counts
-    // as not certified.
+    // Review status of a pattern; anything unreviewed is 'to_verify'.
+    _statusOf(patternId) {
+        const hit = this._patternOf(patternId);
+        return (hit && hit.status) || 'to_verify';
+    },
+
+    // Entities of the type per review status. Denominator = the run's whole
+    // population (runs saved before it was persisted fall back to the entities
+    // covered by a pattern); entities outside any pattern are in no status.
     _certStats() {
         const patterns = (this.latest && this.latest.patterns) || [];
         const stats = (this.latest && this.latest.stats) || {};
         const covered = patterns.reduce((s, p) => s + (Number(p.support) || 0), 0);
         const total = Number(stats.population_count) || covered;
-        const certified = Math.min(total, patterns.reduce(
-            (s, p) => s + (p.certified ? (Number(p.support) || 0) : 0), 0,
-        ));
-        const certifiedPatterns = patterns.filter((p) => p.certified).length;
+        const by = {};
+        this.STATUSES.forEach((st) => { by[st.id] = { patterns: 0, entities: 0 }; });
+        patterns.forEach((p) => {
+            const slot = by[p.status] || by.to_verify;
+            slot.patterns += 1;
+            slot.entities += Number(p.support) || 0;
+        });
+        const pct = (n) => (total ? Math.round((Math.min(total, n) / total) * 100) : 0);
         return {
             total,
-            certified,
-            certifiedPatterns,
+            by,
+            certified: Math.min(total, by.certified.entities),
+            certifiedPatterns: by.certified.patterns,
             patternCount: patterns.length,
-            pct: total ? Math.round((certified / total) * 100) : 0,
+            pct: pct(by.certified.entities),
+            pctOf: (id) => pct(by[id].entities),
         };
     },
 
-    // Compact donut next to "Matching entities": green = certified,
-    // red = not certified, plus the percentage.
+    // Compact donut next to "Matching entities": one arc per review status
+    // (green certified, amber to verify, red not certified; grey = outside any
+    // pattern), plus the certified percentage.
     _certGaugeHtml() {
         if (!this._certifiable()) return '';
         const st = this._certStats();
         const tip = st.total
             ? `${this._fmtNum(st.certified)} of ${this._fmtNum(st.total)} entities `
-                + `(${st.pct}%) follow a certified pattern; the rest is not certified. `
-                + `${this._fmtNum(st.certifiedPatterns)} of ${this._fmtNum(st.patternCount)} `
-                + 'patterns certified.'
+                + `(${st.pct}%) follow a certified pattern. `
+                + this.STATUSES.map((m) => `${m.label}: ${this._fmtNum(st.by[m.id].patterns)} `
+                    + `pattern${st.by[m.id].patterns === 1 ? '' : 's'}`).join(', ') + '.'
             : 'No entities in this run.';
         const C = 2 * Math.PI * 11;
-        const green = (st.pct / 100) * C;
+        let offset = 0;
+        const arcs = this.STATUSES.map((m) => {
+            const len = st.total
+                ? (Math.min(st.total, st.by[m.id].entities) / st.total) * C : 0;
+            if (len <= 0) return '';
+            const arc = `<circle class="pat-cert-gauge-arc pat-cert-gauge-${m.tone}" cx="14" cy="14" r="11"`
+                + ` stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}"`
+                + ` stroke-dashoffset="${(-offset).toFixed(2)}"`
+                + ' transform="rotate(-90 14 14)"/>';
+            offset += len;
+            return arc;
+        }).join('');
         return `<div class="pat-cert-gauge" id="patCertGauge" role="img" title="${this._esc(tip)}"`
             + ` aria-label="${this._esc(`${st.pct}% certified. ${tip}`)}">`
             + '<svg class="pat-cert-gauge-svg" viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">'
-            + '<circle class="pat-cert-gauge-bad" cx="14" cy="14" r="11"/>'
-            + (green > 0
-                ? `<circle class="pat-cert-gauge-ok" cx="14" cy="14" r="11"`
-                    + ` stroke-dasharray="${green.toFixed(2)} ${C.toFixed(2)}"`
-                    + ' transform="rotate(-90 14 14)"/>'
-                : '')
+            + '<circle class="pat-cert-gauge-track" cx="14" cy="14" r="11"/>'
+            + arcs
             + '</svg>'
             + `<span class="pat-cert-gauge-pct">${st.pct}%</span>`
             + '<span class="pat-cert-gauge-label">certified</span>'
             + '</div>';
     },
 
+    // Status dropdown: shows the current review status, lets a builder pick
+    // another one.
     _certifyBtnHtml(selectedId) {
         if (!this._certifiable()) return '';
-        const on = this._isCertified(selectedId);
+        const cur = this._statusMeta(this._statusOf(selectedId));
         const disabled = this._canEdit() ? '' : ' disabled';
-        return `<button type="button" class="btn btn-sm btn-outline-secondary pat-cert-btn${on ? ' is-certified' : ''}"`
-            + ` data-pat-certify aria-pressed="${on ? 'true' : 'false'}"${disabled}`
-            + ` title="${on ? 'Certified — click to remove the certification' : 'Not certified — click to certify this pattern'}">`
-            + `<i class="bi ${on ? 'bi-patch-check-fill' : 'bi-patch-check'} me-1" aria-hidden="true"></i>`
-            + `${on ? 'Certified' : 'Certify'}</button>`;
+        const items = this.STATUSES.map((m) => `<li><button type="button"`
+            + ` class="dropdown-item pat-status-option${m.id === cur.id ? ' active' : ''}"`
+            + ` data-pat-status="${m.id}" title="${this._esc(m.hint)}">`
+            + `<i class="bi ${m.icon} pat-status-icon pat-status-icon--${m.tone} me-2" aria-hidden="true"></i>`
+            + `${this._esc(m.label)}</button></li>`).join('');
+        return `<div class="dropdown pat-status-dd">`
+            + `<button type="button" class="btn btn-sm btn-outline-secondary pat-cert-btn dropdown-toggle"`
+            + ` id="patStatusSelect" data-bs-toggle="dropdown" aria-expanded="false"${disabled}`
+            + ` title="${this._esc(cur.hint)} — click to change">`
+            + `<i class="bi ${cur.icon} pat-status-icon pat-status-icon--${cur.tone} me-1" aria-hidden="true"></i>`
+            + `${this._esc(cur.label)}</button>`
+            + `<ul class="dropdown-menu" aria-labelledby="patStatusSelect">${items}</ul></div>`;
     },
 
-    async toggleCertified() {
+    async setStatus(status) {
         const savedId = this._viewingSavedId;
         const patternId = this.selectedId;
         if (!savedId || !patternId || !this._canEdit()) return;
+        if (!this.STATUSES.some((m) => m.id === status)) return;
         const hit = this._patternOf(patternId);
-        if (!hit) return;
-        const next = !hit.certified;
-        const btn = document.querySelector('#patDetails [data-pat-certify]');
+        if (!hit || this._statusOf(patternId) === status) return;
+        const btn = document.querySelector('#patDetails .pat-cert-btn');
         if (btn && btn.classList.contains('is-busy')) return;
         this._setCertifyBusy(btn, true);
         try {
@@ -509,18 +547,19 @@ const IntelligencePatterns = {
                 {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ pattern_id: patternId, certified: next }),
+                    body: JSON.stringify({ pattern_id: patternId, status }),
                 },
             );
-            hit.certified = next;
+            hit.status = status;
+            hit.certified = status === 'certified';
             await this._reloadSavedCatalog(savedId);
             if (this._viewingSavedId !== savedId) return;
-            // Rebuilds the toolbar (fresh Certify/Certified button) and the
+            // Rebuilds the toolbar (fresh status dropdown) and the
             // "Matching entities per pattern" chart from the reloaded catalog.
             this._refreshCertUi();
         } catch (err) {
             this._setCertifyBusy(btn, false);
-            this._notify(err.message || 'Could not update the certification', 'danger');
+            this._notify(err.message || 'Could not update the pattern status', 'danger');
         }
     },
 
@@ -548,7 +587,7 @@ const IntelligencePatterns = {
     },
 
     // Re-read the saved run's pattern catalog so the chart reflects the
-    // server's certification state. Best-effort: on failure the local toggle
+    // server's review statuses. Best-effort: on failure the local change
     // already applied is kept.
     async _reloadSavedCatalog(savedId) {
         try {
@@ -587,8 +626,10 @@ const IntelligencePatterns = {
         return patterns.map((p, i) => {
             const label = `Pattern #${i + 1}`;
             const active = p.id === selectedId ? ' active' : '';
-            const cert = this._certifiable() && p.certified
-                ? '<i class="bi bi-patch-check-fill pat-cert-icon ms-1" title="Certified" aria-label="Certified"></i>'
+            const meta = this._statusMeta(p.status);
+            const cert = this._certifiable() && p.status && p.status !== 'to_verify'
+                ? `<i class="bi ${meta.icon} pat-status-icon pat-status-icon--${meta.tone} ms-1"`
+                    + ` title="${this._esc(meta.label)}" aria-label="${this._esc(meta.label)}"></i>`
                 : '';
             return `<li><button type="button" class="dropdown-item pat-pattern-option${active}" `
                 + `data-pat-id="${this._esc(p.id)}">`
@@ -889,19 +930,18 @@ const IntelligencePatterns = {
         const byCert = this._certifiable();
         const grouped = byCert && !!this._chartGrouped;
         const universe = Number((this.latest && this.latest.stats || {}).population_count) || 0;
-        // One bar per pattern, or (grouped) one bar per certification state.
+        // One bar per pattern, or (grouped) one bar per review status.
         const items = grouped
-            ? ['certified', 'uncertified'].map((kind) => {
-                const g = this._groupStats(kind);
+            ? this.STATUSES.map((m) => {
+                const g = this._groupStats(m.id);
                 return {
-                    attr: `data-pat-group="${kind}"`,
+                    attr: `data-pat-group="${m.id}"`,
                     value: g.entities,
-                    label: kind === 'certified' ? 'Certified' : 'Not certified',
+                    label: m.label,
                     sub: `${this._fmtNum(g.patterns.length)} pattern${g.patterns.length === 1 ? '' : 's'}`,
-                    active: this._groupSel === kind,
-                    cert: kind === 'certified',
-                    aria: `${kind === 'certified' ? 'Certified' : 'Not certified'} patterns`
-                        + ` (${this._fmtNum(g.patterns.length)})`,
+                    active: this._groupSel === m.id,
+                    tone: m.tone,
+                    aria: `${m.label} patterns (${this._fmtNum(g.patterns.length)})`,
                 };
             })
             : patterns.map((p, i) => ({
@@ -909,7 +949,8 @@ const IntelligencePatterns = {
                 value: Number(p.support) || 0,
                 label: `#${i + 1}`,
                 active: p.id === selectedId,
-                cert: !!p.certified,
+                tone: this._statusMeta(p.status).tone,
+                status: this._statusMeta(p.status).label.toLowerCase(),
                 aria: `Pattern #${i + 1}`,
             }));
         // Entities of the type that follow no pattern: always the last bar.
@@ -921,7 +962,6 @@ const IntelligencePatterns = {
             label: 'Outside',
             sub: 'not in a pattern',
             active: false,
-            cert: false,
             aria: 'Not in any pattern',
         });
         const max = Math.max(1, ...items.map((it) => it.value));
@@ -945,13 +985,10 @@ const IntelligencePatterns = {
             const h = max > 0 ? Math.round((v / max) * PLOT) : 0;
             const y = BASE - h;
             const active = !it.outside && it.active ? ' pat-chart-bar--active' : '';
-            // Saved runs colour each pattern bar by certification: green / red.
-            const certClass = byCert && !it.outside
-                ? (it.cert ? ' pat-chart-bar--certified' : ' pat-chart-bar--uncertified')
-                : '';
-            const certAria = byCert && !grouped && !it.outside
-                ? (it.cert ? ', certified' : ', not certified')
-                : '';
+            // Saved runs colour each pattern bar by review status:
+            // green certified, amber to verify, red not certified.
+            const certClass = byCert && !it.outside ? ` pat-chart-bar--${it.tone}` : '';
+            const certAria = byCert && !grouped && !it.outside ? `, ${it.status}` : '';
             // Share of all entities of the type this bar accounts for.
             const known = !!universe || !it.outside;
             const pct = universe ? Math.round((v / universe) * 100) : null;
@@ -989,7 +1026,7 @@ const IntelligencePatterns = {
             ? `<div class="form-check form-switch pat-chart-group-switch">
                         <input class="form-check-input" type="checkbox" role="switch" id="patChartGroupSwitch"
                                data-pat-group-toggle${grouped ? ' checked' : ''}>
-                        <label class="form-check-label small" for="patChartGroupSwitch">Group by certification</label>
+                        <label class="form-check-label small" for="patChartGroupSwitch">Group by status</label>
                     </div>`
             : '';
         return `
@@ -997,8 +1034,7 @@ const IntelligencePatterns = {
                 <div class="pat-chart-head">
                     <span class="pat-chart-title">Matching entities per pattern</span>
                     ${byCert ? `<span class="pat-chart-legend" aria-hidden="true">
-                        <span class="pat-chart-legend-item"><i class="pat-chart-swatch pat-chart-swatch--ok"></i>Certified</span>
-                        <span class="pat-chart-legend-item"><i class="pat-chart-swatch pat-chart-swatch--bad"></i>Not certified</span>
+                        ${this.STATUSES.map((m) => `<span class="pat-chart-legend-item"><i class="pat-chart-swatch pat-chart-swatch--${m.tone}"></i>${this._esc(m.label)}</span>`).join('\n                        ')}
                     </span>` : ''}
                     ${groupSwitch}
                     <a href="#" class="pat-chart-toggle small" data-pat-chart-toggle role="button"
@@ -1011,25 +1047,24 @@ const IntelligencePatterns = {
                         <span class="pat-chart-axis-title pat-chart-ylabel">Matching entities</span>
                         <svg class="pat-chart-svg" viewBox="0 0 ${W} ${H}" width="100%" height="${H}"
                              preserveAspectRatio="xMidYMid meet" role="img"
-                             aria-label="Bar chart of matching entities per ${grouped ? 'certification group' : 'pattern'}">
+                             aria-label="Bar chart of matching entities per ${grouped ? 'status group' : 'pattern'}">
                             <line class="pat-chart-axis" x1="${LEFT}" y1="${BASE}" x2="${W}" y2="${BASE}"></line>
                             ${bars}
                         </svg>
                     </div>
-                    <div class="pat-chart-axis-title pat-chart-xlabel">${grouped ? 'Certification' : 'Patterns'}</div>
+                    <div class="pat-chart-axis-title pat-chart-xlabel">${grouped ? 'Status' : 'Patterns'}</div>
                 </div>
             </div>`;
     },
 
-    // ---- Grouping by certification (chart switch) -------------------------
+    // ---- Grouping by review status (chart switch) -------------------------
 
-    // Patterns of one certification state, strongest first, with their total.
+    // Patterns of one review status, strongest first, with their total.
     _groupStats(kind) {
         const all = (this.latest && this.latest.patterns) || [];
-        const want = kind === 'certified';
         const patterns = all
             .map((p, i) => ({ ...p, _ordinal: i + 1 }))
-            .filter((p) => !!p.certified === want)
+            .filter((p) => (p.status || 'to_verify') === kind)
             .sort((a, b) => (Number(b.support) || 0) - (Number(a.support) || 0));
         const entities = patterns.reduce((s, p) => s + (Number(p.support) || 0), 0);
         const st = this._certStats();
@@ -1046,7 +1081,7 @@ const IntelligencePatterns = {
         this._chartGrouped = !!on;
         if (on) {
             this._groupSel = this._groupSel
-                || (this._groupStats('certified').patterns.length ? 'certified' : 'uncertified');
+                || (this.STATUSES.find((m) => this._groupStats(m.id).patterns.length) || this.STATUSES[0]).id;
             this._renderGroupView();
         } else {
             this._groupSel = null;
@@ -1055,7 +1090,7 @@ const IntelligencePatterns = {
     },
 
     selectGroup(kind) {
-        if (kind !== 'certified' && kind !== 'uncertified') return;
+        if (!this.STATUSES.some((m) => m.id === kind)) return;
         this._chartGrouped = true;
         this._groupSel = kind;
         this._renderGroupView();
@@ -1073,8 +1108,8 @@ const IntelligencePatterns = {
 
     _groupToolbarHtml(kind) {
         const g = this._groupStats(kind);
-        const ok = kind === 'certified';
-        const title = ok ? 'Certified patterns' : 'Not certified patterns';
+        const meta = this._statusMeta(kind);
+        const title = `${meta.label} patterns`;
         const kpis = this._kpiTile('Patterns', this._fmtNum(g.patterns.length),
                 `${title} in this run`)
             + this._kpiTile('Entities', this._fmtNum(g.entities),
@@ -1086,7 +1121,7 @@ const IntelligencePatterns = {
                 <div class="pat-pattern-picker">
                     <div class="pat-pattern-toggle pat-pattern-static">
                         <span class="badge bg-success">saved</span>
-                        <i class="bi ${ok ? 'bi-patch-check-fill pat-cert-icon' : 'bi-patch-exclamation pat-uncert-icon'}" aria-hidden="true"></i>
+                        <i class="bi ${meta.icon} pat-status-icon pat-status-icon--${meta.tone}" aria-hidden="true"></i>
                         <span class="pat-pattern-label">${this._esc(title)}</span>
                         <span class="badge pat-support-badge">${this._esc(this._fmtNum(g.entities))}</span>
                     </div>
@@ -1103,12 +1138,15 @@ const IntelligencePatterns = {
     // Detail canvas for a group: every pattern it holds with its values.
     _groupBodyHtml(kind) {
         const g = this._groupStats(kind);
-        const ok = kind === 'certified';
-        const word = ok ? 'certified' : 'not certified';
+        const meta = this._statusMeta(kind);
+        const word = meta.label.toLowerCase();
         if (!g.patterns.length) {
-            return `<p class="text-muted small mb-0">${ok
-                ? 'No pattern is certified yet. Open a pattern and use <strong>Certify</strong>.'
-                : 'Every pattern of this run is certified.'}</p>`;
+            const hint = {
+                certified: 'No pattern is certified yet. Open a pattern and set its status to <strong>Certified</strong>.',
+                to_verify: 'Every pattern of this run has been reviewed.',
+                not_certified: 'No pattern is marked <strong>Not certified</strong>.',
+            }[kind];
+            return `<p class="text-muted small mb-0">${hint}</p>`;
         }
         const CAP = 100;
         const max = Math.max(1, ...g.patterns.map((p) => Number(p.support) || 0));
@@ -1120,7 +1158,7 @@ const IntelligencePatterns = {
                 + `<span class="text-muted small ms-2">${this._esc(p.label || '')}</span></td>`
                 + `<td class="text-end">${this._esc(this._fmtNum(v))}</td>`
                 + `<td class="text-end">${share != null ? `${share}%` : '—'}</td>`
-                + `<td class="pat-group-meter-cell"><span class="pat-group-meter pat-group-meter--${ok ? 'ok' : 'bad'}"`
+                + `<td class="pat-group-meter-cell"><span class="pat-group-meter pat-group-meter--${meta.tone}"`
                 + ` style="width:${Math.max(2, Math.round((v / max) * 100))}%"></span></td>`
                 + `</tr>`;
         }).join('');
@@ -1185,7 +1223,7 @@ const IntelligencePatterns = {
             + more;
     },
 
-    // What the members modal lists: one pattern, or a whole certification group.
+    // What the members modal lists: one pattern, or a whole status group.
     _membersScope() {
         return this._groupSel ? `group:${this._groupSel}` : (this.selectedId || '');
     },
@@ -1195,7 +1233,7 @@ const IntelligencePatterns = {
         const savedId = this._viewingSavedId;
         if (savedId && this._groupSel) {
             return `/dtwin/patterns/saved/${encodeURIComponent(savedId)}/members`
-                + `?certified=${this._groupSel === 'certified'}`
+                + `?status=${encodeURIComponent(this._groupSel)}`
                 + `&offset=${offset}&limit=${this.MEMBERS_PAGE}`;
         }
         if (savedId) {

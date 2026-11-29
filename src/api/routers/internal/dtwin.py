@@ -729,9 +729,12 @@ async def saved_pattern_members(
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     pattern_id: str = Query("", description="Limit to one pattern in the saved run"),
-    certified: Optional[bool] = Query(
+    status: Optional[str] = Query(
         None,
-        description="Without pattern_id: only certified (true) or non-certified (false) patterns",
+        description=(
+            "Without pattern_id: only the patterns with this review status "
+            "(to_verify, certified or not_certified)"
+        ),
     ),
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
@@ -748,7 +751,7 @@ async def saved_pattern_members(
         limit,
         settings,
         pattern_id,
-        certified,
+        status,
     )
     return {"success": True, **result}
 
@@ -781,13 +784,17 @@ async def saved_pattern_shape(
     "/patterns/saved/{saved_id}/certification",
     dependencies=[Depends(require(ROLE_BUILDER, scope="domain"))],
 )
-async def certify_saved_pattern(
+async def set_saved_pattern_status(
     request: Request,
     saved_id: str,
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Certify (or un-certify) one pattern of a saved Detect run."""
+    """Set the review status of one pattern of a saved Detect run.
+
+    Body: ``{"pattern_id": ..., "status": "to_verify" | "certified" |
+    "not_certified"}``.
+    """
     assert_domain_graph_read(request)
     try:
         data = await request.json()
@@ -796,19 +803,19 @@ async def certify_saved_pattern(
     if not isinstance(data, dict):
         raise ValidationError("Body must be a JSON object")
     pattern_id = data.get("pattern_id")
-    certified = data.get("certified")
+    status = data.get("status")
     if not isinstance(pattern_id, str) or not pattern_id.strip():
         raise ValidationError("pattern_id is required")
-    if not isinstance(certified, bool):
-        raise ValidationError("certified must be a boolean")
+    if not isinstance(status, str):
+        raise ValidationError("status is required")
     domain = get_domain(session_mgr)
     _, graph_name = _cluster_graph(domain, settings)
     result = await run_blocking(
-        TwinAnalytics(domain).certify_saved_pattern,
+        TwinAnalytics(domain).set_saved_pattern_status,
         graph_name,
         saved_id,
         pattern_id.strip(),
-        certified,
+        status,
         settings,
     )
     return {"success": True, **result}
