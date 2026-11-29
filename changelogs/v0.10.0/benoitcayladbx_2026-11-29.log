@@ -60,3 +60,44 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 11913 passed, 334 skipped, 8 deselected.
+
+## test: drop version references from test file names and docstrings
+
+Context: the unit suites were named `test_v090_<area>.py` after the 0.9.0 extract
+that introduced them. The version tag adds nothing to the file name, so the files
+are renamed by area and the 0.9.0 mentions are removed from their docstrings.
+Two suites already had the target name (`test_generate_workflow.py`,
+`test_settings_obx.py`), so those renames are descriptive instead.
+
+Changes:
+1. 40 test files under tests/units/{dtwin,graphdb,ontology,registry,settings}/ —
+   `test_v090_<x>.py` -> `test_<x>.py` (via `git mv`, history kept), except:
+   - tests/units/ontology/test_v090_generate_workflow.py ->
+     tests/units/ontology/test_generate_workflow_staged.py
+   - tests/units/settings/test_v090_settings_obx.py ->
+     tests/units/settings/test_obx_settings.py
+2. tests/units/registry/_v090_fake_pg.py -> tests/units/registry/_fake_pg.py; the
+   `from ._v090_fake_pg import ...` lines in the lakebase suites follow it.
+3. Docstrings: "(0.9.0 extract)", "(release 0.9.0)", "ObxSettings (0.9.0):" and
+   similar version tags removed; the lakebase suites now point at `_fake_pg`.
+4. tests/units/scripts/test_lakebase_preflight.py — function
+   `test_v08_mcp_policy_migration_is_consistent_across_deployment_paths` renamed to
+   `test_mcp_policy_migration_is_consistent_across_deployment_paths`.
+5. docs/superpowers/specs/2026-11-16-analysis-run-history-design.md — reference to
+   `test_lakebase_build_runs_analytics.py` updated.
+
+Left as-is (not file names): `ontobricks_version="0.9.0"` fixture data in
+test_obx_settings.py (the exported envelope's version), and historical
+"removed in v0.9.0" comments in test_registry.py, test_config.py and
+test_no_registry_volume.py. Changelogs and `.planning/` keep their historical
+names.
+
+Modified files:
+- 40 renamed test files under tests/units/{dtwin,graphdb,ontology,registry,settings}/
+- tests/units/registry/_fake_pg.py (renamed from _v090_fake_pg.py)
+- tests/units/scripts/test_lakebase_preflight.py
+- docs/superpowers/specs/2026-11-16-analysis-run-history-design.md
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 11913 passed, 334 skipped,
+8 deselected (same count as before the rename).

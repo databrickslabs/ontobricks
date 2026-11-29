@@ -86,7 +86,7 @@ def test_lakebase_perms_skips_ddl_when_registry_migrations_are_current() -> None
     )
 
 
-def test_v08_mcp_policy_migration_is_consistent_across_deployment_paths() -> None:
+def test_mcp_policy_migration_is_consistent_across_deployment_paths() -> None:
     """Every supported 0.8 upgrade path must provision the canonical MCP policy."""
     migration = MIGRATION_0_8.read_text()
     bootstrap = LAKEBASE_PERMS.read_text()
