@@ -353,3 +353,31 @@ class TestTraceToolNamedHandler:
 
         _mock, span = self._run(dispatch, None, "get_item", {"name": "Order"})
         assert span.inputs["tool_name"] == "get_item"
+
+    def test_unnamed_handler_falls_back_to_placeholder(self):
+        @trace_tool()
+        def handler(ctx, **kwargs):
+            return "{}"
+
+        _mock, span = self._run(handler, None, query="vendor")
+        assert span.inputs["tool_name"] == "?"
+        assert "vendor" in span.inputs["arguments"]
+
+    def test_dispatcher_called_fully_by_keyword(self):
+        @trace_tool("x")
+        def dispatch(ctx, tool_name, arguments):
+            return "{}"
+
+        _mock, span = self._run(
+            dispatch, ctx=None, tool_name="get_item", arguments={"name": "Order"}
+        )
+        assert span.inputs["tool_name"] == "get_item"
+        assert "Order" in span.inputs["arguments"]
+
+    def test_empty_keyword_tool_name_does_not_raise(self):
+        @trace_tool("x")
+        def dispatch(ctx=None, tool_name="", arguments=None):
+            return "{}"
+
+        _mock, span = self._run(dispatch, tool_name="")
+        assert span.inputs["tool_name"] == "?"

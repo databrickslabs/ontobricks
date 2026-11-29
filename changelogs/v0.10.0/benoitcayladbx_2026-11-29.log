@@ -1,0 +1,19 @@
+## Review fixes for PR #242 (trace_tool handler naming)
+
+Context: Review of PR #242 found one regression and a few test gaps in the
+handler/dispatcher split of `trace_tool`.
+
+Changes:
+1. src/agents/tracing.py
+   A dispatcher called with an empty `tool_name=""` keyword and fewer than two
+   positional arguments no longer raises `IndexError` (falls back to `"?"`,
+   like before the PR). Documented the dispatcher-vs-handler heuristic.
+2. tests/units/agents/test_agent_tracing.py
+   Added cases: unnamed handler, dispatcher called fully by keyword, empty
+   keyword `tool_name`.
+
+Modified files:
+- src/agents/tracing.py
+- tests/units/agents/test_agent_tracing.py
+
+Tests: uv run --frozen pytest -q tests/units/agents tests/units/architecture → 498 passed

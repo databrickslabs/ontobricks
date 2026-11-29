@@ -168,8 +168,11 @@ def trace_tool(name: Optional[str] = None):
             from mlflow.entities import SpanType
 
             if len(args) > 1 or "tool_name" in kwargs:
-                # A dispatcher ``fn(ctx, tool_name, arguments)``.
-                tool_name = kwargs.get("tool_name") or args[1]
+                # A dispatcher ``fn(ctx, tool_name, arguments)``. (Heuristic: a
+                # handler must not declare its own ``tool_name`` keyword.)
+                tool_name = kwargs.get("tool_name") or (
+                    args[1] if len(args) > 1 else "?"
+                )
                 tool_args = kwargs.get("arguments") or (
                     args[2] if len(args) > 2 else {}
                 )
