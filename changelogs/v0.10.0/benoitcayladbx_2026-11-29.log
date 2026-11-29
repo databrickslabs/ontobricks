@@ -101,3 +101,38 @@ Modified files:
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 11913 passed, 334 skipped,
 8 deselected (same count as before the rename).
+
+## fix(cohort): bound live preview counters so they can't saturate the app (PR #249, #248) — port from 0.9.4
+
+Context: the Cohort designer's live counters (`/dtwin/cohorts/preview/class-stats|
+node-count|edge-count|path-trace`) pull the whole graph into NetworkX on every edit
+and bypass the size cap, which pins the app's workers and 502s every route on large
+graphs (#248). Original interim guard by AlexPicard10 (PR #249, retargeted to 0.9.4).
+Reworked on 0.9.4 to close review gaps: path-trace UI mis-rendered `too_large`,
+`sample-values` was unguarded, one warehouse COUNT per counter per keystroke, silent
+fallback on count failure, and a misleading "Use Materialise" tooltip.
+
+Changes:
+1. src/back/objects/digitaltwin/cohort/CohortService.py — `PREVIEW_MAX_TRIPLES`
+   (100k) + `_preview_blocked()` using the `count_triples` pushdown; guards
+   `class_stats`, `edge_count`, `node_count`, `path_trace` and now `sample_values`
+   (returns `{values: [], too_large, ...}`). Triple count cached 30 s per graph
+   (`_cached_triple_count`) so a burst of counters costs one COUNT. `NotImplementedError`
+   falls back silently; any other failure falls back with a WARNING.
+2. src/front/static/query/js/query-cohorts.js — `_applyTooLarge()` for the live
+   counters (tooltip now states the limit instead of suggesting Materialise, which is
+   not guarded); path-trace panel and sample-values picker handle `too_large`.
+3. tests/units/dtwin/test_dtwin_cohort.py — autouse cache reset; short-circuit incl.
+   `sample_values`; exact-budget boundary; cache (one COUNT per burst); warning on
+   unexpected count failure; fallback when count unsupported.
+
+Not in this change (follow-up #248): SQL pushdown of the counters, async
+build/materialise via TaskManager, guard on `explain`/materialise, configurable budget.
+
+Modified files:
+- src/back/objects/digitaltwin/cohort/CohortService.py
+- src/front/static/query/js/query-cohorts.js
+- tests/units/dtwin/test_dtwin_cohort.py
+- changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 11919 passed, 334 skipped, 8 deselected.
