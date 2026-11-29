@@ -1238,6 +1238,14 @@ async def dt_inference_start(
     )
     domain.ensure_generated_content()
     domain_snap = DigitalTwin.make_snapshot(domain)
+    if body.materialize:
+        from back.objects.digitaltwin.build.TwinInferredMaterialize import (
+            TwinInferredMaterialize,
+        )
+
+        TwinInferredMaterialize.check_delta_target(
+            domain_snap, settings, (body.materialize_table or "").strip()
+        )
 
     options = {
         "tbox": body.tbox,

@@ -46,6 +46,27 @@ def graph_leaf_suffixes() -> tuple[str, ...]:
     )
 
 
+def managed_relation_fqns(domain: Any, settings: Any = None) -> set[str]:
+    """Every table / view the app owns for *domain*, lower-cased, no backticks.
+
+    The R2RML view plus each suffixed companion (``…_data``, ``…_overrides``,
+    legacy ``…_inferred``, ``…_graph``, ``…_asserted``, adjacency / props / search
+    tables). A user-chosen "write to Delta" export must never be one of them:
+    that write clears the target first, which would wipe the data it names.
+    """
+    try:
+        view = view_fqn(domain, settings)
+    except Exception:  # noqa: BLE001 — no resolvable name, nothing to protect
+        return set()
+    if not view or view.count(".") != 2:
+        return set()
+    cat, sch, base = view.split(".", 2)
+    names = {view}
+    names.update(f"{cat}.{sch}.{base}{s}" for s in graph_leaf_suffixes())
+    names.add(f"{cat}.{sch}.{base}{_SUFFIX_DQ}")
+    return {n.replace("`", "").strip().lower() for n in names}
+
+
 def strip_graph_leaf_suffix(leaf: str) -> str:
     for suffix in graph_leaf_suffixes():
         if leaf.endswith(suffix):

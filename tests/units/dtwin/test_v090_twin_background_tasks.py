@@ -562,3 +562,40 @@ class TestNodeShaclTask:
 
         tm.fail_task.assert_called_once_with("t1", "Could not reach the SQL warehouse")
         tm.complete_task.assert_not_called()
+
+
+class TestDeltaTargetGuard:
+    _SNAP = SimpleNamespace(
+        info={"name": "Sales"}, delta={"catalog": "c", "schema": "s"}, current_version="3"
+    )
+
+    def test_managed_table_is_refused_and_reported(self):
+        result = {}
+        table = TwinBackgroundTasks._delta_target(
+            {"materialize": True, "materialize_table": "c.s.triplestore_sales_V3_overrides"},
+            self._SNAP, None, result,
+        )
+        assert table == ""
+        assert "managed by OntoBricks" in result["materialize_error"]
+
+    def test_export_table_passes_through(self):
+        result = {}
+        table = TwinBackgroundTasks._delta_target(
+            {"materialize": True, "materialize_table": " c.s.sales_export "},
+            self._SNAP, None, result,
+        )
+        assert table == "c.s.sales_export"
+        assert result == {}
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"materialize": False, "materialize_table": "c.s.triplestore_sales_V3_data"},
+            {"materialize": True, "materialize_table": "s.export"},
+            {"materialize": True, "materialize_table": ""},
+        ],
+    )
+    def test_no_usable_target_returns_empty_without_an_error(self, options):
+        result = {}
+        assert TwinBackgroundTasks._delta_target(options, self._SNAP, None, result) == ""
+        assert result == {}

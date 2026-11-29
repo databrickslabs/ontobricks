@@ -17,3 +17,46 @@ Modified files:
 - tests/units/agents/test_agent_tracing.py
 
 Tests: uv run --frozen pytest -q tests/units/agents tests/units/architecture → 498 passed
+## fix(dtwin): refuse an OntoBricks-managed table as the "Write to Delta" target
+
+Context: reviewing PR #246 (Materialise double-writing on a Lakehouse backend,
+fixed on 0.9.4) showed 0.10.0 no longer double-writes: the graph store writes to
+`…_overrides` and the Delta target defaults to `…_inferred_export`. The Delta
+target is still free text, though, and `materialize_to_delta` does `DELETE FROM`
+on it first. Typing `…_overrides` wiped every user edit and derived triple,
+`…_data` wiped the mapped triples. Nothing but a 3-part-name check guarded it.
+
+Changes:
+1. src/back/core/graphdb/delta/_table_naming.py — `managed_relation_fqns()`: the
+   R2RML view plus every suffixed companion (data, overrides, legacy inferred,
+   graph, asserted, adjacency, props, search, analytics, dq), lower-cased.
+2. src/back/core/graphdb/delta/Builder.py — `managed_relation_fqns()` exposed on
+   the Delta builder (keeps the backend-import boundary).
+3. src/back/objects/digitaltwin/build/TwinInferredMaterialize.py —
+   `check_delta_target()` raises a `ValidationError` for a managed table
+   (case- and backtick-insensitive); called by the manual Materialise when Delta
+   is selected, before anything is written.
+4. src/back/objects/digitaltwin/TwinBackgroundTasks.py — `_delta_target()` applies
+   the same check to scheduled and API runs: the run completes and reports
+   `materialize_error` instead of clearing the table. Replaces the inline
+   3-part-name check, so `run_inference_task` does not grow.
+5. src/api/routers/digitaltwin.py — `POST` inference start rejects a managed
+   Delta target up front (validation error) instead of failing later in the task.
+6. tests — tests/units/dtwin/test_v090_twin_build_prepare.py,
+   tests/units/dtwin/test_v090_twin_background_tasks.py.
+
+Not changed: other domains' tables are not detected (only the current domain's
+names are known), and the schedule config is validated at run time, not at save
+time (no domain context in `normalize_config`).
+
+Modified files:
+- src/back/core/graphdb/delta/_table_naming.py
+- src/back/core/graphdb/delta/Builder.py
+- src/back/objects/digitaltwin/build/TwinInferredMaterialize.py
+- src/back/objects/digitaltwin/TwinBackgroundTasks.py
+- src/api/routers/digitaltwin.py
+- tests/units/dtwin/test_v090_twin_build_prepare.py
+- tests/units/dtwin/test_v090_twin_background_tasks.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 11913 passed, 334 skipped, 8 deselected.

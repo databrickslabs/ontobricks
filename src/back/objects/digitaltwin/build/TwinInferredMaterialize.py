@@ -61,6 +61,28 @@ class TwinInferredMaterialize:
         return out
 
     @staticmethod
+    def check_delta_target(domain, settings, table: str) -> None:
+        """Reject a "write to Delta" target that is one of the domain's own tables.
+
+        Writing to Delta clears the target first (``DELETE FROM``), so naming
+        ``…_overrides`` would wipe user edits and derived triples, and ``…_data``
+        the mapped triples. An empty or non-three-part *table* is left to the
+        callers' existing handling.
+        """
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        target = (table or "").replace("`", "").strip().lower()
+        if len(target.split(".")) != 3:
+            return
+        builder = GraphDBFactory.get_builder(domain, settings, engine="delta")
+        if builder is not None and target in builder.managed_relation_fqns():
+            raise ValidationError(
+                f"'{table}' is a table managed by OntoBricks and cannot be a "
+                "Delta export target — pick a separate table "
+                "(e.g. the suggested '…_inferred_export')"
+            )
+
+    @staticmethod
     def run(
         domain,
         settings,
@@ -90,6 +112,8 @@ class TwinInferredMaterialize:
         uri_triples = TwinInferredMaterialize.uri_triples(raw_triples)
         domain.ensure_generated_content()
         domain_snap = DomainSnapshot(domain)
+        if do_delta:
+            TwinInferredMaterialize.check_delta_target(domain_snap, settings, mat_table)
         result: Dict[str, Any] = {}
 
         if do_delta and mat_table and len(mat_table.split(".")) == 3 and uri_triples:

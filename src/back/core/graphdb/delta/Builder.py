@@ -73,6 +73,12 @@ class Builder(GraphBuilder):
 
         return _table_naming.asserted_view_fqn(self._domain, self._settings)
 
+    def managed_relation_fqns(self) -> set:
+        """Lower-cased FQNs of every table / view the app owns for this domain."""
+        from back.core.graphdb.delta import _table_naming
+
+        return _table_naming.managed_relation_fqns(self._domain, self._settings)
+
     def has_user_overrides(self) -> bool:
         """``True`` when at least one ``user`` override row exists.
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
+from back.core.errors import ValidationError
 from back.core.logging import get_logger
 from back.objects.digitaltwin.models import DomainSnapshot
 
@@ -439,6 +440,31 @@ class TwinBackgroundTasks:
             tm.fail_task(task_id, str(exc))
 
     @staticmethod
+    def _delta_target(
+        options: Dict[str, Any], domain_snap, settings, result_dict: Dict[str, Any]
+    ) -> str:
+        """The usable "write to Delta" table, or ``""`` when there is none.
+
+        Delta writing off, or not a ``catalog.schema.table`` name, means no target. Writing to Delta
+        clears the target first, so one of the domain's own tables is refused:
+        the run still completes and reports ``materialize_error``.
+        """
+        from back.objects.digitaltwin.build.TwinInferredMaterialize import (
+            TwinInferredMaterialize,
+        )
+
+        table = (options.get("materialize_table") or "").strip()
+        if not options.get("materialize") or len(table.split(".")) != 3:
+            return ""
+        try:
+            TwinInferredMaterialize.check_delta_target(domain_snap, settings, table)
+        except ValidationError as exc:
+            logger.warning("Delta target refused: %s", exc)
+            result_dict["materialize_error"] = str(exc)
+            return ""
+        return table
+
+    @staticmethod
     def run_community_task(
         tm,
         task_id: str,
@@ -646,12 +672,10 @@ class TwinBackgroundTasks:
                     )
                     result_dict["append_graph_error"] = str(ag_err)
 
-            mat_table = (options.get("materialize_table") or "").strip()
-            if (
-                options.get("materialize")
-                and mat_table
-                and len(mat_table.split(".")) == 3
-            ):
+            mat_table = TwinBackgroundTasks._delta_target(
+                options, domain_snap, settings, result_dict
+            )
+            if options.get("materialize") and mat_table:
                 tm.update_progress(task_id, 95, f"Materialising to {mat_table}...")
 
                 triples = [

@@ -223,7 +223,7 @@ def _task(triples):
 
 def _materialize(*, do_delta=True, do_graph=True, mat_table="c.s.inferred",
                  triples=(_GOOD, _LITERAL), store="default", client="default",
-                 svc=None, delta_count=1):
+                 svc=None, delta_count=1, domain=None):
     reasoning_cls = MagicMock()
     svc = svc or MagicMock()
     svc.materialize_inferred.return_value = 1
@@ -235,7 +235,7 @@ def _materialize(*, do_delta=True, do_graph=True, mat_table="c.s.inferred",
     get_client = MagicMock(return_value=client_obj)
     with patch.object(_MAT_MODULE, "ReasoningService", reasoning_cls):
         result = TwinInferredMaterialize.run(
-            _domain(),
+            domain or _domain(),
             MagicMock(),
             task_id="t1",
             do_delta=do_delta,
@@ -305,6 +305,34 @@ class TestInferredMaterialize:
     def test_both_targets_are_written(self):
         result, *_ = _materialize()
         assert result["materialize_count"] == 1
+        assert result["materialize_graph_count"] == 1
+
+    @pytest.mark.parametrize(
+        "suffix",
+        ["", "_data", "_overrides", "_inferred", "_graph", "_asserted", "_adj_out"],
+    )
+    def test_managed_table_is_refused_as_a_delta_target(self, suffix):
+        # The Delta write clears its target first: naming a table the app owns
+        # (e.g. the overrides table holding user edits) would wipe it.
+        domain = _domain(delta={"catalog": "c", "schema": "s"})
+        table = f"c.s.triplestore_sales_V3{suffix}"
+        with pytest.raises(ValidationError, match="managed by OntoBricks"):
+            _materialize(domain=domain, mat_table=table.upper())
+
+    def test_export_table_is_allowed_as_a_delta_target(self):
+        domain = _domain(delta={"catalog": "c", "schema": "s"})
+        result, cls, *_ = _materialize(
+            domain=domain, mat_table="c.s.triplestore_sales_V3_inferred_export"
+        )
+        cls.materialize_to_delta.assert_called_once()
+        assert result["materialize_count"] == 1
+
+    def test_managed_name_is_ignored_when_delta_is_not_selected(self):
+        domain = _domain(delta={"catalog": "c", "schema": "s"})
+        result, cls, *_ = _materialize(
+            domain=domain, do_delta=False, mat_table="c.s.triplestore_sales_V3_overrides"
+        )
+        cls.materialize_to_delta.assert_not_called()
         assert result["materialize_graph_count"] == 1
 
     def test_non_three_part_table_skips_delta(self):
