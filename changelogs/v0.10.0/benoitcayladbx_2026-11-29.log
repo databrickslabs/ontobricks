@@ -136,3 +136,20 @@ Modified files:
 - changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 11919 passed, 334 skipped, 8 deselected.
+
+## docs: port 0.9.4 user-guide and cohort preview notes
+
+Context: port of the 0.9.4 documentation updates (axiom-driven reasoning, full rule
+materialisation, Lakehouse single replace-write, Graph Chat Depth, cohort preview limit).
+
+Changes:
+1. docs/user-guide.md — Inference (axiom reasoning, literal/aggregate materialisation,
+   Lakehouse single write) and Graph Chat Depth, adapted to 0.10.0 wording.
+2. docs/advanced_features.md — cohort live-preview limit (100k triples).
+
+Modified files:
+- docs/user-guide.md
+- docs/advanced_features.md
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: docs-only change; code tests unchanged (11919 passed, 334 skipped, 8 deselected).

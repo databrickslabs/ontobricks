@@ -555,6 +555,18 @@ The sticky **action bar** at the bottom of the form lets you:
 | **Configure outputs** | Toggle graph triples on/off and configure the optional Unity Catalog Delta target. |
 | **View JSON** | Inspect the canonical `CohortRule` payload. |
 
+> **Large graphs.** The live counters (class count, node count, edge count),
+> the *Trace path* button and the sample-values picker read the whole graph
+> into the app, so they are bounded: above **100,000 triples** (checked with a
+> cheap `COUNT`, cached for 30 s) they return `too_large` instead of loading
+> the graph. The counters then show `—` with a tooltip, the trace panel says the
+> graph is too large to trace live, and the picker lets you type a value
+> manually. If the size check itself fails, the preview falls back to the
+> unbounded load and a warning is logged. **Preview cohorts**, **Why?** and
+> **Materialise** are not bounded by this guard yet; pushing the counts down to
+> SQL and running builds asynchronously is tracked in
+> [#248](https://github.com/databrickslabs/ontobricks/issues/248).
+
 The Preview tab's **Why? / Why not?** explainer accepts a member URI and
 returns a per-stage breakdown — class membership, surviving compatibility
 constraints, edge presence, final cohort.  Perfect when a stakeholder
