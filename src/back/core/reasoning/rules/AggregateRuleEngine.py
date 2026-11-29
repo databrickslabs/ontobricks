@@ -89,7 +89,12 @@ class AggregateRuleEngine:
         ontology: Dict,
         materialize: bool = False,
     ) -> ReasoningResult:
-        """Run all aggregate rules and collect results."""
+        """Run all aggregate rules and collect results.
+
+        *materialize* is accepted for signature parity with the other rule
+        engines but has no effect: the engine always RETURNS its inferred
+        triples and the caller decides whether to persist them.
+        """
         t0 = time.time()
         result = ReasoningResult()
         base_uri = ontology.get("base_uri", "")
@@ -105,7 +110,6 @@ class AggregateRuleEngine:
                     store,
                     table_name,
                     base_uri,
-                    materialize,
                 )
                 result.merge(rule_result)
             except Exception as e:
@@ -135,7 +139,6 @@ class AggregateRuleEngine:
         store: Any,
         table_name: str,
         base_uri: str,
-        materialize: bool,
     ) -> ReasoningResult:
         result = ReasoningResult()
         name = rule.get("name", "unnamed")
@@ -144,6 +147,10 @@ class AggregateRuleEngine:
 
         if not query:
             return result
+
+        classifiable = bool(
+            rule.get("group_by_property_uri") or rule.get("aggregate_property_uri")
+        )
 
         try:
             raw = store.execute_query(query)
@@ -166,7 +173,10 @@ class AggregateRuleEngine:
                 # `materialize`, but the UI Run passes materialize=False and
                 # defers the write, so aggregate output never reached the
                 # materialise step ("No new findings").
-                if rule.get("result_class_uri"):
+                # Without a group-by / aggregate property the query is a global
+                # COUNT whose subject is the target class URI itself, so there
+                # is no instance to classify.
+                if rule.get("result_class_uri") and classifiable:
                     result.inferred_triples.append(
                         InferredTriple(
                             subject=subj,
@@ -256,6 +266,11 @@ class AggregateRuleEngine:
         if not is_sql_numeric(threshold):
             errors.append(f"Threshold must be a number: {threshold}")
         if not rule.get("group_by_property") and not rule.get("aggregate_property"):
+            if rule.get("result_class"):
+                errors.append(
+                    "A result class requires a group_by_property or aggregate_property "
+                    "(a global count has no instance to classify)"
+                )
             if func and func != "count":
                 errors.append(
                     "Must specify at least one of group_by_property or aggregate_property (only COUNT works without them)"

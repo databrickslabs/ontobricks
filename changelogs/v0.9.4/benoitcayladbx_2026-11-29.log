@@ -54,3 +54,28 @@ Modified files:
 - changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9768 passed, 337 skipped, 8 deselected.
+
+## review(reasoning): PR #247 follow-ups (aggregate result class)
+
+Context: PR #247 (aggregate rules never materialized their result class) was
+retargeted from master to 0.9.4 and reviewed. A global COUNT aggregate rule
+(no group-by / aggregate property) has the target class URI as query subject,
+so emitting its classification triple unconditionally would have typed the
+class URI itself.
+
+Changes:
+1. src/back/core/reasoning/rules/AggregateRuleEngine.py — no classification
+   triple for rules without group-by/aggregate property; dropped dead
+   `materialize` arg from `_execute_one`; validate_rule rejects a result class
+   without those properties.
+2. tests/units/ontology/test_business_rules.py — new tests for the global
+   COUNT guard, validation, materialize on/off parity, triple provenance.
+3. changelogs/v0.9.4/AlexPicard10_2026-11-26.log — moved from v0.9.3, updated.
+
+Modified files:
+- src/back/core/reasoning/rules/AggregateRuleEngine.py
+- tests/units/ontology/test_business_rules.py
+- changelogs/v0.9.4/AlexPicard10_2026-11-26.log
+- changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9772 passed, 338 skipped, 8 deselected.

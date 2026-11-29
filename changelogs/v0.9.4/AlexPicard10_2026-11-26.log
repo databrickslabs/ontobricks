@@ -18,13 +18,21 @@ Changes:
    result class, regardless of the `materialize` flag (consistent with
    SWRL/Decision: the engine always RETURNS its triples; the caller decides
    whether to persist). Rules without a result class still only report
-   violations.
+   violations. Rules with neither a group-by nor an aggregate property (global
+   COUNT, subject = the target class URI) never emit a classification triple,
+   and the now-unused `materialize` argument was dropped from `_execute_one`.
 2. tests/units/ontology/test_business_rules.py — a matching row emits the
-   classification triple with `materialize=False`; a rule without a result
-   class reports only a violation.
+   classification triple with `materialize=False` (rule_name/provenance
+   checked); `materialize` True/False yield identical triples; a rule without a
+   result class reports only a violation; a global COUNT never classifies the
+   target class URI; validate_rule rejects a result class without properties.
+3. AggregateRuleEngine.validate_rule — a result class now requires a
+   group_by_property or aggregate_property (a global count has no instance to
+   classify).
 
 Modified files:
 - src/back/core/reasoning/rules/AggregateRuleEngine.py
 - tests/units/ontology/test_business_rules.py
+- changelogs/v0.9.4/AlexPicard10_2026-11-26.log (moved from v0.9.3; PR retargeted to 0.9.4)
 
-Tests: `uv run --frozen pytest -q -m "not scenario" tests/units/dtwin tests/units/ontology/test_business_rules.py` -> 743 passed. Full suite -> pending (see PR).
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9772 passed, 338 skipped, 8 deselected.
