@@ -253,6 +253,28 @@ class DeltaFlatStore(GraphDBBackend):
             return f"{cat}.{sch}.{base}{_table_naming.inferred_suffix()}"
         raise ValueError(f"Cannot resolve inferred companion table for {table_name!r}")
 
+    def inferred_table_fqn(self, table_name: str) -> str:
+        """Fully-qualified Delta table this backend writes inferred triples to.
+
+        Lets a caller detect when a separate "write to Delta" target is the
+        same physical table as the graph store's inferred companion (on a
+        Lakehouse backend they coincide), so it does not write twice.
+        """
+        return self._writable_table_fqn(table_name)
+
+    def replace_inferred_companion(self, table_name: str) -> str:
+        """Empty the inferred companion table (creating it first if needed).
+
+        Gives the next insert *replace* semantics — the same effect as the
+        ``DELETE FROM`` of a "write to Delta table" materialise — so a single
+        write can stand in for a Delta + graph double write. Raises on SQL
+        failure (unlike the best-effort :func:`materialize.truncate_table`),
+        so a failed clear never degrades silently into an accumulating append.
+        """
+        inferred = self._ensure_companion_objects(table_name)
+        materialize.run_sql(self._client, materialize.build_truncate_sql(inferred))
+        return inferred
+
     def _ensure_companion_objects(self, table_name: str) -> str:
         """Ensure inferred TABLE + union graph VIEW exist before app writes."""
         inferred = self._writable_table_fqn(table_name)

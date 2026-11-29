@@ -438,6 +438,100 @@ class TwinBackgroundTasks:
             tm.fail_task(task_id, str(exc))
 
     @staticmethod
+    def _append_inferred_to_graph(
+        tm,
+        task_id: str,
+        label: str,
+        settings,
+        domain_snap: DomainSnapshot,
+        result,
+        result_dict: Dict[str, Any],
+        delta_table: str,
+    ) -> bool:
+        """Append inferred triples to the graph store.
+
+        When *delta_table* (the "write to Delta" target, ``""`` if none) is the
+        graph store's own inferred table, the append is a replace-write that also
+        stands in for the Delta write; returns ``True`` in that case so the
+        caller skips the separate Delta materialise.
+        """
+        from back.core.graphdb import get_graphdb
+        from back.core.reasoning import ReasoningService
+        from back.core.reasoning.results.ReasoningResult import ReasoningResult as _RR
+
+        tm.update_progress(task_id, 92, "Appending inferred triples to graph...")
+        try:
+            graph_store = get_graphdb(domain_snap, settings, for_write=True)
+            if graph_store is None:
+                logger.warning(
+                    "%s %s: cannot append to graph — store unavailable", label, task_id
+                )
+                result_dict["append_graph_error"] = "Graph store not available"
+                return False
+            graph_svc = ReasoningService(domain_snap, graph_store)
+            shares_table = bool(
+                delta_table and graph_svc.shares_inferred_table(delta_table) is True
+            )
+            append_count = graph_svc.materialize_inferred(
+                _RR(inferred_triples=result.inferred_triples), replace=shares_table
+            )
+            result_dict["append_graph_count"] = append_count
+            if shares_table:
+                result_dict["materialize_count"] = append_count
+                result_dict["materialize_table"] = delta_table
+            logger.info(
+                "%s %s: appended %d triples to graph", label, task_id, append_count
+            )
+            return shares_table
+        except Exception as ag_err:
+            logger.exception(
+                "%s %s: append to graph failed: %s", label, task_id, ag_err
+            )
+            result_dict["append_graph_error"] = str(ag_err)
+            return False
+
+    @staticmethod
+    def _materialize_inferred_to_delta(
+        tm,
+        task_id: str,
+        label: str,
+        settings,
+        domain_snap: DomainSnapshot,
+        result,
+        result_dict: Dict[str, Any],
+        mat_table: str,
+    ) -> None:
+        """Replace the Delta table *mat_table* with the inferred triples."""
+        from back.core.helpers import get_databricks_client
+        from back.core.reasoning import ReasoningService
+        from back.objects.digitaltwin.build.TwinInferredMaterialize import (
+            TwinInferredMaterialize,
+        )
+
+        tm.update_progress(task_id, 95, f"Materialising to {mat_table}...")
+        triples = TwinInferredMaterialize.from_inferred(result.inferred_triples)
+        if not triples:
+            return
+        try:
+            client = get_databricks_client(domain_snap, settings)
+            if client is None:
+                logger.warning(
+                    "%s %s: cannot materialise — no credentials", label, task_id
+                )
+                return
+            count = ReasoningService.materialize_to_delta(client, mat_table, triples)
+            result_dict["materialize_count"] = count
+            result_dict["materialize_table"] = mat_table
+            logger.info(
+                "%s %s: materialised %d triples to %s", label, task_id, count, mat_table
+            )
+        except Exception as mat_err:
+            logger.exception(
+                "%s %s: materialisation failed: %s", label, task_id, mat_err
+            )
+            result_dict["materialize_error"] = str(mat_err)
+
+    @staticmethod
     def run_inference_task(
         tm,
         task_id: str,
@@ -448,9 +542,7 @@ class TwinBackgroundTasks:
         build_kind: str = "session",
     ) -> None:
         """Run ReasoningService phases; ``options`` drive append/materialize."""
-        from back.core.helpers import get_databricks_client, is_uri
         from back.core.reasoning import ReasoningService
-        from back.core.reasoning.results.ReasoningResult import ReasoningResult as _RR
         from back.core.graphdb import get_graphdb
 
         is_api = build_kind == "api"
@@ -521,81 +613,32 @@ class TwinBackgroundTasks:
             if is_api:
                 result_dict["violations_count"] = len(result.violations)
 
-            if options.get("append_graph") and result.inferred_triples:
-                tm.update_progress(
-                    task_id, 92, "Appending inferred triples to graph..."
-                )
-                try:
-                    graph_store = get_graphdb(domain_snap, settings, for_write=True)
-                    if graph_store is None:
-                        logger.warning(
-                            "%s %s: cannot append to graph — store unavailable",
-                            label,
-                            task_id,
-                        )
-                        result_dict["append_graph_error"] = "Graph store not available"
-                    else:
-                        append_count = ReasoningService(
-                            domain_snap, graph_store
-                        ).materialize_inferred(
-                            _RR(inferred_triples=result.inferred_triples)
-                        )
-                        result_dict["append_graph_count"] = append_count
-                        logger.info(
-                            "%s %s: appended %d triples to graph",
-                            label,
-                            task_id,
-                            append_count,
-                        )
-                except Exception as ag_err:
-                    logger.exception(
-                        "%s %s: append to graph failed: %s", label, task_id, ag_err
-                    )
-                    result_dict["append_graph_error"] = str(ag_err)
-
             mat_table = (options.get("materialize_table") or "").strip()
-            if (
+            materialize_delta = bool(
                 options.get("materialize")
                 and mat_table
                 and len(mat_table.split(".")) == 3
-            ):
-                tm.update_progress(task_id, 95, f"Materialising to {mat_table}...")
-
-                triples = [
-                    {"subject": t.subject, "predicate": t.predicate, "object": t.object}
-                    for t in result.inferred_triples
-                    if is_uri(t.subject) and is_uri(t.predicate) and is_uri(t.object)
-                ]
-                if triples:
-                    try:
-                        client = get_databricks_client(domain_snap, settings)
-                        if client is None:
-                            logger.warning(
-                                "%s %s: cannot materialise — no credentials",
-                                label,
-                                task_id,
-                            )
-                        else:
-                            count = ReasoningService.materialize_to_delta(
-                                client, mat_table, triples
-                            )
-                            result_dict["materialize_count"] = count
-                            result_dict["materialize_table"] = mat_table
-                            logger.info(
-                                "%s %s: materialised %d triples to %s",
-                                label,
-                                task_id,
-                                count,
-                                mat_table,
-                            )
-                    except Exception as mat_err:
-                        logger.exception(
-                            "%s %s: materialisation failed: %s",
-                            label,
-                            task_id,
-                            mat_err,
-                        )
-                        result_dict["materialize_error"] = str(mat_err)
+            )
+            # On a Lakehouse backend the graph store's inferred table IS the
+            # Delta target: one replace-write through the graph path replaces
+            # the append + DELETE/INSERT pair (which wiped other companion rows).
+            collapsed_delta = False
+            if options.get("append_graph") and result.inferred_triples:
+                collapsed_delta = TwinBackgroundTasks._append_inferred_to_graph(
+                    tm,
+                    task_id,
+                    label,
+                    settings,
+                    domain_snap,
+                    result,
+                    result_dict,
+                    mat_table if materialize_delta else "",
+                )
+            if materialize_delta and not collapsed_delta:
+                TwinBackgroundTasks._materialize_inferred_to_delta(
+                    tm, task_id, label, settings, domain_snap, result,
+                    result_dict, mat_table,
+                )
 
             msg = f"Inference complete: {len(result.inferred_triples)} inferred"
             if is_api:

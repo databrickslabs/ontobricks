@@ -423,9 +423,11 @@ _LIT_T = _T("http://ex.org/s", "http://ex.org/p", "literal")
 
 
 def _infer(options, *, build_kind="scheduled", graphdb_returns=(), client="default",
-           triples=(_URI_T,), violations=(), delta_exc=None, swrl_calls=()):
+           triples=(_URI_T,), violations=(), delta_exc=None, swrl_calls=(),
+           shares_table=False, append_exc=None):
     tm = MagicMock()
     svc = MagicMock()
+    svc.shares_inferred_table.return_value = shares_table
 
     def _full(opts, progress_callback=None):
         for call in swrl_calls:
@@ -434,6 +436,7 @@ def _infer(options, *, build_kind="scheduled", graphdb_returns=(), client="defau
 
     svc.run_full_reasoning.side_effect = _full
     svc.materialize_inferred.return_value = len(triples)
+    svc.materialize_inferred.side_effect = append_exc
     get_graphdb = MagicMock(side_effect=list(graphdb_returns) or None,
                             return_value=MagicMock())
     client_obj = MagicMock() if client == "default" else client
@@ -489,11 +492,64 @@ class TestInferenceTaskBranches:
         tm.fail_task.assert_not_called()
         assert tm.complete_task.call_args.kwargs["result"]["materialize_error"] == "UC denied"
 
-    def test_materialize_skips_literal_only_results(self):
+    def test_append_and_materialize_to_the_same_table_write_once_with_replace(self):
+        # Lakehouse backend: the graph store's inferred table IS the Delta
+        # target. One replace-write through the graph path stands in for the
+        # append + DELETE/INSERT pair (which used to wipe other companion rows).
+        tm, cls, svc, _g = _infer(
+            {"append_graph": True, "materialize": True, "materialize_table": "c.s.inf"},
+            graphdb_returns=[MagicMock(), MagicMock()],
+            shares_table=True,
+        )
+        cls.materialize_to_delta.assert_not_called()
+        svc.materialize_inferred.assert_called_once()
+        assert svc.materialize_inferred.call_args.kwargs == {"replace": True}
+        result = tm.complete_task.call_args.kwargs["result"]
+        assert result["append_graph_count"] == 1
+        assert result["materialize_count"] == 1
+        assert result["materialize_table"] == "c.s.inf"
+
+    def test_append_and_materialize_to_distinct_tables_keep_both_writes(self):
+        tm, cls, svc, _g = _infer(
+            {"append_graph": True, "materialize": True, "materialize_table": "c.s.export"},
+            graphdb_returns=[MagicMock(), MagicMock()],
+        )
+        cls.materialize_to_delta.assert_called_once()
+        assert svc.materialize_inferred.call_args.kwargs == {"replace": False}
+        result = tm.complete_task.call_args.kwargs["result"]
+        assert result["append_graph_count"] == 1
+        assert result["materialize_count"] == 1
+
+    def test_failed_graph_append_falls_back_to_the_delta_write(self):
+        tm, cls, *_ = _infer(
+            {"append_graph": True, "materialize": True, "materialize_table": "c.s.inf"},
+            graphdb_returns=[MagicMock(), MagicMock()],
+            shares_table=True,
+            append_exc=RuntimeError("graph read-only"),
+        )
+        cls.materialize_to_delta.assert_called_once()
+        result = tm.complete_task.call_args.kwargs["result"]
+        assert result["append_graph_error"] == "graph read-only"
+        assert result["materialize_count"] == 1
+
+    def test_materialize_writes_literal_only_results(self):
+        # #236: rule outputs with literal objects must be materialised, not skipped.
         tm, cls, *_ = _infer(
             {"materialize": True, "materialize_table": "c.s.t"}, triples=(_LIT_T,)
         )
-        cls.materialize_to_delta.assert_not_called()
+        cls.materialize_to_delta.assert_called_once()
+        written = cls.materialize_to_delta.call_args.args[2]
+        assert [t["object"] for t in written] == ["literal"]
+
+    def test_materialize_drops_batch_placeholder_and_empty_object_triples(self):
+        batch_t = _T("(batch)", "http://ex.org/p", "3")
+        empty_t = _T("http://ex.org/s", "http://ex.org/p", "")
+        tm, cls, *_ = _infer(
+            {"materialize": True, "materialize_table": "c.s.t"},
+            triples=(batch_t, empty_t, _LIT_T),
+        )
+        written = cls.materialize_to_delta.call_args.args[2]
+        assert [t["object"] for t in written] == ["literal"]
 
     def test_api_run_keeps_violations_and_counts_them_in_the_message(self):
         tm, *_ = _infer({"swrl": True}, build_kind="api", violations=("v1", "v2"))

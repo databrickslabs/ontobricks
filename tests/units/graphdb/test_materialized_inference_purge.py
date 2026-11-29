@@ -164,3 +164,28 @@ def test_lakebase_purge_surfaces_adjacency_rebuild_failure():
     ):
         with pytest.raises(RuntimeError, match="adjacency failed"):
             store.purge_materialized_triples("sales_V3")
+
+
+def test_delta_replace_creates_then_truncates_inferred_companion_and_raises_on_failure():
+    client = MagicMock()
+    store = DeltaFlatStore(client, domain=MagicMock(), settings=MagicMock())
+
+    with (
+        patch.object(
+            store, "_ensure_companion_objects", return_value="cat.sch.sales_inferred"
+        ) as ensure,
+        patch("back.core.graphdb.delta.DeltaFlatStore.materialize.run_sql") as run_sql,
+    ):
+        assert store.replace_inferred_companion("sales_V3") == "cat.sch.sales_inferred"
+        ensure.assert_called_once_with("sales_V3")
+        assert "cat.sch.sales_inferred" in run_sql.call_args.args[1]
+
+        run_sql.side_effect = RuntimeError("warehouse down")
+        with pytest.raises(RuntimeError):
+            store.replace_inferred_companion("sales_V3")
+
+
+def test_delta_inferred_table_fqn_exposes_the_writable_companion():
+    store = DeltaFlatStore(MagicMock(), domain=MagicMock(), settings=MagicMock())
+    with patch.object(store, "_writable_table_fqn", return_value="c.s.x_inferred"):
+        assert store.inferred_table_fqn("x_V1") == "c.s.x_inferred"
