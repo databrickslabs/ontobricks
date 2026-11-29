@@ -11,6 +11,18 @@ Center and the Sphinx site include the same files, grouped the same way.
 **New here?** [Get Started](getting-started.md) → [Examples](examples.md) →
 [User Guide](user-guide.md).
 
+## What's new in 0.9.4
+
+Patch on 0.9.3. Full details:
+[Release notes V0.9.4](../releases/ReleaseNotes_V0.9.4.md).
+
+| Feature | Where it is documented |
+|---------|------------------------|
+| Axiom-driven graph reasoning (`propertyChain` transitivity, `owl:inverseOf` expansion) | [User Guide](user-guide.md), [Architecture](architecture.md), [Backend](backend.md) |
+| Rule outputs with literal objects; Aggregate result class; no double write on Lakehouse | [User Guide](user-guide.md) |
+| Cohort live previews bounded on large graphs (100k triples) | [Advanced features](advanced_features.md) |
+| Graph Chat Depth is a hard limit; truncation reported | [User Guide](user-guide.md) |
+
 ## What's new in 0.9.3
 
 Patch on 0.9.2. Full details:
@@ -144,6 +156,7 @@ Project overview: root [README](../README.md).
 ## Quick links
 
 - [Main README](../README.md)
+- [Release notes V0.9.4](../releases/ReleaseNotes_V0.9.4.md)
 - [Release notes V0.9.3](../releases/ReleaseNotes_V0.9.3.md)
 - [Release notes V0.9.2](../releases/ReleaseNotes_V0.9.2.md)
 - [Roadmap November 2026](../releases/Roadmap_2026-11.md)

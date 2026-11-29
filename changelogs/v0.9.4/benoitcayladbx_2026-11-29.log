@@ -114,3 +114,28 @@ Modified files:
 - changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9779 passed, 337 skipped, 8 deselected.
+
+## docs: 0.9.4 README "What's new", release notes and user docs
+
+Context: release-prep documentation for 0.9.4 after the reasoning, Materialise,
+cohort-preview and Graph Chat fixes landed.
+
+Changes:
+1. README.md — "What's new in 0.9.4" section above 0.9.3, linking the new release notes.
+2. releases/ReleaseNotes_V0.9.4.md (new) — release notes following the V0.9.3 structure.
+3. docs/README.md — "What's new in 0.9.4" table and release-notes quick link.
+4. docs/user-guide.md — axiom-driven reasoning (propertyChain, inverseOf), full rule
+   materialisation (literal objects, aggregate result class), Lakehouse single
+   replace-write, Graph Chat Depth as a hard limit.
+5. docs/advanced_features.md — cohort live-preview limit (100k triples) and what is
+   not covered yet.
+
+Modified files:
+- README.md
+- releases/ReleaseNotes_V0.9.4.md (new)
+- docs/README.md
+- docs/user-guide.md
+- docs/advanced_features.md
+- changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9779 passed, 337 skipped, 8 deselected (docs-only change).

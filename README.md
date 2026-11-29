@@ -27,6 +27,17 @@
 
 ---
 
+### What's new in 0.9.4
+
+- **OWL axioms drive graph reasoning**: a self `propertyChain` makes a property transitive and `owl:inverseOf` expands to the missing reverse triples (SQL `NOT EXISTS`, Delta and Lakebase; Neo4j logs a no-op).
+- **Rule outputs are fully materialised**: SWRL / Decision Table / Aggregate triples with literal objects are no longer dropped, and Aggregate rules now type their *Result entity*.
+- **No more double-written inferences** on Lakehouse when both *Write to Delta* and *Append to graph* target the `…_inferred` table.
+- **Cohort designer can't take the app down**: live counters, path trace and sample values are bounded on large graphs (above 100k triples they show `—` instead of loading the whole graph) — fixes the 502 storms from #248.
+- **Graph Chat honours the Depth setting** and reports truncated or partial results instead of presenting them as complete (#252).
+- **Housekeeping**: refreshed `CONTRIBUTORS.md` and third-party licenses (`owlrl` W3C license corrected).
+
+Full details are in the [Release Notes](releases/ReleaseNotes_V0.9.4.md).
+
 ### What's new in 0.9.3
 
 - **Hierarchy instance IRI scope**: opt-in root-class URIs so a parent and subclass mapped with the same business id share one Knowledge Graph node.
