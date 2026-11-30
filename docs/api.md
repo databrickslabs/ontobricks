@@ -1183,12 +1183,12 @@ Requires `ONTOBRICKS_EVOLUTION_ENABLED=true` and the Lakebase registry. Every re
 |--------|------|---------|
 | GET | `/evolution/capabilities` | Feature flag, graph backend support, `assistant` (an LLM is selected) |
 | POST | `/evolution/intent/suggest` | Body `domain`, `parent_version`, `question`. Returns a suggested `intent`, `citations` (verified page quotes), `ambiguities`, `notes`, and `agent` (model, usage, pages read). Nothing is stored |
-| GET / POST | `/evolution/runs` | List runs; create a run (`parent_version`, `intent`, `question`, `idempotency_key`, optional `suggestion` to record whether the intent was kept as suggested) |
+| GET / POST | `/evolution/runs` | List runs (also marks runs whose worker stopped as INTERRUPTED and drops the temporary tables they left); create a run (`parent_version`, `intent`, `question`, `idempotency_key`, optional `suggestion` to record whether the intent was kept as suggested) |
 | GET / DELETE | `/evolution/runs/{id}` | Run state; delete a run and its run-owned graph tables |
 | PATCH | `/evolution/runs/{id}/intent` | Replace the intent (clears coverage, proposal and evaluation) |
 | POST | `/evolution/runs/{id}/assess` | Coverage check |
 | POST | `/evolution/runs/{id}/proposal` | Rule-based proposal; `source: "agent"` for assistant alternatives; `operations` to validate a builder's edit; `selected: i` to switch alternative (and confirm the join when several are valid) |
-| POST | `/evolution/runs/{id}/evaluate` | 202; builds both arms and compares answers (`expected_ids`, or `gold_table` + `target_question_id`, optional `checks`). Poll the run |
+| POST | `/evolution/runs/{id}/evaluate` | 202; builds both arms and compares answers (`expected_ids`, or `gold_table` + `target_question_id`, optional `checks`), then drops the arm tables. Poll the run |
 | GET | `/evolution/runs/{id}/results` | Per-question, per-arm results |
 | POST | `/evolution/runs/{id}/accept` | Next DRAFT version from a PASS run (idempotent) |
 | POST | `/evolution/runs/{id}/cleanup` | Drop run-owned graph tables, keep the run |

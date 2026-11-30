@@ -8,6 +8,16 @@ both arms into run-owned graphs, re-reads the versions (a change makes the
 run INCONCLUSIVE), runs the same path queries on both arms, appends one
 result row per question and arm, and stores the decision.
 
+The arm graphs are scratch space: the decision, the answers and the
+evaluation hash are stored on the run, so the run-owned relations are
+dropped when the evaluation ends, whatever the outcome. Each arm's relation
+names are written to the manifest before its build starts, so a worker that
+dies mid-build still leaves a record ``sweep_interrupted`` can drop.
+
+Cancellation is checked before each arm build, after the builds and before
+each question. A Delta build already running is not interrupted (the build
+pipeline has no cancellation point); the cancel takes effect when it ends.
+
 Only PASS lets a candidate be accepted. Store errors, truncated answers and
 drifting sources are INCONCLUSIVE, never a pass.
 """
@@ -87,65 +97,13 @@ class EvaluationService:
         self, run_id: str, revision: int, body: Dict[str, Any], *, task_id: str = ""
     ) -> Dict[str, Any]:
         run = self._svc.get_run(run_id)
-        if run["status"] not in _EVALUABLE:
-            raise ConflictError(f"A {run['status']} run cannot be evaluated")
-        validation = (run.get("proposal") or {}).get("validation") or {}
-        if not validation.get("passed") or not (run.get("candidate") or {}).get(
-            "ontology"
-        ):
-            raise ValidationError("Only a validated proposal can be evaluated")
-        proposal = run.get("proposal") or {}
-        if proposal.get("needs_choice") and not proposal.get("choice_confirmed"):
-            raise ValidationError(
-                "Several joins are valid in the data: choose the one the business "
-                "means before evaluating"
-            )
-        if run["cancel_requested"]:
-            raise ConflictError("The run was cancelled")
+        self._require_evaluable(run)
         self._svc.ensure_parent_unchanged(run)
         gold_table = str(body.get("gold_table") or "")
         if gold_table:
             split_fqn(gold_table)
-        target = {
-            "question_id": str(body.get("target_question_id") or "target"),
-            "role": "target",
-            "intent": run["intent"],
-            "expected_ids": self._expected(
-                body.get("expected_ids"), gold_table, body.get("target_question_id")
-            ),
-        }
-        if target["expected_ids"] is None:
-            raise ValidationError(
-                "Give the expected answer for the question, inline or from a gold table"
-            )
-        checks = list(body.get("checks") or [])
-        if len(checks) > MAX_CHECKS:
-            raise ValidationError(f"At most {MAX_CHECKS} protected questions")
-        questions = [target]
-        for i, check in enumerate(checks):
-            qid = str(check.get("question_id") or f"check_{i + 1}")
-            questions.append(
-                {
-                    "question_id": qid,
-                    "role": "protected",
-                    "intent": Intent.from_dict(check.get("intent") or {}).to_dict(),
-                    "expected_ids": self._expected(
-                        check.get("expected_ids"),
-                        gold_table,
-                        check.get("question_id") if gold_table else None,
-                    ),
-                }
-            )
-        # Authorize in the request context: the worker builds as the app.
-        document = self._svc.read_parent(run["parent_version"])
-        sl = parent_slice(document, run["parent_version"])
-        cand = run["candidate"]
-        tables = sorted(
-            set(source_tables(sl.get("ontology") or {}, sl.get("assignment") or {}))
-            | set(source_tables(cand["ontology"], cand["assignment"]))
-        )
-        for table in tables:
-            self._probe.columns(table)
+        questions = self._questions(run, body, gold_table)
+        tables = self._authorize(run)
         return self._svc.update(
             run_id,
             revision,
@@ -163,6 +121,68 @@ class EvaluationService:
                 "touch_heartbeat": True,
             },
         )
+
+    @staticmethod
+    def _require_evaluable(run: Dict[str, Any]) -> None:
+        if run["status"] not in _EVALUABLE:
+            raise ConflictError(f"A {run['status']} run cannot be evaluated")
+        proposal = run.get("proposal") or {}
+        validation = proposal.get("validation") or {}
+        if not validation.get("passed") or not (run.get("candidate") or {}).get(
+            "ontology"
+        ):
+            raise ValidationError("Only a validated proposal can be evaluated")
+        if proposal.get("needs_choice") and not proposal.get("choice_confirmed"):
+            raise ValidationError(
+                "Several joins are valid in the data: choose the one the business "
+                "means before evaluating"
+            )
+        if run["cancel_requested"]:
+            raise ConflictError("The run was cancelled")
+
+    def _questions(self, run, body, gold_table: str) -> List[Dict[str, Any]]:
+        """The run's question plus up to MAX_CHECKS protected ones, with answers."""
+        target = {
+            "question_id": str(body.get("target_question_id") or "target"),
+            "role": "target",
+            "intent": run["intent"],
+            "expected_ids": self._expected(
+                body.get("expected_ids"), gold_table, body.get("target_question_id")
+            ),
+        }
+        if target["expected_ids"] is None:
+            raise ValidationError(
+                "Give the expected answer for the question, inline or from a gold table"
+            )
+        checks = list(body.get("checks") or [])
+        if len(checks) > MAX_CHECKS:
+            raise ValidationError(f"At most {MAX_CHECKS} protected questions")
+        return [target] + [
+            {
+                "question_id": str(check.get("question_id") or f"check_{i + 1}"),
+                "role": "protected",
+                "intent": Intent.from_dict(check.get("intent") or {}).to_dict(),
+                "expected_ids": self._expected(
+                    check.get("expected_ids"),
+                    gold_table,
+                    check.get("question_id") if gold_table else None,
+                ),
+            }
+            for i, check in enumerate(checks)
+        ]
+
+    def _authorize(self, run: Dict[str, Any]) -> List[str]:
+        """Probe every source as the caller (the worker later builds as the app)."""
+        document = self._svc.read_parent(run["parent_version"])
+        sl = parent_slice(document, run["parent_version"])
+        cand = run["candidate"]
+        tables = sorted(
+            set(source_tables(sl.get("ontology") or {}, sl.get("assignment") or {}))
+            | set(source_tables(cand["ontology"], cand["assignment"]))
+        )
+        for table in tables:
+            self._probe.columns(table)
+        return tables
 
     def _expected(self, inline, gold_table: str, question_id) -> Optional[List[str]]:
         if inline is not None:
@@ -187,11 +207,13 @@ class EvaluationService:
     def execute(self, run_id: str) -> Dict[str, Any]:
         run = self._svc.get_run(run_id)
         evaluation = dict(run.get("evaluation") or {})
+        domains: Dict[str, Any] = {}
         try:
-            outcome = self._evaluate(run, evaluation)
+            outcome = self._evaluate(run, evaluation, domains)
         except _Cancelled:
-            return self._write(
+            return self._finish(
                 run_id,
+                domains,
                 {
                     "status": RunStatus.CANCELLED.value,
                     "evaluation": {**evaluation, "decision": Decision.CANCELLED.value},
@@ -203,8 +225,9 @@ class EvaluationService:
         except Exception as exc:  # noqa: BLE001 — the run must not stay RUNNING
             logger.exception("Evolve evaluation %s failed", run_id)
             outcome = self._inconclusive(evaluation, "evaluation_error", exc)
-        return self._write(
+        return self._finish(
             run_id,
+            domains,
             {
                 "status": RunStatus.EVALUATED.value,
                 "stage": "evaluation",
@@ -213,6 +236,55 @@ class EvaluationService:
                 "error": outcome.get("error", ""),
             },
         )
+
+    def _finish(self, run_id, domains, changes: Dict[str, Any]) -> Dict[str, Any]:
+        """Drop the arm graphs, then store the outcome in the same write."""
+        manifest = dict(self._svc.get_run(run_id).get("manifest") or {})
+        domain = next(iter(domains.values()), None)
+        if domain is not None and manifest.get("builds"):
+            manifest = self.drop_relations(domain, manifest)
+        return self._write(run_id, {**changes, "manifest": manifest})
+
+    def drop_relations(self, domain: Any, manifest: Dict[str, Any]) -> Dict[str, Any]:
+        """Drop the manifest's run-owned relations; returns the updated manifest."""
+        builds = manifest.get("builds") or []
+        dropped = self._builder.drop(domain, builds)
+        left = [
+            fqn
+            for fqn in CandidateBuilder.owned_relations(builds)
+            if fqn not in dropped
+        ]
+        return {
+            **manifest,
+            "dropped": sorted(set(manifest.get("dropped") or []) | set(dropped)),
+            "relations_left": left,
+            "relations_dropped_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    def sweep_interrupted(self, domain: Any) -> int:
+        """Drop the arm graphs of runs a dead worker left INTERRUPTED or CANCELLED."""
+        swept = 0
+        for run in self._svc.list_runs():
+            manifest = run.get("manifest") or {}
+            if (
+                run["status"] not in ("INTERRUPTED", RunStatus.CANCELLED.value)
+                or not manifest.get("builds")
+                or (
+                    manifest.get("relations_dropped_at")
+                    and not manifest.get("relations_left")
+                )
+            ):
+                continue
+            try:
+                self._svc.update(
+                    run["id"],
+                    run["revision"],
+                    {"manifest": self.drop_relations(domain, manifest)},
+                )
+                swept += 1
+            except OntoBricksError as exc:
+                logger.warning("Evolve sweep skipped %s: %s", run["id"], exc)
+        return swept
 
     @staticmethod
     def _inconclusive(evaluation, code: str, exc: Exception) -> Dict[str, Any]:
@@ -227,35 +299,30 @@ class EvaluationService:
             "finished_at": datetime.now(timezone.utc).isoformat(),
         }
 
+    def _record_builds(self, run_id: str, builds: List[Dict[str, Any]]) -> None:
+        manifest = dict(self._svc.get_run(run_id).get("manifest") or {})
+        for key in ("dropped", "relations_left", "relations_dropped_at"):
+            manifest.pop(key, None)
+        self._write(
+            run_id,
+            {"manifest": {**manifest, "builds": builds}, "touch_heartbeat": True},
+        )
+
     def _evaluate(
-        self, run: Dict[str, Any], evaluation: Dict[str, Any]
+        self, run: Dict[str, Any], evaluation: Dict[str, Any], domains: Dict[str, Any]
     ) -> Dict[str, Any]:
         run_id = run["id"]
         self._svc.ensure_parent_unchanged(run)
         document = self._svc.read_parent(run["parent_version"])
         tables = evaluation.get("source_tables") or []
         before = {t: self._probe.table_version(t) for t in tables}
-        domains, builds = {}, []
-        for arm in ARMS:
-            self._check_cancel(run_id)
-            domains[arm] = self._builder.arm_domain(
-                document, run, arm, self._svc.folder
-            )
-            builds.append(self._builder.build(domains[arm], run_id, arm))
-            self._write(
-                run_id,
-                {
-                    "manifest": {**run["manifest"], "builds": builds},
-                    "touch_heartbeat": True,
-                },
-            )
+        builds = self._build_arms(run, document, domains)
         after = {t: self._probe.table_version(t) for t in tables}
-        self._check_cancel(run_id)
         queries = {arm: self._query_factory(domains[arm]) for arm in ARMS}
-        questions = [
-            self._question(run_id, q, domains, queries)
-            for q in (evaluation.get("request") or {}).get("questions") or []
-        ]
+        questions = []
+        for q in (evaluation.get("request") or {}).get("questions") or []:
+            self._check_cancel(run_id)
+            questions.append(self._question(run_id, q, domains, queries))
         reasons: List[str] = []
         if before != after:
             reasons.append("source_changed_between_arms")
@@ -289,6 +356,26 @@ class EvaluationService:
             "evaluation_hash": evaluation_hash(payload),
             "finished_at": datetime.now(timezone.utc).isoformat(),
         }
+
+    def _build_arms(self, run, document, domains) -> List[Dict[str, Any]]:
+        run_id = run["id"]
+        builds: List[Dict[str, Any]] = []
+        for arm in ARMS:
+            self._check_cancel(run_id)
+            domains[arm] = self._builder.arm_domain(
+                document, run, arm, self._svc.folder
+            )
+            # Record the names first so a worker that dies mid-build can be swept.
+            self._record_builds(
+                run_id, builds + [self._builder.relations(domains[arm], arm)]
+            )
+            try:
+                builds.append(self._builder.build(domains[arm], run_id, arm))
+            except Exception:
+                self._check_cancel(run_id)
+                raise
+            self._record_builds(run_id, builds)
+        return builds
 
     def _question(self, run_id, q, domains, queries) -> Dict[str, Any]:
         intent = Intent.from_dict(q["intent"])

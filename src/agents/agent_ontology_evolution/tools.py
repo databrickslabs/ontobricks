@@ -288,6 +288,11 @@ def _rejected(state: Dict[str, Any], errors: List[str]) -> str:
     return _dump({"ok": False, "errors": errors, "attempts_left": max(left, 0)})
 
 
+def _cites(citations: List[Dict[str, Any]], phrase: str) -> bool:
+    """A kept quote that talks about the ambiguous phrase itself."""
+    return any(phrase.lower() in str(c.get("quote") or "").lower() for c in citations)
+
+
 @trace_tool("ontology_evolution:submit_intent")
 def tool_submit_intent(
     ctx: ToolContext,
@@ -314,6 +319,16 @@ def tool_submit_intent(
         # check, so it must come from the question's organisation, not a guess.
         intent_out["path_hint"] = []
         notes.append("path_hint_dropped_without_citation")
+    phrase = IntentValidator(state["index"]).ambiguous_output(
+        parsed, state.get("question", "")
+    )
+    if phrase and not _cites(kept, phrase):
+        # Picking one of two classes the words fit equally is a guess; leave
+        # it to coverage, which reports the phrase as ambiguous.
+        intent_out["output_class"] = None
+        if phrase not in intent_out["mentions"]:
+            intent_out["mentions"] = [phrase] + list(intent_out["mentions"])
+        notes.append(f"output_class_ambiguous:{phrase}")
     state["submission"] = {
         "intent": intent_out,
         "ambiguities": [str(a)[:300] for a in (ambiguities or []) if str(a).strip()][

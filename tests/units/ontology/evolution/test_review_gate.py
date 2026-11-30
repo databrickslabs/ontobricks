@@ -11,7 +11,7 @@ from back.core.errors import ValidationError
 from back.objects.ontology.evolution import design_hash
 from back.objects.registry.PermissionService import ROLE_BUILDER
 from back.objects.registry.RegistryCfg import RegistryCfg
-from tests.units.registry._v090_fake_pg import (  # noqa: F401
+from tests.units.registry._fake_pg import (  # noqa: F401
     QSCHEMA,
     FakeDB,
     fake_psycopg,

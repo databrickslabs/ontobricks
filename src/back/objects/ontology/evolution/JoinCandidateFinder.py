@@ -92,10 +92,13 @@ class JoinCandidateFinder:
             ) == key_stem(et["id_column"]):
                 add(column, et["id_column"], "key_name_match")
         self._value_overlap_candidates(src_cols, tgt_cols, es, et, add)
+        return self._profiled(list(found.values()), et)
 
+    def _profiled(self, found: List[Dict[str, Any]], et) -> List[Dict[str, Any]]:
+        """Profile each join on the data; value-overlap guesses must also hold."""
         target_ids_unique = self._probe.key_is_unique(et["table"], et["id_column"])
         out = []
-        for cand in found.values():
+        for cand in found:
             cand["profile"] = self._probe.join_profile(
                 cand["source_table"],
                 cand["source_column"],

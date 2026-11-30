@@ -83,32 +83,9 @@ class EvolutionPipeline:
             raise ValidationError("Run the coverage check first")
         document, index = self._parent(run)
         if operations is not None:
-            proposal = {
-                "schema_version": ProposalBuilder.SCHEMA_VERSION,
-                "source": "manual",
-                "selected": 0,
-                "alternatives": [
-                    {
-                        "operations": operations,
-                        "rationale": "Edited by a builder.",
-                        "evidence_ids": [],
-                    }
-                ],
-            }
+            proposal = self._manual(operations)
         elif suggestion is not None:
-            proposal = ProposalBuilder(index).from_suggestion(coverage, suggestion)
-            if proposal is None:
-                raise ValidationError(
-                    "Nothing to propose for this question",
-                    detail=str(coverage.get("decision_hint")),
-                )
-            if not proposal["alternatives"]:
-                raise ValidationError(
-                    "None of the agent's alternatives could be used",
-                    detail=", ".join(r["reason"] for r in proposal["rejected"])
-                    or "no alternatives",
-                )
-            proposal["agent"] = dict(suggestion.get("meta") or {})
+            proposal = self._from_suggestion(index, coverage, suggestion)
         else:
             proposal = ProposalBuilder(index).build(coverage)
             if proposal is None:
@@ -117,6 +94,38 @@ class EvolutionPipeline:
                     detail=str(coverage.get("decision_hint")),
                 )
         return self._validate_and_store(run, revision, document, coverage, proposal)
+
+    @staticmethod
+    def _manual(operations: List[Dict[str, Any]]) -> Dict[str, Any]:
+        return {
+            "schema_version": ProposalBuilder.SCHEMA_VERSION,
+            "source": "manual",
+            "selected": 0,
+            "alternatives": [
+                {
+                    "operations": operations,
+                    "rationale": "Edited by a builder.",
+                    "evidence_ids": [],
+                }
+            ],
+        }
+
+    @staticmethod
+    def _from_suggestion(index, coverage, suggestion) -> Dict[str, Any]:
+        proposal = ProposalBuilder(index).from_suggestion(coverage, suggestion)
+        if proposal is None:
+            raise ValidationError(
+                "Nothing to propose for this question",
+                detail=str(coverage.get("decision_hint")),
+            )
+        if not proposal["alternatives"]:
+            raise ValidationError(
+                "None of the agent's alternatives could be used",
+                detail=", ".join(r["reason"] for r in proposal["rejected"])
+                or "no alternatives",
+            )
+        proposal["agent"] = dict(suggestion.get("meta") or {})
+        return proposal
 
     def select(self, run_id: str, revision: int, selected: int) -> Dict[str, Any]:
         """Switch to another alternative of the current proposal and re-validate it."""

@@ -29,6 +29,8 @@ Submodules
   — what-if simulation definitions and run trace mixin.
 - :mod:`back.objects.registry.store.lakebase.EvolutionRuns`
   — Ontology Evolve run state and per-question results mixin.
+  Bases: :mod:`~.EvolutionAccept` (accept, review gate) and
+  :mod:`~.EvolutionSchema` (DDL, row mapping).
 - :mod:`back.objects.registry.store.lakebase.Catalog`
   — domain folders, versions, and permissions mixin.
 - :mod:`back.objects.registry.store.lakebase.Schedules`
@@ -57,7 +59,9 @@ from .Collab import Collab
 from .DetectRuns import DetectRuns
 from .Documents import Documents
 from .EditLocks import EditLocks
+from .EvolutionAccept import EvolutionAccept
 from .EvolutionRuns import EvolutionRuns
+from .EvolutionSchema import EvolutionSchema
 from .GlobalConfig import GlobalConfig
 from .ReviewEvents import ReviewEvents
 from .Schedules import Schedules
@@ -74,7 +78,9 @@ __all__ = [
     "DetectRuns",
     "Documents",
     "EditLocks",
+    "EvolutionAccept",
     "EvolutionRuns",
+    "EvolutionSchema",
     "GlobalConfig",
     "ReviewEvents",
     "Schedules",

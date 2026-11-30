@@ -1,6 +1,6 @@
 """Real SQL of the Ontology Evolve run store (``EvolutionRuns`` mixin).
 
-Driven through the scripted cursor from ``_v090_fake_pg``: idempotent
+Driven through the scripted cursor from ``_fake_pg``: idempotent
 creation, compare-and-swap updates, loud failures, bind parameters, and
 parity between the lazy DDL and ``schema.sql``.
 """
@@ -16,7 +16,7 @@ import pytest
 from back.core.errors import ConflictError, InfrastructureError, NotFoundError
 from back.objects.registry.store.lakebase.EvolutionRuns import EvolutionRuns
 
-from ._v090_fake_pg import (
+from ._fake_pg import (
     QSCHEMA,
     REGISTRY_ID,
     FakeDB,
@@ -31,6 +31,7 @@ SCHEMA_SQL = (
     Path(__file__).resolve().parents[3]
     / "src/back/objects/registry/store/lakebase/schema.sql"
 )
+PERMS_SH = Path(__file__).resolve().parents[3] / "scripts/bootstrap/lakebase-perms.sh"
 
 
 def _row(**over):
@@ -228,26 +229,28 @@ class TestReadsAndResults:
         assert call.params == (REGISTRY_ID, 300)
 
 
-def _columns(ddl: str, table: str) -> list[str]:
-    body = re.search(
-        rf"CREATE TABLE IF NOT EXISTS \S*{table} \((.*?)\n\s*\)", ddl, re.S
-    ).group(1)
-    cols = []
-    for line in body.splitlines():
-        token = line.strip().split(" ")[0]
-        if (
-            token
-            and token.islower()
-            and token not in {"primary", "unique", "references"}
-        ):
-            cols.append(token)
-    return cols
+_CREATE = re.compile(r"CREATE (?:TABLE|INDEX) IF NOT EXISTS (\S+)")
 
 
-@pytest.mark.parametrize("table", ["evolution_runs", "evolution_results"])
-def test_lazy_ddl_matches_schema_sql(table):
-    lazy = "\n".join(EvolutionRuns.evolution_ddl("s"))
-    assert _columns(lazy, table) == _columns(SCHEMA_SQL.read_text(), table)
+def _evolution_statements(ddl: str, prefix: str) -> list[str]:
+    """Every evolution CREATE statement, schema prefix removed, whitespace folded."""
+    out = []
+    for chunk in ddl.replace(prefix, "").split(";"):
+        chunk = re.sub(r"--[^\n]*", "", chunk)
+        match = _CREATE.search(chunk)
+        if match and "evolution_" in match.group(1):
+            out.append(" ".join(chunk[match.start() :].split()))
+    return out
+
+
+def test_ddl_is_identical_in_all_three_places():
+    """schema.sql, lakebase-perms.sh Step 2b and the lazy DDL must not drift."""
+    lazy = _evolution_statements(";\n".join(EvolutionRuns.evolution_ddl('"S"')), '"S".')
+    schema = _evolution_statements(SCHEMA_SQL.read_text(), "")
+    perms = _evolution_statements(PERMS_SH.read_text(), '"${SCHEMA}".')
+    assert len(lazy) == 4
+    assert lazy == schema
+    assert lazy == perms
 
 
 def test_lazy_creation_runs_ddl_once_when_tables_are_missing(fake_psycopg):

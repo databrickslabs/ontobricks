@@ -11,6 +11,7 @@ import pytest
 from agents.agent_ontology_evolution import suggest_intent, suggest_proposal
 from back.core.errors import ValidationError
 from back.objects.ontology.evolution import (
+    CoverageService,
     ContextPages,
     EvolutionAssistant,
     EvolutionPipeline,
@@ -744,6 +745,98 @@ class TestPathHintNeedsAPage:
         )
         result = suggest_intent("q", _index(), _pages(), call_llm=llm, **LLM)
         assert result.output["intent"]["path_hint"] == ["hasLine"]
+
+
+ITEMS_O1 = {
+    "output_class": "Product",
+    "mentions": ["items", "order O1"],
+    "filters": [{"class": "Order", "attribute": "id", "op": "eq", "value": "O1"}],
+}
+
+
+class TestOutputClassNeedsTheWords:
+    """A pick between classes the question's words fit equally is not kept."""
+
+    def test_validator_names_the_ambiguous_phrase(self):
+        validator = IntentValidator(_index())
+        q = "Which items are in order O1?"
+        assert validator.ambiguous_output(Intent.from_dict(ITEMS_O1), q) == "items"
+        # A phrase that names the class alone settles it.
+        lines = {**ITEMS_O1, "output_class": "OrderLine", "mentions": []}
+        assert (
+            validator.ambiguous_output(
+                Intent.from_dict(lines), "Which order lines and items are in O1?"
+            )
+            == ""
+        )
+        # Filter classes are not candidates, and no output class means no check.
+        assert (
+            validator.ambiguous_output(Intent.from_dict(ACME), "orders by Acme") == ""
+        )
+        none = {**ITEMS_O1, "output_class": None}
+        assert validator.ambiguous_output(Intent.from_dict(none), q) == ""
+
+    def test_uncited_pick_is_left_to_coverage(self):
+        llm = _script([_call("submit_intent", {"intent": ITEMS_O1})])
+        result = suggest_intent(
+            "Which items are in order O1?", _index(), _pages(), call_llm=llm, **LLM
+        )
+        intent = result.output["intent"]
+        assert intent["output_class"] is None
+        assert intent["mentions"][0] == "items"
+        assert "output_class_ambiguous:items" in result.output["notes"]
+        coverage = CoverageService(_index(), MemorySourceProbe()).assess(
+            Intent.from_dict(intent)
+        )
+        assert coverage["states"]["mention:items"] == "AMBIGUOUS"
+        assert coverage["decision_hint"] == "BLOCKED"
+
+    def test_a_quote_that_names_the_phrase_keeps_the_pick(self):
+        body = GLOSSARY + "\nItems on an order are its order lines.\n"
+        pick = {**ITEMS_O1, "output_class": "OrderLine"}
+        llm = _script(
+            [
+                _call(
+                    "submit_intent",
+                    {
+                        "intent": pick,
+                        "citations": [
+                            {
+                                "page": PAGE,
+                                "quote": "Items on an order are its order lines.",
+                            }
+                        ],
+                    },
+                )
+            ]
+        )
+        result = suggest_intent(
+            "Which items are in order O1?", _index(), _pages(body), call_llm=llm, **LLM
+        )
+        assert result.output["intent"]["output_class"] == "OrderLine"
+        assert not any(
+            n.startswith("output_class_ambiguous") for n in result.output["notes"]
+        )
+
+    def test_an_unrelated_quote_does_not(self):
+        llm = _script(
+            [
+                _call(
+                    "submit_intent",
+                    {
+                        "intent": ITEMS_O1,
+                        "citations": [
+                            {"page": PAGE, "quote": "records the product it ships"}
+                        ],
+                    },
+                )
+            ]
+        )
+        result = suggest_intent(
+            "Which items are in order O1?", _index(), _pages(), call_llm=llm, **LLM
+        )
+        # The quote names the chosen class but says nothing about "items".
+        assert result.output["intent"]["output_class"] is None
 
 
 class TestAmbiguousJoinChoice:

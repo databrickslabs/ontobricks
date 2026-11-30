@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import Dict, List
 
 from back.objects.ontology.evolution.Intent import Intent
 from back.objects.ontology.evolution.OntologyIndex import OntologyIndex
 
 FILTER_OPS = ("eq", "ne", "gt", "lt", "ge", "le")
+_WORD = re.compile(r"[A-Za-z0-9']+")
 
 
 class IntentValidator:
@@ -44,3 +46,35 @@ class IntentValidator:
             if name not in self._index.relationships:
                 errors.append(f"unknown_relationship:{name}")
         return {"errors": errors, "notes": sorted(set(notes))}
+
+    def ambiguous_output(self, intent: Intent, question: str = "") -> str:
+        """The phrase naming the output class that fits other classes as well; '' if none.
+
+        "Which items are in order O1?" reads as order lines or as products:
+        both classes match "items" and nothing in the question decides. A
+        phrase that names the output class alone ("order lines") settles it.
+        Classes used by a filter are not candidates, as in coverage.
+        """
+        out = intent.output_class
+        if not out or out not in self._index.classes:
+            return ""
+        filter_classes = {f.cls for f in intent.filters}
+        words = _WORD.findall(str(question or ""))
+        phrases = list(intent.mentions) + [
+            " ".join(words[i : i + n])
+            for n in (1, 2, 3)
+            for i in range(len(words) - n + 1)
+        ]
+        ambiguous = ""
+        for phrase in phrases:
+            hits = [
+                c
+                for c in self._index.resolve_mention(phrase)
+                if c not in filter_classes
+            ]
+            if out not in hits:
+                continue
+            if len(hits) == 1:
+                return ""
+            ambiguous = ambiguous or phrase
+        return ambiguous

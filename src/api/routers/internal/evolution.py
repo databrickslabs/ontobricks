@@ -153,6 +153,25 @@ def _evaluation_worker(
     return work
 
 
+def _recover(session_mgr: SessionManager, settings: Settings, svc, *, sweep: bool):
+    """Mark dead workers' runs INTERRUPTED and drop the arm graphs they left.
+
+    Runs on list and get, so a run on a restarted pod shows INTERRUPTED the
+    next time anyone opens Evolve for any domain. The sweep runs on every
+    list, and on get only when a run was just marked.
+    """
+    marked = svc.recover_interrupted()
+    if not (sweep or marked):
+        return
+    try:
+        evaluator = EvaluationService(
+            svc, _candidate_builder(session_mgr, settings), None
+        )
+        evaluator.sweep_interrupted(get_domain(session_mgr))
+    except Exception as exc:  # noqa: BLE001 — reads must not fail on cleanup
+        logger.warning("Evolve sweep failed: %s", exc)
+
+
 @router.get("/capabilities")
 async def capabilities(
     session_mgr: SessionManager = Depends(get_session_manager),
@@ -182,7 +201,7 @@ async def list_runs(
     settings: Settings = Depends(get_settings),
 ):
     svc = _service(session_mgr, settings, domain)
-    await run_blocking(svc.recover_interrupted)
+    await run_blocking(lambda: _recover(session_mgr, settings, svc, sweep=True))
     return {"runs": await run_blocking(svc.list_runs, parent_version)}
 
 
@@ -243,7 +262,7 @@ async def get_run(
     settings: Settings = Depends(get_settings),
 ):
     svc = _service(session_mgr, settings, domain)
-    await run_blocking(svc.recover_interrupted)
+    await run_blocking(lambda: _recover(session_mgr, settings, svc, sweep=False))
     return {"run": await run_blocking(svc.get_run, run_id)}
 
 

@@ -4,6 +4,7 @@ from back.objects.ontology.evolution.ArmSqlQuery import ArmSqlQuery
 from back.objects.ontology.evolution.CandidateBuilder import CandidateBuilder
 from back.objects.ontology.evolution.CandidateFactory import CandidateFactory
 from back.objects.ontology.evolution.ContextPages import ContextPages
+from back.objects.ontology.evolution.CoverageLedger import CoverageLedger
 from back.objects.ontology.evolution.CoverageService import CoverageService
 from back.objects.ontology.evolution.CoverageState import CoverageState
 from back.objects.ontology.evolution.Decision import Decision
@@ -17,6 +18,7 @@ from back.objects.ontology.evolution.IntentFilter import IntentFilter
 from back.objects.ontology.evolution.IntentValidator import IntentValidator
 from back.objects.ontology.evolution.JoinCandidateFinder import JoinCandidateFinder
 from back.objects.ontology.evolution.OntologyIndex import OntologyIndex
+from back.objects.ontology.evolution.PathGapFinder import PathGapFinder
 from back.objects.ontology.evolution.PathQueryBuilder import PathQueryBuilder
 from back.objects.ontology.evolution.ProposalBuilder import ProposalBuilder
 from back.objects.ontology.evolution.ProposalValidator import ProposalValidator
@@ -36,6 +38,7 @@ __all__ = [
     "CandidateBuilder",
     "CandidateFactory",
     "ContextPages",
+    "CoverageLedger",
     "CoverageService",
     "CoverageState",
     "Decision",
@@ -49,6 +52,7 @@ __all__ = [
     "IntentValidator",
     "JoinCandidateFinder",
     "OntologyIndex",
+    "PathGapFinder",
     "PathQueryBuilder",
     "ProposalBuilder",
     "ProposalValidator",

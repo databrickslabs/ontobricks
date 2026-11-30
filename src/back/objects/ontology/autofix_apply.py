@@ -20,9 +20,8 @@ def apply_operations(
 
     Works on deep copies; commits only when every op succeeds. Rename/merge
     triggers URI rewrite and mapping remap. *allowed* restricts the op
-    vocabulary (Sanity Checks uses ``ALLOWED_OPS``, Evolve ``EVOLVE_OPS``).
-    Relationship-mapping ops run after the ontology ops, so a mapping may
-    target a relationship added in the same batch.
+    vocabulary (Sanity Checks uses ``ALLOWED_OPS``, Evolve ``EVOLVE_OPS``);
+    see ``_apply_all`` for the order ops run in.
     """
     if not operations:
         return {"success": False, "error": "No operations to apply.", "applied": 0}
@@ -43,14 +42,8 @@ def apply_operations(
     properties = copy.deepcopy(old_properties)
     groups = copy.deepcopy(old_groups)
 
-    relationships = copy.deepcopy(list(domain.get_relationship_mappings() or []))
     try:
-        for op in operations:
-            if op.get("op") != "set_relationship_mapping":
-                _apply_one(op, classes, properties, groups)
-        for op in operations:
-            if op.get("op") == "set_relationship_mapping":
-                _set_relationship_mapping(op, classes, properties, relationships)
+        relationships = _apply_all(domain, operations, classes, properties, groups)
     except _ApplyError as exc:
         return {"success": False, "error": str(exc), "applied": 0}
 
@@ -62,7 +55,7 @@ def apply_operations(
     ont["classes"] = classes
     ont["properties"] = properties
     ont["groups"] = groups
-    if any(op.get("op") == "set_relationship_mapping" for op in operations):
+    if relationships is not None:
         domain._data.setdefault("assignment", {})["relationships"] = relationships
 
     editor = Editor(domain)
@@ -91,6 +84,31 @@ def apply_operations(
         "attribute_uris": ClassModel.attribute_uris(config),
         "findings_remaining_hint": True,
     }
+
+
+def _apply_all(domain, operations, classes, properties, groups):
+    """Run the ontology ops in order, then any relationship-mapping ops.
+
+    Mapping ops go last so a mapping may target a relationship added in the
+    same batch. Returns the new relationship mappings, or None when the
+    batch has no mapping op and the assignment must be left alone.
+
+    Sanity Checks never produces ``add_relationship`` or
+    ``set_relationship_mapping``: both are outside ``ALLOWED_OPS`` (and
+    ``make_operation`` refuses them), so its ops still run once each, in
+    the order given, and the relationship mappings change only through
+    the URI remap.
+    """
+    for op in operations:
+        if op.get("op") != "set_relationship_mapping":
+            _apply_one(op, classes, properties, groups)
+    mapping_ops = [o for o in operations if o.get("op") == "set_relationship_mapping"]
+    if not mapping_ops:
+        return None
+    relationships = copy.deepcopy(list(domain.get_relationship_mappings() or []))
+    for op in mapping_ops:
+        _set_relationship_mapping(op, classes, properties, relationships)
+    return relationships
 
 
 class _ApplyError(Exception):
@@ -370,7 +388,9 @@ def _op_add_relationship(op, classes, properties, groups) -> None:
         raise _ApplyError("A new relationship needs a name and a URI.")
     if name in _existing_names(classes, properties):
         raise _ApplyError(f"The name '{name}' is already used.")
-    if any(p.get("uri") == uri for p in properties) or any(c.get("uri") == uri for c in classes):
+    if any(p.get("uri") == uri for p in properties) or any(
+        c.get("uri") == uri for c in classes
+    ):
         raise _ApplyError(f"The URI '{uri}' is already used.")
     for cls_name in (source, target):
         if not _find_by_name(classes, cls_name):
@@ -421,7 +441,9 @@ def _set_relationship_mapping(op, classes, properties, relationships) -> None:
         "target_id_column": str(params["target_id_column"]),
         "direction": "forward",
     }
-    relationships[:] = [r for r in relationships if r.get("property") != mapping["property"]]
+    relationships[:] = [
+        r for r in relationships if r.get("property") != mapping["property"]
+    ]
     relationships.append(mapping)
 
 

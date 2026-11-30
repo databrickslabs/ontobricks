@@ -339,3 +339,39 @@ class TestAssistantRoutes:
             session_mgr=object(), settings=_settings()
         )
         assert out["assistant"] is True
+
+
+async def test_reads_sweep_arm_graphs_a_dead_worker_left(wired):
+    from back.objects.ontology.evolution import CandidateBuilder
+
+    run = wired.svc.get_run(wired.run["id"])
+    planned = [
+        {"arm": "parent", "data_table": "c.s.triplestore_x__evo1234abcdp_v1_data"}
+    ]
+    run = wired.svc.update(
+        run["id"],
+        run["revision"],
+        {"status": "RUNNING", "manifest": {**run["manifest"], "builds": planned}},
+    )
+    wired.svc.INTERRUPTED_AFTER_S = -1
+    assert CandidateBuilder.owned_relations(planned)
+    out = await router_module.get_run(
+        run["id"], domain="EvoSupplyChain", session_mgr=object(), settings=_settings()
+    )
+    assert out["run"]["status"] == "INTERRUPTED"
+    assert out["run"]["manifest"]["dropped"] == [planned[0]["data_table"]]
+    assert ("drop", planned[0]["data_table"], "table") in wired.log
+
+
+async def test_a_failing_sweep_does_not_fail_the_read(wired, monkeypatch):
+    def boom(*_a, **_k):
+        raise RuntimeError("warehouse stopped")
+
+    monkeypatch.setattr(router_module, "_candidate_builder", boom)
+    out = await router_module.list_runs(
+        domain="EvoSupplyChain",
+        parent_version=None,
+        session_mgr=object(),
+        settings=_settings(),
+    )
+    assert out["runs"]

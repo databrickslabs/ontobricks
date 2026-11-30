@@ -41,6 +41,7 @@ window.EvolveModule = {
         no_join_evidence: 'No join in the data supports a link.',
         shared_reference_path: 'These entities are connected only because both point at the same third entity (for example the same country). That is rarely what the question means; confirm the path with path_hint.',
         computed_entity_id: 'The entity id is computed in its mapping SQL. Evolve needs a key column on the table.',
+        output_class_ambiguous: 'The question\'s words fit more than one entity and nothing decides between them, so the assistant\'s pick was removed. Name the entity in the question or choose it in the intent.',
         path_hint_dropped_without_citation: 'The assistant named a path without a page to back it; the path was removed so coverage chooses it.',
         unmodelled_direct_link: 'A path exists, but the catalog declares a shorter link the ontology does not model. The existing path may not mean what the question asks; keep it with path_hint.',
     },
@@ -127,7 +128,7 @@ window.EvolveModule = {
         const agent = s.agent || {};
         const pages = ((agent.context_pages || {}).pages || []).length;
         const skipped = ((agent.context_pages || {}).skipped || []).length;
-        const dropped = agent.dropped_citations || 0;
+        const dropped = Number(agent.dropped_citations) || 0;
         const lines = [
             'Suggested by ' + escapeHtml(agent.model || 'the assistant') + ' from the ontology' +
                 (pages ? ' and ' + pages + ' Genie Page' + (pages > 1 ? 's' : '') : ' (no Genie Pages selected)') +
@@ -422,7 +423,7 @@ window.EvolveModule = {
         const reasons = (ev.reasons || []).map((r) => r.replace(/_/g, ' ')).join('; ');
         const unpinned = (ev.unpinned_sources || []).map((t) => t.split('.').pop()).join(', ');
         document.getElementById('evoEvaluation').innerHTML =
-            (rows.length ? '<table class="table table-sm align-middle evo-answers"><thead><tr><th>Question</th>' +
+            (rows.length ? '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap evo-answers"><thead><tr><th>Question</th>' +
                 '<th>Parent</th><th>Candidate</th><th>Expected</th><th>Result</th></tr></thead><tbody>' +
                 rows.join('') + '</tbody></table>' : '') +
             (reasons ? '<p class="small text-muted mb-1">' + escapeHtml(reasons) + '</p>' : '') +

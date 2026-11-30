@@ -436,3 +436,24 @@ class TestRealisticSchemaRules:
             "OrderLine", "Product"
         )
         assert any("name_match" in c["evidence"] for c in cands)
+
+
+def test_an_unknown_output_class_is_the_gap():
+    report = CoverageService(_index(), MemorySourceProbe()).assess(
+        Intent.from_dict(
+            {
+                "output_class": "Warehouse",
+                "filters": [
+                    {
+                        "class": "Product",
+                        "attribute": "productName",
+                        "op": "eq",
+                        "value": "Gadget",
+                    }
+                ],
+            }
+        )
+    )
+    assert report["states"]["class:Warehouse"] == "MISSING_SEMANTICS"
+    assert report["gap"] == {"kind": "class", "name": "Warehouse"}
+    assert report["decision_hint"] == "ABSTAIN"

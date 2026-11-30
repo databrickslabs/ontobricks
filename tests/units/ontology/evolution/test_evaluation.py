@@ -379,6 +379,108 @@ def _ids(run):
     return run["id"], run["revision"]
 
 
+def _drops(log):
+    return sorted(entry[1] for entry in log if entry[0] == "drop")
+
+
+class TestArmGraphLifecycle:
+    """The arm graphs are dropped when the evaluation ends, whatever the outcome."""
+
+    def test_pass_drops_both_arms(self):
+        svc, evaluator, probe, _, log = _world()
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
+        assert run["evaluation"]["decision"] == "PASS"
+        manifest = run["manifest"]
+        assert len(_drops(log)) == 8 and all("__evo" in d for d in _drops(log))
+        assert manifest["dropped"] == _drops(log)
+        assert manifest["relations_left"] == [] and manifest["relations_dropped_at"]
+
+    def test_failed_build_drops_the_planned_relations(self):
+        svc, evaluator, probe, _, log = _world(fail_build=True)
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
+        assert run["evaluation"]["decision"] == "INCONCLUSIVE"
+        # The parent arm failed before reporting; its names were recorded first.
+        assert [b["arm"] for b in run["manifest"]["builds"]] == ["parent"]
+        assert len(_drops(log)) == 4
+
+    def test_cancel_during_a_build_stops_before_the_next_and_drops(self):
+        svc, evaluator, probe, _, log = _world()
+        run = evaluator.prepare(*_ids(_proposed(svc, probe)), GOLD)
+
+        def cancel():
+            current = svc.get_run(run["id"])
+            svc.cancel(*_ids(current))
+
+        evaluator._builder._builder_factory = lambda d: FakeGraphBuilder(
+            d, log, on_build=cancel
+        )
+        run = evaluator.execute(run["id"])
+        assert run["status"] == "CANCELLED"
+        assert len([e for e in log if e[0] == "build"]) == 1  # candidate never built
+        assert len(_drops(log)) == 4
+        assert svc.list_results(run["id"]) == []
+
+    def test_cancel_between_questions_skips_the_rest(self, monkeypatch):
+        svc, evaluator, probe, _, log = _world()
+        run = evaluator.prepare(
+            *_ids(_proposed(svc, probe)),
+            {
+                **GOLD,
+                "checks": [{"question_id": "acme_products", "intent": ACME_PRODUCTS}],
+            },
+        )
+        real = evaluator._question
+
+        def question(run_id, *args):
+            out = real(run_id, *args)
+            current = svc.get_run(run_id)
+            svc.cancel(*_ids(current))
+            return out
+
+        monkeypatch.setattr(evaluator, "_question", question)
+        run = evaluator.execute(run["id"])
+        assert run["status"] == "CANCELLED"
+        assert len(svc.list_results(run["id"])) == 2  # target only, both arms
+        assert len(_drops(log)) == 8
+
+    def test_re_evaluation_records_fresh_builds(self):
+        svc, evaluator, probe, _, log = _world()
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), {"expected_ids": ["O1"]})
+        run = _evaluate(evaluator, svc, run, GOLD)
+        assert run["evaluation"]["decision"] == "PASS"
+        assert len(run["manifest"]["builds"]) == 2
+        assert run["manifest"]["relations_left"] == []
+
+    def test_sweep_drops_what_a_dead_worker_left(self):
+        svc, evaluator, probe, registry, log = _world()
+        run = evaluator.prepare(*_ids(_proposed(svc, probe)), GOLD)
+        domain = evaluator._builder.arm_domain(
+            svc.read_parent("1"), svc.get_run(run["id"]), "parent", svc.folder
+        )
+        # The worker recorded the parent arm's names, then the pod died.
+        evaluator._record_builds(
+            run["id"], [evaluator._builder.relations(domain, "parent")]
+        )
+        svc.INTERRUPTED_AFTER_S = -1  # the heartbeat has gone stale
+        assert svc.recover_interrupted() == 1
+        assert svc.get_run(run["id"])["status"] == "INTERRUPTED"
+        assert evaluator.sweep_interrupted(domain) == 1
+        assert len(_drops(log)) == 4
+        manifest = svc.get_run(run["id"])["manifest"]
+        assert manifest["relations_left"] == [] and manifest["relations_dropped_at"]
+        assert evaluator.sweep_interrupted(domain) == 0  # nothing left to drop
+
+    def test_sweep_ignores_live_and_finished_runs(self):
+        svc, evaluator, probe, _, log = _world()
+        done = _evaluate(evaluator, svc, _proposed(svc, probe, key="a"), GOLD)
+        live = evaluator.prepare(*_ids(_proposed(svc, probe, key="b")), GOLD)
+        svc.heartbeat(live["id"])
+        before = len(_drops(log))
+        assert evaluator.sweep_interrupted(object()) == 0
+        assert len(_drops(log)) == before
+        assert done["status"] == "EVALUATED"
+
+
 class TestOutcomes:
     def _q(self, parent, cand, gold, role="protected"):
         def arm(status, ids, truncated=False):

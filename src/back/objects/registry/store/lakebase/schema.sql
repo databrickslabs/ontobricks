@@ -257,7 +257,8 @@ CREATE INDEX IF NOT EXISTS idx_simulation_runs_domain_version
 -- compare-and-swap updates, plus an append-only per-question result log.
 -- Candidates live here, not in domain_versions, until a builder accepts
 -- one; an accepted run records the DRAFT version it created.
--- Keep in sync with EvolutionRuns.evolution_ddl (unit-tested).
+-- Keep in sync with EvolutionRuns.evolution_ddl and lakebase-perms.sh
+-- Step 2b; test_ddl_is_identical_in_all_three_places fails on drift.
 -- ----------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS evolution_runs (
     domain_id        uuid NOT NULL

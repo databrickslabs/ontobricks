@@ -526,7 +526,8 @@ CREATE TABLE IF NOT EXISTS "${SCHEMA}".pattern_runs (
 CREATE INDEX IF NOT EXISTS idx_pattern_runs_domain_version
     ON "${SCHEMA}".pattern_runs(domain_id, version, computed_at DESC);
 
--- evolution_runs / evolution_results (Ontology Evolve run state)
+-- evolution_runs / evolution_results (Ontology Evolve run state).
+-- Same DDL as schema.sql and EvolutionRuns.evolution_ddl (unit-tested).
 CREATE TABLE IF NOT EXISTS "${SCHEMA}".evolution_runs (
     domain_id        uuid NOT NULL
                      REFERENCES "${SCHEMA}".domains(id) ON DELETE CASCADE,

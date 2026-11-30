@@ -104,12 +104,8 @@ class CandidateBuilder:
             self._tm = get_task_manager()
         return self._tm
 
-    def build(self, domain: Any, run_id: str, arm: str) -> Dict[str, Any]:
-        """Materialize *domain*'s graph; returns relation names and triple count."""
-        from back.core.helpers.DatabricksHelpers import DatabricksHelpers
-        from back.objects.digitaltwin.models import DomainSnapshot
-        from shared.config.constants import DEFAULT_BASE_URI
-
+    def relations(self, domain: Any, arm: str) -> Dict[str, Any]:
+        """The run-owned relations an arm build creates, known before it starts."""
         self.require_delta_backend(domain)
         builder = self._builder(domain)
         data_table = builder.data_table_fqn()
@@ -118,6 +114,23 @@ class CandidateBuilder:
             raise ValidationError(
                 "Could not derive a run-owned graph location", detail=data_table
             )
+        return {
+            "arm": arm,
+            "view_table": view_table,
+            "data_table": data_table,
+            "inferred_table": builder.inferred_table_fqn(),
+            "graph_view": builder.graph_view_fqn(),
+        }
+
+    def build(self, domain: Any, run_id: str, arm: str) -> Dict[str, Any]:
+        """Materialize *domain*'s graph; returns relation names and triple count."""
+        from back.core.helpers.DatabricksHelpers import DatabricksHelpers
+        from back.objects.digitaltwin.models import DomainSnapshot
+        from shared.config.constants import DEFAULT_BASE_URI
+
+        planned = self.relations(domain, arm)
+        builder = self._builder(domain)
+        view_table, data_table = planned["view_table"], planned["data_table"]
         r2rml = domain.get_r2rml()
         if not r2rml:
             raise ValidationError("The arm has no R2RML mapping to build")
@@ -155,12 +168,8 @@ class CandidateBuilder:
                 detail=getattr(done, "error", "") or getattr(done, "message", ""),
             )
         return {
-            "arm": arm,
+            **planned,
             "task_id": task.id,
-            "view_table": view_table,
-            "data_table": data_table,
-            "inferred_table": builder.inferred_table_fqn(),
-            "graph_view": builder.graph_view_fqn(),
             "triple_count": int(result["triple_count"]),
         }
 

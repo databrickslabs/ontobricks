@@ -67,7 +67,8 @@ INTENT
   filters       One per condition in the question, {class, attribute, op,
                 value}. op is eq for equality; ne, gt, lt, ge, le for
                 comparisons such as dates. Copy the value exactly as written
-                in the question (no quoting, escaping or rewording). Use the
+                in the question (no quoting, escaping or rewording), except a
+                date, which you write as YYYY-MM-DD. Use the
                 attribute "id" when the value is the thing's identifier
                 (for example "order O1"). Never add a condition the
                 question does not state.
@@ -147,6 +148,14 @@ def _tool_messages(calls, handlers, ctx, result, on_event) -> List[dict]:
     return replies
 
 
+_LLM_KWARGS = {
+    "max_tokens": MAX_TOKENS,
+    "temperature": 0.0,
+    "timeout": LLM_TIMEOUT,
+    "trace_name": _TRACE_NAME,
+}
+
+
 def _run(
     system: str,
     user: str,
@@ -168,21 +177,11 @@ def _run(
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
+    llm_kwargs = dict(_LLM_KWARGS, endpoint_kind=endpoint_kind)
     started = time.perf_counter()
     try:
         for _ in range(MAX_ITERATIONS):
-            response = llm(
-                host,
-                token,
-                endpoint,
-                messages,
-                tools=tools,
-                max_tokens=MAX_TOKENS,
-                temperature=0.0,
-                timeout=LLM_TIMEOUT,
-                trace_name=_TRACE_NAME,
-                endpoint_kind=endpoint_kind,
-            )
+            response = llm(host, token, endpoint, messages, tools=tools, **llm_kwargs)
             accumulate_usage(result.usage, response.get("usage") or {})
             message = ((response.get("choices") or [{}])[0]).get("message") or {}
             calls = message.get("tool_calls") or []
@@ -195,23 +194,9 @@ def _run(
                 or state.get("submit_attempts", 0) >= MAX_SUBMIT_ATTEMPTS
             ):
                 break
-        submission = state.get("submission")
-        if not submission:
-            result.error = (
-                "The agent's submission was invalid: " + "; ".join(state["last_errors"])
-                if state.get("last_errors")
-                else "The agent did not submit a result."
-            )
-            return result
-        result.output = submission
-        result.success = True
-        _emit(
-            result, AgentStep("output", json.dumps(submission, default=str)), on_event
-        )
-        return result
-    except (
-        Exception
-    ) as exc:  # noqa: BLE001 — surfaced to the caller as a failed suggestion
+        return _finish(result, state, on_event)
+    # Surfaced to the caller as a failed suggestion.
+    except Exception as exc:  # noqa: BLE001
         logger.exception("ontology_evolution agent failed")
         # The raw exception carries the serving URL and response body.
         result.error = llm_failure_message(exc)
@@ -221,6 +206,26 @@ def _run(
         result.usage["iterations"] = sum(
             1 for s in result.steps if s.step_type == "tool_call"
         )
+
+
+def _finish(
+    result: AgentResult,
+    state: Dict[str, Any],
+    on_event: Optional[Callable[[AgentStep], None]],
+) -> AgentResult:
+    """The validated submission, or why there is none."""
+    submission = state.get("submission")
+    if not submission:
+        result.error = (
+            "The agent's submission was invalid: " + "; ".join(state["last_errors"])
+            if state.get("last_errors")
+            else "The agent did not submit a result."
+        )
+        return result
+    result.output = submission
+    result.success = True
+    _emit(result, AgentStep("output", json.dumps(submission, default=str)), on_event)
+    return result
 
 
 def _context_block(pages) -> str:
@@ -253,7 +258,7 @@ def suggest_intent(
         + _context_block(pages)
         + "\n\nInspect the ontology, then call submit_intent."
     )
-    state = {"index": index, "pages": pages}
+    state = {"index": index, "pages": pages, "question": str(question or "")}
     return _run(
         INTENT_PROMPT,
         user,
