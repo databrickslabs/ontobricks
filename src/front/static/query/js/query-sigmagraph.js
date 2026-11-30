@@ -2858,6 +2858,17 @@ var SigmaGraph = (function () {
             });
         }
 
+        // Virtual entity: explicit way to open the context that owns it. Reading
+        // its attributes ("Retrieve from ...") keeps the current context.
+        var ownerDomain = (meta.entity && meta.entity.virtual && meta.classInfo && meta.classInfo.sourceDomain) || '';
+        if (ownerDomain && meta.entity.id) {
+            var ownerUrl = '/resolve?uri=' + encodeURIComponent(meta.entity.id) + '&domain=' + encodeURIComponent(ownerDomain);
+            if (items) items += '<div class="ctx-divider"></div>';
+            items += '<div class="ctx-header">Context</div>';
+            items += '<div class="ctx-item" data-sg-node-action="open-source-context" data-url="' + esc(ownerUrl) + '">' +
+                '<i class="bi bi-box-arrow-up-right"></i> Open in ' + esc(ownerDomain) + '</div>';
+        }
+
         if (!items) {
             items = '<div class="ctx-header">No actions available</div>';
         }
@@ -4272,7 +4283,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 } else if (typeof showNotification === 'function') {
                     showNotification('Data quality checks are unavailable.', 'warning');
                 }
-            } else if (action === 'bridge') {
+            } else if (action === 'bridge' || action === 'open-source-context') {
                 var url = nodeItem.getAttribute('data-url');
                 if (url) {
                     try {

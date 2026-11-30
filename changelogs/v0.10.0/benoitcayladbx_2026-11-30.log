@@ -1234,3 +1234,86 @@ Modified files:
 
 Tests: uv run --frozen pytest -q -m "not scenario" — 12603 passed, 335 skipped, 8 deselected.
 Not verified in a browser: contract tests and syntax checks only.
+
+================================================================================
+Explorer: reading a virtual entity's attributes no longer switches the context
+================================================================================
+
+Context: in the Explorer (Cust360 context), selecting a virtual entity and clicking
+"Retrieve from <context>" switched the session to the source context (ContactCenter).
+`VirtualEntityService.fetch_attributes` called `DigitalTwin.resolve_domain(..., read_only=True)`,
+and `resolve_domain` replaces the session's loaded domain whatever `read_only` says
+(`read_only` only skips generation and save). The docs already promise a read-only
+read that changes nothing. The same call was used to follow bridges under
+`follow_bridges`, which the MCP docs describe as a peek that does not switch the session.
+
+Changes:
+1. src/back/objects/digitaltwin/TwinResolve.py
+   - `_DetachedSession`: in-memory session stand-in, so a DomainSession is not bound to
+     the user's session.
+   - `_load_registry_data()`: registry lookup extracted from `resolve_domain` (shared, no
+     behaviour change for the context-loading endpoints).
+   - `load_detached_domain()`: loads another context read-only into a detached
+     DomainSession. The session is never saved, nothing is cached on the request, and the
+     user's loaded context is untouched.
+   - `resolve_domain()` keeps its session-switching behaviour for the endpoints that load
+     a context on purpose (domain selection, version loads, GraphQL).
+2. src/back/objects/digitaltwin/DigitalTwin.py: `load_detached_domain` delegator.
+3. src/back/objects/digitaltwin/node/VirtualEntityService.py: `fetch_attributes` reads the
+   source graph through `DigitalTwin.load_detached_domain`.
+4. src/back/objects/digitaltwin/node/NodeContextService.py: bridge-target traversal under
+   `follow_bridges` uses `DigitalTwin.load_detached_domain`.
+5. docs/user-guide.md (Virtual entities): the read does not change the open context.
+6. tests/units/dtwin/test_detached_domain.py (new): the session keeps its context, the
+   detached domain is separate, the requested version is loaded, no save happens, and
+   `resolve_domain` still switches (control).
+7. tests/units/dtwin/test_virtual_entity_service.py: expects `load_detached_domain`.
+8. tests/units/api/test_node_context_endpoint.py: bridge targets are mocked through
+   `load_detached_domain` (2 tests).
+
+Modified files:
+- src/back/objects/digitaltwin/TwinResolve.py
+- src/back/objects/digitaltwin/DigitalTwin.py
+- src/back/objects/digitaltwin/node/VirtualEntityService.py
+- src/back/objects/digitaltwin/node/NodeContextService.py
+- tests/units/dtwin/test_detached_domain.py (new)
+- tests/units/dtwin/test_virtual_entity_service.py
+- tests/units/api/test_node_context_endpoint.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" (per directory): units 8409 passed,
+units/api 764 passed, units/front + units/e2e 2852 passed (1 skipped), other test
+directories 586 passed. tests/e2e and tests/live_integration were started but their run
+was not confirmed when this entry was written.
+
+================================================================================
+Explorer: "Open in <context>" right-click item on virtual entities
+================================================================================
+
+Context: "Retrieve attributes" keeps the current context, so there was no explicit way to
+go to the context that owns a virtual entity. A right-click on a virtual entity now
+offers a navigation item.
+
+Changes:
+1. src/front/static/query/js/query-sigmagraph.js
+   - `_showNodeContextMenu()`: for virtual entities (`entity.virtual` with
+     `classInfo.sourceDomain`), adds a "Context" section with "Open in <context>"
+     (`data-sg-node-action="open-source-context"`). The link is
+     `/resolve?uri=<entity id>&domain=<source context>`, the same route the bridge
+     items use, so the source context is loaded and the Graph Viewer opens on the entity.
+   - Click handler: `open-source-context` shares the `bridge` navigation branch
+     (loading spinner, then `window.location.href`).
+2. tests/units/front/test_virtual_entity_context_menu.py (new): menu entry limited to
+   virtual entities, `/resolve` link built from URI and domain, click handler navigates.
+3. docs/user-guide.md (Virtual entities): documents the right-click item.
+
+Modified files:
+- src/front/static/query/js/query-sigmagraph.js
+- tests/units/front/test_virtual_entity_context_menu.py (new)
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" (per directory), same run as above
+plus the new contract test: all pass. `node --check` on query-sigmagraph.js: OK.
+Not verified in a browser: the menu and the navigation still need a manual check.

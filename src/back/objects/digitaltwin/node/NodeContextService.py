@@ -789,14 +789,14 @@ class NodeContextService:
 
             if follow_bridges and target_domain and target_class_name:
                 try:
-                    target_dom = DigitalTwin.resolve_domain(
+                    # Detached: following a bridge must not switch the loaded context.
+                    target_dom = DigitalTwin.load_detached_domain(
                         target_domain,
                         session_mgr,
                         settings,
                         registry_catalog,
                         registry_schema,
                         registry_volume,
-                        read_only=True,
                     )
                     target_store = get_graphdb(target_dom, settings)
                     if target_store:

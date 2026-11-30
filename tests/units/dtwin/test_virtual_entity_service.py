@@ -74,7 +74,7 @@ def source(monkeypatch):
     ]
     target = object()
     resolve = MagicMock(return_value=target)
-    monkeypatch.setattr(service_module.DigitalTwin, "resolve_domain", resolve)
+    monkeypatch.setattr(service_module.DigitalTwin, "load_detached_domain", resolve)
     monkeypatch.setattr(service_module, "get_graphdb", lambda *_a, **_k: store)
     monkeypatch.setattr(service_module, "effective_graph_query_table", lambda *_a, **_k: "cat.sch.graph")
     return store, resolve, target
@@ -105,7 +105,7 @@ class TestFetchAttributes:
         assert result["message"] == ""
         assert authorized == ["Sales"]
         assert resolve.call_args.args[0] == "Sales"
-        assert resolve.call_args.kwargs == {"read_only": True}
+        assert resolve.call_args.kwargs == {}
         store.get_triples_for_subjects.assert_called_once_with("cat.sch.graph", [IRI])
 
     async def test_unknown_entity_in_the_source_graph_is_reported(self, source):

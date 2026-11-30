@@ -26,6 +26,23 @@ def _dt_mod():
     return importlib.import_module("back.objects.digitaltwin.DigitalTwin")
 
 
+class _DetachedSession:
+    """In-memory stand-in for the request session.
+
+    Gives a :class:`DomainSession` that no user session owns, so a read of
+    another context never replaces the context the user has loaded.
+    """
+
+    def __init__(self) -> None:
+        self._values: dict = {}
+
+    def get(self, key, default=None):
+        return self._values.get(key, default)
+
+    def set(self, key, value):
+        self._values[key] = value
+
+
 class TwinResolve:
     """Resolve registry location and named domains; small URI/range helpers."""
 
@@ -79,6 +96,89 @@ class TwinResolve:
         }
 
     @staticmethod
+    def _load_registry_data(
+        domain,
+        session_mgr,
+        settings,
+        domain_name,
+        registry_catalog=None,
+        registry_schema=None,
+        registry_volume=None,
+        domain_version=None,
+    ):
+        """Fetch ``(data, version)`` of a named context from the registry.
+
+        An explicit ``domain_version`` is read as-is; otherwise the latest
+        numeric version (any lifecycle status) is loaded.
+        """
+        from back.objects.registry import RegistryCfg, RegistryService
+
+        reg = _dt().resolve_registry(
+            session_mgr, settings, registry_catalog, registry_schema, registry_volume
+        )
+        cfg = RegistryCfg.from_dict(reg)
+        if not cfg.is_configured:
+            raise ValidationError(
+                "Registry not configured — cannot resolve domain_name"
+            )
+        svc = RegistryService(cfg, _dt().uc_from_domain(domain, settings))
+        if domain_version:
+            ok, data, msg = svc.read_version(domain_name, domain_version)
+            if not ok:
+                if "not found" in msg.lower():
+                    raise NotFoundError(msg)
+                raise InfrastructureError(msg)
+            return data, domain_version
+        ok, data, version, err = svc.load_latest_domain_data(domain_name)
+        if not ok:
+            raise NotFoundError(err)
+        return data, version
+
+    @staticmethod
+    def load_detached_domain(
+        domain_name,
+        session_mgr,
+        settings,
+        registry_catalog=None,
+        registry_schema=None,
+        registry_volume=None,
+        domain_version=None,
+    ):
+        """Load another context read-only, without touching the user's session.
+
+        Cross-context reads (virtual-entity attributes, bridge targets) must
+        not use :meth:`resolve_domain`: that call replaces the context loaded
+        in the session, so the user was silently moved to the other context.
+        The returned :class:`DomainSession` is backed by an in-memory store,
+        is never saved, and is not cached on the request.
+        """
+        from back.objects.session.DomainSession import DomainSession
+
+        active = _dt_mod().get_domain(session_mgr)
+        t0 = time.perf_counter()
+        data, version = TwinResolve._load_registry_data(
+            active,
+            session_mgr,
+            settings,
+            domain_name,
+            registry_catalog,
+            registry_schema,
+            registry_volume,
+            domain_version,
+        )
+        detached = DomainSession(_DetachedSession())
+        detached.import_from_file(data, version=version)
+        detached.domain_folder = domain_name
+        logger.info(
+            "DigitalTwin: loaded detached context '%s' version %s "
+            "[total=%.0fms]",
+            domain_name,
+            version,
+            (time.perf_counter() - t0) * 1000,
+        )
+        return detached
+
+    @staticmethod
     def resolve_domain(
         domain_name,
         session_mgr,
@@ -107,33 +207,21 @@ class TwinResolve:
         An explicit ``domain_version`` is loaded regardless of DRAFT /
         IN-REVIEW / PUBLISHED.
         """
-        from back.objects.registry import RegistryCfg, RegistryService
-
         domain = _dt_mod().get_domain(session_mgr)
         if not domain_name:
             return domain
 
         t0 = time.perf_counter()
-        reg = _dt().resolve_registry(
-            session_mgr, settings, registry_catalog, registry_schema, registry_volume
+        data, version = TwinResolve._load_registry_data(
+            domain,
+            session_mgr,
+            settings,
+            domain_name,
+            registry_catalog,
+            registry_schema,
+            registry_volume,
+            domain_version,
         )
-        cfg = RegistryCfg.from_dict(reg)
-        if not cfg.is_configured:
-            raise ValidationError(
-                "Registry not configured — cannot resolve domain_name"
-            )
-        svc = RegistryService(cfg, _dt().uc_from_domain(domain, settings))
-        if domain_version:
-            ok, data, msg = svc.read_version(domain_name, domain_version)
-            if not ok:
-                if "not found" in msg.lower():
-                    raise NotFoundError(msg)
-                raise InfrastructureError(msg)
-            version = domain_version
-        else:
-            ok, data, version, err = svc.load_latest_domain_data(domain_name)
-            if not ok:
-                raise NotFoundError(err)
         t_registry = time.perf_counter()
 
         domain.clear_generated_content()

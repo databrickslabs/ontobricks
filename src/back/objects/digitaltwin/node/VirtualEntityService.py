@@ -75,12 +75,12 @@ class VirtualEntityService:
         if authorize is not None:
             authorize(source)
 
+        # Detached: reading the source must not switch the user's loaded context.
         target = await run_blocking(
-            DigitalTwin.resolve_domain,
+            DigitalTwin.load_detached_domain,
             source,
             session_mgr,
             settings,
-            read_only=True,
         )
         store = get_graphdb(target, settings)
         table = (

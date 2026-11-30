@@ -471,6 +471,26 @@ class DigitalTwin:
         )
 
     @staticmethod
+    def load_detached_domain(
+        domain_name,
+        session_mgr,
+        settings,
+        registry_catalog=None,
+        registry_schema=None,
+        registry_volume=None,
+        domain_version=None,
+    ):
+        return TwinResolve.load_detached_domain(
+            domain_name,
+            session_mgr,
+            settings,
+            registry_catalog,
+            registry_schema,
+            registry_volume,
+            domain_version,
+        )
+
+    @staticmethod
     def uc_from_domain(domain, settings):
         return TwinResolve.uc_from_domain(domain, settings)
 
