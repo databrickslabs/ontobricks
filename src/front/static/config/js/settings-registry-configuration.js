@@ -49,6 +49,13 @@
         error:   '<span class="badge bg-danger-subtle  text-danger-emphasis  border border-danger"   style="font-size:0.65rem"><i class="bi bi-x-circle me-1"></i>Error</span>',
         missing: '<span class="badge bg-secondary-subtle text-secondary border border-secondary"     style="font-size:0.65rem"><i class="bi bi-dash-circle me-1"></i>Not created</span>',
     };
+    // Icon + word status for the registry-tables work list (no filled badges).
+    var _LB_STATUS = {
+        ok:      '<span class="ob-run-status is-success"><i class="bi bi-check-circle-fill" aria-hidden="true"></i>OK</span>',
+        warning: '<span class="ob-run-status"><i class="bi bi-exclamation-triangle-fill text-warning" aria-hidden="true"></i>Warning</span>',
+        error:   '<span class="ob-run-status is-failed"><i class="bi bi-x-circle-fill" aria-hidden="true"></i>Error</span>',
+        missing: '<span class="ob-run-status is-pending"><i class="bi bi-dash-circle" aria-hidden="true"></i>Not created</span>',
+    };
 
     function _renderLbChecks(lb) {
         var panel   = document.getElementById('lbChecksPanel');
@@ -146,19 +153,27 @@
                 + ' <i class="bi bi-chevron-down" style="font-size:0.7rem"></i></button>';
 
             html += '<div class="collapse' + (tblErrCount > 0 ? ' show' : '') + '" id="' + collapseId + '">';
-            html += '<table class="table table-sm small mt-2 mb-0">';
-            html += '<thead class="table-light"><tr><th class="ps-2">Table</th><th>Status</th><th>Detail</th></tr></thead><tbody>';
+            html += '<div class="ob-filter-bar mt-2" role="search" aria-label="Filter registry tables">'
+                + '<div class="ob-filter-search">'
+                + '<i class="bi bi-search" aria-hidden="true"></i>'
+                + '<input type="search" class="form-control form-control-sm" id="lbTblSearch"'
+                + ' placeholder="Filter tables" aria-label="Filter registry tables by name, status or detail"'
+                + ' data-ob-filter="#lbTblList" data-ob-count="#lbTblCount" data-ob-noun="table">'
+                + '</div>'
+                + '<span class="ob-runs-count ms-auto" id="lbTblCount" aria-live="polite"></span>'
+                + '</div>';
+            html += '<div class="table-responsive" id="lbTblList">'
+                + '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap" data-ob-sortable>';
+            html += '<thead><tr><th>Table</th><th>Status</th><th>Detail</th></tr></thead><tbody>';
             tables.forEach(function(c) {
-                var badge = _LB_BADGE[c.status] || _LB_BADGE.missing;
-                var rowCls = c.status === 'error' ? 'table-danger' : (c.status === 'warning' ? 'table-warning' : '');
-                html += '<tr class="' + rowCls + '">'
-                    + '<td class="ps-2 font-monospace">' + _esc(c.label.replace('Table: ', '')) + '</td>'
-                    + '<td>' + badge + '</td>'
-                    + '<td class="text-muted" style="font-size:0.7rem;max-width:340px">'
+                html += '<tr>'
+                    + '<td class="font-monospace">' + _esc(c.label.replace('Table: ', '')) + '</td>'
+                    + '<td class="text-nowrap">' + (_LB_STATUS[c.status] || _LB_STATUS.missing) + '</td>'
+                    + '<td class="text-muted">'
                     + (c.detail ? '<code>' + _esc(c.detail) + '</code>' : '') + '</td>'
                     + '</tr>';
             });
-            html += '</tbody></table></div></div>';
+            html += '</tbody></table></div></div></div>';
         }
         return html;
     }

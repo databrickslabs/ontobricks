@@ -21,6 +21,13 @@ the work; it does not restate the visual rules.
    `.card` (`.card-body` when needed).
    Reference: Domain → Versions (`.cursor/11` → *Section Body Surface*).
    Never leave tiles, tables, forms, or empty states bare on the canvas.
+   Any list, grid or table (static or JS-rendered) uses the Work-List
+   Template (`.cursor/11` → *Work-List Template*): `table table-hover
+   align-middle ob-runs-table`, `data-ob-sortable` for sorting, and an
+   `.ob-filter-bar` (declarative `data-ob-filter`) above lists that can exceed
+   ~10 rows. Never use `table-sm` / `table-striped` / `table-bordered` /
+   `table-light`, and never write a custom sort or filter — use
+   `ObListFilter` (`global/js/list-filter.js`).
 6. Browser-test the changed page against the reference at desktop and mobile
    widths, including keyboard focus, overflow, and console or network errors.
 7. Run `uv run --frozen pytest -q -m "not scenario"`.

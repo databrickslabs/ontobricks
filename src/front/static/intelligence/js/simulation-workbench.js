@@ -864,7 +864,7 @@ const SimulationWorkbench = {
                 <td><span class="badge bg-secondary bg-opacity-25 text-dark">${esc(obj.kind || 'object')}</span></td>
                 <td class="sim-col-role text-nowrap">${esc(label)}</td>
                 <td class="sim-artifact-name-cell">
-                    <code class="sim-artifact-name" title="${esc(obj.name || '')}">${esc(obj.name || '')}</code>
+                    <code class="sim-artifact-name d-inline-block mw-100 text-truncate align-bottom" title="${esc(obj.name || '')}">${esc(obj.name || '')}</code>
                     ${hint ? `<p class="form-text small mb-0 sim-artifact-hint">${esc(hint)}</p>` : ''}
                 </td>
                 <td class="text-muted text-nowrap">${items}</td>
@@ -886,7 +886,7 @@ const SimulationWorkbench = {
         } else {
             stats = '<p class="text-muted small mb-0 mt-2">Run the scenario to materialise these objects.</p>';
         }
-        box.innerHTML = `<div class="table-responsive"><table class="table table-sm align-middle mb-0 sim-table sim-artifact-table">
+        box.innerHTML = `<div class="table-responsive"><table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap sim-table sim-artifact-table" data-ob-sortable>
             <thead><tr><th>Kind</th><th>Role</th><th>Name</th><th>Items</th></tr></thead>
             <tbody>${rows}</tbody>
         </table></div>${stats}`;

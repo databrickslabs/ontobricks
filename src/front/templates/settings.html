@@ -558,17 +558,30 @@
                                     <div class="spinner-border spinner-border-sm me-2" role="status"></div>Loading roles…
                                 </div>
                                 <div id="lkPermTableWrap" class="d-none">
-                                    <table class="table table-sm table-hover ob-table mb-0">
-                                        <thead class="table-light">
-                                            <tr>
-                                                <th>User</th>
-                                                <th class="text-center">Postgres role</th>
-                                                <th class="text-center">Superuser</th>
-                                                <th class="text-end">Action</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody id="lkPermTbody"></tbody>
-                                    </table>
+                                    <div class="ob-filter-bar" role="search" aria-label="Filter users">
+                                        <div class="ob-filter-search">
+                                            <i class="bi bi-search" aria-hidden="true"></i>
+                                            <input type="search" class="form-control form-control-sm"
+                                                   id="lkPermSearch" placeholder="Filter users"
+                                                   aria-label="Filter users by name or email"
+                                                   data-ob-filter="#lkPermTableWrap" data-ob-count="#lkPermCount"
+                                                   data-ob-noun="user">
+                                        </div>
+                                        <span class="ob-runs-count ms-auto" id="lkPermCount" aria-live="polite"></span>
+                                    </div>
+                                    <div class="table-responsive">
+                                        <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                                            <thead>
+                                                <tr>
+                                                    <th>User</th>
+                                                    <th class="text-center">Postgres role</th>
+                                                    <th class="text-center">Superuser</th>
+                                                    <th class="text-end" data-no-sort>Action</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="lkPermTbody"></tbody>
+                                        </table>
+                                    </div>
                                     <div id="lkPermEmpty" class="text-center text-muted small py-2 d-none">No users found.</div>
                                 </div>
                             </div>

@@ -381,17 +381,26 @@ document.addEventListener('DOMContentLoaded', function () {
                 return (a.domain_name || '').localeCompare(b.domain_name || '');
             });
 
-            let html = '<div class="table-responsive">' +
-                '<table class="table table-sm table-hover align-middle mb-0">' +
+            let html = '<div class="ob-filter-bar" role="search" aria-label="Filter schedules">' +
+                '<div class="ob-filter-search">' +
+                    '<i class="bi bi-search" aria-hidden="true"></i>' +
+                    '<input type="search" class="form-control form-control-sm" id="schedulesSearch"' +
+                    ' placeholder="Filter schedules" aria-label="Filter schedules by context, type or status"' +
+                    ' data-ob-filter="#schedulesTableContainer" data-ob-count="#schedulesCount" data-ob-noun="schedule">' +
+                '</div>' +
+                '<span class="ob-runs-count ms-auto" id="schedulesCount" aria-live="polite"></span>' +
+            '</div>';
+            html += '<div class="table-responsive">' +
+                '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap" data-ob-sortable>' +
                 '<thead><tr>' +
-                    '<th class="ps-3" style="width:22%;">Context</th>' +
-                    '<th style="width:18%;">Type</th>' +
+                    '<th>Context</th>' +
+                    '<th>Type</th>' +
                     '<th>Details</th>' +
-                    '<th style="width:11rem;">Frequency</th>' +
-                    '<th class="text-center" style="width:7rem;">Status</th>' +
-                    '<th style="width:9rem;">Last Run</th>' +
-                    '<th style="width:11rem;">Next Run</th>' +
-                    '<th class="text-end pe-3" style="width:8rem;"></th>' +
+                    '<th>Frequency</th>' +
+                    '<th>Status</th>' +
+                    '<th>Last run</th>' +
+                    '<th>Next run</th>' +
+                    '<th class="text-end" data-no-sort></th>' +
                 '</tr></thead><tbody>';
 
             schedulesByRow = rows;
@@ -400,17 +409,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 const spec = typeOf(s.task_type);
                 const domainName = s.domain_name || '';
 
-                const enabledBadge = s.enabled
-                    ? '<span class="badge bg-success-subtle text-success border">Active</span>'
-                    : '<span class="badge bg-secondary-subtle text-secondary border">Paused</span>';
+                const enabledStatus = s.enabled
+                    ? '<span class="ob-run-status is-success"><i class="bi bi-play-circle-fill" aria-hidden="true"></i>Active</span>'
+                    : '<span class="ob-run-status is-pending"><i class="bi bi-pause-circle" aria-hidden="true"></i>Paused</span>';
 
-                let statusBadge = '';
+                let lastStatus = '';
                 if (s.last_status === 'success') {
-                    statusBadge = ' <span class="badge bg-success-subtle text-success border" title="' +
-                        escapeHtml(s.last_message || '') + '"><i class="bi bi-check-circle"></i></span>';
+                    lastStatus = '<i class="bi bi-check-circle text-success ms-2" role="img" aria-label="Last run succeeded" title="' +
+                        escapeHtml(s.last_message || 'Last run succeeded') + '"></i>';
                 } else if (s.last_status === 'error') {
-                    statusBadge = ' <span class="badge bg-danger-subtle text-danger border" title="' +
-                        escapeHtml(s.last_message || '') + '"><i class="bi bi-x-circle"></i></span>';
+                    lastStatus = '<i class="bi bi-x-circle text-danger ms-2" role="img" aria-label="Last run failed" title="' +
+                        escapeHtml(s.last_message || 'Last run failed') + '"></i>';
                 }
 
                 const lastRun = s.last_run ? formatRelativeTime(s.last_run) : '<span class="text-muted">—</span>';
@@ -419,16 +428,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 const dataAttrs = 'data-index="' + index + '" ';
 
                 html += '<tr>' +
-                    '<td class="ps-3 fw-semibold text-nowrap">' +
+                    '<td class="fw-semibold text-nowrap">' +
                         '<i class="bi bi-box me-1 text-primary"></i>' + escapeHtml(domainName) +
                     '</td>' +
                     '<td>' + spec.badge(s) + '</td>' +
                     '<td class="small">' + spec.details(s) + '</td>' +
-                    '<td class="small text-muted text-nowrap">' + formatFrequency(s.interval_minutes) + '</td>' +
-                    '<td class="text-center text-nowrap">' + enabledBadge + statusBadge + '</td>' +
-                    '<td class="small text-muted text-nowrap">' + lastRun + '</td>' +
-                    '<td class="small text-muted text-nowrap">' + nextRun + '</td>' +
-                    '<td class="text-end pe-3 text-nowrap">' +
+                    '<td class="text-muted text-nowrap" data-sort="' + (Number(s.interval_minutes) || 0) + '">' +
+                        formatFrequency(s.interval_minutes) + '</td>' +
+                    '<td class="text-nowrap">' + enabledStatus + lastStatus + '</td>' +
+                    '<td class="text-muted text-nowrap" data-sort="' + escapeHtml(s.last_run || '') + '">' + lastRun + '</td>' +
+                    '<td class="text-muted text-nowrap" data-sort="' + escapeHtml(s.next_run || '') + '">' + nextRun + '</td>' +
+                    '<td class="text-end text-nowrap">' +
                         '<div class="btn-group btn-group-sm" role="group">' +
                             '<button type="button" class="btn btn-sm btn-outline-success border-0 schedule-runnow-btn" ' +
                                 dataAttrs + 'title="Run now (one-shot, recurring schedule untouched)">' +
@@ -804,25 +814,35 @@ document.addEventListener('DOMContentLoaded', function () {
                     avgDuration + 's avg</span>' +
                 '</div>';
 
-            html += '<div class="schedule-history-table-wrapper">' +
-                '<table class="table table-sm table-hover align-middle mb-0 schedule-history-table">' +
+            html += '<div class="ob-filter-bar px-3 pt-2" role="search" aria-label="Filter runs">' +
+                '<div class="ob-filter-search">' +
+                    '<i class="bi bi-search" aria-hidden="true"></i>' +
+                    '<input type="search" class="form-control form-control-sm" id="scheduleHistorySearch"' +
+                    ' placeholder="Filter runs" aria-label="Filter runs by status or message"' +
+                    ' data-ob-filter="#scheduleHistoryTable" data-ob-count="#scheduleHistoryCount" data-ob-noun="run">' +
+                '</div>' +
+                '<span class="ob-runs-count ms-auto" id="scheduleHistoryCount" aria-live="polite"></span>' +
+            '</div>';
+            html += '<div class="schedule-history-table-wrapper" id="scheduleHistoryTable">' +
+                '<table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky schedule-history-table" data-ob-sortable>' +
                 '<thead><tr>' +
-                    '<th class="ps-3">Time</th>' +
-                    '<th class="text-center">Status</th>' +
+                    '<th>Time</th>' +
+                    '<th>Status</th>' +
                     '<th class="text-end">Duration</th>' +
                     '<th class="text-end">Count</th>' +
                     extraColumns.map(c => '<th class="text-end">' + escapeHtml(c.header) + '</th>').join('') +
-                    '<th class="ps-3">Message</th>' +
+                    '<th>Message</th>' +
                 '</tr></thead><tbody>';
 
             history.forEach(h => {
-                let statusBadge;
+                let runStatus;
                 if (h.status === 'success') {
-                    statusBadge = '<span class="badge bg-success-subtle text-success border"><i class="bi bi-check-circle me-1"></i>OK</span>';
+                    runStatus = '<span class="ob-run-status is-success"><i class="bi bi-check-circle-fill" aria-hidden="true"></i>OK</span>';
                 } else if (h.status === 'error') {
-                    statusBadge = '<span class="badge bg-danger-subtle text-danger border"><i class="bi bi-x-circle me-1"></i>Error</span>';
+                    runStatus = '<span class="ob-run-status is-failed"><i class="bi bi-x-circle-fill" aria-hidden="true"></i>Error</span>';
                 } else {
-                    statusBadge = '<span class="badge bg-secondary-subtle text-secondary border">' + escapeHtml(h.status || '--') + '</span>';
+                    runStatus = '<span class="ob-run-status is-pending"><i class="bi bi-dash-circle" aria-hidden="true"></i>' +
+                        escapeHtml(h.status || '--') + '</span>';
                 }
 
                 const timeStr = h.timestamp ? formatAbsoluteTime(h.timestamp) : '--';
@@ -831,16 +851,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 const msgStr = h.message || '';
 
                 html += '<tr>' +
-                    '<td class="ps-3 small text-nowrap">' + timeStr + '</td>' +
-                    '<td class="text-center">' + statusBadge + '</td>' +
-                    '<td class="text-end small font-monospace">' + durationStr + '</td>' +
-                    '<td class="text-end small font-monospace">' + countStr + '</td>' +
+                    '<td data-sort="' + escapeHtml(h.timestamp || '') + '">' + timeStr + '</td>' +
+                    '<td>' + runStatus + '</td>' +
+                    '<td class="text-end font-monospace" data-sort="' + (h.duration_s != null ? h.duration_s : '') + '">' +
+                        durationStr + '</td>' +
+                    '<td class="text-end font-monospace">' + countStr + '</td>' +
                     extraColumns.map(c => {
                         const v = c.value(h);
-                        return '<td class="text-end small font-monospace">' +
+                        return '<td class="text-end font-monospace">' +
                             (v != null ? Number(v).toLocaleString() : '--') + '</td>';
                     }).join('') +
-                    '<td class="small text-muted schedule-history-msg" title="' + escapeHtml(msgStr) + '">' +
+                    '<td class="text-muted schedule-history-msg" title="' + escapeHtml(msgStr) + '">' +
                         escapeHtml(msgStr.length > 80 ? msgStr.substring(0, 80) + '...' : msgStr) + '</td>' +
                 '</tr>';
             });

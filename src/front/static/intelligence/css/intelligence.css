@@ -170,26 +170,6 @@ a.sim-uri-link:focus-visible {
     white-space: nowrap;
 }
 
-/* pages.css ellipsizes every .table-sm td at 300px until hover — hints must wrap. */
-.sim-artifact-table.table-sm td,
-.sim-artifact-table.table-sm td:hover {
-    max-width: none;
-    overflow: visible;
-    text-overflow: unset;
-    white-space: normal;
-    word-break: break-word;
-    vertical-align: top;
-}
-
-.sim-artifact-table.table-sm td.sim-artifact-name-cell .sim-artifact-name {
-    display: inline-block;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    vertical-align: bottom;
-}
-
 .sim-artifact-hint {
     white-space: normal;
 }

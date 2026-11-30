@@ -125,7 +125,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<td><code>' + version + '</code></td>' +
                 '<td><span class="badge bg-secondary-subtle text-secondary-emphasis">' + status + '</span></td>' +
                 '<td>' + holderCell + '</td>' +
-                '<td class="text-muted small">' + escapeHtml(acquired) + '</td>' +
+                '<td class="text-muted small" data-sort="' + escapeAttr(l.acquired_at || '') + '">' +
+                escapeHtml(acquired) + '</td>' +
                 '<td class="text-end">' +
                 '<button type="button" class="btn btn-sm btn-outline-warning" data-action="unlock"' +
                 ' data-folder="' + escapeAttr(l.folder || '') + '"' +
@@ -137,15 +138,24 @@ document.addEventListener('DOMContentLoaded', function () {
             );
         });
         container.innerHTML =
+            '<div class="ob-filter-bar" role="search" aria-label="Filter locks">' +
+            '<div class="ob-filter-search">' +
+            '<i class="bi bi-search" aria-hidden="true"></i>' +
+            '<input type="search" class="form-control form-control-sm" id="locksSearch"' +
+            ' placeholder="Filter locks" aria-label="Filter locks by context, version or holder"' +
+            ' data-ob-filter="#locksTableContainer" data-ob-count="#locksCount" data-ob-noun="lock">' +
+            '</div>' +
+            '<span class="ob-runs-count ms-auto" id="locksCount" aria-live="polite"></span>' +
+            '</div>' +
             '<div class="table-responsive">' +
-            '<table class="table table-hover align-middle ob-runs-table">' +
+            '<table class="table table-hover align-middle ob-runs-table" data-ob-sortable>' +
             '<thead><tr>' +
-            '<th style="width: 26%;">Context</th>' +
-            '<th style="width: 10%;">Version</th>' +
-            '<th style="width: 12%;">Status</th>' +
-            '<th style="width: 26%;">Held by</th>' +
-            '<th style="width: 18%;">Acquired</th>' +
-            '<th style="width: 8%;" class="text-end">Action</th>' +
+            '<th>Context</th>' +
+            '<th>Version</th>' +
+            '<th>Status</th>' +
+            '<th>Held by</th>' +
+            '<th>Acquired</th>' +
+            '<th class="text-end" data-no-sort>Action</th>' +
             '</tr></thead>' +
             '<tbody>' + rows.join('') + '</tbody>' +
             '</table></div>';

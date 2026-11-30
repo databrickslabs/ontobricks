@@ -41,6 +41,7 @@
                             aria-controls="pane-inferred" aria-selected="false">
                         <i class="bi bi-plus-circle me-1"></i>Inferred
                         <span class="badge bg-success bg-opacity-75 ms-1 query-reasoning-fs-tiny" id="tabBadgeInferred"></span>
+                        <span class="badge bg-danger bg-opacity-75 ms-1 query-reasoning-fs-tiny" id="tabBadgeRemoved" title="Triples hidden on Materialise"></span>
                     </button>
                 </li>
             </ul>
@@ -107,9 +108,9 @@
                     </div>
                     <div id="reasoningReportContent" class="d-none">
                         <div id="reasoningStats" class="small text-muted mb-2"></div>
-                        <table class="table table-sm table-borderless mb-0 small">
+                        <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">
                             <thead>
-                                <tr class="text-muted">
+                                <tr>
                                     <th class="reasoning-report-th-phase">Phase</th>
                                     <th class="reasoning-report-th-status">Status</th>
                                     <th class="reasoning-report-th-duration">Duration</th>
@@ -133,9 +134,10 @@
                             <div class="card-body py-2 px-3">
                                 <div class="d-flex align-items-center mb-2">
                                     <i class="bi bi-database-add me-2 text-warning"></i>
-                                    <span class="fw-semibold small">Materialise inferred triples</span>
+                                    <span class="fw-semibold small">Materialise results</span>
                                 </div>
-                                <div class="form-check mb-2">
+                                <p id="materializeRemovalNote" class="small text-muted mb-2 d-none"></p>
+                                <div class="form-check mb-2" id="materializeDeltaOption">
                                     <input class="form-check-input" type="checkbox" id="materializeDelta"
                                            onchange="ReasoningModule._syncDeltaInput()">
                                     <label class="form-check-label small" for="materializeDelta">
@@ -170,20 +172,65 @@
                 <div class="tab-pane fade p-3" id="pane-inferred" role="tabpanel" aria-labelledby="tab-inferred">
                     <div id="inferredTriplesEmpty" class="text-center text-muted py-3">
                         <i class="bi bi-check-circle fs-4 d-block mb-1"></i>
-                        <small>No inferred triples.</small>
+                        <small>No inferred or removed triples.</small>
                     </div>
                     <div id="inferredTriplesTable" class="d-none">
-                        <table class="table table-sm table-striped table-hover mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Subject</th>
-                                    <th>Predicate</th>
-                                    <th>Object</th>
-                                    <th>Provenance</th>
-                                </tr>
-                            </thead>
-                            <tbody id="inferredTriplesBody"></tbody>
-                        </table>
+                        <div class="ob-filter-bar" role="search" aria-label="Filter inferred triples">
+                            <div class="ob-filter-search">
+                                <i class="bi bi-search" aria-hidden="true"></i>
+                                <input type="search" class="form-control form-control-sm"
+                                       id="inferredTriplesSearch" placeholder="Filter triples"
+                                       aria-label="Filter inferred triples by subject, predicate, object or provenance">
+                            </div>
+
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm ob-filter-btn dropdown-toggle"
+                                        id="inferredTriplesStatusFilter" data-bs-toggle="dropdown"
+                                        aria-expanded="false" data-value="">
+                                    Status<span class="ob-filter-value"></span>
+                                </button>
+                                <ul class="dropdown-menu" aria-labelledby="inferredTriplesStatusFilter">
+                                    <li><button type="button" class="dropdown-item active" data-value="">All</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="inferred">Inferred</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="removed">Removed</button></li>
+                                </ul>
+                            </div>
+
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm ob-filter-btn dropdown-toggle"
+                                        id="inferredTriplesProvenanceFilter" data-bs-toggle="dropdown"
+                                        aria-expanded="false" data-value="">
+                                    Provenance<span class="ob-filter-value"></span>
+                                </button>
+                                <ul class="dropdown-menu" aria-labelledby="inferredTriplesProvenanceFilter">
+                                    <li><button type="button" class="dropdown-item active" data-value="">All</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="if_then">Simple</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="sparql">Complex</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="graph">Graph</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="owlrl">T-Box</button></li>
+                                </ul>
+                            </div>
+
+                            <span class="ob-runs-count ms-auto" id="inferredTriplesCount" aria-live="polite"></span>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle ob-runs-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="subject">Subject<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="predicate">Predicate<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="object">Object<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="provenance">Provenance<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="status">Status<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="inferredTriplesBody"></tbody>
+                            </table>
+                        </div>
+                        <div id="inferredTriplesNoMatch" class="text-center text-muted small py-3 d-none">
+                            No triples match the current filters.
+                        </div>
                         <nav id="inferredPaginationNav" class="d-flex align-items-center justify-content-between mt-2 d-none">
                             <small class="text-muted" id="inferredPageInfo"></small>
                             <ul class="pagination pagination-sm mb-0">

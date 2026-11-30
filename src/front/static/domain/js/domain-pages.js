@@ -352,21 +352,21 @@ const PagesManager = {
                 const already = this.selected.has(p.name);
                 const domainLabel = this._domainLabel(p.domain);
                 const state = p.state || '';
-                const badge =
+                const stateCfg =
                     state === 'PUBLISHED'
-                        ? 'text-bg-success'
+                        ? ['is-success', 'bi-check-circle-fill']
                         : state === 'DRAFT'
-                          ? 'text-bg-warning'
-                          : 'text-bg-secondary';
+                          ? ['is-pending', 'bi-pencil-fill']
+                          : ['is-unknown', 'bi-circle'];
                 const action = already
-                    ? '<span class="badge text-bg-light text-muted">Added</span>'
+                    ? '<span class="text-muted">Added</span>'
                     : '<button type="button" class="btn btn-sm btn-outline-primary ontology-edit-btn" ' +
                       'data-pages-add="' +
                       this._escAttr(p.name) +
                       '"><i class="bi bi-plus-lg me-1"></i>Add</button>';
                 return (
                     '<tr>' +
-                    '<td class="ps-2">' +
+                    '<td>' +
                     '<a href="#" class="fw-semibold text-decoration-none pages-title-link" data-pages-preview="' +
                     this._escAttr(p.name) +
                     '" role="button" title="Preview ' +
@@ -375,17 +375,19 @@ const PagesManager = {
                     this._esc(p.display_name || p.name) +
                     '</a>' +
                     '</td>' +
-                    '<td class="small text-muted text-truncate" style="max-width:12rem;" title="' +
+                    '<td class="ob-cell-truncate text-muted" title="' +
                     this._escAttr(domainLabel) +
                     '">' +
                     this._esc(domainLabel) +
                     '</td>' +
-                    '<td><span class="badge ' +
-                    badge +
-                    '">' +
+                    '<td><span class="ob-run-status ' +
+                    stateCfg[0] +
+                    '"><i class="bi ' +
+                    stateCfg[1] +
+                    '" aria-hidden="true"></i>' +
                     this._esc(state || '—') +
                     '</span></td>' +
-                    '<td class="pe-3 text-end">' +
+                    '<td class="text-end">' +
                     action +
                     '</td>' +
                     '</tr>'
@@ -456,15 +458,15 @@ const PagesManager = {
             .map((p) => {
                 const domainLabel = this._domainLabel(p.domain);
                 const state = p.state || '';
-                const badge =
+                const stateCfg =
                     state === 'PUBLISHED'
-                        ? 'text-bg-success'
+                        ? ['is-success', 'bi-check-circle-fill']
                         : state === 'DRAFT'
-                          ? 'text-bg-warning'
-                          : 'text-bg-secondary';
+                          ? ['is-pending', 'bi-pencil-fill']
+                          : ['is-unknown', 'bi-circle'];
                 return (
                     '<tr>' +
-                    '<td class="ps-3">' +
+                    '<td>' +
                     '<a href="#" class="fw-semibold text-decoration-none pages-title-link" data-pages-preview="' +
                     this._escAttr(p.name) +
                     '" role="button" title="Preview ' +
@@ -473,20 +475,22 @@ const PagesManager = {
                     this._esc(p.display_name || p.name) +
                     '</a>' +
                     '</td>' +
-                    '<td class="small text-muted text-truncate" style="max-width:12rem;" title="' +
+                    '<td class="ob-cell-truncate text-muted" title="' +
                     this._escAttr(domainLabel) +
                     '">' +
                     this._esc(domainLabel) +
                     '</td>' +
-                    '<td><span class="badge ' +
-                    badge +
-                    '">' +
+                    '<td><span class="ob-run-status ' +
+                    stateCfg[0] +
+                    '"><i class="bi ' +
+                    stateCfg[1] +
+                    '" aria-hidden="true"></i>' +
                     this._esc(state || '—') +
                     '</span></td>' +
                     '<td class="small text-muted">' +
                     this._esc(this._fmtTime(p.update_time)) +
                     '</td>' +
-                    '<td class="pe-3 text-end">' +
+                    '<td class="text-end">' +
                     '<button type="button" class="btn btn-sm btn-link text-danger py-0 ontology-edit-btn" ' +
                     'data-pages-remove="' +
                     this._escAttr(p.name) +

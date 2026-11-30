@@ -22,18 +22,28 @@
 
         <div id="importObxStep2" class="d-none">
           <div class="alert alert-info py-2 small mb-3" id="importObxMeta"></div>
+          <div class="ob-filter-bar" role="search" aria-label="Filter contexts">
+            <div class="ob-filter-search">
+              <i class="bi bi-search" aria-hidden="true"></i>
+              <input type="search" class="form-control form-control-sm" id="importObxSearch"
+                     placeholder="Filter contexts" aria-label="Filter contexts by name or status"
+                     data-ob-filter="#importObxTableBody" data-ob-count="#importObxCount"
+                     data-ob-noun="context">
+            </div>
+            <span class="ob-runs-count ms-auto" id="importObxCount" aria-live="polite"></span>
+          </div>
           <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle">
+            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
               <thead>
                 <tr>
                   <th class="registry-th-import-obx-check text-center">
                     <input type="checkbox" class="form-check-input" id="importObxSelectAll" checked aria-label="Select all contexts">
                   </th>
                   <th>Context</th>
-                  <th class="registry-th-import-obx-name">Import as</th>
+                  <th class="registry-th-import-obx-name" data-no-sort>Import as</th>
                   <th class="registry-th-import-obx-versions">Versions</th>
                   <th class="registry-th-import-obx-status">Status</th>
-                  <th class="registry-th-import-obx-action">Action</th>
+                  <th class="registry-th-import-obx-action" data-no-sort>Action</th>
                 </tr>
               </thead>
               <tbody id="importObxTableBody"></tbody>

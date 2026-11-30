@@ -5,14 +5,6 @@
     width: 100%;
 }
 
-.registry-domain-table thead th {
-    position: sticky;
-    top: 0;
-    background: var(--bs-body-bg, #fff);
-    z-index: 1;
-    border-bottom: 2px solid var(--bs-border-color);
-}
-
 .registry-version-badge {
     font-size: 0.78rem;
     padding: 0.3em 0.55em;
@@ -96,23 +88,6 @@
 
 .bridges-table {
     margin-bottom: 0;
-    font-size: 0.85rem;
-}
-
-.bridges-table thead th {
-    background: var(--bs-body-bg, #fff);
-    border-bottom: 1px solid var(--bs-border-color);
-    font-weight: 600;
-    font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--bs-secondary-color, #6c757d);
-    padding: 0.5rem 0.75rem;
-}
-
-.bridges-table td {
-    padding: 0.45rem 0.75rem;
-    vertical-align: middle;
 }
 
 .bridge-arrow {

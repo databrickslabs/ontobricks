@@ -93,6 +93,17 @@
                     </button>
                 </div>
             </div>
+            <div class="ob-filter-bar" role="search" aria-label="Filter loaded assets">
+                <div class="ob-filter-search">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search" class="form-control form-control-sm"
+                           id="metadataTablesSearch" placeholder="Filter tables"
+                           aria-label="Filter loaded tables by name, data asset or description"
+                           data-ob-filter="#metadataTablesBody" data-ob-count="#metadataTablesCount"
+                           data-ob-noun="table">
+                </div>
+                <span class="ob-runs-count" id="metadataTablesCount" aria-live="polite"></span>
+            </div>
             <div class="dm-list-wrap position-relative">
                 <div id="metadataListOverlay" class="dm-list-overlay d-none" aria-live="polite">
                     <div class="d-flex align-items-center gap-2 text-muted">
@@ -101,17 +112,19 @@
                     </div>
                 </div>
                 <div class="table-responsive dm-table-scroll">
-                    <table class="table table-sm table-bordered table-hover" id="metadataTablesTable">
-                        <thead class="table-light sticky-top">
+                    <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky ob-runs-table--wrap"
+                           id="metadataTablesTable" data-ob-sortable>
+                        <thead>
                             <tr>
                                 <th class="dm-th-select" title="Select tables for Update from UC or Remove">
                                     <input type="checkbox" class="form-check-input" id="selectAllTablesCheckbox"
                                            title="Select/Deselect all">
                                 </th>
                                 <th class="dm-th-table">Table</th>
-                                <th class="dm-th-datasource">Data Asset <small class="text-muted">(click to change)</small></th>
+                                <th class="dm-th-datasource">Data asset <small class="text-muted">(click to change)</small></th>
                                 <th class="dm-th-cols">Cols</th>
-                                <th class="dm-th-select-perm" title="Whether the service principal can SELECT this table">Rights</th>
+                                <th class="dm-th-select-perm" data-no-sort
+                                    title="Whether the service principal can SELECT this table">Rights</th>
                                 <th class="dm-th-desc">Description <small class="text-muted">(click to view/edit)</small></th>
                             </tr>
                         </thead>
@@ -177,15 +190,21 @@
 
                 <div id="addDataAssetsList" class="d-none">
                     <div id="tableSelectionPermBanner" class="alert alert-light border py-2 px-3 mb-2 d-none small"></div>
-                    <div class="mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <div>
-                            <span id="tableSelectionInfo" class="text-muted small"></span>
+                    <div class="mb-2">
+                        <span id="tableSelectionInfo" class="text-muted small"></span>
+                    </div>
+                    <!-- Custom filter (filterImportTables): "Select All" acts on rows not hidden by .d-none -->
+                    <div class="ob-filter-bar" role="search" aria-label="Filter tables">
+                        <div class="ob-filter-search">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" class="form-control form-control-sm" id="tableSearchFilter"
+                                   placeholder="Filter tables" aria-label="Filter tables by name">
                         </div>
-                        <div>
-                            <button type="button" class="btn btn-sm btn-outline-secondary me-1" data-meta-action="import-select-all" data-meta-checked="1">
+                        <div class="d-flex flex-wrap gap-1 ms-auto">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-meta-action="import-select-all" data-meta-checked="1">
                                 <i class="bi bi-check-all"></i> Select All
                             </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary me-1" data-meta-action="import-select-all" data-meta-checked="0">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-meta-action="import-select-all" data-meta-checked="0">
                                 <i class="bi bi-x-lg"></i> Deselect All
                             </button>
                             <button type="button" class="btn btn-sm btn-outline-info" data-meta-action="import-new-only">
@@ -193,18 +212,14 @@
                             </button>
                         </div>
                     </div>
-                    <div class="mb-3">
-                        <input type="text" class="form-control form-control-sm" id="tableSearchFilter"
-                               placeholder="Filter tables...">
-                    </div>
                     <div class="table-responsive dm-table-scroll">
-                        <table class="table table-sm table-bordered table-hover" id="tableSelectionTable">
-                            <thead class="table-light sticky-top">
+                        <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" id="tableSelectionTable" data-ob-sortable>
+                            <thead>
                                 <tr>
                                     <th class="dm-th-select">
                                         <input type="checkbox" class="form-check-input" id="selectAllImportCheckbox" checked>
                                     </th>
-                                    <th class="dm-th-import-name">Table Name</th>
+                                    <th class="dm-th-import-name">Table name</th>
                                     <th class="dm-th-import-status">Status</th>
                                 </tr>
                             </thead>
@@ -248,13 +263,24 @@
                 
                 <!-- Column Details -->
                 <h6 class="mb-3">Columns</h6>
+                <div class="ob-filter-bar" role="search" aria-label="Filter columns">
+                    <div class="ob-filter-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="search" class="form-control form-control-sm"
+                               id="tableDetailsSearch" placeholder="Filter columns"
+                               aria-label="Filter columns by name or data type"
+                               data-ob-filter="#tableDetailsBody" data-ob-count="#tableDetailsCount"
+                               data-ob-noun="column">
+                    </div>
+                    <span class="ob-runs-count" id="tableDetailsCount" aria-live="polite"></span>
+                </div>
                 <div class="table-responsive dm-details-scroll">
-                    <table class="table table-sm table-bordered">
-                        <thead class="table-light sticky-top">
+                    <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" data-ob-sortable>
+                        <thead>
                             <tr>
-                                <th class="dm-th-col-name">Column Name</th>
-                                <th class="dm-th-col-type">Data Type</th>
-                                <th class="dm-th-col-comment">Comment <small class="text-muted">(editable)</small></th>
+                                <th class="dm-th-col-name">Column name</th>
+                                <th class="dm-th-col-type">Data type</th>
+                                <th class="dm-th-col-comment" data-no-sort>Comment <small class="text-muted">(editable)</small></th>
                             </tr>
                         </thead>
                         <tbody id="tableDetailsBody">

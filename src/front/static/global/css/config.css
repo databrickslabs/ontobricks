@@ -74,22 +74,8 @@
 }
 
 .registry-domain-table {
-    font-size: 0.85rem;
     width: 100%;
     table-layout: fixed;
-}
-
-.registry-domain-table thead th {
-    background: #ffffff;
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    font-weight: 600;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    color: #6c757d;
-    border-bottom: 2px solid #dee2e6;
 }
 
 .registry-domain-table td.text-truncate {
@@ -132,23 +118,6 @@
 .schedule-history-table-wrapper {
     max-height: 400px;
     overflow-y: auto;
-}
-
-.schedule-history-table {
-    font-size: 0.85rem;
-}
-
-.schedule-history-table thead th {
-    background: #ffffff;
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    font-weight: 600;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    color: #6c757d;
-    border-bottom: 2px solid #dee2e6;
 }
 
 .schedule-history-msg {
@@ -423,7 +392,6 @@
 
 .lk-domain-body table {
     margin-bottom: 0;
-    font-size: 0.82rem;
 }
 
 .lk-col-type {

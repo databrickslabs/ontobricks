@@ -119,6 +119,7 @@ const BuildObjectsModule = (() => {
         }
         const wrap = node('div', 'table-responsive');
         const table = node('table', 'table table-hover align-middle ob-runs-table mb-0');
+        table.setAttribute('data-ob-sortable', '');
         table.appendChild(tableHead(['Kind', 'Name', 'State', '']));
         const tbody = document.createElement('tbody');
         group.items.forEach((item) => tbody.appendChild(itemRow(item, canDrop)));
@@ -154,6 +155,7 @@ const BuildObjectsModule = (() => {
         block.appendChild(header);
         const wrap = node('div', 'table-responsive');
         const table = node('table', 'table table-hover align-middle ob-runs-table mb-0');
+        table.setAttribute('data-ob-sortable', '');
         table.appendChild(tableHead(['Kind', 'Name', 'Source', 'State', '']));
         const tbody = document.createElement('tbody');
         sortEntries(entries).forEach(({ item, source }) => {

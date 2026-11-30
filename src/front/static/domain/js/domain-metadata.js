@@ -521,9 +521,9 @@ function renderImportTable(catalog, schema, perms) {
     let html = '';
     allAvailableTables.forEach(table => {
         const isSelected = importTableSelections[table.name] === true;
-        const statusBadge = table.already_loaded 
-            ? '<span class="badge bg-info">Already loaded</span>' 
-            : '<span class="badge bg-success">New</span>';
+        const status = table.already_loaded
+            ? '<span class="ob-run-status is-pending"><i class="bi bi-check-circle" aria-hidden="true"></i>Already loaded</span>'
+            : '<span class="ob-run-status is-success"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i>New</span>';
         const kind = objectKindMeta(table.object_kind);
         const checkboxCell = table.already_loaded
             ? '<td></td>'
@@ -534,14 +534,14 @@ function renderImportTable(catalog, schema, perms) {
                </td>`;
         
         html += `
-            <tr class="import-table-row ${table.already_loaded ? 'table-light' : ''}" data-table="${escapeHtml(table.name)}">
+            <tr class="import-table-row" data-table="${escapeHtml(table.name)}">
                 ${checkboxCell}
                 <td>
                     <i class="bi ${kind.icon} ${kind.iconClass} me-1"></i>
                     <strong>${escapeHtml(table.name)}</strong>
                     ${kind.badge}
                 </td>
-                <td>${statusBadge}</td>
+                <td>${status}</td>
             </tr>
         `;
     });
@@ -834,7 +834,7 @@ function buildColumnDiffHtml(diff) {
         return `
             <div class="mb-3">
                 <h6 class="mb-2"><i class="bi bi-table me-1"></i><code>${escapeHtml(table)}</code></h6>
-                <table class="table table-sm table-borderless mb-1">
+                <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap mb-1">
                     <tbody>${[...removed, ...typeChanged, ...added].join('')}</tbody>
                 </table>
                 <div class="small text-muted ms-1">${unchangedCount} column(s) unchanged</div>
@@ -1354,6 +1354,8 @@ function showTableDetails(tableIndex) {
     document.getElementById('tableDescriptionInput').value = table.comment || table.description || '';
     
     const tbody = document.getElementById('tableDetailsBody');
+    const columnSearch = document.getElementById('tableDetailsSearch');
+    if (columnSearch) columnSearch.value = '';
     let html = '';
     
     (table.columns || []).forEach((col, colIndex) => {

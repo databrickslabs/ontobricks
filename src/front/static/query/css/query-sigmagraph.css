@@ -178,10 +178,6 @@
     max-width: 22rem;
 }
 
-.sg-seed-quick-filter {
-    width: 200px;
-}
-
 .sg-seed-table-check-col {
     width: 36px;
 }
@@ -367,23 +363,6 @@
 .sg-seed-table-wrap {
     max-height: 55vh;
     overflow-y: auto;
-}
-
-.sg-seed-table {
-    font-size: 0.82rem;
-}
-
-.sg-seed-table th {
-    position: sticky;
-    top: 0;
-    background: #ffffff;
-    z-index: 1;
-    border-bottom: 2px solid #dee2e6;
-}
-
-.sg-seed-table td {
-    vertical-align: middle;
-    padding: 0.3rem 0.5rem;
 }
 
 .sg-type-badge {

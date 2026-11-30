@@ -1055,25 +1055,24 @@ window.AutoAssignModule = {
         // Build report table
         const tbody = document.getElementById('autoAssignReportBody');
         tbody.innerHTML = this.results.map(r => {
-            const statusIcon = r.status === 'success' 
-                ? '<i class="bi bi-check-circle-fill text-success"></i>'
+            const statusCfg = r.status === 'success'
+                ? ['is-success', 'bi-check-circle-fill', 'Success']
                 : r.status === 'skipped'
-                    ? '<i class="bi bi-dash-circle-fill text-secondary"></i>'
-                    : '<i class="bi bi-x-circle-fill text-danger"></i>';
-            
+                    ? ['is-pending', 'bi-dash-circle-fill', 'Skipped']
+                    : ['is-failed', 'bi-x-circle-fill', 'Failed'];
+            const statusCell = `<span class="ob-run-status ${statusCfg[0]}"><i class="bi ${statusCfg[1]}" aria-hidden="true"></i>${statusCfg[2]}</span>`;
+
             const typeIcon = r.type === 'entity' ? 'bi-box' : 'bi-arrow-left-right';
-            const typeBadge = r.type === 'entity' 
-                ? '<span class="badge bg-primary">Entity</span>'
-                : '<span class="badge bg-purple" style="background-color: #6f42c1;">Relationship</span>';
-            
+            const typeLabel = r.type === 'entity' ? 'Entity' : 'Relationship';
+
             const details = r.status === 'success' 
                 ? `<span class="text-success">${r.details || ''}</span>`
                 : `<span class="text-danger">${r.error || ''}</span>`;
             
             return `
                 <tr>
-                    <td class="text-center">${statusIcon}</td>
-                    <td>${typeBadge}</td>
+                    <td>${statusCell}</td>
+                    <td>${typeLabel}</td>
                     <td><i class="bi ${typeIcon} me-1"></i>${r.name}</td>
                     <td class="small">${details}</td>
                 </tr>

@@ -1913,13 +1913,13 @@ function _renderEntityPage() {
     const page = items.slice(start, start + INSIGHTS_PAGE_SIZE);
     const totalPages = Math.ceil(items.length / INSIGHTS_PAGE_SIZE);
 
-    let html = '<table class="table table-sm table-hover mb-0"><thead><tr>' +
-        '<th>Type</th><th class="text-end" style="width:80px;">Count</th>' +
-        '<th style="width:140px;">Distribution</th></tr></thead><tbody>';
+    let html = '<table class="table table-hover align-middle ob-runs-table"><thead><tr>' +
+        '<th>Type</th><th class="text-end">Count</th>' +
+        '<th class="w-25">Distribution</th></tr></thead><tbody>';
     page.forEach(t => {
         const label = _shortUri(t.uri);
         const pct = _insightsEntityTotal > 0 ? ((t.count / _insightsEntityTotal) * 100).toFixed(1) : 0;
-        html += '<tr><td title="' + _escHtml(t.uri) + '"><code>' + _escHtml(label) + '</code></td>' +
+        html += '<tr><td class="ob-cell-truncate" title="' + _escHtml(t.uri) + '"><code>' + _escHtml(label) + '</code></td>' +
             '<td class="text-end fw-semibold">' + t.count.toLocaleString() + '</td>' +
             '<td><div class="progress" style="height:14px;">' +
             '<div class="progress-bar bg-info" style="width:' + pct + '%"></div></div>' +
@@ -1946,13 +1946,13 @@ function _renderPredTable(divId, items, currentPage, maxCount, section, barClass
     const page = items.slice(start, start + INSIGHTS_PAGE_SIZE);
     const totalPages = Math.ceil(items.length / INSIGHTS_PAGE_SIZE);
 
-    let html = '<table class="table table-sm table-hover mb-0"><thead><tr>' +
-        '<th>Predicate</th><th class="text-end" style="width:80px;">Count</th>' +
-        '<th style="width:140px;">Relative</th></tr></thead><tbody>';
+    let html = '<table class="table table-hover align-middle ob-runs-table"><thead><tr>' +
+        '<th>Predicate</th><th class="text-end">Count</th>' +
+        '<th class="w-25">Relative</th></tr></thead><tbody>';
     page.forEach(function (p) {
         const label = _shortUri(p.uri);
         const pct = maxCount > 0 ? ((p.count / maxCount) * 100).toFixed(1) : 0;
-        html += '<tr><td title="' + _escHtml(p.uri) + '"><code>' + _escHtml(label) + '</code></td>' +
+        html += '<tr><td class="ob-cell-truncate" title="' + _escHtml(p.uri) + '"><code>' + _escHtml(label) + '</code></td>' +
             '<td class="text-end fw-semibold">' + p.count.toLocaleString() + '</td>' +
             '<td><div class="progress" style="height:14px;">' +
             '<div class="progress-bar ' + barClass + '" style="width:' + pct + '%"></div></div></td></tr>';

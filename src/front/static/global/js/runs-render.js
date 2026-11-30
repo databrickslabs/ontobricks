@@ -138,7 +138,7 @@ window.RunsRender = (function () {
     }
 
     function timeLink(handler, idx, iso, title) {
-        return '<td><a href="#" class="ob-run-link" onclick="' + handler + '(' + idx + '); return false;"'
+        return '<td data-sort="' + esc(iso || '') + '"><a href="#" class="ob-run-link" onclick="' + handler + '(' + idx + '); return false;"'
             + ' title="' + title + '">' + fmtTs(iso) + '</a></td>';
     }
 
@@ -170,7 +170,7 @@ window.RunsRender = (function () {
             + (o.domain ? domainCell(run) : '')
             + '<td class="text-muted font-monospace">' + esc(run.id || (idx + 1)) + '</td>'
             + '<td>' + versionText(run.version) + '</td>'
-            + '<td>' + durationOrDash(run.duration_s) + '</td>'
+            + '<td data-sort="' + esc(Number(run.duration_s) || 0) + '">' + durationOrDash(run.duration_s) + '</td>'
             + '<td>' + runStatus(run.status) + '</td>'
             + '<td class="text-end">' + num(run.triple_count) + '</td>'
             + detailsCell(handler, idx, 'View run details');
@@ -196,7 +196,7 @@ window.RunsRender = (function () {
             + '<td class="text-end">' + (failed ? dash : num(run.connected_components)) + '</td>'
             + '<td class="text-end">' + (failed ? dash : esc((Number(run.avg_degree) || 0).toFixed(2))) + '</td>'
             + '<td class="text-end font-monospace">' + (failed ? dash : esc((Number(run.density) || 0).toFixed(6))) + '</td>'
-            + '<td class="text-end">' + esc(fmtMillis(run.duration_ms)) + '</td>'
+            + '<td class="text-end" data-sort="' + esc(Number(run.duration_ms) || 0) + '">' + esc(fmtMillis(run.duration_ms)) + '</td>'
             + detailsCell(handler, idx, 'View analytics run details');
     }
 
@@ -213,7 +213,7 @@ window.RunsRender = (function () {
             + '<td class="fw-semibold">' + esc(scenario) + '</td>'
             + '<td>' + runStatus(run.status) + '</td>'
             + '<td class="ob-run-outcome ' + outcomeCls + '" title="' + esc(outcome) + '">' + esc(outcome) + '</td>'
-            + '<td class="text-end">' + esc(fmtDuration(run.duration_s)) + '</td>'
+            + '<td class="text-end" data-sort="' + esc(Number(run.duration_s) || 0) + '">' + esc(fmtDuration(run.duration_s)) + '</td>'
             + detailsCell(handler, idx, 'View simulation run details');
     }
 
@@ -246,7 +246,7 @@ window.RunsRender = (function () {
             + '<td class="text-end">' + (failed ? dash : num(run.node_count)) + '</td>'
             + '<td class="text-end">' + (failed ? dash : num(run.cluster_count)) + '</td>'
             + '<td>' + (failed ? dash : (run.converged ? 'Yes' : 'No')) + '</td>'
-            + '<td class="text-end">' + esc(fmtMillis(run.duration_ms)) + '</td>'
+            + '<td class="text-end" data-sort="' + esc(Number(run.duration_ms) || 0) + '">' + esc(fmtMillis(run.duration_ms)) + '</td>'
             + detailsCell(handler, idx, 'View community run details');
     }
 
@@ -267,7 +267,7 @@ window.RunsRender = (function () {
             + '<td class="text-end">' + (failed ? dash : num(run.pattern_count)) + '</td>'
             + '<td class="text-end">' + (failed ? dash : num(run.hop_count)) + '</td>'
             + '<td class="text-end">' + (failed ? dash : num(run.min_support)) + '</td>'
-            + '<td class="text-end">' + esc(fmtMillis(run.duration_ms)) + '</td>'
+            + '<td class="text-end" data-sort="' + esc(Number(run.duration_ms) || 0) + '">' + esc(fmtMillis(run.duration_ms)) + '</td>'
             + detailsCell(handler, idx, 'View pattern run details');
     }
 
@@ -367,10 +367,11 @@ window.RunsRender = (function () {
         let rows = '';
         keys.forEach(function (k) {
             const label = k.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
-            rows += '<tr><td class="small text-muted">' + esc(label) + '</td>'
-                + '<td class="text-end fw-semibold small">' + esc(obj[k]) + '</td></tr>';
+            rows += '<tr><td class="text-muted">' + esc(label) + '</td>'
+                + '<td class="text-end fw-semibold">' + esc(obj[k]) + '</td></tr>';
         });
-        return '<table class="table table-sm mb-0"><tbody>' + rows + '</tbody></table>';
+        return '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap"><tbody>'
+            + rows + '</tbody></table>';
     }
 
     function phaseTable(phases) {
@@ -378,11 +379,11 @@ window.RunsRender = (function () {
         if (keys.length === 0) return '<p class="text-muted small mb-0">No phase timings recorded.</p>';
         let rows = '';
         keys.forEach(function (k) {
-            rows += '<tr><td class="small">' + esc(k) + '</td>'
-                + '<td class="text-end small">' + fmtDuration(phases[k]) + '</td></tr>';
+            rows += '<tr><td>' + esc(k) + '</td>'
+                + '<td class="text-end">' + fmtDuration(phases[k]) + '</td></tr>';
         });
-        return '<table class="table table-sm mb-0">'
-            + '<thead class="table-light"><tr><th class="small">Step</th><th class="text-end small">Duration</th></tr></thead>'
+        return '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">'
+            + '<thead><tr><th>Step</th><th class="text-end">Duration</th></tr></thead>'
             + '<tbody>' + rows + '</tbody></table>';
     }
 

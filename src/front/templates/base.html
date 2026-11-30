@@ -38,6 +38,8 @@
          every other script (navbar, version-check, ...) reads it. -->
     <script defer src="{{ url_for('static', filename='global/js/permissions.js') }}?v={{ asset_version }}"></script>
     <script defer src="{{ url_for('static', filename='global/js/utils.js') }}?v={{ asset_version }}"></script>
+    <!-- Shared list filter + sort (ObListFilter): every table.ob-runs-table list -->
+    <script defer src="{{ url_for('static', filename='global/js/list-filter.js') }}?v={{ asset_version }}"></script>
     <script defer src="{{ url_for('static', filename='global/js/review-modals.js') }}?v={{ asset_version }}"></script>
     <script defer src="{{ url_for('static', filename='global/js/comments-panel.js') }}?v={{ asset_version }}"></script>
     <script defer src="{{ url_for('static', filename='global/js/uc_file_dialog.js') }}?v={{ asset_version }}"></script>

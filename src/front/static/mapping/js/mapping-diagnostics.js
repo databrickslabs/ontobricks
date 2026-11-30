@@ -79,7 +79,8 @@
                 '<td class="diag-check-detail">' + _escapeHtml(c.detail) + '</td>' +
                 '</tr>';
         });
-        return '<table class="diag-checks-table">' + rows.join('') + '</table>';
+        return '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap diag-checks-table">' +
+            '<tbody>' + rows.join('') + '</tbody></table>';
     }
 
     function _renderEntityRow(ent) {
@@ -116,12 +117,12 @@
         var refsDisplay = refs.length > 160 ? refs.substring(0, 160) + '…' : refs;
         var label = perm.table || perm.check || 'Permission check';
 
-        var inner = '<table class="diag-checks-table">' +
-            '<tr class="diag-check-row diag-check-' + perm.status + '">' +
+        var inner = '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap diag-checks-table">' +
+            '<tbody><tr class="diag-check-row diag-check-' + perm.status + '">' +
                 '<td class="diag-check-icon">' + _icon(perm.status) + '</td>' +
                 '<td class="diag-check-name">' + _escapeHtml(perm.check || 'select') + '</td>' +
                 '<td class="diag-check-detail">' + _escapeHtml(perm.detail) + '</td>' +
-            '</tr></table>';
+            '</tr></tbody></table>';
 
         return '<div class="diag-item diag-item-' + perm.status + '">' +
             '<div class="diag-item-header" data-bs-toggle="collapse" data-bs-target="#' + id + '">' +

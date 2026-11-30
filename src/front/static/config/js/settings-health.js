@@ -21,6 +21,13 @@ document.addEventListener('DOMContentLoaded', function () {
         error:   '<i class="bi bi-x-circle-fill text-danger"></i>'
     };
 
+    // Icon + word status cell for the check lists (data-sort keeps severity order).
+    const STATUS_CELL = {
+        ok:      { rank: 2, html: '<span class="ob-run-status is-success"><i class="bi bi-check-circle-fill" aria-hidden="true"></i>OK</span>' },
+        warning: { rank: 1, html: '<span class="ob-run-status"><i class="bi bi-exclamation-triangle-fill text-warning" aria-hidden="true"></i>Warning</span>' },
+        error:   { rank: 0, html: '<span class="ob-run-status is-failed"><i class="bi bi-x-circle-fill" aria-hidden="true"></i>Error</span>' }
+    };
+
     const OVERALL_BADGE = {
         ok:      { cls: 'bg-success',            label: 'All systems go' },
         warning: { cls: 'bg-warning text-dark',  label: 'Degraded' },
@@ -128,14 +135,23 @@ document.addEventListener('DOMContentLoaded', function () {
         const rows = sorted.map(c => renderCheckRow(c)).join('');
 
         container.innerHTML =
+            '<div class="ob-filter-bar" role="search" aria-label="Filter checks">' +
+            '<div class="ob-filter-search">' +
+            '<i class="bi bi-search" aria-hidden="true"></i>' +
+            '<input type="search" class="form-control form-control-sm" id="healthChecksSearch"' +
+            ' placeholder="Filter checks" aria-label="Filter checks by status, name or detail"' +
+            ' data-ob-filter="#healthChecksContainer" data-ob-count="#healthChecksCount" data-ob-noun="check">' +
+            '</div>' +
+            '<span class="ob-runs-count ms-auto" id="healthChecksCount" aria-live="polite"></span>' +
+            '</div>' +
             '<div class="table-responsive">' +
-            '<table class="table table-sm table-hover align-middle mb-0">' +
-            '<thead class="table-light">' +
+            '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap" data-ob-sortable>' +
+            '<thead>' +
             '<tr>' +
-            '<th style="width:4%;"></th>' +
-            '<th style="width:28%;">Check</th>' +
+            '<th>Status</th>' +
+            '<th>Check</th>' +
             '<th>Detail</th>' +
-            '<th style="width:10%;" class="text-end">Time</th>' +
+            '<th class="text-end">Time</th>' +
             '</tr>' +
             '</thead>' +
             '<tbody>' + rows + '</tbody>' +
@@ -257,7 +273,7 @@ document.addEventListener('DOMContentLoaded', function () {
               '<div class="card-body p-0">' +
                 descHtml +
                 '<div class="table-responsive">' +
-                  '<table class="table table-sm table-hover align-middle mb-0">' +
+                  '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">' +
                     '<tbody>' + rows + '</tbody>' +
                   '</table>' +
                 '</div>' +
@@ -268,7 +284,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function renderCheckRow(c) {
-        const icon   = STATUS_ICON[c.status] || STATUS_ICON.warning;
+        const status = STATUS_CELL[c.status] || STATUS_CELL.warning;
         const detail = c.detail || '';
         const isLong = detail.length > 240;
         const detailHtml = isLong
@@ -283,13 +299,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
         return (
             '<tr class="diag-check-row diag-check-' + (c.status || 'warning') + '">' +
-              '<td class="diag-check-icon" style="width:3%;">' + icon + '</td>' +
-              '<td class="diag-check-name" style="width:28%;">' +
+              '<td class="diag-check-icon text-nowrap" data-sort="' + status.rank + '">' + status.html + '</td>' +
+              '<td class="diag-check-name">' +
                 '<div class="fw-semibold small">' + escapeHtml(c.label || c.name || '') + '</div>' +
                 '<small class="text-muted font-monospace">' + escapeHtml(c.name || '') + '</small>' +
               '</td>' +
               '<td class="diag-check-detail">' + detailHtml + '</td>' +
-              '<td class="text-end" style="width:9%;">' + dur + '</td>' +
+              '<td class="text-end text-nowrap"' +
+                (typeof c.duration_ms === 'number' ? ' data-sort="' + c.duration_ms + '"' : '') +
+                '>' + dur + '</td>' +
             '</tr>'
         );
     }

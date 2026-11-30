@@ -40,12 +40,18 @@
             </button>
         </li>
     </ul>
-    <div class="d-flex align-items-center gap-2 p-2 border-bottom">
-        <input type="search" class="form-control form-control-sm sim-results-search" id="simResultsSearch" placeholder="Filter subject, predicate or object…">
+    <!-- Server-side search + pagination (simulation-results.js): no ObListFilter binding, no column sort -->
+    <div class="ob-filter-bar pt-2" role="search" aria-label="Filter results">
+        <div class="ob-filter-search">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input type="search" class="form-control form-control-sm sim-results-search" id="simResultsSearch"
+                   placeholder="Filter subject, predicate or object…"
+                   aria-label="Filter results by subject, predicate or object">
+        </div>
         <span class="text-muted small ms-auto" id="simResultsCapNote"></span>
     </div>
     <div class="table-responsive">
-        <table class="table table-sm table-hover align-middle mb-0 sim-table">
+        <table class="table table-hover align-middle ob-runs-table sim-table">
             <thead>
                 <tr>
                     <th>Subject</th>

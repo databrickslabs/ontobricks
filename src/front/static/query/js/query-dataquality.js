@@ -301,7 +301,25 @@ window.DQExecModule = {
             if (!firstWithResults) firstWithResults = collapseEl;
 
             const rows = catResults.map(r => this._renderResultRow(r)).join('');
-            container.innerHTML = `<table class="table table-borderless table-sm align-middle mb-0 dq-results-table"><tbody>${rows}</tbody></table>`;
+            container.innerHTML = `
+                <div class="ob-filter-bar" role="search" aria-label="Filter ${cat} checks">
+                    <div class="ob-filter-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="search" class="form-control form-control-sm"
+                               placeholder="Filter checks" aria-label="Filter ${cat} checks by name or message"
+                               data-ob-filter="#dqResultsTable-${cat}" data-ob-count="#dqResultsCount-${cat}" data-ob-noun="check">
+                    </div>
+                    <span class="ob-runs-count ms-auto" id="dqResultsCount-${cat}" aria-live="polite"></span>
+                </div>
+                <div class="table-responsive" id="dqResultsTable-${cat}">
+                    <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap dq-results-table" data-ob-sortable>
+                        <thead><tr>
+                            <th>Pass rate</th><th>Status</th><th>Check</th><th>Message</th>
+                            <th data-no-sort><span class="visually-hidden">Actions</span></th>
+                        </tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
             if (scoreEl) scoreEl.innerHTML = this._categoryScoreBadge(catResults);
         });
 
@@ -316,10 +334,13 @@ window.DQExecModule = {
     },
 
     _renderResultRow(r) {
-        const icon = r.status === 'success' ? 'bi-check-circle-fill text-success'
-            : r.status === 'error' ? 'bi-x-circle-fill text-danger'
-            : r.status === 'warning' ? 'bi-exclamation-circle-fill text-warning'
-            : 'bi-info-circle-fill text-info';
+        const statusCell = r.status === 'success'
+            ? '<span class="ob-run-status is-success"><i class="bi bi-check-circle-fill"></i>Passed</span>'
+            : r.status === 'error'
+                ? '<span class="ob-run-status is-failed"><i class="bi bi-x-circle-fill"></i>Failed</span>'
+                : r.status === 'warning'
+                    ? '<span class="ob-run-status"><i class="bi bi-exclamation-circle-fill text-warning"></i>Warning</span>'
+                    : '<span class="ob-run-status is-pending"><i class="bi bi-info-circle-fill"></i>Skipped</span>';
         const violCount = (r.violations && r.violations.length) || 0;
         const shapeId = r.shape_id || '';
         const sidEnc = encodeURIComponent(shapeId || '');
@@ -343,9 +364,9 @@ window.DQExecModule = {
 
         return `<tr class="dq-row-${r.status}" data-shape-id="${shapeId}">
             <td class="dq-col-pct ${pctClass}" title="${pctTitle}">${pctDisplay}</td>
-            <td class="dq-col-status"><i class="bi ${icon}"></i></td>
-            <td class="dq-col-name small fw-medium">${this._escHtml(r.name || 'Check')}</td>
-            <td class="dq-col-msg text-muted small" title="${this._escAttr(r.message || '')}">${this._escHtml(r.message || '')}</td>
+            <td class="dq-col-status">${statusCell}</td>
+            <td class="dq-col-name fw-medium">${this._escHtml(r.name || 'Check')}</td>
+            <td class="dq-col-msg text-muted" title="${this._escAttr(r.message || '')}">${this._escHtml(r.message || '')}</td>
             <td class="dq-col-actions text-end text-nowrap">${sqlBtn} ${violBtn}</td>
         </tr>`;
     },
@@ -365,8 +386,6 @@ window.DQExecModule = {
         const r = this.results.find(r => r.shape_id === shapeId);
         if (!r || !r.violations || !r.violations.length) return;
 
-        const header = document.getElementById('dqExecViolationsHeader');
-        const body = document.getElementById('dqExecViolationsBody');
         document.getElementById('dqExecViolationsTitle').innerHTML =
             `<i class="bi bi-exclamation-triangle me-2"></i>${this._escHtml(r.name || 'Violations')}`;
         let countText = `${r.violations.length} violation${r.violations.length !== 1 ? 's' : ''}`;
@@ -384,16 +403,25 @@ window.DQExecModule = {
         const cols = Array.isArray(sample) ? sample.map((_, i) => `col_${i}`) : Object.keys(sample);
         const subjectCol = ['s', 'focus_node', 'subject'].find(k => cols.includes(k)) || cols[0];
 
-        header.innerHTML = cols.map(c => `<th>${this._escHtml(c)}</th>`).join('')
-            + '<th class="text-center dq-violations-actions-col"></th>';
+        // A fresh table per open: the columns change with the check, and the
+        // shared sort helper enhances a sortable table header only once.
+        const table = document.createElement('table');
+        table.className = 'table table-hover align-middle ob-runs-table';
+        table.setAttribute('data-ob-sortable', '');
+        table.innerHTML = '<thead class="sticky-top bg-white"><tr>'
+            + cols.map(c => `<th>${this._escHtml(c)}</th>`).join('')
+            + '<th class="text-center dq-violations-actions-col" data-no-sort></th>'
+            + '</tr></thead><tbody></tbody>';
+        const body = table.tBodies[0];
+        const search = document.getElementById('dqExecViolationsSearch');
+        if (search) search.value = '';
 
-        body.innerHTML = '';
         r.violations.forEach(row => {
             const vals = Array.isArray(row) ? row : cols.map(c => row[c] ?? '');
             const subjectVal = Array.isArray(row) ? vals[0] : (row[subjectCol] || '');
             const tr = document.createElement('tr');
-            tr.innerHTML = vals.map(v => `<td class="small">${this._escHtml(String(v))}</td>`).join('')
-                + '<td class="small text-center">'
+            tr.innerHTML = vals.map(v => `<td class="ob-cell-truncate" title="${this._escAttr(String(v))}">${this._escHtml(String(v))}</td>`).join('')
+                + '<td class="text-center">'
                 + '<a href="#" class="text-primary dq-kg-link" title="Search in Graph Viewer">'
                 + '<i class="bi bi-diagram-3"></i></a></td>';
             tr.querySelector('.dq-kg-link').addEventListener('click', (e) => {
@@ -403,6 +431,7 @@ window.DQExecModule = {
             });
             body.appendChild(tr);
         });
+        document.getElementById('dqExecViolationsTable').replaceChildren(table);
 
         new bootstrap.Modal(document.getElementById('dqExecViolationsModal')).show();
     },

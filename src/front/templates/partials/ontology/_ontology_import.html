@@ -528,15 +528,26 @@
                     <i class="bi bi-exclamation-triangle me-1"></i>
                     Choose how to resolve each conflict before proceeding.
                 </p>
-                <div class="table-responsive" style="max-height:360px;overflow-y:auto;">
-                    <table class="table table-sm table-bordered small mb-2" id="importConflictTable">
-                        <thead class="table-dark sticky-top">
+                <div class="ob-filter-bar" role="search" aria-label="Filter conflicts">
+                    <div class="ob-filter-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="search" class="form-control form-control-sm"
+                               id="importConflictSearch" placeholder="Filter conflicts"
+                               aria-label="Filter conflicts by type, ID or definition"
+                               data-ob-filter="#importConflictList" data-ob-count="#importConflictCount"
+                               data-ob-noun="conflict">
+                    </div>
+                    <span class="ob-runs-count" id="importConflictCount" aria-live="polite"></span>
+                </div>
+                <div class="table-responsive" id="importConflictList" style="max-height:360px;overflow-y:auto;">
+                    <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky ob-runs-table--wrap"
+                           id="importConflictTable" data-ob-sortable>
+                        <thead>
                             <tr>
                                 <th>Type</th>
                                 <th>ID</th>
-                                <th>Conflict</th>
-                                <th>Existing definition</th>
-                                <th style="min-width:180px">Resolution</th>
+                                <th>Conflict / existing definition</th>
+                                <th data-no-sort>Resolution</th>
                             </tr>
                         </thead>
                         <tbody id="importConflictTbody"></tbody>

@@ -1197,32 +1197,66 @@ styling lives only in `components.css`.
 
 ### Work-List Template (`.ob-filter-bar` + `.ob-runs-table`) — Databricks Query History style
 
-This is the **app-wide template for every flat work list**: a filter bar above
-one compact, hoverable table. Styles live in `global/css/components.css`;
-the free-text filter helper is `global/js/list-filter.js` (`ObListFilter.bind`).
-Used by Context → My Tasks, Graph → Build → Runs, Intelligence → Analytics →
-Runs, and the Home → My tasks tile (table only). Settings → Runs lists keep
-the same table but have no filter bar yet.
+This is the **app-wide default for EVERY list / grid / table** in the app —
+there is no other table style. A filter bar sits above one compact, hoverable
+table with sortable headers. Styles live in `global/css/components.css`; the
+filter + sort helper is `global/js/list-filter.js` (`ObListFilter`, loaded on
+every page from `base.html`). Reference implementations: Context → My Tasks,
+Graph → Build → Runs, Graph → Reasoning → Inferred, Intelligence → Analytics →
+Runs.
 
-- Filter bar (`.ob-filter-bar`, flex row with `gap: 0.5rem`):
-  - search: `.ob-filter-search` wrapping a leading `bi-search` icon and an
-    `input[type=search].form-control-sm`; filtered by `ObListFilter.bind`
-    on the rows' visible text.
-  - filter dropdowns (My Tasks only): Bootstrap `.dropdown` with a
-    `.ob-filter-btn` toggle that shows `Label: Value` and gains `.is-active`.
-  - row count: `.ob-runs-count` (`N runs`, or `N of M runs` while filtering).
-  - a trailing action such as Refresh gets `ms-auto` to sit on the right.
-- Table: `table table-hover align-middle ob-runs-table`, plain `<thead>`.
-  Rows are compact: cell padding `0.3rem 0.75rem`, row buttons `btn-sm` with
-  tighter vertical padding (see `.ob-runs-table .btn-sm`).
-- Re-apply the filter (`ObListFilter.bind(...).apply()`) after every render
-  so the count stays accurate.
+**Table (always).**
+- Markup: `table table-hover align-middle ob-runs-table`, plain `<thead>`.
+  No `table-sm`, `table-striped`, `table-bordered`, `table-borderless`,
+  `table-light`, `thead.table-light`, inline `font-size`, inline column
+  widths, or per-list copies of the table styles.
+- Rows are compact: cell padding `0.3rem 0.75rem`, row buttons `btn-sm` with
+  tighter vertical padding (see `.ob-runs-table .btn-sm`). Cells are one line
+  by default; add `ob-runs-table--wrap` for long free text (descriptions,
+  messages, docs) and `td.ob-cell-truncate` (+ `title`) for long identifiers
+  / URIs.
+- Wrap wide tables in `.table-responsive`.
 - **Status** is icon + word via `.ob-run-status.is-*`; no filled badges.
   Row actions are `btn-sm btn-outline-secondary`.
+- Key/value detail tables (no list semantics) and reference tables (Help,
+  API docs) use the same classes plus `ob-runs-table--wrap`; they need no
+  filter bar or sorting. A matrix (e.g. the Teams permission matrix) keeps its
+  own cell layout but still takes the container and header typography.
+
+**Sorting (every list table).**
+- Add `data-ob-sortable` to the `<table>` (static or rendered by JS). Every
+  `<thead>` header with text becomes a `.ob-sort-btn` (icon `bi-arrow-down-up`
+  → `bi-sort-up` / `bi-sort-down`, `aria-sort` on the `<th>`); numbers sort
+  numerically, text naturally and case-insensitively. Opt a column out with
+  `data-no-sort`; override a cell's sort value with `data-sort="…"`. The sort
+  survives a re-render of the table body.
+- Do not enable it on tables with expandable detail rows, grouped headers
+  (`colspan` in `<thead>`), or a single header row that is not the first.
+- Paginated lists (data not fully in the DOM) filter and sort the **data**
+  before paginating, with the same markup (`.ob-sort-btn`, `aria-sort`) — see
+  Reasoning → Inferred (`query-reasoning.js`).
+
+**Filter bar (every list that can exceed ~10 rows).**
+- `.ob-filter-bar`, flex row with `gap: 0.5rem`, inside the section card above
+  the table:
+  - search: `.ob-filter-search` wrapping a leading `bi-search` icon and an
+    `input[type=search].form-control-sm`, declaratively bound:
+    `data-ob-filter="#<container>" data-ob-count="#<count>"
+    data-ob-noun="<noun>"`. The filter re-applies automatically whenever the
+    container is re-rendered, and matches the rows' visible text. (Imperative
+    equivalent: `ObListFilter.bind(input, container, countEl, noun)`.)
+  - filter dropdowns for categorical columns (Status, Type, Provenance…):
+    Bootstrap `.dropdown` with a `.ob-filter-btn` toggle that shows
+    `Label: Value` and gains `.is-active`.
+  - row count: `.ob-runs-count` (`N runs`, or `N of M runs` while filtering).
+  - a trailing action such as Refresh gets `ms-auto` to sit on the right.
+- Lists that are short by nature (a handful of rows, a wizard preview) may
+  skip the filter bar but keep the table + sorting.
 - Task-specific bits only (e.g. `.ob-tasks-title`, `.ob-tasks-meta`) live in
   `domain/css/domain-collaboration.css`.
-- ❌ Per-list copies of the filter bar or table styles, separate tables with
-  uppercase captions, or filled status badges.
+- ❌ Per-list copies of the filter bar or table styles, Bootstrap table
+  variants (striped / bordered / light header), uppercase captions, filled
+  status badges, home-made sort or filter code when `ObListFilter` covers it.
 
 ### Split-Panel Canvas Layout (canvas + resizable right panel)
 

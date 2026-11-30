@@ -1585,7 +1585,7 @@ function loadEntityPanelContent(classUri, className, targetPanelBody = null) {
             ? '<i class="bi bi-dash text-muted" title="Excluded from mapping"></i>'
             : epStatusIcon(assigned);
         return `<tr>
-            <td style="width:32px;padding-left:8px;"><input type="checkbox" class="ep-attr-include-cb form-check-input form-check-input-sm" data-attr="${name}" ${isExcluded ? '' : 'checked'} title="${isExcluded ? 'Click to include this attribute' : 'Click to exclude this attribute'}"></td>
+            <td><input type="checkbox" class="ep-attr-include-cb form-check-input form-check-input-sm" data-attr="${name}" ${isExcluded ? '' : 'checked'} title="${isExcluded ? 'Click to include this attribute' : 'Click to exclude this attribute'}"></td>
             <td>${nameCell}</td>
             <td class="text-center">${mappedCell}</td>
         </tr>`;
@@ -1640,7 +1640,7 @@ function loadEntityPanelContent(classUri, className, targetPanelBody = null) {
                 <div class="row g-2">
                     <div class="${attributes.length > 0 ? 'col-6' : 'col-12'}">
                         <div class="border rounded mb-2">
-                            <table class="table table-sm mb-0" style="font-size:0.8rem;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">
                                 <tbody>
                                     <tr><td>${epStatusIcon(epHasSql)}</td><td>SQL Query</td><td class="text-muted small">${epHasSql ? 'Defined' : 'Not defined'}</td></tr>
                                     <tr><td id="epStatusIdIcon">${epStatusIcon(epHasId)}</td><td>ID column</td><td id="epStatusIdDetail" class="text-muted small">${epHasId ? existingMapping.id_column : 'Not assigned'}</td></tr>
@@ -1657,9 +1657,17 @@ function loadEntityPanelContent(classUri, className, targetPanelBody = null) {
                     </div>
                     ${attributes.length > 0
                         ? `<div class="col-6">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
+                            <div class="ob-filter-bar" role="search" aria-label="Filter attributes">
                                 <span class="text-muted small fw-semibold">Attributes</span>
-                                <div class="d-flex align-items-center gap-2">
+                                <div class="ob-filter-search">
+                                    <i class="bi bi-search" aria-hidden="true"></i>
+                                    <input type="search" class="form-control form-control-sm"
+                                           placeholder="Filter attributes" aria-label="Filter attributes"
+                                           data-ob-filter="#epAttrList" data-ob-count="#epAttrCount"
+                                           data-ob-noun="attribute">
+                                </div>
+                                <span class="ob-runs-count" id="epAttrCount" aria-live="polite"></span>
+                                <div class="d-flex align-items-center gap-2 ms-auto">
                                     <button id="epAttrToggleAllBtn" type="button" class="btn btn-link btn-sm py-0 px-0 text-muted"
                                             style="font-size:0.72rem;" onclick="toggleAllEntityAttrs()"
                                             title="Include or exclude all attributes">
@@ -1672,10 +1680,10 @@ function loadEntityPanelContent(classUri, className, targetPanelBody = null) {
                                     </button>
                                 </div>
                             </div>
-                            <div class="border rounded" style="max-height:185px;overflow-y:auto;">
-                                <table class="table table-sm table-striped mb-0" style="font-size:0.78rem;">
-                                    <thead class="table-light sticky-top">
-                                        <tr><th style="width:32px;" title="Include in mapping"><i class="bi bi-check2-square text-muted"></i></th><th>Attribute</th><th class="text-center" style="width:70px;">Mapped</th></tr>
+                            <div class="border rounded" id="epAttrList" style="max-height:185px;overflow-y:auto;">
+                                <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" data-ob-sortable>
+                                    <thead>
+                                        <tr><th title="Include in mapping"><i class="bi bi-check2-square text-muted"></i></th><th>Attribute</th><th class="text-center" data-no-sort>Mapped</th></tr>
                                     </thead>
                                     <tbody>${epOntologyRows}</tbody>
                                 </table>
@@ -1726,17 +1734,26 @@ function loadEntityPanelContent(classUri, className, targetPanelBody = null) {
                     </div>
                 </div>
                 <div id="epMappingGrid" style="display:none; flex-direction:column; flex:1; min-height:0;">
-                    <div class="d-flex justify-content-between align-items-center mb-2 flex-shrink-0">
-                        <div class="small text-muted"><i class="bi bi-info-circle"></i> Click column headers to assign mappings</div>
-                        <div class="d-flex align-items-center gap-2">
+                    <div class="ob-filter-bar flex-shrink-0" role="search" aria-label="Filter preview rows">
+                        <div class="ob-filter-search">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" class="form-control form-control-sm"
+                                   placeholder="Filter rows" aria-label="Filter preview rows"
+                                   data-ob-filter="#epResultsBody" data-ob-count="#epResultsCount"
+                                   data-ob-noun="row">
+                        </div>
+                        <span class="ob-runs-count" id="epResultsCount" aria-live="polite"></span>
+                        <span class="small text-muted"><i class="bi bi-info-circle"></i> Click column headers to assign mappings</span>
+                        <div class="d-flex align-items-center gap-2 ms-auto">
                             <label class="small text-muted mb-0 text-nowrap">Limit:</label>
                             <input type="number" class="form-control form-control-sm" id="epPreviewLimit" value="10" min="1" max="1000" style="width: 55px;">
                             <button type="button" class="btn btn-outline-dark btn-sm" id="epRunQueryBtn"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
                         </div>
                     </div>
+                    <!-- Not data-ob-sortable: header clicks open the column-mapping menu -->
                     <div class="table-responsive border rounded mb-2" style="flex:1; min-height:0; overflow:auto;">
-                        <table class="table table-sm table-striped mb-0" id="epResultsTable">
-                            <thead class="table-light sticky-top"><tr id="epResultsHeader"></tr></thead>
+                        <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" id="epResultsTable">
+                            <thead><tr id="epResultsHeader"></tr></thead>
                             <tbody id="epResultsBody"></tbody>
                         </table>
                     </div>
@@ -1840,7 +1857,7 @@ function loadRelationshipPanelContent(ontologyProperty, targetPanelBody = null) 
             ? '<i class="bi bi-dash text-muted" title="Excluded from mapping"></i>'
             : statusIcon(assigned);
         return `<tr>
-            <td style="width:32px;padding-left:8px;"><input type="checkbox" class="rp-attr-include-cb form-check-input form-check-input-sm" data-attr="${name}" ${isExcluded ? '' : 'checked'} title="${isExcluded ? 'Click to include this attribute' : 'Click to exclude this attribute'}"></td>
+            <td><input type="checkbox" class="rp-attr-include-cb form-check-input form-check-input-sm" data-attr="${name}" ${isExcluded ? '' : 'checked'} title="${isExcluded ? 'Click to include this attribute' : 'Click to exclude this attribute'}"></td>
             <td>${nameCell}</td>
             <td class="text-center">${mappedCell}</td>
         </tr>`;
@@ -1899,7 +1916,7 @@ function loadRelationshipPanelContent(ontologyProperty, targetPanelBody = null) 
                 <div class="row g-2">
                     <div class="${relAttributes.length > 0 ? 'col-6' : 'col-12'}">
                         <div class="border rounded mb-2">
-                            <table class="table table-sm mb-0" style="font-size:0.8rem;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">
                                 <tbody>${rpStatusRows}</tbody>
                             </table>
                         </div>
@@ -1911,9 +1928,17 @@ function loadRelationshipPanelContent(ontologyProperty, targetPanelBody = null) 
                     </div>
                     ${relAttributes.length > 0
                         ? `<div class="col-6">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
+                            <div class="ob-filter-bar" role="search" aria-label="Filter attributes">
                                 <span class="text-muted small fw-semibold">Attributes</span>
-                                <div class="d-flex align-items-center gap-2">
+                                <div class="ob-filter-search">
+                                    <i class="bi bi-search" aria-hidden="true"></i>
+                                    <input type="search" class="form-control form-control-sm"
+                                           placeholder="Filter attributes" aria-label="Filter attributes"
+                                           data-ob-filter="#rpAttrList" data-ob-count="#rpAttrCount"
+                                           data-ob-noun="attribute">
+                                </div>
+                                <span class="ob-runs-count" id="rpAttrCount" aria-live="polite"></span>
+                                <div class="d-flex align-items-center gap-2 ms-auto">
                                     <button id="rpAttrToggleAllBtn" type="button" class="btn btn-link btn-sm py-0 px-0 text-muted"
                                             style="font-size:0.72rem;" onclick="toggleAllRelAttrs()"
                                             title="Include or exclude all attributes">
@@ -1926,10 +1951,10 @@ function loadRelationshipPanelContent(ontologyProperty, targetPanelBody = null) 
                                     </button>
                                 </div>
                             </div>
-                            <div class="border rounded" style="max-height:185px;overflow-y:auto;">
-                                <table class="table table-sm table-striped mb-0" style="font-size:0.78rem;">
-                                    <thead class="table-light sticky-top">
-                                        <tr><th style="width:32px;" title="Include in mapping"><i class="bi bi-check2-square text-muted"></i></th><th>Attribute</th><th class="text-center" style="width:70px;">Mapped</th></tr>
+                            <div class="border rounded" id="rpAttrList" style="max-height:185px;overflow-y:auto;">
+                                <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" data-ob-sortable>
+                                    <thead>
+                                        <tr><th title="Include in mapping"><i class="bi bi-check2-square text-muted"></i></th><th>Attribute</th><th class="text-center" data-no-sort>Mapped</th></tr>
                                     </thead>
                                     <tbody>${rpOntologyRows}</tbody>
                                 </table>
@@ -1980,17 +2005,26 @@ function loadRelationshipPanelContent(ontologyProperty, targetPanelBody = null) 
                     </div>
                 </div>
                 <div id="rpMappingGrid" style="display:none; flex-direction:column; flex:1; min-height:0;">
-                    <div class="d-flex justify-content-between align-items-center mb-2 flex-shrink-0">
-                        <div class="small text-muted"><i class="bi bi-info-circle"></i> Click column headers to assign mappings</div>
-                        <div class="d-flex align-items-center gap-2">
+                    <div class="ob-filter-bar flex-shrink-0" role="search" aria-label="Filter preview rows">
+                        <div class="ob-filter-search">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" class="form-control form-control-sm"
+                                   placeholder="Filter rows" aria-label="Filter preview rows"
+                                   data-ob-filter="#rpResultsBody" data-ob-count="#rpResultsCount"
+                                   data-ob-noun="row">
+                        </div>
+                        <span class="ob-runs-count" id="rpResultsCount" aria-live="polite"></span>
+                        <span class="small text-muted"><i class="bi bi-info-circle"></i> Click column headers to assign mappings</span>
+                        <div class="d-flex align-items-center gap-2 ms-auto">
                             <label class="small text-muted mb-0 text-nowrap">Limit:</label>
                             <input type="number" class="form-control form-control-sm" id="rpPreviewLimit" value="10" min="1" max="1000" style="width: 55px;">
                             <button type="button" class="btn btn-outline-dark btn-sm" id="rpRunQueryBtn"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
                         </div>
                     </div>
+                    <!-- Not data-ob-sortable: header clicks open the column-mapping menu -->
                     <div class="table-responsive border rounded mb-2" style="flex:1; min-height:0; overflow:auto;">
-                        <table class="table table-sm table-striped mb-0" id="rpResultsTable">
-                            <thead class="table-light sticky-top"><tr id="rpResultsHeader"></tr></thead>
+                        <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" id="rpResultsTable">
+                            <thead><tr id="rpResultsHeader"></tr></thead>
                             <tbody id="rpResultsBody"></tbody>
                         </table>
                     </div>
@@ -2209,6 +2243,13 @@ async function runEntityPanelQuery(options = {}) {
     }
 }
 
+/** One query-preview cell: long values are ellipsized, the full value is in the title. */
+function previewCellHtml(value) {
+    if (value === null || value === undefined) return '<td><em class="text-muted">null</em></td>';
+    const text = escapeHtml(value);
+    return `<td class="ob-cell-truncate" title="${text}">${text}</td>`;
+}
+
 function renderEntityPanelGrid() {
     const headerRow = document.getElementById('epResultsHeader');
     const tbody = document.getElementById('epResultsBody');
@@ -2234,7 +2275,7 @@ function renderEntityPanelGrid() {
     }).join('');
     
     tbody.innerHTML = EntityPanelState.rows.map(row => 
-        '<tr>' + EntityPanelState.columns.map(col => `<td>${row[col] ?? '<em class="text-muted">null</em>'}</td>`).join('') + '</tr>'
+        '<tr>' + EntityPanelState.columns.map(col => previewCellHtml(row[col])).join('') + '</tr>'
     ).join('') || '<tr><td colspan="' + EntityPanelState.columns.length + '" class="text-center text-muted">No data</td></tr>';
     
     headerRow.querySelectorAll('th').forEach(th => {
@@ -2554,7 +2595,7 @@ function renderRelPanelGrid() {
     }).join('');
     
     tbody.innerHTML = RelPanelState.rows.map(row => 
-        '<tr>' + RelPanelState.columns.map(col => `<td>${row[col] ?? '<em class="text-muted">null</em>'}</td>`).join('') + '</tr>'
+        '<tr>' + RelPanelState.columns.map(col => previewCellHtml(row[col])).join('') + '</tr>'
     ).join('') || '<tr><td colspan="' + RelPanelState.columns.length + '" class="text-center text-muted">No data</td></tr>';
     
     headerRow.querySelectorAll('th').forEach(th => {

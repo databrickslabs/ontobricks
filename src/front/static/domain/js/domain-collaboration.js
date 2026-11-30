@@ -219,10 +219,10 @@
 
         c.innerHTML =
             '<div class="table-responsive">' +
-            '<table class="table table-hover align-middle ob-runs-table ob-tasks-table">' +
+            '<table class="table table-hover align-middle ob-runs-table ob-tasks-table" data-ob-sortable>' +
             '<thead><tr><th>Status</th><th>Task</th><th>Context</th><th>Type</th>' +
             '<th>From</th><th>Updated</th><th>Due</th>' +
-            '<th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>' +
+            '<th class="text-end" data-no-sort><span class="visually-hidden">Actions</span></th></tr></thead>' +
             '<tbody>' + rows.map(taskRowHtml).join('') + '</tbody></table></div>';
 
         c.querySelectorAll('button[data-task-status]').forEach((b) => {
@@ -251,9 +251,10 @@
             '<td class="ob-tasks-title-cell">' + title + '</td>' +
             '<td>' + esc(r.folder) + ' <span class="ob-run-version">v' + esc(r.version) + '</span></td>' +
             '<td class="text-muted">' + type + '</td>' +
-            '<td>' + (r.from ? esc(r.from) : dash) + '</td>' +
-            '<td class="text-muted">' + (r.updated ? esc(relativeTime(r.updated)) : dash) + '</td>' +
-            '<td>' + (r.due ? esc(r.due) : dash) + '</td>' +
+            '<td data-sort="' + escAttr(r.from) + '">' + (r.from ? esc(r.from) : dash) + '</td>' +
+            '<td class="text-muted" data-sort="' + escAttr(r.updated) + '">' +
+            (r.updated ? esc(relativeTime(r.updated)) : dash) + '</td>' +
+            '<td data-sort="' + escAttr(r.due) + '">' + (r.due ? esc(r.due) : dash) + '</td>' +
             '<td class="text-end">' + taskActions(r) + '</td>' +
             '</tr>';
     }

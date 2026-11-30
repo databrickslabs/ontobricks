@@ -102,9 +102,20 @@
                                     </div>
                                 </div>
                             </div>
+                            <div class="ob-filter-bar px-3 pt-3" role="search" aria-label="Filter report">
+                                <div class="ob-filter-search">
+                                    <i class="bi bi-search" aria-hidden="true"></i>
+                                    <input type="search" class="form-control form-control-sm"
+                                           id="autoAssignReportSearch" placeholder="Filter items"
+                                           aria-label="Filter report by type, name or details"
+                                           data-ob-filter="#autoAssignReportBody" data-ob-count="#autoAssignReportCount"
+                                           data-ob-noun="item">
+                                </div>
+                                <span class="ob-runs-count" id="autoAssignReportCount" aria-live="polite"></span>
+                            </div>
                             <div class="table-responsive autoassign-report-table-wrap">
-                                <table class="table table-sm table-hover mb-0">
-                                    <thead class="table-light sticky-top">
+                                <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky ob-runs-table--wrap" data-ob-sortable>
+                                    <thead>
                                         <tr>
                                             <th class="autoassign-th-status">Status</th>
                                             <th>Type</th>

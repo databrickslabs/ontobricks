@@ -261,15 +261,16 @@ const IntelligenceCommunities = {
                 title="Show the entities in this cluster">
                 <td>${this._esc(cl.id)}</td>
                 <td class="text-end">${this._esc(this._fmtNum(cl.size))}</td>
-                <td class="small text-muted text-truncate">${this._esc(cl.label || '')}</td>
+                <td class="text-muted ob-cell-truncate" title="${this._esc(cl.label || '')}">${this._esc(cl.label || '')}</td>
             </tr>
             <tr class="comm-current-members d-none" data-comm-members-for="${this._esc(cl.id)}">
-                <td colspan="3"></td>
+                <td colspan="3" class="text-wrap"></td>
             </tr>`).join('');
         const more = total > clusters.length
             ? `<p class="small text-muted mt-2 mb-0">Top ${clusters.length} of ${Number(total).toLocaleString()} clusters.</p>`
             : '';
-        return `<table class="table table-sm sim-table mb-0">
+        // No sort / filter: each cluster row owns an expandable members row.
+        return `<table class="table table-hover align-middle ob-runs-table sim-table">
             <thead><tr><th>Id</th><th class="text-end">Size</th><th>Seed</th></tr></thead>
             <tbody>${rows}</tbody>
         </table>${more}`;

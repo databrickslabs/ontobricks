@@ -132,9 +132,11 @@ def test_runs_list_css_matches_databricks_list():
 def test_settings_locks_list_uses_the_shared_list_style():
     """Settings → Locks renders its table with the same flat list style."""
     js = _read(SETTINGS_LOCKS_JS)
-    match = re.search(r"'<table class=\"([^\"]*)\">'", js)
+    match = re.search(r"'<table class=\"([^\"]*)\"([^>]*)>'", js)
     assert match is not None, "Locks table markup not found"
     classes = match.group(1).split()
     assert "ob-runs-table" in classes
+    assert "data-ob-sortable" in match.group(2), "Locks columns are sortable"
     assert "table-light" not in js, "Locks header is transparent, not a grey band"
     assert "table-sm" not in classes
+    assert 'data-ob-filter="#locksTableContainer"' in js, "Locks list has a filter bar"

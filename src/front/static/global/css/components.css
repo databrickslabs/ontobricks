@@ -1497,11 +1497,68 @@
     border-bottom: 0;
 }
 
+/* Modifier: long free text (descriptions, messages, docs) wraps instead of
+   forcing a horizontal scroll. Default cells stay on one line. */
+.ob-runs-table--wrap > tbody > tr > td,
+.ob-runs-table--wrap > thead > tr > th {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Modifier: header stays visible while the body scrolls in a max-height
+   container (.table-responsive with max-height / overflow-y). */
+.ob-runs-table--sticky > thead > tr > th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--db-surface-warm);
+}
+
+/* Long identifiers / URIs: one line with an ellipsis (full text in title). */
+.ob-runs-table > tbody > tr > td.ob-cell-truncate {
+    max-width: 18rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 /* Row buttons must not force taller rows. */
 .ob-runs-table .btn-sm {
     padding-top: 0.05rem;
     padding-bottom: 0.05rem;
     line-height: 1.4;
+}
+
+/* Sortable column header: a ghost button inside <th aria-sort>. */
+.ob-sort-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.ob-sort-btn:hover {
+    color: var(--db-text);
+}
+
+.ob-sort-btn:focus-visible {
+    outline: 2px solid transparent;
+    border-radius: var(--db-radius-control);
+    box-shadow: var(--db-focus-ring);
+}
+
+.ob-sort-icon {
+    font-size: 0.7rem;
+    color: var(--db-text-muted);
+}
+
+.ob-runs-table > thead > tr > th[aria-sort="ascending"] .ob-sort-icon,
+.ob-runs-table > thead > tr > th[aria-sort="descending"] .ob-sort-icon {
+    color: var(--db-link);
 }
 
 .ob-run-link {

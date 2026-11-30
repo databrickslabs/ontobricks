@@ -336,3 +336,22 @@ Modified files: see git status (front-end templates, JS, CSS under src/front,
 .cursor/11-frontend-design.mdc, .claude/skills/frontend-design/SKILL.md).
 
 Tests: uv run --frozen pytest -q -m "not scenario" — 12421 passed, 335 skipped, 8 deselected.
+
+================================================================================
+Fix: Build / Analytics runs and other pre-existing work-lists were not sortable
+================================================================================
+
+Context:
+Tables that already used ob-runs-table before the Work-List rollout were skipped by
+the conversion, so Graph → Build → Runs had no sortable columns.
+
+Changes:
+1. src/front/templates/partials/domain/_domain_build_runs.html and
+   _domain_analytics_runs.html — data-ob-sortable; hidden "Details" header opted
+   out (data-no-sort).
+2. src/front/templates/partials/dtwin/_query_build.html — Inferred breakdown and
+   graph-cache companions tables sortable.
+3. src/front/static/query/js/query-build-objects.js — Build → Objects tables
+   sortable.
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12421 passed, 335 skipped, 8 deselected.

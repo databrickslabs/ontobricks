@@ -1833,15 +1833,15 @@ const CohortModule = {
                     <strong class="small">Path ${idx + 1}</strong>
                     ${summary}
                 </div>
-                <table class="table table-sm cohort-trace-table mb-0 small">
+                <table class="table table-hover align-middle ob-runs-table cohort-trace-table" data-ob-sortable>
                     <thead>
-                        <tr class="text-muted">
+                        <tr>
                             <th>#</th>
-                            <th>hop</th>
-                            <th class="text-end" title="distinct nodes at hop entry">in</th>
-                            <th class="text-end" title="raw outbound (subject, predicate) edges">raw</th>
-                            <th class="text-end" title="rejected by target_class + where">drop</th>
-                            <th class="text-end" title="distinct surviving neighbours">out</th>
+                            <th>Hop</th>
+                            <th class="text-end" title="distinct nodes at hop entry">In</th>
+                            <th class="text-end" title="raw outbound (subject, predicate) edges">Raw</th>
+                            <th class="text-end" title="rejected by target_class + where">Drop</th>
+                            <th class="text-end" title="distinct surviving neighbours">Out</th>
                         </tr>
                     </thead>
                     <tbody>${rows}</tbody>

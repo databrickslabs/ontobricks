@@ -68,11 +68,12 @@
         el.innerHTML =
             '<div class="ob-shortcut-card">' +
             '<h6><i class="bi bi-keyboard me-2"></i>Keyboard Shortcuts</h6>' +
-            '<table class="table table-sm mb-0">' +
+            '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">' +
+            '<thead><tr><th>Shortcut</th><th>Action</th></tr></thead><tbody>' +
             '<tr><td><kbd>' + mod + '+S</kbd></td><td>Save domain</td></tr>' +
             '<tr><td><kbd>' + mod + '+K</kbd></td><td>Focus sidebar search (if available)</td></tr>' +
             '<tr><td><kbd>?</kbd></td><td>Show / hide this overlay</td></tr>' +
-            '</table>' +
+            '</tbody></table>' +
             '<div class="text-muted small mt-2">Press <kbd>Esc</kbd> or <kbd>?</kbd> to close</div>' +
             '</div>';
         document.body.appendChild(el);

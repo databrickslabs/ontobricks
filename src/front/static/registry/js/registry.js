@@ -461,14 +461,15 @@ document.addEventListener('DOMContentLoaded', function () {
             };
             const versionDeleteControls = [];
             let html = '<div class="table-responsive registry-domain-table-wrapper">' +
-                '<table class="table table-sm table-hover align-middle mb-0 registry-domain-table">' +
+                '<table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky registry-domain-table">' +
                 '<thead><tr>' +
-                    '<th class="ps-3" style="width:18%;">Name</th>' +
+                    // Widths stay: .registry-domain-table is table-layout: fixed (config.css).
+                    '<th style="width:18%;">Name</th>' +
                     '<th style="width:26%;">URI</th>' +
                     '<th style="width:8rem;">Backend</th>' +
                     '<th>Description</th>' +
                     '<th class="text-center" style="width:5rem;">Versions</th>' +
-                    '<th class="text-end pe-3" style="width:3rem;"></th>' +
+                    '<th class="text-end" style="width:3rem;"></th>' +
                 '</tr></thead><tbody>';
 
             rows.forEach((d, idx) => {
@@ -506,16 +507,16 @@ document.addEventListener('DOMContentLoaded', function () {
                       '</span>'
                     : '<span class="badge bg-secondary">' + vCount + '</span>';
                 html += '<tr class="registry-domain-row" data-target="' + rowId + '" style="cursor:pointer;">' +
-                    '<td class="ps-3 fw-semibold text-nowrap">' +
+                    '<td class="fw-semibold text-nowrap">' +
                         '<i class="bi bi-chevron-right me-1 text-muted registry-chevron" style="font-size:0.7rem;transition:transform 0.15s;"></i>' +
                         '<i class="bi bi-box me-1 text-primary"></i>' +
                         nameLabel +
                     '</td>' +
-                    '<td class="text-muted text-truncate">' + uri + '</td>' +
+                    '<td class="text-muted text-truncate" title="' + escapeHtml(d.base_uri || '') + '">' + uri + '</td>' +
                     '<td class="text-nowrap">' + backend + '</td>' +
-                    '<td class="text-muted text-truncate">' + desc + '</td>' +
+                    '<td class="text-muted text-truncate" title="' + escapeHtml(d.description || '') + '">' + desc + '</td>' +
                     '<td class="text-center">' + versionsBadge + '</td>' +
-                    '<td class="text-end pe-3">' + deleteBtn + '</td>' +
+                    '<td class="text-end">' + deleteBtn + '</td>' +
                 '</tr>';
                 if (hasVersions) {
                     html += '<tr id="' + rowId + '" class="registry-version-panel" style="display:none;">' +
@@ -772,7 +773,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 return '<tr class="export-obx-row" data-domain="' + escapeHtml(d.name) + '">' +
                     '<td class="text-center"><input type="checkbox" class="form-check-input export-obx-pick" checked></td>' +
                     '<td class="fw-semibold"><i class="bi bi-box me-1 text-primary"></i>' + escapeHtml(d.name) + '</td>' +
-                    '<td class="text-center">' + verBadges + '</td>' +
+                    '<td class="text-center" data-sort="' + versions.length + '">' + verBadges + '</td>' +
                     '<td>' +
                         '<select class="form-select form-select-sm export-obx-mode">' +
                             '<option value="latest" selected>Latest only</option>' +
@@ -1034,9 +1035,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 return '<span class="badge ' + (conflict ? 'bg-warning text-dark' : 'bg-secondary') +
                     ' me-1"' + title + '>v' + escapeHtml(v) + '</span>';
             }).join('');
-            const statusBadge = d.exists
-                ? '<span class="badge bg-warning text-dark"><i class="bi bi-exclamation-triangle me-1"></i>Exists</span>'
-                : '<span class="badge bg-success-subtle text-success border-success">New</span>';
+            const statusCell = d.exists
+                ? '<span class="ob-run-status"><i class="bi bi-exclamation-triangle-fill text-warning" aria-hidden="true"></i>Exists</span>'
+                : '<span class="ob-run-status is-success"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i>New</span>';
             const importName = d.exists
                 ? (d.suggested_new_name || d.display_name || d.name)
                 : (d.display_name || d.name);
@@ -1063,8 +1064,8 @@ document.addEventListener('DOMContentLoaded', function () {
                         'aria-label="Imported context name">' +
                     '<div class="invalid-feedback">Use a unique CamelCase alphanumeric name.</div>' +
                 '</td>' +
-                '<td>' + versionBadges + '</td>' +
-                '<td>' + statusBadge + '</td>' +
+                '<td data-sort="' + (d.incoming_versions || []).length + '">' + versionBadges + '</td>' +
+                '<td>' + statusCell + '</td>' +
                 '<td>' + actionControls + '</td>' +
             '</tr>';
         }).join('');
@@ -1757,12 +1758,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!hasBridges) {
                     html += '<div class="bridge-no-bridges">No bridges defined</div>';
                 } else {
-                    html += '<table class="table table-sm table-hover bridges-table">' +
+                    html += '<table class="table table-hover align-middle ob-runs-table bridges-table" data-ob-sortable>' +
                         '<thead><tr>' +
-                            '<th>Source Entity</th>' +
-                            '<th style="width:3rem;"></th>' +
-                            '<th>Target Context</th>' +
-                            '<th>Target Entity</th>' +
+                            '<th>Source entity</th>' +
+                            '<th data-no-sort></th>' +
+                            '<th>Target context</th>' +
+                            '<th>Target entity</th>' +
                             '<th>Label</th>' +
                         '</tr></thead><tbody>';
 

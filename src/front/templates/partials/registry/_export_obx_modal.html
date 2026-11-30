@@ -11,17 +11,28 @@
           resulting <code>.obx</code> file is plain JSON and can be re-imported
           on any OntoBricks instance.
         </p>
+        <div class="ob-filter-bar" role="search" aria-label="Filter contexts">
+          <div class="ob-filter-search">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input type="search" class="form-control form-control-sm" id="exportObxSearch"
+                   placeholder="Filter contexts" aria-label="Filter contexts by name"
+                   data-ob-filter="#exportObxTableBody" data-ob-count="#exportObxCount"
+                   data-ob-noun="context">
+          </div>
+          <span class="ob-runs-count ms-auto" id="exportObxCount" aria-live="polite"></span>
+        </div>
         <div class="table-responsive">
-          <table class="table table-sm table-hover align-middle" id="exportObxTable">
+          <table class="table table-hover align-middle ob-runs-table" id="exportObxTable" data-ob-sortable>
             <thead>
               <tr>
                 <th class="registry-th-export-check text-center">
-                  <input type="checkbox" class="form-check-input" id="exportObxSelectAll" checked>
+                  <input type="checkbox" class="form-check-input" id="exportObxSelectAll" checked
+                         aria-label="Select all contexts">
                 </th>
                 <th>Context</th>
                 <th class="registry-th-export-versions text-center">Versions</th>
-                <th class="registry-th-export-mode">Mode</th>
-                <th>Pick versions</th>
+                <th class="registry-th-export-mode" data-no-sort>Mode</th>
+                <th data-no-sort>Pick versions</th>
               </tr>
             </thead>
             <tbody id="exportObxTableBody">

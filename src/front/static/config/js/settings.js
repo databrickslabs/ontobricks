@@ -72,7 +72,7 @@ document.addEventListener('DOMContentLoaded', function () {
             + '<span>Simulations</span>'
             + '<span class="badge bg-secondary-subtle text-secondary-emphasis border">'
             + simItems.length + '</span></div>';
-        html += '<table class="table table-sm mb-0"><thead class="table-light"><tr>'
+        html += '<table class="table table-hover align-middle ob-runs-table"><thead><tr>'
             + '<th class="lk-col-type">Type</th><th>Name</th>'
             + '<th class="text-end lk-col-action">Action</th>'
             + '</tr></thead><tbody>';
@@ -2770,14 +2770,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 const name = escapeHtmlSettings(String((item && item.name) || ''));
                 const granted = !!(item && item.granted);
                 const inheritedFrom = escapeHtmlSettings(String((item && item.inherited_from) || ''));
-                const grantedClass = granted ? 'text-success' : 'text-danger';
+                const grantedClass = granted ? 'is-success' : 'is-failed';
                 const grantedIcon = granted ? 'bi-check-circle-fill' : 'bi-x-circle-fill';
                 const grantedLabel = granted ? 'Granted' : 'Missing';
                 const inheritedLabel = inheritedFrom || '—';
                 details.push(
                     '<tr>'
                     + '<td class="font-monospace small">' + name + '</td>'
-                    + '<td><span class="' + grantedClass + '"><i class="bi ' + grantedIcon + ' me-1"></i>' + grantedLabel + '</span></td>'
+                    + '<td><span class="ob-run-status ' + grantedClass + '"><i class="bi ' + grantedIcon + '" aria-hidden="true"></i>' + grantedLabel + '</span></td>'
                     + '<td class="font-monospace small">' + inheritedLabel + '</td>'
                     + '</tr>'
                 );
@@ -2794,8 +2794,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
             html += '<div class="small fw-semibold mb-2">Required permissions</div>';
             if (details.length) {
-                html += '<div class="table-responsive"><table class="table table-sm table-hover mb-2">'
-                    + '<thead class="table-light"><tr>'
+                html += '<div class="table-responsive mb-2">'
+                    + '<table class="table table-hover align-middle ob-runs-table" data-ob-sortable>'
+                    + '<thead><tr>'
                     + '<th>Permission</th><th>Status</th><th>Inherited from</th>'
                     + '</tr></thead><tbody>'
                     + details.join('')
@@ -2938,13 +2939,13 @@ document.addEventListener('DOMContentLoaded', function () {
                     h += '<span class="badge bg-light border text-muted font-monospace" style="font-size:.68rem">'
                         + escapeHtmlSettings(analyticsLocation) + '</span>';
                 }
-                h += '</div><table class="table table-sm mb-0 lk-sync-table"><tbody>';
+                h += '</div><table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap lk-sync-table"><tbody>';
                 items.forEach(function (o) {
                     h += '<tr>'
-                        + '<td style="width:90px">' + analyticsBadge(o.name) + '</td>'
+                        + '<td class="lk-col-type">' + analyticsBadge(o.name) + '</td>'
                         + '<td class="font-monospace lk-sync-uc-cell text-muted">'
                         + escapeHtmlSettings(useFullName ? o.full_name : o.name) + '</td>'
-                        + '<td class="text-end" style="width:90px">'
+                        + '<td class="text-end lk-col-action">'
                         + mkDropBtn(o.full_name, o.kind) + '</td>'
                         + '</tr>';
                 });
@@ -2984,9 +2985,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 const liveItems = (grp.items || []).filter(function (o) { return !simulationSuffix(o.name); });
                 const simItems = (grp.items || []).filter(function (o) { return simulationSuffix(o.name); });
                 if (liveItems.length) {
-                    html += '<table class="table table-sm mb-0"><thead class="table-light"><tr>'
+                    html += '<table class="table table-hover align-middle ob-runs-table" data-ob-sortable><thead><tr>'
                         + '<th class="lk-col-type">Type</th><th>Name</th>'
-                        + '<th class="text-end lk-col-action">Action</th>'
+                        + '<th class="text-end lk-col-action" data-no-sort>Action</th>'
                         + '</tr></thead><tbody>';
                     liveItems.forEach(function (o) {
                         html += mkObjectRow(o.kind, o.name, o.full_name);
@@ -3443,9 +3444,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     const liveItems = sorted.filter(o => !simulationSuffix(o.name));
                     const simItems = sorted.filter(o => simulationSuffix(o.name));
                     if (liveItems.length) {
-                        html += '<table class="table table-sm mb-0"><thead class="table-light"><tr>'
+                        html += '<table class="table table-hover align-middle ob-runs-table" data-ob-sortable><thead><tr>'
                             + '<th class="lk-col-type">Type</th><th>Name</th>'
-                            + '<th class="text-end lk-col-action">Action</th>'
+                            + '<th class="text-end lk-col-action" data-no-sort>Action</th>'
                             + '</tr></thead><tbody>';
                         liveItems.forEach(o => {
                             html += mkObjectRow(o.kind, o.schemaName, o.name);
@@ -3466,7 +3467,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             + '<span>Simulations</span>'
                             + '<span class="badge bg-secondary-subtle text-secondary-emphasis border">'
                             + simItems.length + '</span></div>';
-                        html += '<table class="table table-sm mb-0"><thead class="table-light"><tr>'
+                        html += '<table class="table table-hover align-middle ob-runs-table"><thead><tr>'
                             + '<th class="lk-col-type">Type</th><th>Name</th>'
                             + '<th class="text-end lk-col-action">Action</th>'
                             + '</tr></thead><tbody>';
@@ -4036,7 +4037,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         + escapeHtmlSettings(ucLabel) + '</span>';
                 }
                 h += '</div>';
-                h += '<table class="table table-sm mb-0 lk-sync-table"><tbody>';
+                h += '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap lk-sync-table"><tbody>';
 
                 function mkUCDropBtn(fullName, isSync) {
                     return '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 lk-drop-uc-btn"'
@@ -4060,10 +4061,10 @@ document.addEventListener('DOMContentLoaded', function () {
                               + '<i class="bi bi-exclamation-circle" style="font-size:.75rem"></i></span>'
                             : '';
                         h += '<tr>'
-                            + '<td style="width:90px"><span class="badge border bg-warning-subtle text-warning-emphasis lk-sync-badge">sync</span></td>'
+                            + '<td class="lk-col-type"><span class="badge border bg-warning-subtle text-warning-emphasis lk-sync-badge">sync</span></td>'
                             + '<td class="font-monospace lk-sync-uc-cell">'
                             + escapeHtmlSettings(t.full_name) + errorTip + '</td>'
-                            + '<td class="text-end" style="width:120px">'
+                            + '<td class="text-end text-nowrap lk-col-action">'
                             + (t.state ? stateBadge(t.state) : '') + pipelineLink
                             + ' ' + mkUCDropBtn(t.full_name, true) + '</td>'
                             + '</tr>';
@@ -4082,10 +4083,10 @@ document.addEventListener('DOMContentLoaded', function () {
                             ? '<span class="badge border bg-info-subtle text-info-emphasis lk-sync-badge">view</span>'
                             : '<span class="badge border bg-primary-subtle text-primary-emphasis lk-sync-badge">delta</span>';
                         h += '<tr>'
-                            + '<td style="width:90px">' + typeBadge + '</td>'
+                            + '<td class="lk-col-type">' + typeBadge + '</td>'
                             + '<td class="font-monospace lk-sync-uc-cell text-muted">'
                             + escapeHtmlSettings(t.full_name) + '</td>'
-                            + '<td class="text-end" style="width:120px">'
+                            + '<td class="text-end text-nowrap lk-col-action">'
                             + mkUCDropBtn(t.full_name, false) + '</td>'
                             + '</tr>';
                     }
@@ -4146,13 +4147,13 @@ document.addEventListener('DOMContentLoaded', function () {
             h += '<span class="badge bg-light border text-muted font-monospace" style="font-size:.68rem">'
                 + escapeHtmlSettings(location) + '</span>';
         }
-        h += '</div><table class="table table-sm mb-0 lk-sync-table"><tbody>';
+        h += '</div><table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap lk-sync-table"><tbody>';
         items.forEach(function (o) {
             h += '<tr>'
-                + '<td style="width:90px">' + badge(o.name) + '</td>'
+                + '<td class="lk-col-type">' + badge(o.name) + '</td>'
                 + '<td class="font-monospace lk-sync-uc-cell text-muted">'
                 + escapeHtmlSettings(useFullName ? o.full_name : o.name) + '</td>'
-                + '<td class="text-end" style="width:120px">'
+                + '<td class="text-end text-nowrap lk-col-action">'
                 + '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 lk-drop-uc-btn"'
                 + ' data-lk-full-name="' + escapeHtmlSettings(o.full_name) + '"'
                 + ' data-lk-is-sync="0"'
@@ -4850,12 +4851,22 @@ document.addEventListener('DOMContentLoaded', function () {
             let html = '<p class="small text-muted mt-2 mb-3">Database: <code>'
                 + escapeHtmlSettings(database) + '</code> · '
                 + graphs.length + ' graph' + (graphs.length === 1 ? '' : 's') + '.</p>';
-            html += '<table class="table table-sm table-hover ob-table mb-0">'
-                + '<thead class="table-light"><tr>'
+            html += '<div class="ob-filter-bar" role="search" aria-label="Filter graphs">'
+                + '<div class="ob-filter-search">'
+                + '<i class="bi bi-search" aria-hidden="true"></i>'
+                + '<input type="search" class="form-control form-control-sm" id="neo4jLabelsSearch"'
+                + ' placeholder="Filter graphs" aria-label="Filter graphs by name"'
+                + ' data-ob-filter="#neo4jLabelsTable" data-ob-count="#neo4jLabelsCount" data-ob-noun="graph">'
+                + '</div>'
+                + '<span class="ob-runs-count ms-auto" id="neo4jLabelsCount" aria-live="polite"></span>'
+                + '</div>';
+            html += '<div class="table-responsive" id="neo4jLabelsTable">'
+                + '<table class="table table-hover align-middle ob-runs-table" data-ob-sortable>'
+                + '<thead><tr>'
                 + '<th>Graph</th>'
                 + '<th class="text-end">Nodes</th>'
                 + '<th class="text-end">Relationships</th>'
-                + '<th class="text-end">Action</th>'
+                + '<th class="text-end" data-no-sort>Action</th>'
                 + '</tr></thead><tbody>';
             graphs.forEach(g => {
                 _neo4jLabelRegistry[g.label] = g;
@@ -4870,7 +4881,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     + '<i class="bi bi-trash3"></i></button>'
                     + '</td></tr>';
             });
-            html += '</tbody></table>';
+            html += '</tbody></table></div>';
             result.innerHTML = html;
 
             result.querySelectorAll('.n4-drop-graph-btn').forEach(b => {

@@ -1157,7 +1157,7 @@ const IntelligencePatterns = {
                 + `<td class="fw-medium">Pattern #${p._ordinal}`
                 + `<span class="text-muted small ms-2">${this._esc(p.label || '')}</span></td>`
                 + `<td class="text-end">${this._esc(this._fmtNum(v))}</td>`
-                + `<td class="text-end">${share != null ? `${share}%` : '—'}</td>`
+                + `<td class="text-end" data-sort="${share != null ? share : ''}">${share != null ? `${share}%` : '—'}</td>`
                 + `<td class="pat-group-meter-cell"><span class="pat-group-meter pat-group-meter--${meta.tone}"`
                 + ` style="width:${Math.max(2, Math.round((v / max) * 100))}%"></span></td>`
                 + `</tr>`;
@@ -1171,8 +1171,18 @@ const IntelligencePatterns = {
                 <strong>${this._esc(this._fmtNum(g.entities))}</strong> entities${g.total ? ` (${g.pct}% of ${this._esc(this._fmtNum(g.total))})` : ''}.
                 Click a pattern to open it.
             </p>
-            <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0 pat-group-table">
+            <div class="ob-filter-bar" role="search" aria-label="Filter patterns">
+                <div class="ob-filter-search">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search" class="form-control form-control-sm"
+                           placeholder="Filter patterns" aria-label="Filter patterns"
+                           data-ob-filter="#patGroupList" data-ob-count="#patGroupCount"
+                           data-ob-noun="pattern">
+                </div>
+                <span class="ob-runs-count" id="patGroupCount" aria-live="polite"></span>
+            </div>
+            <div class="table-responsive" id="patGroupList">
+                <table class="table table-hover align-middle ob-runs-table pat-group-table" data-ob-sortable>
                     <thead><tr><th>Pattern</th><th class="text-end">Entities</th><th class="text-end">Share</th><th></th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>

@@ -359,11 +359,28 @@ async function parseAndLoadOwl(content, filename) {
     }
 }
 
+// Filter bar (search + row count) bound to the import-report list `containerId`.
+// `noun` must pluralise with a trailing "s" (ObListFilter count label).
+function importReportFilterBar(containerId, label, noun) {
+    return `
+        <div class="ob-filter-bar" role="search" aria-label="Filter ${label}">
+            <div class="ob-filter-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" class="form-control form-control-sm"
+                       placeholder="Filter ${label}" aria-label="Filter ${label}"
+                       data-ob-filter="#${containerId}" data-ob-count="#${containerId}Count"
+                       data-ob-noun="${noun}">
+            </div>
+            <span class="ob-runs-count" id="${containerId}Count" aria-live="polite"></span>
+        </div>`;
+}
+
 // Show OWL import report modal
 function showOwlImportReport(filename, onto, details) {
     // Remove existing modal if any
     const existingModal = document.getElementById('owlImportReportModal');
     if (existingModal) existingModal.remove();
+    const reportId = 'owlImportReport';
     
     // Count attributes assigned to classes
     let totalAttributesAssigned = 0;
@@ -470,9 +487,10 @@ function showOwlImportReport(filename, onto, details) {
                         
                         <!-- Entities Table -->
                         <h6><i class="bi bi-diagram-3 me-2"></i>Imported Entities</h6>
-                        <div class="table-responsive" style="max-height: 250px; overflow-y: auto;">
-                            <table class="table table-sm table-striped">
-                                <thead class="table-light sticky-top">
+                        ${details.classes.length ? importReportFilterBar(`${reportId}Entities`, 'entities', 'item') : ''}
+                        <div class="table-responsive" id="${reportId}Entities" style="max-height: 250px; overflow-y: auto;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky ob-runs-table--wrap" data-ob-sortable>
+                                <thead>
                                     <tr>
                                         <th>ID</th>
                                         <th>Label</th>
@@ -488,9 +506,10 @@ function showOwlImportReport(filename, onto, details) {
                         
                         <!-- Relationships Table -->
                         <h6 class="mt-4"><i class="bi bi-arrow-left-right me-2"></i>Imported Relationships</h6>
-                        <div class="table-responsive" style="max-height: 200px; overflow-y: auto;">
-                            <table class="table table-sm table-striped">
-                                <thead class="table-light sticky-top">
+                        ${details.objectProperties.length ? importReportFilterBar(`${reportId}Relationships`, 'relationships', 'relationship') : ''}
+                        <div class="table-responsive" id="${reportId}Relationships" style="max-height: 200px; overflow-y: auto;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" data-ob-sortable>
+                                <thead>
                                     <tr>
                                         <th>ID</th>
                                         <th>Context (From)</th>
@@ -743,6 +762,7 @@ function showRdfsImportReport(filename, onto, details) {
     // Remove existing modal if any
     const existingModal = document.getElementById('rdfsImportReportModal');
     if (existingModal) existingModal.remove();
+    const reportId = 'rdfsImportReport';
     
     // Count attributes assigned to classes
     let totalAttributesAssigned = 0;
@@ -849,9 +869,10 @@ function showRdfsImportReport(filename, onto, details) {
                         
                         <!-- Entities Table -->
                         <h6><i class="bi bi-diagram-3 me-2"></i>Imported Entities</h6>
-                        <div class="table-responsive" style="max-height: 250px; overflow-y: auto;">
-                            <table class="table table-sm table-striped">
-                                <thead class="table-light sticky-top">
+                        ${details.classes.length ? importReportFilterBar(`${reportId}Entities`, 'entities', 'item') : ''}
+                        <div class="table-responsive" id="${reportId}Entities" style="max-height: 250px; overflow-y: auto;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky ob-runs-table--wrap" data-ob-sortable>
+                                <thead>
                                     <tr>
                                         <th>ID</th>
                                         <th>Label</th>
@@ -867,9 +888,10 @@ function showRdfsImportReport(filename, onto, details) {
                         
                         <!-- Relationships Table -->
                         <h6 class="mt-4"><i class="bi bi-arrow-left-right me-2"></i>Imported Relationships</h6>
-                        <div class="table-responsive" style="max-height: 200px; overflow-y: auto;">
-                            <table class="table table-sm table-striped">
-                                <thead class="table-light sticky-top">
+                        ${details.objectProperties.length ? importReportFilterBar(`${reportId}Relationships`, 'relationships', 'relationship') : ''}
+                        <div class="table-responsive" id="${reportId}Relationships" style="max-height: 200px; overflow-y: auto;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" data-ob-sortable>
+                                <thead>
                                     <tr>
                                         <th>ID</th>
                                         <th>Context (From)</th>

@@ -328,21 +328,26 @@
                     <i class="bi bi-exclamation-triangle me-1"></i>
                     Too many results (<span id="sgSeedTotalCount">0</span> total). Showing the first 500 — refine your search for better results.
                 </div>
-                <div class="px-3 py-2 border-bottom bg-light d-flex justify-content-between align-items-center">
-                    <div class="form-check mb-0">
-                        <input class="form-check-input" type="checkbox" id="sgSeedSelectAll" data-sg-change="toggleSeedSelectAll">
-                        <label class="form-check-label small fw-semibold" for="sgSeedSelectAll">Select all</label>
+                <div class="ob-filter-bar px-3 pt-3" role="search" aria-label="Filter search results">
+                    <div class="ob-filter-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="search" class="form-control form-control-sm" id="sgSeedQuickFilter"
+                               placeholder="Filter results" aria-label="Filter search results by type, label or URI"
+                               data-sg-input="filterSeedTable">
                     </div>
-                    <input type="text" class="form-control form-control-sm sg-seed-quick-filter" id="sgSeedQuickFilter" placeholder="Quick filter..." data-sg-input="filterSeedTable">
+                    <div class="form-check mb-0 ms-auto">
+                        <input class="form-check-input" type="checkbox" id="sgSeedSelectAll" data-sg-change="toggleSeedSelectAll">
+                        <label class="form-check-label small" for="sgSeedSelectAll">Select all</label>
+                    </div>
                 </div>
                 <div class="sg-seed-table-wrap">
-                    <table class="table table-sm table-hover mb-0 sg-seed-table">
+                    <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky sg-seed-table" data-ob-sortable>
                         <thead>
                             <tr>
-                                <th class="sg-seed-table-check-col"></th>
-                                <th class="small">Type</th>
-                                <th class="small">Name / Label</th>
-                                <th class="small">URI</th>
+                                <th class="sg-seed-table-check-col" data-no-sort></th>
+                                <th>Type</th>
+                                <th>Name / label</th>
+                                <th>URI</th>
                             </tr>
                         </thead>
                         <tbody id="sgSeedTableBody">

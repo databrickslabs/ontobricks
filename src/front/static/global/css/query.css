@@ -169,25 +169,33 @@
     border-radius: 4px;
 }
 
+/* Same look as the shared work-list table (.ob-runs-table, components.css). */
 #sparqlResultsContainer .gridjs-th {
     background: var(--db-surface-warm) !important;
-    color: var(--db-text);
+    color: var(--db-text-secondary);
     font-weight: 600;
-    font-size: 0.85rem;
+    font-size: 0.75rem;
+    padding: 0.35rem 0.75rem;
     white-space: nowrap;
+    border: 0;
+    border-bottom: 1px solid var(--db-border);
 }
 
 #sparqlResultsContainer .gridjs-td {
-    font-size: 0.85rem;
-    padding: 8px 12px;
+    font-size: 0.8125rem;
+    padding: 0.3rem 0.75rem;
+    line-height: 1.3;
+    color: var(--db-text);
     max-width: 300px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    border: 0;
+    border-bottom: 1px solid var(--db-border-light);
 }
 
 #sparqlResultsContainer .gridjs-tr:hover td {
-    background: var(--db-surface-warm);
+    background: var(--db-hover);
 }
 
 #sparqlResultsContainer .gridjs-pagination {

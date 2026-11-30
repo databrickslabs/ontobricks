@@ -63,13 +63,13 @@
         <div id="pagesSearchStatus" class="small text-muted mt-2" aria-live="polite"></div>
         <div id="pagesSearchResults" class="pages-search-results mt-3 d-none">
             <div class="table-responsive">
-                <table class="table table-sm table-hover mb-0 align-middle" id="pagesSearchTable">
-                    <thead class="table-light">
+                <table class="table table-hover align-middle ob-runs-table" id="pagesSearchTable" data-ob-sortable>
+                    <thead>
                         <tr>
                             <th scope="col">Title</th>
                             <th scope="col">Domain</th>
                             <th scope="col">State</th>
-                            <th scope="col" class="text-end pe-3" style="width:8rem;">Action</th>
+                            <th scope="col" class="text-end pe-3" data-no-sort>Action</th>
                         </tr>
                     </thead>
                     <tbody id="pagesSearchBody"></tbody>
@@ -92,15 +92,25 @@
         <span class="badge text-bg-secondary" id="pagesSelectedCount">0</span>
     </div>
     <div class="card-body p-0">
+        <!-- No row count: the list shows placeholder rows and the header badge already counts pages -->
+        <div class="ob-filter-bar px-3 pt-3" role="search" aria-label="Filter selected pages">
+            <div class="ob-filter-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" class="form-control form-control-sm"
+                       id="pagesSelectedSearch" placeholder="Filter pages"
+                       aria-label="Filter selected pages by title, domain or state"
+                       data-ob-filter="#pagesSelectedList" data-ob-noun="page">
+            </div>
+        </div>
         <div class="table-responsive">
-            <table class="table table-sm table-hover mb-0 align-middle" id="pagesSelectedTable">
-                <thead class="table-light">
+            <table class="table table-hover align-middle ob-runs-table" id="pagesSelectedTable" data-ob-sortable>
+                <thead>
                     <tr>
                         <th scope="col" class="ps-3">Title</th>
                         <th scope="col">Domain</th>
                         <th scope="col">State</th>
                         <th scope="col">Updated</th>
-                        <th scope="col" class="pe-3 text-end" style="width:8rem;"></th>
+                        <th scope="col" class="pe-3 text-end" data-no-sort><span class="visually-hidden">Actions</span></th>
                     </tr>
                 </thead>
                 <tbody id="pagesSelectedList">

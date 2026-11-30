@@ -173,11 +173,22 @@
                     </div>
                     <div class="card-body p-0">
                         <div id="pagerankTableNote" class="small text-muted px-3 pt-2 d-none"></div>
+                        <div class="ob-filter-bar px-3 pt-2" role="search" aria-label="Filter nodes">
+                            <div class="ob-filter-search">
+                                <i class="bi bi-search" aria-hidden="true"></i>
+                                <input type="search" class="form-control form-control-sm"
+                                       id="pagerankDetailSearch" placeholder="Filter nodes"
+                                       aria-label="Filter nodes by name or type"
+                                       data-ob-filter="#pagerankDetailBody" data-ob-count="#pagerankDetailCount"
+                                       data-ob-noun="node">
+                            </div>
+                            <span class="ob-runs-count" id="pagerankDetailCount" aria-live="polite"></span>
+                        </div>
                         <div class="table-responsive">
-                            <table class="table table-sm table-hover align-middle mb-0" id="pagerankDetailTable">
-                                <thead class="table-light">
+                            <table class="table table-hover align-middle ob-runs-table" id="pagerankDetailTable" data-ob-sortable>
+                                <thead>
                                     <tr>
-                                        <th class="text-center ps-3" style="width:32px">#</th>
+                                        <th class="text-center ps-3">#</th>
                                         <th>Node</th>
                                         <th class="text-end text-primary">PageRank</th>
                                         <th class="text-end text-success">Degree</th>
@@ -205,14 +216,25 @@
                         </span>
                     </div>
                     <div class="card-body p-0">
+                        <div class="ob-filter-bar px-3 pt-2" role="search" aria-label="Filter entity types">
+                            <div class="ob-filter-search">
+                                <i class="bi bi-search" aria-hidden="true"></i>
+                                <input type="search" class="form-control form-control-sm"
+                                       id="analyticsHealthSearch" placeholder="Filter entity types"
+                                       aria-label="Filter entity types by name or flag"
+                                       data-ob-filter="#analyticsHealthBody" data-ob-count="#analyticsHealthCount"
+                                       data-ob-noun="entity type">
+                            </div>
+                            <span class="ob-runs-count" id="analyticsHealthCount" aria-live="polite"></span>
+                        </div>
                         <div class="table-responsive">
-                            <table class="table table-sm table-hover mb-0" style="font-size:0.82rem">
-                                <thead class="table-light">
+                            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                                <thead>
                                     <tr>
-                                        <th class="ps-3">Entity Type</th>
+                                        <th class="ps-3">Entity type</th>
                                         <th class="text-end">Count</th>
-                                        <th class="text-end">Avg Degree</th>
-                                        <th class="text-end" title="Distinct relationship predicates (entity-to-entity). 0 = fully isolated.">Rel. Predicates <i class="bi bi-info-circle text-muted" style="font-size:0.75rem"></i></th>
+                                        <th class="text-end">Avg degree</th>
+                                        <th class="text-end" title="Distinct relationship predicates (entity-to-entity). 0 = fully isolated.">Rel. predicates <i class="bi bi-info-circle text-muted"></i></th>
                                         <th>Flags</th>
                                     </tr>
                                 </thead>

@@ -260,17 +260,20 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-0">
-                <div class="bg-light p-2 border-bottom text-muted small">
-                    <i class="bi bi-list-ul me-1"></i> <span id="dqExecViolationsCount">0 violations</span>
+                <div class="ob-filter-bar px-3 pt-3" role="search" aria-label="Filter violations">
+                    <div class="ob-filter-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="search" class="form-control form-control-sm"
+                               id="dqExecViolationsSearch" placeholder="Filter violations"
+                               aria-label="Filter violations by any column"
+                               data-ob-filter="#dqExecViolationsTable" data-ob-count="#dqExecViolationsFilterCount"
+                               data-ob-noun="violation">
+                    </div>
+                    <span class="text-muted small" id="dqExecViolationsCount">0 violations</span>
+                    <span class="ob-runs-count ms-auto" id="dqExecViolationsFilterCount" aria-live="polite"></span>
                 </div>
-                <div class="dq-violations-scroll">
-                    <table class="table table-sm table-striped table-hover mb-0">
-                        <thead class="table-light sticky-top">
-                            <tr id="dqExecViolationsHeader"></tr>
-                        </thead>
-                        <tbody id="dqExecViolationsBody"></tbody>
-                    </table>
-                </div>
+                <!-- Columns depend on the check: the table is rebuilt on each open (query-dataquality.js). -->
+                <div class="dq-violations-scroll table-responsive" id="dqExecViolationsTable"></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>

@@ -379,18 +379,6 @@
 .cohort-preview-trace .cohort-trace-table {
     table-layout: auto;
 }
-.cohort-preview-trace .cohort-trace-table th {
-    font-weight: 500;
-    font-size: 0.72rem;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding: 4px 6px;
-}
-.cohort-preview-trace .cohort-trace-table td {
-    padding: 4px 6px;
-    vertical-align: middle;
-}
 .cohort-preview-trace .cohort-trace-table tr.cohort-trace-collapse td {
     background: rgba(220, 53, 69, 0.06);
 }

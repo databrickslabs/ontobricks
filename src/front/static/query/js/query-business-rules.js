@@ -274,8 +274,17 @@ function _brRenderResult(result, esc) {
     return `
         <div class="alert alert-success py-2 mb-3"><i class="bi bi-check-circle me-1"></i>
             ${inferred} triple(s) inferred, ${result.materialized_count || 0} written to the ${result.graph_target === 'simulation' ? 'simulation sandbox' : 'graph'}.</div>
-        <div class="table-responsive"><table class="table table-sm table-striped table-bordered mb-0">
-            <thead class="table-light"><tr><th>Subject</th><th>Predicate</th><th>Object</th></tr></thead>
+        <div class="ob-filter-bar" role="search" aria-label="Filter inferred triples">
+            <div class="ob-filter-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" class="form-control form-control-sm" placeholder="Filter triples"
+                       aria-label="Filter inferred triples by subject, predicate or object"
+                       data-ob-filter="#brResultTable" data-ob-count="#brResultCount" data-ob-noun="triple">
+            </div>
+            <span class="ob-runs-count ms-auto" id="brResultCount" aria-live="polite"></span>
+        </div>
+        <div class="table-responsive" id="brResultTable"><table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+            <thead><tr><th>Subject</th><th>Predicate</th><th>Object</th></tr></thead>
             <tbody>${rows}</tbody>
         </table></div>${more}`;
 }
