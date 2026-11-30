@@ -50,6 +50,8 @@ def _session_with(name):
 def registry(monkeypatch):
     """Registry stub serving any context name; no Databricks access."""
     svc = MagicMock()
+    svc.list_versions_sorted.return_value = ["3", "2", "1"]
+    svc.get_version_status.return_value = "DRAFT"
     svc.load_latest_domain_data.side_effect = lambda name: (
         True,
         _context_payload(name),
@@ -109,6 +111,25 @@ class TestLoadDetachedDomain:
 
         registry.read_version.assert_called_once_with("ContactCenter", "5")
         registry.load_latest_domain_data.assert_not_called()
+
+    def test_reads_the_highest_published_version_not_the_newer_draft(self, registry):
+        registry.get_version_status.side_effect = (
+            lambda _folder, ver: "PUBLISHED" if ver == "2" else "DRAFT"
+        )
+        session_mgr = _session_with("Cust360")
+
+        detached = DigitalTwin.load_detached_domain("ContactCenter", session_mgr, MagicMock())
+
+        registry.read_version.assert_called_once_with("ContactCenter", "2")
+        registry.load_latest_domain_data.assert_not_called()
+        assert detached.domain_folder == "ContactCenter"
+
+    def test_falls_back_to_the_latest_draft_when_nothing_is_published(self, registry):
+        session_mgr = _session_with("Cust360")
+
+        DigitalTwin.load_detached_domain("ContactCenter", session_mgr, MagicMock())
+
+        registry.read_version.assert_called_once_with("ContactCenter", "3")
 
     def test_never_saves_to_the_session(self, registry):
         session_mgr = _session_with("Cust360")

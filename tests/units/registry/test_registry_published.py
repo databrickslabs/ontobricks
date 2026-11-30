@@ -6,6 +6,7 @@ and ``set_version_status``, using the in-memory fake store.
 """
 
 from back.objects.registry import RegistryCfg, RegistryService
+from back.objects.registry.read_version_selection import load_read_domain_data
 
 from tests.units.registry.test_registry_store import _InMemoryStore
 
@@ -61,6 +62,52 @@ def test_load_published_domain_data_returns_published():
     assert ok is True
     assert ver == "1"
     assert err == ""
+
+
+def test_read_domain_data_prefers_the_highest_published_over_a_newer_draft():
+    svc = _svc()
+    _write(svc, "demo", "1", "PUBLISHED")
+    _write(svc, "demo", "2", "PUBLISHED")
+    _write(svc, "demo", "3", "DRAFT")
+
+    ok, data, ver, err = load_read_domain_data(svc, "demo")
+    assert (ok, ver, err) == (True, "2", "")
+    assert data["info"]["status"] == "PUBLISHED"
+
+
+def test_read_domain_data_falls_back_to_the_latest_draft():
+    svc = _svc()
+    _write(svc, "demo", "1", "DRAFT")
+    _write(svc, "demo", "2", "IN-REVIEW")
+    _write(svc, "demo", "3", "DRAFT")
+
+    ok, data, ver, err = load_read_domain_data(svc, "demo")
+    assert (ok, ver, err) == (True, "3", "")
+    assert data["info"]["status"] == "DRAFT"
+
+
+def test_read_domain_data_without_versions_is_an_error():
+    ok, data, ver, err = load_read_domain_data(_svc(), "missing")
+    assert ok is False
+    assert data == {}
+    assert "No versions" in err
+
+
+def test_read_domain_data_reads_only_the_chosen_document():
+    svc = _svc()
+    _write(svc, "demo", "1", "PUBLISHED")
+    _write(svc, "demo", "2", "DRAFT")
+    reads = []
+    original = svc.read_version
+
+    def spy(folder, version, include_simulations=True):
+        reads.append(version)
+        return original(folder, version, include_simulations=include_simulations)
+
+    svc.read_version = spy
+    ok, _, ver, _ = load_read_domain_data(svc, "demo")
+    assert (ok, ver) == (True, "1")
+    assert reads == ["1"]
 
 
 def test_find_mcp_version_is_published_alias():

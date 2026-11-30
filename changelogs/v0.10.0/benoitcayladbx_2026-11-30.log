@@ -1317,3 +1317,42 @@ Modified files:
 Tests: uv run --frozen pytest -q -m "not scenario" (per directory), same run as above
 plus the new contract test: all pass. `node --check` on query-sigmagraph.js: OK.
 Not verified in a browser: the menu and the navigation still need a manual check.
+
+================================================================================
+Cross-context attribute reads use the highest PUBLISHED version
+================================================================================
+
+Context: "Retrieve from <context>" and bridge traversal read the target context at its
+numeric-latest version, whatever its lifecycle status. A newer draft could therefore
+replace the version users consume. The rule is now: the highest-numbered PUBLISHED
+version; when none is published, the latest draft.
+
+Changes:
+1. src/back/objects/registry/read_version_selection.py (new): `load_read_domain_data(svc, folder)`.
+   It walks the versions newest-first with the cheap per-version status lookup and reads
+   only the chosen document. Without a PUBLISHED version it falls back to the highest
+   version. Kept out of RegistryService, which is at its size budget (the ratchet forbids
+   growth).
+2. src/back/objects/digitaltwin/TwinResolve.py
+   - `_load_registry_data(..., published_first=False)`: the new rule when `published_first`
+     is set. `resolve_domain` keeps the numeric-latest behaviour.
+   - `load_detached_domain()` passes `published_first=True` (explicit `domain_version`
+     still wins).
+3. tests/units/registry/test_registry_published.py: highest PUBLISHED over a newer draft,
+   fallback to the latest draft, no-version error, and only the chosen document is read.
+4. tests/units/dtwin/test_detached_domain.py: the detached load reads the highest PUBLISHED
+   version, falls back to the latest draft when nothing is published.
+5. docs/user-guide.md (Virtual entities): states the version used.
+
+Modified files:
+- src/back/objects/registry/read_version_selection.py (new)
+- src/back/objects/digitaltwin/TwinResolve.py
+- tests/units/registry/test_registry_published.py
+- tests/units/dtwin/test_detached_domain.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" (per directory): units 8415 passed,
+units/api 764 passed, units/front + units/e2e 2852 passed (1 skipped), other test
+directories 586 passed. First unit run failed the architecture size ratchet
+(RegistryService 1011 -> 1026 lines); fixed by moving the selection out of the class.

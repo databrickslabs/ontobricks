@@ -105,11 +105,15 @@ class TwinResolve:
         registry_schema=None,
         registry_volume=None,
         domain_version=None,
+        *,
+        published_first=False,
     ):
         """Fetch ``(data, version)`` of a named context from the registry.
 
-        An explicit ``domain_version`` is read as-is; otherwise the latest
-        numeric version (any lifecycle status) is loaded.
+        An explicit ``domain_version`` is read as-is. Otherwise the latest
+        numeric version (any lifecycle status) is loaded, or, with
+        ``published_first``, the highest PUBLISHED version falling back to
+        the latest draft (see ``read_version_selection.load_read_domain_data``).
         """
         from back.objects.registry import RegistryCfg, RegistryService
 
@@ -129,7 +133,14 @@ class TwinResolve:
                     raise NotFoundError(msg)
                 raise InfrastructureError(msg)
             return data, domain_version
-        ok, data, version, err = svc.load_latest_domain_data(domain_name)
+        if published_first:
+            from back.objects.registry.read_version_selection import (
+                load_read_domain_data,
+            )
+
+            ok, data, version, err = load_read_domain_data(svc, domain_name)
+        else:
+            ok, data, version, err = svc.load_latest_domain_data(domain_name)
         if not ok:
             raise NotFoundError(err)
         return data, version
@@ -149,6 +160,8 @@ class TwinResolve:
         Cross-context reads (virtual-entity attributes, bridge targets) must
         not use :meth:`resolve_domain`: that call replaces the context loaded
         in the session, so the user was silently moved to the other context.
+        Without an explicit ``domain_version`` the highest PUBLISHED version
+        is read, falling back to the latest draft.
         The returned :class:`DomainSession` is backed by an in-memory store,
         is never saved, and is not cached on the request.
         """
@@ -165,6 +178,7 @@ class TwinResolve:
             registry_schema,
             registry_volume,
             domain_version,
+            published_first=True,
         )
         detached = DomainSession(_DetachedSession())
         detached.import_from_file(data, version=version)
