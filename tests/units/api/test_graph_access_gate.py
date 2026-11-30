@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 from back.core.errors import AuthorizationError
 from api.routers.internal._graph_access import (
     assert_domain_graph_read,
+    assert_other_domain_graph_read,
     assert_public_graph_read,
 )
 
@@ -156,3 +157,36 @@ async def test_public_graphql_execute_blocks_non_member(monkeypatch):
             session_mgr=MagicMock(),
             settings=MagicMock(),
         )
+
+
+# ------------------------------------------------------------------
+# Other-context gate: a request reaching into a context other than the loaded
+# one (a virtual entity's source) is checked against the role on that context,
+# without touching the loaded context's role on request.state.
+# ------------------------------------------------------------------
+
+
+def test_other_domain_local_mode_is_noop(monkeypatch):
+    _patch(monkeypatch, app_mode=False, resolved_role="none")
+    assert_other_domain_graph_read(_pub_req(), "Sales", object())  # no raise
+
+
+def test_other_domain_blocks_non_member(monkeypatch):
+    _patch(monkeypatch, app_mode=True, resolved_role="none")
+    with pytest.raises(AuthorizationError):
+        assert_other_domain_graph_read(_pub_req(), "Sales", object())
+
+
+def test_other_domain_allows_viewer_without_touching_state(monkeypatch):
+    _patch(monkeypatch, app_mode=True, resolved_role="viewer")
+    req = _pub_req()
+    req.state.user_domain_role = "none"
+    assert_other_domain_graph_read(req, "Sales", object())
+    assert req.state.user_domain_role == "none"
+
+
+def test_other_domain_app_admin_bypasses(monkeypatch):
+    _patch(monkeypatch, app_mode=True, resolved_role="none")
+    req = _pub_req()
+    req.state.user_role = "admin"
+    assert_other_domain_graph_read(req, "Sales", object())

@@ -92,6 +92,8 @@ async function loadOntologyClasses() {
                     parent: cls.parent || '',
                     label: cls.label || cls.name || '',
                     emoji: cls.emoji || '📦',
+                    // Context a reference (virtual) class is mapped in; '' for local classes.
+                    sourceDomain: (cls.reference && cls.importedFrom && cls.importedFrom.domain) || '',
                     dashboard: cls.dashboard || null,
                     dashboardParams: cls.dashboardParams || {},
                     bridges: cls.bridges || [],

@@ -17,7 +17,10 @@ from back.core.errors import (
     ValidationError,
 )
 from api.routers.internal._guards import require
-from api.routers.internal._graph_access import assert_domain_graph_read
+from api.routers.internal._graph_access import (
+    assert_domain_graph_read,
+    assert_other_domain_graph_read,
+)
 from back.objects.registry import ROLE_ADMIN, ROLE_BUILDER, role_level
 from shared.config.constants import DEFAULT_BASE_URI
 from back.objects.session import SessionManager, get_session_manager, get_domain
@@ -56,6 +59,7 @@ from back.objects.digitaltwin import (
     TwinOntologyGroups,
     TwinSparqlTranslate,
     VirtualAttributeService,
+    VirtualEntityService,
 )
 from back.objects.domain import HomeService, Domain
 from api.routers.digitaltwin import NodeContextResponse
@@ -2611,6 +2615,30 @@ async def dtwin_nodes_virtual_attributes(
         settings,
         entity_uri=entity_uri,
         function_full_name=function,
+    )
+
+
+@router.get("/nodes/virtual-entity-attributes")
+async def dtwin_nodes_virtual_entity_attributes(
+    request: Request,
+    entity_uri: str,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Read a virtual entity's attributes in the context that maps it.
+
+    Dedicated to the Graph Explorer's "Retrieve attributes" button: the loaded
+    context holds no triples for a virtual entity, so the values come from the
+    source context's graph, read-only and only on request.
+    """
+    assert_domain_graph_read(request)
+    domain = get_domain(session_mgr)
+    return await VirtualEntityService.fetch_attributes(
+        domain,
+        settings,
+        session_mgr,
+        entity_uri=entity_uri,
+        authorize=lambda source: assert_other_domain_graph_read(request, source, settings),
     )
 
 

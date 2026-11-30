@@ -1046,3 +1046,191 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
 
 Tests: full suite 12572 passed, 335 skipped, 8 deselected.
+
+================================================================================
+Explorer: Attributes section expanded by default
+================================================================================
+
+Context: in the Explorer (KG graph, sigma view) the right-pane entity details
+start with every section collapsed. The Attributes section is the one users
+open first, so it now starts expanded. The other sections keep their collapsed
+default.
+
+Changes:
+1. src/front/static/query/js/query-sigmagraph.js
+   `_sec(icon, title, body, expanded)` takes an optional `expanded` flag; the
+   section starts collapsed unless it is set. The Attributes section passes
+   `true`.
+2. tests/units/front/test_explorer_detail_sections.py
+   Contract updated: the helper collapses unless expanded, and exactly one
+   section (Attributes) starts expanded.
+
+Modified files:
+- src/front/static/query/js/query-sigmagraph.js
+- tests/units/front/test_explorer_detail_sections.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12572 passed, 335 skipped, 8 deselected.
+Not verified in a browser: contract test and syntax check only.
+
+================================================================================
+Explorer: Entity Info shows the domain the entity belongs to
+================================================================================
+
+Context: the right pane of the Explorer (Entity Info section) showed Type, ID and
+Label but not the context an entity belongs to. A local entity belongs to the
+context loaded in the session; a virtual (reference) entity belongs to the
+context it is mapped in (its source domain).
+
+Changes:
+1. src/front/static/query/js/query-loaders.js
+   Class info gets `sourceDomain` (`importedFrom.domain` for reference classes,
+   empty otherwise).
+2. src/front/static/query/js/query-sigmagraph.js
+   Entity Info gets a "Domain" row after Label: the source domain for a virtual
+   entity, else the session context name read from the navbar badge
+   (#currentDomainName, no extra request).
+3. tests/units/front/test_explorer_detail_sections.py
+   Contracts: the Domain row in Entity Info, and `sourceDomain` in the class loader.
+
+Modified files:
+- src/front/static/query/js/query-loaders.js
+- src/front/static/query/js/query-sigmagraph.js
+- tests/units/front/test_explorer_detail_sections.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12574 passed, 335 skipped, 8 deselected.
+Not verified in a browser: contract tests and syntax check only.
+
+================================================================================
+Explorer: "Retrieve attributes" button for virtual entities
+================================================================================
+
+Context: a virtual (reference) entity is mapped in another context, so the loaded
+context holds no triples for it. The Explorer builds its node as a typed stub with
+`attributes: {}`, so the Attributes section was always empty ("No custom attributes
+found"). The values now come from the source context on demand, with a button.
+
+Changes:
+1. src/back/objects/ontology/ReferenceClass.py
+   `for_instance_iri(classes, iri)`: the non-excluded reference class minting an IRI
+   (`{instance_base}{segment}/`, complete snapshot with a source domain).
+2. src/back/objects/digitaltwin/node/VirtualEntityService.py (new), exported from
+   node/__init__.py and digitaltwin/__init__.py
+   `fetch_attributes`: finds the reference class, calls `authorize(source)`, opens
+   the source context read-only (`DigitalTwin.resolve_domain(read_only=True)`, same
+   path as bridge traversal), reads the triples of the exact IRI and returns the
+   literal ones. `literal_attributes` applies the Explorer loader's rule (non-http
+   object = literal, named after the predicate local name, rdf:type skipped).
+3. src/api/routers/internal/_graph_access.py
+   `assert_other_domain_graph_read`: Viewer+ (or app admin) on a context other than
+   the loaded one, without touching `request.state`. No-op outside App mode.
+4. src/api/routers/internal/dtwin.py
+   `GET /dtwin/nodes/virtual-entity-attributes?entity_uri=`: team gate on the loaded
+   context, then the service with the source-context gate as `authorize`.
+5. src/front/static/query/js/query-virtual-entity.js (new), loaded from
+   src/front/templates/dtwin.html
+   Attributes body of a virtual entity: hint + "Retrieve from <context>" button;
+   values cached per entity for the page, "Refresh from <context>", inline error and
+   toast on failure. Nothing is fetched while rendering.
+6. src/front/static/query/js/query-sigmagraph.js
+   A virtual entity (with a known source context) uses that body in its Attributes
+   section instead of the empty "No custom attributes" message.
+7. docs/user-guide.md: Virtual entities section describes the Explorer behaviour.
+8. Tests: tests/units/dtwin/test_virtual_entity_service.py (new),
+   tests/units/api/test_virtual_entity_attributes_endpoint.py (new),
+   tests/units/api/test_graph_access_gate.py (other-context gate),
+   tests/units/front/test_virtual_entity_attributes_ui.py (new).
+
+Modified files:
+- src/back/objects/ontology/ReferenceClass.py
+- src/back/objects/digitaltwin/node/VirtualEntityService.py (new)
+- src/back/objects/digitaltwin/node/__init__.py
+- src/back/objects/digitaltwin/__init__.py
+- src/api/routers/internal/_graph_access.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/query/js/query-virtual-entity.js (new)
+- src/front/static/query/js/query-sigmagraph.js
+- src/front/templates/dtwin.html
+- docs/user-guide.md
+- tests/units/dtwin/test_virtual_entity_service.py (new)
+- tests/units/api/test_virtual_entity_attributes_endpoint.py (new)
+- tests/units/api/test_graph_access_gate.py
+- tests/units/front/test_virtual_entity_attributes_ui.py (new)
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Not done: the source context's latest version is read (as bridge traversal does),
+not the version recorded in `importedFrom`. Not verified in a browser or against a
+real source context: unit/contract tests and syntax checks only.
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12598 passed, 335 skipped, 8 deselected.
+
+================================================================================
+Mapping: Auto-Map buttons show a spinner while the job is submitted
+================================================================================
+
+Context: clicking Auto-Map (Batch Auto-Map modal) or Re-Assign Missing Attributes
+left the button enabled until the start request returned, so it could be clicked
+twice and gave no feedback. The button now behaves like the Save buttons: it is
+disabled and shows a spinner inside it, and it is restored when the request ends.
+
+Also fixed while checking the Explorer "Retrieve from <context>" button, which did
+not show for some virtual entities: the Explorer resolved a node's class with the
+partial name match `findMappingByType`, so a virtual entity could be matched to a
+local mapping of a similar name. That local class has no source context, so the
+Attributes section fell back to the local branch. Virtual nodes now skip the
+mapping lookup (panel and actions resolver).
+
+Changes:
+1. src/front/static/mapping/js/mapping-autoassign.js
+   `_setButtonBusy(id, busy)` swaps the label for a spinner and disables the
+   button; the previous HTML and disabled state are restored. Used by `start()`
+   (startAutoAssignBtn) and `startPartial()` (reassignAttrsBtn) around the start
+   request, restored in `finally`.
+2. src/front/static/query/js/query-sigmagraph.js
+   The panel and the actions resolver skip the mapping lookups for `entity.virtual`
+   nodes; the class comes from the type URI (ontology class with its source context).
+3. tests/units/front/test_automap_button_busy.py (new)
+   Spinner shown before the request and restored in `finally`, for both buttons.
+4. tests/units/front/test_virtual_entity_attributes_ui.py
+   Contract: virtual nodes never match this context's mappings.
+
+Modified files:
+- src/front/static/mapping/js/mapping-autoassign.js
+- src/front/static/query/js/query-sigmagraph.js
+- tests/units/front/test_automap_button_busy.py (new)
+- tests/units/front/test_virtual_entity_attributes_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12601 passed, 335 skipped, 8 deselected.
+Not verified in a browser: contract tests and syntax checks only.
+
+================================================================================
+Mapping panel: footer Auto-Map stays busy until the agent result is saved
+================================================================================
+
+Context: the Auto-Map button in the bottom pane of the mapping panel (footer of the
+right panel, `autoMapPanelBtn`) was re-enabled as soon as the agent task was
+submitted. The result is polled in the background, so the button was free again
+while the agent was still working on the item.
+
+Changes:
+1. src/front/static/mapping/js/mapping-design.js
+   - `_autoMapRunning` (item URIs with a run in progress) and
+     `_renderAutoMapPanelButton()`: the button shows its existing spinner and is
+     disabled while the item shown in the panel has a run in progress (also disabled
+     on read-only versions).
+   - `autoMapPanel()` marks the item busy before the submit and releases it when
+     `_pollAndSaveResult` finishes (or when the submit fails).
+   - `claimMappingPanel()` / `releaseMappingPanel()` re-sync the button with the item
+     shown, so switching items shows each item's own state.
+2. tests/units/front/test_panel_automap_busy.py (new): button state follows the panel
+   item; busy until the poll completes.
+
+Modified files:
+- src/front/static/mapping/js/mapping-design.js
+- tests/units/front/test_panel_automap_busy.py (new)
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12603 passed, 335 skipped, 8 deselected.
+Not verified in a browser: contract tests and syntax checks only.

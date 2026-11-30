@@ -74,6 +74,8 @@ window.AutoAssignModule = {
     _monitoringTaskId: null,
     /** True when /domain/metadata reports no UC tables — blocks Start. */
     _metadataMissing: false,
+    /** Original {html, disabled} of action buttons while they show a spinner, by id. */
+    _busyButtons: {},
 
     /**
      * Open the Batch Auto-Map modal (Studio / Manual / Build).
@@ -357,6 +359,26 @@ window.AutoAssignModule = {
         warningEl.classList.remove('d-none');
         warningEl.style.display = 'block';
         this._setStartBlocked(true);
+    },
+
+    /**
+     * Disable an action button and show a spinner inside it while a job is
+     * being submitted (same pattern as the Save buttons). Restores the label
+     * and the previous disabled state when called with ``busy`` false.
+     */
+    _setButtonBusy: function(id, busy) {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        if (busy) {
+            if (this._busyButtons[id]) return;
+            this._busyButtons[id] = { html: btn.innerHTML, disabled: btn.disabled };
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
+            btn.disabled = true;
+        } else if (this._busyButtons[id]) {
+            btn.innerHTML = this._busyButtons[id].html;
+            btn.disabled = this._busyButtons[id].disabled;
+            delete this._busyButtons[id];
+        }
     },
 
     _setStartBlocked: function(blocked) {
@@ -840,6 +862,7 @@ window.AutoAssignModule = {
         const schemaContext = {};
         
         try {
+            this._setButtonBusy('startAutoAssignBtn', true);
             // Start async task
             const response = await fetch('/mapping/auto-assign/start', {
                 method: 'POST',
@@ -885,6 +908,8 @@ window.AutoAssignModule = {
         } catch (error) {
             console.error('[AutoAssign] Start error:', error);
             showNotification('Error starting auto-map: ' + error.message, 'error');
+        } finally {
+            this._setButtonBusy('startAutoAssignBtn', false);
         }
     },
     
@@ -956,6 +981,7 @@ window.AutoAssignModule = {
         const schemaContext = {};
         
         try {
+            this._setButtonBusy('reassignAttrsBtn', true);
             const response = await fetch('/mapping/auto-assign/start', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -995,6 +1021,8 @@ window.AutoAssignModule = {
         } catch (error) {
             console.error('[AutoAssign] StartPartial error:', error);
             showNotification('Error starting re-mapping: ' + error.message, 'error');
+        } finally {
+            this._setButtonBusy('reassignAttrsBtn', false);
         }
     },
     

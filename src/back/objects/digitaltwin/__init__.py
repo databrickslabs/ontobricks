@@ -33,6 +33,7 @@ from back.objects.digitaltwin.node.NodeBusinessRuleService import NodeBusinessRu
 from back.objects.digitaltwin.node.NodeShaclResponse import NodeShaclResponse
 from back.objects.digitaltwin.node.NodeShaclService import NodeShaclService
 from back.objects.digitaltwin.node.VirtualAttributeService import VirtualAttributeService
+from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
 
 __all__ = [
     "BuildObjects",
@@ -67,6 +68,7 @@ __all__ = [
     "TwinResolve",
     "TwinStoreCache",
     "VirtualAttributeService",
+    "VirtualEntityService",
     "RDF_TYPE",
     "RDFS_LABEL",
 ]

@@ -1384,6 +1384,7 @@ function claimMappingPanel(panelBody, type, uri) {
     currentPanelType = type;
     currentPanelUri = uri;
     currentPanelDirty = false;
+    _renderAutoMapPanelButton();
 }
 
 function markMappingPanelDirty() {
@@ -1399,6 +1400,7 @@ function releaseMappingPanel() {
     currentPanelType = null;
     currentPanelUri = null;
     currentPanelDirty = false;
+    _renderAutoMapPanelButton();
     
     if (EntityPanelState._autoLoadTimer) {
         clearTimeout(EntityPanelState._autoLoadTimer);
@@ -3600,33 +3602,56 @@ async function _pollAndSaveResult(taskId, itemType, targetUri, itemName) {
  * Auto-Map: Launch the auto-mapping agent and return immediately.
  * The result is polled and saved in the background — the user can keep working.
  */
+/** Items ("entity" or "relationship" URIs) whose single Auto-Map agent run is still in progress. */
+const _autoMapRunning = new Set();
+
+/**
+ * Sync the panel footer Auto-Map button with the item shown in the panel: disabled,
+ * with its spinner, while that item's agent run is in progress (also on read-only versions).
+ */
+function _renderAutoMapPanelButton() {
+    const btn = document.getElementById('autoMapPanelBtn');
+    if (!btn) return;
+    const running = !!currentPanelUri && _autoMapRunning.has(currentPanelUri);
+    btn.querySelector('.spinner-border')?.classList.toggle('d-none', !running);
+    btn.disabled = running || window.isActiveVersion === false;
+}
+
+/**
+ * Auto-Map: Launch the auto-mapping agent. The button stays disabled with a spinner
+ * until the agent's result is saved; the user can keep working meanwhile.
+ */
 async function autoMapPanel() {
     const targetUri = currentPanelUri;
     const targetType = currentPanelType;
     if (!targetUri || !targetType) return;
+    if (_autoMapRunning.has(targetUri)) return;
 
     const item = (targetType === 'entity')
         ? _buildAgentEntityItem(targetUri)
         : _buildAgentRelItem(targetUri);
     if (!item) { showNotification('Item not found in ontology', 'warning'); return; }
 
-    const btn = document.getElementById('autoMapPanelBtn');
-    const spinner = btn?.querySelector('.spinner-border');
-    spinner?.classList.remove('d-none');
-    if (btn) btn.disabled = true;
+    _autoMapRunning.add(targetUri);
+    _renderAutoMapPanelButton();
 
+    let taskId = null;
     try {
-        const taskId = await _startSingleAutoAssign(targetType, item);
-        if (!taskId) return;
-        showNotification(`Agent is working on "${item.name}"…`, 'info', 15000);
-        _pollAndSaveResult(taskId, targetType, targetUri, item.name);
+        taskId = await _startSingleAutoAssign(targetType, item);
     } catch (error) {
         console.error('[Auto-Map] Error:', error);
         showNotification('Auto-Map failed: ' + error.message, 'error');
-    } finally {
-        spinner?.classList.add('d-none');
-        if (btn) btn.disabled = (window.isActiveVersion === false);
     }
+    if (!taskId) {
+        _autoMapRunning.delete(targetUri);
+        _renderAutoMapPanelButton();
+        return;
+    }
+    showNotification(`Agent is working on "${item.name}"…`, 'info', 15000);
+    _pollAndSaveResult(taskId, targetType, targetUri, item.name).finally(() => {
+        _autoMapRunning.delete(targetUri);
+        _renderAutoMapPanelButton();
+    });
 }
 
 // ==========================================================================

@@ -39,6 +39,27 @@ class ReferenceClass:
             )
 
     @staticmethod
+    def for_instance_iri(
+        classes: Iterable[Dict[str, Any]], instance_iri: str
+    ) -> Optional[Dict[str, Any]]:
+        """The non-excluded reference class that mints *instance_iri*, if any.
+
+        A virtual entity's IRI lives in its source context's namespace:
+        ``{instance_base}{segment}/{id}`` (see ``reference_bridge``). Classes
+        without a source context or an incomplete snapshot never match.
+        """
+        for cls in classes:
+            if not cls.get("reference") or cls.get("excluded"):
+                continue
+            origin = cls.get("importedFrom") or {}
+            base, segment = origin.get("instance_base"), origin.get("segment")
+            if origin.get("domain") and base and segment and instance_iri.startswith(
+                f"{base}{segment}/"
+            ):
+                return cls
+        return None
+
+    @staticmethod
     def virtual_entities(classes: Iterable[Dict[str, Any]]) -> list:
         """Auto-Map hint: the non-excluded reference classes, with their source context.
 

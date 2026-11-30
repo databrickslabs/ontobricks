@@ -1679,11 +1679,15 @@ var SigmaGraph = (function () {
 
         var typeLower = (entity.type || '').toLowerCase();
         var entityMapping = null;
-        if (typeof entityMappings !== 'undefined') {
-            entityMapping = entityMappings[typeLower] || (typeof findMappingByType === 'function' ? findMappingByType(entity.type) : null);
+        // A virtual entity is mapped in its source context: never match it against
+        // this context's mappings by name (partial matches would pick another class).
+        if (!entity.virtual) {
+            if (typeof entityMappings !== 'undefined') {
+                entityMapping = entityMappings[typeLower] || (typeof findMappingByType === 'function' ? findMappingByType(entity.type) : null);
+            }
+            if (!entityMapping && entity.typeUri && typeof findMappingByType === 'function') entityMapping = findMappingByType(entity.typeUri);
+            if (!entityMapping && entity.id && typeof findMappingByUri === 'function') entityMapping = findMappingByUri(entity.id);
         }
-        if (!entityMapping && entity.typeUri && typeof findMappingByType === 'function') entityMapping = findMappingByType(entity.typeUri);
-        if (!entityMapping && entity.id && typeof findMappingByUri === 'function') entityMapping = findMappingByUri(entity.id);
 
         var classInfo = null;
         var ontologyTypeName = 'Unknown';
@@ -1782,9 +1786,9 @@ var SigmaGraph = (function () {
             '</div></div>';
 
         var _secIdx = 0;
-        function _sec(icon, title, body) {
+        function _sec(icon, title, body, expanded) {
             var id = 'sgSec' + (_secIdx++);
-            return '<div class="entity-detail-section collapsed" id="' + id + '">' +
+            return '<div class="entity-detail-section' + (expanded ? '' : ' collapsed') + '" id="' + id + '">' +
                 '<h6 onclick="this.parentElement.classList.toggle(\'collapsed\')">' +
                 '<i class="' + icon + '"></i> ' + title +
                 '<i class="bi bi-chevron-down entity-section-chevron"></i></h6>' +
@@ -1797,6 +1801,13 @@ var SigmaGraph = (function () {
             '<span class="detail-value">' + esc(actualIdValue || 'N/A') + '</span></div>' +
             (actualLabelValue ? '<div class="entity-detail-item"><span class="detail-key"><i class="bi bi-tag text-info"></i> Label</span>' +
             '<span class="detail-value">' + esc(actualLabelValue) + '</span></div>' : '');
+        // Domain: a virtual entity belongs to the context it is mapped in; any other
+        // entity belongs to the context loaded in the session (navbar badge).
+        var _domainEl = document.getElementById('currentDomainName');
+        var virtualSource = (entity.virtual && classInfo && classInfo.sourceDomain) || '';
+        var entityDomain = virtualSource || (_domainEl ? _domainEl.textContent.trim() : '');
+        infoBody += '<div class="entity-detail-item"><span class="detail-key"><i class="bi bi-diagram-2 text-secondary"></i> Domain</span>' +
+            '<span class="detail-value">' + esc(entityDomain || 'N/A') + '</span></div>';
         if (_clusterAssignments && _clusterAssignments[nodeId] !== undefined) {
             var _cid = _clusterAssignments[nodeId];
             infoBody += '<div class="entity-detail-item"><span class="detail-key"><i class="bi bi-bezier2 text-success"></i> Cluster</span>' +
@@ -1822,7 +1833,11 @@ var SigmaGraph = (function () {
         }
 
         var attrBody = '';
-        if (Object.keys(customAttrs).length > 0) {
+        if (virtualSource && typeof renderVirtualEntityAttributes === 'function') {
+            // A virtual entity is mapped in its source context: this one holds no
+            // attributes for it, so they are read from there on demand.
+            attrBody = renderVirtualEntityAttributes(entity.id, virtualSource);
+        } else if (Object.keys(customAttrs).length > 0) {
             Object.entries(customAttrs).forEach(function (kv) {
                 attrBody += '<div class="entity-detail-item"><span class="detail-key"><i class="bi bi-card-text text-secondary"></i> ' + esc(kv[0]) + '</span>' +
                     '<span class="detail-value">' + esc(kv[1]) + '</span></div>';
@@ -1830,7 +1845,7 @@ var SigmaGraph = (function () {
         } else {
             attrBody = '<p class="small text-muted mb-0">No custom attributes found for this entity.</p>';
         }
-        html += _sec('bi bi-tags', 'Attributes', attrBody);
+        html += _sec('bi bi-tags', 'Attributes', attrBody, true);
 
         // Virtual attributes — declarations only. Values cost a warehouse
         // round-trip, so they are computed when the user clicks, never here.
@@ -2676,11 +2691,13 @@ var SigmaGraph = (function () {
 
         var entityMapping = null;
         var typeLower = (entity.type || '').toLowerCase();
-        if (typeof entityMappings !== 'undefined') {
-            entityMapping = entityMappings[typeLower] || (typeof findMappingByType === 'function' ? findMappingByType(entity.type) : null);
+        if (!entity.virtual) {
+            if (typeof entityMappings !== 'undefined') {
+                entityMapping = entityMappings[typeLower] || (typeof findMappingByType === 'function' ? findMappingByType(entity.type) : null);
+            }
+            if (!entityMapping && entity.typeUri && typeof findMappingByType === 'function') entityMapping = findMappingByType(entity.typeUri);
+            if (!entityMapping && entity.id && typeof findMappingByUri === 'function') entityMapping = findMappingByUri(entity.id);
         }
-        if (!entityMapping && entity.typeUri && typeof findMappingByType === 'function') entityMapping = findMappingByType(entity.typeUri);
-        if (!entityMapping && entity.id && typeof findMappingByUri === 'function') entityMapping = findMappingByUri(entity.id);
 
         var classInfo = null;
         if (entityMapping) {
