@@ -220,13 +220,17 @@ class TestRemovalSql:
         assert _inference_sql(rule) is None
 
 
+# A retraction row carries the rule that selected it.
+ROW_REMOVED = {**ROW, "provenance": "if_then:drop_meter_link"}
+
+
 class TestEngine:
     def test_retraction_rows_become_removed_triples(self):
         store = _store([ROW])
         result = ShaclRuleEngine(ontology=ONTOLOGY).execute_rules(
             [RETRACT_LINK], store, "triples"
         )
-        assert result.removed_triples == [ROW]
+        assert result.removed_triples == [ROW_REMOVED]
         assert result.inferred_triples == []
 
     def test_retraction_never_inserts_even_when_materialising(self):
@@ -393,7 +397,7 @@ class TestEngineEdges:
             [ASSERT_RULE, RETRACT_LINK], store, "triples"
         )
         assert len(result.inferred_triples) == 1
-        assert result.removed_triples == [ROW]
+        assert result.removed_triples == [ROW_REMOVED]
         assert result.stats["errors"] == 0
 
     def test_inference_limit_caps_a_retraction(self):

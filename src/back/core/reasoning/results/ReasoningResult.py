@@ -14,7 +14,8 @@ class ReasoningResult:
     inferred_triples: List[InferredTriple] = field(default_factory=list)
     violations: List[RuleViolation] = field(default_factory=list)
     stats: Dict = field(default_factory=dict)
-    # Stored triples that a removal rule hides (SPARQL Update removal path).
+    # Stored triples that a removal rule hides (SPARQL Update removal path), each
+    # with the ``provenance`` of the rule that selected it.
     removed_triples: List[Dict[str, str]] = field(default_factory=list)
 
     def merge(self, other: "ReasoningResult") -> None:

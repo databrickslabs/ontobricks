@@ -216,7 +216,9 @@ class SPARQLRuleEngine:
         for row in store.execute_query(sql) or []:
             s, p, o = row.get("s", ""), row.get("p", ""), row.get("o", "")
             found.add((s, p, o))
-            result.removed_triples.append({"subject": s, "predicate": p, "object": o})
+            result.removed_triples.append(
+                {"subject": s, "predicate": p, "object": o, "provenance": f"sparql:{name}"}
+            )
 
         # D3: a DELETE DATA triple that is not in the store is reported, not hidden.
         try:

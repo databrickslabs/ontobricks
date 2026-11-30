@@ -236,3 +236,40 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
 
 Tests: uv run --frozen pytest -q -m "not scenario" — 11924 passed, 334 skipped, 8 deselected.
+
+## Complex rule builder: draft rules use prefixed names, not full IRIs
+
+Context: the Complex rule builder wrote ontology names as full IRIs
+(`<https://…/Cust360Auto#owns>`). Those `#` IRIs do not match the triples the
+R2RML generator writes: ontology properties live under the data namespace
+(`base_uri` with a trailing `/`, see `rule_uri_map.py`). A removal written that
+way silently hid nothing. The prefix-less form `:owns` resolves through the rule
+URI map to the data namespace, so it matches the stored triples. The agent's
+prompt never stated that convention, and the overview tool exposed `base_uri`
+as a full IRI, which invited the model to build IRIs from it.
+
+Changes:
+1. src/back/core/reasoning/rules/rule_iris.py (new) — `shorten_ontology_iris()`
+   rewrites `<base…#name>` / `<base…/name>` IRIs of known class/property names
+   to `:name`; string literals, unknown IRIs, other namespaces and comparison
+   operators are left untouched.
+2. src/agents/agent_complex_rule_builder/tools.py — `update_draft` shortens the
+   query before storing it; `_ontology_local_names()` collects the known names.
+3. src/agents/agent_complex_rule_builder/engine.py — system prompt rule: write
+   every class/property as a prefix-less name and never build a full IRI from
+   `base_uri`.
+4. tests/units/reasoning/test_rule_iris.py (new) — shortening rules, and a
+   regression check that the shortened removal/CONSTRUCT compiles to the data
+   namespace predicates the full IRI missed.
+5. tests/units/agents/test_agent_complex_rule_builder.py — draft shortening and
+   prompt assertions.
+
+Modified files:
+- src/back/core/reasoning/rules/rule_iris.py (new)
+- src/agents/agent_complex_rule_builder/tools.py
+- src/agents/agent_complex_rule_builder/engine.py
+- tests/units/reasoning/test_rule_iris.py (new)
+- tests/units/agents/test_agent_complex_rule_builder.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11936 passed, 334 skipped, 8 deselected.

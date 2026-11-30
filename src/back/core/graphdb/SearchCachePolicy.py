@@ -8,7 +8,7 @@ may use them (``auto``), must use them (``force_on``), or must hit live SPO
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from back.core.errors import ValidationError
 from back.core.graphdb.GraphDBFactory import GraphDBFactory
@@ -38,6 +38,9 @@ CACHE_BACKEND_MESSAGE = (
     "Search cache is only available for Lakehouse and Lakebase."
 )
 CACHE_DISABLED_REFRESH_MESSAGE = "Search cache is disabled for this domain."
+
+# Above this many changed triples a scoped cache refresh costs more than a rebuild.
+SCOPED_CACHE_REFRESH_MAX_TRIPLES = 50_000
 
 
 class SearchCachePolicy:
@@ -242,6 +245,56 @@ class SearchCachePolicy:
             return False
         try:
             store.rebuild_adjacency(table_name)
+        except Exception:
+            SearchCachePolicy.mark_graph_cache_pending(domain)
+            raise
+        SearchCachePolicy.mark_graph_cache_ready(domain)
+        return True
+
+    @staticmethod
+    def graph_cache_is_ready(domain: Any) -> bool:
+        """Whether the companions are enabled and match the graph (state ``ready``)."""
+        info = SearchCachePolicy._domain_info(domain)
+        enabled = SearchCachePolicy.normalize_graph_cache_enabled(
+            info.get("graph_cache_enabled")
+        )
+        state = SearchCachePolicy.normalize_graph_cache_state(
+            info.get("graph_cache_state"),
+            enabled=enabled,
+            default_when_missing=GRAPH_CACHE_STATE_READY,
+        )
+        return enabled and state == GRAPH_CACHE_STATE_READY
+
+    @staticmethod
+    def refresh_graph_cache_for_triples(
+        store: Any,
+        table_name: str,
+        domain: Any,
+        triples: List[Dict[str, str]],
+        *,
+        was_ready: bool,
+    ) -> bool:
+        """Bring the companions up to date after *triples* were added or hidden.
+
+        Only the rows of the entities the triples touch are recomputed when the
+        cache matched the graph before the write (*was_ready*, read before the
+        write marks it pending) and the change is small; otherwise a full
+        rebuild runs. Returns True when the cache was updated.
+        """
+        if store is None or not getattr(store, "supports_adjacency", False):
+            return False
+        if not SearchCachePolicy.graph_cache_rebuild_allowed(domain):
+            logger.info(
+                "Skipping graph-index refresh for %s (search cache disabled)",
+                table_name,
+            )
+            return False
+        scoped = was_ready and 0 < len(triples) <= SCOPED_CACHE_REFRESH_MAX_TRIPLES
+        try:
+            if scoped:
+                store.refresh_adjacency_for(table_name, triples)
+            else:
+                store.rebuild_adjacency(table_name)
         except Exception:
             SearchCachePolicy.mark_graph_cache_pending(domain)
             raise

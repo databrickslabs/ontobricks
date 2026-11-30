@@ -23,7 +23,11 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set,
 
 from back.core.graphdb.adjacency import expand_and_fetch_sql
 from back.core.graphdb.entity_search import is_asserted_only_relation
-from back.core.graphdb.lakebase._companion_rebuild import rebuild_graph_companions
+from back.core.graphdb.lakebase._companion_rebuild import (
+    companion_tables,
+    rebuild_graph_companions,
+    refresh_graph_companions_for,
+)
 from back.core.graphdb.lakebase.InferredBreakdownMixin import InferredBreakdownMixin
 from back.core.graphdb.lakebase.OverrideOpsMixin import (
     _COPY_INSERT_TEMP,
@@ -217,6 +221,19 @@ class FlatStore(OverrideOpsMixin, InferredBreakdownMixin, Base):
 
     def rebuild_adjacency(self, table_name: str) -> None:
         rebuild_graph_companions(self, table_name)
+
+    def refresh_adjacency_for(
+        self, table_name: str, triples: List[Dict[str, str]]
+    ) -> None:
+        """Recompute only the companion rows of the subjects *triples* touch.
+
+        Falls back to a full rebuild when a companion is missing (nothing to patch).
+        """
+        if not all(self.table_exists(t) for t in companion_tables(self, table_name)):
+            rebuild_graph_companions(self, table_name)
+            return
+        count = refresh_graph_companions_for(self, table_name, triples)
+        logger.info("Graph cache refreshed for %d entities of %s", count, table_name)
 
     # -- Table-name resolution --------------------------------------------
 

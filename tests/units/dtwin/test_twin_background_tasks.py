@@ -413,6 +413,8 @@ class _Res:
     def __init__(self, triples, violations=()):
         self.inferred_triples = list(triples)
         self.violations = list(violations)
+        self.removed_triples = []
+        self.stats = {}
 
     def to_dict(self):
         return {"violations": ["v"] * len(self.violations), "inferred": len(self.inferred_triples)}

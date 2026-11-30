@@ -75,7 +75,9 @@ def test_removal_rule_produces_removed_triples():
     rule = {"name": "drop", "query": GOOD}
     result = SPARQLRuleEngine().execute_rules([rule], FakeStore(rows), "triples", ONTO)
     assert result.inferred_triples == []
-    assert result.removed_triples == [{"subject": M1, "predicate": METER_OF, "object": C42}]
+    assert result.removed_triples == [
+        {"subject": M1, "predicate": METER_OF, "object": C42, "provenance": "sparql:drop"}
+    ]
     assert result.stats["removed_count"] == 1
 
 

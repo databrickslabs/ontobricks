@@ -102,6 +102,16 @@ class SearchCacheMixin:
         reader-facing SPO relation plus an asserted-only entity-search table.
         """
 
+    def refresh_adjacency_for(
+        self, table_name: str, triples: List[Dict[str, str]]
+    ) -> None:
+        """Bring the companions up to date after *triples* were added or hidden.
+
+        Default is a full :meth:`rebuild_adjacency`; engines with a scoped path
+        only recompute the rows of the entities the triples touch.
+        """
+        self.rebuild_adjacency(table_name)
+
     def adjacency_ready(self, table_name: str) -> bool:
         """Whether adjacency tables exist and neighbour expansion can use them."""
         mode = self.search_cache_mode()

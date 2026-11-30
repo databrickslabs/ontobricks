@@ -226,7 +226,7 @@ def _materialize(*, do_delta=True, do_graph=True, mat_table="c.s.inferred",
                  svc=None, delta_count=1, domain=None):
     reasoning_cls = MagicMock()
     svc = svc or MagicMock()
-    svc.materialize_inferred.return_value = 1
+    svc.materialize_result.return_value = (1, 0)
     reasoning_cls.return_value = svc
     reasoning_cls.materialize_to_delta.return_value = delta_count
     store_obj = MagicMock() if store == "default" else store
@@ -283,9 +283,13 @@ class TestInferredMaterialize:
     def test_graph_write_receives_only_uri_triples_with_provenance(self):
         result, cls, svc, get_store, _gc, store, _c = _materialize(do_delta=False)
 
-        assert result == {"success": True, "materialize_graph_count": 1}
+        assert result == {
+            "success": True,
+            "materialize_graph_count": 1,
+            "materialize_graph_removed_count": 0,
+        }
         assert cls.call_args.args[1] is store
-        rr = svc.materialize_inferred.call_args.args[0]
+        rr = svc.materialize_result.call_args.args[0]
         assert [(t.subject, t.predicate, t.object, t.provenance) for t in rr.inferred_triples] == [
             ("http://ex.org/s1", "http://ex.org/p", "http://ex.org/o1", "if_then:rule1")
         ]
@@ -346,7 +350,7 @@ class TestInferredMaterialize:
         ]
         task = SimpleNamespace(result={"inferred_triples": [], "removed_triples": removed})
         svc = MagicMock()
-        svc.materialize_inferred.return_value = 0
+        svc.materialize_result.return_value = (0, 0)
         reasoning_cls = MagicMock(return_value=svc)
         with patch.object(_MAT_MODULE, "ReasoningService", reasoning_cls):
             result = TwinInferredMaterialize.run(
@@ -354,7 +358,7 @@ class TestInferredMaterialize:
                 mat_table="", get_task=lambda tid: task,
                 get_store=MagicMock(), get_client=MagicMock(),
             )
-        forwarded = svc.materialize_inferred.call_args.args[0]
+        forwarded = svc.materialize_result.call_args.args[0]
         assert forwarded.removed_triples == removed
         assert result["success"] is True
 
@@ -381,7 +385,7 @@ class TestInferredMaterialize:
 
     def test_graph_failure_is_reported_not_raised(self):
         svc = MagicMock()
-        svc.materialize_inferred.side_effect = AttributeError("execute_statement")
+        svc.materialize_result.side_effect = AttributeError("execute_statement")
         reasoning_cls = MagicMock(return_value=svc)
         with patch.object(_MAT_MODULE, "ReasoningService", reasoning_cls):
             result = TwinInferredMaterialize.run(

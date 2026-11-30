@@ -21,7 +21,12 @@ __all__ = [
 ]
 
 
-def typed_out_select(spo: str) -> str:
+def _scope_clause(scope: str) -> str:
+    return f" AND ({scope})" if scope else ""
+
+
+def typed_out_select(spo: str, scope: str = "") -> str:
+    """Edges to a typed node; *scope* is an extra condition on the triple alias ``t``."""
     return (
         f"SELECT DISTINCT t.subject AS src, t.predicate, t.object AS dst "
         f"FROM {spo} t "
@@ -30,10 +35,12 @@ def typed_out_select(spo: str) -> str:
         f"WHERE t.object LIKE 'http%' "
         f"AND t.predicate != '{RDF_TYPE}' "
         f"AND t.predicate != '{RDFS_LABEL}'"
+        f"{_scope_clause(scope)}"
     )
 
 
-def typed_in_select(spo: str) -> str:
+def typed_in_select(spo: str, scope: str = "") -> str:
+    """Edges from a typed node; *scope* is an extra condition on the triple alias ``t``."""
     return (
         f"SELECT DISTINCT t.object AS dst, t.predicate, t.subject AS src "
         f"FROM {spo} t "
@@ -42,6 +49,7 @@ def typed_in_select(spo: str) -> str:
         f"WHERE t.object LIKE 'http%' "
         f"AND t.predicate != '{RDF_TYPE}' "
         f"AND t.predicate != '{RDFS_LABEL}'"
+        f"{_scope_clause(scope)}"
     )
 
 

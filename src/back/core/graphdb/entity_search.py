@@ -61,8 +61,12 @@ def is_view_not_table_error(exc: Exception) -> bool:
     return "expect_table_not_view" in _exception_haystack(exc)
 
 
-def entity_search_select(spo: str) -> str:
-    """Return one deterministic type/label row per typed subject."""
+def entity_search_select(spo: str, subjects: str = "") -> str:
+    """Return one deterministic type/label row per typed subject.
+
+    *subjects* (a SQL relation or list of URIs) limits the rows to those subjects.
+    """
+    only = f" AND subject IN {subjects}" if subjects else ""
     return (
         f"SELECT typed.subject AS uri, typed.object AS type_uri, "
         f"COALESCE(lab.object, '') AS label, "
@@ -70,11 +74,11 @@ def entity_search_select(spo: str) -> str:
         f"LOWER(COALESCE(lab.object, '')) AS label_lc "
         f"FROM ("
         f"SELECT subject, MIN(object) AS object FROM {spo} "
-        f"WHERE predicate = '{RDF_TYPE}' GROUP BY subject"
+        f"WHERE predicate = '{RDF_TYPE}'{only} GROUP BY subject"
         f") typed "
         f"LEFT JOIN ("
         f"SELECT subject, MIN(object) AS object FROM {spo} "
-        f"WHERE predicate = '{RDFS_LABEL}' GROUP BY subject"
+        f"WHERE predicate = '{RDFS_LABEL}'{only} GROUP BY subject"
         f") lab ON lab.subject = typed.subject"
     )
 

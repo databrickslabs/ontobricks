@@ -414,7 +414,9 @@ The **Complex** tab holds rules written as a SPARQL `CONSTRUCT { … } WHERE { �
 query, for patterns the IF/THEN editor cannot draw (several inferred triples,
 `OR` conditions, string tests, multi-triple `NOT EXISTS`). Undeclared prefixes
 such as `:Order` or `ex:total` resolve against the domain's ontology; a
-declared `PREFIX` keeps its IRI.
+declared `PREFIX` keeps its IRI. The chat assistant writes ontology names in
+the `:name` form, and an ontology IRI typed in full is shortened to `:name`
+when the draft is updated, so it matches the stored triples.
 
 Like Simple rules, Complex rules compile to Spark/Postgres SQL on the triple
 store and only return triples that are not already in the graph. Only this
@@ -489,6 +491,12 @@ Rules to know before you save:
   derived, removals included, and keeps your manual overrides. The enabled
   removal rules hide their triples again on the next reasoning run. Disabling a
   removal rule and running reasoning brings the triples back.
+- **Applying a removal**: running reasoning from **Graph → Reasoning** only
+  selects the triples to hide; the execution report shows them as **N to hide**
+  on the Complex Rules row, and the **Inferred** tab lists each one with a red
+  **Removed** badge and the rule that selected it. Click **Materialise** with **Append to graph
+  database** ticked to hide them. The **Write to Delta table** option exports
+  inferred triples only, so it is not offered for a run that only removes.
 - **Manual edits win**: a triple you added by hand (a user override) is kept. A
   removal rule does not hide it.
 - **Same run**: in one reasoning run the removal rules run before the Complex

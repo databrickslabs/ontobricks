@@ -148,13 +148,14 @@ class TwinInferredMaterialize:
                         )
                         for t in uri_triples
                     ]
-                    count = svc.materialize_inferred(
+                    count, hidden = svc.materialize_result(
                         ReasoningResult(
                             inferred_triples=inferred,
                             removed_triples=list(raw_removed),
                         )
                     )
                     result["materialize_graph_count"] = count
+                    result["materialize_graph_removed_count"] = hidden
             except Exception as exc:
                 logger.exception("Materialise to graph failed: %s", exc)
                 result["materialize_graph_error"] = "Materialise to graph failed"

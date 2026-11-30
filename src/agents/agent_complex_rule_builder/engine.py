@@ -169,6 +169,9 @@ RULES
     other than the DELETE forms above.
   • Keep replies short and in Markdown. Put SPARQL only in the draft (via
     update_draft), not duplicated in the chat, unless the user asks to see it.
+  • Write every class and property as a prefix-less name (:Contract, :owns).
+    Never write a full IRI and never build one from base_uri: the ontology
+    namespace is applied automatically when the rule runs.
   • If the ontology is empty or a name is missing, say so and ask the user to
     provide the class/property names.
 """

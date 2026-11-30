@@ -22,6 +22,7 @@ from typing import Callable, Dict, List
 
 from agents.tools.context import ToolContext
 from back.core.logging import get_logger
+from back.core.reasoning.rules.rule_iris import shorten_ontology_iris
 
 logger = get_logger(__name__)
 
@@ -30,6 +31,15 @@ def _local_name(uri_or_name: str) -> str:
         return ""
     i = max(uri_or_name.rfind("#"), uri_or_name.rfind("/"))
     return uri_or_name[i + 1:] if i >= 0 else uri_or_name
+
+
+def _ontology_local_names(ctx: ToolContext) -> List[str]:
+    """Class, data-property and object-property names of the loaded ontology."""
+    names = [c.get("name", "") for c in ctx.ontology_classes]
+    for cls in ctx.ontology_classes:
+        names.extend(dp.get("name", "") for dp in cls.get("dataProperties", []) or [])
+    names.extend(p.get("name", "") for p in ctx.ontology_properties)
+    return [n for n in names if n]
 
 
 def _data_property_names(cls: dict) -> List[str]:
@@ -150,11 +160,18 @@ def tool_update_draft(
     ready: bool = False,
     **_kwargs,
 ) -> str:
-    """(Re)write the proposed draft shown in the editor's code pane."""
+    """(Re)write the proposed draft shown in the editor's code pane.
+
+    Ontology IRIs written in full are shortened to ``:name`` so the draft uses
+    the same names the rule compiler resolves to the stored triples.
+    """
+    query = shorten_ontology_iris(
+        query or "", ctx.ontology_base_uri, _ontology_local_names(ctx)
+    )
     ctx.rule_draft = {
         "name": name or "",
         "description": description or "",
-        "query": query or "",
+        "query": query,
     }
     ctx.rule_draft_ready = bool(ready)
     logger.info(

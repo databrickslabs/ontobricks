@@ -559,6 +559,24 @@ class TwinBackgroundTasks:
             tm.fail_task(task_id, _error_text(exc))
 
     @staticmethod
+    def _inference_message(
+        result: Any, result_dict: Dict[str, Any], removed_count: int, is_api: bool
+    ) -> str:
+        """Task completion message: counts, then the write-backs that ran."""
+        msg = f"Inference complete: {len(result.inferred_triples)} inferred"
+        if removed_count:
+            msg += f", {removed_count} to hide"
+        if is_api:
+            msg += f", {len(result.violations)} violations"
+        for extra_key, extra_label in (
+            ("append_graph_count", "appended to graph"),
+            ("materialize_count", "written to Delta"),
+        ):
+            if extra_key in result_dict:
+                msg += f", {result_dict[extra_key]} {extra_label}"
+        return msg
+
+    @staticmethod
     def run_inference_task(
         tm,
         task_id: str,
@@ -622,11 +640,13 @@ class TwinBackgroundTasks:
                 )
 
             result = svc.run_full_reasoning(options, progress_callback=_if_then_progress)
+            removed_count = result.stats.get("total_removed", 0)
             logger.info(
-                "%s task %s: phases done — %d inferred, %d violations",
+                "%s task %s: phases done — %d inferred, %d to hide, %d violations",
                 label,
                 task_id,
                 len(result.inferred_triples),
+                removed_count,
                 len(result.violations),
             )
 
@@ -714,16 +734,9 @@ class TwinBackgroundTasks:
                         )
                         result_dict["materialize_error"] = str(mat_err)
 
-            msg = f"Inference complete: {len(result.inferred_triples)} inferred"
-            if is_api:
-                msg += f", {len(result.violations)} violations"
-            for extra_key, extra_label in (
-                ("append_graph_count", "appended to graph"),
-                ("materialize_count", "written to Delta"),
-            ):
-                if extra_key in result_dict:
-                    msg += f", {result_dict[extra_key]} {extra_label}"
-
+            msg = TwinBackgroundTasks._inference_message(
+                result, result_dict, removed_count, is_api
+            )
             tm.complete_task(task_id, result=result_dict, message=msg)
             logger.info("%s task %s: completed", label, task_id)
         except Exception as e:

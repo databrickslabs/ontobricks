@@ -217,6 +217,7 @@ def _write_graph_triples(
             domain=domain,
             settings=settings,
         )
+        _refresh_graph_cache(store, graph_name, domain, domain_name)
         try:
             return _count_view_triples(src, view_table, domain, settings)
         except InfrastructureError as exc:
@@ -245,6 +246,7 @@ def _write_graph_triples(
         )
         store.replay_overrides(graph_name)
         store.optimize_table(graph_name)
+        _refresh_graph_cache(store, graph_name, domain, domain_name)
         logger.info(
             "Scheduled build [%s]: graph '%s' populated with %d triples",
             domain_name,
@@ -252,6 +254,27 @@ def _write_graph_triples(
             triple_count,
         )
     return triple_count
+
+
+def _refresh_graph_cache(store, graph_name: str, domain: Any, domain_name: str) -> None:
+    """Rebuild the adjacency / search cache over the freshly built graph.
+
+    Non-fatal, like the interactive Build: the triples are already written and
+    Build → Refresh cache can retry.
+    """
+    if getattr(store, "supports_adjacency", False) is not True:
+        return
+    from back.core.graphdb.search_cache import rebuild_graph_cache_if_enabled
+
+    try:
+        rebuild_graph_cache_if_enabled(store, graph_name, domain)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception(
+            "Scheduled build [%s]: graph cache rebuild failed for %s: %s",
+            domain_name,
+            graph_name,
+            exc,
+        )
 
 
 def _persist_domain_metadata(svc, domain, version: str, build_ts: str, domain_name: str):

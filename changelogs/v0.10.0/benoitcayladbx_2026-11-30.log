@@ -219,3 +219,120 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
 
 Tests: uv run --frozen pytest -q -m "not scenario" — 11969 passed, 334 skipped, 8 deselected.
+
+## Graph cache: reasoning writes update only the touched entities (no full rebuild)
+
+Context: every cache refresh after a write (including the Materialise fix earlier
+today) truncated and reloaded all eight Lakebase companions (certified and
+asserted `_adj_out`, `_adj_in`, `_props`, `_entity_search`) from the whole graph.
+A Materialise that hides 169 triples does not need that.
+
+A companion row only depends on its subject's triples and on whether its neighbour
+is typed, so recomputing the rows of the changed triples' subjects (plus the
+incoming edges of a subject whose `rdf:type` changed) gives the same result as a
+full rebuild. Verified on the live Cust360Auto graph against temporary copies of
+the companions (transaction rolled back, nothing written): after simulating the
+stale state (169 hidden edges still cached, 60 inferred triples missing), the
+scoped refresh of 55 subjects took ~3 s and every companion matched a full rebuild
+row for row (0 differences both ways, both families).
+
+Changes:
+1. src/back/core/graphdb/adjacency.py, entity_search.py, props.py — the shared
+   companion SELECT builders take an optional scope (default unchanged).
+2. src/back/core/graphdb/lakebase/_adjacency_ddl.py — `stage_cache_keys` (temp key
+   table `_ob_cache_keys`), `refresh_adjacency_for_keys`,
+   `refresh_entity_search_for_keys`, `refresh_props_for_keys` (DELETE + scoped INSERT).
+3. src/back/core/graphdb/lakebase/_companion_rebuild.py — `scoped_cache_keys`,
+   `refresh_graph_companions_for` (both families, one transaction), shared
+   `_companion_ids` / `companion_tables`.
+4. src/back/core/graphdb/lakebase/FlatStore.py — `refresh_adjacency_for`: scoped
+   refresh, full rebuild when a companion table is missing.
+5. src/back/core/graphdb/interfaces/SearchCacheMixin.py — default
+   `refresh_adjacency_for` = full rebuild (Lakehouse engine).
+6. src/back/core/graphdb/SearchCachePolicy.py — `graph_cache_is_ready`,
+   `refresh_graph_cache_for_triples` (scoped when the cache was ready before the
+   write and ≤ `SCOPED_CACHE_REFRESH_MAX_TRIPLES` = 50 000 triples changed, else full
+   rebuild; marks ready / pending like the rebuild path).
+7. src/back/core/reasoning/ReasoningService.py — `materialize_result` reads the cache
+   state before writing (a hide marks it pending) and refreshes the cache for the
+   inserted + hidden triples only; `_inferred_rows` shared with `_insert_inferred`.
+8. docs/architecture.md — "Updates after a write" paragraph in the Search cache section.
+9. Tests — new tests/units/graphdb/test_scoped_cache_refresh.py (policy, keys, SQL,
+   FlatStore fallback); tests/units/reasoning/test_reasoning_service_removals.py and
+   tests/units/ontology/test_reasoning_service.py expect the scoped refresh.
+
+Still a full rebuild (whole graph or unknown row set): interactive and scheduled
+Build, Purge inferences, cohort and community materialise, Lakehouse engine.
+
+Modified files:
+- src/back/core/graphdb/adjacency.py
+- src/back/core/graphdb/entity_search.py
+- src/back/core/graphdb/props.py
+- src/back/core/graphdb/lakebase/_adjacency_ddl.py
+- src/back/core/graphdb/lakebase/_companion_rebuild.py
+- src/back/core/graphdb/lakebase/FlatStore.py
+- src/back/core/graphdb/interfaces/SearchCacheMixin.py
+- src/back/core/graphdb/SearchCachePolicy.py
+- src/back/core/reasoning/ReasoningService.py
+- docs/architecture.md
+- tests/units/graphdb/test_scoped_cache_refresh.py
+- tests/units/reasoning/test_reasoning_service_removals.py
+- tests/units/ontology/test_reasoning_service.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12421 passed, 335 skipped, 8 deselected.
+
+================================================================================
+Work-List style is now the default for every list / grid in the app
+================================================================================
+
+Context:
+The Work-List template (filter bar + ob-runs-table, as introduced on Business
+rules → Inferred) is now the single list style for the whole UI. Rules and the
+frontend-design skill were updated, a shared filter + sort helper was added and
+every table in the front-end was converted.
+
+Changes:
+1. .cursor/11-frontend-design.mdc — "Work-List Template" rewritten as the
+   app-wide default for EVERY list/grid/table: required table classes, banned
+   Bootstrap variants, sorting (data-ob-sortable), filter bar (declarative
+   data-ob-filter), modifiers (--wrap, --sticky, .ob-cell-truncate), exceptions
+   (matrix, third-party grid), paginated lists.
+2. .claude/skills/frontend-design/SKILL.md — procedure step pointing at the
+   template and ObListFilter; no home-made sort/filter.
+3. src/front/static/global/js/list-filter.js — ObListFilter now also provides
+   sorting (table[data-ob-sortable], aria-sort, numeric/natural compare,
+   data-no-sort / data-sort) and declarative filters (input[data-ob-filter]);
+   a MutationObserver keeps JS-rendered tables sorted/filtered after re-render;
+   idempotent; loaded globally from src/front/templates/base.html.
+4. src/front/static/global/css/components.css — .ob-sort-btn/.ob-sort-icon,
+   .ob-runs-table--wrap, .ob-runs-table--sticky, td.ob-cell-truncate.
+5. All list tables converted to "table table-hover align-middle ob-runs-table"
+   (no table-sm/striped/bordered/light), sortable, with a filter bar where lists
+   can grow: Settings (Delta/Lakebase objects, Neo4j, registry check, locks,
+   health, schedules + history, Runs tabs, permissions), Registry (domains,
+   bridges, OBX import/export), Graph (sigma seed, sync insights, data quality,
+   business rules, dashboard, SPARQL results incl. Grid.js look, cohorts trace),
+   Ontology (import reports, conflicts, wizard), Domain (metadata, pages, My
+   Tasks), Mapping (design, auto-assign, diagnostics), Intelligence (patterns,
+   communities, workbench, analytics, simulation results), Help modal, API docs,
+   Home tasks. Status columns are icon + word (ob-run-status).
+6. Legacy per-list CSS removed (uppercase headers, font sizes, sticky header
+   rules) in config.css, registry.css, query-sigmagraph.css, query-cohorts.css,
+   intelligence.css; Grid.js look aligned in query.css.
+7. runs-render.js — data-sort values (ISO start time, durations) so run lists
+   sort correctly.
+8. Tests — new tests/units/front/test_worklist_style_contract.py (no legacy
+   table classes anywhere, every <table> uses ob-runs-table, helper + CSS +
+   docs contract); adjusted tests for locks list and intelligence CSS.
+
+Left as is (documented): Registry → Teams permission matrix, Registry domains
+table (expandable version rows: no sort/filter), community clusters (expandable
+member rows), mapping preview grids (header click opens column mapping), server
+paginated lists (Settings Runs, simulation results) filter/sort the current page.
+Non-table lists (cards, list-groups, <dl>) were not converted.
+
+Modified files: see git status (front-end templates, JS, CSS under src/front,
+.cursor/11-frontend-design.mdc, .claude/skills/frontend-design/SKILL.md).
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12421 passed, 335 skipped, 8 deselected.

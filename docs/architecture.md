@@ -1164,6 +1164,16 @@ rejects the `CREATE OR REPLACE TABLE` DDL used by graph-index refreshes.
 - **`table` materialization** — adjacency is reindexed from the *existing* `_data` snapshot; new source rows do **not** appear until a full **Build** runs.
 - **Lakebase** — reindexes from the current reader-facing union view; because Lakebase graph data is always live in Postgres, the rebuild captures the current graph state without a stale `_data` snapshot to overcome.  Traversal still uses the adjacency snapshot until the next Refresh cache or Build.
 
+**Updates after a write.** Materialising reasoning results (inferred triples and
+removal-rule hides) updates the companions in place. On Lakebase only the rows
+of the subjects the changed triples touch are recomputed (`refresh_adjacency_for`
+→ `_companion_rebuild.refresh_graph_companions_for`), plus the incoming edges of a
+subject whose `rdf:type` changed; the result is identical to a full rebuild. A
+full rebuild still runs when the cache was not `ready` before the write, when a
+companion table is missing, when more than `SCOPED_CACHE_REFRESH_MAX_TRIPLES`
+(50 000) triples changed, and on the Lakehouse engine (no scoped path yet).
+Build, scheduled builds, Purge inferences, cohorts and communities rebuild fully.
+
 > Lakehouse `_adj_out`, `_adj_in`, `_entity_search`, and `_props` are replaced
 > sequentially, not via one cross-table atomic swap. If all indexes must be
 > read from the same instant, avoid overlap with Build/Refresh and read after

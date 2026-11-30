@@ -795,7 +795,7 @@ class TestMaterializeInferred:
             store.insert_triples.call_args[0][0]
         )
 
-    def test_rebuilds_adjacency_when_store_supports_it(self):
+    def test_refreshes_the_cache_for_the_inferred_triples_only(self):
         store = MagicMock()
         store.insert_triples.return_value = 1
         store.supports_adjacency = True
@@ -808,11 +808,13 @@ class TestMaterializeInferred:
             ]
         )
         svc.materialize_inferred(result)
-        store.rebuild_adjacency.assert_called_once_with(
-            store.insert_triples.call_args[0][0]
+        store.refresh_adjacency_for.assert_called_once_with(
+            store.insert_triples.call_args[0][0],
+            [{"subject": "http://ex.org/a", "predicate": "http://ex.org/p", "object": "http://ex.org/b"}],
         )
+        store.rebuild_adjacency.assert_not_called()
 
-    def test_optimizes_before_adjacency_rebuild(self):
+    def test_optimizes_before_cache_refresh(self):
         store = MagicMock()
         store.insert_triples.return_value = 1
         store.supports_adjacency = True
@@ -828,8 +830,8 @@ class TestMaterializeInferred:
 
         method_names = [call[0] for call in store.method_calls]
         optimize_index = method_names.index("optimize_inferred_companion")
-        rebuild_index = method_names.index("rebuild_adjacency")
-        assert optimize_index < rebuild_index
+        refresh_index = method_names.index("refresh_adjacency_for")
+        assert optimize_index < refresh_index
 
     def test_skips_adjacency_rebuild_when_insert_is_empty(self):
         store = MagicMock()
@@ -845,6 +847,7 @@ class TestMaterializeInferred:
         )
         svc.materialize_inferred(result)
         store.rebuild_adjacency.assert_not_called()
+        store.refresh_adjacency_for.assert_not_called()
 
     def test_skips_adjacency_rebuild_when_store_does_not_support_it(self):
         store = MagicMock()
@@ -865,7 +868,7 @@ class TestMaterializeInferred:
         store = MagicMock()
         store.insert_triples.return_value = 1
         store.supports_adjacency = True
-        store.rebuild_adjacency.side_effect = RuntimeError("adjacency rebuild failed")
+        store.refresh_adjacency_for.side_effect = RuntimeError("adjacency rebuild failed")
         svc = ReasoningService(_domain_session(), triplestore_backend=store)
         result = ReasoningResult(
             inferred_triples=[

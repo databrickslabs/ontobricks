@@ -188,7 +188,12 @@ class ShaclRuleEngine:
             obj = row.get("object", "")
             if subject and predicate and obj:
                 result.removed_triples.append(
-                    {"subject": subject, "predicate": predicate, "object": obj}
+                    {
+                        "subject": subject,
+                        "predicate": predicate,
+                        "object": obj,
+                        "provenance": f"if_then:{rule.name}",
+                    }
                 )
         logger.info(
             "SHACL retraction '%s': %d triples matched (%.2fs)",

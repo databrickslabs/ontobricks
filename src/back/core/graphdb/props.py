@@ -83,15 +83,20 @@ def execute_expand_with_props_fallback(
         return execute_query(fallback_sql) or []
 
 
-def props_select(spo: str) -> str:
-    """Return all outgoing triples whose subject is a typed instance."""
+def props_select(spo: str, subjects: str = "") -> str:
+    """Return all outgoing triples whose subject is a typed instance.
+
+    *subjects* (a SQL relation or list of URIs) limits the rows to those subjects.
+    """
+    only = f" AND subject IN {subjects}" if subjects else ""
+    scoped = f" WHERE t.subject IN {subjects}" if subjects else ""
     return (
         f"SELECT t.subject, t.predicate, t.object "
         f"FROM {spo} t "
         f"INNER JOIN ("
         f"SELECT DISTINCT subject FROM {spo} "
-        f"WHERE predicate = '{RDF_TYPE}'"
-        f") typed ON typed.subject = t.subject"
+        f"WHERE predicate = '{RDF_TYPE}'{only}"
+        f") typed ON typed.subject = t.subject{scoped}"
     )
 
 

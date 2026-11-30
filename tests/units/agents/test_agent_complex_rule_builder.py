@@ -441,3 +441,44 @@ class TestTools:
         out = json.loads(cr_tools.tool_propose_options(ctx, question="Q", options=[]))
         assert out == {"ok": True, "count": 0}
         assert ctx.rule_options is None
+
+
+class TestDraftIriShortening:
+    """A full ontology IRI in the draft is stored as ``:name`` (see rule_iris)."""
+
+    _BASE = "https://onto.example/Cust360Auto#"
+    _FULL = (
+        "DELETE { ?c <https://onto.example/Cust360Auto#placesOrder> ?o } "
+        'WHERE { ?c <https://onto.example/Cust360Auto#riskTier> "high" ; '
+        "<https://onto.example/Cust360Auto#placesOrder> ?o . }"
+    )
+
+    def test_update_draft_shortens_full_ontology_iris_to_prefixed_names(self):
+        ctx = ToolContext(
+            host="", token="", ontology_classes=_CLASSES, ontology_properties=_PROPERTIES,
+            ontology_base_uri=self._BASE,
+        )
+        cr_tools.tool_update_draft(ctx, name="R", query=self._FULL)
+        assert ctx.rule_draft["query"] == _REMOVAL
+
+    def test_update_draft_keeps_unknown_iris(self):
+        ctx = ToolContext(
+            host="", token="", ontology_classes=_CLASSES, ontology_properties=_PROPERTIES,
+            ontology_base_uri=self._BASE,
+        )
+        query = (
+            "CONSTRUCT { ?c a <https://onto.example/Cust360Auto#VIP> } WHERE { "
+            "?c a <https://onto.example/Cust360Auto#Customer> . "
+            "?c :balance ?b . FILTER(?b > 1000) }"
+        )
+        cr_tools.tool_update_draft(ctx, query=query)
+        assert ctx.rule_draft["query"] == (
+            "CONSTRUCT { ?c a <https://onto.example/Cust360Auto#VIP> } WHERE { "
+            "?c a :Customer . ?c :balance ?b . FILTER(?b > 1000) }"
+        )
+
+    def test_prompt_tells_the_model_to_write_prefixed_names_only(self):
+        prompt = cr_engine.SYSTEM_PROMPT
+        assert "prefix-less name" in prompt
+        assert "Never write a full IRI" in prompt
+        assert "never build one from base_uri" in prompt

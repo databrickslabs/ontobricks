@@ -31,6 +31,8 @@ class _Result:
     def __init__(self, count: int = 2) -> None:
         self.inferred_triples = [_Triple(i) for i in range(count)]
         self.violations = []
+        self.removed_triples = []
+        self.stats = {}
 
     def to_dict(self):
         return {"inferred": len(self.inferred_triples)}

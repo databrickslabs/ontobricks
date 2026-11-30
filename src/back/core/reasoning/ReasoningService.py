@@ -103,6 +103,10 @@ class ReasoningService:
                 "inferred_count",
                 len(phase_result.inferred_triples),
             )
+            if phase_result.removed_triples:
+                result.stats[f"{phase_name}_removed_count"] = len(
+                    phase_result.removed_triples
+                )
             for src_key, dst_key in (extra_stat_keys or {}).items():
                 if src_key in ps:
                     result.stats[dst_key] = ps[src_key]
@@ -179,6 +183,7 @@ class ReasoningService:
 
         result.stats["total_duration_seconds"] = round(time.time() - t0, 3)
         result.stats["total_inferred"] = len(result.inferred_triples)
+        result.stats["total_removed"] = len(unique_triples(result.removed_triples))
         result.stats["duplicates_removed"] = duplicates_removed
         return result
 
@@ -444,24 +449,46 @@ class ReasoningService:
         )
 
     def materialize_inferred(self, result: ReasoningResult) -> int:
+        """Apply *result* to the graph; returns the number of triples inserted."""
+        return self.materialize_result(result)[0]
+
+    def materialize_result(self, result: ReasoningResult) -> Tuple[int, int]:
         """Insert inferred triples, then hide the triples removal rules selected.
 
         Inserts run first, so a triple that one rule infers and another removes
-        in the same run ends up hidden. Returns the number of triples inserted.
+        in the same run ends up hidden. Returns ``(inserted, hidden)``.
         """
         if self._store is None:
-            return 0
-        table_name = self._get_graph_name()
-        count = self._insert_inferred(result, table_name)
-        self._apply_removals(result, table_name)
-        return count
+            return 0, 0
+        from back.core.graphdb.SearchCachePolicy import SearchCachePolicy
 
-    def _insert_inferred(self, result: ReasoningResult, table_name: str) -> int:
-        triples = [
+        table_name = self._get_graph_name()
+        # Read before writing: a hide marks the cache pending.
+        cache_was_ready = SearchCachePolicy.graph_cache_is_ready(self._domain)
+        count = self._insert_inferred(result, table_name)
+        hidden = self._apply_removals(result, table_name)
+        if count or hidden:
+            changed = self._inferred_rows(result) + unique_triples(result.removed_triples)
+            logger.info(
+                "Updating graph cache after %d inferred and %d hidden triples",
+                count,
+                hidden,
+            )
+            SearchCachePolicy.refresh_graph_cache_for_triples(
+                self._store, table_name, self._domain, changed, was_ready=cache_was_ready
+            )
+        return count, hidden
+
+    @staticmethod
+    def _inferred_rows(result: ReasoningResult) -> List[Dict[str, str]]:
+        return [
             {"subject": t.subject, "predicate": t.predicate, "object": t.object}
             for t in result.inferred_triples
             if t.subject and t.subject != "(batch)"
         ]
+
+    def _insert_inferred(self, result: ReasoningResult, table_name: str) -> int:
+        triples = self._inferred_rows(result)
         if not triples:
             return 0
 
@@ -470,15 +497,6 @@ class ReasoningService:
             optimize_fn = getattr(self._store, "optimize_inferred_companion", None)
             if callable(optimize_fn):
                 optimize_fn(table_name)
-            if getattr(self._store, "supports_adjacency", False) is True:
-                from back.core.graphdb.search_cache import rebuild_graph_cache_if_enabled
-
-                logger.info(
-                    "Rebuilding adjacency index after %d inferred triples", count
-                )
-                rebuild_graph_cache_if_enabled(
-                    self._store, table_name, self._domain
-                )
         logger.info("Materialised %d inferred triples into %s", count, table_name)
         return count
 
