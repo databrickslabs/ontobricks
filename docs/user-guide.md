@@ -2012,10 +2012,25 @@ the API/MCP **Active** selection managed in **Registry → Browse**.
    It does not stay on Home or reload Registry Browse. Publication and
    Validation entry points that already jump to `?section=review` are unchanged.
 
-When the Home page Browse tab is shown, OntoBricks briefly reuses a recently loaded
-Browse list and starts loading Bridges in the background. This avoids duplicate
-requests during modal opening and makes the first switch to Bridges faster.
-Use the tab's **Refresh** button whenever an immediate server refresh is needed.
+The Home page shows two launch tiles (**Contexts** and **My tasks**) that open the
+Registry popup, and the **Context ecosystem** canvas directly under them (it is no
+longer part of the popup). The canvas always draws **every** context of the registry,
+linked or not (isolated ones carry a *no links* badge), and the links between them with
+two kinds of arrows: a solid blue arrow for a **bridge** (a class declares a counterpart
+entity in another context) and a dashed green open arrow for a **virtual link** (a
+virtual/reference entity mapped in another context points at its source entity). A
+legend above the canvas names both. A link whose other end is not in the registry (for
+example a bridge to a deleted or renamed context) is still drawn: the missing context shows as
+a red dotted *not in registry* bubble. The canvas sits directly on the page background
+(no white card). Click a **context name** to open it: a small popup lists the available
+versions (with their status; the loaded one is flagged) and clicking one loads it after
+the usual confirmation; a context with a single version skips the popup and loads
+directly (if that version is already loaded you are simply taken to it). Drag the handle under the canvas to resize its
+height (Up/Down arrow keys when focused, double-click to reset; the height is kept for
+the browser session). OntoBricks briefly reuses a recently loaded Browse list and loads
+the canvas after the Contexts list; a spinner shows until the graph is ready. Deleting a
+version or importing an `.obx` file refreshes the canvas automatically; use its
+**Refresh** button for an immediate server refresh.
 
 ### Version status (loaded vs latest vs MCP-active)
 

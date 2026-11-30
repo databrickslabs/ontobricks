@@ -66,8 +66,8 @@ class TestHomePage:
 
     def test_registry_tabs_visible(self, page, live_server):
         # The KPI band moved to Domain → General and the Settings / About
-        # quick links were removed; Home is the Registry (Browse · Bridges ·
-        # My tasks).
+        # quick links were removed; Home is the Registry (Contexts · My tasks
+        # tiles, Bridges canvas below).
         page.goto(live_server)
         page.wait_for_load_state("domcontentloaded")
         assert page.locator("#homeTabs").is_visible()

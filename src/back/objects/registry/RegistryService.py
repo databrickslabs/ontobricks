@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
 from back.core.errors import InfrastructureError
@@ -48,6 +49,7 @@ from back.objects.registry.registry_cache import (
     set_cached_published_domain,
     invalidate_registry_cache,
 )
+from back.objects.registry.ontology_links import extract_domain_links
 from back.objects.registry.RegistryCfg import RegistryCfg
 
 logger = get_logger(__name__)
@@ -1017,65 +1019,52 @@ class RegistryService:
     # -- bridge aggregation ---------------------------------------------
 
     def list_all_bridges(self) -> Tuple[bool, List[Dict[str, Any]], str]:
-        """Collect all bridges across every domain in the registry.
+        """Collect the bridges and virtual links of every domain in the registry.
 
         Iterates over each domain
         (via :meth:`RegistryStore.list_domain_folders`),
         loads its latest version, and extracts
-        bridges from ``ontology.classes[].bridges``.
+        bridges from ``ontology.classes[].bridges`` and virtual links from
+        the reference classes (``reference`` + ``importedFrom.domain``).
 
-        Returns ``(ok, domains_with_bridges, error_msg)`` where each entry
-        has ``name``, ``base_uri``, and ``bridges`` (list of bridge dicts
-        with ``source_class``, ``source_class_uri``, ``source_emoji``,
-        ``target_domain``, ``target_class_name``, ``target_class_uri``,
-        ``label``).
+        Returns ``(ok, domains, error_msg)`` where each entry has ``name``,
+        ``base_uri``, ``bridges`` (list of bridge dicts with ``source_class``,
+        ``source_class_uri``, ``source_emoji``, ``target_domain``,
+        ``target_class_name``, ``target_class_uri``, ``label``) and
+        ``virtual_links`` (list of dicts with ``class``, ``class_uri``,
+        ``emoji``, ``source_domain``, ``source_class_name``,
+        ``source_class_uri``). Every domain is listed, links or not.
         """
         ok, names, msg = self._store.list_domain_folders()
         if not ok:
             return False, [], msg
 
-        result: List[Dict[str, Any]] = []
-        for name in sorted(names):
-            if name.startswith("."):
-                continue
+        wanted = [n for n in sorted(names) if not n.startswith(".")]
+        if not wanted:
+            return True, [], ""
 
-            try:
-                d_ok, data, _ver, d_msg = self.load_latest_domain_data(name)
-                if not d_ok:
-                    continue
+        # One remote read per domain: run them in parallel (``map`` keeps the
+        # sorted order) so the Home canvas does not wait for N round trips.
+        with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
+            entries = list(pool.map(self._collect_domain_links, wanted))
+        return True, [e for e in entries if e is not None], ""
 
-                ontology = self._extract_latest_ontology(data)
-                base_uri = ontology.get("base_uri", "")
-                raw_classes = ontology.get("classes", [])
+    def _collect_domain_links(self, name: str) -> Optional[Dict[str, Any]]:
+        """Bridges and virtual links of one domain (``None`` if unreadable)."""
+        try:
+            d_ok, data, _ver, _msg = self.load_latest_domain_data(name)
+            if not d_ok:
+                return None
 
-                bridges: List[Dict[str, Any]] = []
-                for cls in raw_classes:
-                    cls_bridges = cls.get("bridges") or []
-                    if not cls_bridges:
-                        continue
-                    for b in cls_bridges:
-                        bridges.append(
-                            {
-                                "source_class": cls.get("name", ""),
-                                "source_class_uri": cls.get("uri", ""),
-                                "source_emoji": cls.get("emoji", "📦"),
-                                "target_domain": b.get("target_domain")
-                                or b.get("target_project", ""),
-                                "target_class_name": b.get("target_class_name", ""),
-                                "target_class_uri": b.get("target_class_uri", ""),
-                                "label": b.get("label", ""),
-                            }
-                        )
-
-                result.append(
-                    {
-                        "name": name,
-                        "base_uri": base_uri,
-                        "bridges": bridges,
-                    }
-                )
-            except Exception:
-                logger.debug("Could not read bridges for domain %s", name)
-
-        return True, result, ""
+            ontology = self._extract_latest_ontology(data)
+            bridges, virtual_links = extract_domain_links(ontology)
+            return {
+                "name": name,
+                "base_uri": ontology.get("base_uri", ""),
+                "bridges": bridges,
+                "virtual_links": virtual_links,
+            }
+        except Exception:
+            logger.debug("Could not read bridges for domain %s", name)
+            return None
 

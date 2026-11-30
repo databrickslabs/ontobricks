@@ -289,13 +289,15 @@ class TestHomePage:
         assert "/settings" not in hrefs
         assert "/about" not in hrefs
 
-    def test_tab_order_browse_bridges_my_tasks(self, client):
-        """Tabs are Browse, Bridges, then My tasks."""
+    def test_tab_order_contexts_my_tasks_with_bridges_canvas_below(self, client):
+        """Tiles are Contexts then My tasks; Bridges is a canvas under them, not a tab."""
         html = _html(client, "/")
         browse = html.index('data-home-section="domains"')
-        bridges = html.index('data-home-section="bridges"')
         tasks = html.index('data-home-section="tasks"')
-        assert browse < bridges < tasks
+        assert browse < tasks
+        assert 'data-home-section="bridges"' not in html
+        assert html.index('id="homeTabs"') < html.index('id="homeBridges"')
+        assert 'id="bridgesLoading"' in html
         assert "homeTasksContainer" in html
 
 

@@ -586,6 +586,92 @@ class TestListAllBridges:
         assert [d["name"] for d in result] == ["real"]
 
 
+class TestListAllBridgesVirtualLinks:
+    """Each context also reports its virtual (reference) classes: the links to
+    the context that owns the entity, for the Home "Context ecosystem" canvas."""
+
+    @staticmethod
+    def _svc(classes_by_domain):
+        store = MagicMock()
+        store.list_domain_folders.return_value = (True, sorted(classes_by_domain), "")
+        svc = _make_svc(store=store)
+        svc.load_latest_domain_data = lambda name: (
+            True,
+            {"versions": {"1": {"ontology": {
+                "base_uri": f"http://x/{name}",
+                "classes": classes_by_domain[name],
+            }}}},
+            "1",
+            "",
+        )
+        return svc
+
+    def test_reference_class_becomes_a_virtual_link_to_its_source_context(self):
+        svc = self._svc({
+            "sales": [{"name": "Client", "uri": "http://x/sales#Client"}],
+            "billing": [{
+                "name": "Client", "uri": "http://x/billing#Client", "emoji": "🧑",
+                "reference": True,
+                "importedFrom": {"domain": "sales", "uri": "http://x/sales#Client"},
+            }],
+        })
+        ok, result, _ = svc.list_all_bridges()
+        assert ok is True
+        by_name = {d["name"]: d for d in result}
+        assert by_name["billing"]["virtual_links"] == [{
+            "class": "Client",
+            "class_uri": "http://x/billing#Client",
+            "emoji": "🧑",
+            "source_domain": "sales",
+            "source_class_name": "Client",
+            "source_class_uri": "http://x/sales#Client",
+        }]
+
+    def test_every_context_reports_a_virtual_links_list(self):
+        svc = self._svc({"sales": [{"name": "Client", "uri": "http://x/sales#Client"}]})
+        _, result, _ = svc.list_all_bridges()
+        assert result[0]["virtual_links"] == []
+
+    def test_parallel_reads_keep_the_sorted_order_and_skip_unreadable_domains(self):
+        names = [f"ctx{i:02d}" for i in range(12)]
+        svc = self._svc({n: [] for n in names + [".hidden"]})
+        good = svc.load_latest_domain_data
+
+        def flaky(name):
+            if name == "ctx03":
+                raise RuntimeError("boom")
+            if name == "ctx05":
+                return False, {}, "", "missing"
+            return good(name)
+
+        svc.load_latest_domain_data = flaky
+        ok, result, _ = svc.list_all_bridges()
+        assert ok is True
+        assert [d["name"] for d in result] == [n for n in names if n not in ("ctx03", "ctx05")]
+
+    def test_unlinked_class_and_reference_without_source_are_not_links(self):
+        svc = self._svc({"billing": [
+            # Unlinked: provenance kept, reference flag cleared.
+            {"name": "Client", "uri": "u1", "importedFrom": {"domain": "sales", "uri": "x"}},
+            # Reference with no source context recorded.
+            {"name": "Order", "uri": "u2", "reference": True, "importedFrom": {}},
+            {"name": "Invoice", "uri": "u3", "reference": True},
+        ]})
+        _, result, _ = svc.list_all_bridges()
+        assert result[0]["virtual_links"] == []
+
+    def test_bridges_are_unchanged_next_to_virtual_links(self):
+        svc = self._svc({"billing": [{
+            "name": "Client", "uri": "u", "reference": True,
+            "importedFrom": {"domain": "sales", "uri": "x"},
+            "bridges": [{"target_domain": "crm", "target_class_name": "Contact",
+                         "target_class_uri": "c", "label": "same person"}],
+        }]})
+        _, result, _ = svc.list_all_bridges()
+        assert [b["target_domain"] for b in result[0]["bridges"]] == ["crm"]
+        assert [v["source_domain"] for v in result[0]["virtual_links"]] == ["sales"]
+
+
 class TestDeleteDomain:
     def test_delegates_to_store_and_volume(self):
         uc = _make_uc()

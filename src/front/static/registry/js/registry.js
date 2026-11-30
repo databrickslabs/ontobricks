@@ -394,6 +394,9 @@ document.addEventListener('DOMContentLoaded', function () {
     const DOMAINS_CACHE_TTL_MS = 15000;
     let domainsLoadPromise = null;
     let domainsLoadedAt = 0;
+    // Rows of the last Browse list: the ecosystem canvas reads the versions of a
+    // context from here (no extra request).
+    let registryDomainRows = [];
 
     function _setHomeContextsTileCount(count) {
         const el = document.getElementById('homeCountContexts');
@@ -442,6 +445,7 @@ document.addEventListener('DOMContentLoaded', function () {
             domainsLoadedAt = Date.now();
             registryGithubEnabled = !!data.github_enabled;
             const rows = data.domains || data.projects || [];
+            registryDomainRows = rows;
             _setHomeContextsTileCount(rows.length);
             if (!rows.length) {
                 listDiv.innerHTML = '<div class="text-muted small py-3 text-center">' +
@@ -1234,6 +1238,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const D3_CDN = 'https://d3js.org/d3.v7.min.js';
     const BRIDGES_VIEW_KEY = 'ontobricks-bridges-view';
+    const BRIDGES_HEIGHT_KEY = 'ontobricks-bridges-height';
+    const BRIDGES_MIN_HEIGHT = 320;
+    const BRIDGES_KEY_STEP = 32;
+    const VIRTUAL_COLOR = 'var(--bs-success, #198754)';
+    // Context named by a link but absent from the registry.
+    const MISSING_CONTEXT_COLOR = 'var(--bs-danger, #dc3545)';
     const NODE_PALETTE = [
         '#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f',
         '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'
@@ -1241,13 +1251,30 @@ document.addEventListener('DOMContentLoaded', function () {
 
     let bridgesLoaded = false;
     let bridgesData = null;
+    let bridgesGraphModel = null;
+    let bridgesLastSize = '';
     let bridgesLoadPromise = null;
 
     function invalidateRegistryBridges() {
         bridgesLoaded = false;
         bridgesData = null;
+        bridgesGraphModel = null;
+        // The canvas is always on Home (no tab to reopen), so refresh it now;
+        // an in-flight load predates the change, so reload once it settles.
+        if (!document.getElementById('bridgesGraph')) return;
+        if (bridgesLoadPromise) {
+            bridgesLoadPromise.finally(() => loadRegistryBridges(true));
+        } else {
+            loadRegistryBridges(true);
+        }
     }
     window.invalidateRegistryBridges = invalidateRegistryBridges;
+
+    /** Spinner shown from the request until the canvas (or a message) is ready. */
+    function _setBridgesLoading(on) {
+        const el = document.getElementById('bridgesLoading');
+        if (el) el.style.display = on ? '' : 'none';
+    }
 
     function _ensureD3() {
         if (typeof d3 !== 'undefined') return Promise.resolve();
@@ -1298,17 +1325,16 @@ document.addEventListener('DOMContentLoaded', function () {
         _applyBridgesView(view);
         // Re-render after layout so the canvas gets real dimensions (the
         // graph pane is hidden while the Table view is active).
-        if (view === 'graph' && bridgesData) {
-            const graphModel = _buildGraphModel(bridgesData);
+        if (view === 'graph' && bridgesGraphModel) {
             requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
-                    _renderBridgesGraph(graphModel);
+                    _renderBridgesGraph(bridgesGraphModel);
                 });
             });
         }
     });
 
-    // --- Bridges load triggers ---
+    // --- Bridges load trigger ---
 
     document.addEventListener('sidebarSectionChanged', (e) => {
         const section = e.detail?.section;
@@ -1320,29 +1346,13 @@ document.addEventListener('DOMContentLoaded', function () {
         if (section === 'domains' && registryConfigured) {
             loadRegistryDomains();
         }
-        if (section === 'bridges') {
-            if (!bridgesLoaded) {
-                loadRegistryBridges();
-            } else if (bridgesData && _getBridgesView() === 'graph') {
-                // Bridges tab may have been hidden when first rendered; re-measure.
-                const graphModel = _buildGraphModel(bridgesData);
-                requestAnimationFrame(() => {
-                    requestAnimationFrame(() => {
-                        _renderBridgesGraph(graphModel);
-                    });
-                });
-            }
-        }
     });
 
-    const urlSection = new URLSearchParams(window.location.search).get('section');
     // Home: prefetch Contexts first (ungated by /settings/registry) so the
     // popup is warm before click; defer Bridges until domains settle so the
-    // heavy bridges call does not starve the Contexts table.
-    // Deep-link ?section=bridges still loads bridges immediately.
-    if (urlSection === 'bridges') {
-        loadRegistryBridges();
-    } else if (document.getElementById('homeCountContexts')) {
+    // heavy bridges call does not starve the Contexts table. The Bridges
+    // canvas sits under the tiles, so its spinner shows in the meantime.
+    if (document.getElementById('homeCountContexts')) {
         Promise.resolve(loadRegistryDomains()).finally(() => loadRegistryBridges());
     }
 
@@ -1350,70 +1360,310 @@ document.addEventListener('DOMContentLoaded', function () {
         loadRegistryBridges(true);
     });
 
-    // --- Build entity-level graph model grouped by domain ---
+    // --- Canvas height: drag / keyboard handle, remembered for the session ---
 
-    function _buildGraphModel(domains) {
-        const domainMap = {};
-        const entityMap = {};
-        const links = [];
-
-        domains.forEach(d => {
-            if (!domainMap[d.name]) {
-                domainMap[d.name] = { id: d.name, baseUri: d.base_uri || '', entities: new Set() };
-            }
-            (d.bridges || []).forEach(b => {
-                const tgt = b.target_domain;
-                if (!tgt) return;
-                if (!domainMap[tgt]) {
-                    domainMap[tgt] = { id: tgt, baseUri: '', entities: new Set() };
-                }
-
-                const srcKey = d.name + '::' + b.source_class;
-                const tgtKey = tgt + '::' + b.target_class_name;
-
-                domainMap[d.name].entities.add(b.source_class);
-                domainMap[tgt].entities.add(b.target_class_name);
-
-                if (!entityMap[srcKey]) {
-                    entityMap[srcKey] = {
-                        id: srcKey, name: b.source_class, domain: d.name,
-                        emoji: b.source_emoji || '📦'
-                    };
-                }
-                if (!entityMap[tgtKey]) {
-                    entityMap[tgtKey] = {
-                        id: tgtKey, name: b.target_class_name, domain: tgt,
-                        emoji: '📦'
-                    };
-                }
-
-                links.push({
-                    sourceId: srcKey, targetId: tgtKey,
-                    sourceDomain: d.name, targetDomain: tgt,
-                    label: b.label || ''
-                });
-            });
-        });
-
-        const domainGroups = Object.values(domainMap)
-            .filter(d => d.entities.size > 0)
-            .map(d => ({ ...d, entities: Array.from(d.entities) }));
-
-        return { domainGroups, entities: entityMap, links };
+    function _bridgesContainer() {
+        return document.getElementById('bridgesGraphContainer');
     }
 
-    // --- Render static diagram with entities inside domain bubbles ---
+    function _syncBridgesHandle(height) {
+        const handle = document.getElementById('bridgesResizeHandle');
+        if (!handle) return;
+        handle.setAttribute('aria-valuemin', String(BRIDGES_MIN_HEIGHT));
+        handle.setAttribute('aria-valuemax', String(_bridgesMaxHeight()));
+        handle.setAttribute('aria-valuenow', String(Math.round(height)));
+    }
+
+    function _bridgesMaxHeight() {
+        return Math.max(BRIDGES_MIN_HEIGHT, Math.round(window.innerHeight * 0.9));
+    }
+
+    function _setBridgesHeight(px, persist) {
+        const container = _bridgesContainer();
+        if (!container) return 0;
+        const h = Math.min(_bridgesMaxHeight(), Math.max(BRIDGES_MIN_HEIGHT, Math.round(px)));
+        container.style.height = h + 'px';
+        _syncBridgesHandle(h);
+        if (persist) {
+            try { sessionStorage.setItem(BRIDGES_HEIGHT_KEY, String(h)); } catch (_) { /* ignore */ }
+        }
+        return h;
+    }
+
+    (function restoreBridgesHeight() {
+        let saved = NaN;
+        try { saved = parseInt(sessionStorage.getItem(BRIDGES_HEIGHT_KEY), 10); } catch (_) { /* ignore */ }
+        if (Number.isFinite(saved)) _setBridgesHeight(saved, false);
+    })();
+
+    const bridgesResizeHandle = document.getElementById('bridgesResizeHandle');
+
+    bridgesResizeHandle?.addEventListener('pointerdown', (e) => {
+        const container = _bridgesContainer();
+        if (!container || (e.button !== undefined && e.button !== 0)) return;
+        e.preventDefault();
+        const startY = e.clientY;
+        const startHeight = container.getBoundingClientRect().height;
+        bridgesResizeHandle.setPointerCapture(e.pointerId);
+        bridgesResizeHandle.classList.add('dragging');
+        const onMove = (ev) => { _setBridgesHeight(startHeight + (ev.clientY - startY), false); };
+        const onEnd = (ev) => {
+            bridgesResizeHandle.removeEventListener('pointermove', onMove);
+            bridgesResizeHandle.removeEventListener('pointerup', onEnd);
+            bridgesResizeHandle.removeEventListener('pointercancel', onEnd);
+            bridgesResizeHandle.classList.remove('dragging');
+            if (bridgesResizeHandle.hasPointerCapture?.(ev.pointerId)) {
+                bridgesResizeHandle.releasePointerCapture(ev.pointerId);
+            }
+            _setBridgesHeight(container.getBoundingClientRect().height, true);
+        };
+        bridgesResizeHandle.addEventListener('pointermove', onMove);
+        bridgesResizeHandle.addEventListener('pointerup', onEnd);
+        bridgesResizeHandle.addEventListener('pointercancel', onEnd);
+    });
+
+    bridgesResizeHandle?.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        const container = _bridgesContainer();
+        if (!container) return;
+        e.preventDefault();
+        const delta = (e.key === 'ArrowDown' ? 1 : -1) * BRIDGES_KEY_STEP;
+        _setBridgesHeight(container.getBoundingClientRect().height + delta, true);
+    });
+
+    bridgesResizeHandle?.addEventListener('dblclick', () => {
+        const container = _bridgesContainer();
+        if (!container) return;
+        container.style.height = '';
+        try { sessionStorage.removeItem(BRIDGES_HEIGHT_KEY); } catch (_) { /* ignore */ }
+        _syncBridgesHandle(container.getBoundingClientRect().height);
+    });
+
+    // The diagram is laid out for the canvas size, so a new size (handle drag,
+    // window resize) re-lays it out once things settle instead of just scaling it.
+    (function observeBridgesCanvas() {
+        const canvas = document.getElementById('bridgesGraph');
+        if (!canvas || typeof ResizeObserver === 'undefined') return;
+        let timer = null;
+        new ResizeObserver(() => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                if (!bridgesGraphModel || typeof d3 === 'undefined') return;
+                const w = canvas.clientWidth, h = canvas.clientHeight;
+                if (!w || !h || (w + 'x' + h) === bridgesLastSize) return;
+                _renderBridgesGraph(bridgesGraphModel);
+            }, 150);
+        }).observe(canvas);
+    })();
+
+    // --- Layout: linked contexts cluster, isolated ones stay clear of each other ---
+
+    function _layoutContexts(groups, links, width, height) {
+        groups.forEach(d => {
+            const n = d.entities.length;
+            d._r = n === 0 ? 34 : Math.max(56, 26 + n * 15);
+        });
+
+        const seen = new Set();
+        const pairs = [];
+        links.forEach(l => {
+            if (l.sourceDomain === l.targetDomain) return;
+            const key = [l.sourceDomain, l.targetDomain].sort().join('|||');
+            if (seen.has(key)) return;
+            seen.add(key);
+            pairs.push({ source: l.sourceDomain, target: l.targetDomain });
+        });
+
+        // A wide canvas gets a flattened layout so the diagram fills it.
+        const aspect = Math.max(1, Math.min(4, width / Math.max(height, 1)));
+        const nodes = groups.map(d => ({ id: d.id, r: d._r }));
+        const sim = d3.forceSimulation(nodes)
+            .force('link', d3.forceLink(pairs).id(n => n.id)
+                .distance(l => l.source.r + l.target.r + 90).strength(0.7))
+            .force('charge', d3.forceManyBody().strength(-60))
+            .force('collide', d3.forceCollide(n => n.r + 30).iterations(3))
+            .force('x', d3.forceX(0).strength(0.04))
+            .force('y', d3.forceY(0).strength(Math.min(0.2, 0.04 * aspect)))
+            .stop();
+        for (let i = 0; i < 400; i++) sim.tick();
+
+        // Stretch horizontally to the canvas aspect (spacing only grows, so
+        // nothing collides) -- otherwise a wide canvas keeps a compact blob.
+        const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y);
+        const maxR = Math.max(...nodes.map(n => n.r));
+        const bw = Math.max(...xs) - Math.min(...xs) + 2 * maxR;
+        const bh = Math.max(...ys) - Math.min(...ys) + 2 * maxR;
+        const targetAspect = Math.max(1, (width - 100) / Math.max(height - 100, 1));
+        const stretch = Math.min(3, Math.max(1, (targetAspect * bh) / Math.max(bw, 1)));
+
+        groups.forEach((d, i) => {
+            d._x = width / 2 + nodes[i].x * stretch;
+            d._y = height / 2 + nodes[i].y;
+        });
+    }
+
+    // --- Version picker opened from a context name on the canvas ---
+
+    let _bridgesPopup = null;
+    let _bridgesPopupDomain = null;
+    let _bridgesPopupAnchor = null;
+
+    function _closeBridgesVersionPopup(restoreFocus) {
+        if (!_bridgesPopup) return;
+        _bridgesPopup.remove();
+        _bridgesPopup = null;
+        _bridgesPopupDomain = null;
+        document.removeEventListener('pointerdown', _onBridgesPopupOutside, true);
+        document.removeEventListener('keydown', _onBridgesPopupKey, true);
+        window.removeEventListener('resize', _closeBridgesVersionPopup);
+        window.removeEventListener('scroll', _onBridgesPopupScroll, true);
+        if (restoreFocus === true && _bridgesPopupAnchor && _bridgesPopupAnchor.isConnected) {
+            _bridgesPopupAnchor.focus();
+        }
+    }
+
+    function _onBridgesPopupOutside(event) {
+        if (!_bridgesPopup) return;
+        if (_bridgesPopup.contains(event.target)) return;
+        // A click on a context name is handled (toggled) by its own handler.
+        if (event.target.closest && event.target.closest('.bridges-domain-label')) return;
+        _closeBridgesVersionPopup();
+    }
+
+    // Page scroll moves the anchor away: close, unless the popup list itself scrolls.
+    function _onBridgesPopupScroll(event) {
+        if (_bridgesPopup && event.target instanceof Node && _bridgesPopup.contains(event.target)) return;
+        _closeBridgesVersionPopup();
+    }
+
+    function _onBridgesPopupKey(event) {
+        if (event.key === 'Escape') {
+            event.stopPropagation();
+            _closeBridgesVersionPopup(true);
+        }
+    }
+
+    function _placeBridgesPopup(popup, anchor) {
+        const a = anchor.getBoundingClientRect();
+        const margin = 8;
+        const pw = popup.offsetWidth, ph = popup.offsetHeight;
+        let left = a.left + a.width / 2 - pw / 2;
+        left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin));
+        let top = a.bottom + 6;
+        if (top + ph > window.innerHeight - margin && a.top - ph - 6 > margin) {
+            top = a.top - ph - 6;
+        }
+        popup.style.left = left + 'px';
+        popup.style.top = Math.max(margin, top) + 'px';
+    }
+
+    // Open a version: reuse the loaded one as is, otherwise run the standard load flow.
+    function _openContextVersion(domainName, version, isLoaded) {
+        if (isLoaded) {
+            if (typeof navigateToDomainGeneral === 'function') navigateToDomainGeneral();
+            else window.location.href = '/domain/?section=home';
+            return;
+        }
+        loadRegistryDomainVersion(domainName, version);
+    }
+
+    async function _toggleBridgesVersionPopup(domainName, anchor) {
+        if (_bridgesPopup && _bridgesPopupDomain === domainName) {
+            _closeBridgesVersionPopup();
+            return;
+        }
+        _closeBridgesVersionPopup();
+
+        const popup = document.createElement('div');
+        popup.className = 'bridges-version-popup';
+        popup.setAttribute('role', 'dialog');
+        popup.setAttribute('aria-label', 'Versions of ' + domainName);
+        popup.innerHTML =
+            '<div class="bridges-version-popup-title"><i class="bi bi-box text-primary"></i> ' +
+                escapeHtml(domainName) + '</div>' +
+            '<div class="bridges-version-popup-body text-muted small">' +
+                '<span class="spinner-border spinner-border-sm me-1"></span> Loading versions...</div>';
+        document.body.appendChild(popup);
+        _bridgesPopup = popup;
+        _bridgesPopupDomain = domainName;
+        _bridgesPopupAnchor = anchor;
+        _placeBridgesPopup(popup, anchor);
+        document.addEventListener('pointerdown', _onBridgesPopupOutside, true);
+        document.addEventListener('keydown', _onBridgesPopupKey, true);
+        window.addEventListener('resize', _closeBridgesVersionPopup);
+        window.addEventListener('scroll', _onBridgesPopupScroll, true);
+
+        let vsData = {};
+        try {
+            const results = await Promise.all([
+                loadRegistryDomains(),
+                fetchOnce('/domain/version-status'),
+            ]);
+            vsData = results[1] || {};
+        } catch (e) {
+            console.error('Could not read the versions of ' + domainName, e);
+        }
+        if (_bridgesPopup !== popup) return;  // closed or replaced while loading
+
+        const currentFolder = (vsData.success && (vsData.domain_folder || vsData.project_folder)) || null;
+        const currentVersion = (vsData.success && vsData.version) || null;
+        const row = registryDomainRows.find(d => d.name === domainName);
+        const versions = ((row && row.versions) || []).map(v => ({
+            version: String(typeof v === 'object' ? v.version : v),
+            status: ((typeof v === 'object' && v.status) || 'DRAFT').toUpperCase(),
+        }));
+        const body = popup.querySelector('.bridges-version-popup-body');
+
+        if (versions.length === 0) {
+            body.innerHTML = '<span class="fst-italic">No version available</span>';
+            _placeBridgesPopup(popup, anchor);
+            return;
+        }
+
+        const isLoaded = v => currentFolder === domainName && String(currentVersion) === v.version;
+        if (versions.length === 1) {
+            _closeBridgesVersionPopup();
+            _openContextVersion(domainName, versions[0].version, isLoaded(versions[0]));
+            return;
+        }
+
+        body.className = 'bridges-version-popup-body';
+        body.innerHTML = '<div class="bridges-version-popup-hint">Choose a version to load</div>' +
+            versions.map(v =>
+                '<button type="button" class="bridges-version-item" data-version="' + escapeHtml(v.version) + '">' +
+                    '<span class="badge bg-secondary">v' + escapeHtml(v.version) + '</span>' +
+                    statusBadge(v.status) +
+                    (isLoaded(v)
+                        ? '<span class="badge bg-primary-subtle text-primary border"><i class="bi bi-check-circle me-1"></i>Loaded</span>'
+                        : '') +
+                    '<i class="bi bi-box-arrow-in-down ms-auto text-muted" aria-hidden="true"></i>' +
+                '</button>'
+            ).join('');
+        body.querySelectorAll('.bridges-version-item').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const v = versions.find(x => x.version === btn.dataset.version);
+                _closeBridgesVersionPopup();
+                if (v) _openContextVersion(domainName, v.version, isLoaded(v));
+            });
+        });
+        _placeBridgesPopup(popup, anchor);
+        const first = body.querySelector('.bridges-version-item');
+        if (first) first.focus();
+    }
+
+    // --- Render: contexts as bubbles, entities inside, bridges and virtual links between ---
 
     function _renderBridgesGraph(graphData) {
         const container = document.getElementById('bridgesGraph');
         if (!container) return;
+        _closeBridgesVersionPopup();
         container.innerHTML = '';
 
-        const rect = container.getBoundingClientRect();
-        const width = rect.width || container.clientWidth || 900;
-        const height = rect.height || container.clientHeight || 600;
-        const cx = width / 2;
-        const cy = height / 2;
+        const width = container.clientWidth || container.getBoundingClientRect().width || 900;
+        const height = container.clientHeight || container.getBoundingClientRect().height || 600;
+        bridgesLastSize = container.clientWidth + 'x' + container.clientHeight;
+        const outer = _bridgesContainer();
+        if (outer) _syncBridgesHandle(outer.getBoundingClientRect().height);
 
         const svg = d3.select(container)
             .append('svg')
@@ -1424,6 +1674,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const defs = svg.append('defs');
 
+        // Bridge: solid blue line, filled arrowhead.
         defs.append('marker')
             .attr('id', 'bridges-arrowhead')
             .attr('viewBox', '0 -5 10 10')
@@ -1434,6 +1685,21 @@ document.addEventListener('DOMContentLoaded', function () {
             .attr('d', 'M0,-5L10,0L0,5')
             .attr('fill', 'var(--bs-primary, #0d6efd)')
             .attr('fill-opacity', 0.55);
+
+        // Virtual link: dashed green line, open chevron arrowhead.
+        defs.append('marker')
+            .attr('id', 'bridges-arrowhead-virtual')
+            .attr('viewBox', '0 -5 10 10')
+            .attr('refX', 9).attr('refY', 0)
+            .attr('markerWidth', 7).attr('markerHeight', 7)
+            .attr('orient', 'auto')
+            .append('path')
+            .attr('d', 'M1,-4.5L9,0L1,4.5')
+            .attr('fill', 'none')
+            .attr('stroke', VIRTUAL_COLOR)
+            .attr('stroke-width', 1.6)
+            .attr('stroke-linecap', 'round')
+            .attr('stroke-linejoin', 'round');
 
         NODE_PALETTE.forEach((color, i) => {
             const grad = defs.append('radialGradient')
@@ -1446,80 +1712,96 @@ document.addEventListener('DOMContentLoaded', function () {
         const g = svg.append('g');
 
         const zoom = d3.zoom()
-            .scaleExtent([0.3, 4])
+            .scaleExtent([0.15, 4])
             .on('zoom', (event) => g.attr('transform', event.transform));
         svg.call(zoom);
 
         const groups = graphData.domainGroups;
-        const numGroups = groups.length;
-        if (numGroups === 0) return;
+        if (groups.length === 0) return;
 
-        const maxEntities = Math.max(...groups.map(g => g.entities.length));
-        const domainRadius = Math.max(60, 28 + maxEntities * 16);
-        const orbitRadius = numGroups === 1 ? 0
-            : Math.max(domainRadius * 2.2, Math.min(width, height) * 0.32);
+        _layoutContexts(groups, graphData.links, width, height);
 
         const entityRadius = 18;
         const entityPositions = {};
+        const groupById = {};
 
-        groups.forEach((domain, i) => {
-            const angle = numGroups === 1 ? 0 : (2 * Math.PI * i / numGroups) - Math.PI / 2;
-            const dx = cx + Math.cos(angle) * orbitRadius;
-            const dy = cy + Math.sin(angle) * orbitRadius;
-            domain._x = dx;
-            domain._y = dy;
-            domain._r = domainRadius;
-
+        groups.forEach(domain => {
+            groupById[domain.id] = domain;
             const colorIdx = Math.abs(_hashStr(domain.id)) % NODE_PALETTE.length;
-            domain._color = NODE_PALETTE[colorIdx];
+            domain._color = domain.missing ? MISSING_CONTEXT_COLOR : NODE_PALETTE[colorIdx];
             domain._colorIdx = colorIdx;
 
             const entCount = domain.entities.length;
-            const innerRadius = domainRadius * 0.55;
+            const innerRadius = entCount === 1 ? 0 : domain._r * 0.55;
             domain.entities.forEach((entName, j) => {
-                const eAngle = entCount === 1 ? 0 : (2 * Math.PI * j / entCount) - Math.PI / 2;
-                const ex = dx + Math.cos(eAngle) * innerRadius;
-                const ey = dy + Math.sin(eAngle) * innerRadius;
-                const key = domain.id + '::' + entName;
-                entityPositions[key] = { x: ex, y: ey, domain: domain.id };
+                const eAngle = (2 * Math.PI * j / Math.max(entCount, 1)) - Math.PI / 2;
+                entityPositions[domain.id + '::' + entName] = {
+                    x: domain._x + Math.cos(eAngle) * innerRadius,
+                    y: domain._y + Math.sin(eAngle) * innerRadius,
+                    domain: domain.id
+                };
             });
         });
 
-        // Context group circles
+        // Context group circles (every context, linked or not)
         const domainG = g.append('g').attr('class', 'bridges-domains-layer');
         groups.forEach(domain => {
             const dg = domainG.append('g')
-                .attr('class', 'bridges-domain-group')
+                .attr('class', 'bridges-domain-group' + (domain.missing ? ' missing' : ''))
                 .attr('transform', 'translate(' + domain._x + ',' + domain._y + ')');
 
             dg.append('circle')
                 .attr('r', domain._r)
-                .attr('fill', 'url(#domain-grad-' + domain._colorIdx + ')')
+                .attr('fill', domain.missing ? 'none' : 'url(#domain-grad-' + domain._colorIdx + ')')
                 .attr('stroke', domain._color)
                 .attr('stroke-width', 2)
-                .attr('stroke-opacity', 0.35)
-                .attr('stroke-dasharray', '6 3');
+                .attr('stroke-opacity', domain.missing ? 0.7 : 0.35)
+                .attr('stroke-dasharray', domain.missing ? '2 4' : '6 3');
 
-            dg.append('text')
-                .attr('class', 'bridges-domain-label')
+            // The context name opens the version picker (or loads the only version).
+            const nameEl = dg.append('text')
+                .attr('class', 'bridges-domain-label' + (domain.missing ? '' : ' clickable'))
                 .attr('y', -domain._r - 10)
                 .text(domain.id);
+            if (domain.missing) {
+                // Named by a link but absent from the registry: nothing to open.
+                nameEl.append('title').text(
+                    domain.id + ' is referenced by a bridge or virtual link but is not in the registry');
+            } else {
+                nameEl.attr('role', 'button')
+                    .attr('tabindex', 0)
+                    .attr('aria-label', 'Open context ' + domain.id);
+                nameEl.append('title').text('Open ' + domain.id);
+                nameEl.on('click', (event) => {
+                    event.stopPropagation();
+                    _toggleBridgesVersionPopup(domain.id, nameEl.node());
+                });
+                nameEl.on('keydown', (event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    _toggleBridgesVersionPopup(domain.id, nameEl.node());
+                });
+            }
 
+            const count = domain.entities.length;
             dg.append('text')
                 .attr('class', 'bridges-domain-badge')
                 .attr('y', -domain._r - 10)
                 .attr('dy', '1.1em')
-                .text(domain.entities.length + ' entit' + (domain.entities.length !== 1 ? 'ies' : 'y'));
+                .text(domain.missing
+                    ? 'not in registry'
+                    : (count === 0 ? 'no links' : count + ' entit' + (count !== 1 ? 'ies' : 'y')));
         });
 
         // Edge layer (behind entity nodes)
         const edgeG = g.append('g').attr('class', 'bridges-edges-layer');
 
-        const edgeLabelIndexMap = {};
+        const pairCount = {};
         graphData.links.forEach(link => {
             const pairKey = [link.sourceId, link.targetId].sort().join('|||');
-            if (!edgeLabelIndexMap[pairKey]) edgeLabelIndexMap[pairKey] = 0;
-            link._pairIdx = edgeLabelIndexMap[pairKey]++;
+            link._pairIdx = pairCount[pairKey] || 0;
+            pairCount[pairKey] = link._pairIdx + 1;
         });
 
         graphData.links.forEach(link => {
@@ -1542,11 +1824,19 @@ document.addEventListener('DOMContentLoaded', function () {
             const midY = (startY + endY) / 2 + ux * curvature;
             const pathD = 'M' + startX + ',' + startY + ' Q' + midX + ',' + midY + ' ' + endX + ',' + endY;
 
-            edgeG.append('path')
-                .attr('class', 'bridges-graph-edge')
+            const isVirtual = link.kind === 'virtual';
+            const edge = edgeG.append('path')
+                .datum(link)
+                .attr('class', 'bridges-graph-edge' + (isVirtual ? ' virtual' : ''))
                 .attr('d', pathD)
                 .attr('stroke-width', 1.8)
-                .attr('marker-end', 'url(#bridges-arrowhead)');
+                .attr('marker-end', isVirtual
+                    ? 'url(#bridges-arrowhead-virtual)'
+                    : 'url(#bridges-arrowhead)');
+            edge.append('title').text(
+                (isVirtual ? 'Virtual link: ' : 'Bridge: ') +
+                link.sourceId.replace('::', ' / ') + ' \u2192 ' + link.targetId.replace('::', ' / ') +
+                (link.label ? ' (' + link.label + ')' : ''));
 
             const labelX = (startX + 2 * midX + endX) / 4;
             const labelY = (startY + 2 * midY + endY) / 4;
@@ -1575,18 +1865,24 @@ document.addEventListener('DOMContentLoaded', function () {
             const ent = graphData.entities[key];
             if (!ent) return;
 
-            const domain = groups.find(g => g.id === ent.domain);
+            const domain = groupById[ent.domain];
             const fillColor = domain ? domain._color : '#999';
 
             const eg = entityG.append('g')
-                .attr('class', 'bridges-entity-node')
+                .datum(key)
+                .attr('class', 'bridges-entity-node' + (ent.virtual ? ' virtual' : ''))
                 .attr('transform', 'translate(' + pos.x + ',' + pos.y + ')');
+
+            eg.append('title').text(
+                ent.name + ' (' + ent.domain + ')' +
+                (ent.virtual ? ' - virtual: mapped in another context' : ''));
 
             eg.append('circle')
                 .attr('r', entityRadius)
                 .attr('fill', '#fff')
                 .attr('stroke', fillColor)
-                .attr('stroke-width', 2.5);
+                .attr('stroke-width', 2.5)
+                .attr('stroke-dasharray', ent.virtual ? '4 3' : null);
 
             eg.append('text')
                 .attr('class', 'bridges-entity-emoji')
@@ -1617,23 +1913,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // Hover: highlight connected entities and edges
         entityG.selectAll('.bridges-entity-node')
-            .on('mouseenter', function (event) {
-                const thisKey = _entityKeyFromPos(this, entityPositions);
-                if (!thisKey) return;
-                const connected = new Set([thisKey]);
+            .on('mouseenter', function (event, key) {
+                const connected = new Set([key]);
                 graphData.links.forEach(l => {
-                    if (l.sourceId === thisKey) connected.add(l.targetId);
-                    if (l.targetId === thisKey) connected.add(l.sourceId);
+                    if (l.sourceId === key) connected.add(l.targetId);
+                    if (l.targetId === key) connected.add(l.sourceId);
                 });
                 entityG.selectAll('.bridges-entity-node')
-                    .classed('dimmed', function () {
-                        return !connected.has(_entityKeyFromPos(this, entityPositions));
-                    });
+                    .classed('dimmed', d => !connected.has(d));
                 edgeG.selectAll('.bridges-graph-edge')
-                    .classed('highlighted', function (d, i) {
-                        const link = graphData.links[i];
-                        return link && (link.sourceId === thisKey || link.targetId === thisKey);
-                    });
+                    .classed('highlighted', l => l.sourceId === key || l.targetId === key);
             })
             .on('mouseleave', function () {
                 entityG.selectAll('.bridges-entity-node').classed('dimmed', false);
@@ -1645,17 +1934,6 @@ document.addEventListener('DOMContentLoaded', function () {
         let h = 0;
         for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
         return h;
-    }
-
-    function _entityKeyFromPos(el, positions) {
-        const t = d3.select(el).attr('transform');
-        const m = t && t.match(/translate\(([\d.e+-]+),([\d.e+-]+)\)/);
-        if (!m) return null;
-        const px = parseFloat(m[1]), py = parseFloat(m[2]);
-        for (const [key, pos] of Object.entries(positions)) {
-            if (Math.abs(pos.x - px) < 0.5 && Math.abs(pos.y - py) < 0.5) return key;
-        }
-        return null;
     }
 
     // --- Main load function ---
@@ -1680,32 +1958,40 @@ document.addEventListener('DOMContentLoaded', function () {
         const toggle = document.getElementById('bridgesViewToggle');
         if (!content) return;
 
-        content.innerHTML = '<div class="text-center text-muted small py-3">' +
-            '<span class="spinner-border spinner-border-sm me-1"></span> Loading bridges...</div>';
+        _setBridgesLoading(true);
+        // Hidden until a view is applied (or a message is shown): no table flash.
+        content.innerHTML = '';
+        content.style.display = 'none';
         if (status) status.style.display = 'none';
         if (graphContainer) graphContainer.style.display = 'none';
         if (toggle) toggle.style.display = 'none';
+        const summaryEl = document.getElementById('bridgesSummary');
+        if (summaryEl) summaryEl.style.display = 'none';
 
         try {
             const resp = await fetch('/settings/registry/bridges', { credentials: 'same-origin' });
             const data = await resp.json();
 
             if (!data.success) {
+                _setBridgesLoading(false);
+                content.style.display = '';
                 content.innerHTML = '<div class="text-muted small py-3"><i class="bi bi-exclamation-triangle text-warning me-1"></i> ' +
-                    escapeHtml(data.message || 'Could not load bridges') + '</div>';
+                    escapeHtml(data.message || 'Could not load the context ecosystem') + '</div>';
                 return;
             }
 
             const domains = data.domains || [];
             bridgesData = domains;
-            const domainsWithBridges = domains.filter(d => (d.bridges || []).length > 0);
+            // Every context is drawn, with or without links.
+            bridgesGraphModel = window.RegistryBridgesModel.buildGraphModel(domains);
             const totalBridges = domains.reduce((sum, d) => sum + (d.bridges || []).length, 0);
-            const bridgesTileCount = document.getElementById('homeCountBridges');
-            if (bridgesTileCount) bridgesTileCount.textContent = String(totalBridges);
+            const totalVirtual = domains.reduce((sum, d) => sum + (d.virtual_links || []).length, 0);
 
-            if (totalBridges === 0) {
+            if (domains.length === 0) {
+                _setBridgesLoading(false);
+                content.style.display = '';
                 content.innerHTML = '<div class="text-muted small py-3 text-center">' +
-                    '<i class="bi bi-signpost-split me-1"></i> No bridges defined in any domain</div>';
+                    '<i class="bi bi-diagram-3 me-1"></i> No contexts in the registry yet</div>';
                 bridgesLoaded = true;
                 return;
             }
@@ -1714,16 +2000,14 @@ document.addEventListener('DOMContentLoaded', function () {
             if (toggle) toggle.style.display = '';
 
             // Populate shared summary bar (visible in both views)
-            const summaryEl = document.getElementById('bridgesSummary');
             if (summaryEl) {
                 summaryEl.innerHTML = '<div class="bridges-summary-bar">' +
+                    '<div class="summary-item"><i class="bi bi-globe text-secondary"></i> ' +
+                        '<span class="summary-value">' + domains.length + '</span> context' + (domains.length !== 1 ? 's' : '') + '</div>' +
                     '<div class="summary-item"><i class="bi bi-signpost-split text-primary"></i> ' +
                         '<span class="summary-value">' + totalBridges + '</span> bridge' + (totalBridges !== 1 ? 's' : '') + '</div>' +
-                    '<div class="summary-item"><i class="bi bi-box text-secondary"></i> ' +
-                        '<span class="summary-value">' + domainsWithBridges.length + '</span> context' + (domainsWithBridges.length !== 1 ? 's' : '') +
-                        ' with bridges</div>' +
-                    '<div class="summary-item"><i class="bi bi-globe text-secondary"></i> ' +
-                        '<span class="summary-value">' + domains.length + '</span> total context' + (domains.length !== 1 ? 's' : '') + '</div>' +
+                    '<div class="summary-item"><i class="bi bi-box-arrow-up-right text-success"></i> ' +
+                        '<span class="summary-value">' + totalVirtual + '</span> virtual link' + (totalVirtual !== 1 ? 's' : '') + '</div>' +
                 '</div>';
                 summaryEl.style.display = '';
             }
@@ -1733,7 +2017,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
             domains.forEach((d, idx) => {
                 const bridges = d.bridges || [];
-                const hasBridges = bridges.length > 0;
+                const virtualLinks = d.virtual_links || [];
+                const hasLinks = bridges.length + virtualLinks.length > 0;
                 const cardId = 'bridges-card-' + idx;
 
                 html += '<div class="bridges-domain-card">' +
@@ -1748,16 +2033,18 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
 
                 html += '</div>' +
-                    '<span class="badge ' + (hasBridges ? 'bg-primary' : 'bg-secondary') + ' bridge-count">' +
+                    '<span class="badge ' + (hasLinks ? 'bg-primary' : 'bg-secondary') + ' bridge-count">' +
                         bridges.length + ' bridge' + (bridges.length !== 1 ? 's' : '') +
+                        (virtualLinks.length ? ' · ' + virtualLinks.length + ' virtual' : '') +
                     '</span>' +
                 '</div>';
 
                 html += '<div id="' + cardId + '" class="collapse bridges-domain-body">';
 
-                if (!hasBridges) {
-                    html += '<div class="bridge-no-bridges">No bridges defined</div>';
-                } else {
+                if (!hasLinks) {
+                    html += '<div class="bridge-no-bridges">No bridges or virtual links</div>';
+                }
+                if (bridges.length > 0) {
                     html += '<table class="table table-hover align-middle ob-runs-table bridges-table" data-ob-sortable>' +
                         '<thead><tr>' +
                             '<th>Source entity</th>' +
@@ -1784,6 +2071,27 @@ document.addEventListener('DOMContentLoaded', function () {
                     html += '</tbody></table>';
                 }
 
+                if (virtualLinks.length > 0) {
+                    html += '<table class="table table-hover align-middle ob-runs-table bridges-table" data-ob-sortable>' +
+                        '<thead><tr>' +
+                            '<th>Virtual entity</th>' +
+                            '<th data-no-sort></th>' +
+                            '<th>Source context</th>' +
+                            '<th>Source entity</th>' +
+                        '</tr></thead><tbody>';
+
+                    virtualLinks.forEach(v => {
+                        html += '<tr>' +
+                            '<td><span class="me-1">' + (v.emoji || '📦') + '</span> ' + escapeHtml(v.class) + '</td>' +
+                            '<td class="text-center virtual-link-arrow"><i class="bi bi-chevron-right"></i></td>' +
+                            '<td><i class="bi bi-box text-secondary me-1"></i>' + escapeHtml(v.source_domain) + '</td>' +
+                            '<td>' + escapeHtml(v.source_class_name) + '</td>' +
+                        '</tr>';
+                    });
+
+                    html += '</tbody></table>';
+                }
+
                 html += '</div></div>';
             });
 
@@ -1803,7 +2111,6 @@ document.addEventListener('DOMContentLoaded', function () {
             });
 
             // Render graph -- show container first so it gets laid out, then render
-            const graphModel = _buildGraphModel(domains);
             try {
                 await _ensureD3();
                 if (graphContainer) graphContainer.style.display = '';
@@ -1811,19 +2118,26 @@ document.addEventListener('DOMContentLoaded', function () {
                 // Defer render to next frame so the flex layout has computed dimensions
                 requestAnimationFrame(() => {
                     requestAnimationFrame(() => {
-                        _renderBridgesGraph(graphModel);
+                        try {
+                            _renderBridgesGraph(bridgesGraphModel);
+                        } finally {
+                            _setBridgesLoading(false);
+                        }
                     });
                 });
             } catch (e) {
                 console.warn('D3 graph not available, falling back to table view:', e);
+                _setBridgesLoading(false);
                 _applyBridgesView('table');
                 if (toggle) toggle.style.display = 'none';
             }
 
         } catch (e) {
             console.error('Error loading bridges:', e);
+            _setBridgesLoading(false);
+            content.style.display = '';
             content.innerHTML = '<div class="text-danger small py-3">' +
-                '<i class="bi bi-x-circle me-1"></i> Error loading bridges</div>';
+                '<i class="bi bi-x-circle me-1"></i> Error loading the context ecosystem</div>';
         }
     }
 

@@ -2,7 +2,7 @@
 Layer 2 UI Tests -- Registry on the Home page (Playwright).
 
 Covers the Home launch tiles that open the 80% Registry modal
-(Contexts · Bridges · My tasks). All assertions are read-only so the
+(Contexts · My tasks); the Bridges canvas sits under them. All assertions are read-only so the
 tests can run in any environment.
 """
 

@@ -27,7 +27,8 @@ def test_registry_bridges_prefetch_with_request_deduplication():
     source = REGISTRY_JS.read_text(encoding="utf-8")
     assert "let bridgesLoadPromise = null;" in source
     assert "if (bridgesLoadPromise) return bridgesLoadPromise;" in source
-    assert "if (section === 'bridges') {" in source
+    # Bridges live on the page (not a popup tab): no section-switch trigger.
+    assert "if (section === 'bridges') {" not in source
     assert "loadRegistryBridges(true)" in source
 
 
@@ -39,8 +40,8 @@ def test_home_prefetches_domains_before_bridges_and_sets_context_tile_count():
     # Bridges prefetch is chained after domains settle on Home.
     assert ".finally(() => loadRegistryBridges())" in source or \
         ".finally(() => { loadRegistryBridges(); })" in source
-    # Immediate bridges-only path remains for deep links.
-    assert "urlSection === 'bridges'" in source
+    # The canvas is on the page, so there is no separate deep-link load path.
+    assert "urlSection" not in source
 
 
 def test_home_js_does_not_fetch_list_projects_for_tile_count():

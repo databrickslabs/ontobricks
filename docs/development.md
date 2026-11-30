@@ -764,7 +764,7 @@ Fast tests that fetch pages via the Starlette `TestClient` and verify DOM struct
 | Page | What Is Verified |
 |------|-----------------|
 | All pages | Navbar present, brand link, notification container, Bootstrap/utils.js scripts, nav dropdowns (Registry, Domain, Knowledge Graph), Ontology/Mapping links under Domain dropdown, Settings link, warehouse status, task tracker |
-| Home `/` | Hero (logo, `OntoBricks` title, tagline); three launch tiles (Contexts, Bridges, My tasks) that select the Registry panel below (`?section=domains\|bridges\|tasks`) |
+| Home `/` | Hero (logo, `OntoBricks` title, tagline); two launch tiles (Contexts, My tasks) that open the Registry modal (`?section=domains\|tasks`); the Context ecosystem canvas (every context + bridges + virtual links, resizable height) sits directly under the tiles, with a spinner while it loads |
 | Settings `/settings` | Connection form, host/token/warehouse displays, Test Connection button, base URI field, Save button |
 | Settings `/settings` | Databricks/Global/backends config; Admin → Teams; Automation (Scheduler, Runs — admin only, all domains); Developer → API |
 | Ontology `/ontology` | Sidebar section groups: Ontology Editor (General, Import, Generate, Studio, Groups, Business Views, Entities, Relationships, Sanity Checks), Advanced (Data Quality, Business Rules, Expr. & Axioms); General tabs (Informations, OWL, with **Download**); section divs, OntoViz script |

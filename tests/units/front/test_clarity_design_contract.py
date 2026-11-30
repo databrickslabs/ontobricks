@@ -387,7 +387,8 @@ def test_home_registry_uses_launch_tiles_and_eighty_percent_modal():
     assert "home-registry-dialog" in template
     assert 'class="nav nav-tabs ob-tabs nav-fill" id="homeTabs"' not in template
     assert 'class="card-body p-0 ob-tabs-wrap"' not in template
-    assert template.count('role="tab"') == 3
+    # Contexts + My tasks; Bridges is a canvas under the tiles, not a popup tab.
+    assert template.count('role="tab"') == 2
     assert 'id="homeTabContent"' in template
 
     css = _read(HOME_TEMPLATE.parent.parent / "static" / "home" / "css" / "home.css")

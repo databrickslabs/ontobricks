@@ -88,7 +88,7 @@ def test_home_launch_tiles_use_databricks_jobs_card_pattern():
     assert "home-nav-tile-points" not in html
     assert "home-nav-tile-arrow" not in html
     assert 'id="homeCountContexts"' in html
-    assert 'id="homeCountBridges"' in html
+    assert 'id="homeCountBridges"' not in html
     assert 'id="homeCountTasks"' in html
 
     css = (_FRONT / "static" / "home" / "css" / "home.css").read_text(encoding="utf-8")
@@ -97,6 +97,76 @@ def test_home_launch_tiles_use_databricks_jobs_card_pattern():
     assert "border-color: var(--db-primary, var(--bs-primary))" in css
     assert "translateY" not in css
     assert "--home-tile-radius" in css
+
+
+_HOME_JS = _FRONT / "static" / "home" / "js" / "home.js"
+_HOME_CSS = _FRONT / "static" / "home" / "css" / "home.css"
+_REGISTRY_JS = _FRONT / "static" / "registry" / "js" / "registry.js"
+_BRIDGES = _FRONT / "templates" / "partials" / "registry" / "_registry_bridges.html"
+
+
+def test_home_has_only_contexts_and_tasks_tiles_and_popup_sections():
+    """Bridges left the popup: two launch tiles, two switcher buttons, two panes."""
+    html = _HOME.read_text(encoding="utf-8")
+    assert html.count('class="home-nav-tile"') == 2
+    assert 'id="home-tab-bridges"' not in html
+    assert 'id="home-modal-tab-bridges"' not in html
+    assert 'id="home-pane-bridges"' not in html
+    assert 'data-home-section="bridges"' not in html
+    modal = html[html.index('id="homeRegistryModal"'):]
+    assert "_registry_bridges.html" not in modal
+
+    js = _HOME_JS.read_text(encoding="utf-8")
+    assert "const SECTIONS = ['domains', 'tasks'];" in js
+    assert "home-pane-bridges" not in js
+    assert "'bridges'" not in js.split("function init()")[0]
+
+    css = _HOME_CSS.read_text(encoding="utf-8")
+    assert "#home-pane-bridges" not in css
+
+
+def test_home_shows_the_bridges_canvas_directly_under_the_tiles():
+    html = _HOME.read_text(encoding="utf-8")
+    include = html.index("partials/registry/_registry_bridges.html")
+    assert html.index('id="homeTabs"') < include
+    assert include < html.index('class="home-resources"')
+    assert include < html.index('id="homeRegistryModal"')
+
+    partial = _BRIDGES.read_text(encoding="utf-8")
+    assert 'id="homeBridges"' in partial
+    assert 'class="card' in partial
+    assert 'id="bridgesGraph"' in partial
+    assert 'id="bridgesViewToggle"' in partial
+    assert 'id="btnRefreshBridges"' in partial
+
+    css = _HOME_CSS.read_text(encoding="utf-8")
+    assert "#homeBridges #bridgesGraphContainer" in css
+
+
+def test_home_bridges_card_shows_a_brand_spinner_while_loading():
+    """Plain Bootstrap spinner (auto-branded), on the card surface, no grey box."""
+    partial = _BRIDGES.read_text(encoding="utf-8")
+    start = partial.index('id="bridgesLoading"')
+    loading = partial[start:partial.index("</div>", start)]
+    assert "spinner-border" in loading
+    assert "alert" not in loading and "bg-" not in loading
+
+    js = _REGISTRY_JS.read_text(encoding="utf-8")
+    body = js[js.index("async function _loadRegistryBridges()"):]
+    body = body[:body.index("document.getElementById('btnInitRegistry')")]
+    assert "getElementById('bridgesLoading')" in js
+    # The spinner is shown before the request and hidden on every exit path.
+    assert body.index("_setBridgesLoading(true)") < body.index("fetch('/settings/registry/bridges'")
+    assert body.count("_setBridgesLoading(false)") >= 4
+    assert "homeCountBridges" not in js
+
+
+def test_invalidating_bridges_reloads_the_always_visible_canvas():
+    """No tab to reopen any more: a delete/import must refresh the canvas itself."""
+    js = _REGISTRY_JS.read_text(encoding="utf-8")
+    fn = js[js.index("function invalidateRegistryBridges()"):js.index("window.invalidateRegistryBridges")]
+    assert "loadRegistryBridges(true)" in fn
+    assert "'bridges'" not in js[js.index("sidebarSectionChanged"):js.index("// --- Canvas height")]
 
 
 def test_home_resources_strip_links_to_settings():

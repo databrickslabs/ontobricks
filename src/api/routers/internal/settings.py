@@ -445,7 +445,7 @@ async def list_registry_bridges(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """List all bridges across every domain in the registry."""
+    """List every domain with its bridges and virtual links (Home context ecosystem)."""
     # Blocking registry / Databricks I/O: run off the event loop.
     return await run_blocking(config_service.list_registry_bridges_result, session_mgr, settings)
 

@@ -2,9 +2,11 @@
  * OntoBricks - home.js
  *
  * Home page = Registry landing:
- *   - Three launch tiles open ``#homeRegistryModal`` (80% viewport) on
- *     Contexts / Bridges / My tasks.
- *   - Section state mirrored to ``?section=domains|bridges|tasks``.
+ *   - Two launch tiles open ``#homeRegistryModal`` (80% viewport) on
+ *     Contexts / My tasks.
+ *   - The Bridges canvas (``#homeBridges``) sits under the tiles, not in the
+ *     modal; it is loaded and rendered by registry.js.
+ *   - Section state mirrored to ``?section=domains|tasks``.
  *   - Each section switch dispatches ``sidebarSectionChanged`` (source ``home``).
  *   - "Create a New Context" delegates to ``window.domainNew()``.
  *
@@ -15,16 +17,14 @@
 (function () {
     'use strict';
 
-    const SECTIONS = ['domains', 'bridges', 'tasks'];
+    const SECTIONS = ['domains', 'tasks'];
     const DEFAULT_SECTION = 'domains';
     const SECTION_TITLES = {
         domains: 'Contexts',
-        bridges: 'Bridges',
         tasks: 'My tasks',
     };
     const PANE_IDS = {
         domains: 'home-pane-domains',
-        bridges: 'home-pane-bridges',
         tasks: 'home-pane-tasks',
     };
 
@@ -56,15 +56,6 @@
             '#homeRegistryModal .home-registry-switcher [data-home-section]'
         ).forEach((btn) => {
             btn.addEventListener('click', () => openSection(btn.dataset.homeSection));
-        });
-
-        modalEl.addEventListener('shown.bs.modal', () => {
-            // Bridges graph needs a layout pass once the modal is visible.
-            if (currentSection === 'bridges') {
-                document.dispatchEvent(new CustomEvent('sidebarSectionChanged', {
-                    detail: { section: 'bridges', source: 'home' },
-                }));
-            }
         });
 
         modalEl.addEventListener('hidden.bs.modal', () => {

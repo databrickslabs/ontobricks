@@ -16,7 +16,7 @@
    -------------------------------------------------------------------------- */
 .home-nav-tiles {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
     margin-bottom: 1.5rem;
 }
@@ -236,6 +236,36 @@ button.home-resource-card:hover {
 }
 
 /* --------------------------------------------------------------------------
+   Bridges canvas — sits directly under the launch tiles (not in the modal)
+   -------------------------------------------------------------------------- */
+.home-bridges {
+    margin-bottom: 2rem;
+}
+
+/* The ecosystem sits on the page background (no white card behind it). */
+#homeBridges > .card {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+#homeBridges > .card > .card-body {
+    padding-left: 0;
+    padding-right: 0;
+}
+
+/* Default canvas height; the handle under the canvas overrides it inline. */
+#homeBridges #bridgesGraphContainer {
+    height: 28rem;
+    min-height: 20rem;
+}
+
+#homeBridges #bridgesContent {
+    max-height: 32rem;
+    overflow-y: auto;
+}
+
+/* --------------------------------------------------------------------------
    80% Registry modal
    -------------------------------------------------------------------------- */
 #homeRegistryModal.show {
@@ -298,49 +328,6 @@ button.home-resource-card:hover {
 }
 
 #home-pane-tasks.tab-pane.active {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-}
-
-#home-pane-bridges.tab-pane.active {
-    display: flex !important;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: hidden;
-}
-
-#home-pane-bridges > .content-section {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: hidden;
-    padding: 0;
-}
-
-#home-pane-bridges .section-header,
-#home-pane-bridges #bridgesSummary,
-#home-pane-bridges #bridgesStatus {
-    flex-shrink: 0;
-}
-
-#home-pane-bridges #bridgesGraphContainer {
-    flex: 1 1 auto;
-    min-height: 280px;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-}
-
-#home-pane-bridges #bridgesGraph {
-    flex: 1 1 auto;
-    min-height: 280px;
-    width: 100%;
-}
-
-#home-pane-bridges #bridgesContent {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;

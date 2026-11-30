@@ -822,3 +822,227 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
 
 Tests: full suite 12538 passed, 335 skipped, 8 deselected.
+
+## Home: Bridges canvas moved out of the popup, under the Contexts and My tasks tiles
+================================================================================
+
+Context: the Registry popup on Home had three sections (Contexts, Bridges, My
+tasks). Bridges is now shown directly on the Home page, in its own card right
+under the two launch tiles, with a spinner while it loads. The popup keeps
+Contexts and My tasks only.
+
+Changes:
+1. src/front/templates/home.html
+   Removed the Bridges launch tile, the Bridges button in the popup switcher and
+   the popup Bridges pane. The Bridges card is included right after the tiles
+   (before "Keep exploring").
+2. src/front/templates/partials/registry/_registry_bridges.html
+   Now the page section #homeBridges: .section-header (title, Graph/Table
+   toggle, refresh) followed by one .card holding the status, a #bridgesLoading
+   spinner (plain Bootstrap spinner-border, on the card surface), the summary,
+   the graph canvas and the table view.
+3. src/front/static/registry/js/registry.js
+   - New _setBridgesLoading(): the spinner shows from the request until the
+     canvas (or a message) is ready and is hidden on every exit path (error,
+     empty, D3 failure, render). The table stays hidden while loading (no flash
+     in graph view); the refresh spinner is visible in both views (it used to be
+     hidden when the graph view was active).
+   - invalidateRegistryBridges() now reloads the canvas (after a version delete
+     or an .obx import): there is no tab to reopen any more.
+   - Removed the popup "bridges" section trigger, the ?section=bridges
+     immediate-load path and the tile count update.
+4. src/front/static/home/js/home.js
+   Sections are domains and tasks only; removed the Bridges pane id, title and
+   the shown.bs.modal re-layout hook.
+5. src/front/static/home/css/home.css
+   Launch tiles grid is 2 columns; removed the #home-pane-bridges rules; added
+   #homeBridges rules (canvas 28rem high, table view scrolls after 32rem).
+6. Docs and help: docs/development.md, docs/user-guide.md,
+   src/front/templates/partials/layout/help_modal.html (Bridges tab wording),
+   comments in tests/e2e/navigation/test_navigation_flows.py and
+   tests/e2e/registry/test_registry_flows.py.
+7. Tests
+   - tests/units/ui/test_home_and_explorer_contracts.py: two tiles, no Bridges
+     in the popup, canvas between the tiles and the resources strip, spinner
+     contract (shown before the request, hidden on every exit path), reload on
+     invalidate.
+   - tests/units/front/test_registry_modal_loading.py,
+     tests/units/front/test_clarity_design_contract.py,
+     tests/units/api/test_ui_rendering.py: updated to the new layout.
+
+Modified files:
+- src/front/templates/home.html
+- src/front/templates/partials/registry/_registry_bridges.html
+- src/front/templates/partials/layout/help_modal.html
+- src/front/static/registry/js/registry.js
+- src/front/static/home/js/home.js
+- src/front/static/home/css/home.css
+- docs/development.md
+- docs/user-guide.md
+- tests/units/ui/test_home_and_explorer_contracts.py
+- tests/units/front/test_registry_modal_loading.py
+- tests/units/front/test_clarity_design_contract.py
+- tests/units/api/test_ui_rendering.py
+- tests/e2e/navigation/test_navigation_flows.py
+- tests/e2e/registry/test_registry_flows.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: full suite 12542 passed, 335 skipped, 8 deselected.
+Browser check (headless Chromium against the running app, desktop and 390px):
+two tiles, canvas under them, spinner while loading and on refresh, Graph/Table
+toggle, popup with two switcher buttons, no console errors.
+
+================================================================================
+Home: "Context ecosystem" canvas (all contexts, virtual links, resizable height)
+================================================================================
+
+Context
+The Home canvas under the Contexts / My tasks tiles was a "Bridges" graph that only
+drew contexts having bridges. Its purpose is now to show the whole ecosystem: every
+context of the registry plus the bridges and the virtual links between them.
+
+Changes
+1. src/front/templates/partials/registry/_registry_bridges.html: card renamed
+   "Context ecosystem" (aria-labelledby section), new legend (Bridge / Virtual link)
+   above the canvas, new height handle (role=separator) under it, loading text
+   "Loading contexts...".
+2. src/front/static/registry/js/registry-bridges-model.js (new): pure
+   buildGraphModel(domains). Every registry context is a group (isolated ones
+   included); bridge and virtual links; links to a context that is not in the
+   registry (stale target, e.g. a deleted context) are dropped, so no phantom bubble.
+3. src/front/static/registry/js/registry.js: loader uses the model, never stops at
+   "no bridges" (empty state only when the registry has no context); summary bar
+   (contexts / bridges / virtual links); table view lists virtual links; force layout
+   of the context bubbles stretched to the canvas aspect; two arrow kinds (solid blue
+   filled head = bridge, dashed green open chevron = virtual link); "no links" badge;
+   edge tooltips; height resize (drag, Up/Down keys, double-click reset, sessionStorage,
+   min 320px, max 90% of the window) with a ResizeObserver re-render.
+4. src/front/static/registry/css/registry.css, src/front/static/home/css/home.css:
+   legend, virtual edge, resize handle (ns-resize, visible focus-visible outline),
+   default canvas height 28rem / min 20rem.
+5. src/back/objects/registry/ontology_links.py (new) and
+   src/back/objects/registry/RegistryService.py: list_all_bridges now also returns
+   virtual_links per context (reference classes with importedFrom.domain); the
+   per-domain reads run in a small thread pool (live endpoint 12.8s -> ~4s for 19
+   contexts); the pure extraction moved to ontology_links.extract_domain_links to
+   respect the class size budget.
+6. src/api/routers/internal/settings.py, src/front/templates/partials/layout/help_modal.html,
+   docs/user-guide.md, docs/development.md: wording and documentation.
+7. Tests: tests/units/ui/test_home_context_ecosystem.py (new: model via node, title,
+   legend, handle, CSS and JS contracts), tests/units/registry/test_registry.py
+   (virtual_links, parallel read order, unreadable domain skipped),
+   tests/units/ui/test_home_and_explorer_contracts.py (slice marker update).
+
+Modified files:
+- src/front/templates/partials/registry/_registry_bridges.html
+- src/front/static/registry/js/registry-bridges-model.js
+- src/front/static/registry/js/registry.js
+- src/front/static/registry/css/registry.css
+- src/front/static/home/css/home.css
+- src/back/objects/registry/ontology_links.py
+- src/back/objects/registry/RegistryService.py
+- src/api/routers/internal/settings.py
+- src/front/templates/partials/layout/help_modal.html
+- docs/user-guide.md
+- docs/development.md
+- tests/units/ui/test_home_context_ecosystem.py
+- tests/units/registry/test_registry.py
+- tests/units/ui/test_home_and_explorer_contracts.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: full suite 12564 passed, 335 skipped, 8 deselected.
+Browser check (headless Chromium, live data: 19 contexts, 2 bridges, 1 virtual link):
+19 bubbles, legend, both arrow kinds, spinner, resize drag/keys/reset/restore,
+Graph/Table toggle, mocked 3 / 25 / 0 contexts, no console errors.
+
+================================================================================
+Home: Context ecosystem on the page background, clickable context names
+================================================================================
+
+Context
+Follow-up on the Context ecosystem canvas: it must not sit on a white surface, and a
+context name should be a way into that context (version picker).
+
+Changes
+1. src/front/static/registry/css/registry.css, src/front/static/home/css/home.css:
+   canvas, card, summary bar and table-view headers are transparent (the canvas sits on
+   the page background); styles for the clickable name (pointer, blue hover/focus,
+   underline) and for the version popup.
+2. src/front/static/registry/js/registry.js: context names are role=button, focusable,
+   Enter/Space/click. They open a small popup (role=dialog) listing the versions of the
+   context from the Browse list (status badges, "Loaded" flag, no extra request). One
+   version: no popup, the standard confirmed load flow runs directly (an already loaded
+   version just navigates to the context). Zero version: "No version available".
+   Popup closes on Escape (focus returns to the name), outside click, page scroll,
+   resize, canvas re-render; clicking the same name toggles it.
+3. docs/user-guide.md, src/front/templates/partials/layout/help_modal.html: wording.
+4. Tests: tests/units/ui/test_home_context_ecosystem.py (transparent surfaces,
+   clickable names, popup behaviour contracts, hover colour).
+
+Modified files:
+- src/front/static/registry/css/registry.css
+- src/front/static/home/css/home.css
+- src/front/static/registry/js/registry.js
+- docs/user-guide.md
+- src/front/templates/partials/layout/help_modal.html
+- tests/units/ui/test_home_context_ecosystem.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: full suite 12570 passed, 335 skipped, 8 deselected.
+Browser check (headless Chromium, load request mocked): popup with 3 versions (status +
+Loaded badge), single version loads directly, zero versions message, already-loaded
+version navigates, Escape/outside click/toggle/replace/scroll dismissal, keyboard
+Enter/Space, drag on a name does not open it, zoom/pan unaffected, no console errors.
+
+================================================================================
+Context ecosystem: stale bridge targets are drawn again (fix)
+================================================================================
+
+Context
+A bridge was missing from the canvas: lp -> tfegera (tfegera is not a registry
+context). The earlier "no phantom bubble" rule dropped every link to a context that
+is not in the registry, hiding a real bridge. This supersedes item 2 of the first
+Context ecosystem section above.
+
+Changes
+1. src/front/static/registry/js/registry-bridges-model.js: links to a context absent
+   from the registry are kept; that context becomes a group flagged missing: true.
+2. src/front/static/registry/js/registry.js, src/front/static/registry/css/registry.css:
+   missing contexts are drawn as a red dotted bubble with a "not in registry" badge and
+   an explanatory tooltip; they are not clickable (no versions to open).
+3. docs/user-guide.md: documented.
+4. tests/units/ui/test_home_context_ecosystem.py: model keeps and flags stale targets,
+   registered contexts never flagged, renderer/CSS contracts.
+
+Modified files:
+- src/front/static/registry/js/registry-bridges-model.js
+- src/front/static/registry/js/registry.js
+- src/front/static/registry/css/registry.css
+- docs/user-guide.md
+- tests/units/ui/test_home_context_ecosystem.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: full suite 12572 passed, 335 skipped, 8 deselected.
+Browser check (live data): 20 bubbles (19 contexts + tfegera flagged), 3 edges
+(2 bridges + 1 virtual link), 19 clickable names, no console errors.
+
+================================================================================
+Context ecosystem: white canvas background restored
+================================================================================
+
+Context
+Only the graph canvas should be white; the card around it, the summary bar and the
+table-view headers stay transparent (they sit on the page background). Amends the
+"no white background" change above for the canvas only.
+
+Changes
+1. src/front/static/registry/css/registry.css: #bridgesGraph background back to #ffffff.
+2. tests/units/ui/test_home_context_ecosystem.py: test now pins a white canvas inside a
+   transparent card.
+
+Modified files:
+- src/front/static/registry/css/registry.css
+- tests/units/ui/test_home_context_ecosystem.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: full suite 12572 passed, 335 skipped, 8 deselected.

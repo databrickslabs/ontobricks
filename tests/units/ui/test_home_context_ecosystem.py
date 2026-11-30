@@ -1,0 +1,323 @@
+"""Home "Context ecosystem" canvas: every context, bridges and virtual links, resizable.
+
+The graph model (``registry-bridges-model.js``) is pure, so it is executed under
+node. Markup, CSS and the canvas wiring in ``registry.js`` are pinned by contracts.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+_FRONT = Path(__file__).resolve().parents[3] / "src" / "front"
+_MODEL_JS = _FRONT / "static" / "registry" / "js" / "registry-bridges-model.js"
+_REGISTRY_JS = _FRONT / "static" / "registry" / "js" / "registry.js"
+_REGISTRY_CSS = _FRONT / "static" / "registry" / "css" / "registry.css"
+_HOME_CSS = _FRONT / "static" / "home" / "css" / "home.css"
+_HOME = _FRONT / "templates" / "home.html"
+_PARTIAL = _FRONT / "templates" / "partials" / "registry" / "_registry_bridges.html"
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Graph model (node)
+# ---------------------------------------------------------------------------
+
+_HARNESS = """
+const fs = require('fs');
+global.window = {};
+eval(fs.readFileSync(__SOURCE__, 'utf8'));
+const model = window.RegistryBridgesModel.buildGraphModel(__DOMAINS__);
+process.stdout.write(JSON.stringify(model));
+"""
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is required")
+
+
+def _model(domains):
+    script = _HARNESS.replace("__SOURCE__", json.dumps(str(_MODEL_JS))).replace(
+        "__DOMAINS__", json.dumps(domains)
+    )
+    out = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True, timeout=30
+    )
+    return json.loads(out.stdout)
+
+
+def _group(model, name):
+    return next(g for g in model["domainGroups"] if g["id"] == name)
+
+
+def _bridge(target_domain, target_class, source_class="Client", label=""):
+    return {
+        "source_class": source_class, "source_emoji": "🧑",
+        "target_domain": target_domain, "target_class_name": target_class,
+        "target_class_uri": "", "label": label,
+    }
+
+
+def _virtual(cls, source_domain, emoji="🧑", source_class=None):
+    return {
+        "class": cls, "class_uri": "", "emoji": emoji,
+        "source_domain": source_domain, "source_class_name": source_class or cls,
+        "source_class_uri": "",
+    }
+
+
+@needs_node
+class TestGraphModel:
+    def test_every_context_is_a_group_even_without_any_link(self):
+        model = _model([
+            {"name": "alone", "bridges": [], "virtual_links": []},
+            {"name": "sales", "bridges": [_bridge("crm", "Contact")], "virtual_links": []},
+            {"name": "crm"},
+        ])
+        assert {g["id"] for g in model["domainGroups"]} == {"alone", "sales", "crm"}
+        assert _group(model, "alone")["entities"] == []
+
+    def test_no_context_gives_an_empty_model(self):
+        model = _model([])
+        assert model["domainGroups"] == [] and model["links"] == []
+
+    def test_bridge_is_a_bridge_link_between_entities(self):
+        model = _model([
+            {"name": "sales", "bridges": [_bridge("crm", "Contact", label="same person")]},
+            {"name": "crm"},
+        ])
+        (link,) = model["links"]
+        assert link["kind"] == "bridge"
+        assert (link["sourceId"], link["targetId"]) == ("sales::Client", "crm::Contact")
+        assert (link["sourceDomain"], link["targetDomain"]) == ("sales", "crm")
+        assert link["label"] == "same person"
+
+    def test_virtual_link_points_from_the_referencing_entity_to_the_source(self):
+        model = _model([
+            {"name": "sales", "bridges": [], "virtual_links": []},
+            {"name": "billing", "bridges": [], "virtual_links": [_virtual("Client", "sales")]},
+        ])
+        (link,) = model["links"]
+        assert link["kind"] == "virtual"
+        assert (link["sourceId"], link["targetId"]) == ("billing::Client", "sales::Client")
+        assert (link["sourceDomain"], link["targetDomain"]) == ("billing", "sales")
+        assert model["entities"]["billing::Client"]["virtual"] is True
+        assert model["entities"]["sales::Client"]["virtual"] is False
+        assert _group(model, "sales")["entities"] == ["Client"]
+        assert _group(model, "billing")["entities"] == ["Client"]
+
+    def test_links_to_a_context_missing_from_the_registry_are_kept_and_flagged(self):
+        # Stale target (deleted/renamed context): the bridge must still be drawn.
+        model = _model([
+            {"name": "billing",
+             "bridges": [_bridge("gone", "Contact")],
+             "virtual_links": [_virtual("Client", "deleted_ctx")]},
+        ])
+        groups = {g["id"]: g for g in model["domainGroups"]}
+        assert set(groups) == {"billing", "gone", "deleted_ctx"}
+        assert groups["billing"]["missing"] is False
+        assert groups["gone"]["missing"] is True
+        assert groups["deleted_ctx"]["missing"] is True
+        assert sorted(l["kind"] for l in model["links"]) == ["bridge", "virtual"]
+        assert groups["gone"]["entities"] == ["Contact"]
+
+    def test_registered_contexts_are_never_flagged_missing(self):
+        model = _model([
+            {"name": "sales", "bridges": [_bridge("crm", "Contact")]},
+            {"name": "crm"},
+        ])
+        assert not any(g["missing"] for g in model["domainGroups"])
+
+    def test_bridges_and_virtual_links_coexist_on_one_entity(self):
+        model = _model([{
+            "name": "billing",
+            "bridges": [_bridge("crm", "Contact")],
+            "virtual_links": [_virtual("Client", "sales")],
+        }, {"name": "crm"}, {"name": "sales"}])
+        assert sorted(link["kind"] for link in model["links"]) == ["bridge", "virtual"]
+
+    def test_real_emoji_wins_over_the_placeholder_whatever_the_order(self):
+        placeholder_first = _model([
+            {"name": "billing", "virtual_links": [_virtual("Client", "sales")]},
+            {"name": "sales", "bridges": [_bridge("crm", "Contact", source_class="Client")]},
+            {"name": "crm"},
+        ])
+        placeholder_last = _model([
+            {"name": "sales", "bridges": [_bridge("crm", "Contact", source_class="Client")]},
+            {"name": "billing", "virtual_links": [_virtual("Client", "sales")]},
+            {"name": "crm"},
+        ])
+        for model in (placeholder_first, placeholder_last):
+            assert model["entities"]["sales::Client"]["emoji"] == "🧑"
+
+    def test_virtual_link_to_itself_or_without_source_is_ignored(self):
+        model = _model([{
+            "name": "billing",
+            "virtual_links": [_virtual("Client", "billing"), _virtual("Order", "")],
+        }])
+        assert model["links"] == []
+
+    def test_contexts_keep_the_order_of_the_registry_list(self):
+        model = _model([{"name": n} for n in ("b", "a", "c")])
+        assert [g["id"] for g in model["domainGroups"]] == ["b", "a", "c"]
+
+
+# ---------------------------------------------------------------------------
+# Template, CSS and canvas wiring
+# ---------------------------------------------------------------------------
+
+
+def test_card_is_titled_context_ecosystem_not_bridges():
+    partial = _read(_PARTIAL)
+    start = partial.index('id="homeBridgesTitle"')
+    title = partial[partial.index(">", start):partial.index("</h4>")]
+    assert "Context ecosystem" in title
+    assert "Bridges" not in title
+    assert 'aria-labelledby="homeBridgesTitle"' in partial
+
+
+def test_canvas_has_a_legend_with_both_arrow_kinds():
+    partial = _read(_PARTIAL)
+    start = partial.index('id="bridgesLegend"')
+    legend = partial[start:partial.index("</div>", start)]
+    assert "Bridge" in legend
+    assert "Virtual link" in legend
+    css = _read(_REGISTRY_CSS)
+    assert ".bridges-legend" in css
+    assert ".bridges-graph-edge.virtual" in css
+
+
+def test_canvas_has_an_accessible_height_handle_inside_the_container():
+    partial = _read(_PARTIAL)
+    container = partial.index('id="bridgesGraphContainer"')
+    handle = partial.index('id="bridgesResizeHandle"')
+    assert handle > partial.index('id="bridgesGraph"') > container
+    tag = partial[partial.rindex("<", 0, handle):partial.index(">", handle)]
+    assert 'role="separator"' in tag
+    assert 'aria-orientation="horizontal"' in tag
+    assert 'tabindex="0"' in tag
+    assert "aria-label=" in tag
+    css = _read(_REGISTRY_CSS)
+    assert ".bridges-resize-handle" in css
+    assert "ns-resize" in css
+    assert "focus-visible" in css[css.index(".bridges-resize-handle"):]
+    # Default height is a CSS fallback; the handle overrides it inline.
+    assert "#homeBridges #bridgesGraphContainer" in _read(_HOME_CSS)
+
+
+def test_registry_js_resizes_by_pointer_and_keyboard_and_remembers_the_height():
+    js = _read(_REGISTRY_JS)
+    assert "BRIDGES_HEIGHT_KEY" in js
+    assert "'pointerdown'" in js and "setPointerCapture" in js
+    assert "'ArrowUp'" in js and "'ArrowDown'" in js
+    assert "'dblclick'" in js
+    # The diagram is re-laid out for the new size (debounced), not just scaled.
+    assert "ResizeObserver" in js
+
+
+def test_registry_js_always_draws_every_context_and_both_arrow_kinds():
+    js = _read(_REGISTRY_JS)
+    assert "No bridges defined in any domain" not in js
+    assert "RegistryBridgesModel.buildGraphModel" in js
+    assert "function _buildGraphModel" not in js
+    assert "bridges-arrowhead-virtual" in js
+    assert "virtual_links" in js
+    assert "forceSimulation" in js
+
+    model = _read(_MODEL_JS)
+    assert "entities.size > 0" not in model
+
+
+def test_home_loads_the_model_script_before_registry_needs_it():
+    html = _read(_HOME)
+    assert "registry/js/registry-bridges-model.js" in html
+
+
+def test_only_the_canvas_is_white_the_card_around_it_is_transparent():
+    reg = _read(_REGISTRY_CSS)
+    block = reg[reg.index("#bridgesGraph {"):reg.index("}", reg.index("#bridgesGraph {"))]
+    assert "background: #ffffff" in block
+    home = _read(_HOME_CSS)
+    card = home[home.index("#homeBridges > .card {"):]
+    card = card[:card.index("}")]
+    assert "background: transparent" in card
+
+
+def test_context_names_are_clickable_and_keyboard_reachable():
+    js = _read(_REGISTRY_JS)
+    label = js[js.index("The context name opens the version picker"):]
+    label = label[:label.index("const count = domain.entities.length")]
+    assert "'bridges-domain-label' + (domain.missing ? '' : ' clickable')" in label
+    assert ".attr('role', 'button')" in label and ".attr('tabindex', 0)" in label
+    assert "nameEl.on('click'" in label and "nameEl.on('keydown'" in label
+    assert "'Enter'" in label and "' '" in label
+    css = _read(_REGISTRY_CSS)
+    clickable = css[css.index(".bridges-domain-label.clickable {"):]
+    clickable = clickable[:clickable.index("}")]
+    assert "pointer-events: all" in clickable and "cursor: pointer" in clickable
+    assert ".bridges-domain-label.clickable:focus-visible" in css
+
+
+def test_version_popup_lists_versions_or_loads_the_only_one_directly():
+    js = _read(_REGISTRY_JS)
+    fn = js[js.index("async function _toggleBridgesVersionPopup"):]
+    fn = fn[:fn.index("// --- Render: contexts as bubbles")]
+    # Versions come from the Browse list rows (no extra endpoint).
+    assert "registryDomainRows" in fn
+    assert "registryDomainRows = rows" in js
+    # One version: close the popup and open it, no picker.
+    single = fn[fn.index("versions.length === 1"):]
+    assert single.index("_closeBridgesVersionPopup()") < single.index("_openContextVersion(")
+    assert single.index("_openContextVersion(") < single.index("bridges-version-item")
+    # Several versions: one button per version, the loaded one is flagged.
+    assert "'bridges-version-item'" in fn or 'class="bridges-version-item"' in fn
+    assert "Loaded" in fn
+    # The standard (confirmed) load flow is reused; the loaded version just opens.
+    helper = js[js.index("function _openContextVersion"):js.index("async function _toggleBridgesVersionPopup")]
+    assert "loadRegistryDomainVersion(domainName, version)" in helper
+    assert "navigateToDomainGeneral" in helper
+
+
+def test_version_popup_is_dismissable_and_accessible():
+    js = _read(_REGISTRY_JS)
+    assert "role', 'dialog'" in js
+    assert "'Escape'" in js and "_closeBridgesVersionPopup(true)" in js
+    assert "'pointerdown', _onBridgesPopupOutside, true" in js
+    # A re-render of the canvas must not leave an orphan popup.
+    render = js[js.index("function _renderBridgesGraph"):]
+    assert "_closeBridgesVersionPopup()" in render[:400]
+    # Scrolling the popup list itself must not close it.
+    assert "_bridgesPopup.contains(event.target)" in js
+    css = _read(_REGISTRY_CSS)
+    assert ".bridges-version-popup" in css and ".bridges-version-item" in css
+
+
+def test_summary_bar_and_table_headers_are_not_white():
+    css = _read(_REGISTRY_CSS)
+    for selector in (".bridges-summary-bar {", ".bridges-domain-header {"):
+        block = css[css.index(selector):]
+        block = block[:block.index("}")]
+        assert "#ffffff" not in block.lower()
+        assert "background: transparent" in block
+
+
+def test_context_name_hover_uses_a_distinct_blue():
+    css = _read(_REGISTRY_CSS)
+    hover = css[css.index(".bridges-domain-label.clickable:hover"):]
+    hover = hover[:hover.index("}")]
+    assert "fill: var(--bs-primary" in hover
+
+
+def test_missing_context_bubbles_are_flagged_and_not_clickable():
+    js = _read(_REGISTRY_JS)
+    assert "domain.missing" in js and "not in registry" in js
+    assert "MISSING_CONTEXT_COLOR" in js
+    label = js[js.index("The context name opens the version picker"):]
+    label = label[:label.index("const count = domain.entities.length")]
+    assert "domain.missing ? '' : ' clickable'" in label
+    assert ".bridges-domain-group.missing" in _read(_REGISTRY_CSS)
