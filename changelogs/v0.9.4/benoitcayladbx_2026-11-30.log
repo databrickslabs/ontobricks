@@ -1,0 +1,32 @@
+================================================================================
+Search cache off by default for Lakehouse Views only (no copy)
+================================================================================
+
+Context:
+With the Lakehouse backend in "Views only — no data copy" mode, the Search cache
+companion tables are not refreshed automatically (yet). The cache is now
+switched off when the user picks that combination, and enabling it shows a
+warning popup explaining that the refresh must be managed separately.
+Ported from the same change on the 0.10.0 branch (UI label differs: 0.9.4 says
+"Views only" where 0.10.0 says "Virtual Graph (no copy)").
+
+Changes:
+1. src/front/static/domain/js/domain-information.js
+   - New `isVirtualLakehouse()` and `applyVirtualLakehouseCacheDefault()`:
+     choosing the Lakehouse backend or the Views only access type unchecks the
+     Search cache switch (marked user-edited so hydration does not overwrite it).
+   - The Search cache switch now opens a warning confirm dialog when turned on
+     in Lakehouse Views only mode ("refresh is not automatic"); cancelling
+     ("Keep disabled") reverts the switch.
+2. src/front/templates/partials/domain/_domain_information.html — help text
+   states the cache is off by default for Lakehouse Views only.
+3. tests/units/front/test_search_cache_ui.py — new `TestVirtualLakehouseDefault`
+   contract tests.
+
+Modified files:
+- src/front/static/domain/js/domain-information.js
+- src/front/templates/partials/domain/_domain_information.html
+- tests/units/front/test_search_cache_ui.py
+- changelogs/v0.9.4/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 9782 passed, 337 skipped, 8 deselected.
