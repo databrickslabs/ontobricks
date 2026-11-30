@@ -1,13 +1,75 @@
 /* Registry page styles */
 
-.registry-domain-table-wrapper {
-    overflow-y: auto;
+/* ==========================================================================
+   Registry Projects Section (Settings, Domain and the Home "Contexts" popup)
+   The Home page does not load config.css, so the fixed layout / truncation
+   rules below must live in this globally loaded file.
+   ========================================================================== */
+#registryDomainsSection {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
     width: 100%;
+}
+
+#registryDomainsList {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+}
+
+/* ==========================================================================
+   Registry Project Table
+   ========================================================================== */
+.registry-domain-table-wrapper {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    border: 1px solid #dee2e6;
+    border-radius: var(--db-radius-control);
+}
+
+.registry-domain-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+.registry-domain-table td.text-truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.registry-domain-table tbody tr .registry-delete-btn {
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+
+.registry-domain-table tbody tr:hover .registry-delete-btn {
+    opacity: 1;
+}
+
+.registry-version-panel td {
+    background: #ffffff;
 }
 
 .registry-version-badge {
     font-size: 0.78rem;
+    font-weight: 500;
     padding: 0.3em 0.55em;
+}
+
+.registry-version-badge .btn-close-sm {
+    opacity: 0.35;
+    transition: opacity 0.15s;
+}
+
+.registry-version-badge:hover .btn-close-sm {
+    opacity: 1;
 }
 
 .registry-version-list {

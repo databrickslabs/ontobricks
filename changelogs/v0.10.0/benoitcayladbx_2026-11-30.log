@@ -355,3 +355,36 @@ Changes:
    sortable.
 
 Tests: uv run --frozen pytest -q -m "not scenario" — 12421 passed, 335 skipped, 8 deselected.
+
+================================================================================
+Fix: Home "Contexts" popup — Load / Validate buttons off-screen, description on one line
+================================================================================
+
+Context:
+In the Home "Contexts" popup the version rows (Validate / Load buttons) were
+not visible and long descriptions stretched the table. Root cause: the
+`.registry-domain-table` rules (`table-layout: fixed`, `width: 100%`, ellipsis
+truncation) lived in config.css, which only Settings and Domain load. Home
+does not, so the table fell back to auto layout with `white-space: nowrap`
+cells (`.ob-runs-table`), grew wider than the modal and pushed the buttons out
+of view.
+
+Changes:
+1. src/front/static/registry/css/registry.css
+   Now owns the Contexts table rules (section/list flex containers, wrapper,
+   fixed-layout table, truncating cells, delete-button hover, version panel,
+   version badge). registry.css is loaded globally by base.html.
+2. src/front/static/global/css/config.css
+   Removed the same block (moved, not duplicated).
+3. tests/units/front/test_registry_contexts_table_css.py (new)
+   Contract: the rules live in registry.css, not config.css, and the table
+   uses a fixed layout; Home must not depend on config.css.
+
+Modified files:
+- src/front/static/registry/css/registry.css
+- src/front/static/global/css/config.css
+- tests/units/front/test_registry_contexts_table_css.py (new)
+
+Not verified in a browser: contract tests only.
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12502 passed, 335 skipped, 8 deselected.
