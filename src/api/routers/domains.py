@@ -539,7 +539,9 @@ async def get_domain_classes(
             []
             if disabled(policy, "bridges")
             else NodeContextService.enrich_bridge_targets(
-                cls.get("bridges") or [],
+                # Authored bridges plus the derived "Mapped in" bridge of a
+                # virtual (reference) class, which is never stored.
+                NodeContextService.class_bridge_entries(cls),
                 session_mgr=session_mgr,
                 settings=settings,
                 registry_catalog=registry_catalog,

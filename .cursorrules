@@ -12,6 +12,7 @@ This repository uses modular Cursor rules with scoped `.mdc` files (YAML frontma
 10. 10-entity-panel-matrix.mdc
 11. 11-frontend-design.mdc
 12. 12-ai-feature-lifecycle.mdc
+13. 13-entity-panel-matrix.mdc
 
 After ANY code change (feature, fix, refactoring, review, etc.):
 * Update the changelog in /changelogs/:

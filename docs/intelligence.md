@@ -233,7 +233,11 @@ list the customers behind it.
 1. **Pick what to profile**: one entity type, for example *Customer*.
 2. **Look around each one**: OntoBricks follows **outgoing** relationships up
    to *Hops* steps away (contracts, their tariff, sites, meters…). Inbound
-   links (something pointing *at* an entity) are not walked.
+   links (something pointing *at* an entity) are not walked, so an entity
+   type that is only ever the *target* of relationships has an empty
+   neighbourhood and is grouped on its own attributes only: profile the type
+   on the subject side instead (for example *Contract → Customer*: pick
+   *Contract*).
 3. **Describe in simple terms**: numbers become ranges (a consumption of
    4,812 kWh becomes *bin 7/8*, i.e. high), short category lists are kept
    (*residential*, *business*), unique identifiers (ids, emails, dates) are
@@ -244,9 +248,10 @@ list the customers behind it.
    finer details are dropped step by step until at least half of the
    customers belong to a pattern.
 
-Very high-degree hubs are not walked *through* during Detect — they still
-appear as neighbours, but expansion stops there so a hub cannot pull in every
-entity behind it.
+Hubs with a very large number of *outgoing* relationships are not walked
+*through* during Detect — they still appear as neighbours, but expansion stops
+there so a hub cannot pull in every entity behind it. A node that is only
+pointed at by many entities (a Country, a Status) is a dead end anyway.
 
 ### Detect settings
 
@@ -361,7 +366,7 @@ Live knowledge graph ──(read only)──▶ 1. Scope ──▶ 2. Copy into 
    the sandbox has owned, including predicates emptied by Remove.
 3. **Apply your facts** in the order you listed them, inside the sandbox only.
 4. **Reason**: the phases you ticked run against the sandbox — the same
-   engines as Graph → Inference (Simple rules, graph reasoning, Complex
+   engines as Graph → Business rules (Simple rules, graph reasoning, Complex
    rules, OWL 2 RL). Conclusions are written into the sandbox too.
 5. **Compare**: the final sandbox is the **after** picture versus the copy
    (**before**). Added triples are tagged *your fact* or *inferred* (hover
@@ -419,7 +424,7 @@ The editor has four tabs. **Save** and **Run** stay in the page header.
    URIs are resolved to the mapped data predicate when the sandbox applies
    the fact. A relationship object that is only a local id (`ECON00018`) is
    expanded to the instance URI at run time.
-3. **Reasoning** — the same phase tree as Graph → Inference, in execution
+3. **Reasoning** — the same phase tree as Graph → Business rules, in execution
    order: T-Box (OWL 2 RL), Simple rules, Graph reasoning, then Complex
    rules. Simple rules and graph reasoning are on by default. Expand Simple
    or Complex rules to tick individual rules. Rule names are links to the
@@ -504,7 +509,7 @@ in Settings.
 | **Intelligence → Discovery → Analytics → Runs** | Every analysis launched from Analytics: date & time, scope, version, status, nodes, edges, components, avg degree, density, duration, **Details** |
 | **Intelligence → Configuration → Cohorts → Runs** | Preview and materialise of saved cohort rules (not the Settings Detect ledger) |
 | **Intelligence Home** | Directory of tiles; not a run ledger |
-| **Settings → Automation → Runs** (admin) | Build, analytics, **community**, **pattern** and **simulation** history across **every** domain, with a Domain filter (default *All domains*) and paging (25 / 50 / 100) |
+| **Settings → Automation → Runs** (admin) | Build, analytics, **community**, **pattern** and **simulation** history across **every** context, with a Context filter (default *All contexts*) and paging (25 / 50 / 100) |
 
 **Community** and **Pattern** Settings tabs list every Detect run that
 **completed** or **failed**, newest first: scope (entity type or anchor),

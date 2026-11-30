@@ -8,7 +8,7 @@
 - [Key Standards Explained](#key-standards-explained)
 - [Application Architecture](#application-architecture)
 - [Module Structure](#module-structure)
-- [OntoViz Component Architecture](#ontoviz-component-architecture)
+- [Ontology Studio Canvas Architecture](#ontology-studio-canvas-architecture)
 - [User Interface Architecture](#user-interface-architecture)
 - [Data Flow](#data-flow)
 - [Registry Storage](#registry-storage)
@@ -28,7 +28,7 @@
 - [References](#references)
 - [Component guides (merged)](#component-guides-merged)
 - [Agentic Architecture](#agentic-architecture)
-- [OntoViz - Visual Ontology Editor](#ontoviz---visual-ontology-editor)
+- [Ontology modelling reference](#ontology-modelling-reference)
 - [Data access engine map](#data-access-engine-map)
 <!-- /toc -->
 
@@ -49,7 +49,7 @@ Under the hood, SPARQL translates ontology mappings into Spark SQL — users nev
 
 | Layer | What it does |
 |-------|-------------|
-| **User Interface** | Bootstrap 5.3 + OntoViz visual editor + Sigma.js / D3.js graph views |
+| **User Interface** | Bootstrap 5.3 + Ontology Studio (D3.js canvas) + Sigma.js / D3.js graph views |
 | **MCP Server** | Separate Databricks App (`mcp-ontobricks`) exposing knowledge-graph tools to LLM clients (Cursor, Claude Desktop, Playground) |
 | **FastAPI Application** | Routes → Domain Objects → Core layered architecture with GlobalConfigService, PermissionService, and BuildScheduler |
 | **LLM Agents** | [MLflow](https://docs.databricks.com/aws/en/mlflow/)-traced agentic loops for ontology generation, auto-mapping, icon mapping, and conversational assistance |
@@ -102,7 +102,7 @@ The stack shows how each layer builds upon the previous:
 **What it is**: A knowledge representation language for creating ontologies. Extends RDFS with richer semantics.
 
 **How OntoBricks uses it**:
-- **Ontology Studio (OntoViz)** creates ontologies visually
+- **Ontology Studio** (D3.js canvas) creates ontologies visually
 - **Form-based interface** for detailed class/property definition
 - Classes defined as `owl:Class`
 - Properties defined as `owl:ObjectProperty` (relationships) or `owl:DatatypeProperty` (attributes)
@@ -126,7 +126,7 @@ The stack shows how each layer builds upon the previous:
 - `OntologyGenerator` (`src/back/core/w3c/owl/OntologyGenerator.py`) - Generates OWL from UI configuration (Turtle or JSON-LD)
 - `OntologyParser` (`src/back/core/w3c/owl/OntologyParser.py`) - Parses existing OWL files (Turtle, RDF/XML, JSON-LD)
 - `serialize_graph` (`src/back/core/w3c/owl/iri.py`) - Shared Turtle / JSON-LD serialization
-- `OntoViz` (`src/front/static/global/ontoviz/ontoviz.js`) - Visual ontology designer
+- Ontology Studio (`src/front/static/ontology/js/ontology-map.js`) - Visual ontology designer (D3.js)
 
 ### 2b. JSON-LD (JSON for Linked Data)
 
@@ -282,7 +282,7 @@ The application follows a clean **Routes → Domain objects → Core** layered a
 | **Domain Objects** | Classes in `src/back/objects/` | Business logic, validation, transformation (routes call domain classes directly) |
 | **Core** | `back/core/helpers/`, `DatabricksClient`, `VolumeFileService`, OWL/R2RML generators, triple-store factory, `GlobalConfigService`, `PermissionService`, `BuildScheduler` | Shared utilities, Databricks connectivity, backend abstraction |
 | **Services** | `src/back/services/` (e.g. `home.py`) | Page-level orchestration where routes delegate beyond raw domain objects |
-| **Frontend** | `OntoViz`, `Sigma.js`, `Graphology`, `D3.js`, Bootstrap; `src/front/templates/`, `src/front/static/` | Visual design, graph rendering, UI |
+| **Frontend** | Ontology Studio (D3.js), `Sigma.js`, `Graphology`, `D3.js`, Bootstrap; `src/front/templates/`, `src/front/static/` | Visual design, graph rendering, UI |
 
 ### FastAPI application split
 
@@ -385,7 +385,7 @@ paths are derived through `effective_uc_version_path` in `DatabricksHelpers.py`.
 2. **Session State**: Custom file-based session stores ontology, mappings, R2RML between requests
 3. **Modular UI**: Sidebar layout with reusable partials per page
 4. **No Manual Query Writing**: SPARQL is used internally — translated to SQL automatically for triple materialization
-5. **Visual-First Design**: OntoViz enables drag-and-drop ontology creation
+5. **Visual-First Design**: Ontology Studio enables canvas-based ontology creation
 6. **Agentic Automation**: LLM-powered agents with MCP-style tools handle complex tasks autonomously (see [Agentic Architecture](architecture.md#agentic-architecture))
 7. **Observability**: [MLflow](https://docs.databricks.com/aws/en/mlflow/) tracing captures every agent → LLM → tool span for debugging, cost tracking, and evaluation
 8. **MCP Integration**: The MCP server exposes knowledge-graph tools (entity search, GraphQL queries, domain selection) to LLM clients via the Model Context Protocol (see [MCP Server](mcp.md))
@@ -431,7 +431,7 @@ src/
 │   │   └── menu_config.json            # Sidebar navigation structure
 │   ├── routes/                         # HTML page routers (home, ontology, mapping, graph viewer, project)
 │   ├── templates/                      # Consolidated Jinja2 templates (partials per feature area)
-│   └── static/                         # Static assets (css/, js/, img/, ontoviz/, per-area folders)
+│   └── static/                         # Static assets (global/{css,js,img}/, per-area folders)
 │
 ├── back/                               # Backend: domain, core infra, GraphQL
 │   ├── fastapi/
@@ -590,53 +590,48 @@ tests/                                  # Test suite (at project root)
 
 ---
 
-## OntoViz Component Architecture
+## Ontology Studio Canvas Architecture
 
-OntoViz is a custom JavaScript library for visual entity-relationship diagram editing. It is designed to be **reusable** and can be integrated into other projects.
+**Ontology → Studio** is the only ontology canvas (the former OntoViz editor
+and the Groups sidebar entry are removed in 0.10.0). It is a D3.js v7
+force-directed graph rendered by page scripts, not a standalone library: it
+reads and writes the session ontology through the same internal routes as the
+form-based panels.
 
-For complete documentation, see [OntoViz Documentation](#ontoviz-component-architecture).
+| Piece | File | Role |
+|-------|------|------|
+| Canvas | `src/front/static/ontology/js/ontology-map.js`, `src/front/static/ontology/css/ontology-map.css` | `initOntologyMap()` draws entities (nodes), relationships and inheritance links; zoom, pan, auto-layout, dot grid, entity search, multi-select, context menus |
+| Template | `src/front/templates/partials/ontology/_ontology_map.html` | Toolbar (Business View filter, groups, zoom/layout, Select, search, **Import entity**, icons, assistant, discussion), canvas container, floating AI Assistant |
+| Groups | `src/front/static/ontology/js/ontology-groups.js`, `partials/ontology/_ontology_groups.html` | Group create/edit modal opened from the Studio toolbar or right-click menu (`/ontology/groups/list`, `/save`, `/members`, `/delete`) |
+| Entity import | `src/front/static/ontology/js/ontology-entity-import.js`, `partials/ontology/_ontology_entity_import_modal.html` | Copy or link entities from another context (see [Virtual entities](#virtual-entities-reference-classes)) |
+| Shared state | `src/front/static/global/js/ontology-core.js`, `ontology-persistence.js` | `saveConfigToSession()` (`POST /ontology/save`) and the registry auto-save (`POST /domain/save-to-uc`) |
 
-### Key Features
+Canvas behaviour:
 
-| Feature | Description |
-|---------|-------------|
-| **Entities** | OWL Classes with icons, names, and data properties |
-| **Relationships** | OWL Object Properties with direction and attributes |
-| **Inheritances** | rdfs:subClassOf links with property inheritance |
-| **Canvas Controls** | Zoom, pan, auto-layout, minimap |
-| **Serialization** | JSON export/import for persistence |
-
-### Core Classes
-
-```javascript
-class Entity {
-    id, name, icon, description, properties, x, y
-}
-
-class Relationship {
-    id, name, sourceEntityId, targetEntityId, direction, properties
-}
-
-class Inheritance {
-    id, sourceEntityId, targetEntityId
-}
-
-class OntoViz {
-    // Entity, Relationship, Inheritance management
-    // Layout & navigation
-    // JSON serialization
-}
-```
-
-### Inheritance Feature
-
-Inheritance links represent `rdfs:subClassOf` relationships in OWL:
-
-- **Visual representation**: Dotted line with hollow arrow from parent to child
-- **Drag-and-drop creation**: Click △ toolbar button, then drag from parent connector to child entity
-- **Property inheritance**: Child entities automatically inherit and display parent's properties (read-only)
-- **OWL generation**: Produces `rdfs:subClassOf` triples in the generated OWL
-- **Cascade updates**: When parent properties change, child entities are automatically updated
+- **Entities** — right-click the empty canvas → *Create Entity* opens the
+  entity panel; clicking a node opens it on its tabs. Nodes carry badges for
+  external configuration and for virtual entities (↗ "Mapped in another
+  context").
+- **Relationships and inheritance** — right-click an entity → *Create
+  relationship* / *Inherit from* enters connection mode (rubber-band line,
+  click the target, Escape cancels). `createRelationshipFromMap()` and
+  `createInheritanceFromMap()` write the ontology, then call
+  `saveConfigToSession()`.
+- **Groups** — `_studioGroupsDefs` collapse members into a group super-node
+  and expand them back at their previous positions; the collapsed set is
+  persisted with the layout.
+- **Business Views** — the toolbar *View* dropdown filters the canvas by a
+  saved view (`/domain/design-views`, `/switch`, `/save-current`, `/rename`,
+  `/delete`); right-click creates `Auto_<entity>` or `Auto_Selection` views
+  (see [Ontology Studio multi-select](#ontology-studio-multi-select)).
+- **Auto-save** — dragging a node schedules `scheduleMapAutoSave()`
+  (500 ms debounce) which persists positions to `/domain/map-layout` (or the
+  active Business View layout). Ontology edits mark the domain dirty; the
+  registry is saved silently on section change or page unload.
+- **Inheritance** — `parent` links draw as dashed inheritance edges
+  (toggleable); inherited outgoing relations are drawn read-only (see
+  [Inherited outgoing relations](#inherited-outgoing-relations)). OWL export
+  emits `rdfs:subClassOf` (see [OWL Generation](#owl-generation)).
 
 ---
 
@@ -655,7 +650,7 @@ The UI uses a consistent **sidebar layout** across all main pages:
 | **Sidebar Nav** | `sidebar-nav.js` | Tab-like navigation controller |
 | **Partials** | `partials/_*.html` | Section content (information, entities, etc.) |
 | **Core JS** | `ontology-core.js`, `mapping-core.js` | Shared state and functions |
-| **OntoViz** | `ontoviz.js`, `ontoviz.css` | Visual ontology designer |
+| **Ontology Studio** | `ontology-map.js`, `ontology-map.css` | Visual ontology designer (D3.js canvas) |
 
 ### Navbar context + focus rail
 
@@ -741,6 +736,74 @@ out of scope.
 
 **Instance IRI scope.** `ontology["identity_scope"]` (`class` by default, `hierarchy` opt-in) controls the class segment of minted instance URIs. `InstanceIdentity.segment_map` maps each class to the root of its designer `parent` chain; `R2RMLGenerator` and `TwinMapping` apply it to entity subjects and to relationship subject/object templates, while each TriplesMap keeps its own `rr:class`, so the shared node carries every mapped type. `InstanceIdentity.sibling_collisions` drives the Mapping diagnostics warning for unrelated mapped classes under one root.
 
+### Virtual entities (reference classes)
+
+A **virtual entity** (internally a *reference class*) is an entity whose
+instances are mapped in another context. The current context maps only the
+relationships that point at it, so both graphs share one IRI per instance.
+
+**Data model.** The class keeps its `name` and `uri` (a converted local class
+keeps its current-context URI; a class created by the import takes the source
+IRI, like a copy) and gains `reference: true` plus an `importedFrom` snapshot
+frozen at link time:
+
+| Key | Content |
+|-----|---------|
+| `domain`, `version`, `uri` | Source context, its loaded version, the source class IRI |
+| `instance_base` | `R2RMLGenerator.normalize_base(R2RMLGenerator.base_uri_of(source))` — same normalization as `R2RMLGenerator.__init__` (one trailing `/`, no `#`) |
+| `segment` | `InstanceIdentity.instance_segment(source, cls)` — the class segment the source mints under its own `identity_scope` |
+
+Copied entities also carry `importedFrom` (`domain`, `version`, `uri`) but no
+`reference` flag. `ClassModel.PROVENANCE_FIELDS` keeps both keys across edits;
+`ReferenceClass.refuse_edit` rejects `Editor.update_class` on a reference class.
+
+**Import flow** (`src/back/objects/ontology/EntityImport.py`, routes in
+`src/api/routers/internal/ontology.py`):
+
+| Route | Call |
+|-------|------|
+| `GET /ontology/entity-import/domains/{domain_name}/catalog` | `EntityImport.build_catalog` — source entities/relationships from the latest registry version, flagged `exists` and `existing_mapped` (the same-named local class already has an active entity mapping) |
+| `POST /ontology/entity-import` | `EntityImport.import_entities(source, names, renames, links=…)` — `entities` are copied, `links` become reference classes (a same-named local class is converted, otherwise one is created); source relationships are imported when both endpoints resolve here and at least one is created by this import. An entity cannot be copied and linked at once, and linked entities cannot be renamed |
+| `POST /ontology/entity-import/unlink` | `EntityImport.unlink_reference(name)` — drops `reference`, keeps `importedFrom`, so the class becomes local and mappable |
+
+Importing from the currently loaded context is refused.
+
+**R2RML.** `R2RMLGenerator._local_entity_mappings` drops entity mappings of
+reference classes (no entity TriplesMap is emitted). Relationship subject and
+object templates use `_endpoint_prefix`: for a reference endpoint the IRI is
+`{instance_base}{segment}/{id}` from the snapshot; any other endpoint uses this
+context's base.
+
+**Derived bridge.** `NodeContextService.reference_bridge` computes a bridge
+to the source context at read time — never stored — labelled
+`Mapped in <context>` with `auto: true` and, given an entity id, the exact
+`instance_iri`. A manual bridge to the same (domain, class) wins and
+suppresses it. `class_bridge_entries` (UI `/dtwin/classes`) and
+`bridges_for_entity` (node context) append it; `follow_bridges` seeds the
+target traversal on `subject = instance_iri` instead of a substring match.
+`VirtualEntityService` (`GET /dtwin/nodes/virtual-entity-attributes`) reads a
+virtual entity's literal attributes from the source graph on demand.
+
+**Mapping guards** (`src/back/objects/ontology/ReferenceClass.py`):
+`ReferenceClass.refuse_entity_mapping` rejects an entity mapping on a
+reference class ("mapped in <context>; unlink it to map it in this
+context"); `ReferenceClass.endpoint_check` reports a relationship endpoint
+that resolves to a reference class as `ok` ("Virtual entity … (mapped in
+<context>)") in the Mapping diagnostics; `ReferenceClass.agent_ontology`
+passes `virtual_entities` to the Auto-Map agent.
+
+**Known limitations (not shipped in 0.10.0):**
+
+- No reverse "referenced by" view on the source context.
+- No `rdf:type` triples are emitted for referenced endpoint instances in the
+  current context: those endpoints are untyped there, do not count in type
+  statistics or SHACL class targets, and class matching falls back on the IRI
+  path segment.
+- A stale `importedFrom` snapshot (source base URI or identity scope changed after
+  linking) is reported by `/mapping/diagnostics` as a `reference_snapshot` warning
+  (`EntityImport.snapshot_warnings`, one registry read per source context). The
+  check does not repair the snapshot; a re-import in Virtual mode does.
+
 ### Page Structure
 
 Each main page (Ontology, Mapping, Knowledge Graph) follows this pattern:
@@ -772,7 +835,7 @@ page.html
 
 | Flow | Steps | Key Components |
 |------|-------|----------------|
-| **Design** | Visual design → Auto-save → Session storage | `OntoViz`, Session middleware |
+| **Design** | Visual design → Auto-save → Session storage | Ontology Studio (`ontology-map.js`), Session middleware |
 | **Ontology** | Design/Configure → Save → Generate OWL | `OntologyGenerator`, Session middleware |
 | **Mapping** | Load ontology → Map/Auto-Map → Validate attributes → Generate R2RML | `R2RMLGenerator`, `SQLWizardService`, `TaskManager` |
 | **Knowledge Graph** | Build → Quality Check (async) → Auto-load Triples → Explore Graph Viewer | `sparql_service`, `TaskManager`, Sigma.js graph |
@@ -943,7 +1006,7 @@ Domains are exported in a versioned JSON format:
         "1": {
             "ontology": { /* classes, properties, constraints, rules, axioms */ },
             "assignment": { /* entity and relationship mappings */ },
-            "design_layout": { /* OntoViz visual state */ }
+            "design_layout": { /* Ontology Studio layout, Business Views, collapsed groups */ }
         }
     }
 }
@@ -1024,10 +1087,11 @@ Code: `back.core.github.GitHubClient`, `back.objects.registry.gitsync`,
 3. **Create Version**: Increments the version number, copying the previous version's parsed Knowledge Store documents (`domain_documents` rows) forward
 4. **Load Version**: Loads the requested version from `V{ver}/V{ver}.json`, regenerates R2RML and OWL
 
-### Auto-Save Flow (Design View)
+### Auto-Save Flow (Ontology Studio)
 
 ```
-User Action → OntoViz Event → Debounce → syncDesignToOntology → /ontology/save → Session Update
+Node drag → scheduleMapAutoSave (500 ms debounce) → /domain/map-layout or /domain/design-views/save-current → Session Update
+Entity / relationship edit → saveConfigToSession → /ontology/save → Session Update → (section change / unload) /domain/save-to-uc
 ```
 
 ---
@@ -1443,16 +1507,25 @@ item counts. The scenario editor shows that catalog in a third column.
 Explorer union views hide live triples whose `(subject, predicate)` is
 in `__smp_`, so a last-value `remove` does not resurrect the live fact.
 
-| Endpoint | Purpose |
-|----------|---------|
-| `GET /simulation/list` | Scenarios of the active domain version |
-| `POST /simulation/create` | Create a draft (Builder) |
-| `GET / PUT / DELETE /simulation/{id}` | Read, replace spec (Builder), delete + drop sandbox (Builder) |
-| `POST /simulation/{id}/run` | Start the run; poll `GET /tasks/{task_id}` (Builder) |
-| `POST /simulation/{id}/purge` | Drop sandbox after-picture; keep spec as draft (Builder) |
-| `GET /simulation/{id}/diff?kind=added\|removed&page=&search=` | Paged diff rows + summary |
-| `GET /simulation/{id}/compare?include_inferred=true\|false` | Sandbox vs current Original Graph on the same scope: status-tagged nodes/edges + exact counts |
-| `GET /simulation/runs?simulation_id=` | Run history |
+The UI lives on the Intelligence page (`/intelligence/`, `src/front/routes/intelligence.py`);
+the former `/simulation/` HTML page is gone. Scenarios are driven by two JSON
+surfaces: the session-aware **internal** router
+(`src/api/routers/internal/simulation.py`, prefix `/simulation`, used by the
+Intelligence and Explorer scripts) and the stateless **external** contract
+(`src/api/routers/simulation.py`, mounted at `/api/v1/simulations`).
+
+| Internal route (session) | External route (`/api/v1/simulations`) | Purpose |
+|--------------------------|----------------------------------------|---------|
+| `GET /simulation/list` | `GET /api/v1/simulations` | Scenarios of the active domain version |
+| `POST /simulation/create` | `POST /api/v1/simulations` | Create a draft (Builder) |
+| `GET / PUT / DELETE /simulation/{id}` | `GET / PUT / DELETE /api/v1/simulations/{id}` | Read, replace spec (Builder), delete + drop sandbox (Builder) |
+| `POST /simulation/{id}/run` | `POST /api/v1/simulations/{id}/run` | Start the run; poll `GET /tasks/{task_id}` (internal) or `GET /api/v1/simulations/tasks/{task_id}` (external) (Builder) |
+| `POST /simulation/{id}/abort` | `POST /api/v1/simulations/{id}/abort` | Abort a running scenario (Builder) |
+| `POST /simulation/{id}/purge` | `POST /api/v1/simulations/{id}/purge` | Drop sandbox after-picture; keep spec as draft (Builder) |
+| `GET /simulation/{id}/diff?kind=added\|removed&page=&search=` | `GET /api/v1/simulations/{id}/diff` | Paged diff rows + summary |
+| `GET /simulation/{id}/compare?include_inferred=true\|false` | `GET /api/v1/simulations/{id}/compare` | Sandbox vs current Original Graph on the same scope: status-tagged nodes/edges + exact counts |
+| `GET /simulation/runs?simulation_id=` | `GET /api/v1/simulations/runs` | Run history |
+| `POST /simulation/facts/agent` (+ `/stream`) | — | LLM-proposed hypothetical facts for the scenario editor (Builder) |
 
 `Simulation.compare_to_live` reads the sandbox triples, takes their subjects
 as the comparison scope, reads the live triples of exactly those subjects
@@ -1733,9 +1806,8 @@ Shapes are organized into six data quality categories:
 | Bootstrap Icons | 1.11 | Icon library |
 | Sigma.js | 3.0.2 | Graph Viewer visualization (WebGL) |
 | Graphology | 0.26.0 | Graph data model and algorithms |
-| D3.js | 7.x | Data-driven DOM manipulation |
+| D3.js | 7.x | Ontology Studio canvas and D3 graph views |
 | Grid.js | latest | Advanced data tables |
-| OntoViz | 1.0 | Visual entity-relationship designer |
 | Vanilla JavaScript | ES6+ | Client-side logic |
 
 ### External Standards
@@ -2123,9 +2195,9 @@ See [API Documentation](api.md) for complete endpoint reference.
 4. **Additional SPARQL Features**: Extend `SparqlTranslator` in `src/back/core/w3c/sparql/SparqlTranslator.py`
 5. **Custom Visualizations**: Extend Sigma.js graph viewer in query template
 6. **Authentication Providers**: Add new auth methods in `DatabricksClient`
-7. **OntoViz Extensions**: Add new entity/relationship types, custom rendering
+7. **Ontology Studio Extensions**: Add node badges, context-menu actions, or custom rendering in `src/front/static/ontology/js/ontology-map.js`
 8. **Graph DB Engines**: Implement the `back.core.graphdb.interfaces` contracts in `src/back/core/graphdb/` ([Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/), [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) Delta, and Neo4j ship today; the `interfaces/` package plus `GraphDBFactory` make it straightforward to add Memgraph, Gremlin, or other engines).
-9. **Theming**: Modify OntoViz CSS variables for custom themes
+9. **Theming**: Override the `--db-*` design tokens in `src/front/static/global/css/main.css` (or set UI branding in Settings)
 10. **Rule Built-ins**: Extend the business-rule engine (`src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`) with additional built-in atoms beyond class and property assertions (e.g., math, string, comparison built-ins)
 11. **Reasoning Profiles**: Add new reasoning profiles beyond OWL 2 RL (e.g., OWL 2 EL) by implementing alternative reasoner classes in `src/back/core/reasoning/`
 12. **Custom Constraint Types**: Add domain-specific constraint validators to the constraint checking phase in `ReasoningService`
@@ -2559,431 +2631,26 @@ This creates an MLflow run with the agent model, which can then be registered in
 | `custom_outputs.classes` | out | Mutated classes (when changed) |
 | `custom_outputs.properties` | out | Mutated properties (when changed) |
 
-## OntoViz - Visual Ontology Editor
-
-OntoViz is a custom JavaScript library for visual entity-relationship diagram editing, integrated into OntoBricks for ontology design. It is **reusable** and can be integrated into other projects.
-
-### Overview
-
-OntoViz provides a visual canvas for creating and managing ontology structures with:
-- **Entities** (OWL Classes) - Represent concepts in your domain
-- **Relationships** (OWL Object Properties) - Connect entities with directed links
-- **Inheritances** (rdfs:subClassOf) - Define class hierarchies with property inheritance
-
-![OntoViz Editor](screenshots/Ontology-design.png)
-
----
-
-### Features
-
-#### Entity Management
-
-Entities represent ontology classes (`owl:Class`) and are displayed as interactive boxes on the canvas.
-
-| Feature | Description |
-|---------|-------------|
-| **ID** | Editable entity ID (click to edit) |
-| **Icon** | Customizable emoji icon for visual identification |
-| **Description** | Optional text description |
-| **Attributes** | Data properties with name and type |
-| **4 Anchors** | Connection points (top, bottom, left, right) for relationships |
-
-##### Creating Entities
-
-1. Click the **+ Add Entity** button in the toolbar
-2. A new entity appears on the canvas
-3. Click on the entity name to rename it
-4. Use the **+** button on the entity to add attributes
-5. Use the **🎨** button to select an icon
-6. Use the **📝** button to add a description
-
-##### Entity Properties
-
-Each entity can have multiple data properties (attributes):
-
-```json
-{
-  "id": "entity_123",
-  "name": "Person",
-  "icon": "👤",
-  "description": "Represents a person",
-  "properties": [
-    { "id": "prop_1", "name": "email", "type": "string" },
-    { "id": "prop_2", "name": "age", "type": "integer" }
-  ],
-  "x": 100,
-  "y": 150
-}
-```
-
----
-
-#### Relationship Management
-
-Relationships represent object properties (`owl:ObjectProperty`) that connect entities.
-
-| Feature | Description |
-|---------|-------------|
-| **ID** | Editable relationship ID (click on label) |
-| **Direction** | Forward (→), Reverse (←), or Bidirectional (↔) |
-| **Attributes** | Optional relationship properties |
-| **Visual** | Solid line with arrow indicating direction |
-
-##### Creating Relationships
-
-1. Click and drag from one entity's anchor (○) to another entity
-2. A relationship line is created with a label box in the middle
-3. Click the label to rename the relationship
-4. Click the direction button (→/←/↔) to change direction
-5. Use the **+** button on the relationship box to add attributes
-
-##### Relationship Direction
-
-Each relationship has a direction that controls:
-- **Forward (→)**: Domain → Range (e.g., Person → Department)
-- **Reverse (←)**: Range → Domain (e.g., Department ← Person)
-- **Bidirectional (↔)**: Both directions
-
-Click the direction indicator on the relationship box to cycle through options.
-
-##### Self-Loop Relationships
-
-OntoViz supports recursive relationships (entity linked to itself):
-- Displayed as curved quarter-circle arcs
-- Relationship box can be positioned around the entity
-- Anchors adjust automatically based on box position
-
----
-
-#### Inheritance Links
-
-Inheritance links represent class hierarchies using `rdfs:subClassOf`.
-
-| Feature | Description |
-|---------|-------------|
-| **Visual Style** | Dotted line with hollow triangle arrow |
-| **Direction** | From parent class to child class |
-| **Property Inheritance** | Child automatically inherits parent's attributes |
-| **Read-Only Inherited** | Inherited properties shown as non-editable in child |
-
-##### Creating Inheritance
-
-1. Click the **△ Inheritance** button in the toolbar to enter inheritance mode
-2. Drag from the parent entity's connector to the child entity
-3. A dotted line with hollow arrow appears
-4. Click the arrow to reverse direction if needed
-
-##### Property Inheritance
-
-When an inheritance link is created:
-- Child entities automatically display parent's properties
-- Inherited properties are shown with a visual indicator (read-only)
-- Changes to parent properties cascade to all children
-- Children can have additional properties beyond inherited ones
-
-**Example:**
-```
-Person (parent)
-├── name: string
-└── email: string
-
-Employee (child, inherits from Person)
-├── name: string (inherited, read-only)
-├── email: string (inherited, read-only)
-├── employeeId: string (own property)
-└── salary: decimal (own property)
-```
-
----
-
-### Canvas Controls
-
-#### Navigation
-
-| Control | Action |
-|---------|--------|
-| **Scroll Wheel** | Zoom in/out |
-| **Click + Drag (background)** | Pan the canvas |
-| **Click + Drag (entity)** | Move entity |
-
-#### Toolbar
-
-| Button | Function |
-|--------|----------|
-| **+ Add Entity** | Create a new entity |
-| **△ Inheritance** | Toggle inheritance creation mode |
-| **Grid Layout** | Auto-arrange entities in a grid |
-| **Center** | Fit all entities in view |
-| **Minimap** | Toggle navigation minimap |
-
-#### Layout Features
-
-##### Auto-Layout
-
-Click the **Grid Layout** button to automatically organize entities:
-- Uses force-directed algorithm to minimize overlaps
-- Places connected entities near each other
-- Maintains relationship visibility
-
-##### Center View
-
-Click **Center** to:
-- Fit all entities within the visible canvas
-- Auto-zoom to show the complete diagram
-- Useful after loading a large diagram
-
-##### Minimap
-
-Toggle the minimap for:
-- Overview of the entire diagram
-- Quick navigation to different areas
-- Visual indicator of current viewport
-
----
-
-### Data Serialization
-
-OntoViz supports JSON import/export for persistence.
-
-#### Export Format
-
-```json
-{
-  "entities": [
-    {
-      "id": "entity_1",
-      "name": "Person",
-      "icon": "👤",
-      "description": "A human being",
-      "x": 100,
-      "y": 100,
-      "properties": [
-        { "id": "prop_1", "name": "name", "type": "string" },
-        { "id": "prop_2", "name": "email", "type": "string" }
-      ]
-    },
-    {
-      "id": "entity_2",
-      "name": "Department",
-      "icon": "🏢",
-      "x": 400,
-      "y": 100,
-      "properties": [
-        { "id": "prop_3", "name": "departmentName", "type": "string" }
-      ]
-    }
-  ],
-  "relationships": [
-    {
-      "id": "rel_1",
-      "name": "worksIn",
-      "sourceEntityId": "entity_1",
-      "targetEntityId": "entity_2",
-      "direction": "forward",
-      "properties": [
-        { "id": "attr_1", "name": "startDate", "type": "date" }
-      ]
-    }
-  ],
-  "inheritances": [
-    {
-      "id": "inh_1",
-      "sourceEntityId": "parent_entity_id",
-      "targetEntityId": "child_entity_id"
-    }
-  ],
-  "positions": {}
-}
-```
-
----
-
-### Standalone Usage
-
-OntoViz can be used independently of OntoBricks. See the demo at `src/front/static/global/ontoviz/index.html`.
-
-#### Basic Integration
-
-```html
-<!-- Include OntoViz CSS -->
-<link rel="stylesheet" href="ontoviz/css/ontoviz.css">
-
-<!-- Container for the editor -->
-<div id="ontoviz-container" style="width: 100%; height: 600px;"></div>
-
-<!-- Include OntoViz JS -->
-<script src="ontoviz/ontoviz.js"></script>
-
-<script>
-// Initialize OntoViz
-const canvas = new OntoViz(document.getElementById('ontoviz-container'), {
-    showToolbar: true,
-    showMinimap: true,
-    snapToGrid: true,
-    gridSize: 20
-});
-
-// Add entities
-const person = canvas.addEntity({ 
-    name: 'Person', 
-    x: 100, 
-    y: 100, 
-    icon: '👤',
-    properties: [{ name: 'name', type: 'string' }] 
-});
-
-const dept = canvas.addEntity({ 
-    name: 'Department', 
-    x: 400, 
-    y: 100, 
-    icon: '🏢' 
-});
-
-// Add relationship
-canvas.addRelationship({ 
-    name: 'worksIn',
-    sourceEntityId: person.id, 
-    targetEntityId: dept.id,
-    direction: 'forward'
-});
-
-// Export data
-const data = canvas.toJSON();
-console.log(JSON.stringify(data, null, 2));
-</script>
-```
-
-#### Configuration Options
-
-```javascript
-new OntoViz(container, {
-    // Display
-    showToolbar: true,      // Show the toolbar
-    showMinimap: true,      // Show navigation minimap
-    
-    // Grid
-    snapToGrid: true,       // Snap entities to grid
-    gridSize: 20,           // Grid cell size in pixels
-    
-    // Behavior
-    autoLayout: false,      // Auto-layout on load
-    readOnly: false,        // Disable editing
-    
-    // Styling
-    defaultEntityIcon: '📦' // Default icon for new entities
-});
-```
-
-#### Event Callbacks
-
-OntoViz provides callbacks for integration with external systems:
-
-```javascript
-new OntoViz(container, {
-    // Entity events
-    onEntityCreate: (entity) => {
-        console.log('Entity created:', entity.name);
-    },
-    onEntityUpdate: (entity) => {
-        console.log('Entity updated:', entity.name);
-    },
-    onEntityDelete: (entity) => {
-        console.log('Entity deleted:', entity.name);
-    },
-    
-    // Relationship events
-    onRelationshipCreate: (relationship) => {
-        console.log('Relationship created:', relationship.name);
-    },
-    onRelationshipUpdate: (relationship) => {
-        console.log('Relationship updated:', relationship.name);
-    },
-    onRelationshipDelete: (relationship) => {
-        console.log('Relationship deleted:', relationship.name);
-    },
-    
-    // Inheritance events
-    onInheritanceCreate: (inheritance) => {
-        console.log('Inheritance created');
-    },
-    onInheritanceDelete: (inheritance) => {
-        console.log('Inheritance deleted');
-    },
-    
-    // Selection events
-    onSelectionChange: (selection) => {
-        console.log('Selection changed:', selection);
-    }
-});
-```
-
----
-
-### API Reference
-
-#### OntoViz Class
-
-##### Constructor
-
-```javascript
-const canvas = new OntoViz(container, options);
-```
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `container` | HTMLElement | DOM element to render into |
-| `options` | Object | Configuration options |
-
-##### Entity Methods
-
-| Method | Description |
-|--------|-------------|
-| `addEntity(options)` | Create and add a new entity |
-| `updateEntity(id, updates)` | Update entity properties |
-| `removeEntity(id)` | Delete an entity (and its relationships) |
-| `getEntity(id)` | Get entity by ID |
-| `getEntities()` | Get all entities |
-
-##### Relationship Methods
-
-| Method | Description |
-|--------|-------------|
-| `addRelationship(options)` | Create a relationship between entities |
-| `updateRelationship(id, updates)` | Update relationship properties |
-| `removeRelationship(id)` | Delete a relationship |
-| `getRelationship(id)` | Get relationship by ID |
-| `getRelationships()` | Get all relationships |
-
-##### Inheritance Methods
-
-| Method | Description |
-|--------|-------------|
-| `addInheritance(options)` | Create inheritance link |
-| `updateInheritance(id, updates)` | Update inheritance |
-| `removeInheritance(id)` | Delete inheritance link |
-| `getInheritedProperties(entityId)` | Get inherited properties for an entity |
-
-##### Layout Methods
-
-| Method | Description |
-|--------|-------------|
-| `autoLayoutGrid(options)` | Arrange entities in a grid |
-| `centerDiagram(options)` | Center and fit diagram in view |
-| `zoomToFit()` | Zoom to show all content |
-
-##### Serialization Methods
-
-| Method | Description |
-|--------|-------------|
-| `toJSON()` | Export diagram as JSON |
-| `fromJSON(data)` | Import diagram from JSON |
-| `clear()` | Clear all content |
+## Ontology modelling reference
+
+How Ontology Studio and the form-based panels translate the designer model
+into OWL. The canvas itself is described in
+[Ontology Studio Canvas Architecture](#ontology-studio-canvas-architecture).
+
+| Designer element | OWL | Notes |
+|------------------|-----|-------|
+| **Entity** | `owl:Class` | Name, label, icon (emoji), description, attributes |
+| **Attribute** | `owl:DatatypeProperty` | `rdfs:domain` = the entity, `rdfs:range` = XSD type |
+| **Relationship** | `owl:ObjectProperty` | Direction forward / reverse / bidirectional; self-loops allowed |
+| **Inheritance** | `rdfs:subClassOf` | Stored as `parent`; attributes and outgoing relations are inherited read-only |
+
+![Ontology Studio](screenshots/Ontology-design.png)
 
 ---
 
 ### OWL Generation
 
-When used with OntoBricks, OntoViz generates W3C-compliant OWL:
+`OntologyGenerator` emits W3C-compliant OWL from the designer model:
 
 #### Entity → owl:Class
 
@@ -3030,68 +2697,6 @@ Entity, relationship, and property names must follow these rules:
 - **Entities**: PascalCase (e.g., `Person`, `CustomerOrder`)
 - **Relationships**: camelCase (e.g., `worksIn`, `hasOrder`)
 - **Properties**: camelCase (e.g., `firstName`, `orderDate`)
-
----
-
-### Files Structure
-
-```
-src/front/static/global/ontoviz/
-├── ontoviz.js              # Main library code
-├── index.html              # Standalone demo page
-├── ontoviz_instructions.txt # Feature specifications
-└── css/
-    ├── ontoviz.css         # Main entry (imports all)
-    ├── ontoviz-variables.css # Design tokens / CSS variables
-    ├── ontoviz-entity.css  # Entity styling
-    ├── ontoviz-relationship.css # Relationship & inheritance styling
-    └── ontoviz-ui.css      # UI components (toolbar, minimap)
-```
-
----
-
-### Theming
-
-OntoViz uses CSS variables for theming. Customize by overriding these variables:
-
-```css
-:root {
-    /* Entity colors */
-    --ontoviz-entity-bg: #ffffff;
-    --ontoviz-entity-border: #dee2e6;
-    --ontoviz-entity-header-bg: #f8f9fa;
-    
-    /* Relationship colors */
-    --ontoviz-relationship-line: #6c757d;
-    --ontoviz-relationship-arrow: #6c757d;
-    
-    /* Inheritance colors */
-    --ontoviz-inheritance-line: #adb5bd;
-    
-    /* Canvas */
-    --ontoviz-canvas-bg: #f5f5f5;
-    --ontoviz-grid-color: #e0e0e0;
-}
-```
-
----
-
-### Browser Support
-
-OntoViz works in all modern browsers:
-- Chrome 80+
-- Firefox 75+
-- Safari 13+
-- Edge 80+
-
-No external dependencies required (uses vanilla JavaScript and CSS).
-
----
-
-### License
-
-OntoViz is part of OntoBricks and is licensed under the
-Databricks License in the repository root (`LICENSE.txt`).
 
 ---
 

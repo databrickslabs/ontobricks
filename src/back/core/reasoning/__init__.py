@@ -45,10 +45,7 @@ from back.core.reasoning.shacl_rules.RuleTextCodec import (  # noqa: F401
 from back.core.reasoning.rules.SPARQLRuleEngine import SPARQLRuleEngine  # noqa: F401
 
 # ── Convenience wrappers for the function-based builtin API ─────────────
-get_builtin = RuleBuiltinRegistry.get
 is_builtin = RuleBuiltinRegistry.is_builtin
-all_builtins = RuleBuiltinRegistry.all
-builtins_by_category = RuleBuiltinRegistry.by_category
 
 __all__ = [
     "InferredTriple",
@@ -66,9 +63,6 @@ __all__ = [
     "ShaclRuleEngine",
     "ShaclRuleSqlTranslator",
     "IfThenToShaclTranspiler",
-    "all_builtins",
-    "builtins_by_category",
-    "get_builtin",
     "is_builtin",
     "parse_if_then_text",
     "serialize_if_then_text",

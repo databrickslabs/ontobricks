@@ -155,7 +155,7 @@ flowchart LR
 
 | Capability                | Description                                                                                  |
 | ------------------------- | -------------------------------------------------------------------------------------------- |
-| Studio (OntoViz) | Drag-and-drop entities, relationships, and inheritance hierarchies on an interactive canvas  |
+| Ontology Studio           | Create entities, relationships, and inheritance hierarchies on an interactive D3 canvas, with groups, Business Views, and entity import from other contexts (copy or virtual) |
 | LLM-Powered Wizard        | Point to Unity Catalog tables; the LLM generates a complete OWL ontology from metadata       |
 | Industry Standards        | One-click import of FIBO (6 domains), CDISC (5 standards), IOF (3 domains)                   |
 | OWL/RDFS Import           | Load existing ontologies from files or [Unity Catalog Volumes](https://docs.databricks.com/aws/en/volumes/)                                 |
@@ -358,7 +358,7 @@ OntoBricks provides an end-to-end, web-based solution that runs directly on Data
 
 #### Ontology Design
 
-- **Visual designer** (OntoViz) with drag-and-drop entity creation, relationship wiring, and inheritance hierarchies.
+- **Visual designer** (Ontology Studio) with canvas-based entity creation, relationship wiring, and inheritance hierarchies.
 - **LLM-powered Wizard**: Point to Unity Catalog tables, and the LLM generates a complete OWL ontology from table/column metadata — entities, relationships, attributes, and inheritance.
 - **Industry-standard import**: One-click import of FIBO (6 domains), CDISC (5 standards), and IOF (3 domains) with automatic module fetching, merging, and parsing.
 - **OWL/RDFS import**: Load existing ontologies from files or [Unity Catalog Volumes](https://docs.databricks.com/aws/en/volumes/).
@@ -463,7 +463,7 @@ A **production-ready, source-available Databricks App** under the [Databricks Li
 | Reasoning  | owlrl 7.0+ (OWL 2 RL forward chaining), PySHACL 0.26+ (SHACL validation), custom IF-THEN engine (SQL translator) |
 | Graph DB   | Lakebase Postgres flat triple store (`psycopg`, `COPY FROM STDIN`, optional Lakeflow synced tables); pluggable behind `GraphDBBackend` |
 | Graph Analysis | Databricks Lakeflow jobs (graph metrics, label-propagation communities, pattern detection); NetworkX 3.0+ (cohorts) |
-| Frontend   | Bootstrap 5, Sigma.js, Graphology (+ communities-louvain), D3.js, OntoViz (custom), Vanilla JS |
+| Frontend   | Bootstrap 5, Sigma.js, Graphology (+ communities-louvain), D3.js (Ontology Studio canvas), Vanilla JS |
 | Data       | [Databricks SQL Connector](https://docs.databricks.com/aws/en/dev-tools/python-sql-connector), Unity Catalog, [Delta Lake](https://docs.databricks.com/aws/en/delta/)                                       |
 | AI         | Databricks AI Gateway model services and Model Serving endpoints                          |
 | MCP        | FastMCP, httpx, Databricks SDK (separate App)                                             |

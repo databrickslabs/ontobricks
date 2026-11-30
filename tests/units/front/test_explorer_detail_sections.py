@@ -38,7 +38,7 @@ def test_entity_info_shows_domain_row() -> None:
     js = SIGMA_JS.read_text(encoding="utf-8")
     info_start = js.index("var infoBody = ")
     info_block = js[info_start : js.index("html += _sec('bi bi-card-list'", info_start)]
-    assert "> Domain</span>" in info_block
+    assert "> Context</span>" in info_block
     assert "entity.virtual && classInfo && classInfo.sourceDomain" in info_block
     assert "currentDomainName" in info_block
 

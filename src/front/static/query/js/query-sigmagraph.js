@@ -1806,7 +1806,7 @@ var SigmaGraph = (function () {
         var _domainEl = document.getElementById('currentDomainName');
         var virtualSource = (entity.virtual && classInfo && classInfo.sourceDomain) || '';
         var entityDomain = virtualSource || (_domainEl ? _domainEl.textContent.trim() : '');
-        infoBody += '<div class="entity-detail-item"><span class="detail-key"><i class="bi bi-diagram-2 text-secondary"></i> Domain</span>' +
+        infoBody += '<div class="entity-detail-item"><span class="detail-key"><i class="bi bi-diagram-2 text-secondary"></i> Context</span>' +
             '<span class="detail-value">' + esc(entityDomain || 'N/A') + '</span></div>';
         if (_clusterAssignments && _clusterAssignments[nodeId] !== undefined) {
             var _cid = _clusterAssignments[nodeId];

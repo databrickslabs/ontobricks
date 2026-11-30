@@ -1356,3 +1356,276 @@ Tests: uv run --frozen pytest -q -m "not scenario" (per directory): units 8415 p
 units/api 764 passed, units/front + units/e2e 2852 passed (1 skipped), other test
 directories 586 passed. First unit run failed the architecture size ratchet
 (RegistryService 1011 -> 1026 lines); fixed by moving the selection out of the class.
+
+================================================================================
+## Documentation and online help: virtual entities and 0.10.0 refresh
+================================================================================
+
+Context: the virtual entity feature (Ontology → Studio → Import entity → Virtual, reference
+classes, automatic "Mapped in" bridge, Unlink) shipped with no help-center coverage and only
+partial user-guide coverage. Several 0.10.0 surfaces were also still described with removed
+features (OntoViz, Aggregate rules, the old Mapping menu paths, `/simulation/` page). This
+change is documentation and online help only; no application code changed.
+
+Changes:
+1. src/front/templates/partials/layout/help_modal.html — online help: Workflow (Import entity
+   modes, Sanity Checks, Simple / Complex rules, Build tabs, virtual-entity mapping and Explorer
+   notes), Feature Guide ("Virtual entities" card, IF-THEN card), Glossary ("Virtual entity",
+   "Unlink", Bridge, IF-THEN), FAQ (faq12: reuse an entity from another context), Troubleshooting
+   (virtual attributes empty in the Explorer; "Nothing to map here").
+2. docs/user-guide.md — Import entities from another context (modes table, Copy / Keep existing /
+   Virtual / Rename); "Virtual entities" section rewritten (Studio, Mapping, Explorer, limitations);
+   Aggregate-rule sentence removed; OntoViz references replaced by Ontology Studio; menu paths
+   and "Domain" → "Context" UI wording corrected; forward-only pattern walk sentence.
+3. docs/advanced_features.md — importedFrom keys (instance_base, segment), reference class rules,
+   "Virtual entity instance" node-type row.
+4. docs/architecture.md — "Ontology Studio Canvas Architecture" replaces the OntoViz component
+   section; "Ontology modelling reference" replaces the standalone OntoViz editor section;
+   new "Virtual entities (reference classes)" section; Simulation route table labelled internal
+   vs external (`/api/v1/simulations`) with the real paths.
+5. docs/development.md — OntoViz library section and license row removed (no longer shipped);
+   virtual-entity module table in the code map; simulation router listed; Design sidebar group.
+6. docs/api.md — internal entity-import routes (catalog, import, unlink) with request and response
+   shapes; virtual-entity note on `GET /api/v1/digitaltwin/nodes/context`.
+7. docs/mcp.md — virtual-entity note in "Hopping across domains" (derived "Mapped in" bridge).
+8. docs/intelligence.md — what forward-only walks mean for an entity type that is only a target;
+   hub pruning counts outgoing relationships; menu names.
+9. docs/getting-started.md, docs/examples.md — Mapping location and tabs, Apply button, Validate
+   buttons removed (they do not exist), Load lands on Context → Home, R2RML export path, one
+   sentence on virtual entities in the first steps.
+10. docs/product.md — OntoViz mentions replaced by Ontology Studio.
+11. docs/README.md — "What's new in 0.10.0" row for virtual entities; Architecture row links the
+    Studio section.
+12. README.md — "What's new" bullet for virtual entities; OntoViz → Ontology Studio; menu paths
+    fixed (Ontology → Generate; Graph → Mapping → Auto-Map).
+13. releases/ReleaseNotes_V0.10.0.md — new "Virtual entities" section (features and known limits).
+
+Not changed (follow-ups found while checking):
+- The virtual-entity notice in src/front/static/ontology/js/ontology-shared-panels.js (~line 796)
+  says "Unlink it (Links tab)"; Unlink is actually in Model → Bridges. Code text left as is.
+- `.cursor/10-entity-panel-matrix.mdc` is not an entity-panel matrix (it holds the error-handling
+  and logging rules), so the matrix row for the virtual-entity badge / Unlink was not added.
+- docs/contributing.md, docs/images/architecture-overview.svg, src/front/templates/about.html and
+  a few code comments still mention OntoViz.
+- docs/screenshots/Ontology-design.png still shows the removed "Groups" sidebar item.
+- GET /api/v1/domain/classes lists authored bridges only (the derived "Mapped in" bridge is only
+  on the internal and MCP paths).
+
+Modified files:
+- src/front/templates/partials/layout/help_modal.html
+- docs/user-guide.md
+- docs/advanced_features.md
+- docs/architecture.md
+- docs/development.md
+- docs/api.md
+- docs/mcp.md
+- docs/intelligence.md
+- docs/getting-started.md
+- docs/examples.md
+- docs/product.md
+- docs/README.md
+- README.md
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12617 passed, 335 skipped, 8 deselected
+(no code change; help-center contract tests under tests/units/front pass).
+
+================================================================================
+## Follow-up fixes: stale labels and OntoViz leftovers
+================================================================================
+
+Context: fixes for the items left open after the documentation refresh above.
+
+Changes:
+1. src/front/static/ontology/js/ontology-shared-panels.js — the virtual-entity notice points to
+   "Model tab, Bridges section" for Unlink (it said "Links tab"); the relationship panel label
+   "Source (Context)" is now "Source" (the select lists entity classes).
+2. src/front/static/query/js/query-sigmagraph.js — Explorer Entity Info row label "Domain" is now
+   "Context" (0.10.0 user-facing terminology).
+3. src/front/templates/partials/domain/_domain_pages.html — the Genie Pages table columns
+   "Domain" are now "Context" (both tables).
+4. src/front/templates/about.html — "Visual OntoViz design canvas" is now "Visual Ontology Studio
+   design canvas".
+5. OntoViz mentions removed from comments and stylesheet notes: src/front/static/global/js/permissions.js,
+   src/front/static/global/js/version-check.js, src/front/static/ontology/js/ontology-map.js,
+   src/front/static/ontology/css/ontology-map.css, src/front/static/global/css/main.css.
+6. docs/contributing.md — removed the `--ovz-*` token sentence (no such tokens remain).
+7. docs/images/architecture-overview.svg — diagram labels "OntoViz" replaced by "Ontology Studio (D3)"
+   and "Studio Designer".
+8. tests/units/front/test_explorer_detail_sections.py — contract assertion updated to the "Context" row label.
+
+Modified files:
+- src/front/static/ontology/js/ontology-shared-panels.js
+- src/front/static/query/js/query-sigmagraph.js
+- src/front/templates/partials/domain/_domain_pages.html
+- src/front/templates/about.html
+- src/front/static/global/js/permissions.js
+- src/front/static/global/js/version-check.js
+- src/front/static/ontology/js/ontology-map.js
+- src/front/static/ontology/css/ontology-map.css
+- src/front/static/global/css/main.css
+- docs/contributing.md
+- docs/images/architecture-overview.svg
+- tests/units/front/test_explorer_detail_sections.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12617 passed, 335 skipped, 8 deselected.
+
+================================================================================
+## Virtual entities: bridge row, classes API, stale-snapshot diagnostics, matrix rule
+================================================================================
+
+Context: closes the open items after the documentation refresh. Decisions taken with the
+maintainer: hide the derived bridge when a manual bridge covers the same target; expose the
+derived bridge in the classes API; implement both not-shipped follow-ups; recapture the Studio
+screenshot; add a dedicated entity-panel matrix rule.
+
+Changes:
+1. src/front/static/ontology/js/ontology-shared-panels.js — the derived "Mapped in <context>" row
+   of the virtual-entity Bridges section is hidden when a manual bridge already targets the same
+   context and class (`_manualBridgeCoversReference`). The manual bridge wins in Explorer, MCP and
+   the classes API, so the panel now matches them.
+2. src/api/routers/domains.py — `GET /domain/classes` runs each class's bridges through
+   `NodeContextService.class_bridge_entries` + `enrich_bridge_targets`, so the derived bridge of a
+   virtual-entity class is listed (with `auto: true`). Previously only authored bridges were returned.
+   MCP `describe_entity` ingests the same response, so its `[Context]` block now lists it too.
+3. src/back/objects/ontology/EntityImport.py — new `EntityImport.snapshot_warnings(ontology, sources)`
+   and module helper `_stale_detail(...)`: for each virtual entity, compare the frozen `importedFrom`
+   instance base and segment with the source context's current ontology; report a warning when the
+   source entity is gone, the base moved, or the segment changed; a source that could not be read is
+   reported as a warning too.
+4. src/api/routers/internal/mapping.py — `GET /mapping/diagnostics` loads each source context once
+   (`_reference_snapshot_rows`, `RegistryService.from_context` + `load_latest_domain_data`) and appends
+   the stale rows through `_append_snapshot_rows`, which extends `entities` and keeps the summary
+   (`total`, `ok`, `warnings`, `errors`) in step. `Mapping.run_diagnostics` is intentionally unchanged:
+   the class and the function are frozen in the architecture size baseline.
+5. .cursor/13-entity-panel-matrix.mdc (new) — Entity Panel Matrix rule (priority 79): key files per
+   panel, tabs, state matrix, derived-bridge rule, Mapping map and Explorer touch points, and the
+   checklist to follow when a panel changes.
+6. .cursorrules — rule list gains `13. 13-entity-panel-matrix.mdc`.
+7. CLAUDE.md — imports `@./.cursor/13-entity-panel-matrix.mdc` after the AI-feature rule.
+   Note: `.cursor/10-entity-panel-matrix.mdc` keeps its historical name; it holds the
+   error-handling and logging rules, not the panel matrix.
+8. docs/user-guide.md, docs/architecture.md, docs/api.md, docs/mcp.md, releases/ReleaseNotes_V0.10.0.md —
+   removed the "not shipped yet" limits (stale-snapshot warning, *Mapped in* line in the Mapping
+   dialog); documented the Diagnostics snapshot check, the hidden derived row, and the
+   `/domain/classes` derived entry.
+9. docs/images/Ontology-design.png — Studio screenshot recaptured (1680x1000, no Groups item).
+   Captured from the local dev server; no deployed data involved.
+
+Tests:
+10. tests/units/front/test_virtual_entity_panel_ui.py — `test_unlink_notice_points_to_the_model_tab_bridges_section`,
+    `test_derived_bridge_row_yields_to_a_manual_bridge_to_the_same_target`.
+11. tests/units/api/test_domain_classes_endpoint.py — `test_virtual_class_exposes_its_derived_mapped_in_bridge`.
+12. tests/units/ontology/test_entity_import.py — `TestSnapshotWarnings` (5 tests).
+13. tests/units/api/test_mapping_reference_snapshots.py (new) — `TestReferenceSnapshotRows` (3 async tests)
+    and `TestAppendSnapshotRows` (2 tests).
+14. tests/units/mapping/test_mapping_service.py — no change in the end (a first `extra_entity_results`
+    test was removed with the revert above).
+
+Not changed (noted for follow-up):
+- src/front/static/mapping/js/mapping-entity-modal.js — `openEntityMappingModal` / `viewEntityMapping`
+  have no callers and no template (`addEntityMappingModal`); candidates for removal.
+- src/front/static/ontology/js/ontology-persistence.js — one historical OntoViz comment kept on purpose.
+
+Modified files:
+- src/front/static/ontology/js/ontology-shared-panels.js
+- src/api/routers/domains.py
+- src/back/objects/ontology/EntityImport.py
+- src/api/routers/internal/mapping.py
+- .cursor/13-entity-panel-matrix.mdc (new)
+- .cursorrules
+- CLAUDE.md
+- docs/user-guide.md
+- docs/architecture.md
+- docs/api.md
+- docs/mcp.md
+- releases/ReleaseNotes_V0.10.0.md
+- docs/images/Ontology-design.png
+- tests/units/front/test_virtual_entity_panel_ui.py
+- tests/units/api/test_domain_classes_endpoint.py
+- tests/units/ontology/test_entity_import.py
+- tests/units/api/test_mapping_reference_snapshots.py (new)
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12630 passed, 335 skipped, 8 deselected.
+Architecture size budget (tests/units/architecture) passes. A first attempt that added an
+`extra_entity_results` parameter to `Mapping.run_diagnostics` broke the frozen size budget and was
+reverted in favour of the route-level helper.
+
+================================================================================
+## Studio screenshot re-captured
+================================================================================
+
+Context: the Studio screenshot used in the README and the architecture guide is replaced by a
+fresh capture of the current Ontology Studio, taken from the local dev server (Playwright,
+viewport 1680x1000, `/ontology/?section=map`, Studio sidebar entry `data-section="map"`).
+
+Changes:
+1. docs/screenshots/Ontology-design.png — replaced with the new capture (1680x1000).
+2. README.md — alt text of the Studio image now says "the details panel on the right" (the
+   panel is empty in the capture; no entity is selected).
+
+Modified files:
+- docs/screenshots/Ontology-design.png
+- README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: no code change in this step; the last full run remains
+uv run --frozen pytest -q -m "not scenario" — 12630 passed, 335 skipped, 8 deselected.
+
+================================================================================
+Global code review — version-order fixes, dead compat symbols, review follow-ups
+================================================================================
+
+Context:
+Repository-wide code review following `.claude/skills/code-review/SKILL.md`
+(guardrails, rule compliance, duplication, dead code, session-data audit, tests,
+documentation). Only small, behaviour-safe fixes were applied; larger refactors are
+listed as a plan below and in the review report.
+
+Changes:
+1. src/back/objects/registry/RegistryService.py — `list_versions_sorted` now sorts with
+   the tolerant `_version_sort_key` (a malformed version key such as "draft" used to
+   raise `ValueError` and break `get_latest_version` / `load_latest_domain_data`).
+2. src/back/objects/registry/RegistryService.py — `_extract_latest_ontology` picks the
+   highest *numeric* version (it sorted keys as strings, so "9" beat "10").
+3. src/back/core/reasoning/__init__.py — removed the unused aliases `get_builtin`,
+   `all_builtins`, `builtins_by_category` (no caller in src/ or tests/).
+4. src/back/core/graph_analysis/__init__.py — removed the unused compat wrappers
+   `cohort_class_uri`, `from_rule_predicate`, `cohort_size_predicate`.
+5. src/back/objects/ontology/EntityImport.py — dropped the unused `cls` parameter of
+   `_stale_detail`.
+6. tests/units/mapping/test_mapping_service.py — reverted a stray trailing blank line.
+7. tests/units/registry/test_registry_version_order.py (new) — numeric latest version,
+   malformed version tolerance, numeric `_extract_latest_ontology`.
+8. docs/sphinx/api/*.rst (local only, `docs/sphinx/` is git-ignored) — 17 moved-module
+   paths updated; 13 targets for deleted modules (SWRL engines, pitfalls, GraphDBBackend,
+   DeltaFlatStore) still need a rewrite.
+
+Plan (not applied, needs approval):
+- Move `_reference_snapshot_rows` / `_append_snapshot_rows` out of
+  api/routers/internal/mapping.py into `EntityImport`; add a public
+  `RegistryService.load_latest_ontology(name)` and drop the three route-level calls to
+  the private `_extract_latest_ontology`.
+- Remove ~95 backward-compat aliases in package `__init__.py` files (helpers, databricks,
+  search_cache, graphql, industry/*, w3c/*), updating callers in the same change.
+- Extract the duplicated OWL→RDFS fallback in `ontology/Import.py` (3 copies), the
+  streaming-agent queue boilerplate in dtwin.py / simulation.py (3 copies, ad-hoc
+  `asyncio.create_task`), the version sort key (6 copies), and the JS HTML-escape
+  helpers (15 definitions).
+- Replace `{"success": False, ...}` envelopes in back/objects (DesignAutofix,
+  autofix_apply, EditLockService, Bootstrap, GraphEngineLakebaseSettings).
+
+Modified files:
+- src/back/objects/registry/RegistryService.py
+- src/back/core/reasoning/__init__.py
+- src/back/core/graph_analysis/__init__.py
+- src/back/objects/ontology/EntityImport.py
+- tests/units/mapping/test_mapping_service.py
+- tests/units/registry/test_registry_version_order.py (new)
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12633 passed, 335 skipped,
+8 deselected. tests/units/architecture — 11 passed.

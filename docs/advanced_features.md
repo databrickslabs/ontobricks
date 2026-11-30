@@ -158,9 +158,13 @@ Databricks/product layer.
 | `ontobricks:GlobalRule` + `ruleName` | ontology | Graph-wide DQ (`requireLabels`, `noOrphans`) |
 | `ontobricks:IfThenRule` + `antecedent` / `consequent` | ontology | Rule text |
 
-Session-only (not always OWL): `importedFrom` on entities copied from another
-domain, and `reference: true` on entities linked to another domain (mapped in
-the source context; the bridge is derived, not stored).
+Session-only (not always OWL): `importedFrom` on entities imported from another
+context, and `reference: true` on virtual entities (mapped in the source
+context; the *Mapped in \<context\>* bridge is derived at read time, never
+stored). `importedFrom` holds `domain`, `version` and the source class `uri`;
+on a virtual entity it also holds the frozen `instance_base` and `segment`
+the source context mints instance IRIs with. Unlink drops `reference` and keeps
+`importedFrom`.
 
 Default ontology base URI (when Settings has not overridden it):
 `https://databricks-ontology.com/`.
@@ -197,7 +201,7 @@ Mapped individuals are **not** the class IRI. R2RML always mints:
 {base_uri}{ClassLocalName}/{id_column_value}
 ```
 
-With **Instance IRI scope = Per hierarchy** (Domain → General), `ClassLocalName` is the root of the class's designer `parent` chain, so `Azienda ⊂ Parte` mints `…#Parte/{id}`. Classes without a parent are unchanged.
+With **Instance IRI scope = Per hierarchy** (Context → Configuration → Backend), `ClassLocalName` is the root of the class's designer `parent` chain, so `Azienda ⊂ Parte` mints `…#Parte/{id}`. Classes without a parent are unchanged.
 
 Example: `https://databricks-ontology.com/MyOrg#Customer/C-42`
 
@@ -233,6 +237,7 @@ The explorer is a **projection** of triples:
 | **Inferred** | Triples from OWL-RL / Simple (IF-THEN) / Complex (SPARQL) rules; shown with provenance, can be purged |
 | **Group collapse** | UI grouping of types that share an `ontobricks:isGroup` class |
 | **External / imported class** | Badge when the class IRI is outside the domain namespace |
+| **Virtual entity instance** | Object of a local relationship whose IRI starts with a reference class's `{instance_base}{segment}/`; it has no `rdf:type` (nor attributes) in this graph, so the Explorer types it from that prefix |
 
 `rdf:type` and `rdfs:label` are treated as **infra predicates**, not business
 relationships.
@@ -302,14 +307,20 @@ Implementation: `OntologyRdfExtras` (`CONSUMED_PREDICATES` +
   minted OWL `name`, and unique normalized labels.
 - **Industry import** (FIBO / CDISC / IOF / FHIR) goes through the same
   parser; conflict merge keys are **URI then name**.
-- **Cross-domain import** keeps source IRIs (rename rewrites the local
-  name under the source namespace), skips name collisions, keeps
-  icon/description/parent, records `importedFrom`. Mappings, rules,
-  constraints, and groups are **not** copied.
+- **Cross-context import** (Studio → **Import entity**) keeps source IRIs
+  (rename rewrites the local name under the source namespace), keeps the
+  existing entity on a name collision unless you pick **Rename** or
+  **Virtual**, keeps attributes/icon/description/parent, records
+  `importedFrom`. Mappings, rules, constraints, and groups are **not** copied.
 - **Virtual** entities (per-entity choice on the same import) are created in this
-  context as reference classes, or convert the same-named local class: their R2RML
-  instances are minted in the source namespace, no local TriplesMap is emitted,
-  and the bridge is derived from the snapshot.
+  context as reference classes, or convert the same-named local class. They are
+  read-only here and refuse an entity mapping. Relationships to and from them
+  are created and mapped here. R2RML emits no TriplesMap for the reference class
+  (an existing local entity mapping becomes inactive), keeps the relationship
+  mappings, and mints the virtual end as `{instance_base}{segment}/{id}` from
+  the snapshot, so both contexts share one IRI per instance. The
+  *Mapped in \<context\>* bridge is derived from the snapshot; a manual bridge
+  to the same context and class suppresses it.
 - **Class actions and virtual attributes** take exactly one parameter: the
   entity local ID extracted from the instance URI.
 - **Dashboard parameters** may bind to `__ID__` (local ID) or to a class

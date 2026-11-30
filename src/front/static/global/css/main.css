@@ -181,7 +181,7 @@ body {
     padding: 0.2rem 1rem;
     min-height: 0;
     position: relative;
-    z-index: 1050; /* Above OntoViz elements */
+    z-index: 1050; /* Above the Ontology Studio canvas */
 }
 
 .navbar .dropdown-menu {
@@ -566,7 +566,7 @@ body {
     border-bottom: 0 !important;
     padding: 0;
     position: relative;
-    z-index: 1050; /* Above OntoViz elements */
+    z-index: 1050; /* Above the Ontology Studio canvas */
     min-height: 0;
     box-shadow: none;
 }

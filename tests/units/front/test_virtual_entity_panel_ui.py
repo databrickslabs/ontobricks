@@ -54,3 +54,18 @@ def test_unlink_reopens_the_panel_as_editable():
 def test_auto_icons_leave_virtual_entities_alone():
     body = _function(_read(MAP_JS), "async function autoAssignEntityIcons()")
     assert "filter(cls => !cls.reference)" in body
+
+
+def test_unlink_notice_points_to_the_model_tab_bridges_section():
+    js = _read(PANELS)
+    assert "Unlink it (Model tab, Bridges section)" in js
+    assert "Links tab" not in js
+
+
+def test_derived_bridge_row_yields_to_a_manual_bridge_to_the_same_target():
+    js = _read(PANELS)
+    body = _function(js, "function renderSharedEntityBridges(")
+    assert "_manualBridgeCoversReference(sharedPanelReference)" in body
+    helper = _function(js, "function _manualBridgeCoversReference(")
+    assert "target === (ref.domain || '')" in helper
+    assert "b.target_class_uri === classUri" in helper

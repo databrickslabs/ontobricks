@@ -74,37 +74,12 @@ COHORT_SIZE_FRAGMENT = CohortVocabulary.COHORT_SIZE_FRAGMENT
 COHORT_PATH_FRAGMENT = CohortVocabulary.COHORT_PATH_FRAGMENT
 
 
-def cohort_class_uri(base_uri: str) -> str:
-    """Return the ``Cohort`` class URI for a given domain.
-
-    Backward-compatible wrapper around
-    :meth:`CohortVocabulary.cohort_class`.
-    """
-    return CohortVocabulary.cohort_class(base_uri)
-
-
 def in_cohort_predicate(base_uri: str) -> str:
     """Return the ``inCohort`` predicate URI for a given domain.
 
     Backward-compatible wrapper around :meth:`CohortVocabulary.in_cohort`.
     """
     return CohortVocabulary.in_cohort(base_uri)
-
-
-def from_rule_predicate(base_uri: str) -> str:
-    """Return the ``fromRule`` predicate URI for a given domain.
-
-    Backward-compatible wrapper around :meth:`CohortVocabulary.from_rule`.
-    """
-    return CohortVocabulary.from_rule(base_uri)
-
-
-def cohort_size_predicate(base_uri: str) -> str:
-    """Return the ``cohortSize`` predicate URI for a given domain.
-
-    Backward-compatible wrapper around :meth:`CohortVocabulary.cohort_size`.
-    """
-    return CohortVocabulary.cohort_size(base_uri)
 
 
 def cohort_uri_prefix(base_uri: str, rule_id: str) -> str:
@@ -172,10 +147,7 @@ __all__ = [
     "FROM_RULE_FRAGMENT",
     "COHORT_SIZE_FRAGMENT",
     "COHORT_PATH_FRAGMENT",
-    "cohort_class_uri",
     "in_cohort_predicate",
-    "from_rule_predicate",
-    "cohort_size_predicate",
     "cohort_uri_prefix",
     "cohort_uri",
 ]

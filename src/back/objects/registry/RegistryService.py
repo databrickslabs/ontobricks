@@ -400,9 +400,8 @@ class RegistryService:
         """Return the ontology dict from the latest version in a domain document."""
         versions = doc.get("versions")
         if versions:
-            latest_key = sorted(versions.keys(), reverse=True)
-            if latest_key:
-                return versions[latest_key[0]].get("ontology", {})
+            latest = max(versions, key=RegistryService._version_sort_key)
+            return versions[latest].get("ontology", {})
         return doc.get("ontology", {})
 
     def list_mcp_domains(
@@ -541,7 +540,7 @@ class RegistryService:
         ok, versions, _ = self.list_versions(folder)
         if not ok:
             return []
-        versions.sort(key=lambda v: [int(x) for x in v.split(".")], reverse=reverse)
+        versions.sort(key=self._version_sort_key, reverse=reverse)
         return versions
 
     def get_latest_version(self, folder: str) -> Optional[str]:

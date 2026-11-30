@@ -28,6 +28,7 @@ Operator guides for this version.
 | Typed SPARQL value FILTERs compiled to SQL | [User Guide](user-guide.md#sparql-playground) |
 | Graph DB cloisonnement (capability interfaces per engine family) | [Architecture](architecture.md#backend-capability-and-object-lifecycle), [Graph backends](backend.md#engine-integration) |
 | MCP end-user identity forwarding, graph tools without sticky session | [MCP](mcp.md) |
+| Virtual entities: import entities from another context as Copy or Virtual; bridge derived automatically; Unlink | [User Guide](user-guide.md#virtual-entities), [Architecture](architecture.md#virtual-entities-reference-classes) |
 
 The in-app Help Center serves these same files. [ontobricks.org](https://ontobricks.org/)
 mirrors the last published `master` snapshot and stays on the previous
@@ -58,7 +59,7 @@ Each domain picks a graph engine ([Lakebase](https://docs.databricks.com/aws/en/
 | Guide | What you'll find |
 |-------|------------------|
 | [Graph backends](backend.md) | [Lakebase graph store](backend.md#lakebase-graph-store) (Postgres schema, write modes, bootstrap), [Neo4j backend](backend.md#neo4j-backend) (Aura / Community / Enterprise), [engine integration](backend.md#engine-integration) (backend contract, UC layout, [query optimizations](backend.md#graph-query-optimizations)) |
-| [Architecture](architecture.md) | System design, standards ([SHACL data quality](architecture.md#shacl-data-quality), RDF, OWL, R2RML, SPARQL, JSON-LD), agents, OntoViz, [Lakehouse UC objects](architecture.md#lakehouse-unity-catalog-objects), [data access engine map](architecture.md#data-access-engine-map) |
+| [Architecture](architecture.md) | System design, standards ([SHACL data quality](architecture.md#shacl-data-quality), RDF, OWL, R2RML, SPARQL, JSON-LD), agents, [Ontology Studio canvas](architecture.md#ontology-studio-canvas-architecture), [Lakehouse UC objects](architecture.md#lakehouse-unity-catalog-objects), [data access engine map](architecture.md#data-access-engine-map) |
 | [API](api.md) | External REST & GraphQL, internal REST |
 
 ## Deploy & develop

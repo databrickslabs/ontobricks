@@ -793,7 +793,7 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     
     const _eTab = ENTITY_PANEL_TABS.includes(_entityPanelActiveTab) ? _entityPanelActiveTab : 'details';
     const virtualNotice = cls?.reference
-        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to <strong>${escapeHtml((cls.importedFrom || {}).domain || 'another context')}</strong> and cannot be edited here. Unlink it (Links tab) to edit it locally.</div>`
+        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to <strong>${escapeHtml((cls.importedFrom || {}).domain || 'another context')}</strong> and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally.</div>`
         : '';
     body.innerHTML = `
         ${virtualNotice}
@@ -2770,8 +2770,9 @@ function renderSharedEntityBridges(viewOnly = false) {
     const container = panelGetById('sharedEntityBridgesContent');
     if (!container) return;
 
-    const derived = sharedPanelReference ? _referenceBridgeRow(sharedPanelReference) : '';
-    const total = sharedPanelBridges.length + (sharedPanelReference ? 1 : 0);
+    const derivedShown = !!sharedPanelReference && !_manualBridgeCoversReference(sharedPanelReference);
+    const derived = derivedShown ? _referenceBridgeRow(sharedPanelReference) : '';
+    const total = sharedPanelBridges.length + (derivedShown ? 1 : 0);
     _updatePanelSection('sharedEntityBridges', { count: total });
     if (total > 0) {
         container.innerHTML = derived + sharedPanelBridges.map((bridge, idx) => {
@@ -2785,6 +2786,21 @@ function renderSharedEntityBridges(viewOnly = false) {
     } else {
         container.innerHTML = panelEmptyState('No bridges to other contexts yet.', 'Add a bridge', 'openBridgeSelectorModal()', viewOnly);
     }
+}
+
+/**
+ * True when a manual bridge already targets the reference's (context, class).
+ * Mirrors NodeContextService.reference_bridge: the manual bridge wins and the
+ * derived "Mapped in" row is not shown.
+ */
+function _manualBridgeCoversReference(ref) {
+    const name = sharedPanelOriginalName;
+    const classUri = ref.uri || '';
+    return sharedPanelBridges.some(b => {
+        const target = b.target_domain || b.target_project || '';
+        return target === (ref.domain || '') &&
+            (b.target_class_uri === classUri || b.target_class_name === name);
+    });
 }
 
 /**
@@ -3827,7 +3843,7 @@ async function renderRelationshipForm(panel, prop, viewOnly = false) {
                     <input type="text" class="form-control form-control-sm" id="sharedRelLabel" value="${escapeHtml(prop?.label || prop?.name || '')}" ${disabled} placeholder="Defaults to ID if empty">
                 </div>
                 <div class="mb-3">
-                    <label for="sharedRelDomain" class="form-label">Source (Context) <span class="text-danger">*</span></label>
+                    <label for="sharedRelDomain" class="form-label">Source <span class="text-danger">*</span></label>
                     <select class="form-select form-select-sm" id="sharedRelDomain" ${disabled} required>
                         <option value="">-- Select --</option>${classOptions}
                     </select>

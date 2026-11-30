@@ -218,7 +218,7 @@ Details: `.cursor/11-frontend-design.mdc`.
 
 - No inline CSS or JavaScript in templates. Assets under `src/front/static/<area>/{js,css}/`.
 - HTML routes return `TemplateResponse` only — no business logic, no JSON.
-- Design tokens: `--db-*` in `main.css` for the app shell; `--ovz-*` only inside OntoViz. Do not hard-code colours that have a token.
+- Design tokens: `--db-*` in `main.css` for the app shell. Do not hard-code colours that have a token.
 - Never `alert()` / `confirm()` / `prompt()`. Use `showConfirmDialog` / `showDeleteConfirm` / `showNotification` in `front/static/global/js/utils.js`.
 - Cache busting: `?v={{ asset_version }}` on `<script>` and `<link>`. CSRF: state-changing requests send `X-CSRF-Token`; tests set `CSRF_DISABLED=1`.
 

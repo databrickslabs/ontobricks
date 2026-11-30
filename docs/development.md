@@ -146,26 +146,16 @@ These packages are used by the MCP server (`src/mcp-server/`) which runs as a se
 
 ### Local/Bundled Libraries
 
-#### OntoViz
-
-| Property | Value |
-|----------|-------|
-| **Name** | OntoViz |
-| **Version** | 1.0.0 |
-| **Location** | `src/front/static/global/ontoviz/ontoviz.js`, `src/front/static/global/ontoviz/css/` |
-| **Description** | Custom entity-relationship visual editor for ontology design |
-| **License** | [Databricks License](../LICENSE.txt) |
-| **Author** | OntoBricks Team |
-
-OntoViz is a lightweight, self-contained library for creating and managing ER diagrams. It provides:
-- Drag-and-drop entity creation
-- Visual relationship connections with direction control (forward, reverse, bidirectional)
-- **Inheritance links** for class hierarchies (rdfs:subClassOf)
-- Entity attributes management with inherited properties display
-- Auto-layout algorithms (grid and force-directed)
-- Zoom and pan controls
-- Minimap navigation
-- JSON serialization for persistence
+No front-end library is vendored. The former OntoViz editor was removed in
+0.10.0; **Ontology → Studio** is first-party page code built on D3.js
+(`src/front/static/ontology/js/ontology-map.js`, styles in
+`src/front/static/ontology/css/ontology-map.css`, template
+`src/front/templates/partials/ontology/_ontology_map.html`). It provides:
+- Entity creation from the canvas context menu (opens the entity panel)
+- Relationship and inheritance creation by connection mode (right-click an entity, click the target)
+- Business View filter, entity groups (collapse/expand), multi-select and entity search
+- **Import entity** from another context (copy or virtual — `ontology-entity-import.js`)
+- Zoom, pan, auto-layout, dot grid, and debounced layout auto-save
 
 ---
 
@@ -254,7 +244,7 @@ Provides the visual foundation for OntoBricks UI including:
 
 #### D3.js
 
-Used for data-driven DOM manipulation and graph data processing in the Knowledge Graph page:
+Powers the Ontology Studio canvas and the Mapping visual graph, and handles data-driven DOM manipulation and graph data processing in the Knowledge Graph page:
 - Data array processing for graph node and link construction
 - SVG element management
 - Force simulation utilities
@@ -319,7 +309,6 @@ new gridjs.Grid({
 
 | License | Packages |
 |---------|----------|
-| **Databricks License** | OntoViz (first-party OntoBricks component) |
 | **MIT** | FastAPI, pydantic, pydantic-settings, Bootstrap, Bootstrap Icons, Sigma.js, Graphology, Grid.js, Chart.js, strawberry-graphql, pytest, pytest-asyncio, pytest-cov, black, flake8 |
 | **BSD-3-Clause** | Uvicorn, Starlette, Jinja2, itsdangerous, RDFLib, python-dotenv, httpx, NetworkX |
 | **Apache-2.0** | databricks-sql-connector, databricks-sdk, pyarrow, python-multipart, aiofiles, requests, fastmcp, MLflow, pyshacl, responses, playwright |
@@ -767,7 +756,7 @@ Fast tests that fetch pages via the Starlette `TestClient` and verify DOM struct
 | Home `/` | Hero (logo, `OntoBricks` title, tagline); two launch tiles (Contexts, My tasks) that open the Registry modal (`?section=domains\|tasks`); the Context ecosystem canvas (every context + bridges + virtual links, resizable height) sits directly under the tiles, with a spinner while it loads |
 | Settings `/settings` | Connection form, host/token/warehouse displays, Test Connection button, base URI field, Save button |
 | Settings `/settings` | Databricks/Global/backends config; Admin → Teams; Automation (Scheduler, Runs — admin only, all domains); Developer → API |
-| Ontology `/ontology` | Sidebar section groups: Ontology Editor (General, Import, Generate, Studio, Groups, Business Views, Entities, Relationships, Sanity Checks), Advanced (Data Quality, Business Rules, Expr. & Axioms); General tabs (Informations, OWL, with **Download**); section divs, OntoViz script |
+| Ontology `/ontology` | Home landing; sidebar section groups: Design (General, Import, Generate, Studio, Entities, Relationships, Sanity Checks), Advanced (Data Quality, Business Rules, Expr. & Axioms); General tabs (Informations, OWL, with **Download**); section divs, Studio D3 script (`ontology-map.js`) |
 | Mapping `/mapping` | Graph → Management → Mapping (Informations, Visual, List tabs); toolbar Import / Export (R2RML); Auto-Map and Diagnostics modals; mapping-core.js, mapping-import.js, mapping-r2rml.js |
 | Domain `/domain` | Sidebar with section links (General, Versions, Publication, Data Assets, Documents, My Tasks, Discussions, Cockpit, Audit trail), section divs |
 | Knowledge Graph `/dtwin/` | Sidebar section groups: Management (Build with Build/Runs tabs, Overview), Navigation (Explorer, Query, Chat), Compute (Data Quality, Business rules); Sigma.js script |
@@ -1403,10 +1392,24 @@ back/objects/
 ├── registry/         <- UC domain registry, permissions, scheduled builds, gitsync/ GitHub mirror
 ├── session/          <- HTTP session storage, domain state, instance config
 ├── domain/           <- Session-scoped UC/metadata/layout operations
-├── ontology/         <- Ontology domain class
+├── ontology/         <- Ontology domain class (+ ClassModel, EntityImport, ReferenceClass)
 ├── mapping/          <- Mapping domain class
-└── digitaltwin/      <- Knowledge Graph domain class
+└── digitaltwin/      <- Knowledge Graph domain class (node/: NodeContextService, VirtualEntityService)
 ```
+
+Virtual entities (reference classes) span these modules:
+
+| Module | Role |
+|--------|------|
+| `back/objects/ontology/EntityImport.py` | Studio **Import entity**: catalog, copy / link (`import_entities`), `unlink_reference` |
+| `back/objects/ontology/ReferenceClass.py` | Guards and helpers: `refuse_entity_mapping`, `refuse_edit`, `endpoint_check`, `for_instance_iri`, Auto-Map `virtual_entities` hint |
+| `back/objects/ontology/ClassModel.py` | `PROVENANCE_FIELDS` (`importedFrom`, `reference`) preserved on class edits |
+| `back/core/w3c/r2rml/InstanceIdentity.py` | `instance_segment` — class segment minted in instance IRIs (also drives the `hierarchy` identity scope) |
+| `back/core/w3c/r2rml/R2RMLGenerator.py` | No entity TriplesMap for reference classes; endpoints minted as `{instance_base}{segment}/{id}` |
+| `back/objects/digitaltwin/node/NodeContextService.py` | Derived `Mapped in <context>` bridge (`reference_bridge`, read-time only) |
+| `back/objects/digitaltwin/node/VirtualEntityService.py` | Reads a virtual entity's attributes from its source graph on demand |
+
+See [Architecture — Virtual entities](architecture.md#virtual-entities-reference-classes).
 
 #### 2.5 Backend core infrastructure (`src/back/core/`)
 
@@ -1452,9 +1455,9 @@ over REST, and the two packages cannot import each other.
 ```
 api/
 ├── routers/
-│   ├── v1.py, domains.py, digitaltwin.py   <- External API (/api/v1/*)
+│   ├── v1.py, domains.py, digitaltwin.py, simulation.py   <- External API (/api/v1/*)
 │   └── internal/                           <- Internal API (session-aware JSON)
-│       ├── home.py, settings.py, ontology.py, mapping.py, dtwin.py, domain.py, tasks.py
+│       ├── home.py, settings.py, ontology.py, mapping.py, dtwin.py, domain.py, simulation.py, tasks.py, …
 │       └── _helpers.py
 └── external_app.py
 ```
@@ -1530,7 +1533,7 @@ Custom Jinja helpers include **`url_for`** (static + `request.url_for`), a **`ra
 
 - HTML templates use Jinja2 with `base.html` and partial templates for modularity.
 - Templates must **NOT** contain inline CSS or JavaScript.
-- Treat the OntoViz JS/CSS as a reusable library across pages.
+- Keep Ontology Studio canvas code in `front/static/ontology/` (`ontology-map.js` / `ontology-map.css`); it is page code, not a shared library.
 - Put shared, reusable front-end code (CSS, JS, images) under `front/static/`.
 
 **JavaScript extraction procedure** (when moving inline JS out of templates):
@@ -1798,7 +1801,7 @@ All logging goes through `back/core/logging/LogManager`.
 
 - **Template Reuse**: Use base templates and partials to keep the UI modular and DRY.
 - **Static Assets**: Minimise inline scripts/styles. Reference external CSS/JS files for cacheability.
-- **Lazy Loading**: Load heavy visualisation libraries (OntoViz) only when needed.
+- **Lazy Loading**: Load heavy visualisation libraries (D3.js, Sigma.js) only on the pages that need them.
 
 ---
 

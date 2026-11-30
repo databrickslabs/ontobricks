@@ -922,6 +922,17 @@ returning several sets `message` instead of aggregating.
 > computed even with `compute_virtual_attributes=true`. The flags are simply
 > ignored rather than raising.
 
+**Virtual entities.** When the entity's class is a
+[virtual entity](user-guide.md#virtual-entities) (mapped in another context),
+`bridges` also carries a derived entry computed at read time and never stored:
+`target_domain` = the source context, `target_class_name` / `target_class_uri`
+= the source class, `label` = `"Mapped in <context>"`. An authored bridge to
+the same context and class replaces it, and it is dropped like any bridge
+when the source context is not API/MCP-visible. With `follow_bridges=true` the
+target traversal starts from the entity's exact IRI in the source graph. The
+node-context response carries no `auto` flag; the derived entry of
+[`GET /api/v1/domain/classes`](#get-apiv1domainclasses) carries `auto: true`.
+
 #### `POST /api/v1/digitaltwin/nodes/action`
 
 Invoke a class action on a node: a Unity Catalog function or a Databricks Job
@@ -1719,6 +1730,70 @@ POST /ontology/reset
 ```http
 GET /ontology/get-loaded-ontology
 ```
+
+#### Import entities from another context
+
+Backs the Studio **Import entity** modal ([Virtual entities](user-guide.md#virtual-entities),
+[architecture](architecture.md#virtual-entities-reference-classes)). The source is the
+latest registry version of another context; the loaded context is refused.
+
+```http
+GET /ontology/entity-import/domains/{domain_name}/catalog
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "domain": "customer360",
+  "version": "3",
+  "entities": [
+    {"name": "Customer", "label": "Customer", "emoji": "👤", "description": "",
+     "parent": "", "attributes": 4, "exists": true, "existing_mapped": false}
+  ],
+  "relationships": [{"name": "owns", "domain": "Customer", "range": "Contract"}]
+}
+```
+
+`exists` flags a same-named class in the loaded context; `existing_mapped` says
+that class already has an active entity mapping.
+
+```http
+POST /ontology/entity-import
+```
+
+**Request Body:**
+```json
+{
+  "domain": "customer360",
+  "entities": ["Contract"],
+  "links": ["Customer"],
+  "renames": {"Contract": "CustomerContract"}
+}
+```
+
+`entities` are copied (mapped in this context); `links` become virtual entities
+(`reference: true` plus an `importedFrom` snapshot). An entity cannot be in both
+lists, and linked entities cannot be renamed.
+
+**Response:**
+```json
+{
+  "success": true,
+  "imported": ["CustomerContract"],
+  "linked": ["Customer"],
+  "skipped": [],
+  "relationships": ["owns"],
+  "skipped_relationships": []
+}
+```
+
+```http
+POST /ontology/entity-import/unlink
+```
+
+**Request Body:** `{"entity": "Customer"}` — turns a virtual entity back into a
+local class (provenance is kept). **Response:** `{"success": true, "name": "Customer"}`.
 
 #### Save to Unity Catalog
 

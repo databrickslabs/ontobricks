@@ -341,3 +341,54 @@ class TestProvenanceSurvivesEdit:
         built = ClassModel.build_class_from_data({"name": "Address", "label": "Address"}, linked)
         assert built["reference"] is True
         assert built["importedFrom"] == linked["importedFrom"]
+
+
+class TestSnapshotWarnings:
+    """Diagnostics rows for virtual entities whose frozen source snapshot went stale."""
+
+    @staticmethod
+    def _virtual(snapshot_overrides=None, uri=f"{SRC}Customer"):
+        from back.objects.ontology.EntityImport import _normalized, _snapshot
+
+        source = _normalized(_source())
+        src_cls = next(c for c in source["classes"] if c["uri"] == uri)
+        snap = {"domain": "Sales", "version": "3", "uri": uri, **_snapshot(source, src_cls)}
+        snap.update(snapshot_overrides or {})
+        return {"name": "Customer", "uri": "http://tgt.org/onto#Customer", "label": "Customer",
+                "reference": True, "importedFrom": snap}
+
+    def test_fresh_snapshot_has_no_row(self):
+        ontology = {"classes": [self._virtual()]}
+        assert EntityImport.snapshot_warnings(ontology, {"Sales": _source()}) == []
+
+    def test_moved_instance_base_is_reported(self):
+        ontology = {"classes": [self._virtual({"instance_base": "http://old.org/onto/"})]}
+        rows = EntityImport.snapshot_warnings(ontology, {"Sales": _source()})
+        assert len(rows) == 1
+        row = rows[0]
+        assert row["status"] == "warning"
+        assert row["source"] == "Virtual: Sales"
+        assert row["ontology_class"] == "http://tgt.org/onto#Customer"
+        check = row["checks"][0]
+        assert check["check"] == "reference_snapshot"
+        assert "Virtual mode" in check["detail"]
+
+    def test_source_entity_gone_is_reported(self):
+        gone = _source()
+        gone["classes"] = [c for c in gone["classes"] if c["name"] != "Customer"]
+        ontology = {"classes": [self._virtual()]}
+        rows = EntityImport.snapshot_warnings(ontology, {"Sales": gone})
+        assert len(rows) == 1
+        assert "no longer exists" in rows[0]["checks"][0]["detail"]
+
+    def test_unreadable_source_is_reported_not_skipped(self):
+        ontology = {"classes": [self._virtual()]}
+        rows = EntityImport.snapshot_warnings(ontology, {})
+        assert len(rows) == 1
+        assert "Could not read context 'Sales'" in rows[0]["checks"][0]["detail"]
+
+    def test_local_and_copied_classes_are_ignored(self):
+        local = {"name": "Order", "uri": "http://tgt.org/onto#Order", "label": "Order"}
+        copied = {"name": "Person", "uri": "http://tgt.org/onto#Person", "label": "Person",
+                  "importedFrom": {"domain": "Sales", "uri": f"{SRC}Person"}}
+        assert EntityImport.snapshot_warnings({"classes": [local, copied]}, {}) == []

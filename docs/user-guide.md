@@ -155,7 +155,7 @@ OntoBricks follows a 3-step workflow:
 The unified top chrome (`#obSubnav`) is always visible (brand, Activity, User).
 Domain chrome inside it is mutually exclusive:
 
-- On **Settings** or **Home** with a loaded domain, it shows **Back to domain**
+- On **Settings** or **Home** with a loaded domain, it shows **Back to context**
   (`#settingsDomainReturnLink`) and hides the workspace rail.
 - On **Settings** or **Home** with no loaded domain, domain chrome stays hidden.
 - On workspace pages with a loaded domain, the right side shows Context + version,
@@ -171,7 +171,7 @@ Domain chrome inside it is mutually exclusive:
   redirect into Graph → Management → Mapping when a domain is loaded, or Home when not.
   Settings, About, and Home stay reachable without a domain.
 
-Clicking **Back to domain** opens the same Workspace Map modal used by the
+Clicking **Back to context** opens the same Workspace Map modal used by the
 domain context target. If JavaScript is unavailable, it safely falls back to
 `/domain/`.
 
@@ -259,7 +259,7 @@ If `Employé` inherits from `Personne` and `Personne` has `habiteÀ → Ville`, 
 
 **Instance IRI scope**
 
-By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), so a parent and a subclass mapped with the same ID become two separate nodes. Set **Domain → General → Instance IRI scope** to **Per hierarchy** to mint instance URIs from the root class instead (`…/Parte/{id}` for an `Azienda`). A parent and a subclass that share an ID then become one node carrying both types and all their relationships. Sibling subclasses under the same root must use distinct IDs, otherwise their instances merge; Graph → Build → Diagnostics flags mapped siblings with an `identity_scope` warning. Changing the scope requires rebuilding the Knowledge Graph.
+By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), so a parent and a subclass mapped with the same ID become two separate nodes. Set **Context → Configuration → Backend → Instance IRI scope** to **Per hierarchy** to mint instance URIs from the root class instead (`…/Parte/{id}` for an `Azienda`). A parent and a subclass that share an ID then become one node carrying both types and all their relationships. Sibling subclasses under the same root must use distinct IDs, otherwise their instances merge; Graph → Build → Diagnostics flags mapped siblings with an `identity_scope` warning. Changing the scope requires rebuilding the Knowledge Graph.
 
 **Select**
 
@@ -281,13 +281,28 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
 3. The view contains **only** the selected entities. Object-property and inheritance links are included only when **both** endpoints are selected. Neighbours are not pulled in.
 4. The app then switches to **Business Views** with that layout. Right-click a **single** entity still creates `Auto_<entityName>` plus that entity's 1-hop neighbourhood.
 
-**Import entities from another domain**
+**Import entities from another context**
 
 1. Click **Import entity** in the Studio header (hidden for viewers and read-only versions).
-2. Pick a **Source domain**. OntoBricks reads its latest version.
-3. Tick the entities to copy. The right column lists, for each ticked entity, its related entities (relationships, parent, children); tick any of them to import them too. The footer shows how many entities and relationships will be imported.
-4. Each ticked entity has a mode. **Copy** (default) imports a local copy that is mapped in this context. **Virtual** imports nothing: the entity stays in its source context and this context references it (it appears as a *reference* class, marked with a ↗ badge on the map). Use it when the entity already lives in another context and you want to reuse it rather than duplicate it; the bridge to that context is then automatic (see **Model → Bridges**). Entities whose name already exists in the current domain are flagged **Exists** and offer **Keep existing** (default, uses the existing entity as the endpoint of imported relationships), **Virtual** (the existing class becomes a reference) or **Rename** (imports the copy under a new name).
-5. Click **Import**. Virtual entities are recorded with `reference: true` and a snapshot of their source (`importedFrom`); the Model tab shows an automatic bridge row (*Mapped in \<domain\>*) with an **Unlink** button, which turns the entity back into a local class you can map here. A reference class cannot be mapped or edited in this context until it is unlinked: its Studio panel is fully read-only (green *Virtual entity* notice, every field frozen) and only **Unlink** is available; the icon auto-assign skips it, and the API refuses to update it. Copied entities keep their source URIs (a rename rewrites the local name under the source namespace), keep their attributes, icon, description and parent (when the parent is imported or already exists), and record their origin (`importedFrom`). Name collisions skip the copy unless you rename. A relationship is created when both endpoints are imported or already exist and the relationship name is free. Mappings, rules, constraints and groups are not imported.
+2. Pick a **Source context**. OntoBricks reads its latest version. The context you have open is not offered.
+3. Tick the entities to import. The right column lists, for each ticked entity, its related entities (relationships, parent, children); tick any of them to import them too.
+4. Each ticked entity has a mode:
+
+   | Mode | Shown when | What it does |
+   |------|------------|--------------|
+   | **Copy** (default) | The name is free here | Adds a local copy that you map in this context. |
+   | **Keep existing** (default) | The name already exists here (**Exists** badge) | Copies nothing; the existing entity is the endpoint of the imported relationships. |
+   | **Virtual** | Always | Adds a *reference* entity mapped in its source context (see [Virtual entities](#virtual-entities)). When the name already exists here, the local entity becomes the reference; if it was mapped, the modal warns that its local mapping becomes inactive (**Unlink** restores it). |
+   | **Rename** | The name already exists here | Copies the entity under a new name (prefilled with `<name>_<context>`). |
+
+   The footer reads *N entities, N virtual entities and N relationships will be added*.
+5. Click **Import**. A notification sums up the imported, virtual and relationship counts, and a second one lists what was kept or skipped.
+
+What is imported:
+
+- **Copies** keep their source URI (a rename rewrites the local name under the source namespace), their attributes, icon, description and parent (when the parent is imported or already exists here), and record their origin in `importedFrom`.
+- A **relationship** is created when both endpoints are imported or already exist here, at least one of them is new, and the relationship name is free. Relationships to and from a virtual entity are created too.
+- Mappings, rules, constraints and groups are not imported.
 
 ### Option B: Form-Based Interface
 
@@ -297,11 +312,11 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
 2. Enter an **Ontology Name** (e.g., "MyOrganization")
    - Used in the URI and file naming
 3. The **Base URI** is auto-generated from:
-   - The Default Base URI Domain (from Settings)
-   - The domain name
-   - Format: `{domain}/{DomainName}#`
+   - The **Default Base URI** (from Settings)
+   - The context name
+   - Format: `{default base URI}/{ContextName}#`
    - Example: `https://databricks-ontology.com/MyOrganization#`
-   - Toggle the **Custom** switch on the Domain page to enter a custom URI
+   - Toggle the **Custom** switch on **Context → Configuration** (Global tab) to enter a custom URI
 
 #### Add Classes (Entities)
 
@@ -326,8 +341,8 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
 2. Click **Add Property** button
 3. Enter:
    - **Name**: Relationship identifier (e.g., "worksIn", "manages")
-   - **Domain**: Select source entity from dropdown
-   - **Range**: Select target entity from dropdown
+   - **Source**: Select the source entity (OWL domain) from the dropdown
+   - **Target (Range)**: Select the target entity from the dropdown
    - **Direction**: Choose Forward, Reverse, or Bidirectional
 4. **Add Attributes**: Add relationship properties if needed
 5. Click **Apply** to write the relationship into the session
@@ -491,7 +506,7 @@ Rules to know before you save:
   derived, removals included, and keeps your manual overrides. The enabled
   removal rules hide their triples again on the next reasoning run. Disabling a
   removal rule and running reasoning brings the triples back.
-- **Applying a removal**: running reasoning from **Graph → Reasoning** only
+- **Applying a removal**: running reasoning from **Graph → Business rules** only
   selects the triples to hide; the execution report shows them as **N to hide**
   on the Complex Rules row, and the **Inferred** tab lists each one with a red
   **Removed** badge and the rule that selected it. Click **Materialise** with **Append to graph
@@ -555,7 +570,7 @@ Open **Ontology → Sanity Checks** (last entry of the **Design** sidebar group)
 | DC-I04 | info | Near-duplicate names (edit distance 1) |
 | DC-I05 | info | Hierarchy deeper than 5 |
 
-Context → General shows the same error / warning / info counts under Consistency checks, with a link to this section.
+**Context → Governance → Publication** shows the same error / warning / info counts in its **Consistency checks** card (*Sanity Checks (advisory)* line), with an **Open** link to this section.
 
 #### Data Quality (SHACL Shapes)
 
@@ -927,9 +942,9 @@ SELECT person1_id as source_id, person2_id as target_id
 FROM main.default.person_collaboration
 ```
 
-### Studio → List tab
+### Mapping → List tab
 
-Open **Studio → List** for a tree-based view of all entities and relationships organized by mapping status. Visual and List share the same bottom mapping pane — clicking an item opens the Wizard / SQL / Mapping tabs there.
+Open the **List** tab of **Graph → Management → Mapping** for a tree-based view of all entities and relationships organized by mapping status. Visual and List share the same bottom mapping pane — clicking an item opens the Wizard / SQL / Mapping tabs there.
 
 #### Excluding and Including Attributes
 
@@ -958,20 +973,42 @@ Two bulk-action buttons are available at the top of the attributes table:
 
 ### Virtual entities
 
-An entity imported as **Virtual** (see *Import entities from another domain*) belongs to another context, so it cannot be mapped here:
+A **virtual entity** is a reference to an entity of another context, created with the **Virtual** mode of [Import entity](#ontology-studio-map-full-graph) in Ontology → Studio. It keeps its source URI and is **mapped in its source context**, not here. Use it to reuse an entity that already lives elsewhere instead of duplicating it. Relationships to and from it are created and mapped in this context, so the two graphs share the same instance IRIs.
 
-- It is shown **green** with a **↗** badge (the same glyph as on the ontology map), and listed under **Mapped** in the List view with a *Virtual* badge.
-- Clicking it opens a read-only panel that names the context holding it. Right-click offers no Auto-Map, Unmap or Exclude. **Unlink to map it here** turns it into a local entity, which you can then map like any other.
-- Its **relationships must be mapped here**, as usual: pick the virtual entity as source or target in the relationship mapping. Only the relationship SQL and its ID columns are needed, since the entity IRIs are those of the source context. Auto-Map skips relationships that touch a virtual entity, so map them by hand.
+**In Ontology → Studio**
+
+- The node carries a **↗** badge. Its panel is fully read-only: a green *Virtual entity* notice names the source context and every field is frozen. The API refuses to update it, and the automatic icon assignment skips it.
+- **Model → Bridges** shows an automatic, read-only bridge row *Mapped in \<context\>* (badge *auto*) with an **Unlink** button. This bridge is derived from the entity when it is read and is never stored. If you add a manual bridge to the same entity of the same context, the manual one wins: the derived row is then hidden in the panel, and the Explorer, MCP and the classes API use the manual bridge only.
+- **Unlink** turns the entity back into a local class, which you can then map and edit here. Its origin (`importedFrom`) is kept.
+
+**In Graph → Management → Mapping**
+
+- It is shown **green** with a **↗** badge, and listed under **Mapped** in the List tab with a *Virtual* badge.
+- Clicking it opens a panel that reads *Virtual entity: mapped in \<context\>. Nothing to map here.* Right-click offers no Auto-Map, Unmap or Exclude. **Unlink to map it here** turns it into a local entity, which you can then map like any other. Saving an entity mapping for a virtual entity is refused.
+- Its **relationships are mapped here**, as usual: when the virtual entity is the source or target of a relationship, the relationship panel marks that end *Virtual: no table here, \<context\> holds the entities.* Only the relationship SQL and its two ID columns are needed. The ID of the virtual end is read as-is from a column of the local table (usually a foreign key such as `customer_id`), and the IRI is minted in the source context's namespace (`{source instance base}{segment}/{id}`).
+- **Auto-Map** never maps the virtual entity itself, but it does map relationships that touch it, from the local table's foreign key. When no column of the local table can hold the virtual entity's ID, the agent skips that relationship; map it by hand.
 - Diagnostics report a relationship endpoint that is virtual as **ok** (*Virtual entity 'X' (mapped in …)*), not as a missing mapping.
-- In the **Explorer**, a virtual entity has no attributes by default: this context's graph holds no triples for it. Its Entity Info shows the owning context in the **Domain** row, and the **Attributes** section offers **Retrieve from \<context\>**. The values are read from that context's graph, at its highest PUBLISHED version (or its latest draft when no version is published). The read is read-only: nothing is copied or stored here, and the values are kept for the page; **Refresh from \<context\>** reads them again. The read does not change the context you have open: the Explorer stays on the current context. To go to the owning context, right-click the virtual entity and choose **Open in \<context\>**: the context is loaded and the Graph Viewer opens on the entity. You need at least the Viewer role on the source context.
+- Diagnostics also check the **snapshot** of each virtual entity. If the source context now mints its instances under another base URI or segment, or the source entity no longer exists, or the source context cannot be read, the entity is listed as a **warning** in the entity results. Import the entity again in **Virtual** mode to refresh the snapshot.
+- The R2RML output has no entity mapping for a virtual entity; its relationship mappings are kept.
+
+**In Graph → Explorer**
+
+- A virtual entity has no attributes by default: this context's graph holds no triples for it. Its Entity Info shows the owning context in the **Domain** row, and the **Attributes** section offers **Retrieve from \<context\>**. The values are read from that context's graph, at its highest PUBLISHED version (or its latest draft when no version is published). The read is read-only: nothing is copied or stored here, and the values are kept for the page; **Refresh from \<context\>** reads them again. The Explorer stays on the context you have open.
+- To go to the owning context, right-click the virtual entity and choose **Open in \<context\>**: that context is loaded and the Graph Viewer opens on the entity.
+- Both actions need at least the **Viewer** role on the source context.
+
+**Limitations**
+
+- The source context has no *referenced by* view: it does not list the contexts that reference its entities.
+- Referenced instances carry no `rdf:type` triple in this context's graph, so they do not count in type statistics and are not targeted by SHACL shapes on their class. Relationships and the bridge still work, because they match the instance IRI path (`{segment}/{id}`).
+- The snapshot of the source (its instance base and segment) is frozen when the entity is linked. If the source context later changes its base URI or instance IRI scope, Diagnostics warns about it; import the entity again in **Virtual** mode to refresh the snapshot.
 
 ### Auto-Map (Modal)
 
 Open **Auto-Map** from the Studio toolbar (or from Graph → Build when mappings are not ready) to batch-assign all unmapped entities and relationships:
 
 1. The dialog shows counts of unassigned entities and relationships, including how many are excluded (`· N excl.`).
-2. If tables or columns are missing `COMMENT` descriptions, a **metadata quality warning** is displayed with a collapsible list and a link to the Context → Data Assets editor. Poor descriptions reduce LLM mapping accuracy.
+2. If tables or columns are missing `COMMENT` descriptions, a **metadata quality warning** is displayed with a collapsible list and a link to the Context → Metadata → Unity Catalog editor. Poor descriptions reduce LLM mapping accuracy.
 3. Click **Start Auto-Map** to launch an asynchronous task. Loaded **Unity Catalog metric views** are mapped with metric-aware SQL (dimensions projected, measures wrapped in `MEASURE()`, `GROUP BY` the dimensions — never `SELECT *`).
 4. Progress is tracked with a progress bar — you can navigate away and return later; deep-link `/dtwin/?open=automap` reopens the dialog.
 5. Results are displayed in a report table showing success/failure per item.
@@ -1113,7 +1150,7 @@ Run history is no longer a separate Graph sidebar item. Each producer owns its h
 
 Click **Details** on an analytics row to open a modal with the full scope (entity-type local names plus their raw URIs), the graph metrics, the run duration, the background task ID, and any error text if the run failed. The **Refresh** button on each Runs tab reloads that table only.
 
-> **Every domain at once.** These tabs are scoped to the domain you have loaded. From **Settings → Automation → Runs** (admin only) an admin sees build, analytics, community, pattern and simulation history across **every** domain in the registry, with a **Domain** column, a **Domain** filter that defaults to *All domains*, and page controls (25 / 50 / 100 rows). Both surfaces read the same registry tables, so a run shows up in both.
+> **Every domain at once.** These tabs are scoped to the domain you have loaded. From **Settings → Automation → Runs** (admin only) an admin sees build, analytics, community, pattern and simulation history across **every** context in the registry, with a **Context** column, a **Context** filter that defaults to *All contexts*, and page controls (25 / 50 / 100 rows). Both surfaces read the same registry tables, so a run shows up in both.
 
 **Community runs** and **Pattern runs** (Settings → Automation → Runs) list every Detect run on the Community and Patterns pages: one row per run that finished, **completed** or **failed**, newest first. Each row shows the scope (entity type or anchor type), the version, the status, the node and community counts (or anchors and patterns for Patterns), and the duration. **Details** opens the parameters, the counts, the error text if the run failed, and a link to the Databricks job run. Materialize and Save are not listed.
 
@@ -1395,7 +1432,7 @@ Click **Data Quality** in the sidebar to run automated quality checks on your tr
 
 ### Data Quality — SHACL (Sidebar)
 
-Click **Data Quality** in the Knowledge Graph sidebar to run SHACL shape validations against the triple store:
+Click **Data Quality** in the Graph sidebar (**Compute** group) to run SHACL shape validations against the triple store:
 
 1. Shapes defined in **Ontology → Data Quality** are listed with their category, target class, and severity
 2. Click **Run Validation** to execute all enabled shapes
@@ -1403,9 +1440,9 @@ Click **Data Quality** in the Knowledge Graph sidebar to run SHACL shape validat
 4. Results show pass/fail status with violation counts and details
 5. For small datasets, PySHACL can validate in-memory without SQL
 
-### Inference (Sidebar)
+### Business rules (Sidebar)
 
-Click **Inference** in the Knowledge Graph sidebar to run the multi-phase reasoning pipeline:
+Click **Business rules** in the Graph sidebar (**Compute** group) to run the multi-phase reasoning pipeline:
 
 1. **OWL 2 RL** — Forward-chaining deductive closure on the ontology (infers subclass hierarchies, domain/range typing, property entailments)
 2. **IF-THEN Rules** — Evaluates user-defined rules (violation detection and optional materialization)
@@ -1414,14 +1451,14 @@ Click **Inference** in the Knowledge Graph sidebar to run the multi-phase reason
 
 Results are displayed as inferred triples and violations. Inferred triples can be **materialized** (written back) to the triple store.
 
-Rule outputs are materialised in full: datatype results (literal objects such as `riskTier = "high"`) are persisted alongside entity links, and an **Aggregate** rule with a *Result entity* types each matching group member with that class. An aggregate rule needs a group-by or aggregate property to classify instances (a global count only reports a violation).
+Rule outputs are materialised in full: datatype results (literal objects such as `riskTier = "high"`) are persisted alongside entity links and class memberships.
 
 On a Lakehouse backend, ticking both **Write to Delta table** and **Append to graph database** no longer writes every triple twice when the Delta target is the graph's own `…_inferred` table: OntoBricks runs a single replace-write instead (the table is emptied first, as the Delta write always did).
 
 In the **Business rules** phase tree (Graph → Business rules), rule names are links: clicking one opens the rule editor in place (the IF-THEN graph editor for Simple rules, the SPARQL editor for Complex rules). Users without ontology edit rights see the rule read-only. After you save, the list refreshes and your ticked rules stay ticked.
 
 Builders can use **Purge overrides** from the Build page ⋮ menu (Lakebase and
-Lakehouse), **Purge** on **Inference**, or **Intelligence → Configuration → Cohorts → Runs** to remove all materialized
+Lakehouse), **Purge** on **Business rules**, or **Intelligence → Configuration → Cohorts → Runs** to remove all materialized
 reasoning and cohort triples from the
 active graph. The confirmation dialog names the active graph and shows the
 combined number of generated triples that will be deleted. The Cockpit
@@ -1533,6 +1570,8 @@ The **How it works** tab explains the algorithm in business terms.
 
 Patterns finds entities that *look alike*: recurring neighbourhood profiles
 for one entity type, even when the entities are not connected to each other.
+The neighbourhood follows relationships in their own direction only (subject
+to object), starting from each entity.
 
 - **List** — saved runs. Every Detect run is saved automatically to Unity
   Catalog under the entity type and date/time; opening a card restores its
@@ -1636,7 +1675,7 @@ Each context is a named row family in the Lakebase registry (not a [Unity Catalo
 **What is Saved:**
 - ✅ Ontology (classes, properties, constraints, rules, axioms)
 - ✅ Mappings (entity and relationship mappings)
-- ✅ Design layout (OntoViz positions and visual configuration)
+- ✅ Design layout (Studio positions and visual configuration)
 - ✅ Context metadata (name, description, author)
 
 **What is NOT Saved (Security):**
@@ -1658,10 +1697,10 @@ The **Global** tab in the Context → Configuration section contains the main co
 | **Author** | Automatically pre-filled with the current Databricks user email. Editable. |
 | **API / MCP** | Toggle **Expose via API & MCP** to make this context visible through the REST API (`/api/v1/domains`) and the MCP server. Disabled by default. Once exposed, the [MCP tab](#mcp-tab) narrows down which tools and ontology attachments the context actually publishes. |
 
-#### LLM Tab
+#### AI Tab
 
 Click **Browse** to search models available to the signed-in Databricks identity.
-**New Domain** uses the same picker. The list is grouped:
+**New Context** uses the same picker. The list is grouped:
 
 1. **[AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/)** first — [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) model services you can execute, including
    `system.ai.*` and custom three-part names such as
@@ -1687,7 +1726,7 @@ model service or Model Serving endpoint to make the LLM actions available
 again without reloading the page. Deterministic features remain available with
 No LLM, including OWL/IF-THEN reasoning, SHACL validation, and cohort operations.
 
-#### Triple Store Tab
+#### Backend Tab
 
 | Field | Description |
 |-------|-------------|
@@ -1830,29 +1869,26 @@ saving any version persists it. It travels with the domain through exports and
 imports. See [Per-domain MCP policy](mcp.md#per-domain-mcp-policy) for the
 wire format.
 
-### Saving Domains
+### Saving Contexts
 
 #### First Save
 
-1. Go to **Domain** page
-2. Fill in domain details:
-   - **Name**: Domain name in CamelCase (becomes the volume folder name)
+1. Open **Context → Configuration** (Global tab)
+2. Fill in the context details:
+   - **Context Name**: CamelCase name (also used for the registry folder and catalog object names)
    - **Description**: Optional description
    - **Author**: Your name (auto-filled from Databricks)
-3. Select **Catalog** and **Schema** for storage
-4. Click **Save to Unity Catalog**
+3. Click **Save** in the top bar
 
-If a domain with the **same sanitized folder name** already exists in the registry, the save is **blocked** (inline validation on the domain name and a final check when you confirm save) — pick a different CamelCase name.
+If a context with the **same sanitized name** already exists in the registry, the save is **blocked** (inline validation on the context name and a final check when you confirm save) — pick a different CamelCase name.
 
-OntoBricks will:
-1. Create a volume named after your domain (if it doesn't exist)
-2. Save the domain as `v{version}.json`
+OntoBricks writes the context version to the Lakebase registry.
 
 #### Subsequent Saves
 
-When you save an existing domain:
-- The current version file is **overwritten**
-- Use **Create New Version** to preserve history
+When you save an existing context:
+- The current version is **overwritten**
+- Use **New Version** (Versions popup or Context → Versions) to preserve history
 
 ### General page (Cockpit)
 
@@ -2080,7 +2116,7 @@ Contexts are saved as versioned documents in the Lakebase registry. Use the **Sa
 5. **Exclude Irrelevant Attributes Early**: Before running Auto-Map, open each entity's Status tab and uncheck attributes you don't need. Auto-Map will skip excluded attributes, producing leaner SQL with no extra columns.
 6. **Quote Special Column Names**: If a source column contains spaces, hyphens, or dots, use backtick quoting in your SQL (`` `column name` AS column_name ``) so the mapping and R2RML export work correctly.
 7. **Quote [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) tables per segment**: Write `catalog.schema.table` or `` `catalog`.`schema`.`table` ``. A single pair of backticks around the whole three-level name is illegal Spark SQL; Mapping save, Auto-Map, and Diagnostics rewrite or flag it.
-8. **Use Metadata Quality Warning**: Check the Auto-Map page for the metadata quality warning before running Auto-Map — adding table and column descriptions in Context → Data Assets significantly improves mapping accuracy.
+8. **Use Metadata Quality Warning**: Check the Auto-Map page for the metadata quality warning before running Auto-Map — adding table and column descriptions in Context → Metadata → Unity Catalog significantly improves mapping accuracy.
 
 ### Knowledge Graph Tips
 
@@ -2592,7 +2628,7 @@ import. The repository must already be configured and claimed in Settings.
 ### Navigation
 
 - **Deep-linked sections**: Sidebar section changes update the URL (`?section=<id>`), so you can bookmark or share a specific section. Browser Back/Forward navigates between previously visited sections.
-- **Domain identity target**: The contextual identity launcher (`Domain` name + version badge) lives in the L2 rail. Clicking it opens the workspace map.
+- **Context identity target**: The contextual identity launcher (context name + version badge) lives in the L2 rail. Clicking it opens the workspace map.
 - **App switcher**: The 9-dot control left of Close opens Context, Ontology, Graph, Intelligence, and (for admins) Settings. Each option always lands on that workspace's Home page.
 - **Workspace map launcher**: Clicking the context name opens a four-column menu directory for Context, Ontology, Graph, and Intelligence actions (including Home).
 - **Workspace active state**: The current workspace row in the app switcher is marked `aria-current="page"` with a check.
@@ -2687,7 +2723,7 @@ Navigate to **Context** in the top navbar, then open the **Configuration** sideb
 
 ### Step 3: Import Table Metadata
 
-Navigate to **Context > Data Assets** in the sidebar.
+Navigate to **Context → Metadata → Unity Catalog** in the sidebar.
 
 This step tells OntoBricks about the Databricks tables you want to model in your ontology.
 
@@ -2866,7 +2902,7 @@ error state; build information and actions remain hidden until loading succeeds.
 
 > **Note**: If the triple store table already exists, you can choose to **drop and recreate** it or append to the existing data.
 
-> **Triple Store Backend**: OntoBricks always materializes a Delta view in Unity Catalog (governance + lineage) and a flat triple table in the domain's Graph DB engine ([Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/), Lakehouse, or Neo4j). The backend is chosen **per domain** under **Context → Configuration → Knowledge Graph** (engine *connection* settings live under **Settings → Back end**).
+> **Triple Store Backend**: OntoBricks always materializes a Delta view in Unity Catalog (governance + lineage) and a flat triple table in the domain's Graph DB engine ([Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/), Lakehouse, or Neo4j). The backend is chosen **per domain** under **Context → Configuration → Backend** (engine *connection* settings live under **Settings → Back end**).
 
 ---
 
@@ -2952,7 +2988,7 @@ Open **Explorer** in the sidebar to explore the graph viewer interactively:
 |------|-------|--------|------------|
 | 1 | Settings | Configure Databricks connection | Manual (one-time) |
 | 2 | Context > Configuration | Set LLM target and triple store table | Manual (one-time) |
-| 3 | Context > Data Assets | Import table metadata from Unity Catalog | One click |
+| 3 | Context → Metadata → Unity Catalog | Import table metadata from Unity Catalog | One click |
 | 4 | Ontology > Generate | Detect → review → complete ontology from metadata using LLM | Detect + Continue |
 | 5 | Mapping > Auto-Map | Auto-map entities and relationships to SQL | One click |
 | 6 | Knowledge Graph > Build | Synchronize to triple store | One click |
@@ -3272,23 +3308,24 @@ After import you can:
 ## Feature inventory
 
 ### Ontology Design
-- **Ontology Studio (menu)**: Primary visual ontology workspace under **Ontology → Studio** — OntoViz canvas, toolbar, and floating AI Assistant (the sidebar label is *Studio*, not “Model”). The assistant uses the LLM saved in **Context → Configuration → AI** (Unity [AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/) or [Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/)); it is unavailable when **No LLM** is selected.
-- **Visual Ontology Editor (OntoViz)**: Drag-and-drop canvas to create entities, relationships, and inheritance hierarchies with icons and attributes.
+- **Ontology Studio (menu)**: Primary visual ontology workspace under **Ontology → Studio** — D3 canvas, toolbar, and floating AI Assistant (the sidebar label is *Studio*, not “Model”). The assistant uses the LLM saved in **Context → Configuration → AI** (Unity [AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/) or [Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/)); it is unavailable when **No LLM** is selected.
+- **Visual Ontology Editor**: Drag-and-drop canvas to create entities, relationships, and inheritance hierarchies with icons and attributes.
 - **Class Hierarchies**: Define rdfs:subClassOf relationships with automatic property inheritance from parent to child entities.
 - **Business Rules — Simple & Complex**: Two paradigms under **Business Rules**. **Simple** rules are IF/THEN inference rules authored in a **graphical D3-based editor** — fullscreen modal with IF/THEN atom builders, ontology-aware context menu, and a collapsible **Show SHACL code** pane with the live generated SHACL-AF; they run as SHACL-AF. A header **SHACL** button opens a modal (mirroring Data Quality’s SHACL) to view and export the generated SHACL-AF rules (read-only, one-directional). **Complex** rules are user-authored SPARQL `CONSTRUCT` queries that infer new triples from graph patterns.
 - **OWL Constraints**: Define cardinality, value restrictions, and property characteristics (functional, transitive, symmetric).
 - **SHACL Data Quality Shapes**: Define data quality rules using W3C SHACL — six categories (completeness, cardinality, uniqueness, consistency, conformance, structural), Turtle round-trip (generate/import), and SQL compilation for triple store execution.
 - **Conditional data quality rules**: Guard a conformance or consistency rule with an optional IF block — *IF `status` = active AND `amount` > 1000, THEN `email` must match the pattern*. Conditions use property/operator/value rows, plus `exists` / `does not exist` on relationships, and compile to a SHACL-AF `sh:SPARQLTarget` on export.
 - **OWL Axioms**: Express class relationships, property chains, and complex expressions (equivalent, disjoint, union, intersection).
-- **OWL Generation**: Automatic generation of W3C-compliant OWL (Turtle by default; JSON-LD on request) from visual design. **Ontology → Generate** also reads [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) **metric views**: dimension columns are entity evidence, measures are never proposed as classes. The Generate source list badges metric views the same way as Context → Data Assets.
+- **OWL Generation**: Automatic generation of W3C-compliant OWL (Turtle by default; JSON-LD on request) from visual design. **Ontology → Generate** also reads [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) **metric views**: dimension columns are entity evidence, measures are never proposed as classes. The Generate source list badges metric views the same way as Context → Metadata → Unity Catalog.
 - **LLM-Powered Auto-Map Icons**: Automatically assign emoji icons to entities based on their names using the LLM saved in **Context → Configuration → AI** (Ontology Studio toolbar). Entities that still use the default icon are mapped immediately; if every entity already has a custom icon, the toolbar asks for confirmation before remapping all of them. Unavailable when **No LLM** is selected.
-- **Ontology Studio (D3 Graph)**: Force-directed graph view of the full ontology under **Ontology → Studio**. Selecting an entity or relationship shows its URI under the name in the side panel. Click an entity to select it, open its panel, and highlight its 1-hop neighbourhood (connected links + neighbours dimmed). The toolbar **Select** toggle (bounding-box icon) turns click-to-toggle and empty-canvas marquee on without holding a modifier; Ctrl/Cmd-click and Ctrl/Cmd-drag still work when the toggle is off. Ctrl/Cmd-click toggles an entity in a multi-selection without opening the panel. Ctrl/Cmd-drag on empty canvas draws a marquee that replaces the selection with every entity inside the rectangle (an empty marquee leaves the current set). Plain drag on empty canvas still pans; Escape clears a multi-selection (after connection mode, if any). Dragging one selected node moves the whole set. Right-click a multi-selection offers **Create Business View** and **Delete N entities** only — Create Business View writes `Auto_Selection` (numeric suffix on collision) with exactly the selected entities plus object-property/inheritance links whose both endpoints are selected, then opens Business Views. Single-entity right-click still creates `Auto_<entity>` plus the 1-hop neighbourhood. Click a relationship to highlight its two endpoints. Subclasses show dashed inherited outgoing relations from ancestor object-properties (read-only; Mapping reuses the declaring class’s mapping). Toggle inheritance links and the OntoViz-style dotted canvas grid (both persisted). Search any entity by name to pan/zoom to it with neighbourhood highlight. Metadata-only saves (label, icon, reference, relationship direction) refresh visible nodes in place; topology changes still rebuild the map.
-- **Import Entity (Studio)**: The Studio header **Import entity** button copies entities from another registry domain (latest version). A modal lists the source entities with their 1-hop related entities (opt-in), previews the entity/relationship counts, lets each entity be copied or referenced as virtual, flags name conflicts (keep existing, virtual or rename), and imports the selection with attributes, icon, description, resolvable parent, and the relationships whose endpoints are imported or already exist. Source URIs are kept (rename rewrites the local name under the source namespace) and each copy records `importedFrom`. Mappings, rules, constraints and groups are not imported.
+- **Ontology Studio (D3 Graph)**: Force-directed graph view of the full ontology under **Ontology → Studio**. Selecting an entity or relationship shows its URI under the name in the side panel. Click an entity to select it, open its panel, and highlight its 1-hop neighbourhood (connected links + neighbours dimmed). The toolbar **Select** toggle (bounding-box icon) turns click-to-toggle and empty-canvas marquee on without holding a modifier; Ctrl/Cmd-click and Ctrl/Cmd-drag still work when the toggle is off. Ctrl/Cmd-click toggles an entity in a multi-selection without opening the panel. Ctrl/Cmd-drag on empty canvas draws a marquee that replaces the selection with every entity inside the rectangle (an empty marquee leaves the current set). Plain drag on empty canvas still pans; Escape clears a multi-selection (after connection mode, if any). Dragging one selected node moves the whole set. Right-click a multi-selection offers **Create Business View** and **Delete N entities** only — Create Business View writes `Auto_Selection` (numeric suffix on collision) with exactly the selected entities plus object-property/inheritance links whose both endpoints are selected, then opens Business Views. Single-entity right-click still creates `Auto_<entity>` plus the 1-hop neighbourhood. Click a relationship to highlight its two endpoints. Subclasses show dashed inherited outgoing relations from ancestor object-properties (read-only; Mapping reuses the declaring class’s mapping). Toggle inheritance links and the dotted canvas grid (both persisted). Search any entity by name to pan/zoom to it with neighbourhood highlight. Metadata-only saves (label, icon, reference, relationship direction) refresh visible nodes in place; topology changes still rebuild the map.
+- **Import Entity (Studio)**: The Studio header **Import entity** button imports entities from another registry context (latest version). A modal lists the source entities with their 1-hop related entities (opt-in), previews the entity, virtual-entity and relationship counts, and offers one mode per entity: **Copy** (default; labelled **Keep existing** when the name already exists here), **Virtual**, or **Rename** (name conflicts only). Copies bring attributes, icon, description, resolvable parent, and the relationships whose endpoints are imported or already exist; source URIs are kept (rename rewrites the local name under the source namespace) and each copy records `importedFrom`. Mappings, rules, constraints and groups are not imported.
+- **Virtual entities**: An entity imported as **Virtual** is a read-only reference class that keeps its source URI and is mapped in its source context. Relationships to and from it are created and mapped here, an automatic *Mapped in \<context\>* bridge is derived at read time (a manual bridge to the same target wins), the Explorer can **Retrieve from \<context\>** its attributes, and **Unlink** turns it back into a local class. See [Virtual entities](#virtual-entities).
 - **Dashboard Mapping**: Assign Databricks dashboards to entity types with parameter mapping for embedded display in the Graph Viewer.
 
 ### Data Mapping
 - **Mapping Studio**: Map ontology classes and relationships to Databricks tables with an interactive Studio canvas. Subclass entities show inherited outgoing relations as dashed edges and Status-tab links; mapping stays one SQL per property URI on the declaring class.
-- **Unity Catalog Metric Views as sources**: UC Metric Views load alongside tables and views in Context → Data Assets (each source carries an `object_kind` of `table`, `view`, or `metric_view`; metric-view columns are additionally tagged `dimension` or `measure`). The picker and loaded-sources list flag metric views with a dedicated badge. When a metric view is mapped, the `agent_mapping_pge` agent generates metric-aware SQL — dimensions are projected directly, measures are wrapped in `MEASURE(<col>) AS <col>`, and a `GROUP BY` over the projected dimensions is added — never `SELECT *`. A deterministic evaluator rejects any metric-view mapping that selects `*`, leaves a measure unwrapped, or omits the required `GROUP BY`.
+- **Unity Catalog Metric Views as sources**: UC Metric Views load alongside tables and views in Context → Metadata → Unity Catalog (each source carries an `object_kind` of `table`, `view`, or `metric_view`; metric-view columns are additionally tagged `dimension` or `measure`). The picker and loaded-sources list flag metric views with a dedicated badge. When a metric view is mapped, the `agent_mapping_pge` agent generates metric-aware SQL — dimensions are projected directly, measures are wrapped in `MEASURE(<col>) AS <col>`, and a `GROUP BY` over the projected dimensions is added — never `SELECT *`. A deterministic evaluator rejects any metric-view mapping that selects `*`, leaves a measure unwrapped, or omits the required `GROUP BY`.
 - **Direct Edit Mode**: Clicking an already-assigned entity or relationship immediately loads the editable column-mapping grid (no extra Edit button click needed).
 - **AI-Powered Wizard**: Generate SQL queries using the domain LLM from **Context → Configuration → AI** with table context from project metadata. Unavailable when **No LLM** is selected.
 - **Attribute-Level Mapping**: Map individual ontology attributes to SQL columns with multi-pass matching (exact, normalized, substring, positional).
@@ -3297,7 +3334,7 @@ After import you can:
 - **Partial Mapping Detection (includes-aware)**: Entities with incomplete attribute mappings are highlighted orange on the Studio canvas. The check now considers only *included* attributes — an entity is green when every included attribute has a column assignment, regardless of how many attributes are excluded.
 - **Auto-Map**: Batch-map all unmapped entities and relationships asynchronously with progress tracking.
 - **Auto-Map KPI — Excluded Counts**: Entity, Relationship, and Attribute KPI tiles on the Auto-Map page show the number of excluded items alongside mapped/total counts (e.g. `13 / 13 · 1 excl.`).
-- **Metadata Quality Warning**: The Auto-Map page detects tables and columns with missing `COMMENT` descriptions and displays a collapsible warning. Poor metadata quality reduces LLM mapping accuracy; a direct link opens the Context → Data Assets editor.
+- **Metadata Quality Warning**: The Auto-Map page detects tables and columns with missing `COMMENT` descriptions and displays a collapsible warning. Poor metadata quality reduces LLM mapping accuracy; a direct link opens the Context → Metadata → Unity Catalog editor.
 - **Re-Assign Missing Attributes**: Targeted re-mapping for entities that have some included attributes unmapped (excluded attributes are ignored by this check).
 - **Column Names with Spaces / Special Characters**: The auto-mapping agent is instructed to backtick-quote unsafe column names and alias them to safe `snake_case` names. The R2RML generator double-quotes column names (per R2RML spec §7.4) in `rr:column` values and `rr:template` column references whenever a name is not a plain SQL identifier.
 - **Unity Catalog table names**: Mapping SQL must use `catalog.schema.table` or separately quoted segments (`` `catalog`.`schema`.`table` ``). A single pair of backticks around the full three-level name is rewritten on save/submit and flagged by Graph → Build → Diagnostics (`uc_fqn_quoting`).
@@ -3350,7 +3387,7 @@ After import you can:
 check runs, then one gauge per dimension (completeness, cardinality, uniqueness, consistency, conformance, structural): the share of checked shapes that passed, ignoring the ones that did not apply, were not evaluated or errored — a dash means nothing in that dimension could be checked. Clicking a gauge opens its section. Below, the shapes are listed by dimension in sections that start collapsed, each with its status — passed, failed (with its severity), not applicable (guard condition false), not evaluated (no SQL translation, such as `sh:closed`) or error — the values the entity carries on the constrained property, and the ancestor an inherited shape comes from. The status chips filter the list and open the sections that hold a match. Results are cached per entity for the page's lifetime; **Re-check** recomputes them. Checked nodes get a ring on the canvas: red when a Violation failed, amber when a Warning/Info failed or a shape errored, green when every shape passed or did not apply. **View → Quality rings** hides the rings. MCP clients get the same check through `check_entity_shacl_facets(entity_uri)`, which can be disabled per domain in the MCP policy.
 - **Graph Chat Depth is a hard limit**: The **Depth** dropdown now caps how far the assistant can traverse (`describe_entity` never goes deeper than the selected value, whatever the model asks for), so the same question no longer returns different totals at different settings. Search results list the entity types reached with counts, and a truncated result is reported as an explicit `TRUNCATED` warning with the number of omitted triples. The assistant is told not to present a total as complete when a type is missing or the result is truncated. Not yet covered: *Auto* depth and an aggregate counting tool (issue #252).
 - **Graph Chat ↔ MCP alignment**: Graph → Chat discovers Datasets, Bridges, and Class Actions the same way MCP does (`get_entity_context`). Executing an Action from Graph Chat is **confirmation-gated**: the agent proposes via `request_entity_action`, the UI shows a Confirm/Cancel card, and only Confirm runs the allow-listed UC function. Graph Chat does **not** expose MCP's direct `invoke_entity_action` tool.
-- **Named Neo4j connections**: Settings → Neo4j holds multiple named Bolt profiles (URI, database, username, [Databricks secret](https://docs.databricks.com/aws/en/security/secrets/)). Domains with Graph Backend = Neo4j must pick one connection on Context → Configuration → Knowledge Graph; Test connection / Objects operate on the selected profile.
+- **Named Neo4j connections**: Settings → Neo4j holds multiple named Bolt profiles (URI, database, username, [Databricks secret](https://docs.databricks.com/aws/en/security/secrets/)). Domains with Graph Backend = Neo4j must pick one connection on Context → Configuration → Backend; Test connection / Objects operate on the selected profile.
 - **Violation Details**: View quality check violations in a detailed modal with entity information.
 
 ### Project Management

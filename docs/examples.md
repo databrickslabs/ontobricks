@@ -109,19 +109,13 @@ foaf:gender a rdfs:Property .
 
 #### Step 2: Load Data Source
 
-1. Go to **Mapping** page
-2. Click **Studio** in the sidebar
-3. Enter:
-   ```
-   Catalog: main
-   Schema: default
-   ```
-3. Click **Add Data Asset**, pick the catalog and schema in the dialog, check the table and click **Add 1 asset**
-4. You should see `person` in the table list
+1. Go to **Context → Metadata → Unity Catalog**
+2. Click **Add Data Asset**, pick the catalog (`main`) and schema (`default`) in the dialog, check the table and click **Add 1 asset**
+3. You should see `person` in the table list
 
 #### Step 3: Create Entity Mapping
 
-1. Click on the **Person** entity in the Studio view
+1. Open **Graph → Management → Mapping** and click on the **Person** entity in the **Visual** tab
 2. Fill in the form:
    ```
    Table: person
@@ -136,13 +130,13 @@ foaf:gender a rdfs:Property .
    Column: gender
    Property URI: http://xmlns.com/foaf/0.1/gender
    ```
-4. Click **Save Mapping**
+4. Click **Apply**
 
 #### Step 4: Create Relationship Mappings
 
 ##### Father Relationship
 
-1. Click on the **hasFather** relationship in the Studio view
+1. Click on the **hasFather** relationship in the **Visual** tab
 2. Fill in:
    ```
    Source Table: person
@@ -151,11 +145,11 @@ foaf:gender a rdfs:Property .
    Target Column: person_id
    Property URI: http://example.org/family#hasFather
    ```
-3. Save
+3. Click **Apply**
 
 ##### Mother Relationship
 
-1. Click on the **hasMother** relationship in the Studio view
+1. Click on the **hasMother** relationship in the **Visual** tab
 2. Fill in:
    ```
    Source Table: person
@@ -164,15 +158,14 @@ foaf:gender a rdfs:Property .
    Target Column: person_id
    Property URI: http://example.org/family#hasMother
    ```
-3. Save
+3. Click **Apply**
 
 #### Step 5: View R2RML Output
 
-1. Navigate to **Domain** → **Export**
-2. The R2RML mapping is auto-generated
-3. Copy or download as needed
+1. Open **Graph → Management → Mapping**
+2. The R2RML mapping is generated from your mappings
+3. Click **Export** in the toolbar to download it as Turtle
 4. Review the generated R2RML
-5. Click "Download .ttl" to save
 
 ### Generated R2RML
 

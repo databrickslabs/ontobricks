@@ -293,8 +293,8 @@ Alternatively, use the traditional form interface:
 #### Add Relationships
 1. Click **Relationships** in the sidebar
 2. Click "Add Property"
-3. Select source entity (Domain)
-4. Select target entity (Range)
+3. Select the **Source** entity (OWL domain)
+4. Select the **Target (Range)** entity
 5. Set the direction (Forward/Reverse/Bidirectional)
 6. Add relationship attributes if needed
 7. Click "Add"
@@ -302,44 +302,45 @@ Alternatively, use the traditional form interface:
 ### 4. Preview and Save
 
 1. Open **Ontology → General**, switch to the **OWL** tab and click **Download** to get the generated ontology as Turtle
-2. Click **Validate** to check your ontology
+2. Open **Ontology → Sanity Checks** to check your ontology design
 3. Click **Save** to write the context to the Lakebase registry
 
 ### 5. Assign Data Assets
 
-Load [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) tables from **Context → Data Assets → Add Data Asset**
+Load [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) tables from **Context → Metadata → Unity Catalog → Add Data Asset**
 (one dialog: pick the catalog and schema, check the tables, then **Add N assets**).
 Editors and Builders can do this with `CAN_USE`;
 they do not need `CAN_MANAGE`. Viewers cannot import or remove sources.
 
-Then map those tables under **Graph → Mapping**:
+Then map those tables under **Graph → Management → Mapping**:
 
-1. Open **Graph** in the navbar, then the **Mapping** sidebar group
+1. Open **Graph** in the navbar, then **Mapping** in the **Management** sidebar group (right after **Build**)
 2. Your ontology must be loaded (indicated by green checkmark)
 
-#### Visual Mapping (Studio)
-1. Click **Studio** under Mapping to use the visual mapping interface
-2. Click on entities to open the mapping dialog:
-   - Enter a SQL query that returns entity data (e.g., `SELECT * FROM main.default.person`)
-   - Click **Test Query** to validate and preview results
+#### Visual Mapping
+1. Open the **Visual** tab of the Mapping page
+2. Click on entities to open the mapping panel:
+   - Enter a SQL query that returns entity data (e.g., `SELECT * FROM main.default.person`) in the **SQL** tab, or generate it in the **Wizard** tab
+   - Preview the results in the **Mapping** tab
    - Select the **ID Column** for generating unique URIs
    - Select the **Label Column** for display names
    - Map each entity attribute to a query column
-   - Click "Save Mapping"
+   - Click **Apply**
 3. Click on relationships to map them:
    - Write a SQL query that returns source and target IDs
-   - Click **Test Query** to validate
    - Select source and target ID columns from results
-   - Click "Save Mapping"
+   - Click **Apply**
+
+An entity imported as **Virtual** from another context is green with a ↗ badge: it is mapped in that context, so you only map its relationships here.
 
 #### List mapping
-1. In **Studio**, open the **List** tab for a tree of entities/relationships by mapping status
+1. Open the **List** tab of the Mapping page for a tree of entities/relationships by mapping status
 
 #### R2RML Output
 1. Open **Graph → Management → Mapping** and click **Export** (top right) to download the generated R2RML
 2. To load an existing R2RML file instead, use **Import** in the same toolbar
 
-4. Click **Validate** (in navbar) to verify all mappings are complete
+The **Mapping** indicator in the navbar turns green when all mappings are complete; the **Informations** tab of the Mapping page shows what is still missing.
 
 ### 6. Explore Your Data (Graph)
 
@@ -351,7 +352,7 @@ Then map those tables under **Graph → Mapping**:
    - Use the **Search** tab to narrow down by entity type, field, or depth
    - View all mapped attributes, values, and relationships
 4. Run **Data Quality** checks from the **Data Quality** sidebar section — validates cardinality, datatypes, patterns, and custom SPARQL rules against the triple store. In **Explorer**, right-click a node for **Data Quality Checks** on that entity.
-5. Run inference from the **Inference** sidebar section — executes OWL 2 RL inference and IF-THEN business rules to discover inferred triples. Explorer can also run a class **Inference rule** or a bound **Job** on one entity.
+5. Run inference from the **Business rules** sidebar section — executes OWL 2 RL inference and IF-THEN business rules to discover inferred triples. Explorer can also run a class **Inference rule** or a bound **Job** on one entity.
 6. Open **Query → GraphQL** for the typed schema, or **Query → SPARQL** for read-only SELECT queries (generated SQL stays below the editor).
 
 ### 7. Discover and simulate (Intelligence)
@@ -416,8 +417,8 @@ The OntoBricks interface has a navigation bar with status indicators:
 | **Graph** | Access the build, graph viewer, and quality checks interface |
 | **Intelligence** | After Build: Cohorts, Analytics, Communities, Patterns, Scenarios, Compare |
 | **Settings** | Manage Databricks connection and settings |
-| **Versions** (navbar popup) | Switch or reload versions (then opens Context → Configuration); **New Version** branches the open context without opening Context → Versions |
-| **Load Context** | Loads a registry context/version and always opens **Context → Configuration** |
+| **Versions** (navbar popup) | Switch or reload versions (then opens Context → Home); **New Version** branches the open context without opening Context → Versions |
+| **Load Context** | Loads a registry context/version and always opens **Context → Home** |
 
 ## SQL warehouses and Explorer timing
 
@@ -455,10 +456,10 @@ other graph backends retain their native or iterative traversal.
 | **Import** | Import OWL (Turtle / RDF/XML / JSON-LD), RDFS, FIBO, CDISC, IOF standards |
 | **Generate** | Three-stage wizard: detect entities from metadata and the Knowledge Store, review the catalog, then complete relations, attributes, and axioms (append-only merge) |
 | **Studio** | Interactive force-directed ontology graph (View dropdown filters Business Views) |
-| **Groups** | Manage entity groupings |
-| **Groups** | Created from the Studio toolbar; assigned per entity in the General tab |
+| **Groups** | Not a sidebar item: created from the Studio toolbar; assigned per entity in the General tab |
 | **Entities** | Manage classes with form interface |
 | **Relationships** | Manage object properties |
+| **Sanity Checks** | Lint the ontology design (advisory findings, Auto-fix) |
 | **Data Quality** | SHACL shape-based data quality rules |
 | **Business Rules** | Define IF-THEN inference rules (graphical D3 editor) |
 | **Expr. & Axioms** | OWL class expressions and axioms |

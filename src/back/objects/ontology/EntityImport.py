@@ -103,6 +103,33 @@ def _snapshot(source: Dict[str, Any], cls: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
+def _stale_detail(
+    snap: Dict[str, Any],
+    domain_name: str,
+    sources: Dict[str, Dict[str, Any]],
+) -> Optional[str]:
+    """Why the snapshot *snap* is stale, or ``None`` when it still matches."""
+    if domain_name not in sources:
+        return f"Could not read context '{domain_name}' to verify this virtual entity."
+    source = _normalized(sources[domain_name])
+    source_cls = next(
+        (c for c in source.get("classes") or [] if c.get("uri") == snap.get("uri")),
+        None,
+    )
+    if source_cls is None:
+        return f"The entity no longer exists in context '{domain_name}'."
+    current = _snapshot(source, source_cls)
+    stored = {"instance_base": snap.get("instance_base"), "segment": snap.get("segment")}
+    if current == stored:
+        return None
+    return (
+        f"Context '{domain_name}' now mints instances under "
+        f"{current['instance_base']}{current['segment']}/ (snapshot: "
+        f"{stored['instance_base']}{stored['segment']}/). Import the entity "
+        f"again in Virtual mode to refresh the snapshot."
+    )
+
+
 def _catalog_entity(
     cls: Dict[str, Any], target_uris: Dict[str, str], mapped_uris: set
 ) -> Dict[str, Any]:
@@ -158,6 +185,41 @@ class EntityImport:
             for p in _relationships(source)
         ]
         return {"entities": entities, "relationships": relationships}
+
+    @staticmethod
+    def snapshot_warnings(
+        ontology: Dict[str, Any], sources: Dict[str, Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """Diagnostics rows for virtual entities whose source snapshot went stale.
+
+        ``sources`` maps a source context name to its latest ontology. A virtual
+        entity is reported when its frozen ``importedFrom`` snapshot (instance
+        base and segment) no longer matches what the source mints today, when
+        the source entity is gone, or when the source context was not readable.
+        """
+        rows: List[Dict[str, Any]] = []
+        for cls in (ontology or {}).get("classes") or []:
+            snap = cls.get("importedFrom") or {}
+            domain_name = snap.get("domain") or ""
+            if not cls.get("reference") or not domain_name:
+                continue
+            detail = _stale_detail(snap, domain_name, sources)
+            if detail is None:
+                continue
+            rows.append(
+                {
+                    "ontology_class": cls.get("uri") or cls.get("name") or "",
+                    "label": cls.get("label") or cls.get("name") or "",
+                    "source": f"Virtual: {domain_name}",
+                    "available_columns": [],
+                    "row_count": None,
+                    "status": "warning",
+                    "checks": [
+                        {"check": "reference_snapshot", "status": "warning", "detail": detail}
+                    ],
+                }
+            )
+        return rows
 
     def import_entities(
         self,

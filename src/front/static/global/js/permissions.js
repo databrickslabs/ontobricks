@@ -12,15 +12,15 @@
  *
  *   2. when the caller has a *viewer* domain role and is not an app
  *      admin, stamps ``body.role-viewer`` so every gate in
- *      ``permissions.css`` (and the OntoViz / mapping / sidebar
+ *      ``permissions.css`` (and the Ontology Studio / mapping / sidebar
  *      stylesheets) collapses write surfaces — buttons, dropdowns,
- *      form fields, OntoViz toolbars — exactly the way they do for an
+ *      form fields, Studio toolbars — exactly the way they do for an
  *      older inactive version. The backend still 403s any write
  *      attempt; this just removes the "click → toast error" round-trip
  *      we used to surface for viewers;
  *
  *   3. installs a single document-level capture-phase ``contextmenu``
- *      blocker on D3/Canvas design surfaces (mapping map, OntoViz
+ *      blocker on D3/Canvas design surfaces (mapping map, Studio
  *      canvas, …) and exposes it as
  *      ``window.OB.installReadOnlyContextMenuBlocker`` so
  *      ``version-check.js`` can reuse it for older-version readers;
@@ -202,7 +202,7 @@
      * Viewer-mode stamping: when a non-admin caller has a viewer role
      * on the loaded domain we want the same UI lockdown that
      * ``read-only-version`` already provides for inactive versions —
-     * disabled write buttons, neutralised form fields, hidden OntoViz
+     * disabled write buttons, neutralised form fields, hidden Studio
      * toolbars, blocked design-surface context menus. The CSS gates
      * use ``:is(.read-only-version, .role-viewer)`` so this is a
      * single class flip rather than a per-button JS sweep.

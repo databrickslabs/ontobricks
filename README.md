@@ -42,6 +42,7 @@
 - **Auto-Map for metric views**: Auto-Map emits Unity Catalog metric-view SQL.
 - **Typed SPARQL filters**: value `FILTER`s on typed literals compile to SQL.
 - **MCP improvements**: end-user identity is forwarded past the Apps proxy, and graph tools work without a sticky session.
+- **Virtual entities**: import entities from another context as a copy or as a virtual entity that stays mapped in its source context; the bridge to it is derived automatically.
 - **Safer mapping edits**: unmapping keeps hidden entities and relationships, and set-attribute literals are materialised on entities.
 - **Dependency security floors**: raised for several Dependabot advisories (oauthlib, dnspython, opentelemetry-api, authlib and others).
 
@@ -92,8 +93,8 @@ months-long integration project.
 | Step | Action | What happens | Powered by |
 |------|--------|--------------|------------|
 | **1** | **Import Metadata** — Context &gt; Data Assets | Fetches table &amp; column metadata from Unity Catalog | Unity Catalog |
-| **2** | **Generate Ontology** — Ontology &gt; Wizard | The LLM designs entities, relationships &amp; attributes from your metadata | AI Gateway / Model Serving |
-| **3** | **Auto-Map** — Mapping &gt; Auto-Map | The LLM generates SQL mappings for every entity and relationship | AI Gateway / Model Serving |
+| **2** | **Generate Ontology** — Ontology &gt; Generate | The LLM designs entities, relationships &amp; attributes from your metadata | AI Gateway / Model Serving |
+| **3** | **Auto-Map** — Graph &gt; Mapping &gt; Auto-Map | The LLM generates SQL mappings for every entity and relationship | AI Gateway / Model Serving |
 | **4** | **Synchronize** — Graph &gt; Build | Executes the mappings and populates the triple store | SQL Warehouse |
 
 After **Build**, open **Intelligence** (app switcher → Home) to score the
@@ -118,13 +119,13 @@ checks, remain available while No LLM is selected.
 ## What's inside
 
 ### Design ontologies visually or with AI
-Drag-and-drop entities, relationships and inheritance on the **OntoViz** canvas,
+Create entities, relationships and inheritance on the **Ontology Studio** canvas,
 or import industry standards in one click (FIBO, CDISC, IOF, HL7 FHIR
 R4/R4B/R5) and your own OWL/RDFS. A floating **AI Assistant** edits your
 ontology through natural language.
 
 <p align="center">
-  <img src="docs/screenshots/Ontology-design.png" alt="Ontology Studio: visual ontology design canvas with entities, relationships and the entity editor panel" width="900">
+  <img src="docs/screenshots/Ontology-design.png" alt="Ontology Studio: visual ontology design canvas with entities, relationships and the details panel on the right" width="900">
 </p>
 
 **Generate** drives that AI design through a resumable, human-in-the-loop
@@ -277,7 +278,7 @@ Product overview, screenshots and videos:
 
 ## License
 
-OntoBricks, including OntoViz, is source-available under the
+OntoBricks is source-available under the
 [Databricks License](LICENSE.txt).
 
 ## Project Support

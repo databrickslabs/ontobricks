@@ -10,7 +10,7 @@
 //   1. annotate the navbar role pill (rendered by ``permissions.js``)
 //      with a "read-only" note via ``window.OB.annotateRoleNavBadge``,
 //   2. add ``read-only-version`` to <body> — every design-editing gate
-//      in permissions.css (form fields, write buttons, OntoViz
+//      in permissions.css (form fields, write buttons, Studio
 //      controls, …) keys off ``:is(.read-only-version, .role-viewer)``,
 //      so we no longer need a per-button JS sweep,
 //   3. install the shared capture-phase contextmenu blocker for
@@ -79,7 +79,7 @@ async function checkVersionStatus() {
             document.body.classList.toggle('read-only-version', !editable);
             if (!editable) {
                 // ``read-only-version`` is the generic gate every selector
-                // in permissions.css / ontoviz.css keys off, disabling all
+                // in permissions.css / the Studio stylesheets key off, disabling all
                 // design-editing surfaces with no duplication.
                 document.body.classList.add('read-only-version');
                 if (window.OB && typeof window.OB.annotateRoleNavBadge === 'function') {

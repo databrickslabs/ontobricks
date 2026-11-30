@@ -129,3 +129,41 @@ class TestDomainClassesEndpoint:
         # Soft-fail: bridge kept, description empty, no filtering.
         assert len(customer["bridges"]) == 1
         assert customer["bridges"][0]["target_domain_description"] == ""
+
+    def test_virtual_class_exposes_its_derived_mapped_in_bridge(self, client):
+        """A reference class has no stored bridge; the derived one is listed too."""
+        virtual = {
+            "name": "Client",
+            "uri": "https://example.com/local#Client",
+            "reference": True,
+            "importedFrom": {
+                "domain": "Sales",
+                "version": "3",
+                "uri": "https://example.com/sales#Client",
+                "instance_base": "https://example.com/sales/",
+                "segment": "Client",
+            },
+            "dataset": None,
+            "bridges": [],
+            "actions": [],
+        }
+        mock_domain = MagicMock()
+        mock_domain.get_classes.return_value = [virtual]
+
+        with patch(
+            "api.routers.domains.DigitalTwin.resolve_domain", return_value=mock_domain
+        ), patch(
+            "back.objects.digitaltwin.node.NodeContextService.NodeContextService"
+            "._load_mcp_target_descriptions",
+            return_value={"Sales": "Sales ontology"},
+        ):
+            resp = client.get("/api/v1/domain/classes", params={"domain_name": "test"})
+
+        body = resp.json()
+        client_cls = next(c for c in body["classes"] if c["name"] == "Client")
+        assert len(client_cls["bridges"]) == 1
+        bridge = client_cls["bridges"][0]
+        assert bridge["target_domain"] == "Sales"
+        assert bridge["target_class_uri"] == "https://example.com/sales#Client"
+        assert bridge["label"] == "Mapped in Sales"
+        assert bridge["auto"] is True

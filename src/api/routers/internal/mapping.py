@@ -389,7 +389,52 @@ async def run_diagnostics(
     """
     domain = get_domain(session_mgr)
     client = get_databricks_client(domain, settings)
-    return await run_blocking(Mapping(domain).run_diagnostics, client=client)
+    stale = await _reference_snapshot_rows(domain, settings)
+    diagnostics = await run_blocking(Mapping(domain).run_diagnostics, client=client)
+    return _append_snapshot_rows(diagnostics, stale)
+
+
+_SUMMARY_KEY_BY_STATUS = {"ok": "ok", "warning": "warnings", "error": "errors"}
+
+
+def _append_snapshot_rows(diagnostics: dict, rows: list) -> dict:
+    """Append stale virtual-entity rows to the entity list and keep the summary in step.
+
+    The rows are not entity mappings, so they only extend ``entities`` and the
+    summary counters; the per-mapping probes have already run.
+    """
+    summary = diagnostics["summary"]
+    for row in rows:
+        diagnostics["entities"].append(row)
+        summary["total"] += 1
+        summary[_SUMMARY_KEY_BY_STATUS[row["status"]]] += 1
+    return diagnostics
+
+
+async def _reference_snapshot_rows(domain, settings):
+    """Stale-snapshot diagnostics for the virtual entities of *domain*.
+
+    Loads the latest ontology of each source context the virtual entities
+    point at, once per context, then compares the frozen snapshots.
+    """
+    from back.objects.ontology.EntityImport import EntityImport
+    from back.objects.registry import RegistryService
+
+    names = {
+        (c.get("importedFrom") or {}).get("domain") or ""
+        for c in (domain.ontology or {}).get("classes") or []
+        if c.get("reference")
+    }
+    names.discard("")
+    if not names:
+        return []
+    svc = RegistryService.from_context(domain, settings)
+    sources: dict = {}
+    for name in sorted(names):
+        ok, data, _version, _msg = await run_blocking(svc.load_latest_domain_data, name)
+        if ok:
+            sources[name] = svc._extract_latest_ontology(data)
+    return EntityImport.snapshot_warnings(domain.ontology, sources)
 
 
 @router.get("/schema-drift")

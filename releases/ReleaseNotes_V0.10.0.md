@@ -84,6 +84,18 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 - **Multiple datasets per class.** A class can map to several Unity Catalog datasets, including metric views.
 - **Auto-Map** teaches the agent to emit `MEASURE()` and `GROUP BY` for Unity Catalog metric views, with a submit-time guard, and is proposed when Build mapping is not ready.
 
+### Virtual entities
+
+- **Import as Copy or Virtual.** Ontology → Studio → **Import entity** lets you choose, per entity, **Copy** (labelled **Keep existing** when the name already exists) or **Virtual**; **Rename** stays available on name conflicts. A virtual entity stays in its source context and is referenced here (issue #283).
+- **Read-only here, mapped in its source context.** The Studio panel shows a green *Virtual entity* notice and freezes every field; the node carries a ↗ badge. Auto-Map and icon auto-assign skip it.
+- **Relationships stay mappable.** Relationships to and from a virtual entity are created on import and mapped in this context. Relationship endpoints use the source context's instance IRIs, so the same entity has one IRI in both graphs.
+- **Automatic bridge.** A read-only *Mapped in \<context\>* bridge is derived when the entity is read (never stored); a manual bridge to the same target takes precedence. It appears in the Model tab, Bridges section.
+- **Unlink.** Turns a virtual entity back into a local class (its `importedFrom` snapshot is kept), so it can be edited and mapped here.
+- **Explorer.** Attributes are read on demand from the source context (**Retrieve from \<context\>** / **Refresh from \<context\>**, read-only, at its highest PUBLISHED version or latest draft). **Open in \<context\>** switches to the owning context.
+- **Home.** The Context ecosystem canvas draws virtual links as dashed arrows to the source context.
+- **Stale-snapshot check.** Diagnostics warns when a source context's base URI or identity scope changed after a virtual entity was linked, when the source entity is gone, or when the source cannot be read.
+- **Known limits.** No *referenced by* view on the source context, and no `rdf:type` triple for referenced instances (they do not count in type statistics or SHACL class targets).
+
 ### Mapping moves under Graph
 
 - The top-level **Mapping** menu is removed. **Graph → Build → Mapping** hosts the Mapping Studio with **Visual**, **List**, and **Informations** tabs, an **Import R2RML** button, Batch Auto-Map in a modal, and a Mapping Diagnostics popup. The Spark SQL page is removed and legacy `/mapping/` URLs redirect to `/dtwin/?section=…`.

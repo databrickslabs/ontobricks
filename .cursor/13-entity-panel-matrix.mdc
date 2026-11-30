@@ -1,0 +1,74 @@
+---
+name: Entity Panel Matrix
+priority: 79
+scope:
+  globs: ["src/front/static/ontology/**", "src/front/static/mapping/**", "src/front/static/query/**", "src/front/templates/partials/ontology/**", "src/front/templates/partials/mapping/**"]
+  languages: ["javascript", "html"]
+---
+
+### Entity Panel Matrix
+
+Which entity surface is editable, read-only or frozen, depending on the
+state of the entity and of the user. Keep this matrix in sync with the code
+when a panel, tab, badge or action changes, and keep the contract tests
+under `tests/units/front/` green.
+
+**Key files**
+
+| Surface | File |
+|---------|------|
+| Studio entity panel (General, Attrs., Model, Behaviour, Links) | `src/front/static/ontology/js/ontology-shared-panels.js` |
+| Studio map badges (reference glyph) | `src/front/static/ontology/js/ontology-map.js` |
+| Import entity modal (Copy / Keep existing / Virtual / Rename) | `src/front/static/ontology/js/ontology-entity-import.js` |
+| Mapping map and panels | `src/front/static/mapping/js/mapping-design.js` |
+| Explorer entity info and virtual attributes | `src/front/static/query/js/query-sigmagraph.js`, `query-virtual-entity.js` |
+| Read-only gate | `window.OB.canEditOntology()` (falls back to `window.isActiveVersion`) |
+
+**Entity panel tabs (Studio)**
+
+| Tab | Holds | Editable state |
+|-----|-------|----------------|
+| General | Icon and ID, label, description, parent | Editable |
+| Attrs. | Mapped attributes, virtual attributes | Editable |
+| Model | Inherits from, equivalent / disjoint axioms, **Bridges** (manual bridges, derived bridge rows) | Editable |
+| Behaviour | Functions, jobs, IF-THEN rules | Editable |
+| Links | Dashboard, Datasets | Editable |
+
+**State matrix**
+
+| Entity state | Who | Panel | Bridges section | Available actions |
+|--------------|-----|-------|-----------------|-------------------|
+| Local, active version | Editor / Builder / Admin | Editable (`openEntityPanelForEdit`) | Manual bridges removable, Add bridge | Save, delete, add bridge |
+| Local, read-only version or Viewer | Any | View-only (`openEntityPanelForView`), inputs disabled | Read-only rows, no Add / remove | None (the panel is not opened for write) |
+| Virtual (`reference: true`), any role | Any | Frozen view with the green *Virtual entity* notice, every field disabled | Derived *Mapped in \<context\>* row (badge *auto*, read-only) and **Unlink** | Unlink only (`POST /ontology/entity-import/unlink`), then the entity reopens as editable |
+| Virtual with a manual bridge to the same context and class | Any | As above | Derived row hidden: the manual bridge wins | As above |
+
+**Derived bridge rule**
+
+- The derived bridge is computed at read time, never stored
+  (`NodeContextService.reference_bridge`). A manual bridge with the same
+  `(target context, class)` suppresses it, in the Studio panel, the Explorer,
+  `GET /api/v1/domain/classes` and MCP alike.
+- The row is labelled *Mapped in \<context\>* with the *auto* badge.
+
+**Mapping map (Graph → Management → Mapping)**
+
+| Entity state | Node | Context menu | Panel |
+|--------------|------|--------------|-------|
+| Mapped / Not mapped / Excluded | Status colour | Auto-Map, Unmap (when assigned); *Excluded* badge when excluded | Entity mapping panel (Wizard / SQL / Mapping tabs) |
+| Virtual | Green with the ↗ glyph and *Virtual* badge; status never changes here | Header *Virtual*, one disabled line *Virtual: mapped in another context*; no Auto-Map, Unmap, Exclude | `renderVirtualEntityPanel`: *Virtual entity: mapped in \<context\>. Nothing to map here.* and **Unlink to map it here** |
+| Relationship with a virtual endpoint | Mappable as usual | As for any relationship | Relationship panel marks the virtual end; only the SQL and the ID columns are needed |
+
+**Explorer (Graph → Explorer)**
+
+- Entity info: the owning context is shown in the **Context** row.
+- A virtual entity has no triples in this context. The Attributes section offers
+  **Retrieve from \<context\>** / **Refresh from \<context\>** (read-only, values kept for the page).
+- Right-click offers **Open in \<context\>** (needs the Viewer role on the source context).
+
+**Rules when changing a panel**
+
+- Every write control must be gated by the read-only state (`_canEditOntologyPanel()`), not only hidden in the view.
+- A virtual entity is never edited locally: the panel stays frozen until Unlink.
+- Do not add a second bridge source; derive the bridge from `importedFrom` and keep the manual-wins rule.
+- Update the matrix and the matching contract test (`tests/units/front/test_virtual_entity_panel_ui.py`) in the same change.

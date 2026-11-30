@@ -345,6 +345,15 @@ domains (e.g. `Customer` in `customer360` bridges to `Contract` in
 private / non-published domains are hidden so the LLM never proposes a
 hop it cannot perform.
 
+**Virtual entities.** For an entity of a
+[virtual entity](user-guide.md#virtual-entities) class (mapped in another
+context), `get_entity_context` also lists a derived bridge labelled
+`Mapped in <context>` to the source context and class, computed at read
+time (an authored bridge to the same context and class replaces it). It
+follows the visibility rule above, and `follow_bridges=True` peeks at the
+entity's exact IRI in the source graph. The `describe_entity` `[Context]`
+block lists the same bridges, the derived one included.
+
 To actually query the target domain, the agent must hop:
 
 ```

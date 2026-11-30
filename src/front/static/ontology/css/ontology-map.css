@@ -42,7 +42,7 @@
     position: relative;
 }
 
-/* Viewport-fixed dotted grid, matching OntoViz `.ovz-canvas` (24px / 1px dots). */
+/* Viewport-fixed dotted grid for the Ontology Studio canvas (24px / 1px dots). */
 #ontology-map-container.map-grid-visible {
     background-image: radial-gradient(
         circle at 1px 1px,

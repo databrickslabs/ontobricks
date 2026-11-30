@@ -1012,7 +1012,7 @@ function scheduleMapAutoSave(nodes) {
 }
 
 /**
- * Whether the Designer canvas dotted grid is shown (default: on, like OntoViz).
+ * Whether the Designer canvas dotted grid is shown (default: on).
  * @returns {boolean}
  */
 function isMapGridVisible() {
