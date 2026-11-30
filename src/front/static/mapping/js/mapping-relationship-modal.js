@@ -236,6 +236,37 @@ function getLocalName(uri) {
     return uri.split('#').pop().split('/').pop();
 }
 
+function isVirtualClass(classUri) {
+    return !!(MappingState.loadedOntology?.classes || []).find(c => c.uri === classUri && c.reference);
+}
+
+/** Virtual entities: mapped in their source context, so they have no table here. */
+function virtualEndpointClasses() {
+    return (MappingState.loadedOntology?.classes || []).filter(c => c.reference && !c.excluded);
+}
+
+function selectEndpointByClass(select, classUri) {
+    const index = [...select.options].findIndex(o => o.getAttribute('data-class') === classUri);
+    if (index >= 0) select.selectedIndex = index;
+}
+
+/** Show a virtual endpoint: no table, its IRIs come from the source context. */
+function presetVirtualEndpoint(side, classUri) {
+    const isSource = side === 'source';
+    const select = document.getElementById(isSource ? 'modalRelSourceClass' : 'modalRelTargetClass');
+    const display = document.getElementById(isSource ? 'sourceEntityDisplay' : 'targetEntityDisplay');
+    const cls = MappingState.loadedOntology.classes.find(c => c.uri === classUri) || {};
+    const origin = (cls.importedFrom || {}).domain || 'another context';
+    selectEndpointByClass(select, classUri);
+    if (display) {
+        display.textContent = `${cls.label || cls.name} (virtual, mapped in ${origin})`;
+        display.classList.remove('text-warning');
+    }
+    document.getElementById(isSource ? 'sourceTableInfo' : 'targetTableInfo').textContent =
+        `Virtual: no table here, ${origin} holds the entities.`;
+    document.getElementById(isSource ? 'sourcePKInfo' : 'targetPKInfo').textContent = '—';
+}
+
 function populateRelationshipClassSelects() {
     const sourceSelect = document.getElementById('modalRelSourceClass');
     const targetSelect = document.getElementById('modalRelTargetClass');
@@ -244,6 +275,7 @@ function populateRelationshipClassSelects() {
     targetSelect.innerHTML = '<option value="">Select target entity...</option>';
     
     MappingState.config.entities.forEach(mapping => {
+        if (isVirtualClass(mapping.ontology_class)) return;
         const optionSource = document.createElement('option');
         optionSource.value = mapping.table || mapping.ontology_class_label;
         optionSource.textContent = `${mapping.ontology_class_label}`;
@@ -259,6 +291,16 @@ function populateRelationshipClassSelects() {
         optionTarget.setAttribute('data-schema', mapping.schema || '');
         optionTarget.setAttribute('data-class', mapping.ontology_class);
         targetSelect.appendChild(optionTarget);
+    });
+
+    virtualEndpointClasses().forEach(cls => {
+        [sourceSelect, targetSelect].forEach(select => {
+            const option = document.createElement('option');
+            option.value = '';
+            option.textContent = `${cls.label || cls.name} (virtual)`;
+            option.setAttribute('data-class', cls.uri);
+            select.appendChild(option);
+        });
     });
 }
 
@@ -307,11 +349,11 @@ function openRelationshipMappingModal(propertyUri, propertyName) {
         const targetUri = direction === 'reverse' ? domainUri : rangeUri;
         
         // Find matching entity mappings
-        const sourceMapping = MappingState.config.entities.find(m => 
+        const sourceMapping = isVirtualClass(sourceUri) ? null : MappingState.config.entities.find(m => 
             m.ontology_class === sourceUri || 
             m.ontology_class_label === getLocalName(sourceUri)
         );
-        const targetMapping = MappingState.config.entities.find(m => 
+        const targetMapping = isVirtualClass(targetUri) ? null : MappingState.config.entities.find(m => 
             m.ontology_class === targetUri || 
             m.ontology_class_label === getLocalName(targetUri)
         );
@@ -348,6 +390,9 @@ function openRelationshipMappingModal(propertyUri, propertyName) {
             }
         }
         
+        if (!sourceMapping && isVirtualClass(sourceUri)) presetVirtualEndpoint('source', sourceUri);
+        if (!targetMapping && isVirtualClass(targetUri)) presetVirtualEndpoint('target', targetUri);
+
         // Load relationship attributes
         RelColumnMappingState.relationshipAttributes = propertyInfo.properties || [];
     }

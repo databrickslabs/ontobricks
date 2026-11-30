@@ -1948,7 +1948,7 @@ async def entity_import_catalog(
 
         domain = get_domain(session_mgr)
         source, version = await _load_source_ontology(domain, settings, domain_name)
-        catalog = EntityImport.build_catalog(source, domain.ontology)
+        catalog = EntityImport.build_catalog(source, domain.ontology, domain.assignment)
         return {"success": True, "domain": domain_name, "version": version, **catalog}
 
 
@@ -1963,7 +1963,8 @@ async def entity_import(
         data = await request.json()
         domain_name = (data.get("domain") or "").strip()
         names = [n for n in data.get("entities") or [] if isinstance(n, str) and n]
-        if not domain_name or not names:
+        links = [n for n in data.get("links") or [] if isinstance(n, str) and n]
+        if not domain_name or not (names or links):
             raise ValidationError("A source context and at least one entity are required")
         domain = get_domain(session_mgr)
         source, version = await _load_source_ontology(domain, settings, domain_name)
@@ -1973,7 +1974,23 @@ async def entity_import(
             data.get("renames") or {},
             source_domain=domain_name,
             source_version=version,
+            links=links,
         )
+
+
+@router.post("/entity-import/unlink")
+async def entity_import_unlink(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Turn a class linked to another context back into a local class."""
+    with map_route_errors("Unlinking entity failed", logger):
+        data = await request.json()
+        name = (data.get("entity") or "").strip()
+        if not name:
+            raise ValidationError("An entity name is required")
+        domain = get_domain(session_mgr)
+        return Ontology(domain).unlink_entity_reference(name)
 
 
 # ===========================================

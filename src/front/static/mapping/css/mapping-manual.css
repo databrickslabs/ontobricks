@@ -182,6 +182,12 @@
     color: #664d03;
 }
 
+.manual-status-badge.virtual {
+    background: #d1e7dd;
+    color: #0f5132;
+    border: 1px solid #198754;
+}
+
 .manual-tree-node.item-node.live-mapped > .manual-tree-node-content {
     animation: manual-live-mapped 2.5s ease-out;
 }

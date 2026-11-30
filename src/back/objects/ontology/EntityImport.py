@@ -1,16 +1,22 @@
-"""Copy entities, and the relationships between them, from another domain.
+"""Copy or link entities, and the relationships between them, from another domain.
 
-Fowler Extract Class. ``Ontology`` keeps a one-line delegator.
+Every selected entity is either copied (mapped here) or virtual: marked
+``reference`` and mapped in the source context. A virtual entity absent from
+the current context is created as a reference class; a same-named local class
+is converted into one. Fowler Extract Class. ``Ontology`` keeps a one-line
+delegator.
 """
 
 from __future__ import annotations
 
 import copy
 import re
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from back.core.errors import ValidationError
+from back.core.errors import NotFoundError, ValidationError
 from back.core.logging import get_logger
+from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
+from back.core.w3c.r2rml.R2RMLGenerator import R2RMLGenerator
 from back.objects.ontology.ClassModel import ClassModel
 
 if TYPE_CHECKING:
@@ -89,27 +95,61 @@ def _relationships(ontology: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
+def _snapshot(source: Dict[str, Any], cls: Dict[str, Any]) -> Dict[str, str]:
+    """Where the source context mints the instance IRIs of *cls* (frozen at link time)."""
+    return {
+        "instance_base": R2RMLGenerator.normalize_base(R2RMLGenerator.base_uri_of(source)),
+        "segment": InstanceIdentity.instance_segment(source, cls),
+    }
+
+
+def _catalog_entity(
+    cls: Dict[str, Any], target_uris: Dict[str, str], mapped_uris: set
+) -> Dict[str, Any]:
+    key = cls["name"].lower()
+    exists = key in target_uris
+    return {
+        "name": cls["name"],
+        "label": cls.get("label") or cls["name"],
+        "emoji": cls.get("emoji") or "📦",
+        "description": cls.get("description") or cls.get("comment") or "",
+        "parent": cls.get("parent") or cls.get("parentClass") or "",
+        "attributes": len(cls.get("dataProperties") or []),
+        "exists": exists,
+        "existing_mapped": exists and target_uris[key] in mapped_uris,
+    }
+
+
 class EntityImport:
-    """Import a selection of entities from a source ontology into the session."""
+    """Copy or link a selection of source entities into the session."""
 
     def __init__(self, session: "DomainSession") -> None:
         self._domain = session
 
     @staticmethod
-    def build_catalog(source: Dict[str, Any], target: Dict[str, Any]) -> Dict[str, Any]:
-        """Entities and relationships of *source*, flagged against *target* names."""
+    def build_catalog(
+        source: Dict[str, Any],
+        target: Dict[str, Any],
+        assignment: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Entities and relationships of *source*, flagged against *target* names.
+
+        ``existing_mapped`` tells whether the same-named class of *target* already
+        has an active entity mapping in *assignment* (the modal warns about it).
+        """
         source = _normalized(source)
-        existing = {(c.get("name") or "").lower() for c in target.get("classes") or []}
+        target_uris = {
+            (c.get("name") or "").lower(): c.get("uri") or c.get("name")
+            for c in target.get("classes") or []
+            if c.get("name")
+        }
+        mapped_uris = {
+            e.get("ontology_class")
+            for e in (assignment or {}).get("entities", [])
+            if not e.get("excluded")
+        }
         entities = [
-            {
-                "name": c["name"],
-                "label": c.get("label") or c["name"],
-                "emoji": c.get("emoji") or "📦",
-                "description": c.get("description") or c.get("comment") or "",
-                "parent": c.get("parent") or c.get("parentClass") or "",
-                "attributes": len(c.get("dataProperties") or []),
-                "exists": c["name"].lower() in existing,
-            }
+            _catalog_entity(c, target_uris, mapped_uris)
             for c in source.get("classes") or []
             if c.get("name")
         ]
@@ -127,23 +167,25 @@ class EntityImport:
         *,
         source_domain: str,
         source_version: str,
+        links: Iterable[str] = (),
     ) -> Dict[str, Any]:
-        """Copy *names* (plus resolvable relationships) from *source* into the session."""
+        """Copy *names* and make *links* virtual (plus resolvable relationships)."""
         s = self._domain
         source = _normalized(source)
         names = list(dict.fromkeys(names))
+        links = list(dict.fromkeys(links or []))
         source_by_name = {c["name"]: c for c in source.get("classes") or [] if c.get("name")}
-        unknown = [n for n in names if n not in source_by_name]
-        if unknown:
-            raise ValidationError(f"Unknown entities in source context: {', '.join(unknown)}")
+        self._validate_selection(names, links, renames or {}, source_by_name)
 
         classes = list(s.get_classes())
         properties = list(s.get_properties())
         existing = {c["name"].lower(): c["name"] for c in classes if c.get("name")}
         renames = {k: (v or "").strip() for k, v in (renames or {}).items() if k in names}
         self._validate_renames(renames, existing)
-        resolve = self._resolver(renames, existing, set(names))
         base = _uri_base(s.ontology.get("base_uri") or "")
+        resolve = self._resolver(renames, existing, set(names) | set(links))
+        linked = self._link_classes(links, source_by_name, source, existing, classes,
+                                    base, resolve, source_domain, source_version)
         imported, skipped = self._import_classes(
             names, source_by_name, source, base, resolve,
             source_domain, source_version, classes,
@@ -152,7 +194,7 @@ class EntityImport:
             source, base, resolve, properties,
         )
 
-        if imported or relationships:
+        if imported or linked or relationships:
             s.ontology["classes"] = classes
             s.ontology["properties"] = properties
             s.clear_generated_content()
@@ -161,32 +203,108 @@ class EntityImport:
                 entity_type="class",
                 entity_ref=source_domain,
                 summary=(
-                    f"{len(imported)} entities, {len(relationships)} relationships "
-                    f"from {source_domain}"
+                    f"{len(imported)} entities, {len(linked)} links, "
+                    f"{len(relationships)} relationships from {source_domain}"
                 ),
                 meta={
                     "source_version": source_version,
                     "entities": imported,
+                    "linked": linked,
                     "relationships": relationships,
                 },
             )
             s.save()
         logger.info(
-            "Entity import from %s v%s: imported=%d skipped=%d relationships=%d",
-            source_domain, source_version, len(imported), len(skipped), len(relationships),
+            "Entity import from %s v%s: imported=%d linked=%d skipped=%d relationships=%d",
+            source_domain, source_version, len(imported), len(linked),
+            len(skipped), len(relationships),
         )
         return {
             "success": True,
             "imported": imported,
+            "linked": linked,
             "skipped": skipped,
             "relationships": relationships,
             "skipped_relationships": skipped_relationships,
         }
 
+    def unlink_reference(self, name: str) -> Dict[str, Any]:
+        """Turn a linked class back into a local one; its provenance is kept."""
+        s = self._domain
+        classes = list(s.get_classes())
+        cls = next((c for c in classes if c.get("name") == name), None)
+        if cls is None:
+            raise NotFoundError(f'Unknown entity "{name}"')
+        if not cls.get("reference"):
+            raise ValidationError(f'"{name}" is not linked to another context')
+        source = (cls.get("importedFrom") or {}).get("domain", "")
+        cls.pop("reference", None)
+        s.ontology["classes"] = classes
+        s.clear_generated_content()
+        s.record_change(
+            "entity_unlinked",
+            entity_type="class",
+            entity_ref=cls.get("uri", ""),
+            summary=f"{name} unlinked from {source or 'another context'}",
+        )
+        s.save()
+        return {"success": True, "name": name}
+
     @staticmethod
+    def _validate_selection(
+        names: List[str],
+        links: List[str],
+        renames: Dict[str, str],
+        source_by_name: Dict[str, Dict[str, Any]],
+    ) -> None:
+        unknown = [n for n in names + links if n not in source_by_name]
+        if unknown:
+            raise ValidationError(f"Unknown entities in source context: {', '.join(unknown)}")
+        both = sorted(set(names) & set(links))
+        if both:
+            raise ValidationError(f"Entities cannot be copied and linked at once: {', '.join(both)}")
+        renamed_links = sorted(set(links) & set(renames))
+        if renamed_links:
+            raise ValidationError(f"Linked entities cannot be renamed: {', '.join(renamed_links)}")
+
+    @staticmethod
+    def _link_classes(
+        links: List[str],
+        source_by_name: Dict[str, Dict[str, Any]],
+        source: Dict[str, Any],
+        existing: Dict[str, str],
+        classes: List[Dict[str, Any]],
+        base: str,
+        resolve: Resolver,
+        source_domain: str,
+        source_version: str,
+    ) -> List[str]:
+        """Make each virtual entity a reference class: convert the same-named local class,
+        or create it from the source entity when this context does not have it."""
+        by_name = {c["name"]: c for c in classes if c.get("name")}
+        linked: List[str] = []
+        for name in links:
+            src = source_by_name[name]
+            local = by_name.get(existing.get(name.lower()))
+            if local is None:
+                local = EntityImport._copy_class(
+                    src, name, source, base, resolve, source_domain, source_version
+                )
+                classes.append(local)
+            local["reference"] = True
+            local["importedFrom"] = {
+                "domain": source_domain,
+                "version": source_version,
+                "uri": src.get("uri", ""),
+                **_snapshot(source, src),
+            }
+            linked.append(local["name"])
+        return linked
+
     def _resolver(
-        renames: Dict[str, str], existing: Dict[str, str], selected: set
+        self, renames: Dict[str, str], existing: Dict[str, str], selected: set
     ) -> Resolver:
+        """Name of each endpoint and whether this import creates it (existing ones are reused)."""
         def resolve(name: str) -> Tuple[Optional[str], bool]:
             if name in renames:
                 return renames[name], True

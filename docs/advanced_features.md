@@ -159,7 +159,8 @@ Databricks/product layer.
 | `ontobricks:IfThenRule` + `antecedent` / `consequent` | ontology | Rule text |
 
 Session-only (not always OWL): `importedFrom` on entities copied from another
-domain.
+domain, and `reference: true` on entities linked to another domain (mapped in
+the source context; the bridge is derived, not stored).
 
 Default ontology base URI (when Settings has not overridden it):
 `https://databricks-ontology.com/`.
@@ -305,6 +306,10 @@ Implementation: `OntologyRdfExtras` (`CONSUMED_PREDICATES` +
   name under the source namespace), skips name collisions, keeps
   icon/description/parent, records `importedFrom`. Mappings, rules,
   constraints, and groups are **not** copied.
+- **Virtual** entities (per-entity choice on the same import) are created in this
+  context as reference classes, or convert the same-named local class: their R2RML
+  instances are minted in the source namespace, no local TriplesMap is emitted,
+  and the bridge is derived from the snapshot.
 - **Class actions and virtual attributes** take exactly one parameter: the
   entity local ID extracted from the instance URI.
 - **Dashboard parameters** may bind to `__ID__` (local ID) or to a class

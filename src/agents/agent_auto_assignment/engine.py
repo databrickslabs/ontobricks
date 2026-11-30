@@ -140,6 +140,21 @@ SQL RULES FOR RELATIONSHIPS (CRITICAL)
 • Do NOT add LIMIT or ORDER BY.
 • Apply the same always-backtick-quote rule as for entity SQL.
 
+VIRTUAL ENTITIES (RELATIONSHIPS TO ENTITIES MAPPED IN ANOTHER CONTEXT)
+• get_ontology may return "virtual_entities": classes whose instances live in \
+another context (source_context). They have NO table here and are NEVER passed \
+to submit_entity_mapping.
+• A relationship whose domain or range is a virtual entity MUST still be mapped. \
+Only the OTHER (local) end has a table: select its identifier AS source_id / \
+target_id exactly like any relationship, and for the VIRTUAL end select the \
+column of that same table that holds the virtual entity's identifier \
+(usually a foreign key such as customer_id) as-is, with no join and no \
+transformation. Do not look for a table named after the virtual entity.
+• Respect the relationship's direction: when the virtual entity is the domain \
+the virtual identifier is source_id; when it is the range it is target_id.
+• Add WHERE <virtual id column> IS NOT NULL. If no column of the local table \
+can hold the virtual entity's identifier, do not guess: skip that relationship.
+
 ATTRIBUTE MAPPING
 • In submit_entity_mapping, provide attribute_mappings: a JSON object mapping each \
 ontology attribute name to the corresponding SQL column name.
@@ -163,7 +178,11 @@ use get_metadata for schema introspection instead.
 # =====================================================
 
 
-def _build_user_prompt(entities: List[dict], relationships: List[dict]) -> str:
+def _build_user_prompt(
+    entities: List[dict],
+    relationships: List[dict],
+    virtual_entities: Optional[List[dict]] = None,
+) -> str:
     parts = []
     parts.append(
         f"Please map {len(entities)} entities and {len(relationships)} relationships "
@@ -176,6 +195,11 @@ def _build_user_prompt(entities: List[dict], relationships: List[dict]) -> str:
     if relationships:
         names = ", ".join(r.get("name", "?") for r in relationships)
         parts.append(f"Relationships to map: {names}")
+    if virtual_entities:
+        names = ", ".join(v.get("name", "?") for v in virtual_entities)
+        parts.append(
+            f"Virtual entities (no table here, see VIRTUAL ENTITIES rules): {names}"
+        )
     prompt = "\n".join(parts)
     logger.debug("_build_user_prompt (%d chars):\n%s", len(prompt), prompt)
     return prompt
@@ -238,7 +262,7 @@ def run_agent(
     result = AgentResult(success=False)
 
     # Build conversation
-    user_prompt = _build_user_prompt(entities, relationships)
+    user_prompt = _build_user_prompt(entities, relationships, ontology.get("virtual_entities"))
     messages: List[dict] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_prompt},

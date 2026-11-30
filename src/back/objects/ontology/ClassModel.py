@@ -10,6 +10,9 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 class ClassModel:
     """URI hygiene, class/property builders, completeness checks."""
 
+    # Provenance written by Studio "Import entity"; an edit must not drop it.
+    PROVENANCE_FIELDS = ("importedFrom", "reference")
+
     @staticmethod
     def _uri_namespace(uri: str) -> Optional[str]:
         """Return *uri* up to and including its last ``#`` or ``/``."""
@@ -393,7 +396,7 @@ class ClassModel:
             datasets = ClassModel.normalize_datasets(existing)
         else:
             datasets = []
-        return {
+        built = {
             "uri": data.get("uri", existing.get("uri", "")),
             "name": data.get("name", existing.get("name", "")),
             "label": data.get("label", data.get("name", existing.get("label", ""))),
@@ -428,6 +431,10 @@ class ClassModel:
                 "alternate_labels", existing.get("alternate_labels", [])
             ),
         }
+        for field in ClassModel.PROVENANCE_FIELDS:
+            if field in existing:
+                built[field] = existing[field]
+        return built
 
     @staticmethod
     def build_property_from_data(

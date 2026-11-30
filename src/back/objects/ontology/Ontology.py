@@ -491,8 +491,15 @@ class Ontology:
         *,
         source_domain: str,
         source_version: str,
+        links: List[str] = (),
     ) -> Dict[str, Any]:
-        return EntityImport(self._domain).import_entities(source, names, renames, source_domain=source_domain, source_version=source_version)
+        return EntityImport(self._domain).import_entities(
+            source, names, renames,
+            source_domain=source_domain, source_version=source_version, links=links,
+        )
+
+    def unlink_entity_reference(self, name: str) -> Dict[str, Any]:
+        return EntityImport(self._domain).unlink_reference(name)
 
     def apply_parsed_owl_to_domain(
         self,

@@ -452,7 +452,10 @@ window.AutoAssignModule = {
         const allProperties = this.filterObjectProperties(ontology.properties || []);
         
         // Filter out excluded entities and relationships
-        const classes = allClasses.filter(c => !c.excluded);
+        // Reference classes are mapped in their source context: never auto-mapped here.
+        const classes = allClasses.filter(c => !c.excluded && !c.reference);
+        // Relationships to a virtual entity stay in scope: Auto-Map maps them from the local
+        // table's foreign key (the virtual end has no table here).
         const excludedNames = new Set(allClasses.filter(c => c.excluded).map(c => c.name || c.localName));
         const properties = allProperties.filter(p =>
             !p.excluded && !excludedNames.has(p.domain) && !excludedNames.has(p.range)
@@ -783,7 +786,7 @@ window.AutoAssignModule = {
         }
         
         // Filter out excluded entities and relationships
-        const activeClasses = classes.filter(c => !c.excluded);
+        const activeClasses = classes.filter(c => !c.excluded && !c.reference);
         const excludedNames = new Set(classes.filter(c => c.excluded).map(c => c.name || c.localName));
         const activeProperties = properties.filter(p =>
             !p.excluded && !excludedNames.has(p.domain) && !excludedNames.has(p.range)
@@ -898,7 +901,7 @@ window.AutoAssignModule = {
         if (this.isRunning) return;
         
         const ontology = MappingState.loadedOntology || {};
-        const classes = (ontology.classes || []).filter(c => !c.excluded);
+        const classes = (ontology.classes || []).filter(c => !c.excluded && !c.reference);
         const entityMappings = MappingState.config?.entities || [];
         
         // Build lookup

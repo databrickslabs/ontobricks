@@ -357,6 +357,270 @@ Changes:
 Tests: uv run --frozen pytest -q -m "not scenario" — 12421 passed, 335 skipped, 8 deselected.
 
 ================================================================================
+## Link to source: reference classes for entity import (issue #283)
+================================================================================
+
+Context: GitHub issue #283 (milestone v0.10.0). When an entity imported from
+another domain already exists here with the same ID, "Keep existing" used to
+block the import. The new **Link to source** mode keeps the entity in this
+context as a reference class: it is not copied and not mapped here, it is
+mapped in its source context, and the bridge to that context is derived
+automatically (no manual bridge to maintain). Design spec kept local under
+docs/superpowers/ (gitignored).
+
+Changes:
+1. src/back/objects/ontology/EntityImport.py
+   Rewritten as the import service. `build_catalog` flags `existing_mapped`
+   entities; `import_entities(..., links=())` marks linked classes
+   `reference: true` with an `importedFrom` snapshot
+   {domain, version, uri, instance_base, segment}; `unlink_reference(name)`
+   turns a reference class back into a local class (keeps the snapshot).
+2. src/back/objects/ontology/Ontology.py
+   `import_entities_from_domain` forwards `links`; new
+   `unlink_entity_reference`.
+3. src/back/objects/ontology/ClassModel.py
+   `PROVENANCE_FIELDS` (`importedFrom`, `reference`) are preserved on edit
+   (the whitelist builder used to drop `importedFrom` on any class edit).
+4. src/back/objects/ontology/ReferenceClass.py (new)
+   Guard `ReferenceClass.refuse_entity_mapping` (a reference class cannot get
+   a local entity mapping; ValidationError suggests unlinking).
+5. src/back/objects/ontology/__init__.py
+   Re-exports `ReferenceClass`.
+6. src/back/objects/mapping/Mapping.py
+   Entity mappings on reference classes are refused; unmapped-entity gaps
+   skip reference classes. Tuple init of `was_update, old_mapping` to stay
+   within the class budget.
+7. src/back/core/w3c/r2rml/R2RMLGenerator.py
+   Reference classes get no local entity TriplesMap; relationship endpoints
+   of a reference class are minted in the source namespace
+   (`{instance_base}{segment}/{id}`). `normalize_base` / `base_uri_of`
+   helpers; `_endpoint_template` and `_local_entity_mappings` extracted to
+   keep function sizes within the baseline.
+8. src/back/core/w3c/r2rml/InstanceIdentity.py
+   `instance_segment(ontology_config, cls)` (same segment as the source
+   context uses to mint IRIs).
+9. src/back/objects/digitaltwin/node/NodeContextService.py
+   `reference_bridge` derives an automatic bridge for a reference class
+   (manual bridge with the same target wins; no derived bridge is stored);
+   `bridges_for_entity` / `_bridge_seed_where` seed the target lookup on the
+   exact instance IRI. `_resolve_bridges` shrinks below the baseline.
+10. src/api/routers/internal/ontology.py
+    `entity-import` accepts `links`; new `POST /ontology/entity-import/unlink`;
+    the catalog is built with the domain assignment.
+11. src/front/static/ontology/js/ontology-entity-import.js
+    Three-way conflict control (Keep existing / Link to source / Rename);
+    summary counts copies, links and relationships.
+12. src/front/static/ontology/js/ontology-shared-panels.js
+    Entity panel Model tab shows the automatic "Mapped in <domain>" bridge
+    row with an Unlink button (hidden in view-only mode).
+13. src/front/static/ontology/js/ontology-map.js and
+    src/front/static/ontology/css/ontology-map.css
+    ↗ badge on reference class nodes.
+14. src/front/static/mapping/js/mapping-autoassign.js
+    Auto-assign never targets reference classes (they are mapped in their
+    source context).
+15. tests/units/architecture/baseline.json
+    Ratchet: dropped the stale `NodeContextService._resolve_bridges` entry
+    and lowered other entries that the ratchet measured as shrunk
+    (no new offender).
+16. Tests: tests/units/ontology/test_entity_import.py (TestLinkToSource,
+    TestCatalogMapping, TestUnlink, TestProvenanceSurvivesEdit),
+    tests/units/mapping/test_r2rml_generator.py (TestReferenceClass),
+    tests/units/mapping/test_attribute_exclusion.py (TestReferenceClassGaps),
+    tests/units/dtwin/test_reference_bridge.py (new),
+    tests/units/api/test_entity_import_routes.py (link forwarding, refusal
+    when absent from the context, unlink route),
+    tests/units/front/test_entity_import_ui.py (UI contracts, auto-assign
+    exclusion).
+17. Docs: docs/user-guide.md (Import entities, Import Entity feature list),
+    docs/advanced_features.md (session-only keys, cross-domain import).
+
+Not in this change (follow-ups): Mapping-page entity modal showing "Mapped in
+<context>" (the backend refusal message is returned); stale-snapshot warning
+in diagnostics when the source base URI or segment changes.
+
+Modified files:
+- docs/advanced_features.md
+- docs/user-guide.md
+- src/api/routers/internal/ontology.py
+- src/back/core/w3c/r2rml/InstanceIdentity.py
+- src/back/core/w3c/r2rml/R2RMLGenerator.py
+- src/back/objects/digitaltwin/node/NodeContextService.py
+- src/back/objects/mapping/Mapping.py
+- src/back/objects/ontology/ClassModel.py
+- src/back/objects/ontology/EntityImport.py
+- src/back/objects/ontology/Ontology.py
+- src/back/objects/ontology/__init__.py
+- src/back/objects/ontology/ReferenceClass.py (new)
+- src/front/static/mapping/js/mapping-autoassign.js
+- src/front/static/ontology/css/ontology-map.css
+- src/front/static/ontology/js/ontology-entity-import.js
+- src/front/static/ontology/js/ontology-map.js
+- src/front/static/ontology/js/ontology-shared-panels.js
+- tests/units/api/test_entity_import_routes.py
+- tests/units/architecture/baseline.json
+- tests/units/dtwin/test_reference_bridge.py (new)
+- tests/units/front/test_entity_import_ui.py
+- tests/units/mapping/test_attribute_exclusion.py
+- tests/units/mapping/test_r2rml_generator.py
+- tests/units/ontology/test_entity_import.py
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12464 passed, 335 skipped, 8 deselected.
+
+================================================================================
+## Entity import: copy or virtual, chosen per entity (issue #283 follow-up)
+================================================================================
+
+Context: the "Link to source" mode was limited to name conflicts. Users need to
+choose, for every imported entity, whether it is really copied into this context
+or stays virtual (it belongs to another context and is only referenced here).
+A virtual entity absent from the current context is now created as a reference
+class; before, a link required the same-named local class to exist.
+
+Changes:
+1. src/back/objects/ontology/EntityImport.py
+   `links` may name any source entity. Absent from the current context: created
+   from the source entity as a reference class (`_copy_class`); present: the
+   same-named local class is converted. `_validate_links` removed. The resolver
+   treats created virtual classes as new (relationships between two virtual
+   entities are created) and converted ones as existing.
+2. src/front/static/ontology/js/ontology-entity-import.js
+   Every ticked entity offers Copy (Keep existing when the name exists) or
+   Virtual; Rename stays on conflicts. `previewImport` takes an optional list
+   of virtual names (kept out of the entity count). Summary and import payload
+   split copies (`entities`) from virtual entities (`links`).
+3. tests/units/ontology/test_entity_import.py
+   New TestVirtualAbsent (created reference with source URI and snapshot,
+   attributes kept without domain-bound fields, relationship between two
+   virtual entities, copy + virtual mix, saved when only virtual). Source-only
+   check for links kept.
+4. tests/units/api/test_entity_import_routes.py
+   A link to an entity absent from the context now creates it.
+5. tests/units/front/test_entity_import_ui.py
+   Copy / Virtual / Rename choice contracts, preview counts with virtual names,
+   payload and summary contracts.
+6. docs/user-guide.md, docs/advanced_features.md
+   Per-entity Copy / Virtual choice documented.
+7. docs/superpowers/specs/2026-11-30-entity-import-link-to-source-design.md
+   (local, gitignored) scope decision and link semantics updated.
+
+Modified files:
+- docs/advanced_features.md
+- docs/user-guide.md
+- src/back/objects/ontology/EntityImport.py
+- src/front/static/ontology/js/ontology-entity-import.js
+- tests/units/api/test_entity_import_routes.py
+- tests/units/front/test_entity_import_ui.py
+- tests/units/ontology/test_entity_import.py
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12468 passed, 335 skipped, 8 deselected.
+
+================================================================================
+## Virtual entities in the mapping designer: green, not mappable, relations mappable
+================================================================================
+
+Context: a virtual (reference) entity belongs to another context. The mapping
+designer showed it as a red "Not Mapped" entity that blocked the map. It must
+show as green with the reference glyph, offer no mapping action, while its
+relationships stay mappable here.
+
+Changes:
+1. src/back/objects/ontology/ReferenceClass.py
+   `virtual_endpoint` finds the reference class behind a relationship endpoint;
+   `endpoint_check` builds the source/target diagnostic (virtual endpoint is ok,
+   detail names its context).
+2. src/back/objects/mapping/Mapping.py
+   `_diagnose_relationship` delegates both endpoint checks to
+   `ReferenceClass.endpoint_check` (two inline blocks removed; class budget
+   2673 -> 2645, function budget 192 -> 164, baseline tightened).
+3. src/front/static/mapping/js/mapping-design.js
+   Virtual nodes get status `virtual` (green, ↗ badge via
+   `_appendVirtualBadge`), legend item, tooltip; the live status refresh keeps
+   them virtual. Clicking one opens `renderVirtualEntityPanel` (read-only, with
+   Unlink via `unlinkVirtualEntity`). Context menu shows a "Virtual" note
+   instead of Auto-Map / Unmap / Exclude.
+4. src/front/static/mapping/js/mapping-manual.js
+   Virtual entities are listed under Mapped with a *Virtual* badge.
+5. src/front/static/mapping/js/mapping-relationship-modal.js
+   Virtual entities are selectable endpoints (no table): `virtualEndpointClasses`,
+   `selectEndpointByClass`, `presetVirtualEndpoint`; mapped-entity lookups skip
+   virtual classes.
+6. src/front/static/mapping/js/mapping-autoassign.js
+   Relationships touching a virtual entity are excluded from Auto-Map (their
+   SQL cannot be inferred without a table).
+7. src/front/static/mapping/css/mapping-design.css, mapping-manual.css
+   Green virtual node, reference badge, legend and badge styles.
+8. tests/units/mapping/test_virtual_entity_mapping.py (new)
+   Diagnostics: virtual endpoint ok and named, unmapped local endpoint still an
+   error, class URI resolution.
+9. tests/units/front/test_virtual_entity_mapping_ui.py (new)
+   Contracts for the node status, badge, panel, context menu, manual view,
+   relationship modal and auto-assign exclusion.
+10. tests/units/architecture/baseline.json
+    Ratchet: Mapping class and _diagnose_relationship lowered (shrink only), plus
+    other entries the ratchet measured as shrunk.
+11. docs/user-guide.md
+    New "Virtual entities" section (Mapping designer).
+
+Modified files:
+- docs/user-guide.md
+- src/back/objects/mapping/Mapping.py
+- src/back/objects/ontology/ReferenceClass.py
+- src/front/static/mapping/css/mapping-design.css
+- src/front/static/mapping/css/mapping-manual.css
+- src/front/static/mapping/js/mapping-autoassign.js
+- src/front/static/mapping/js/mapping-design.js
+- src/front/static/mapping/js/mapping-manual.js
+- src/front/static/mapping/js/mapping-relationship-modal.js
+- tests/units/architecture/baseline.json
+- tests/units/front/test_virtual_entity_mapping_ui.py (new)
+- tests/units/mapping/test_virtual_entity_mapping.py (new)
+
+Not verified in a browser: the designer rendering and the wizard flow were
+checked by contract tests and syntax checks only.
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12483 passed, 335 skipped, 8 deselected.
+
+## Virtual entities are read-only in the Studio entity panel
+
+Context:
+A virtual (reference) entity belongs to another context, so it must not be
+edited here. The right pane of the ontology map now freezes every element for
+such an entity; Unlink is the only action and turns it back into a local class.
+
+Changes:
+1. src/front/static/ontology/js/ontology-shared-panels.js
+   openEntityPanelForEdit falls back to the read-only panel for a reference class;
+   the form shows a "Virtual entity" notice naming the source context;
+   openEntityPanelForView records the entity name so Unlink works there;
+   Unlink is shown whenever the user can edit (not tied to the frozen panel) and
+   reopens the panel as editable once the class is local.
+2. src/front/static/ontology/js/ontology-map.js
+   Auto-assign icons skips virtual entities.
+3. src/back/objects/ontology/ReferenceClass.py, src/back/objects/ontology/Editor.py
+   ReferenceClass.refuse_edit; Editor.update_class refuses to update a reference
+   class (ValidationError naming the source context). Removal stays allowed.
+4. docs/user-guide.md
+   Import entities / virtual entity paragraph mentions the read-only panel.
+5. tests: tests/units/ontology/test_reference_class_edit.py (new),
+   tests/units/front/test_virtual_entity_panel_ui.py (new),
+   tests/units/front/test_entity_import_ui.py (signature of _referenceBridgeRow).
+
+Modified files:
+- docs/user-guide.md
+- src/back/objects/ontology/Editor.py
+- src/back/objects/ontology/ReferenceClass.py
+- src/front/static/ontology/js/ontology-map.js
+- src/front/static/ontology/js/ontology-shared-panels.js
+- tests/units/front/test_entity_import_ui.py
+- tests/units/front/test_virtual_entity_panel_ui.py (new)
+- tests/units/ontology/test_reference_class_edit.py (new)
+
+Not verified in a browser: contract tests and syntax checks only.
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12493 passed, 335 skipped, 8 deselected.
+
+================================================================================
 Fix: Home "Contexts" popup — Load / Validate buttons off-screen, description on one line
 ================================================================================
 
@@ -388,3 +652,173 @@ Modified files:
 Not verified in a browser: contract tests only.
 
 Tests: uv run --frozen pytest -q -m "not scenario" — 12502 passed, 335 skipped, 8 deselected.
+
+================================================================================
+Fix: Auto-Map now maps relationships to virtual (reference) entities
+================================================================================
+
+Context:
+Auto-Map skipped every relationship touching a virtual entity (no table here)
+and, because they were also dropped from the counts, showed "All Mapped" /
+"Nothing to auto-map" while those relationships were unmapped. The agent does
+not need an entity mapping on each end (agent_auto_assignment writes the
+relationship SQL directly), so it can map them from the local table's foreign
+key once it knows which endpoints are virtual.
+
+Changes:
+1. src/front/static/mapping/js/mapping-autoassign.js
+   Relationships to a virtual entity are back in scope (counts, button state,
+   payload sent to the agent). Only EXCLUDED classes drop their relationships.
+   Virtual entities themselves are still never auto-mapped as entities.
+2. src/back/objects/ontology/ReferenceClass.py
+   virtual_entities() + agent_ontology(): non-excluded reference classes (+ source context) added to the agent payload.
+3. src/back/objects/mapping/Mapping.py
+   Calls ReferenceClass.agent_ontology(): ontology payload with "virtual_entities",
+   used by the batch and single Auto-Map tasks.
+4. src/agents/tools/ontology.py
+   get_ontology returns virtual_entities when present.
+5. src/agents/agent_auto_assignment/engine.py
+   New VIRTUAL ENTITIES prompt section (virtual end = FK column of the local
+   table, direction respected, no join, skip rather than guess) and a user
+   prompt line naming the virtual entities. Tool surface unchanged.
+6. AI-feature gate: tests/eval/datasets/agent_auto_assignment/virtual_endpoint.jsonl
+   (10 rows), tests/eval/virtual_endpoint_contract.py (judge),
+   tests/eval/run_agent_auto_assignment_virtual.py (dry run),
+   tests/eval/thresholds.yaml (virtual_endpoint_sql_correctness: 0.95).
+7. tests: tests/units/agents/test_auto_assign_virtual_entities.py (new),
+   tests/units/front/test_virtual_entity_mapping_ui.py.
+
+Modified files:
+- src/front/static/mapping/js/mapping-autoassign.js
+- src/back/objects/ontology/ReferenceClass.py
+- src/back/objects/mapping/Mapping.py
+- src/agents/tools/ontology.py
+- src/agents/agent_auto_assignment/engine.py
+- tests/eval/thresholds.yaml
+- tests/eval/virtual_endpoint_contract.py (new)
+- tests/eval/run_agent_auto_assignment_virtual.py (new)
+- tests/eval/datasets/agent_auto_assignment/virtual_endpoint.jsonl (new)
+- tests/units/agents/test_auto_assign_virtual_entities.py (new)
+- tests/units/front/test_virtual_entity_mapping_ui.py
+
+Eval: dry run aggregate 1.000 (threshold 0.95). NOT run: a live eval against a
+workspace with the LLM (live scoring is not wired, as for the metric-view set),
+so there is no MLflow eval run URI for this prompt change yet.
+Not verified in a browser or with a real Auto-Map run.
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 12517 passed, 335 skipped, 8 deselected.
+
+================================================================================
+Fix: graph hid relationships whose target is a virtual (reference) entity
+================================================================================
+
+Context:
+After Auto-Map mapped relationships to a virtual entity, the build did produce
+the triples (verified on a real session: R2RML, relationship mappings and the
+spark SQL all contain subject -> predicate -> <source instance IRI>), but the
+graph view dropped them. query-d3graph.js only creates a node for a
+relationship target that also appears as a SUBJECT in the loaded triples
+("ghost entity" guard). A virtual entity has no triples in this context (it is
+mapped in its source context), so its IRI never qualifies and the edge was
+skipped.
+
+Changes:
+1. src/front/static/query/js/query.js
+   New virtualEntityPrefixes registry.
+2. src/front/static/query/js/query-loaders.js
+   loadOntologyClasses registers, for every non-excluded reference class, the
+   instance-IRI prefix {importedFrom.instance_base}{importedFrom.segment}/.
+3. src/front/static/query/js/query-d3graph.js
+   virtualEntityForIri(); a relationship target inside such a prefix gets a
+   typed stub node (type = virtual class, flagged virtual) instead of being
+   skipped as a ghost. The same-id attribute bridge (Pass 2b) skips virtual
+   stubs so a same-id entity of another class cannot lend its attributes.
+4. tests/units/front/test_graph_virtual_entity_nodes.py (new)
+
+Modified files:
+- src/front/static/query/js/query.js
+- src/front/static/query/js/query-loaders.js
+- src/front/static/query/js/query-d3graph.js
+- tests/units/front/test_graph_virtual_entity_nodes.py (new)
+
+Tests: 12521 passed, 335 skipped, 8 deselected.
+
+Not verified in a browser: contract tests and syntax checks only. The backend
+side (R2RML, relationship mappings, SQL) was checked on the user's session data.
+
+## Virtual entities: unit tests for guards, mapping save path and R2RML
+================================================================================
+
+Context: the virtual (reference) entity feature (issue #283) shipped with
+end-to-end coverage for import, UI and bridges, but three backend behaviours
+had no direct test: the static guards in ReferenceClass, the refusal of an
+entity mapping on a virtual class at save time, and the R2RML output after an
+unlink or with an incomplete source snapshot.
+
+Changes:
+1. tests/units/ontology/test_reference_class.py (new)
+   Unit tests for ReferenceClass.refuse_entity_mapping (by URI and by name,
+   local and empty references allowed, generic message without a source
+   context), virtual_endpoint (URI then label lookup) and endpoint_check
+   (ok resolved, ok virtual with context, error when missing).
+2. tests/units/mapping/test_virtual_entity_mapping.py
+   TestEntityMappingIsRefused: saving an entity mapping for a virtual class
+   raises ValidationError and writes nothing; a local class is still saved.
+3. tests/units/mapping/test_r2rml_generator.py (TestReferenceClass)
+   - unlinking (reference flag removed, provenance kept) regenerates the local
+     entity TriplesMap and uses this context's base for relationship endpoints;
+   - a reference class whose snapshot lacks instance_base falls back to this
+     context's base instead of failing.
+
+No production code changed.
+
+Modified files:
+- tests/units/ontology/test_reference_class.py (new)
+- tests/units/mapping/test_virtual_entity_mapping.py
+- tests/units/mapping/test_r2rml_generator.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: targeted run 57 passed (test_reference_class, test_virtual_entity_mapping,
+test_r2rml_generator). Full suite: 12538 passed, 335 skipped, 8 deselected
+(12521 before this change).
+
+## Virtual entity badge: top-right of the entity icon in the mapping designer
+================================================================================
+
+Context: the reference glyph (↗) marking a virtual entity node sat at the
+top-left of the entity icon. It is moved to the top-right, the corner that
+is free on that node (the schema-drift marker is only shown on nodes with a
+table, which a virtual entity does not have).
+
+Changes:
+1. src/front/static/mapping/js/mapping-design.js
+   _appendVirtualBadge: badge circle and glyph moved from x/cx = -16 to +16
+   (cy/y unchanged at -16).
+
+Modified files:
+- src/front/static/mapping/js/mapping-design.js
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: full suite 12538 passed, 335 skipped, 8 deselected (unchanged; no test
+pins the badge coordinates).
+
+## Reference badge: top-right on the ontology map too
+================================================================================
+
+Context: the ↗ badge marking a class linked to another context was still at
+the top-left of the entity icon on the ontology map (Studio). Moved to the
+top-right, like the mapping designer's virtual badge (previous section).
+The "external configuration" badge already uses the top-right corner; a
+linked class that also has external configuration (bridges, actions, datasets
+or dashboard) would have the two badges overlap.
+
+Changes:
+1. src/front/static/ontology/js/ontology-map.js
+   _appendMapReferenceBadge: badge circle and glyph moved from x/cx = -16 to
+   +16 (cy/y unchanged at -16). Same function is used on re-render.
+
+Modified files:
+- src/front/static/ontology/js/ontology-map.js
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: full suite 12538 passed, 335 skipped, 8 deselected.

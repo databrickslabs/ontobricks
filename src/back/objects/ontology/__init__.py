@@ -17,6 +17,7 @@ from back.objects.ontology.EntityImport import EntityImport
 from back.objects.ontology.ImportResult import ImportResult
 from back.objects.ontology.Owl import Owl
 from back.objects.ontology.Rules import Rules
+from back.objects.ontology.ReferenceClass import ReferenceClass
 from back.objects.ontology.generate.GenerateDraft import (
     GenerateDraft,
     GenerateEntity,
@@ -38,6 +39,7 @@ __all__ = [
     "Groups",
     "Import",
     "EntityImport",
+    "ReferenceClass",
     "ImportResult",
     "JsonViews",
     "Owl",

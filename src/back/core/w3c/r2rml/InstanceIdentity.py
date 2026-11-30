@@ -52,6 +52,12 @@ class InstanceIdentity:
         return {**labels, **result}
 
     @staticmethod
+    def instance_segment(ontology_config: Optional[Dict[str, Any]], cls: Dict[str, Any]) -> str:
+        """Class segment minted in the instance IRIs of *cls* under the ontology's scope."""
+        segment = InstanceIdentity._class_segment(cls)
+        return InstanceIdentity.segment_map(ontology_config).get(segment, segment)
+
+    @staticmethod
     def sibling_collisions(
         ontology_config: Optional[Dict[str, Any]], entity_mappings: List[Dict[str, Any]]
     ) -> Dict[str, List[str]]:

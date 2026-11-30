@@ -11,6 +11,7 @@ from back.core.errors import NotFoundError, ValidationError
 from back.core.logging import get_logger
 from back.objects.ontology.ClassModel import ClassModel
 from back.objects.ontology.Owl import Owl
+from back.objects.ontology.ReferenceClass import ReferenceClass
 
 if TYPE_CHECKING:
     from back.objects.session.DomainSession import DomainSession
@@ -535,6 +536,7 @@ class Editor:
         new_name = data.get("name")
         for i, cls in enumerate(classes):
             if cls.get("uri") == class_uri:
+                ReferenceClass.refuse_edit(cls)
                 if new_name and new_name != cls.get("name"):
                     if any(c.get("name") == new_name for j, c in enumerate(classes) if j != i):
                         raise ValidationError("Class with this name already exists")

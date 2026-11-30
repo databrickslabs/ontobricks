@@ -592,3 +592,94 @@ class TestHierarchyIriScope:
         ontology.pop("identity_scope")
         ttl = R2RMLGenerator(_NB).generate_mapping(_issue_228_mapping(), ontology)
         assert _NB + "Azienda/{id}" in ttl
+
+
+class TestReferenceClass:
+    """A class linked to another context: no local entity TriplesMap, source IRIs on endpoints."""
+
+    ONTOLOGY = {
+        "base_uri": "http://test.org/ontology#",
+        "classes": [
+            {"name": "Client", "uri": "http://test.org/ontology#Client", "reference": True,
+             "importedFrom": {"domain": "Sales", "version": "3",
+                              "uri": "http://src.org/onto#Client",
+                              "instance_base": "http://src.org/onto/", "segment": "Client"}},
+            {"name": "Order", "uri": "http://test.org/ontology#Order"},
+        ],
+        "properties": [
+            {"name": "placedBy", "uri": "http://test.org/ontology#placedBy",
+             "domain": "Order", "range": "Client"},
+        ],
+    }
+
+    def _config(self, client_entity=True):
+        entities = [{
+            "ontology_class": "http://test.org/ontology#Order",
+            "ontology_class_label": "Order",
+            "sql_query": "SELECT * FROM orders",
+            "id_column": "order_id",
+            "attribute_mappings": {},
+        }]
+        if client_entity:
+            entities.append({
+                "ontology_class": "http://test.org/ontology#Client",
+                "ontology_class_label": "Client",
+                "sql_query": "SELECT * FROM clients",
+                "id_column": "client_id",
+                "attribute_mappings": {},
+            })
+        return {
+            "entities": entities,
+            "relationships": [{
+                "property": "http://test.org/ontology#placedBy",
+                "property_label": "placedBy",
+                "source_table": "orders",
+                "target_table": "clients",
+                "source_column": "order_id",
+                "target_column": "client_id",
+                "sql_query": "SELECT order_id, client_id FROM orders",
+                "source_class": "http://test.org/ontology#Order",
+                "target_class": "http://test.org/ontology#Client",
+                "direction": "forward",
+            }],
+        }
+
+    def _generate(self, client_entity=True):
+        return generate_r2rml_from_config(self._config(client_entity), self.ONTOLOGY)
+
+    def test_no_entity_triples_map_for_reference_class(self):
+        r2rml = self._generate()
+        assert "TriplesMap_Client" not in r2rml
+        assert "SELECT * FROM clients" not in r2rml
+
+    def test_inactive_local_mapping_is_not_generated_either(self):
+        assert "SELECT * FROM clients" not in self._generate(client_entity=True)
+
+    def test_relationship_object_uses_source_context_iri(self):
+        r2rml = self._generate()
+        assert "http://src.org/onto/Client/{client_id}" in r2rml
+        assert "http://test.org/ontology/Client/{client_id}" not in r2rml
+
+    def test_own_context_classes_keep_local_base(self):
+        r2rml = self._generate()
+        assert "TriplesMap_Order" in r2rml
+        assert "http://test.org/ontology/Order/{order_id}" in r2rml
+
+    def test_relationship_mapping_is_kept(self):
+        assert "Rel_placedBy_0" in self._generate()
+
+    def test_unlinking_reactivates_the_local_entity_mapping(self):
+        client = {k: v for k, v in self.ONTOLOGY["classes"][0].items() if k != "reference"}
+        ontology = {**self.ONTOLOGY, "classes": [client, self.ONTOLOGY["classes"][1]]}
+        r2rml = generate_r2rml_from_config(self._config(), ontology)
+        assert "TriplesMap_Client" in r2rml
+        assert "SELECT * FROM clients" in r2rml
+        assert "http://test.org/ontology/Client/{client_id}" in r2rml
+        assert "http://src.org/onto/Client/{client_id}" not in r2rml
+
+    def test_snapshot_without_instance_base_falls_back_to_local_base(self):
+        client = {**self.ONTOLOGY["classes"][0], "importedFrom": {"domain": "Sales"}}
+        ontology = {**self.ONTOLOGY, "classes": [client, self.ONTOLOGY["classes"][1]]}
+        r2rml = generate_r2rml_from_config(self._config(), ontology)
+        assert "http://test.org/ontology/Client/{client_id}" in r2rml
+        assert "TriplesMap_Client" not in r2rml

@@ -1,8 +1,9 @@
 /**
  * OntoBricks - ontology-entity-import.js
- * Studio "Import entity": copy entities (and the relationships between them)
- * from another registry domain. The backend owns the import rules; the
- * helpers below mirror them for the live preview only.
+ * Studio "Import entity": copy entities, or reference them as virtual entities
+ * (mapped in their source context), with the relationships between them, from
+ * another registry domain. The backend owns the import rules; the helpers
+ * below mirror them for the live preview only.
  */
 (function () {
     'use strict';
@@ -47,9 +48,11 @@
         };
     }
 
-    function previewImport(catalog, selectedNames, renames) {
+    function previewImport(catalog, selectedNames, renames, virtualNames) {
         const resolve = resolver(catalog, selectedNames, renames || {});
-        const entities = [...new Set(selectedNames)].filter(n => resolve(n).imported).length;
+        const virtual = new Set(virtualNames || []);
+        const entities = [...new Set(selectedNames)]
+            .filter(n => !virtual.has(n) && resolve(n).imported).length;
         const relationships = (catalog.relationships || []).filter(r => {
             const d = resolve(r.domain);
             const g = resolve(r.range);
@@ -149,19 +152,48 @@
         render();
     }
 
-    function conflictControls(e) {
+    // Modes: 'copy' (Copy, or Keep existing when the name exists), 'virtual', 'rename'.
+    function modeOf(name) {
+        return state.mode[name] || 'copy';
+    }
+
+    function virtualNames() {
+        if (!state.catalog) return [];
+        return [...state.selected].filter(n => modeOf(n) === 'virtual');
+    }
+
+    function modeButton(name, mode, label, current) {
+        const active = mode === current ? 'active' : '';
+        return `<button type="button" class="btn btn-outline-secondary ${active}" data-mode="${mode}" data-name="${escapeHtml(name)}">${label}</button>`;
+    }
+
+    function virtualNote(e) {
+        const source = escapeHtml(state.domain);
+        const what = e.exists
+            ? `The local <strong>${escapeHtml(e.name)}</strong> becomes a reference.`
+            : 'Nothing is copied: the entity stays in its source context.';
+        const warning = e.exists && e.existing_mapped
+            ? '<div class="text-warning small mt-1"><i class="bi bi-exclamation-triangle me-1"></i>The local mapping of this entity becomes inactive. Unlink restores it.</div>'
+            : '';
+        return `<div class="text-muted small mt-1">Mapped in <strong>${source}</strong>. ${what}</div>${warning}`;
+    }
+
+    function choiceControls(e) {
         const name = escapeHtml(e.name);
-        const renaming = state.mode[e.name] === 'rename';
+        const mode = modeOf(e.name);
+        const copyLabel = e.exists ? 'Keep existing' : 'Copy';
+        const buttons = [modeButton(e.name, 'copy', copyLabel, mode), modeButton(e.name, 'virtual', 'Virtual', mode)];
+        if (e.exists) buttons.push(modeButton(e.name, 'rename', 'Rename', mode));
         const value = state.renames[e.name] || '';
-        const input = renaming
+        const input = mode === 'rename'
             ? `<input type="text" class="form-control form-control-sm mt-2 ${isValidName(value) ? '' : 'is-invalid'}"
                       data-rename="${name}" value="${escapeHtml(value)}" aria-label="New name for ${name}">`
             : '';
+        const note = mode === 'virtual' ? virtualNote(e) : '';
         return `
-            <div class="btn-group btn-group-sm mt-2" role="group" aria-label="Conflict for ${name}">
-                <button type="button" class="btn btn-outline-secondary ${renaming ? '' : 'active'}" data-mode="keep" data-name="${name}">Keep existing</button>
-                <button type="button" class="btn btn-outline-secondary ${renaming ? 'active' : ''}" data-mode="rename" data-name="${name}">Rename</button>
-            </div>${input}`;
+            <div class="btn-group btn-group-sm mt-2" role="group" aria-label="Import mode for ${name}">
+                ${buttons.join('')}
+            </div>${input}${note}`;
     }
 
     function entityRow(e) {
@@ -176,7 +208,7 @@
                         ${escapeHtml(e.emoji || '📦')} ${escapeHtml(e.label || e.name)}
                         <span class="text-muted small">· ${e.attributes} attr.</span>${exists}
                     </label>
-                </div>${e.exists && checked ? conflictControls(e) : ''}
+                </div>${checked ? choiceControls(e) : ''}
             </div>`;
     }
 
@@ -216,10 +248,13 @@
             return;
         }
         const renames = effectiveRenames();
-        const preview = previewImport(state.catalog, [...state.selected], renames);
-        summary.textContent = `${counted(preview.entities, 'entity', 'entities')} and `
-            + `${counted(preview.relationships, 'relationship', 'relationships')} will be imported`;
-        confirm.disabled = preview.entities === 0 || !Object.values(renames).every(isValidName);
+        const virtual = virtualNames();
+        const preview = previewImport(state.catalog, [...state.selected], renames, virtual);
+        summary.textContent = `${counted(preview.entities, 'entity', 'entities')}, `
+            + `${counted(virtual.length, 'virtual entity', 'virtual entities')} and `
+            + `${counted(preview.relationships, 'relationship', 'relationships')} will be added`;
+        const nothing = preview.entities === 0 && virtual.length === 0;
+        confirm.disabled = nothing || !Object.values(renames).every(isValidName);
     }
 
     function render() {
@@ -240,13 +275,15 @@
     async function runImport() {
         $('entityImportConfirm').disabled = true;
         showError('');
+        const virtual = virtualNames();
         try {
             const result = await getJson('/ontology/entity-import', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     domain: state.domain,
-                    entities: [...state.selected],
+                    entities: [...state.selected].filter(n => !virtual.includes(n)),
+                    links: virtual,
                     renames: effectiveRenames(),
                 }),
             });
@@ -254,7 +291,8 @@
             initOntologyMap();
             bootstrap.Modal.getOrCreateInstance($('entityImportModal')).hide();
             showNotification(
-                `Imported ${counted(result.imported.length, 'entity', 'entities')} and `
+                `Imported ${counted(result.imported.length, 'entity', 'entities')}, `
+                    + `${counted(result.linked.length, 'virtual entity', 'virtual entities')} and `
                     + `${counted(result.relationships.length, 'relationship', 'relationships')}`,
                 'success'
             );

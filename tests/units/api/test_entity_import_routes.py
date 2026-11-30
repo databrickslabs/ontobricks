@@ -78,3 +78,38 @@ def test_load_source_rejects_current_domain():
     current = SimpleNamespace(info={"name": "Sales"}, domain_folder="sales")
     with pytest.raises(ValidationError):
         asyncio.run(routes._load_source_ontology(current, None, "SALES"))
+
+
+def test_import_creates_virtual_entity_absent_from_context(ctx):
+    req = _Request({"domain": "Sales", "entities": [], "links": ["Customer"], "renames": {}})
+    body = asyncio.run(ctx.routes.entity_import(req, session_mgr=None, settings=None))
+    assert body["linked"] == ["Customer"]
+
+
+def test_import_forwards_links_and_allows_links_only(ctx):
+    target_customer = {"name": "Customer", "uri": "http://tgt.org/onto#Customer", "parent": ""}
+    ctx.domain.ontology["classes"].append(target_customer)
+    body = asyncio.run(ctx.routes.entity_import(
+        _Request({"domain": "Sales", "entities": [], "links": ["Customer"]}),
+        session_mgr=None, settings=None,
+    ))
+    assert body["linked"] == ["Customer"]
+    customer = next(c for c in ctx.domain.ontology["classes"] if c["name"] == "Customer")
+    assert customer["reference"] is True
+    assert customer["importedFrom"]["domain"] == "Sales"
+
+
+def test_unlink_route_turns_linked_class_local(ctx):
+    ctx.domain.ontology["classes"].append({
+        "name": "Customer", "uri": "http://tgt.org/onto#Customer", "parent": "",
+        "reference": True, "importedFrom": {"domain": "Sales", "uri": "x"},
+    })
+    body = asyncio.run(ctx.routes.entity_import_unlink(_Request({"entity": "Customer"}), session_mgr=None))
+    assert body == {"success": True, "name": "Customer"}
+    customer = next(c for c in ctx.domain.ontology["classes"] if c["name"] == "Customer")
+    assert "reference" not in customer
+
+
+def test_unlink_requires_entity_name(ctx):
+    with pytest.raises(ValidationError):
+        asyncio.run(ctx.routes.entity_import_unlink(_Request({"entity": " "}), session_mgr=None))

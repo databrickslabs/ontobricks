@@ -50,6 +50,9 @@ let entityMappings = {};
 // Store ontology classes (for dashboard and other class metadata)
 let ontologyClasses = {};
 let ontologyProperties = {};
+// Instance-IRI prefixes of virtual (reference) entities: they have no triples in this
+// graph, but relationships may still point at them (see virtualEntityForIri).
+let virtualEntityPrefixes = [];
 
 // Ontology icon map (class name/URI -> emoji)
 let taxonomyIcons = {};

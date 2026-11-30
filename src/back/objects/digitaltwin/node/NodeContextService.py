@@ -223,7 +223,56 @@ class NodeContextService:
                     "label": b.get("label", ""),
                 }
             )
+        derived = NodeContextService.reference_bridge(cls)
+        if derived:
+            entries.append(derived)
         return entries
+
+    @staticmethod
+    def reference_bridge(cls: Dict[str, Any], local_id: str = "") -> Optional[Dict[str, Any]]:
+        """Bridge from a reference class to the context that maps it (derived, never stored).
+
+        ``instance_iri`` is the entity's exact IRI in the source graph, so the
+        traversal seeds on equality instead of a substring match. A manual
+        bridge to the same (domain, class) wins and suppresses the derived one.
+        """
+        if not cls.get("reference"):
+            return None
+        snapshot = cls.get("importedFrom") or {}
+        domain_name = snapshot.get("domain") or ""
+        if not domain_name:
+            return None
+        class_uri = snapshot.get("uri") or ""
+        name = cls.get("name", "")
+        for b in cls.get("bridges") or []:
+            if not isinstance(b, dict):
+                continue
+            target = b.get("target_domain") or b.get("target_project") or ""
+            same_class = b.get("target_class_uri") == class_uri or b.get("target_class_name") == name
+            if target == domain_name and same_class:
+                return None
+        instance_base = snapshot.get("instance_base") or ""
+        segment = snapshot.get("segment") or ""
+        bridge: Dict[str, Any] = {
+            "target_domain": domain_name,
+            "target_class_name": name,
+            "target_class_uri": class_uri,
+            "label": f"Mapped in {domain_name}",
+            "auto": True,
+            "instance_iri": "",
+        }
+        if local_id and instance_base and segment:
+            bridge["instance_iri"] = f"{instance_base}{segment}/{local_id}"
+        return bridge
+
+    @staticmethod
+    def bridges_for_entity(cls: Dict[str, Any], local_id: str) -> List[Any]:
+        """Manual bridges of *cls* plus its derived reference bridge, if any."""
+        bridges = list(cls.get("bridges") or [])
+        derived = NodeContextService.reference_bridge(cls, local_id)
+        if derived:
+            bridges.append(derived)
+        return bridges
 
     @staticmethod
     def enrich_bridge_targets(
@@ -386,7 +435,7 @@ class NodeContextService:
         disabled = NodeContextService.context_feature_disabled
         class_name = matched_cls.get("name", "")
         raw_datasets = ClassModel.normalize_datasets(matched_cls)
-        raw_bridges = matched_cls.get("bridges") or []
+        raw_bridges = NodeContextService.bridges_for_entity(matched_cls, local_id)
         actions_out = (
             []
             if disabled(context_policy, "actions")
@@ -676,6 +725,28 @@ class NodeContextService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _bridge_seed_where(
+        bridge: Dict[str, Any], target_table: str, target_class_name: str, local_id: str
+    ) -> str:
+        """WHERE clause picking the target-context seed entity of one bridge.
+
+        A derived reference bridge seeds on its exact source IRI. A manual
+        bridge matches the class's typed subjects whose IRI contains the id.
+        """
+        if bridge.get("auto") and bridge.get("instance_iri"):
+            return f" WHERE subject = '{sql_escape(bridge['instance_iri'])}'"
+        esc_type = sql_escape(target_class_name).lower()
+        esc_id = sql_escape(local_id).lower()
+        return (
+            f" WHERE subject IN ("
+            f"SELECT subject FROM {target_table} "
+            f"WHERE predicate = '{_RDF_TYPE}' "
+            f"AND (LOWER(object) LIKE '%#{esc_type}' "
+            f"OR LOWER(object) LIKE '%/{esc_type}'))"
+            f" AND (LOWER(subject) LIKE '%/{esc_id}%' "
+            f"OR LOWER(subject) LIKE '%#{esc_id}%')"
+        )
+
     @staticmethod
     async def _resolve_bridges(
         *,
@@ -740,16 +811,8 @@ class NodeContextService:
                                     target_class_name,
                                 )
                                 continue
-                            esc_type = sql_escape(target_class_name).lower()
-                            esc_id = sql_escape(local_id).lower()
-                            seed_where = (
-                                f" WHERE subject IN ("
-                                f"SELECT subject FROM {target_table} "
-                                f"WHERE predicate = '{_RDF_TYPE}' "
-                                f"AND (LOWER(object) LIKE '%#{esc_type}' "
-                                f"OR LOWER(object) LIKE '%/{esc_type}'))"
-                                f" AND (LOWER(subject) LIKE '%/{esc_id}%' "
-                                f"OR LOWER(subject) LIKE '%#{esc_id}%')"
+                            seed_where = NodeContextService._bridge_seed_where(
+                                b, target_table, target_class_name, local_id
                             )
                             rows_bridge = target_store.bfs_traversal(
                                 target_table,

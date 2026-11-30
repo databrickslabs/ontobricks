@@ -39,6 +39,9 @@ auto_assignment:
   # Metric-view SQL-generation contract (SPEC §5). Scored by
   # run_agent_auto_assignment_metric.py against datasets/.../metric_view.jsonl.
   metric_view_sql_correctness: 0.95
+  # Relationship-to-virtual-entity contract: scored by
+  # run_agent_auto_assignment_virtual.py against datasets/.../virtual_endpoint.jsonl.
+  virtual_endpoint_sql_correctness: 0.95
   aggregate: 0.90
 
 auto_icon_assign:

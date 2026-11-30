@@ -84,6 +84,33 @@
     filter: drop-shadow(0 0 8px rgba(25, 135, 84, 0.6));
 }
 
+/* Virtual entity node - green like a mapped one, marked with the reference glyph */
+.mapping-map-node.virtual .mapping-map-node-hitarea {
+    fill: rgba(25, 135, 84, 0.15);
+    stroke: #198754;
+    stroke-width: 3px;
+}
+
+.mapping-map-node.virtual .mapping-map-node-icon {
+    filter: drop-shadow(0 0 8px rgba(25, 135, 84, 0.6));
+}
+
+.mapping-map-node-virtual-bg {
+    fill: #ffffff;
+    stroke: #198754;
+    stroke-width: 1.5px;
+    pointer-events: none;
+}
+
+.mapping-map-node-virtual-icon {
+    font-size: 12px;
+    font-weight: 700;
+    fill: #198754;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+}
+
 /* Partial entity node - orange (attributes missing) */
 .mapping-map-node.partial .mapping-map-node-hitarea {
     fill: rgba(255, 165, 0, 0.15);
@@ -344,6 +371,10 @@
 }
 
 .mapping-map-legend-line.mapped {
+    background: #198754;
+}
+
+.mapping-map-legend-line.virtual {
     background: #198754;
 }
 

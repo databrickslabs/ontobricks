@@ -1,6 +1,6 @@
 """R2RML mapping generator."""
 
-from typing import Dict, Any
+from typing import Any, Dict, List
 from urllib.parse import quote, urlsplit, urlunsplit
 from rdflib import Graph, Namespace, Literal, URIRef, BNode
 from rdflib.namespace import RDF, RDFS, XSD
@@ -27,11 +27,70 @@ class R2RMLGenerator:
 
     def __init__(self, base_uri: str = DEFAULT_BASE_URI):
         """Initialize the R2RML generator."""
-        normalized = (base_uri or DEFAULT_BASE_URI).rstrip("/").rstrip("#") + "/"
-        self.base_uri = self._safe_uri(normalized)
+        self.base_uri = self.normalize_base(base_uri)
         self.rr = Namespace("http://www.w3.org/ns/r2rml#")
         self.ont = Namespace(self.base_uri)
         self._segment_map: Dict[str, str] = {}
+        self._references: Dict[str, Dict[str, str]] = {}
+
+    @staticmethod
+    def normalize_base(base_uri: str) -> str:
+        """Instance-IRI namespace for *base_uri*: one trailing ``/``, no ``#``."""
+        normalized = (base_uri or DEFAULT_BASE_URI).rstrip("/").rstrip("#") + "/"
+        return R2RMLGenerator._safe_uri(normalized)
+
+    @staticmethod
+    def base_uri_of(ontology_config: Dict[str, Any] = None) -> str:
+        """Ontology base URI used to mint instance IRIs (falls back to the default)."""
+        base_uri = None
+        if ontology_config:
+            if ontology_config.get("info"):
+                base_uri = ontology_config["info"].get("uri")
+            if not base_uri:
+                base_uri = ontology_config.get("base_uri")
+        if not base_uri or "example.org" in base_uri:
+            base_uri = DEFAULT_BASE_URI
+        return base_uri
+
+    @staticmethod
+    def _reference_snapshots(ontology_config: Dict[str, Any] = None) -> Dict[str, Dict[str, str]]:
+        """Reference classes (linked to another context) by URI and name → source snapshot."""
+        refs: Dict[str, Dict[str, str]] = {}
+        for cls in (ontology_config or {}).get("classes") or []:
+            if not cls.get("reference"):
+                continue
+            for key in (cls.get("uri"), cls.get("name")):
+                if key:
+                    refs[key] = cls.get("importedFrom") or {}
+        return refs
+
+    def _endpoint_prefix(self, class_uri: str, class_name: str) -> str:
+        """Instance-IRI prefix of a relationship endpoint.
+
+        A reference class is minted in the source context's namespace, so both
+        graphs share one IRI per entity. Any other class uses this context's base.
+        """
+        for key in (class_uri, class_name):
+            snapshot = self._references.get(key) if key else None
+            if snapshot and snapshot.get("instance_base") and snapshot.get("segment"):
+                return f"{snapshot['instance_base']}{snapshot['segment']}/"
+        return f"{self.base_uri}{class_name}/"
+
+    def _endpoint_template(self, class_uri: str, class_name: str, column: str) -> Literal:
+        """Subject/object template literal for a relationship endpoint."""
+        prefix = self._endpoint_prefix(class_uri, class_name)
+        return Literal(f"{prefix}{{{self._quote_column(column)}}}")
+
+    def _local_entity_mappings(
+        self, mappings: List[Dict[str, Any]], ontology_config: Dict[str, Any] = None
+    ) -> List[Dict[str, Any]]:
+        """Drop excluded mappings and those of reference classes (mapped in their source context)."""
+        self._references = self._reference_snapshots(ontology_config)
+        return [
+            m
+            for m in mappings
+            if not m.get("excluded") and m.get("ontology_class") not in self._references
+        ]
 
     def generate_mapping(
         self, mapping_config: Dict[str, Any], ontology_config: Dict[str, Any] = None
@@ -84,7 +143,7 @@ class R2RMLGenerator:
                     if p.get("uri"):
                         excluded_prop_uris.add(p["uri"])
 
-        data_source_mappings = [m for m in all_dsm if not m.get("excluded")]
+        data_source_mappings = self._local_entity_mappings(all_dsm, ontology_config)
         relationship_mappings = [
             m
             for m in all_rm
@@ -491,12 +550,12 @@ class R2RMLGenerator:
             source_table,
         )
 
-        # ALWAYS use taxonomy base URI for subject template
+        # Subject template: this context's base, or the source context's for a reference class
         g.add(
             (
                 subject_map,
                 self.rr.template,
-                Literal(f"{self.base_uri}{source_class_name}/{{{self._quote_column(source_column)}}}"),
+                self._endpoint_template(source_class, source_class_name, source_column),
             )
         )
 
@@ -542,12 +601,12 @@ class R2RMLGenerator:
             target_table,
         )
 
-        # ALWAYS use taxonomy base URI for object template
+        # Object template: this context's base, or the source context's for a reference class
         g.add(
             (
                 obj_map,
                 self.rr.template,
-                Literal(f"{self.base_uri}{target_class_name}/{{{self._quote_column(target_column)}}}"),
+                self._endpoint_template(target_class, target_class_name, target_column),
             )
         )
 
@@ -739,16 +798,5 @@ class R2RMLGenerator:
         Returns:
             R2RML mapping in Turtle format
         """
-        base_uri = None
-
-        if ontology_config:
-            if ontology_config.get("info"):
-                base_uri = ontology_config["info"].get("uri")
-            if not base_uri:
-                base_uri = ontology_config.get("base_uri")
-
-        if not base_uri or "example.org" in base_uri:
-            base_uri = DEFAULT_BASE_URI
-
-        generator = R2RMLGenerator(base_uri)
+        generator = R2RMLGenerator(R2RMLGenerator.base_uri_of(ontology_config))
         return generator.generate_mapping(mapping_config, ontology_config)

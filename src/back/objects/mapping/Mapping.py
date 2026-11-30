@@ -24,6 +24,7 @@ from back.core.w3c.rdf_utils import uri_local_name
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from back.core.errors import InfrastructureError, ValidationError
 from back.objects.session import is_valid_session_id
+from back.objects.ontology.ReferenceClass import ReferenceClass
 from back.objects.mapping.AutoAssignLiveFeed import AutoAssignLiveFeed
 from back.objects.mapping.reset import reset_mappings
 
@@ -317,10 +318,9 @@ class Mapping:
                         endpoint_name=llm_endpoint,
                         client=client,
                         metadata=schema_context,
-                        ontology={
-                            "entities": chunk_entities,
-                            "relationships": chunk_rels,
-                        },
+                        ontology=ReferenceClass.agent_ontology(
+                            domain.get_classes(), chunk_entities, chunk_rels
+                        ),
                         entity_mappings=context_entity_mappings,
                         relationship_mappings=context_rel_mappings,
                         documents=documents,
@@ -591,7 +591,7 @@ class Mapping:
         item_name = item.get("name", "?")
         entities = [item] if item_type == "entity" else []
         relationships = [item] if item_type == "relationship" else []
-        ontology_payload = {"entities": entities, "relationships": relationships}
+        ontology_payload = ReferenceClass.agent_ontology(domain.get_classes(), entities, relationships)
 
         try:
             tm.start_task(task.id, f"Auto-mapping {item_type}: {item_name}…")
@@ -755,9 +755,9 @@ class Mapping:
         domain = self._domain
         mappings = domain.get_entity_mappings()
         new_mapping = Mapping.build_entity_mapping(data)
+        ReferenceClass.refuse_entity_mapping(domain.get_classes(), new_mapping["ontology_class"])
 
-        was_update = False
-        old_mapping = None
+        was_update, old_mapping = False, None
         for i, m in enumerate(mappings):
             if m.get("ontology_class") == new_mapping["ontology_class"]:
                 if m.get("excluded") and "excluded" not in new_mapping:
@@ -1578,7 +1578,7 @@ class Mapping:
         unmapped_entities = []
         for cls in active_classes:
             uri = cls.get("uri") or cls.get("name")
-            if uri not in mapped_class_uris:
+            if uri not in mapped_class_uris and not cls.get("reference"):
                 unmapped_entities.append(
                     {
                         "name": cls.get("name", ""),
@@ -2671,42 +2671,14 @@ class Mapping:
                 )
 
         resolved_src = cls._resolve_entity(entity_lookup, src_class, src_label)
-        if resolved_src:
-            checks.append(
-                {
-                    "check": "source_entity",
-                    "status": "ok",
-                    "detail": f"Resolves to entity '{resolved_src.get('ontology_class_label') or resolved_src.get('ontology_class', '?')}'",
-                }
-            )
-        else:
-            name = src_label or src_class or "(empty)"
-            checks.append(
-                {
-                    "check": "source_entity",
-                    "status": "error",
-                    "detail": f"Source entity '{name}' not found in entity mappings",
-                }
-            )
+        checks.append(ReferenceClass.endpoint_check(
+            "source", resolved_src, ont_index, src_class, src_label
+        ))
 
         resolved_tgt = cls._resolve_entity(entity_lookup, tgt_class, tgt_label)
-        if resolved_tgt:
-            checks.append(
-                {
-                    "check": "target_entity",
-                    "status": "ok",
-                    "detail": f"Resolves to entity '{resolved_tgt.get('ontology_class_label') or resolved_tgt.get('ontology_class', '?')}'",
-                }
-            )
-        else:
-            name = tgt_label or tgt_class or "(empty)"
-            checks.append(
-                {
-                    "check": "target_entity",
-                    "status": "error",
-                    "detail": f"Target entity '{name}' not found in entity mappings",
-                }
-            )
+        checks.append(ReferenceClass.endpoint_check(
+            "target", resolved_tgt, ont_index, tgt_class, tgt_label
+        ))
 
         ont_prop = ont_props.get(prop_uri) or ont_prop_names.get(prop_label)
         if ont_prop:

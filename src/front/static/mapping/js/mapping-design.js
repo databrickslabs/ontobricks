@@ -264,10 +264,11 @@ async function initMappingDesigner(opts) {
             const y = savedPos?.y ?? (100 + Math.floor(idx / 5) * 120);
             
             const isExcluded = !!cls.excluded;
+            const isVirtual = !!cls.reference;
             const isMapped = mappedClassUris.has(cls.uri);
             const mappingStatus = isExcluded
                 ? 'excluded'
-                : (isMapped ? entityAttributeStatus(cls, mappingByClassUri[cls.uri]) : 'unmapped');
+                : (isVirtual ? 'virtual' : (isMapped ? entityAttributeStatus(cls, mappingByClassUri[cls.uri]) : 'unmapped'));
             
             return {
                 id: cls.name || cls.localName,
@@ -278,6 +279,7 @@ async function initMappingDesigner(opts) {
                 parent: cls.parent,
                 mapped: isMapped,
                 excluded: isExcluded,
+                virtual: isVirtual,
                 mappingStatus: mappingStatus,
                 driftedColumns: MappingDriftState.entities[cls.uri]?.columns || [],
                 x: x,
@@ -694,6 +696,9 @@ async function initMappingDesigner(opts) {
         nodeElements.append('text')
             .attr('class', 'mapping-map-node-icon')
             .text(d => d.icon);
+
+        // Virtual entity: green like a mapped one, marked with the reference glyph
+        _appendVirtualBadge(nodeElements.filter(d => d.virtual));
         
         // Node label
         nodeElements.append('text')
@@ -711,7 +716,7 @@ async function initMappingDesigner(opts) {
             .text('⚠');
         
         // Tooltip
-        const statusLabels = { mapped: 'Mapped', unmapped: 'Not Mapped', partial: 'Attributes Missing', excluded: 'Excluded' };
+        const statusLabels = { mapped: 'Mapped', unmapped: 'Not Mapped', partial: 'Attributes Missing', excluded: 'Excluded', virtual: 'Virtual (mapped in another context)' };
         nodeElements.append('title')
             .text(d => {
                 const status = `${d.name} (${statusLabels[d.mappingStatus] || 'Not Mapped'})`;
@@ -972,6 +977,10 @@ async function initMappingDesigner(opts) {
                 <span>Inherited relation</span>
             </div>
             <div class="mapping-map-legend-item">
+                <div class="mapping-map-legend-line virtual"></div>
+                <span>Virtual</span>
+            </div>
+            <div class="mapping-map-legend-item">
                 <div class="mapping-map-legend-line excluded"></div>
                 <span>Excluded</span>
             </div>
@@ -1068,6 +1077,26 @@ function entityAttributeStatus(cls, em) {
 /**
  * Briefly pulse a node / link / tree row that a running Auto-Map just mapped.
  */
+/**
+ * Top-right reference glyph (↗) on a virtual entity node: it is mapped in another context.
+ */
+function _appendVirtualBadge(nodeSelection) {
+    nodeSelection.append('circle')
+        .attr('class', 'mapping-map-node-virtual-bg')
+        .attr('cx', 16)
+        .attr('cy', -16)
+        .attr('r', 9)
+        .attr('role', 'img')
+        .attr('aria-label', 'Virtual entity');
+
+    nodeSelection.append('text')
+        .attr('class', 'mapping-map-node-virtual-icon')
+        .attr('x', 16)
+        .attr('y', -16)
+        .attr('aria-hidden', 'true')
+        .text('\u2197');
+}
+
 function flashLiveMapped(el) {
     if (!el || !el.classList) return;
     el.classList.remove('live-mapped');
@@ -1090,7 +1119,8 @@ function refreshMappingMapStatus(changedUris) {
     const changed = new Set(changedUris || []);
 
     d3.selectAll('.mapping-map-node').each(function(d) {
-        if (!d || d.excluded) return;
+        // A virtual entity is mapped in its source context: its status never changes here.
+        if (!d || d.excluded || d.virtual) return;
         const em = entityByUri.get(d.uri);
         d.mapped = !!(em && em.sql_query);
         d.mappingStatus = d.mapped ? entityAttributeStatus(classByUri.get(d.uri), em) : 'unmapped';
@@ -1220,6 +1250,11 @@ function openEntityMappingFromDesign(entity) {
         showNotification(`Entity "${entity.name}" not found in ontology`, 'warning');
         return;
     }
+
+    if (ontologyClass.reference) {
+        renderVirtualEntityPanel(ontologyClass);
+        return;
+    }
     
     currentPanelType = 'entity';
     currentPanelUri = ontologyClass.uri;
@@ -1234,6 +1269,59 @@ function openEntityMappingFromDesign(entity) {
     );
     loadEntityPanelContent(ontologyClass.uri, ontologyClass.label || ontologyClass.name);
     openMappingPanel();
+}
+
+/**
+ * Read-only panel for a virtual entity: it is mapped in its source context and
+ * cannot be mapped here. Its relationships are mapped as usual.
+ */
+function renderVirtualEntityPanel(cls) {
+    const panelBody = document.getElementById('panelBody');
+    const label = cls.label || cls.name || cls.localName;
+    const name = cls.name || cls.localName;
+    const origin = escapeHtml((cls.importedFrom || {}).domain || 'another context');
+    claimMappingPanel(panelBody, 'entity', cls.uri);
+    document.getElementById('panelTitle').innerHTML =
+        `<i class="bi bi-box"></i> <span id="panelItemName">${escapeHtml(label)}</span>`;
+    syncMappingSelection('entity', cls.uri, name);
+    panelBody.innerHTML = `
+        <div class="p-3">
+            <div class="alert alert-success small mb-3">
+                <i class="bi bi-box-arrow-up-right me-1"></i>
+                Virtual entity: mapped in <strong>${origin}</strong>. Nothing to map here.
+            </div>
+            <p class="small text-muted mb-3">
+                Its relationships are mapped in this context. The entity IRIs are those of ${origin}.
+            </p>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="virtualEntityUnlinkBtn">
+                <i class="bi bi-link-45deg"></i> Unlink to map it here
+            </button>
+        </div>`;
+    document.getElementById('virtualEntityUnlinkBtn')
+        .addEventListener('click', () => unlinkVirtualEntity(name));
+    openMappingPanel();
+}
+
+async function unlinkVirtualEntity(name) {
+    try {
+        const resp = await fetch('/ontology/entity-import/unlink', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entity: name }),
+        });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok || body.success === false) {
+            throw new Error(body.message || `Request failed (${resp.status})`);
+        }
+    } catch (err) {
+        showNotification(`Unlink failed: ${err.message}`, 'danger');
+        return;
+    }
+    closeActiveMappingPanel();
+    MappingState.loadedOntology = null;
+    refreshMappingDesign();
+    showNotification(`${name} is now local to this context`, 'success', 3000);
 }
 
 /**
@@ -3558,6 +3646,7 @@ function showMappingMapContextMenu(event, itemData, type, container) {
         : MappingState.config.relationships.some(m => m.property === itemData.uri && m.sql_query);
     
     const isExcluded = !!itemData.excluded;
+    const isVirtual = type === 'entity' && !!itemData.virtual;
     
     // Determine icon based on type
     const icon = type === 'entity' ? (itemData.icon || '📦') : '🔗';
@@ -3572,9 +3661,10 @@ function showMappingMapContextMenu(event, itemData, type, container) {
             <span class="mapping-map-context-icon">${icon}</span>
             <span class="mapping-map-context-title">${displayName}</span>
             ${isExcluded ? '<span class="badge bg-secondary ms-1" style="font-size:10px">Excluded</span>' : ''}
+            ${isVirtual ? '<span class="badge bg-success ms-1" style="font-size:10px">Virtual</span>' : ''}
         </div>
         <div class="mapping-map-context-divider"></div>
-        ${!isExcluded ? `
+        ${isVirtual ? '<div class="mapping-map-context-item disabled"><i class="bi bi-info-circle"></i><span>Virtual: mapped in another context</span></div>' : !isExcluded ? `
         <div class="mapping-map-context-item" data-action="auto-assign" data-requires-llm>
             <i class="bi bi-lightning-charge text-primary"></i>
             <span>Auto-Map</span>

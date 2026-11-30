@@ -2,7 +2,7 @@
 
 import pytest
 
-from back.core.errors import ValidationError
+from back.core.errors import NotFoundError, ValidationError
 from back.objects.ontology.EntityImport import EntityImport
 from back.objects.ontology.Owl import Owl
 
@@ -180,3 +180,164 @@ class TestConflicts:
         monkeypatch.setattr(target, "save", lambda: calls.append(1))
         _run(target, ["Address"])
         assert calls == []
+
+
+def _link(session, names=(), links=(), renames=None, source=None):
+    return EntityImport(session).import_entities(
+        source or _source(), list(names), renames or {},
+        source_domain="Sales", source_version="3", links=list(links),
+    )
+
+
+@pytest.fixture
+def target_with_customer(target):
+    target.ontology["classes"].append(
+        {"name": "Customer", "uri": "http://tgt.org/onto#Customer", "label": "Customer",
+         "parent": "", "dataProperties": []}
+    )
+    return target
+
+
+class TestLinkToSource:
+    def test_link_marks_existing_class_as_reference_with_snapshot(self, target):
+        result = _link(target, links=["Address"])
+        assert result["linked"] == ["Address"]
+        addr = _cls(target, "Address")
+        assert addr["reference"] is True
+        assert addr["uri"] == "http://tgt.org/onto#Address"
+        assert addr["importedFrom"] == {
+            "domain": "Sales", "version": "3", "uri": f"{SRC}Address",
+            "instance_base": "http://src.org/onto/", "segment": "Address",
+        }
+
+    def test_link_does_not_copy_attributes_or_parent(self, target_with_customer):
+        _link(target_with_customer, links=["Customer"])
+        customer = _cls(target_with_customer, "Customer")
+        assert customer["dataProperties"] == []
+        assert customer["parent"] == ""
+        assert "dataset" not in customer
+
+    def test_link_snapshot_uses_hierarchy_root_segment(self, target_with_customer):
+        source = _source()
+        source["identity_scope"] = "hierarchy"
+        _link(target_with_customer, links=["Customer"], source=source)
+        assert _cls(target_with_customer, "Customer")["importedFrom"]["segment"] == "Person"
+
+    def test_link_alone_is_saved(self, target, monkeypatch):
+        calls = []
+        monkeypatch.setattr(target, "save", lambda: calls.append(1))
+        result = _link(target, links=["Address"])
+        assert result["imported"] == []
+        assert calls == [1]
+
+    def test_relationship_to_linked_class_is_created(self, target):
+        result = _link(target, names=["Person"], links=["Address"])
+        assert result["relationships"] == ["livesAt"]
+        rel = next(p for p in target.ontology["properties"] if p["name"] == "livesAt")
+        assert (rel["domain"], rel["range"]) == ("Person", "Address")
+
+    def test_link_requires_name_in_source(self, target):
+        with pytest.raises(ValidationError):
+            _link(target, links=["Ghost"])
+
+    def test_link_and_rename_for_same_entity_rejected(self, target):
+        with pytest.raises(ValidationError):
+            _link(target, links=["Address"], renames={"Address": "SalesAddress"})
+
+    def test_link_and_copy_for_same_entity_rejected(self, target):
+        with pytest.raises(ValidationError):
+            _link(target, names=["Address"], links=["Address"])
+
+    def test_nothing_saved_when_link_is_rejected(self, target, monkeypatch):
+        calls = []
+        monkeypatch.setattr(target, "save", lambda: calls.append(1))
+        with pytest.raises(ValidationError):
+            _link(target, links=["Ghost"])
+        assert calls == []
+
+
+class TestVirtualAbsent:
+    """A virtual entity absent from the current context is created as a reference class."""
+
+    def test_absent_entity_is_created_as_reference_with_source_uri(self, target):
+        result = _link(target, links=["Order"])
+        assert result["linked"] == ["Order"]
+        assert result["imported"] == []
+        order = _cls(target, "Order")
+        assert order["reference"] is True
+        assert order["uri"] == f"{SRC}Order"
+        assert order["importedFrom"] == {
+            "domain": "Sales", "version": "3", "uri": f"{SRC}Order",
+            "instance_base": "http://src.org/onto/", "segment": "Order",
+        }
+
+    def test_absent_reference_keeps_attributes_without_domain_bound_fields(self, target):
+        _link(target, links=["Customer"])
+        customer = _cls(target, "Customer")
+        assert [a["name"] for a in customer["dataProperties"]] == ["email"]
+        assert "dataset" not in customer and "bridges" not in customer
+        assert customer["parent"] == ""
+
+    def test_relationship_between_two_virtual_entities_is_created(self, target):
+        result = _link(target, links=["Customer", "Order"])
+        assert result["relationships"] == ["places"]
+        rel = next(p for p in target.ontology["properties"] if p["name"] == "places")
+        assert (rel["domain"], rel["range"]) == ("Customer", "Order")
+
+    def test_copy_and_virtual_mix(self, target):
+        result = _link(target, names=["Person"], links=["Order"])
+        assert result["imported"] == ["Person"]
+        assert result["linked"] == ["Order"]
+        assert "reference" not in _cls(target, "Person")
+        assert _cls(target, "Order")["reference"] is True
+
+    def test_absent_virtual_alone_is_saved(self, target, monkeypatch):
+        calls = []
+        monkeypatch.setattr(target, "save", lambda: calls.append(1))
+        _link(target, links=["Order"])
+        assert calls == [1]
+
+
+class TestCatalogMapping:
+    def test_flags_class_with_active_entity_mapping(self, target):
+        assignment = {"entities": [{"ontology_class": "http://tgt.org/onto#Address"}]}
+        cat = EntityImport.build_catalog(_source(), target.ontology, assignment)
+        by_name = {e["name"]: e for e in cat["entities"]}
+        assert by_name["Address"]["existing_mapped"] is True
+        assert by_name["Person"]["existing_mapped"] is False
+
+    def test_excluded_mapping_does_not_count(self, target):
+        assignment = {"entities": [
+            {"ontology_class": "http://tgt.org/onto#Address", "excluded": True}]}
+        cat = EntityImport.build_catalog(_source(), target.ontology, assignment)
+        assert next(e for e in cat["entities"] if e["name"] == "Address")["existing_mapped"] is False
+
+
+class TestUnlink:
+    def test_unlink_clears_reference_and_keeps_provenance(self, target):
+        _link(target, links=["Address"])
+        result = EntityImport(target).unlink_reference("Address")
+        assert result == {"success": True, "name": "Address"}
+        addr = _cls(target, "Address")
+        assert "reference" not in addr
+        assert addr["importedFrom"]["domain"] == "Sales"
+
+    def test_unlink_rejects_class_that_is_not_linked(self, target):
+        with pytest.raises(ValidationError):
+            EntityImport(target).unlink_reference("Address")
+
+    def test_unlink_unknown_entity_is_not_found(self, target):
+        with pytest.raises(NotFoundError):
+            EntityImport(target).unlink_reference("Ghost")
+
+
+class TestProvenanceSurvivesEdit:
+    def test_class_update_keeps_link_provenance(self):
+        from back.objects.ontology.ClassModel import ClassModel
+
+        linked = {"name": "Address", "uri": "http://tgt.org/onto#Address", "reference": True,
+                  "importedFrom": {"domain": "Sales", "version": "3", "uri": "x",
+                                   "instance_base": "http://src.org/onto/", "segment": "Address"}}
+        built = ClassModel.build_class_from_data({"name": "Address", "label": "Address"}, linked)
+        assert built["reference"] is True
+        assert built["importedFrom"] == linked["importedFrom"]

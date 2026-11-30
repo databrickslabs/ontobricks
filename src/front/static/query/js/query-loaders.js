@@ -57,6 +57,7 @@ async function loadOntologyClasses() {
         const data = await response.json();
         
         ontologyClasses = {};
+        virtualEntityPrefixes = [];
         if (typeof ontologyProperties !== 'undefined') ontologyProperties = {};
         
         if (data && data.success && data.config) {
@@ -111,6 +112,14 @@ async function loadOntologyClasses() {
                     description: cls.description || cls.comment || '',
                     dataProperties: cls.dataProperties || []
                 };
+                const origin = cls.importedFrom || {};
+                if (cls.reference && !cls.excluded && origin.instance_base && origin.segment) {
+                    virtualEntityPrefixes.push({
+                        prefix: `${origin.instance_base}${origin.segment}/`,
+                        name: cls.name || '',
+                        uri: cls.uri || '',
+                    });
+                }
                 if (cls.name) ontologyClasses[cls.name.toLowerCase()] = classInfo;
                 if (cls.uri) {
                     ontologyClasses[cls.uri.toLowerCase()] = classInfo;

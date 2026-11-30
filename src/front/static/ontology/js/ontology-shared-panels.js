@@ -74,6 +74,7 @@ let sharedPanelElement = null;  // Reference to the current panel DOM element fo
 let sharedPanelDashboardUrl = null;  // Dashboard URL for the entity
 let sharedPanelDashboardParams = {};  // Dashboard parameter mappings { paramName: attributeName }
 let sharedPanelBridges = [];  // Cross-domain entity bridges
+let sharedPanelReference = null;  // importedFrom of a class linked to another context (derived bridge)
 // Linked Unity Catalog datasets (tables, views, metric views). Each entry is
 // { catalog, schema, asset, type, fullName, key_column, description }.
 // ``type`` is TABLE | VIEW | METRIC_VIEW.
@@ -542,6 +543,7 @@ function closeSharedPanel() {
     sharedPanelDashboardUrl = null;
     sharedPanelDashboardParams = {};
     sharedPanelBridges = [];
+    sharedPanelReference = null;
     sharedPanelDatasets = [];
     sharedPanelActions = [];
     sharedPanelJobs = [];
@@ -601,6 +603,7 @@ async function openEntityPanel(options = {}) {
     sharedPanelDashboardUrl = null;  // Reset dashboard for new entity
     sharedPanelDashboardParams = {};  // Reset dashboard parameter mappings
     sharedPanelBridges = [];  // Reset bridges for new entity
+    sharedPanelReference = null;
     sharedPanelDatasets = [];  // Reset datasets for new entity
     sharedPanelActions = [];  // Reset UC function actions for new entity
     sharedPanelJobs = [];
@@ -641,6 +644,8 @@ async function openEntityPanelForEdit(idx, options = {}) {
         console.log('[SharedPanel] Class not found at index:', idx);
         return;
     }
+    // A virtual entity belongs to another context: every field stays frozen.
+    if (cls.reference) return openEntityPanelForView(idx, options);
     
     sharedPanelEditType = 'entity';
     sharedPanelEditIndex = idx;
@@ -650,6 +655,7 @@ async function openEntityPanelForEdit(idx, options = {}) {
     sharedPanelDashboardUrl = cls.dashboard || null;  // Load existing dashboard URL
     sharedPanelDashboardParams = cls.dashboardParams || {};  // Load existing parameter mappings
     sharedPanelBridges = cls.bridges ? JSON.parse(JSON.stringify(cls.bridges)) : [];
+    sharedPanelReference = cls.reference ? (cls.importedFrom || {}) : null;
     sharedPanelDatasets = _normalizeClassDatasets(cls);
     const splitActions = _splitClassActions(cls.actions);
     sharedPanelActions = splitActions.uc;
@@ -693,11 +699,13 @@ async function openEntityPanelForView(idx, options = {}) {
     
     sharedPanelEditType = 'entity';
     sharedPanelEditIndex = idx;
+    sharedPanelOriginalName = cls.name;  // Unlink on a frozen virtual entity needs it
     sharedPanelViewOnly = true;
     sharedPanelOnSaveCallback = null;
     sharedPanelDashboardUrl = cls.dashboard || null;  // Load existing dashboard URL
     sharedPanelDashboardParams = cls.dashboardParams || {};  // Load existing parameter mappings
     sharedPanelBridges = cls.bridges ? JSON.parse(JSON.stringify(cls.bridges)) : [];
+    sharedPanelReference = cls.reference ? (cls.importedFrom || {}) : null;
     sharedPanelDatasets = _normalizeClassDatasets(cls);
     const splitActions = _splitClassActions(cls.actions);
     sharedPanelActions = splitActions.uc;
@@ -784,7 +792,11 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     }
     
     const _eTab = ENTITY_PANEL_TABS.includes(_entityPanelActiveTab) ? _entityPanelActiveTab : 'details';
+    const virtualNotice = cls?.reference
+        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to <strong>${escapeHtml((cls.importedFrom || {}).domain || 'another context')}</strong> and cannot be edited here. Unlink it (Links tab) to edit it locally.</div>`
+        : '';
     body.innerHTML = `
+        ${virtualNotice}
         <div id="sharedEntityAssignmentLink"></div>
         <form id="sharedEntityForm">
             ${renderFormTabsNav([
@@ -2758,9 +2770,11 @@ function renderSharedEntityBridges(viewOnly = false) {
     const container = panelGetById('sharedEntityBridgesContent');
     if (!container) return;
 
-    _updatePanelSection('sharedEntityBridges', { count: sharedPanelBridges.length });
-    if (sharedPanelBridges.length > 0) {
-        container.innerHTML = sharedPanelBridges.map((bridge, idx) => {
+    const derived = sharedPanelReference ? _referenceBridgeRow(sharedPanelReference) : '';
+    const total = sharedPanelBridges.length + (sharedPanelReference ? 1 : 0);
+    _updatePanelSection('sharedEntityBridges', { count: total });
+    if (total > 0) {
+        container.innerHTML = derived + sharedPanelBridges.map((bridge, idx) => {
             const domain = bridge.target_domain || bridge.target_project || '';
             return panelItemRow({
                 icon: 'bi-signpost-2', title: bridge.target_class_name || '',
@@ -2771,6 +2785,48 @@ function renderSharedEntityBridges(viewOnly = false) {
     } else {
         container.innerHTML = panelEmptyState('No bridges to other contexts yet.', 'Add a bridge', 'openBridgeSelectorModal()', viewOnly);
     }
+}
+
+/**
+ * Read-only bridge derived from a class linked to another context.
+ * It is never stored; Unlink turns the class back into a local one.
+ */
+function _referenceBridgeRow(ref) {
+    // The panel is frozen for a virtual entity; Unlink is the one way out.
+    const unlink = !_canEditOntologyPanel() ? '' : `<button type="button" class="btn btn-sm btn-outline-secondary mt-1" onclick="unlinkSharedEntityReference()"><i class="bi bi-link-45deg me-1"></i>Unlink</button>`;
+    return panelItemRow({
+        icon: 'bi-link-45deg', title: sharedPanelOriginalName || '',
+        badge: '<span class="badge text-bg-secondary ms-1">auto</span>',
+        meta: `Mapped in ${ref.domain || 'another context'}`,
+        viewOnly: true, body: unlink,
+    });
+}
+
+/**
+ * Turn the open class back into a local one (keeps its provenance)
+ */
+async function unlinkSharedEntityReference() {
+    const name = sharedPanelOriginalName;
+    try {
+        const resp = await fetch('/ontology/entity-import/unlink', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entity: name }),
+        });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok || body.success === false) {
+            throw new Error(body.message || `Request failed (${resp.status})`);
+        }
+    } catch (err) {
+        showNotification(`Unlink failed: ${err.message}`, 'danger');
+        return;
+    }
+    sharedPanelReference = null;
+    await loadOntologyFromSession();
+    initOntologyMap();
+    editClassByName(name);  // now local: reopen the panel as editable
+    showNotification(`${name} is now local to this context`, 'success', 3000);
 }
 
 /**

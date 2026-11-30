@@ -131,13 +131,14 @@ window.ManualModule = {
                 name: cls.name || cls.localName || cls.uri.split('#').pop(),
                 label: cls.label || cls.name,
                 emoji: cls.emoji || '📦',
-                mapped: !!mapping && !!mapping.sql_query
+                mapped: !!mapping && !!mapping.sql_query,
+                virtual: !!cls.reference
             };
             item.partial = item.mapped && typeof window.entityAttributeStatus === 'function'
                 && window.entityAttributeStatus(cls, mapping) === 'partial';
             if (cls.excluded) {
                 excludedEntities.push(item);
-            } else if (item.mapped) {
+            } else if (item.mapped || item.virtual) {
                 assignedEntities.push(item);
             } else {
                 notAssignedEntities.push(item);
@@ -285,6 +286,8 @@ window.ManualModule = {
         let statusBadge;
         if (parentStatus === 'excluded') {
             statusBadge = '<span class="manual-status-badge excluded">Excluded</span>';
+        } else if (item.virtual) {
+            statusBadge = '<span class="manual-status-badge virtual" title="Mapped in another context">Virtual</span>';
         } else if (parentStatus === 'assigned' && item.partial) {
             statusBadge = '<span class="manual-status-badge partial" title="Some attributes have no column">Partial</span>';
         } else if (parentStatus === 'assigned') {

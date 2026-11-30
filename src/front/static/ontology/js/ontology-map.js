@@ -900,6 +900,26 @@ function _appendMapExternalBadge(nodeSelection) {
 }
 
 /**
+ * Top-right badge: the class is linked to another context (mapped there).
+ */
+function _appendMapReferenceBadge(nodeSelection) {
+    nodeSelection.append('circle')
+        .attr('class', 'map-node-reference-badge-bg')
+        .attr('cx', 16)
+        .attr('cy', -16)
+        .attr('r', 9)
+        .attr('role', 'img')
+        .attr('aria-label', 'Mapped in another context');
+
+    nodeSelection.append('text')
+        .attr('class', 'map-node-reference-badge-icon')
+        .attr('x', 16)
+        .attr('y', -16)
+        .attr('aria-hidden', 'true')
+        .text('\u2197');
+}
+
+/**
  * Resolve the current brand primary from CSS custom properties.
  */
 function _getBrandPrimaryColor() {
@@ -1176,6 +1196,7 @@ async function initOntologyMap() {
             // True when the backing class has a Dashboard, Dataset, Actions, or
             // Bridges configured (entity panel's Links / Behaviour / Model tabs).
             hasExternal: _classHasExternalConfig(cls),
+            isReference: !!cls.reference,
             parent: cls.parent,
             x: fallbackX,
             y: fallbackY,
@@ -1796,6 +1817,9 @@ async function initOntologyMap() {
     const externalBadgeNodes = entityNodeElements.filter(d => d.hasExternal);
 
     _appendMapExternalBadge(externalBadgeNodes);
+
+    // Top-left badge for classes linked to another context (see _appendMapReferenceBadge).
+    _appendMapReferenceBadge(entityNodeElements.filter(d => d.isReference));
 
     // Tooltip on hover
     nodeElements.append('title')
@@ -4123,7 +4147,8 @@ async function checkAndResumeIconsTask() {
  */
 async function autoAssignEntityIcons() {
     if (window.isActiveVersion === false) return;
-    const classes = OntologyState?.config?.classes;
+    // Virtual entities belong to another context: their icon is not ours to change.
+    const classes = (OntologyState?.config?.classes || []).filter(cls => !cls.reference);
     if (!classes || classes.length === 0) {
         if (typeof showNotification === 'function') {
             showNotification('No entities to assign icons to', 'info', 2000);
@@ -4391,6 +4416,7 @@ function refreshMapNodeFromConfig(name) {
     node.label = classData.label || classData.name;
     node.icon = classData.emoji || OntologyState.defaultClassEmoji || '📦';
     node.hasExternal = _classHasExternalConfig(classData);
+    node.isReference = !!classData.reference;
 
     const nodeSelection = d3.selectAll('.map-node').filter(d => d && d.name === name);
     if (nodeSelection.empty()) return false;
@@ -4401,6 +4427,9 @@ function refreshMapNodeFromConfig(name) {
     nodeSelection.selectAll('.map-node-external-badge-bg').remove();
     nodeSelection.selectAll('.map-node-external-badge-icon').remove();
     if (node.hasExternal) _appendMapExternalBadge(nodeSelection);
+    nodeSelection.selectAll('.map-node-reference-badge-bg').remove();
+    nodeSelection.selectAll('.map-node-reference-badge-icon').remove();
+    if (node.isReference) _appendMapReferenceBadge(nodeSelection);
 
     return true;
 }

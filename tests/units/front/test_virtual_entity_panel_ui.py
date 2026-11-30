@@ -1,0 +1,56 @@
+"""Studio entity panel: a virtual entity is frozen, only Unlink stays available."""
+
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PANELS = REPO_ROOT / "src/front/static/ontology/js/ontology-shared-panels.js"
+MAP_JS = REPO_ROOT / "src/front/static/ontology/js/ontology-map.js"
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _function(js: str, signature: str) -> str:
+    start = js.index(signature)
+    end = js.find("\n}\n", start)
+    return js[start:end]
+
+
+def test_edit_panel_falls_back_to_the_frozen_view_for_a_virtual_entity():
+    body = _function(_read(PANELS), "async function openEntityPanelForEdit(")
+    assert "if (cls.reference) return openEntityPanelForView(idx, options);" in body
+    # The view-only panel never reaches the editable setup.
+    assert body.index("if (cls.reference)") < body.index("sharedPanelViewOnly = false;")
+
+
+def test_view_panel_records_the_entity_name_for_unlink():
+    body = _function(_read(PANELS), "async function openEntityPanelForView(")
+    assert "sharedPanelOriginalName = cls.name;" in body
+
+
+def test_form_explains_why_it_is_frozen():
+    js = _read(PANELS)
+    assert "Virtual entity: it belongs to" in js
+    assert "cannot be edited here" in js
+
+
+def test_unlink_stays_available_to_editors_of_a_frozen_panel():
+    js = _read(PANELS)
+    row = _function(js, "function _referenceBridgeRow(ref)")
+    assert "_canEditOntologyPanel() ?" in row
+    assert "_referenceBridgeRow(sharedPanelReference)" in js
+
+
+def test_unlink_reopens_the_panel_as_editable():
+    body = _function(_read(PANELS), "async function unlinkSharedEntityReference()")
+    assert "editClassByName(name);" in body
+
+
+def test_auto_icons_leave_virtual_entities_alone():
+    body = _function(_read(MAP_JS), "async function autoAssignEntityIcons()")
+    assert "filter(cls => !cls.reference)" in body
