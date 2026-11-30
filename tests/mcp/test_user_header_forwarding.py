@@ -102,3 +102,51 @@ def test_no_forwarded_identity_still_sends_m2m(monkeypatch):
     assert "x-forwarded-email" not in h
     assert "x-ontobricks-acting-token" not in h
     assert "x-ontobricks-acting-email" not in h
+
+
+# ── MCP_LEGACY_CONNECTION ─────────────────────────────────────────────────
+
+
+def _forwarded_headers(monkeypatch) -> dict:
+    captured: dict = {}
+
+    async def _fake_get(self, url, params=None, headers=None, **_kw):
+        captured["headers"] = headers or {}
+        return _Resp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _fake_get)
+    monkeypatch.setattr(hc, "_get_auth_headers", lambda mode: {"Authorization": "Bearer M2M"})
+    hc.set_forwarded_identity(email="u@x", user_token="UT")
+    client = httpx.AsyncClient(base_url="https://remote")
+    asyncio.run(hc._get(client, "/api/v1/domains"))
+    return captured["headers"]
+
+
+@pytest.mark.parametrize("value", ["true", "TRUE", " 1 ", "yes", "on"])
+def test_legacy_connection_forwards_x_forwarded_headers(monkeypatch, value):
+    monkeypatch.setenv("MCP_LEGACY_CONNECTION", value)
+    assert hc.legacy_connection() is True
+
+    h = _forwarded_headers(monkeypatch)
+
+    assert h["Authorization"] == "Bearer M2M"
+    assert h["x-forwarded-email"] == "u@x"
+    assert h["x-forwarded-access-token"] == "UT"
+    assert "x-ontobricks-acting-email" not in h
+    assert "x-ontobricks-acting-token" not in h
+
+
+@pytest.mark.parametrize("value", [None, "", "false", "0", "no", "off", "banana"])
+def test_non_legacy_values_keep_acting_headers(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("MCP_LEGACY_CONNECTION", raising=False)
+    else:
+        monkeypatch.setenv("MCP_LEGACY_CONNECTION", value)
+    assert hc.legacy_connection() is False
+
+    h = _forwarded_headers(monkeypatch)
+
+    assert h["x-ontobricks-acting-email"] == "u@x"
+    assert h["x-ontobricks-acting-token"] == "UT"
+    assert "x-forwarded-email" not in h
+    assert "x-forwarded-access-token" not in h

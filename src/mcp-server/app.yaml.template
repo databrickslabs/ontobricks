@@ -30,6 +30,14 @@ env:
   - name: ONTOBRICKS_URL  # optional
     value: "${APP_ONTOBRICKS_URL}"
 
+  # ── Connection mode ───────────────────────────────────────────────
+  # true  = legacy connection: forward the end user on x-forwarded-* (the
+  #         UI Apps proxy overwrites them, so the main app sees the MCP SP).
+  # unset / false = current connection: x-ontobricks-acting-* headers (#208).
+  # Set MCP_LEGACY_CONNECTION in scripts/deploy.config.sh or export it.
+  - name: MCP_LEGACY_CONNECTION  # optional
+    value: "${MCP_LEGACY_CONNECTION}"
+
   # ── SQL Warehouse ─────────────────────────────────────────────────
   # Injected from the sql-warehouse resource binding. Passed to the
   # main app as a query parameter so the MCP server can operate

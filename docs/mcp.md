@@ -529,6 +529,7 @@ Authentication between the two apps uses Databricks OAuth (service principal).
 | `REGISTRY_CATALOG` | Yes (deployed) | — | Unity Catalog catalog containing the domain registry |
 | `REGISTRY_SCHEMA` | Yes (deployed) | — | Schema within the catalog |
 | `REGISTRY_VOLUME` | No | `OntoBricksRegistry` | Volume name for domain registry storage |
+| `MCP_LEGACY_CONNECTION` | No | `false` | `true` selects the **legacy connection**: the end user is forwarded on `x-forwarded-email` / `x-forwarded-access-token` (pre-0.9.2 behaviour) instead of `x-ontobricks-acting-*`. Databricks Apps overwrites `x-forwarded-*` on the MCP → UI hop from the MCP service principal's token, so the main app then sees the MCP service principal, not the end user (no per-user Team gating or OBO). Leave unset unless a deployment depends on the old behaviour. Accepts `true`/`1`/`yes`/`on`. Set it in `scripts/deploy.config.sh` (rendered into `src/mcp-server/app.yaml`). |
 | `MCP_DEFAULT_DOMAIN` | No | — | Domain used when the call omits `domain_name` and this MCP session has not called `select_domain`. For Playground and other one-shot sessions. |
 
 The registry variables are passed as query parameters to every
