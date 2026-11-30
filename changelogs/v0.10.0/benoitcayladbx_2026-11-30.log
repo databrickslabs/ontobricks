@@ -1,0 +1,221 @@
+## Reasoning page: removal-only runs are reported and can be applied
+
+Context: the Complex rule `RemoveOwnsOnTerminatedContract` previewed 169 triples
+to hide, but running reasoning from Graph → Reasoning reported "No new findings"
+and nothing was hidden. The run did select the 169 triples (the task result held
+`removed_triples: 169`); the page ignored them. The execution report only read
+`<phase>_inferred_count` (the removed count was never put in the run stats), and
+the Materialise panel — the only way to apply a run to the graph — was shown
+only when the run inferred triples. A removal-only run could therefore never be
+applied from this page.
+
+Changes:
+1. src/back/core/reasoning/ReasoningService.py — each phase reports
+   `<phase>_removed_count`; the run reports `total_removed` (distinct triples);
+   new `materialize_result()` returns `(inserted, hidden)`, and
+   `materialize_inferred()` delegates to it (unchanged return value).
+2. src/back/objects/digitaltwin/build/TwinInferredMaterialize.py — the graph
+   write returns `materialize_graph_removed_count`.
+3. src/back/objects/digitaltwin/TwinBackgroundTasks.py — the run log and task
+   message include the number of triples to hide; message assembly extracted to
+   `_inference_message()` (size budget).
+4. src/front/static/query/js/query-reasoning.js — the execution report shows
+   "N to hide" per phase and in the total; the Materialise panel appears for
+   removals too, notes how many triples will be hidden, hides the Delta option
+   when the run inferred nothing (the Delta export writes inferred triples only)
+   and re-enables the button for a new run; the result shows "N triples hidden in
+   graph" instead of the "0 triples appended" warning.
+5. src/front/templates/partials/dtwin/_query_reasoning.html — panel renamed
+   "Materialise results", removal note and Delta option wrapper ids.
+6. docs/user-guide.md — how to apply a removal from the Reasoning page.
+7. Tests: tests/units/reasoning/test_reasoning_service_removals.py,
+   tests/units/dtwin/test_twin_inferred_materialize_removals.py (new),
+   tests/units/front/test_reasoning_removals_report.py (new); test doubles in
+   tests/units/dtwin/test_twin_build_prepare.py,
+   tests/units/dtwin/test_twin_background_tasks.py and
+   tests/units/dtwin/test_run_inference_task.py follow the new API.
+
+Modified files:
+- src/back/core/reasoning/ReasoningService.py
+- src/back/objects/digitaltwin/build/TwinInferredMaterialize.py
+- src/back/objects/digitaltwin/TwinBackgroundTasks.py
+- src/front/static/query/js/query-reasoning.js
+- src/front/templates/partials/dtwin/_query_reasoning.html
+- docs/user-guide.md
+- tests/units/reasoning/test_reasoning_service_removals.py
+- tests/units/dtwin/test_twin_inferred_materialize_removals.py (new)
+- tests/units/front/test_reasoning_removals_report.py (new)
+- tests/units/dtwin/test_twin_build_prepare.py
+- tests/units/dtwin/test_twin_background_tasks.py
+- tests/units/dtwin/test_run_inference_task.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11943 passed, 334 skipped, 8 deselected.
+
+## Reasoning page: the Inferred tab lists the triples a removal rule hides
+
+Context: after the removal-reporting fix, a run of RemoveOwnsOnTerminatedContract
+reported "169 to hide" in the execution report, but the Inferred tab stayed
+empty ("No inferred triples."), so the user could not review which triples
+Materialise would hide.
+
+Changes:
+1. src/back/core/reasoning/rules/SPARQLRuleEngine.py — each removed row now carries
+   `provenance: "sparql:<rule name>"`.
+2. src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py — each retraction row now
+   carries `provenance: "if_then:<rule name>"`. Graph writes are unaffected
+   (`unique_triples` keeps subject/predicate/object only).
+3. src/back/core/reasoning/results/ReasoningResult.py — field comment documents the
+   provenance key on removed rows.
+4. src/front/static/query/js/query-reasoning.js — `onTaskCompleted` appends the
+   removed triples (tagged `_removed`) to the Inferred tab data; removed rows render
+   struck through with a red "Removed" badge next to the rule provenance;
+   `_updateTabBadges` shows a red "−N" badge for removals; the Materialise
+   "0 appended" warning only counts inferred rows.
+5. src/front/templates/partials/dtwin/_query_reasoning.html — new `#tabBadgeRemoved`
+   badge on the Inferred tab; empty message is "No inferred or removed triples.".
+6. docs/user-guide.md — Removal Rules section mentions the Inferred tab listing.
+7. Tests — new contract tests in tests/units/front/test_reasoning_removals_report.py;
+   removal-row assertions in tests/units/reasoning/test_sparql_removal_rules.py and
+   tests/units/reasoning/test_if_then_retraction.py include the provenance.
+
+Modified files:
+- src/back/core/reasoning/rules/SPARQLRuleEngine.py
+- src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py
+- src/back/core/reasoning/results/ReasoningResult.py
+- src/front/static/query/js/query-reasoning.js
+- src/front/templates/partials/dtwin/_query_reasoning.html
+- docs/user-guide.md
+- tests/units/front/test_reasoning_removals_report.py
+- tests/units/reasoning/test_sparql_removal_rules.py
+- tests/units/reasoning/test_if_then_retraction.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11945 passed, 334 skipped, 8 deselected.
+
+## Reasoning Materialise: hidden triples now leave the Explorer adjacency cache
+
+Context: after running RemoveOwnsOnTerminatedContract and Materialise, the 169
+selected `owns` triples got their `del` override rows and disappeared from the
+union view (513 `owns` left), but the Explorer still showed them. The Lakebase
+adjacency companions (`_adj_out` / `_adj_in`, which the Explorer traverses) still
+held all 682 `owns` edges: `ReasoningService` rebuilt the graph cache after
+inserting inferred triples only, never after hiding triples.
+
+Changes:
+1. src/back/core/reasoning/ReasoningService.py — `materialize_result` now calls a new
+   `_refresh_graph_cache` once after both the inserts and the removals whenever
+   either wrote something; the adjacency rebuild moved out of `_insert_inferred`,
+   so an insert + hide run still rebuilds the cache a single time.
+2. tests/units/reasoning/test_reasoning_service_removals.py — a hide-only
+   Materialise rebuilds the cache, insert + hide rebuilds it once, and a run that
+   writes nothing leaves it alone.
+
+Existing graphs whose cache is already stale need one Build → Refresh cache.
+
+Modified files:
+- src/back/core/reasoning/ReasoningService.py
+- tests/units/reasoning/test_reasoning_service_removals.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11948 passed, 334 skipped, 8 deselected.
+
+================================================================================
+Business rules → Inferred tab: shared work-list style (filters + sort)
+================================================================================
+
+Context:
+The Inferred tab of Digital Twin → Business rules (`?section=reasoning`) used a
+bare striped table with a filled "Provenance" badge and no way to search, filter
+or sort. It now follows the app-wide work-list template (`.ob-filter-bar` +
+`.ob-runs-table`, see `.cursor/11-frontend-design.mdc`).
+
+Changes:
+1. src/front/templates/partials/dtwin/_query_reasoning.html — Inferred pane gets a
+   filter bar (search, Status and Provenance dropdowns, row count), a
+   `table-responsive` `ob-runs-table` with sortable column headers
+   (`aria-sort`), and a "No triples match the current filters." state.
+2. src/front/static/query/js/query-reasoning.js — new `_initInferredList`,
+   `_matchesInferredFilters`, `_sortInferredBy`, `_applyInferredList`; filtering and
+   sorting run on the data (across all pages), pagination uses the filtered view;
+   Status is now icon + word (`ob-run-status`) instead of filled badges; count shows
+   "N of M triples" while filtering.
+3. src/front/static/global/css/components.css — shared `.ob-sort-btn` /
+   `.ob-sort-icon` sortable-header styles.
+4. src/front/static/query/css/query-reasoning.css — `.reasoning-triple-cell`
+   replaces the inline `max-width` on triple cells.
+5. tests/units/front/test_reasoning_inferred_list_contract.py — new contract tests.
+
+Modified files:
+- src/front/templates/partials/dtwin/_query_reasoning.html
+- src/front/static/query/js/query-reasoning.js
+- src/front/static/global/css/components.css
+- src/front/static/query/css/query-reasoning.css
+- tests/units/front/test_reasoning_inferred_list_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11962 passed, 334 skipped, 8 deselected.
+
+================================================================================
+Search cache off by default for Lakehouse Virtual Graph (no copy)
+================================================================================
+
+Context:
+With the Lakehouse backend in "Virtual Graph (no copy)" mode, the Search cache
+companion tables are not refreshed automatically (yet). The cache is now
+switched off when the user picks that combination, and enabling it shows a
+warning popup explaining that the refresh must be managed separately.
+
+Changes:
+1. src/front/static/domain/js/domain-information.js
+   - New `isVirtualLakehouse()` and `applyVirtualLakehouseCacheDefault()`:
+     choosing the Lakehouse backend or the Virtual Graph (no copy) access type
+     unchecks the Search cache switch (marked user-edited so hydration does not
+     overwrite it).
+   - The Search cache switch now opens a warning confirm dialog when turned on
+     in Lakehouse Virtual Graph mode ("refresh is not automatic"); cancelling
+     ("Keep disabled") reverts the switch.
+2. src/front/templates/partials/domain/_domain_information.html — help text
+   states the cache is off by default for Lakehouse Virtual Graph (no copy).
+3. tests/units/front/test_search_cache_ui.py — new `TestVirtualLakehouseDefault`
+   contract tests.
+
+Modified files:
+- src/front/static/domain/js/domain-information.js
+- src/front/templates/partials/domain/_domain_information.html
+- tests/units/front/test_search_cache_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11965 passed, 334 skipped, 8 deselected.
+
+## Graph cache refresh audit: scheduled builds now rebuild the Explorer cache
+
+Context: after the Materialise fix (hides did not refresh the adjacency cache),
+every path that writes to the Original Graph was audited to confirm it rebuilds
+the adjacency / search / props companions the Explorer reads.
+
+Audit result:
+- Reasoning Materialise (Reasoning page), reasoning run with "append to graph"
+  (API / background task) and node-level business rules: all go through
+  `ReasoningService.materialize_result`, which now refreshes after inserts and hides.
+- Cohort materialise, community materialise / clear, Purge inferences (Lakebase and
+  Delta), interactive Build (full rebuild and managed sync): already refreshed.
+- Simulation sandboxes: `SimulationStore` has no adjacency cache (nothing to refresh).
+- No user-facing triple edit path writes the graph (`modify_triple` has no caller).
+- Gap found: the scheduled build (both the app-managed full rebuild and the
+  managed-sync path) reloaded the triples but never rebuilt the cache, so the
+  Explorer served the previous graph until Build → Refresh cache.
+
+Changes:
+1. src/back/objects/registry/schedule/build.py — new `_refresh_graph_cache` (non-fatal,
+   skipped for stores without adjacency) called after the managed-sync refresh and
+   after the full rebuild in `_write_graph_triples`.
+2. tests/units/registry/test_scheduled_build_cache.py — new: both build paths refresh
+   the cache; an empty view and a store without adjacency do not.
+
+Modified files:
+- src/back/objects/registry/schedule/build.py
+- tests/units/registry/test_scheduled_build_cache.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-30.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11969 passed, 334 skipped, 8 deselected.
