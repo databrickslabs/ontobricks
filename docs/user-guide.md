@@ -864,10 +864,12 @@ Click **Build** in the sidebar to manage your triple store:
 |---|---|---|
 | Badge | **TABLE · materialized copy** | **VIEW · no data copy** |
 | What Build does | Copies the gateway output into the Delta table | Refreshes the gateway definition; copies nothing |
-| Triple count shown | Stored row count, as of the last build | A live query against your source tables |
+| Triple count shown | Row count of the `_props` search-cache companion (approximate, see below) | Row count of the `_props` search-cache companion (approximate, see below) |
 | Freshness | Point-in-time snapshot — rebuild to refresh | Always reflects current source data |
 
 In both modes `…_inferred` stays a Delta table, so reasoning and cohort writes are unaffected.
+
+**Where the triple count comes from.** The status card and the header badge read the row count of the `_props` search-cache companion in both modes, so the page never re-runs the mapping SQL. The number approximates the build total: `_props` keeps only triples whose subject has an `rdf:type`, and it is stale while the cache is being rebuilt. If the relation has rows but the `_props` count is missing or cannot be read (for example the Search cache is off or has not been built yet), the card reads **count not available — refresh the search cache** instead of a number, and the badge reads **Triples loaded**. **Refresh cache** rebuilds the companions.
 
 **Explorer index snapshot.** Build materialises `_adj_out` / `_adj_in` for
 entity expansion, `_entity_search` (union) and `_entity_search_asserted` for
@@ -1285,7 +1287,7 @@ cohort operations.
 |-------|-------------|
 | **Backend** | Select the Graph DB engine for this domain (`lakebase`, `databricks` / Lakehouse, or `neo4j`). Build always also creates the Unity Catalog triple-store family below. |
 | **Access type** | Lakehouse only. `Views only` (default) makes `…_data` a pass-through view over the gateway — nothing is duplicated. `Materialized - Faster but needs refresh` copies the mapped triples into `…_data` at build time. See [Materialization modes](#materialization-modes-lakehouse). |
-| **Search cache** | Lakehouse and Lakebase. On by default. Materializes adjacency, entity-search, and property indexes used by Explorer, GraphQL lists, and MCP `describe_entity`. Turn off to always read the live triple relation (Lakehouse Views only then hits mapping SQL). Re-enabling does not reuse a stale snapshot — Build or **Refresh cache** is required first (`pending_refresh`). Request `cache=true`/`false` on find, filter, GraphQL, and MCP overrides the switch. |
+| **Search cache** | Lakehouse and Lakebase. On by default, except on Lakehouse `Views only`, where it starts off because nothing refreshes the companion tables automatically (enabling it there shows a warning; **Keep disabled** reverts the switch). Materializes adjacency, entity-search, and property indexes used by Explorer, GraphQL lists, and MCP `describe_entity`. Turn off to always read the live triple relation (Lakehouse Views only then hits mapping SQL). Re-enabling does not reuse a stale snapshot — Build or **Refresh cache** is required first (`pending_refresh`). Request `cache=true`/`false` on find, filter, GraphQL, and MCP overrides the switch. |
 | **Triple-Store** | Read-only. Base name in the domain's registry `catalog.schema`: `triplestore_<domain>_V<version>`. Build creates four related objects from that base (see below). |
 | **Graph DB table** | Read-only. For Lakebase, the flat triple table name is derived as `g_<domain>_v<version>` in the configured Postgres schema (default `ontobricks_graph`). |
 

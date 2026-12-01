@@ -138,9 +138,12 @@ post-answer completeness check and an aggregate counting tool are phases 2–3 o
 ## Documentation
 
 `docs/user-guide.md` (axiom reasoning, rule materialisation, Lakehouse single
-write, Graph Chat Depth), `docs/advanced_features.md` (cohort preview limits),
+write, Graph Chat Depth, Build triple-count source, Search cache default on
+Views only), `docs/advanced_features.md` (cohort preview limits),
 `docs/architecture.md` and `docs/backend.md` (`inverse_expand`, axiom-driven
-reasoning), `docs/mcp.md` (`MCP_LEGACY_CONNECTION`), `README.md`, `docs/README.md`.
+reasoning), `docs/api.md` (`count_kind` on the status endpoint), `docs/mcp.md`
+(`MCP_LEGACY_CONNECTION`, *count not available* wording), `README.md`,
+`docs/README.md`.
 
 ---
 

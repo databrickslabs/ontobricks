@@ -37,7 +37,7 @@
 - **Graph Chat honours the Depth setting** and reports truncated or partial results instead of presenting them as complete (#252).
 - **Housekeeping**: refreshed `CONTRIBUTORS.md` and third-party licenses (`owlrl` W3C license corrected).
 
-Full details are in the [Release Notes](releases/ReleaseNotes_V0.9.4.md).
+Full details are in the [Release Notes](releases/ReleaseNotes_V0.9.4.md). Product direction: [Roadmap December 2026](releases/Roadmap_2026-12.md).
 
 ### What's new in 0.9.3
 

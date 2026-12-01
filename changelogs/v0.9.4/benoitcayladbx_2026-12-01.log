@@ -131,3 +131,44 @@ Modified files:
 
 Tests: docs-only change; last run on this branch `uv run --frozen pytest -q -m "not scenario"`
 -> 9797 passed, 337 skipped, 8 deselected.
+
+## docs: audit docs/help/release notes for 0.9.4 and add the December 2026 roadmap
+
+Context: re-check that the docs, the online help (the Help Center renders
+`docs/*.md` through `/api/help/docs`) and the release notes cover the 0.9.4
+changes. The audit found two stale statements and two gaps, and the GitHub
+Project (databrickslabs project 28) was used to build the December roadmap.
+
+Changes:
+1. docs/user-guide.md — the Views-only triple count was described as "a live
+   query against your source tables"; it is the `_props` search-cache count.
+   Added a "Where the triple count comes from" paragraph (approximate, and
+   *count not available* when the companion cannot be read).
+2. docs/user-guide.md — Search cache default: off on Lakehouse Views only, with
+   a warning when enabled (the 2026-11-30 UI change was never documented).
+3. docs/api.md — `count_kind` (`exact` / `exists_only` / `empty`) on the status
+   endpoint, in both descriptions and the response example.
+4. docs/mcp.md — `select_domain` data line reads "count not available" for
+   `exists_only`.
+5. docs/README.md, README.md — 0.9.4 table rows (status count, Search cache
+   default, MCP_LEGACY_CONNECTION) and a Product direction link.
+6. releases/ReleaseNotes_V0.9.4.md — Documentation section lists the new doc
+   coverage.
+7. releases/Roadmap_2026-12.md (new) — December 2026 roadmap from GitHub Project
+   28 and the v0.9.4 / v0.10.0 / v0.11.0 / v0.12.0 milestones.
+8. releases/Roadmap_2026-11.md — marked superseded by the December roadmap.
+
+Modified files:
+- docs/user-guide.md
+- docs/api.md
+- docs/mcp.md
+- docs/README.md
+- README.md
+- releases/ReleaseNotes_V0.9.4.md
+- releases/Roadmap_2026-11.md
+- releases/Roadmap_2026-12.md (new)
+- changelogs/v0.9.4/benoitcayladbx_2026-12-01.log
+
+Tests: see the result line appended below.
+
+Test result: 9797 passed, 337 skipped, 8 deselected (uv run --frozen pytest -q -m "not scenario").

@@ -114,7 +114,9 @@ No domain selected yet — call select_domain(<name>) next.
 |-----------|------|-------------|
 | `domain_name` | string | Exact domain name as shown by `list_domains` |
 
-Returns a confirmation with domain status:
+Returns a confirmation with domain status. When the graph exists but its triple
+count is unavailable (for example a Lakehouse views-only domain whose search cache
+is not built yet), the data line reads `Data:  Yes (count not available)`:
 
 ```
 Domain 'customer360' selected.

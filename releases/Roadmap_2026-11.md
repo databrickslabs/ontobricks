@@ -18,8 +18,10 @@
 > specific functionality. Actual releases may differ materially from what is
 > described here.
 
+> **Superseded** by `releases/Roadmap_2026-12.md` (GitHub Project / December 2026).
+> Kept as the November 2026 historical snapshot.
+>
 > **Supersedes** `releases/Roadmap_2026-10.md` (October 2026 vision snapshot).
-> Kept as the November 2026 living document.
 
 ---
 
