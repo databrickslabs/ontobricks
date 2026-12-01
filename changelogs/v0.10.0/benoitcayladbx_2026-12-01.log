@@ -109,3 +109,49 @@ Modified files:
 Tests: see the result line appended below.
 
 Test result: 12636 passed, 335 skipped, 8 deselected (uv run --frozen pytest -q -m "not scenario").
+
+## test: more coverage for virtual (reference) entities — ontology, mapping, graph
+
+Context: virtual entities ("Link to source", issue #283) had focused suites per
+helper, but few tests on the corners: re-linking, hierarchy-scope snapshots, the
+change log, edit/delete guards, design checks, OWL export, relationship-end IRIs
+in the generated R2RML, gap reporting, and the graph lookups that must agree on
+one entity IRI. Tests only; no production code changed. Two known gaps found
+while writing them are pinned with strict `xfail` (they flip to an error once
+fixed, so the marker gets removed).
+
+Changes:
+1. tests/units/ontology/test_virtual_entity_ontology_checks.py (new, 23 tests) —
+   link edge cases (dedup, two converted classes, label/description kept, parent
+   kept when virtual, hierarchy root segment, re-link refreshes the snapshot,
+   link/unlink/relink round trip); change log and unlink side effects; edit and
+   delete guards (payload cannot unlink, unlinked class editable, leftover
+   mapping dropped on delete); `DesignChecks` with virtual endpoints; OWL export
+   without provenance leak; snapshot drift rows.
+2. tests/units/mapping/test_virtual_entity_mapping_checks.py (new, 18 tests) —
+   R2RML relationship ends (virtual source, reverse direction, two sources,
+   hierarchy scope, property-derived ends, excluded, stability, entity maps only
+   for local classes); `compute_mapping_gaps`; relationship mapping to a virtual
+   entity; unlinked class mappable again; relationship diagnostics.
+3. tests/units/dtwin/test_virtual_entity_graph_checks.py (new, 30 tests) —
+   `match_ontology_class` on virtual IRIs; one IRI shared by the R2RML template,
+   the derived bridge and `for_instance_iri` (class and hierarchy scope);
+   `for_instance_iri` boundaries; `literal_attributes`; `fetch_attributes`
+   guards (excluded, unsafe table, no backend, unreadable source, second source,
+   hierarchy IRI); `extract_domain_links`; derived bridge edge cases.
+
+Known gaps pinned with strict xfail (no production change here):
+- NodeContextService.match_ontology_class: under the hierarchy IRI scope the
+  node of a virtual subclass (source segment = root class) matches no class, so
+  it gets no derived bridge. (tests/units/dtwin/test_virtual_entity_graph_checks.py)
+- Mapping.compute_mapping_gaps: a leftover inactive local mapping on a linked
+  class makes the virtual entity's attributes count as unmapped.
+  (tests/units/mapping/test_virtual_entity_mapping_checks.py)
+
+Modified files:
+- tests/units/ontology/test_virtual_entity_ontology_checks.py
+- tests/units/mapping/test_virtual_entity_mapping_checks.py
+- tests/units/dtwin/test_virtual_entity_graph_checks.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12705 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").
