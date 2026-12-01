@@ -135,6 +135,32 @@ class TestZeroCopyDataView:
         assert status["count_kind"] == "exists_only"
         assert status["has_data"] is True
 
+    def test_count_failure_degrades_to_exists_only_and_does_not_raise(self):
+        """A timeout / I/O error on ``COUNT(*)`` must not escape ``get_status``.
+
+        Regression guard from the #250 PR review (#288): the count lookup is
+        wrapped so a status probe degrades instead of failing the page.
+        """
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {DATA}":
+                raise RuntimeError(_VIEW_ERROR)
+            if sql == f"SELECT COUNT(*) AS cnt FROM {ASSERTED_PROPS}":
+                raise RuntimeError("TIMEOUT: statement exceeded 600s")
+            if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
+                return [{"1": 1}]
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = MaterializedStore(client, domain=_domain())
+
+        status = store.get_status(DATA)
+        assert status["count"] == 0
+        assert status["count_kind"] == "exists_only"
+        assert status["has_data"] is True
+
     def test_empty_relation_status_is_empty(self):
         client = MagicMock()
         client.sql = None

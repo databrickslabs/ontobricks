@@ -29,6 +29,9 @@ from back.core.graphdb.entity_search import (
 )
 from back.core.graphdb.props import execute_expand_with_props_fallback
 from back.core.helpers import validate_table_name
+from back.core.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 class ReadStore:
@@ -300,7 +303,7 @@ class ReadStore:
             status["last_modified"] = row.get("lastModified")
             status["path"] = row.get("path")
             status["format"] = row.get("format")
-        total = OverviewStats(self).triple_count(table_name)
+        total = self._triple_count_or_none(table_name)
         if total:
             status["count"] = int(total)
             status["count_kind"] = "exact"
@@ -310,6 +313,21 @@ class ReadStore:
             status["count_kind"] = "empty"
         status["has_data"] = status["count_kind"] != "empty"
         return status
+
+    def _triple_count_or_none(self, table_name: str) -> Optional[int]:
+        """``…_props`` row count, or ``None`` when it cannot be read.
+
+        The count lookup never raises: the status page renders this value.
+        ``triple_count`` maps a missing relation to ``None``, but a timeout,
+        permission error or I/O failure on ``COUNT(*)`` would still escape, so it
+        is caught here, logged, and reported as "no count available" (the caller
+        then degrades to ``exists_only``).
+        """
+        try:
+            return OverviewStats(self).triple_count(table_name)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("triple count unavailable for %s: %s", table_name, exc)
+            return None
 
     def _companion_has_rows(self, table_name: str) -> bool:
         """Whether ``LIMIT 1`` on *table_name* (already a probe FQN) returns a row."""

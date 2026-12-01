@@ -38,3 +38,29 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 12635 passed, 335 skipped, 8 deselected.
+
+## fix(#250): status triple count must never raise (guard from PR #288)
+
+Context: port of the 0.9.4 follow-up. With the props count now read for every
+relation name (`…_data` included), a timeout, permission error or I/O failure on
+`COUNT(*)` of the props companion could escape `ReadStore.get_status`. PR #288
+(gem3match-dev) carried the right guard; it is folded into the `count_kind`
+design here.
+
+Changes:
+1. src/back/core/graphdb/delta/ReadStore.py — module `logger`; new
+   `_triple_count_or_none` wraps the props count, logs a warning and returns
+   `None` on any exception; `get_status` degrades to `exists_only` / `empty`
+   instead of raising.
+2. tests/units/graphdb/delta/test_delta_status_probe.py — regression test for a
+   `COUNT(*)` timeout on the views-only `…_data` relation (counted from
+   `…_asserted_props`). Verified it fails when the guard is removed.
+
+Credit: guard and test scenario by Long Chengjiao (gem3match-dev), PR #288.
+
+Modified files:
+- src/back/core/graphdb/delta/ReadStore.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 12636 passed, 335 skipped, 8 deselected.
