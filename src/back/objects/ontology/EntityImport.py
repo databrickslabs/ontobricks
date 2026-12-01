@@ -34,6 +34,25 @@ _DOMAIN_BOUND_FIELDS = (
     "dashboardParams",
 )
 
+# Source fields a virtual entity shows read-only in Studio (Model, Behaviour,
+# Links and attributes). Identity and provenance stay on the local class.
+_MIRRORED_FIELDS = (
+    "dataProperties",
+    "virtualAttributes",
+    "actions",
+    "business_rules",
+    "dataset",
+    "datasets",
+    "dashboard",
+    "dashboardParams",
+    "bridges",
+    "parent",
+    "parentClass",
+    "description",
+    "comment",
+    "emoji",
+)
+
 Resolver = Callable[[str], Tuple[Optional[str], bool]]
 
 
@@ -185,6 +204,37 @@ class EntityImport:
             for p in _relationships(source)
         ]
         return {"entities": entities, "relationships": relationships}
+
+    @staticmethod
+    def source_view(source: Dict[str, Any], reference: Dict[str, Any]) -> Dict[str, Any]:
+        """What a virtual entity shows, read-only, from its source context.
+
+        *source* is the latest ontology of the context named in ``importedFrom``;
+        the source class is matched by IRI, then by name. Nothing is stored here:
+        the fields come back for display only, with the disjoint and equivalent
+        constraints the source declares on that class.
+        """
+        source = _normalized(source)
+        uri = (reference.get("importedFrom") or {}).get("uri") or ""
+        classes = [c for c in source.get("classes") or [] if c.get("name")]
+        src_cls = (
+            next((c for c in classes if uri and c.get("uri") == uri), None)
+            or next((c for c in classes if c["name"] == reference.get("name")), None)
+        )
+        if src_cls is None:
+            domain_name = (reference.get("importedFrom") or {}).get("domain") or ""
+            raise NotFoundError(
+                f"The entity no longer exists in context '{domain_name}'."
+            )
+        # Every mirrored field is returned (``None`` when the source lacks it) so
+        # the panel never keeps a stale local value.
+        entity = {field: copy.deepcopy(src_cls.get(field)) for field in _MIRRORED_FIELDS}
+        constraints = [
+            copy.deepcopy(c)
+            for c in source.get("constraints") or []
+            if c.get("className") == src_cls["name"]
+        ]
+        return {"entity": entity, "constraints": constraints}
 
     @staticmethod
     def snapshot_warnings(

@@ -67,6 +67,8 @@ let sharedPanelEditIndex = -1;
 let sharedPanelOriginalName = null;
 let sharedPanelOwnAttributes = [];
 let sharedPanelInheritedAttributes = [];
+// Attribute names of virtual ancestors, read from their source (see _prefetchVirtualAncestors).
+let sharedPanelVirtualAncestorAttrs = new Map();
 let sharedPanelViewOnly = false;
 let sharedPanelOnSaveCallback = null;
 let sharedPanelCurrentSection = null;
@@ -552,6 +554,23 @@ function closeSharedPanel() {
 }
 
 /**
+ * Read the source attributes of every virtual class up the parent chain of
+ * *parentName* (the source view is not stored locally), so the inherited list
+ * shows them. Results live for the open panel only.
+ */
+async function _prefetchVirtualAncestors(parentName, visited = new Set()) {
+    if (!parentName || visited.has(parentName)) return;
+    visited.add(parentName);
+    const entity = OntologyState.config.classes.find(c => c.name === parentName);
+    if (!entity) return;
+    if (entity.reference && !sharedPanelVirtualAncestorAttrs.has(parentName)) {
+        const view = await _withSourceView(entity);
+        sharedPanelVirtualAncestorAttrs.set(parentName, view.dataProperties || []);
+    }
+    await _prefetchVirtualAncestors(entity.parent, visited);
+}
+
+/**
  * Get inherited properties from parent entity (recursive)
  */
 function getSharedInheritedProperties(parentName, visited = new Set()) {
@@ -561,7 +580,11 @@ function getSharedInheritedProperties(parentName, visited = new Set()) {
     const parentEntity = OntologyState.config.classes.find(c => c.name === parentName);
     if (!parentEntity) return [];
     
-    const parentProps = (parentEntity.dataProperties || []).map(p => ({
+    // A virtual ancestor's attributes are its source's, prefetched for this panel.
+    const ownAttrs = parentEntity.reference && sharedPanelVirtualAncestorAttrs.has(parentName)
+        ? sharedPanelVirtualAncestorAttrs.get(parentName)
+        : (parentEntity.dataProperties || []);
+    const parentProps = ownAttrs.map(p => ({
         name: p.name || p.localName || p,
         inheritedFrom: parentName
     }));
@@ -665,6 +688,8 @@ async function openEntityPanelForEdit(idx, options = {}) {
 
     console.log('[SharedPanel] Edit - Loaded class:', cls.name, 'dataProperties:', (cls.dataProperties || []).length);
     
+    sharedPanelVirtualAncestorAttrs = new Map();
+    await _prefetchVirtualAncestors(cls.parent);
     sharedPanelInheritedAttributes = getSharedInheritedProperties(cls.parent);
     const inheritedNames = new Set(sharedPanelInheritedAttributes.map(a => a.name));
     sharedPanelOwnAttributes = (cls.dataProperties || [])
@@ -692,10 +717,35 @@ async function openEntityPanelForEdit(idx, options = {}) {
     attachDirtyTracking();
 }
 
+/**
+ * Virtual entity: overlay the source context's content (Model, Behaviour, Links,
+ * attributes) read from the source at display time. Nothing is stored here; on
+ * failure the local copy is shown with a notice.
+ */
+async function _withSourceView(local) {
+    try {
+        const resp = await fetch(`/ontology/entity-import/source-entity?name=${encodeURIComponent(local.name)}`, { credentials: 'same-origin' });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok || body.success === false) {
+            throw new Error([body.message, body.detail].filter(Boolean).join(': ') || `Request failed (${resp.status})`);
+        }
+        const view = { ...local };
+        Object.entries(body.entity || {}).forEach(([field, value]) => {
+            if (value == null) delete view[field];
+            else view[field] = value;
+        });
+        return { ...view, _sourceConstraints: body.constraints || [], _sourceVersion: body.version || '' };
+    } catch (err) {
+        console.warn('[SharedPanel] Source view unavailable:', err);
+        return { ...local, _sourceError: err.message };
+    }
+}
+
 async function openEntityPanelForView(idx, options = {}) {
     await checkDirtyBeforeSwitch();
-    const cls = OntologyState.config.classes[idx];
-    if (!cls) return;
+    const local = OntologyState.config.classes[idx];
+    if (!local) return;
+    const cls = local.reference ? await _withSourceView(local) : local;
     
     sharedPanelEditType = 'entity';
     sharedPanelEditIndex = idx;
@@ -713,6 +763,8 @@ async function openEntityPanelForView(idx, options = {}) {
     sharedPanelBusinessRules = cls.business_rules ? JSON.parse(JSON.stringify(cls.business_rules)) : [];
     sharedPanelVirtualAttributes = cls.virtualAttributes ? JSON.parse(JSON.stringify(cls.virtualAttributes)) : [];
 
+    sharedPanelVirtualAncestorAttrs = new Map();
+    await _prefetchVirtualAncestors(cls.parent);
     sharedPanelInheritedAttributes = getSharedInheritedProperties(cls.parent);
     const inheritedNames = new Set(sharedPanelInheritedAttributes.map(a => a.name));
     sharedPanelOwnAttributes = (cls.dataProperties || [])
@@ -736,6 +788,16 @@ async function openEntityPanelForView(idx, options = {}) {
     await renderEntityForm(panel, cls, true);
 }
 
+/** Disjoint and equivalent class names a constraint list declares for *className*. */
+function _constraintValues(constraints, className) {
+    const values = { disjointWith: [], equivalentTo: [] };
+    constraints.filter(c => c.className === className).forEach(c => {
+        if (c.type === 'disjointWith') values.disjointWith = c.disjointClasses || [];
+        if (c.type === 'equivalentTo') values.equivalentTo = c.equivalentClasses || [];
+    });
+    return values;
+}
+
 async function renderEntityForm(panel, cls, viewOnly = false) {
     const body = panel.querySelector('#sharedPanelBody');
     
@@ -743,6 +805,10 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
         .filter(c => !cls || c.name !== cls.name)
         .map(c => `<option value="${escapeHtml(c.name)}" ${cls && cls.parent === c.name ? 'selected' : ''}>${escapeHtml(c.emoji || '📦')} ${escapeHtml(c.name)}</option>`)
         .join('');
+    // A source parent this context does not hold is still shown (read-only).
+    const sourceParentOption = viewOnly && cls?.parent && !OntologyState.config.classes.some(c => c.name === cls.parent)
+        ? `<option value="${escapeHtml(cls.parent)}" selected>${escapeHtml(cls.parent)}</option>`
+        : '';
     
     // Options for disjoint/equivalent (exclude current class)
     const otherClassOptions = OntologyState.config.classes
@@ -753,25 +819,31 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     const emoji = cls?.emoji || OntologyState.defaultClassEmoji || '📦';
     const disabled = viewOnly ? 'disabled' : '';
     
-    // Load constraints from server (the ONLY source of truth for constraints)
+    // Load constraints from server (the ONLY source of truth for constraints).
+    // A virtual entity shows the constraints its source context declares.
     let disjointWith = [];
     let equivalentTo = [];
     
-    if (cls?.name) {
+    if (cls?.reference) {
+        ({ disjointWith, equivalentTo } = _constraintValues(cls._sourceConstraints || [], cls.name));
+    } else if (cls?.name) {
         try {
             const response = await fetch('/ontology/constraints/list', { credentials: 'same-origin' });
             const data = await response.json();
             if (data.success && data.constraints) {
-                const classConstraints = data.constraints.filter(c => c.className === cls.name);
-                classConstraints.forEach(c => {
-                    if (c.type === 'disjointWith') disjointWith = c.disjointClasses || [];
-                    if (c.type === 'equivalentTo') equivalentTo = c.equivalentClasses || [];
-                });
+                ({ disjointWith, equivalentTo } = _constraintValues(data.constraints, cls.name));
             }
         } catch (error) {
             console.error('[SharedPanel] Error loading entity constraints:', error);
         }
     }
+    // Names declared by a source context that this context does not hold.
+    const sourceOnly = viewOnly
+        ? [...new Set([...disjointWith, ...equivalentTo])]
+            .filter(n => !OntologyState.config.classes.some(c => c.name === n))
+        : [];
+    const sourceOnlyOptions = sourceOnly
+        .map(n => `<option value="${escapeHtml(n)}" selected>${escapeHtml(n)}</option>`).join('');
 
     let groupOptions = '<option value="">-- None --</option>';
     let currentGroup = '';
@@ -794,6 +866,9 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     const _eTab = ENTITY_PANEL_TABS.includes(_entityPanelActiveTab) ? _entityPanelActiveTab : 'details';
     const virtualNotice = cls?.reference
         ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to <strong>${escapeHtml((cls.importedFrom || {}).domain || 'another context')}</strong> and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally.</div>`
+          + (cls._sourceError
+              ? `<div class="alert alert-warning small py-2 mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Could not read the source context (${escapeHtml(cls._sourceError)}). Showing the local copy.</div>`
+              : '')
         : '';
     body.innerHTML = `
         ${virtualNotice}
@@ -866,6 +941,7 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
                         subtitle: 'The parent’s attributes and relationships apply here too.' })}
                     <select class="form-select form-select-sm" id="sharedEntityParent" ${disabled} onchange="onSharedEntityParentChange()">
                         <option value="">-- None --</option>
+                        ${sourceParentOption}
                         ${parentOptions}
                     </select>
                     <div id="sharedEntityInheritedRelations" class="panel-inherited"></div>
@@ -873,14 +949,14 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
                 <section class="panel-section">
                     ${panelSectionHeader({ targetId: 'sharedEntityEquivalentTo', icon: 'bi-arrows-angle-expand', title: 'Equivalent to',
                         subtitle: 'Entities with exactly the same instances.' })}
-                    <select id="sharedEntityEquivalentTo" class="d-none" multiple aria-hidden="true" tabindex="-1">${otherClassOptions}</select>
+                    <select id="sharedEntityEquivalentTo" class="d-none" multiple aria-hidden="true" tabindex="-1">${otherClassOptions}${sourceOnlyOptions}</select>
                     <div id="sharedEntityEquivalentToChips" class="panel-axiom-chips"></div>
                     ${!viewOnly ? `<select class="form-select form-select-sm panel-axiom-add" id="sharedEntityEquivalentToAdd" aria-label="Add an equivalent entity" onchange="addSharedAxiomChip('sharedEntityEquivalentTo', this)"></select>` : ''}
                 </section>
                 <section class="panel-section">
                     ${panelSectionHeader({ targetId: 'sharedEntityDisjointWith', icon: 'bi-x-circle', title: 'Disjoint with',
                         subtitle: 'No instance can belong to both.' })}
-                    <select id="sharedEntityDisjointWith" class="d-none" multiple aria-hidden="true" tabindex="-1">${otherClassOptions}</select>
+                    <select id="sharedEntityDisjointWith" class="d-none" multiple aria-hidden="true" tabindex="-1">${otherClassOptions}${sourceOnlyOptions}</select>
                     <div id="sharedEntityDisjointWithChips" class="panel-axiom-chips"></div>
                     ${!viewOnly ? `<select class="form-select form-select-sm panel-axiom-add" id="sharedEntityDisjointWithAdd" aria-label="Add a disjoint entity" onchange="addSharedAxiomChip('sharedEntityDisjointWith', this)"></select>` : ''}
                 </section>
@@ -1123,8 +1199,9 @@ function renderSharedInheritedRelations(cls) {
     `;
 }
 
-function onSharedEntityParentChange() {
+async function onSharedEntityParentChange() {
     const parentName = panelGetById('sharedEntityParent')?.value;
+    await _prefetchVirtualAncestors(parentName);
     sharedPanelInheritedAttributes = getSharedInheritedProperties(parentName);
     renderSharedEntityAttributes(false);
     const cls = OntologyState.config.classes[sharedPanelEditIndex];

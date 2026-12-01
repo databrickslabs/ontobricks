@@ -9,7 +9,7 @@ import pytest
 from rdflib import Graph, URIRef
 from rdflib.namespace import OWL, RDF, RDFS
 
-from back.core.errors import ValidationError
+from back.core.errors import NotFoundError, ValidationError
 from back.objects.ontology.DesignChecks import DesignChecks
 from back.objects.ontology.Editor import Editor
 from back.objects.ontology.EntityImport import EntityImport, _normalized, _snapshot
@@ -292,3 +292,62 @@ class TestSnapshotDrift:
         rows = EntityImport.snapshot_warnings(ontology, {"Sales": _source()})
         assert [r["source"] for r in rows] == ["Virtual: Ops"]
         assert "Could not read context 'Ops'" in rows[0]["checks"][0]["detail"]
+
+
+class TestSourceView:
+    """The read-only view of a virtual entity comes from its source, nothing is stored."""
+
+    @staticmethod
+    def _rich_source():
+        src = _source()
+        src["classes"][1]["dataProperties"] = [{"name": "email", "uri": f"{SRC}email"}]
+        src["classes"][1]["virtualAttributes"] = [{"name": "score", "function": "f"}]
+        src["classes"][1]["actions"] = [{"name": "notify"}]
+        src["classes"][1]["bridges"] = [{"domain": "Ops", "class": "Client"}]
+        src["classes"][1]["datasets"] = [{"table": "main.crm.customers"}]
+        src["constraints"] = [
+            {"className": "Customer", "type": "disjointWith", "disjointClasses": ["Order"]},
+            {"className": "Order", "type": "disjointWith", "disjointClasses": ["Customer"]},
+        ]
+        return src
+
+    @staticmethod
+    def _reference(**extra):
+        return {"name": "Customer", "uri": f"{TGT}Customer", "reference": True,
+                "importedFrom": {"domain": "Sales", "uri": f"{SRC}Customer"}, **extra}
+
+    def test_returns_the_source_model_behaviour_links_and_attributes(self):
+        view = EntityImport.source_view(self._rich_source(), self._reference())
+        entity = view["entity"]
+        assert [a["name"] for a in entity["dataProperties"]] == ["email"]
+        assert entity["virtualAttributes"][0]["name"] == "score"
+        assert entity["actions"] == [{"name": "notify"}]
+        assert entity["bridges"] == [{"domain": "Ops", "class": "Client"}]
+        assert entity["datasets"] == [{"table": "main.crm.customers"}]
+        assert entity["parent"] == "Person"
+
+    def test_only_the_source_class_constraints_are_returned(self):
+        view = EntityImport.source_view(self._rich_source(), self._reference())
+        assert view["constraints"] == [
+            {"className": "Customer", "type": "disjointWith", "disjointClasses": ["Order"]}
+        ]
+
+    def test_missing_source_fields_come_back_as_none(self):
+        view = EntityImport.source_view(self._rich_source(), self._reference())
+        assert view["entity"]["dashboard"] is None
+        assert view["entity"]["dashboardParams"] is None
+
+    def test_matches_by_name_when_the_iri_moved(self):
+        ref = self._reference(importedFrom={"domain": "Sales", "uri": "http://gone#Customer"})
+        view = EntityImport.source_view(self._rich_source(), ref)
+        assert [a["name"] for a in view["entity"]["dataProperties"]] == ["email"]
+
+    def test_the_source_entity_must_still_exist(self):
+        ref = self._reference(name="Ghost", importedFrom={"domain": "Sales", "uri": "http://gone#Ghost"})
+        with pytest.raises(NotFoundError, match="no longer exists in context 'Sales'"):
+            EntityImport.source_view(self._rich_source(), ref)
+
+    def test_the_local_copy_is_not_read(self):
+        ref = self._reference(dataProperties=[{"name": "stale"}])
+        view = EntityImport.source_view(self._rich_source(), ref)
+        assert [a["name"] for a in view["entity"]["dataProperties"]] == ["email"]

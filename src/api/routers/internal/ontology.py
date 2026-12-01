@@ -1978,6 +1978,32 @@ async def entity_import(
         )
 
 
+@router.get("/entity-import/source-entity")
+async def entity_import_source_entity(
+    name: str,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Read-only view of a virtual entity: its source class, fetched at display time."""
+    with map_route_errors("Loading the source entity failed", logger):
+        from back.objects.ontology import EntityImport
+
+        domain = get_domain(session_mgr)
+        reference = next(
+            (c for c in domain.get_classes() if c.get("name") == name), None
+        )
+        if reference is None:
+            raise NotFoundError(f'Unknown entity "{name}"')
+        if not reference.get("reference"):
+            raise ValidationError(f'"{name}" is not a virtual entity')
+        source_domain = (reference.get("importedFrom") or {}).get("domain") or ""
+        if not source_domain:
+            raise ValidationError(f'"{name}" has no source context')
+        source, version = await _load_source_ontology(domain, settings, source_domain)
+        view = EntityImport.source_view(source, reference)
+        return {"success": True, "domain": source_domain, "version": version, **view}
+
+
 @router.post("/entity-import/unlink")
 async def entity_import_unlink(
     request: Request,
