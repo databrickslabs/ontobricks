@@ -244,3 +244,41 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
 
 Test result: 12714 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").
+
+## feat(home): canvas tools (zoom in/out, fit, expand) at the top right of the ecosystem canvas
+
+Context: the expand button was in the section header and the zoom buttons only
+existed inside the fullscreen window. The tools now sit over the top right
+corner of the canvas itself — zoom in, zoom out, fit to view, expand — and
+work the same inline and in the fullscreen window. Browser-checked (desktop and
+mobile): tools 8 px from the top right corner, zoom/fit change and restore the
+scale inline and in the window, expand hidden inside the window, no console
+errors.
+
+Changes:
+1. src/front/templates/partials/registry/_registry_bridges.html — expand button
+   leaves the header (refresh stays); new `.bridges-canvas-wrap` around the
+   drawing with `#bridgesCanvasTools` (zoom in, zoom out, fit, expand) as a
+   sibling of `#bridgesGraph` (the drawing is cleared on every render); the
+   fullscreen window header keeps only the title and close button.
+2. src/front/static/registry/js/registry.js — zoom/fit click handler on
+   `#bridgesCanvasTools`; the expand-visibility sync (`_syncBridgesExpand`) is
+   removed: the canvas container is already hidden outside Graph view.
+3. src/front/static/registry/css/registry.css — positioned wrapper, absolute top
+   right tools with opaque buttons, expand and height handle hidden in the
+   fullscreen window.
+4. src/front/templates/partials/layout/help_modal.html — help text mentions the
+   canvas buttons.
+5. tests/units/ui/test_home_context_ecosystem.py — contracts rewritten for the
+   in-canvas tools (placement, wrapper, window header without zoom buttons,
+   shared zoom wiring, no visibility sync).
+
+Modified files:
+- src/front/templates/partials/registry/_registry_bridges.html
+- src/front/static/registry/js/registry.js
+- src/front/static/registry/css/registry.css
+- src/front/templates/partials/layout/help_modal.html
+- tests/units/ui/test_home_context_ecosystem.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12715 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").

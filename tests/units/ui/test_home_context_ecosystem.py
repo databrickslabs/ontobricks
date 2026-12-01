@@ -318,18 +318,49 @@ def _tag(html: str, element_id: str) -> str:
     return html[html.rindex("<", 0, start):html.index(">", start)]
 
 
-def test_header_has_an_expand_button_opening_the_fullscreen_window():
+def _tools(partial: str) -> str:
+    start = partial.index('id="bridgesCanvasTools"')
+    return partial[start:partial.index("</div>", start)]
+
+
+def test_canvas_has_top_right_tools_with_zoom_fit_and_expand():
     partial = _read(_PARTIAL)
-    tag = _tag(partial, "btnExpandBridges")
-    assert 'data-bs-toggle="modal"' in tag
-    assert 'data-bs-target="#bridgesFullscreenModal"' in tag
-    assert "title=" in tag and "aria-label=" in tag
-    # Grouped with the other icon-only utility (refresh), hidden until a graph is drawn.
-    group = partial[partial.rindex('<div class="btn-group', 0, partial.index('id="btnExpandBridges"')):]
-    group = group[:group.index("</div>")]
-    assert 'id="btnRefreshBridges"' in group
-    assert "hidden" in tag
-    assert "bi-arrows-angle-expand" in partial
+    # Inside the canvas container (so the tools travel with it into the window),
+    # next to the drawing, not in the section header.
+    container = partial.index('id="bridgesGraphContainer"')
+    graph = partial.index('id="bridgesGraph"')
+    tools_at = partial.index('id="bridgesCanvasTools"')
+    assert container < tools_at and abs(tools_at - graph) < 400
+    assert tools_at > partial.index('id="bridgesLegend"')
+    assert "btnExpandBridges" not in partial[:container]
+    tools = _tools(partial)
+    assert 'role="group"' in _tag(partial, "bridgesCanvasTools")
+    for action, title in (("in", "Zoom in"), ("out", "Zoom out"), ("fit", "Fit to view")):
+        assert f'data-bridges-zoom="{action}"' in tools
+        assert f'title="{title}"' in tools and f'aria-label="{title}"' in tools
+    expand = _tag(partial, "btnExpandBridges")
+    assert 'data-bs-toggle="modal"' in expand
+    assert 'data-bs-target="#bridgesFullscreenModal"' in expand
+    assert "title=" in expand and "aria-label=" in expand
+    assert "bi-arrows-angle-expand" in tools
+    # Refresh stays the only icon-only utility of the section header.
+    header = partial[:container]
+    assert 'id="btnRefreshBridges"' in header
+
+
+def test_canvas_tools_sit_in_a_wrapper_around_the_drawing_only():
+    partial = _read(_PARTIAL)
+    wrap = partial[partial.index('class="bridges-canvas-wrap"'):]
+    wrap = wrap[:wrap.index('id="bridgesResizeHandle"')]
+    # The drawing is re-rendered (innerHTML cleared): tools must be a sibling.
+    assert 'id="bridgesGraph"' in wrap and 'id="bridgesCanvasTools"' in wrap
+    css = _read(_REGISTRY_CSS)
+    block = css[css.index(".bridges-canvas-wrap {"):]
+    block = block[:block.index("}")]
+    assert "position: relative" in block
+    tools = css[css.index("#bridgesCanvasTools {"):]
+    tools = tools[:tools.index("}")]
+    assert "position: absolute" in tools and "top:" in tools and "right:" in tools
 
 
 def test_fullscreen_window_mirrors_the_simple_rule_editor():
@@ -340,11 +371,12 @@ def test_fullscreen_window_mirrors_the_simple_rule_editor():
     assert 'class="modal-dialog modal-fullscreen"' in modal
     assert 'aria-labelledby="bridgesFullscreenTitle"' in _tag(partial, "bridgesFullscreenModal")
     assert "Context ecosystem" in modal[:modal.index("</h5>")]
-    for action, title in (("in", "Zoom in"), ("out", "Zoom out"), ("fit", "Fit to view")):
-        assert f'data-bridges-zoom="{action}"' in modal
-        assert f'title="{title}"' in modal and f'aria-label="{title}"' in modal
+    # The zoom/fit/expand tools come with the canvas: no second set in the header.
+    assert "data-bridges-zoom" not in modal
     assert 'class="btn-close" data-bs-dismiss="modal"' in modal
     assert 'id="bridgesFullscreenBody"' in modal
+    css = _read(_REGISTRY_CSS)
+    assert "#bridgesFullscreenBody #btnExpandBridges" in css
 
 
 def test_registry_js_moves_the_live_canvas_into_the_window_and_back():
@@ -357,20 +389,16 @@ def test_registry_js_moves_the_live_canvas_into_the_window_and_back():
     hidden = block[block.index("'hidden.bs.modal'"):]
     assert "replaceWith(container)" in hidden
     assert "container.style.height = bridgesInlineHeight" in hidden
-    # Zoom controls drive the current D3 zoom; Fit re-runs the initial fit.
-    assert "data-bridges-zoom" in block and "scaleBy" in block
+    # The tools drive the current D3 zoom (inline and in the window); Fit re-runs the initial fit.
+    assert "bridgesCanvasTools" in block and "data-bridges-zoom" in block and "scaleBy" in block
     render = js[js.index("function _renderBridgesGraph"):js.index("function _hashStr")]
     assert "bridgesZoomCtl = { svg, zoom, fit }" in render
     assert "requestAnimationFrame(fit)" in render
 
 
-def test_expand_button_only_shows_with_a_drawn_graph():
+def test_tools_need_no_visibility_sync_the_container_already_hides_them():
     js = _read(_REGISTRY_JS)
-    sync = js[js.index("function _syncBridgesExpand"):]
-    sync = sync[:sync.index("\n    }\n")]
-    assert "bridgesGraphModel" in sync and "'graph'" in sync
-    apply = js[js.index("function _applyBridgesView"):js.index("function _syncBridgesExpand")]
-    assert "_syncBridgesExpand(" in apply
+    assert "_syncBridgesExpand" not in js
 
 
 def test_version_popup_stays_inside_the_fullscreen_window():

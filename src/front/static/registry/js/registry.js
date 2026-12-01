@@ -1318,12 +1318,6 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         }
         _setBridgesView(view);
-        _syncBridgesExpand(view);
-    }
-
-    function _syncBridgesExpand(view) {
-        const btn = document.getElementById('btnExpandBridges');
-        if (btn) btn.hidden = !(view === 'graph' && bridgesGraphModel && bridgesGraphModel.domainGroups.length);
     }
 
     document.getElementById('bridgesViewToggle')?.addEventListener('click', (e) => {
@@ -1493,7 +1487,8 @@ document.addEventListener('DOMContentLoaded', function () {
         container.style.height = bridgesInlineHeight;
     });
 
-    bridgesModalEl?.addEventListener('click', (e) => {
+    // Zoom / fit tools at the top right of the canvas (inline and in the window).
+    document.getElementById('bridgesCanvasTools')?.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-bridges-zoom]');
         if (!btn || !bridgesZoomCtl) return;
         const { svg, zoom, fit } = bridgesZoomCtl;
@@ -2017,7 +2012,6 @@ document.addEventListener('DOMContentLoaded', function () {
         if (status) status.style.display = 'none';
         if (graphContainer) graphContainer.style.display = 'none';
         if (toggle) toggle.style.display = 'none';
-        _syncBridgesExpand(null);
         const summaryEl = document.getElementById('bridgesSummary');
         if (summaryEl) summaryEl.style.display = 'none';
 

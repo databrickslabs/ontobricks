@@ -224,6 +224,32 @@
     overflow-y: auto;
 }
 
+/* Holds the drawing and, over its top right corner, the canvas tools */
+.bridges-canvas-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+#bridgesCanvasTools {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 2;
+}
+
+/* Opaque so the diagram never shows through the buttons */
+#bridgesCanvasTools .btn {
+    background: #ffffff;
+}
+
+#bridgesCanvasTools .btn:hover,
+#bridgesCanvasTools .btn:focus-visible {
+    background: var(--bs-secondary-bg, #e9ecef);
+}
+
 #bridgesGraph {
     width: 100%;
     flex: 1;
@@ -471,7 +497,8 @@
     min-height: 0;
 }
 
-#bridgesFullscreenBody .bridges-resize-handle {
+#bridgesFullscreenBody .bridges-resize-handle,
+#bridgesFullscreenBody #btnExpandBridges {
     display: none;
 }
 
