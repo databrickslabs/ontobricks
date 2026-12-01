@@ -540,6 +540,12 @@ class DeltaFlatStore(GraphDBBackend):
         * ``"empty"`` — no rows at all.
 
         ``has_data`` is ``True`` for ``exact`` and ``exists_only``.
+
+        Only the triple *count* degrades. If the existence probe cannot read the
+        relation (timeout, permission, I/O), the error propagates on purpose:
+        callers such as ``TwinStoreCache.get_or_fetch_graph_status`` read an
+        exception as "inconclusive" (``has_data: None``, never cached). Returning
+        ``empty`` here would be cached as a confirmed absence for the whole TTL.
         """
         validate_table_name(table_name)
         probe = self._graph_index_probe_fqn(table_name)
@@ -576,7 +582,11 @@ class DeltaFlatStore(GraphDBBackend):
             return None
 
     def _companion_has_rows(self, table_name: str) -> bool:
-        """Whether ``LIMIT 1`` on *table_name* (already a probe FQN) returns a row."""
+        """Whether ``LIMIT 1`` on *table_name* (already a probe FQN) returns a row.
+
+        A missing relation means "no rows". Any other error is re-raised so the
+        caller sees an inconclusive probe rather than a false ``empty``.
+        """
         try:
             rows = self._client.execute_query(f"SELECT 1 FROM {table_name} LIMIT 1")
             return bool(rows)

@@ -2,6 +2,7 @@
 
 from unittest.mock import MagicMock
 
+import pytest
 from back.core.graphdb.delta.DeltaFlatStore import DeltaFlatStore
 
 GRAPH = "cat.sch.triplestore_mydomain_V1_graph"
@@ -158,6 +159,31 @@ class TestZeroCopyDataView:
         assert status["count"] == 0
         assert status["count_kind"] == "exists_only"
         assert status["has_data"] is True
+
+    def test_unreadable_probe_raises_instead_of_reporting_empty(self):
+        """Only the count degrades. A probe timeout must not become a false ``empty``.
+
+        ``TwinStoreCache.get_or_fetch_graph_status`` treats the exception as
+        inconclusive (``has_data: None``, not cached). Returning ``empty`` here
+        would be cached as a confirmed absence for the whole TTL.
+        """
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {DATA}":
+                raise RuntimeError(_VIEW_ERROR)
+            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+                raise RuntimeError("TIMEOUT: statement exceeded 600s")
+            if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
+                raise RuntimeError("TIMEOUT: statement exceeded 600s")
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = DeltaFlatStore(client, domain=_domain())
+
+        with pytest.raises(RuntimeError, match="TIMEOUT"):
+            store.get_status(DATA)
 
     def test_empty_relation_status_is_empty(self):
         client = MagicMock()

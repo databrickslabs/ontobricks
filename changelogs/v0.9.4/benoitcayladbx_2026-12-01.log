@@ -172,3 +172,31 @@ Modified files:
 Tests: see the result line appended below.
 
 Test result: 9797 passed, 337 skipped, 8 deselected (uv run --frozen pytest -q -m "not scenario").
+
+## fix(#250): status probe failures propagate on purpose (no false "empty")
+
+Context: follow-up from the PR #288 review (gem3match-dev). The count lookup in
+`get_status` degrades, but the existence probe (`_companion_has_rows`, plus
+`describe_detail`) re-raises any error other than a missing relation. The
+reviewer asked whether a probe timeout can still raise from `get_status`. It
+can, and that is the intended contract: `TwinStoreCache.get_or_fetch_graph_status`
+reads the exception as inconclusive (`has_data: None`, never cached). A literal
+"degrade the probe" change would report `empty`, which would be cached as a
+confirmed absence for the whole TTL. No runtime behaviour changed.
+
+Changes:
+1. src/back/core/graphdb/delta/DeltaFlatStore.py — `get_status` docstring
+   documents that only the count degrades and that probe errors propagate on
+   purpose; `_companion_has_rows` docstring states that a missing relation means
+   no rows and any other error is re-raised.
+2. tests/units/graphdb/delta/test_delta_status_probe.py — regression test
+   `test_unreadable_probe_raises_instead_of_reporting_empty`: a timeout on both
+   the `…_props` count and the `LIMIT 1` probe makes `get_status` raise instead
+   of returning `count_kind="empty"`. Adds `import pytest`.
+
+Modified files:
+- src/back/core/graphdb/delta/DeltaFlatStore.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+- changelogs/v0.9.4/benoitcayladbx_2026-12-01.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9798 passed, 337 skipped, 8 deselected.
