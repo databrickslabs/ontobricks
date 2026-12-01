@@ -1,0 +1,86 @@
+## docs: refresh 0.9.4 release notes with Nov 30 changes
+
+Context: the release notes for 0.9.4 were written on 2026-11-29 and did not
+cover the two changes merged on 2026-11-30 (Search cache default for Lakehouse
+Views only, and the MCP_LEGACY_CONNECTION switch). The test status line was
+also stale (9779 passed, now 9794 passed after those changes).
+
+Changes:
+1. releases/ReleaseNotes_V0.9.4.md — Highlights: added "Search cache off by
+   default for Lakehouse Views only" and "MCP legacy connection switch".
+2. releases/ReleaseNotes_V0.9.4.md — new "Domain settings (Lakehouse)" and
+   "MCP" sections describing the two changes.
+3. releases/ReleaseNotes_V0.9.4.md — Documentation section lists docs/mcp.md.
+4. releases/ReleaseNotes_V0.9.4.md — Upgrade notes: Search cache on Views only
+   and MCP_LEGACY_CONNECTION guidance.
+5. releases/ReleaseNotes_V0.9.4.md — test status updated to 9794 passed.
+
+Modified files:
+- releases/ReleaseNotes_V0.9.4.md
+- changelogs/v0.9.4/benoitcayladbx_2026-12-01.log (new)
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9794 passed, 337 skipped, 8 deselected (docs-only change).
+
+## fix(#250): Lakehouse View status reported "Triples: 1" instead of the real count
+
+Context: GitHub issue #250. After a views-only Lakehouse build that reported
+881,669 triples, the Build page "View status" card and the header badge showed
+"Triples: 1" / "1 triples loaded". Root cause: the Build page probes the `..._data`
+relation, but `DeltaFlatStore.get_status` only read the `..._props` row count
+when the name ended in `_graph`. For `..._data` it fell through to a
+`SELECT 1 ... LIMIT 1` existence probe whose `1` was displayed as a count. The
+`..._props` table itself was healthy (881,669 rows). The related Explorer
+attribute-value search gap is a separate feature, tracked in its own issue.
+
+Changes:
+1. src/back/core/graphdb/delta/DeltaFlatStore.py — `get_status` now always
+   counts `..._props` (whichever relation is passed) and returns an explicit
+   `count_kind` (`exact` / `exists_only` / `empty`) plus `has_data`; the `1`
+   sentinel is gone (`_companion_has_row_count` -> `_companion_has_rows`).
+2. src/back/core/graphdb/delta/health.py — `probe_table_status` propagates
+   `count_kind` and `has_data`.
+3. src/api/routers/digitaltwin.py — `StatusResponse` gains `count_kind`;
+   `/dtwin/status` uses the store's `has_data`.
+4. src/front/static/query/js/query-databricks-build.js — status card and
+   header badge show "count not available — refresh the search cache" for
+   `exists_only`; removed the wrong "this count is a live query" hint.
+5. src/mcp-server/server/tools.py — `_triples_label` helper; MCP status text
+   says "count not available" instead of "0 triples" for `exists_only`.
+6. tests/units/graphdb/delta/test_delta_status_probe.py — replaced the tests
+   that asserted `count == 1`; added regression tests for the `..._data` view
+   (exact count from `..._props`, exists_only, empty).
+
+Modified files:
+- src/back/core/graphdb/delta/DeltaFlatStore.py
+- src/back/core/graphdb/delta/health.py
+- src/api/routers/digitaltwin.py
+- src/front/static/query/js/query-databricks-build.js
+- src/mcp-server/server/tools.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+- changelogs/v0.9.4/benoitcayladbx_2026-12-01.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9796 passed, 337 skipped, 8 deselected.
+
+## docs: release notes for #250 views-only triple count fix
+
+Context: the 0.9.4 release notes did not yet describe the #250 fix (views-only
+"Triples: 1" status) nor the new `count_kind` status field. The test status
+line was also stale after the #250 regression tests (9794 -> 9796 passed).
+
+Changes:
+1. releases/ReleaseNotes_V0.9.4.md — test status updated to 9796 passed.
+2. releases/ReleaseNotes_V0.9.4.md — Highlights: added "Views-only triple count
+   fixed" (#250).
+3. releases/ReleaseNotes_V0.9.4.md — new "Build status (Lakehouse)" section
+   describing `count_kind` (`exact` / `exists_only` / `empty`) and the MCP wording.
+4. releases/ReleaseNotes_V0.9.4.md — Known limitations: Explorer search covers
+   labels and IDs only; attribute-value search is a planned follow-up from #250.
+5. releases/ReleaseNotes_V0.9.4.md — Upgrade notes: check the views-only triple
+   count and refresh the search cache if it reads "count not available".
+
+Modified files:
+- releases/ReleaseNotes_V0.9.4.md
+- changelogs/v0.9.4/benoitcayladbx_2026-12-01.log
+
+Tests: docs-only change; last full run `uv run --frozen pytest -q -m "not scenario"`
+-> 9796 passed, 337 skipped, 8 deselected.

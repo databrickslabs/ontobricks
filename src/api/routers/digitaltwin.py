@@ -100,6 +100,13 @@ class StatusResponse(BaseModel):
     graph_name: Optional[str] = None
     has_data: bool = False
     count: int = 0
+    count_kind: Optional[str] = Field(
+        None,
+        description=(
+            "'exact' when count is the real triple count, 'exists_only' when the "
+            "graph has rows but no count is available, 'empty' when it has none."
+        ),
+    )
     last_modified: Optional[str] = None
     reason: Optional[str] = None
     message: Optional[str] = None
@@ -523,8 +530,9 @@ async def dt_status(
             success=True,
             view_table=view_table,
             graph_name=graph_name,
-            has_data=count > 0,
+            has_data=bool(status.get("has_data", count > 0)),
             count=count,
+            count_kind=status.get("count_kind", "exact"),
             last_modified=str(last_mod) if last_mod else None,
         )
     except Exception as e:

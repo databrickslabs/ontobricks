@@ -2,7 +2,7 @@
 
 **Release window:** November 2026<br>
 **Type:** Patch release (v0.9.3 → v0.9.4)<br>
-**Test status:** `uv run --frozen pytest -q -m "not scenario"`: 9779 passed, 337 skipped, 8 deselected.
+**Test status:** `uv run --frozen pytest -q -m "not scenario"`: 9796 passed, 337 skipped, 8 deselected.
 
 This release is a patch on v0.9.3. It makes business-rule and OWL-axiom
 reasoning actually reach the graph (axiom-driven transitivity and inverse
@@ -41,6 +41,18 @@ setting. No registry schema migration and no breaking MCP tool names.
   dropdown, entity types reached are listed with counts, and truncated results are
   flagged `TRUNCATED` instead of being presented as complete.
   ([#252](https://github.com/databrickslabs/ontobricks/issues/252))
+- **Search cache off by default for Lakehouse Views only** — with the Lakehouse
+  backend in *Views only — no data copy* mode, the Search cache companion tables
+  are not refreshed automatically, so the switch is now unchecked by default and
+  turning it on shows a warning that the refresh must be managed separately.
+- **MCP legacy connection switch** — `MCP_LEGACY_CONNECTION` (default `false`)
+  restores the pre-0.9.2 forwarding of the end user on `x-forwarded-*` headers
+  for deployments that depend on it. Leave it unset unless needed.
+- **Views-only triple count fixed** — the Build page showed *Triples: 1* after a
+  views-only build that had written 881,669 triples. The count is now read from the
+  `…_props` companion whatever relation is probed, and if it is genuinely unavailable
+  the UI says *count not available* instead of showing a placeholder number.
+  ([#250](https://github.com/databrickslabs/ontobricks/issues/250))
 
 ---
 
@@ -57,6 +69,15 @@ setting. No registry schema migration and no breaking MCP tool names.
 - Materialise filters keep literal objects (subject and predicate must still be
   URIs); adjacency traversal ignores literals at query time.
 
+## Build status (Lakehouse)
+
+`/dtwin/status` and the Build page header now report how the triple count was
+obtained through a new `count_kind` field: `exact` (the `…_props` row count),
+`exists_only` (the relation has rows but no count is available, shown as
+*count not available*) or `empty`. The MCP `select_domain` and `get_status`
+replies use the same wording. The Build page no longer runs a live query for
+views-only domains, so the count comes from the search-cache companion.
+
 ## Materialise (Lakehouse)
 
 When the Delta target is the store's inferred companion, OntoBricks collapses the
@@ -64,6 +85,24 @@ two writes into one replace-write (`DeltaFlatStore.replace_inferred_companion`),
 so repeated runs do not grow the table. A store failure no longer aborts the
 Delta write. Materialising to the graph alone still appends across runs (Purge
 first for a clean count).
+
+## Domain settings (Lakehouse)
+
+Choosing the Lakehouse backend or the *Views only — no data copy* access type
+unchecks **Search cache** (marked as user-edited, so hydration does not
+overwrite it). Enabling the cache in that mode opens a warning; cancelling
+(*Keep disabled*) reverts the switch. Help text in Domain → Information states
+the default.
+
+## MCP
+
+`MCP_LEGACY_CONNECTION` is an optional MCP environment variable (exported from
+`scripts/deploy.config.sh`, rendered into `src/mcp-server/app.yaml`). When it is
+truthy (`true` / `1` / `yes` / `on`), the MCP server forwards the end user on
+`x-forwarded-email` / `x-forwarded-access-token`; otherwise it keeps the default
+`x-ontobricks-acting-*` headers. The M2M `Authorization` header is unchanged in
+both modes. In legacy mode the main app sees the MCP service principal, so
+per-user Team gating and OBO do not apply on the MCP hop.
 
 ## Cohorts
 
@@ -97,7 +136,7 @@ post-answer completeness check and an aggregate counting tool are phases 2–3 o
 `docs/user-guide.md` (axiom reasoning, rule materialisation, Lakehouse single
 write, Graph Chat Depth), `docs/advanced_features.md` (cohort preview limits),
 `docs/architecture.md` and `docs/backend.md` (`inverse_expand`, axiom-driven
-reasoning), `README.md`, `docs/README.md`.
+reasoning), `docs/mcp.md` (`MCP_LEGACY_CONNECTION`), `README.md`, `docs/README.md`.
 
 ---
 
@@ -112,3 +151,15 @@ reasoning), `README.md`, `docs/README.md`.
 - On very large graphs the Cohort live counters show `—`; use *Save rule* and
   *Materialise*, or narrow the rule.
 - Neo4j-backed domains do not get inverse expansion yet.
+- Explorer search matches entity labels and IDs only. Searching by the value of a
+  mapped attribute (datatype property) returns no results; this is planned as a
+  separate enhancement tracked from [#250](https://github.com/databrickslabs/ontobricks/issues/250).
+- Lakehouse domains on *Views only* no longer get a Search cache by default.
+  To keep it, enable it explicitly and accept the warning; the cache is not
+  refreshed automatically in that mode.
+- MCP: leave `MCP_LEGACY_CONNECTION` unset unless a deployment depends on the
+  pre-0.9.2 `x-forwarded-*` forwarding. Redeploy the MCP server with `make deploy`
+  to pick up the rendered `app.yaml`.
+- Lakehouse views-only domains: after upgrading, the Build page shows the real
+  triple count from `…_props`. If it reads *count not available*, refresh the
+  search cache from the Build page.

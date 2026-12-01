@@ -98,7 +98,8 @@ def probe_table_status(store: DeltaFlatStore, table_fqn: str) -> Dict[str, Any]:
         status = store.get_status(table_fqn)
         count = int(status.get("count", 0) or 0)
         out["count"] = count
-        out["has_data"] = count > 0
+        out["count_kind"] = status.get("count_kind", "exact")
+        out["has_data"] = bool(status.get("has_data", count > 0))
         out["last_modified"] = status.get("last_modified")
         out["path"] = status.get("path")
         out["format"] = status.get("format")
