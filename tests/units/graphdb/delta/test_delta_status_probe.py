@@ -97,6 +97,7 @@ class TestZeroCopyDataView:
         test still guards against that.
         """
         client = MagicMock()
+        client.sql = None
         props = "cat.sch.triplestore_mydomain_V1_props"
 
         def _query(sql):
@@ -132,6 +133,7 @@ class TestDeltaGetStatusAvoidsFullCount:
         the build pipeline reports.
         """
         client = MagicMock()
+        client.sql = None
         props = "cat.sch.triplestore_mydomain_V1_props"
 
         def _query(sql):
@@ -216,6 +218,7 @@ class TestIssue250DataTableTripleCount:
     def test_missing_props_still_falls_back_to_the_sentinel(self):
         """No ``…_props`` yet: report the sentinel, do not raise."""
         client = MagicMock()
+        client.sql = None
 
         def _query(sql):
             if sql.startswith("DESCRIBE DETAIL"):
@@ -234,6 +237,7 @@ class TestIssue250DataTableTripleCount:
     def test_count_failure_falls_back_to_the_sentinel(self):
         """A timeout or I/O error on ``COUNT(*)`` must not escape ``get_status``."""
         client = MagicMock()
+        client.sql = None
         props = "cat.sch.triplestore_mydomain_V1_props"
 
         def _query(sql):

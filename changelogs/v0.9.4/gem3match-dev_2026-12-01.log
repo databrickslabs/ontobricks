@@ -36,9 +36,12 @@ Modified files:
 - src/back/core/graphdb/delta/DeltaFlatStore.py
 - tests/units/graphdb/delta/test_delta_status_probe.py
 
-Test result: a targeted harness that runs the extracted methods against a
-mocked warehouse client passes all four cases — `…_data` with props=881669
-reports 881669, `…_graph` with props=1234 reports 1234, a missing props
-companion reports 1, and a `COUNT(*)` timeout reports 1 instead of raising.
-`uv run --frozen pytest -q -m "not scenario"` output will replace this
-paragraph once the workflow runs on this branch.
+Test result: `uv run --frozen pytest -q -m "not scenario"` ->
+9796 passed, 337 skipped, 8 deselected.
+
+The status-probe tests set `client.sql = None` so `DeltaFlatStore.execute_query`
+falls through to the mocked `client.execute_query`; without it the `COUNT(*)`
+never reaches the mock and the count assertions fail. Verified that the tests
+bite: against the pre-fix source the two count tests fail (`1 != 881669`,
+`1 != 42`), and with the `_triple_count_or_none` exception guard removed
+`test_count_failure_falls_back_to_the_sentinel` fails.
