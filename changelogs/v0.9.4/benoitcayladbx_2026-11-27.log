@@ -1,0 +1,190 @@
+## review(#238): dedupe materialise filter, reject empty objects, retarget to 0.9.4
+
+Context: Review follow-ups on PR #238 (fix for #236 - rule triples with literal
+objects dropped at materialisation). The PR was rebased onto the `0.9.4` branch
+and its changelog moved from `v0.9.3` to `v0.9.4` (current pyproject version).
+
+Changes:
+1. src/back/objects/digitaltwin/build/TwinInferredMaterialize.py - `uri_triples`
+   is now the single materialise filter: URI subject + URI predicate, literal or
+   URI object, but the object must be non-empty (empty/whitespace/missing objects
+   are dropped). Added a docstring explaining the rule.
+2. src/back/objects/digitaltwin/TwinBackgroundTasks.py - `run_inference_task` now
+   delegates to new `TwinInferredMaterialize.from_inferred` (wraps `uri_triples`) instead of re-implementing
+   the same predicate (removes duplication; the two sites can no longer drift).
+3. tests/units/dtwin/test_v090_twin_build_prepare.py - parametrised test that
+   empty / whitespace / missing objects, the `(batch)` placeholder subject and a
+   non-URI predicate are dropped.
+4. tests/units/dtwin/test_v090_twin_background_tasks.py - test that the scheduled
+   / API inference materialise path drops `(batch)` and empty-object triples while
+   keeping literal ones.
+5. changelogs/v0.9.4/AlexPicard10_2026-11-24.log - moved from v0.9.3 (version
+   alignment).
+
+Modified files:
+- src/back/objects/digitaltwin/TwinBackgroundTasks.py
+- src/back/objects/digitaltwin/build/TwinInferredMaterialize.py
+- tests/units/dtwin/test_v090_twin_build_prepare.py
+- tests/units/dtwin/test_v090_twin_background_tasks.py
+- changelogs/v0.9.4/AlexPicard10_2026-11-24.log (moved)
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9717 passed, 338 skipped, 8 deselected.
+(The size-budget architecture test required extracting `TwinInferredMaterialize.from_inferred`
+so `run_inference_task` does not grow past its baseline.)
+
+## review(#239): exact transitive-chain rule, UI property-chain export, retarget to 0.9.4
+
+Context: Review follow-ups on PR #239 (axiom-driven graph reasoning, #237). The PR
+was retargeted from `master` to `0.9.4`; its changelog was merged into the
+existing `v0.9.4` AlexPicard10 file.
+
+Changes:
+1. src/back/core/reasoning/ReasoningService.py - `_find_transitive_from_axioms`
+   now requires a chain of exactly two elements (`p ∘ p ⊑ p`). Longer self-chains
+   (`p ∘ p ∘ p ⊑ p`) do not imply transitivity and are ignored.
+2. src/back/core/w3c/owl/OntologyGenerator.py - `propertyChain` axioms now fall
+   back to `subject` when `resultProperty` is absent (the Add-Axiom UI stores the
+   result property as `subject`; the parser emits `resultProperty`), so UI-created
+   chains are really exported to OWL. A `null` chain no longer raises `TypeError`.
+   Size-neutral to respect the architecture size ratchet.
+3. src/front/static/ontology/js/ontology-axioms.js - the subject label reads
+   "Result Property" for `propertyChain`.
+4. tests/units/ontology/test_reasoning_service.py - 3-element self-chain negative
+   case, imported (`resultProperty`) shape, missing-key / null-chain cases.
+5. tests/units/ontology/test_owl_generator.py - UI `subject` shape is exported as
+   `owl:propertyChainAxiom`; a null chain is skipped.
+6. changelogs/v0.9.4/AlexPicard10_2026-11-24.log - PR #239 section merged here
+   (removed from `v0.9.3`).
+
+Modified files:
+- src/back/core/reasoning/ReasoningService.py
+- src/back/core/w3c/owl/OntologyGenerator.py
+- src/front/static/ontology/js/ontology-axioms.js
+- tests/units/ontology/test_reasoning_service.py
+- tests/units/ontology/test_owl_generator.py
+- changelogs/v0.9.4/AlexPicard10_2026-11-24.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9725 passed, 338 skipped.
+
+## docs: contributors list, third-party licenses refresh, release-notes routine
+
+Context: The release-notes routine did not cover the contributors list or the
+third-party licenses. CONTRIBUTORS.md was missing several GitHub contributors,
+and licenses/ had drifted from the dependencies declared in pyproject.toml
+(missing neo4j, psycopg, DOMPurify; stale versions).
+
+Changes:
+1. CONTRIBUTORS.md - added Alex Picard (Core Team) and the missing community
+   contributors with merged PRs: LaurentPRAT-DB, arunnayar-byte, Amine Kerboute
+   (CactusQuill), Diego Antonelli.
+2. .cursorrules - "Release Notes" routine now also updates CONTRIBUTORS.md
+   (GitHub contributors + merged PR authors) and checks/updates /licenses/
+   against the current dependencies.
+3. licenses/README.md - refreshed versions (databricks-sql-connector[kernel],
+   MLflow, Strawberry GraphQL, APScheduler, NLTK, sentence-transformers, FastMCP,
+   Marked), added neo4j, DOMPurify and a Lakebase section (psycopg, LGPL-3.0,
+   used unmodified as an external library); updated the License Summary.
+4. licenses/python/neo4j-LICENSE.txt, licenses/python/psycopg-LICENSE.txt,
+   licenses/javascript/dompurify-LICENSE.txt - new license files.
+
+Modified files:
+- CONTRIBUTORS.md
+- .cursorrules
+- licenses/README.md
+- licenses/python/neo4j-LICENSE.txt (new)
+- licenses/python/psycopg-LICENSE.txt (new)
+- licenses/javascript/dompurify-LICENSE.txt (new)
+- changelogs/v0.9.4/benoitcayladbx_2026-11-27.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9718 passed, 337 skipped, 8 deselected.
+
+## review(#245): retarget to 0.9.4, Neo4j inverseOf warning, axiom-ref hardening, docs
+
+Context: Review follow-ups on PR #245 (`owl:inverseOf` SQL inverse expansion,
+#237). The PR was retargeted from `master` to `0.9.4`, rebased onto `0.9.4`
+(dropping its copy of #239, already merged as 37f00273) and its changelog moved
+from `v0.9.3` to `v0.9.4`.
+
+Changes:
+1. src/back/core/graphdb/neo4j/Neo4jStore.py - the `inverse_expand` no-op now
+   logs a warning (backend does not support `owl:inverseOf` expansion yet)
+   instead of failing silently.
+2. src/back/core/reasoning/ReasoningService.py - `_resolve_axiom_prop_uri`
+   keeps only the local name of bare axiom refs containing `#` or `/`
+   (`ex#p`, `a/p`), so no stray separator leaks into the predicate URI.
+3. docs/architecture.md, docs/backend.md - document `inverse_expand`, the
+   `graph:inverse` provenance, the `SQLGraphReasoningOps` mixin, axiom-driven
+   graph reasoning and the Neo4j limitation.
+4. tests - `test_neo4j_store.py` (no-op + warning, never hits the SQL default),
+   `test_sql_graph_reasoning_ops.py` (GraphDBBackend inherits the mixin ops),
+   `test_reasoning_service.py` (failing `inverse_expand` does not abort other
+   ops, axiom ref resolution variants, mirrored/duplicate axioms deduplicated).
+5. changelogs/v0.9.4/AlexPicard10_2026-11-25.log - moved from `v0.9.3`; the
+   stale "tests pending" line replaced by the actual result.
+
+Modified files:
+- src/back/core/graphdb/neo4j/Neo4jStore.py
+- src/back/core/reasoning/ReasoningService.py
+- docs/architecture.md
+- docs/backend.md
+- tests/units/graphdb/test_neo4j_store.py
+- tests/units/graphdb/test_sql_graph_reasoning_ops.py
+- tests/units/ontology/test_reasoning_service.py
+- changelogs/v0.9.4/AlexPicard10_2026-11-25.log (moved)
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9740 passed, 337 skipped, 8 deselected.
+
+## fix(graph-chat): enforce the Depth setting and report incomplete results (#252)
+
+Context: Graph Chat gave different totals for the same question depending on the
+Depth dropdown (issue #252). The dropdown only rewrote a sentence in the system
+prompt, so the LLM chose the real traversal depth. At Depth 1 the agent summed a
+partial neighbourhood and presented it as complete. Truncated results were also
+flagged with a hint ("increase limit or use pagination") the model could not act on.
+
+Changes:
+1. src/agents/tools/context.py - new `ToolContext.dtwin_describe_depth` (None = no cap).
+2. src/agents/agent_dtwin_chat/tools.py - `tool_describe_entity` caps the LLM-requested
+   depth at the user's Depth; the schema description says so.
+3. src/agents/agent_dtwin_chat/engine.py - new `_configure_depth` helper stores the
+   Depth on the context and builds the system prompt (extracted from `run_agent`, which
+   is at its size budget). Prompt: Depth is a hard limit; check the entity types reached
+   before totalling; do not present a figure as complete when a type is missing or the
+   result is TRUNCATED.
+4. src/agents/tools/graph_formatting.py - `format_find_response` lists the entity types
+   reached with counts in the header; truncation is an explicit TRUNCATED warning with the
+   number of omitted triples. The MCP server has its own formatter and is unchanged.
+5. tests/units/agents/test_agent_dtwin_chat.py - user Depth caps the LLM depth; a higher
+   LLM depth does not raise the user's cap.
+6. tests/units/agents/test_graph_formatting_context.py - entity-type summary and
+   TRUNCATED wording.
+7. tests/eval/datasets/agent_dtwin_chat/regression.jsonl (new) - 3 regression rows for
+   #252: depth cap honoured, truncated total disclosed, capped indirect question disclosed.
+8. tests/eval/run_agent_dtwin_chat.py - `depth_capped` and `discloses_partial_result`
+   judges, trace built from engine steps, live runs pass `describe_depth`, regression file
+   loaded with the baseline.
+9. tests/eval/test_run_agent_dtwin_chat_depth.py (new) - judge contract tests (reject the bad
+   behaviour, accept the clean one).
+
+Not in this change: Auto depth, the post-answer completeness cross-check and the
+aggregate counting tool (issue #252 phases 2-3). The live MLflow eval run for this
+prompt/tool change has not been done. The dry-run harness and judge tests check wiring only.
+The local SPEC (`.planning/agents/agent_dtwin_chat/SPEC.md`, gitignored) is updated.
+
+Known limit: the engine keeps only the first 500 characters of each tool result in its
+trace, so the live `TRUNCATED` check can miss a warning placed later in a long result.
+
+Modified files:
+- src/agents/tools/context.py
+- src/agents/agent_dtwin_chat/tools.py
+- src/agents/agent_dtwin_chat/engine.py
+- src/agents/tools/graph_formatting.py
+- tests/units/agents/test_agent_dtwin_chat.py
+- tests/units/agents/test_graph_formatting_context.py
+- tests/eval/run_agent_dtwin_chat.py
+- tests/eval/datasets/agent_dtwin_chat/regression.jsonl (new)
+- tests/eval/test_run_agent_dtwin_chat_depth.py (new)
+- changelogs/v0.9.4/benoitcayladbx_2026-11-27.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9751 passed, 337 skipped, 8 deselected (on the 0.9.4 tip after rebasing onto f980a3cb).
+Eval: `python tests/eval/run_agent_dtwin_chat.py --dry-run` -> aggregate 1.000 (15 examples), PASS.

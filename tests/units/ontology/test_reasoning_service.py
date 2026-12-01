@@ -191,6 +191,147 @@ class TestFindPropertiesByCharacteristic:
         assert len(result) == 0
 
 
+class TestAxiomDerivedReasoning:
+    """Axioms (Expr. & Axioms) drive graph reasoning — the modern path, not the
+    legacy property-characteristics panel. See databrickslabs/ontobricks#237."""
+
+    def test_self_property_chain_is_transitive(self):
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "axioms": [
+                {
+                    "type": "propertyChain",
+                    "subject": "http://ex.org#isPartOf",
+                    "chain": ["http://ex.org#isPartOf", "http://ex.org#isPartOf"],
+                }
+            ],
+        }
+        result = ReasoningService._find_transitive_from_axioms(ontology)
+        assert len(result) == 1
+        assert "isPartOf" in result[0]
+
+    def test_mixed_chain_is_not_transitive(self):
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "axioms": [
+                {
+                    "type": "propertyChain",
+                    "subject": "http://ex.org#locatedIn",
+                    "chain": ["http://ex.org#locatedIn", "http://ex.org#partOf"],
+                }
+            ],
+        }
+        assert ReasoningService._find_transitive_from_axioms(ontology) == []
+
+    def test_three_element_self_chain_is_not_transitive(self):
+        # p . p . p => p does NOT imply transitivity (only p . p => p does).
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "axioms": [
+                {
+                    "type": "propertyChain",
+                    "subject": "http://ex.org#isPartOf",
+                    "chain": ["http://ex.org#isPartOf"] * 3,
+                }
+            ],
+        }
+        assert ReasoningService._find_transitive_from_axioms(ontology) == []
+
+    def test_imported_axiom_shape_with_result_property(self):
+        # OntologyParser emits ``resultProperty`` + local-name chain members.
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "axioms": [
+                {
+                    "type": "propertyChain",
+                    "resultProperty": "isPartOf",
+                    "chain": ["isPartOf", "isPartOf"],
+                }
+            ],
+        }
+        result = ReasoningService._find_transitive_from_axioms(ontology)
+        assert result == ["http://ex.org/isPartOf"]
+
+    def test_missing_axioms_key_or_result_property(self):
+        assert ReasoningService._find_transitive_from_axioms({"base_uri": "x#"}) == []
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "axioms": [
+                {"type": "propertyChain", "chain": ["isPartOf", "isPartOf"]},
+                {"type": "propertyChain", "subject": "isPartOf", "chain": None},
+            ],
+        }
+        assert ReasoningService._find_transitive_from_axioms(ontology) == []
+
+    def test_inverse_of_axiom_yields_both_directions(self):
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "axioms": [
+                {
+                    "type": "inverseOf",
+                    "subject": "http://ex.org#locatedInRegion",
+                    "objects": ["http://ex.org#hasWinery"],
+                }
+            ],
+        }
+        pairs = ReasoningService._find_inverse_pairs_from_axioms(ontology)
+        assert len(pairs) == 2
+
+        def _local(uri: str) -> str:
+            return uri.replace("#", "/").rsplit("/", 1)[-1]
+
+        resolved = {(_local(p), _local(q)) for p, q in pairs}
+        assert resolved == {
+            ("locatedInRegion", "hasWinery"),
+            ("hasWinery", "locatedInRegion"),
+        }
+
+    @pytest.mark.parametrize(
+        "ref",
+        ["hasWinery", "ex#hasWinery", "a/b/hasWinery", " hasWinery ", "http://other.org/v#hasWinery"],
+    )
+    def test_axiom_refs_resolve_to_data_namespace_predicate(self, ref):
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "axioms": [
+                {
+                    "type": "inverseOf",
+                    "subject": "locatedInRegion",
+                    "objects": [ref],
+                }
+            ],
+        }
+        pairs = ReasoningService._find_inverse_pairs_from_axioms(ontology)
+        assert pairs == [
+            ("http://ex.org/locatedInRegion", "http://ex.org/hasWinery"),
+            ("http://ex.org/hasWinery", "http://ex.org/locatedInRegion"),
+        ]
+
+    def test_duplicate_and_mirrored_inverse_axioms_are_deduplicated(self):
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "axioms": [
+                {"type": "inverseOf", "subject": "p", "objects": ["q"]},
+                {"type": "inverseOf", "subject": "q", "objects": ["p"]},
+                {"type": "inverseOf", "subject": "p", "objects": ["q"]},
+            ],
+        }
+        assert len(ReasoningService._find_inverse_pairs_from_axioms(ontology)) == 2
+
+    def test_inverse_of_self_is_ignored(self):
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "axioms": [
+                {
+                    "type": "inverseOf",
+                    "subject": "http://ex.org#knows",
+                    "objects": ["http://ex.org#knows"],
+                }
+            ],
+        }
+        assert ReasoningService._find_inverse_pairs_from_axioms(ontology) == []
+
+
 # ===========================================================================
 # run_full_reasoning — phase orchestration
 # ===========================================================================
@@ -384,6 +525,116 @@ class TestRunGraphReasoning:
         assert len(result.inferred_triples) == 1
         assert result.inferred_triples[0].provenance == "graph:symmetric"
 
+    def test_transitive_from_self_property_chain_axiom(self):
+        store = MagicMock()
+        store.transitive_closure.return_value = [
+            {
+                "subject": "http://ex.org/a",
+                "predicate": "http://ex.org/isPartOf",
+                "object": "http://ex.org/c",
+            },
+        ]
+        store.symmetric_expand.return_value = []
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "classes": [],
+            "properties": [],
+            "axioms": [
+                {
+                    "type": "propertyChain",
+                    "subject": "http://ex.org#isPartOf",
+                    "chain": ["http://ex.org#isPartOf", "http://ex.org#isPartOf"],
+                }
+            ],
+            "constraints": [],
+            "swrl_rules": [],
+            "shacl_shapes": [],
+        }
+        svc = ReasoningService(
+            _domain_session(ontology=ontology), triplestore_backend=store
+        )
+        result = svc.run_graph_reasoning()
+        store.transitive_closure.assert_called_once()
+        assert len(result.inferred_triples) == 1
+        assert result.inferred_triples[0].provenance == "graph:transitive"
+
+    def test_inverse_expand_from_inverse_of_axiom(self):
+        store = MagicMock()
+        store.transitive_closure.return_value = []
+        store.symmetric_expand.return_value = []
+        store.inverse_expand.return_value = [
+            {
+                "subject": "http://ex.org/winery",
+                "predicate": "http://ex.org/hasWinery",
+                "object": "http://ex.org/region",
+            },
+        ]
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "classes": [],
+            "properties": [],
+            "axioms": [
+                {
+                    "type": "inverseOf",
+                    "subject": "http://ex.org#locatedInRegion",
+                    "objects": ["http://ex.org#hasWinery"],
+                }
+            ],
+            "constraints": [],
+            "swrl_rules": [],
+            "shacl_shapes": [],
+        }
+        svc = ReasoningService(
+            _domain_session(ontology=ontology), triplestore_backend=store
+        )
+        result = svc.run_graph_reasoning()
+        # Both directions of the symmetric owl:inverseOf pair are expanded.
+        assert store.inverse_expand.call_count == 2
+        assert all(
+            t.provenance == "graph:inverse" for t in result.inferred_triples
+        )
+        assert len(result.inferred_triples) == 2
+
+    def test_inverse_expand_failure_does_not_abort_other_ops(self):
+        store = MagicMock()
+        store.transitive_closure.return_value = [
+            {
+                "subject": "http://ex.org/a",
+                "predicate": "http://ex.org/isPartOf",
+                "object": "http://ex.org/c",
+            },
+        ]
+        store.symmetric_expand.return_value = []
+        store.inverse_expand.side_effect = Exception("SQL error")
+        ontology = {
+            "base_uri": "http://ex.org#",
+            "classes": [],
+            "properties": [
+                {
+                    "name": "isPartOf",
+                    "uri": "http://ex.org#isPartOf",
+                    "characteristics": ["transitive"],
+                },
+            ],
+            "axioms": [
+                {
+                    "type": "inverseOf",
+                    "subject": "http://ex.org#locatedInRegion",
+                    "objects": ["http://ex.org#hasWinery"],
+                }
+            ],
+            "constraints": [],
+            "swrl_rules": [],
+            "shacl_shapes": [],
+        }
+        svc = ReasoningService(
+            _domain_session(ontology=ontology), triplestore_backend=store
+        )
+        result = svc.run_graph_reasoning()
+        assert store.inverse_expand.call_count == 2
+        # The transitive result survives; the failing inverse op adds nothing.
+        assert [t.provenance for t in result.inferred_triples] == ["graph:transitive"]
+
     def test_store_method_failure_handled(self):
         store = MagicMock()
         store.transitive_closure.side_effect = Exception("Cypher error")
@@ -511,6 +762,60 @@ class TestMaterializeInferred:
         count = svc.materialize_inferred(result)
         assert count == 2
         store.insert_triples.assert_called_once()
+
+    def test_replace_empties_the_companion_before_the_insert(self):
+        store = MagicMock()
+        store.insert_triples.return_value = 1
+        calls = []
+        store.replace_inferred_companion.side_effect = lambda t: calls.append("replace")
+        store.insert_triples.side_effect = lambda *a, **k: calls.append("insert") or 1
+        svc = ReasoningService(_domain_session(), triplestore_backend=store)
+        result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple("http://ex.org/a", "http://ex.org/p", "http://ex.org/b", "t"),
+            ]
+        )
+        svc.materialize_inferred(result, replace=True)
+        assert calls == ["replace", "insert"]
+
+    def test_default_is_append_without_replace(self):
+        store = MagicMock()
+        store.insert_triples.return_value = 1
+        svc = ReasoningService(_domain_session(), triplestore_backend=store)
+        result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple("http://ex.org/a", "http://ex.org/p", "http://ex.org/b", "t"),
+            ]
+        )
+        svc.materialize_inferred(result)
+        store.replace_inferred_companion.assert_not_called()
+
+
+class TestSharesInferredTable:
+    def _svc(self, store):
+        return ReasoningService(_domain_session(), triplestore_backend=store)
+
+    def test_same_table_matches_ignoring_case_and_backticks(self):
+        store = MagicMock()
+        store.inferred_table_fqn.return_value = "Cat.Sch.sales_inferred"
+        assert self._svc(store).shares_inferred_table("`cat`.`sch`.`sales_inferred`") is True
+
+    def test_different_table_does_not_match(self):
+        store = MagicMock()
+        store.inferred_table_fqn.return_value = "cat.sch.sales_inferred"
+        assert self._svc(store).shares_inferred_table("cat.sch.export") is False
+
+    def test_store_without_resolver_never_shares(self):
+        store = MagicMock(spec=["insert_triples"])
+        assert self._svc(store).shares_inferred_table("cat.sch.t") is False
+
+    def test_no_store_never_shares(self):
+        assert self._svc(None).shares_inferred_table("cat.sch.t") is False
+
+    def test_resolution_failure_falls_back_to_distinct(self):
+        store = MagicMock()
+        store.inferred_table_fqn.side_effect = ValueError("cannot resolve")
+        assert self._svc(store).shares_inferred_table("cat.sch.t") is False
 
     def test_calls_optimize_inferred_companion_when_available(self):
         store = MagicMock()

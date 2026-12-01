@@ -38,6 +38,14 @@ _OAUTH_TOKEN_TTL = 3000  # refresh well before the typical 3600 s expiry
 # overwrites the latter from the M2M bearer (issue #208).
 _ACTING_EMAIL = "x-ontobricks-acting-email"
 _ACTING_TOKEN = "x-ontobricks-acting-token"
+# Legacy connection (``MCP_LEGACY_CONNECTION=true``): forward the user on the
+# pre-#208 ``x-forwarded-*`` names instead. The UI Apps proxy overwrites those
+# from the M2M bearer, so the main app sees the MCP service principal rather
+# than the end user -- kept as an opt-in fallback for existing deployments.
+_LEGACY_EMAIL = "x-forwarded-email"
+_LEGACY_TOKEN = "x-forwarded-access-token"
+_LEGACY_ENV = "MCP_LEGACY_CONNECTION"
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FWD: "contextvars.ContextVar[dict]" = contextvars.ContextVar(
     "mcp_fwd_identity", default={}
 )
@@ -54,13 +62,33 @@ def set_mode(mode: str) -> None:
     _current_mode = mode
 
 
+def legacy_connection() -> bool:
+    """``True`` when ``MCP_LEGACY_CONNECTION`` selects the legacy connection.
+
+    Accepts ``true`` / ``1`` / ``yes`` / ``on`` (case-insensitive); anything
+    else, including unset, keeps the current acting-identity connection.
+    Read per call so a restarted app picks up a changed value without a code
+    change.
+    """
+    return (os.getenv(_LEGACY_ENV) or "").strip().lower() in _TRUE_VALUES
+
+
 def set_forwarded_identity(email: str = "", user_token: str = "") -> None:
-    """Bind the end-user identity to forward to the main app (per request)."""
+    """Bind the end-user identity to forward to the main app (per request).
+
+    Header names depend on :func:`legacy_connection`: ``x-ontobricks-acting-*``
+    by default, ``x-forwarded-*`` for the legacy connection.
+    """
+    email_header, token_header = (
+        (_LEGACY_EMAIL, _LEGACY_TOKEN)
+        if legacy_connection()
+        else (_ACTING_EMAIL, _ACTING_TOKEN)
+    )
     fwd: dict = {}
     if email:
-        fwd[_ACTING_EMAIL] = email
+        fwd[email_header] = email
     if user_token:
-        fwd[_ACTING_TOKEN] = user_token
+        fwd[token_header] = user_token
     _FWD.set(fwd)
 
 

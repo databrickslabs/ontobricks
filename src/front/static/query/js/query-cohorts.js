@@ -518,10 +518,23 @@ const CohortModule = {
             const url = `/dtwin/cohorts/preview/class-stats?class_uri=${encodeURIComponent(class_uri)}`;
             const r = await fetch(url, { credentials: 'include' });
             const data = await r.json();
+            if (this._applyTooLarge(el, data)) return;
             el.textContent = (data.instance_count ?? '—').toLocaleString();
         } catch {
             el.textContent = '—';
         }
+    },
+
+    // Graph too large to preview live — the server skipped the full-graph
+    // load (databricks-labs/ontobricks#248). Show a hint instead of a count.
+    _applyTooLarge(el, data) {
+        if (!data || !data.too_large) { if (el) el.title = ''; return false; }
+        el.textContent = '—';
+        const n = (data.triple_count ?? 0).toLocaleString();
+        el.title = `Graph too large for live preview (${n} triples). ` +
+                   `Live preview is disabled above ${(data.preview_cap ?? 0).toLocaleString()} ` +
+                   `triples to protect the app.`;
+        return true;
     },
 
     async _refreshEdgeCount() {
@@ -537,6 +550,7 @@ const CohortModule = {
                 body: JSON.stringify(this.rule),
             });
             const data = await r.json();
+            if (this._applyTooLarge(el, data)) return;
             el.textContent = (data.edge_count ?? '—').toLocaleString();
         } catch { el.textContent = '—'; }
     },
@@ -554,6 +568,7 @@ const CohortModule = {
                 body: JSON.stringify(this.rule),
             });
             const data = await r.json();
+            if (this._applyTooLarge(el, data)) return;
             const m = data.matching_count ?? 0;
             const t = data.total_count ?? 0;
             el.textContent = `${m.toLocaleString()} / ${t.toLocaleString()}`;
@@ -1704,6 +1719,13 @@ const CohortModule = {
                 return;
             }
             const data = await r.json();
+            if (data && data.too_large) {
+                target.innerHTML = `<div class="text-muted">
+                    Graph too large to trace live (${(data.triple_count ?? 0).toLocaleString()}
+                    triples; limit ${(data.preview_cap ?? 0).toLocaleString()}).
+                </div>`;
+                return;
+            }
             target.innerHTML = this._renderTraceHtml(data);
         } catch (e) {
             target.innerHTML = `<div class="text-danger">${this._esc(String(e))}</div>`;
@@ -1880,6 +1902,10 @@ const CohortModule = {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const data = await r.json();
             values = (data.values || []).map(v => String(v));
+            if (data.too_large) {
+                listEl.innerHTML = '<div class="text-muted small fst-italic px-2 py-3">' +
+                    'Graph too large to list sample values live — type a value below.</div>';
+            }
         } catch (e) {
             listEl.innerHTML = `<div class="text-danger small px-2 py-3">Failed to load values: ${this._esc(e.message || e)}</div>`;
         }

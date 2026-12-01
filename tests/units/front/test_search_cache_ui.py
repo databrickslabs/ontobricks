@@ -75,3 +75,29 @@ class TestWiring:
 
     def test_domain_js_fallback_sends_field(self):
         assert FIELD in _read(DOMAIN_JS)
+
+
+class TestVirtualLakehouseDefault:
+    """Lakehouse + Views only (no copy): cache off by default, warn on enable."""
+
+    def test_virtual_lakehouse_helper(self):
+        js = _read(INFO_JS)
+        assert "function isVirtualLakehouse()" in js
+        assert "backend === 'databricks'" in js
+        assert "materialization !== 'table'" in js
+
+    def test_cache_defaults_off_when_entering_virtual_lakehouse(self):
+        js = _read(INFO_JS)
+        assert "function applyVirtualLakehouseCacheDefault()" in js
+        assert "graphBackendEl.addEventListener('change', applyVirtualLakehouseCacheDefault);" in js
+        init = js[js.index("const materializationElInit"):]
+        assert "applyVirtualLakehouseCacheDefault()" in init.split("const cacheElInit")[0]
+
+    def test_enabling_cache_warns_about_manual_refresh(self):
+        js = _read(INFO_JS)
+        listener = js[js.index("cacheElInit.addEventListener('change'"):]
+        listener = listener.split("refreshSearchCacheStatusLine();\n            });")[0]
+        assert "isVirtualLakehouse()" in listener
+        assert "showConfirmDialog" in listener
+        assert "not automatic" in listener
+        assert "cacheElInit.checked = false" in listener

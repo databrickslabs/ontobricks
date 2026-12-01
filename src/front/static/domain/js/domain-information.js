@@ -78,6 +78,26 @@ function toggleSearchCacheSection() {
     section.classList.toggle('d-none', !show);
 }
 
+// Lakehouse + "Virtual Graph (no copy)": the triple relation is a live view, so
+// the Search cache companions are separate Delta tables that nothing refreshes
+// automatically yet.
+function isVirtualLakehouse() {
+    const backend = (document.getElementById('domainGraphBackend') || {}).value;
+    const materialization = (document.getElementById('domainLakehouseMaterialization') || {}).value;
+    return backend === 'databricks' && materialization !== 'table';
+}
+
+// Called when the user picks Lakehouse or Virtual Graph (no copy): the cache
+// is switched off by default. The user can still turn it back on (with a warning).
+function applyVirtualLakehouseCacheDefault() {
+    if (!isVirtualLakehouse()) return;
+    const cacheEl = document.getElementById('domainGraphCacheEnabled');
+    if (!cacheEl || !cacheEl.checked) return;
+    cacheEl.checked = false;
+    cacheEl.dataset.userEdited = '1';
+    refreshSearchCacheStatusLine();
+}
+
 function refreshSearchCacheStatusLine(state) {
     const line = document.getElementById('searchCacheStatusLine');
     const enabledEl = document.getElementById('domainGraphCacheEnabled');
@@ -344,6 +364,7 @@ document.addEventListener('DOMContentLoaded', async function() {
             graphBackendEl.addEventListener('change', syncNeo4jConnectionSection);
             graphBackendEl.addEventListener('change', toggleLakehouseMaterializationSection);
             graphBackendEl.addEventListener('change', toggleSearchCacheSection);
+            graphBackendEl.addEventListener('change', applyVirtualLakehouseCacheDefault);
             graphBackendEl.addEventListener('change', applyGraphlessConstraints);
             graphBackendEl.addEventListener('change', () => {
                 graphBackendEl.dataset.userEdited = '1';
@@ -358,12 +379,28 @@ document.addEventListener('DOMContentLoaded', async function() {
         if (materializationElInit) {
             materializationElInit.addEventListener('change', () => {
                 materializationElInit.dataset.userEdited = '1';
+                applyVirtualLakehouseCacheDefault();
             });
         }
         const cacheElInit = document.getElementById('domainGraphCacheEnabled');
         if (cacheElInit) {
-            cacheElInit.addEventListener('change', () => {
+            cacheElInit.addEventListener('change', async () => {
                 cacheElInit.dataset.userEdited = '1';
+                if (cacheElInit.checked && isVirtualLakehouse()) {
+                    const confirmed = await showConfirmDialog({
+                        title: 'Search cache refresh is not automatic',
+                        messageHtml: 'With <strong>Views only</strong> (no data copy), the Search cache '
+                            + 'is <strong>not</strong> refreshed automatically (yet). When your source '
+                            + 'data changes, the cache goes stale until you refresh it yourself '
+                            + '(<strong>Refresh cache</strong> in Build &rarr; Cache, or a rebuild). '
+                            + 'Its refresh must be managed separately.',
+                        confirmText: 'Enable cache anyway',
+                        cancelText: 'Keep disabled',
+                        confirmClass: 'btn-warning',
+                        icon: 'exclamation-triangle'
+                    });
+                    if (!confirmed) cacheElInit.checked = false;
+                }
                 refreshSearchCacheStatusLine();
             });
         }

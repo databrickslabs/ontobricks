@@ -253,6 +253,28 @@ class DeltaFlatStore(GraphDBBackend):
             return f"{cat}.{sch}.{base}{_table_naming.inferred_suffix()}"
         raise ValueError(f"Cannot resolve inferred companion table for {table_name!r}")
 
+    def inferred_table_fqn(self, table_name: str) -> str:
+        """Fully-qualified Delta table this backend writes inferred triples to.
+
+        Lets a caller detect when a separate "write to Delta" target is the
+        same physical table as the graph store's inferred companion (on a
+        Lakehouse backend they coincide), so it does not write twice.
+        """
+        return self._writable_table_fqn(table_name)
+
+    def replace_inferred_companion(self, table_name: str) -> str:
+        """Empty the inferred companion table (creating it first if needed).
+
+        Gives the next insert *replace* semantics — the same effect as the
+        ``DELETE FROM`` of a "write to Delta table" materialise — so a single
+        write can stand in for a Delta + graph double write. Raises on SQL
+        failure (unlike the best-effort :func:`materialize.truncate_table`),
+        so a failed clear never degrades silently into an accumulating append.
+        """
+        inferred = self._ensure_companion_objects(table_name)
+        materialize.run_sql(self._client, materialize.build_truncate_sql(inferred))
+        return inferred
+
     def _ensure_companion_objects(self, table_name: str) -> str:
         """Ensure inferred TABLE + union graph VIEW exist before app writes."""
         inferred = self._writable_table_fqn(table_name)
@@ -506,7 +528,25 @@ class DeltaFlatStore(GraphDBBackend):
             raise
 
     def get_status(self, table_name: str) -> Dict[str, Any]:
-        """Return count/metadata without touching a live mapping VIEW."""
+        """Return count/metadata without touching a live mapping VIEW.
+
+        The triple count always comes from the ``…_props`` companion, whichever
+        relation (``…_graph`` union view, ``…_data`` view/table) is passed in.
+        The result carries ``count_kind``:
+
+        * ``"exact"`` — ``count`` is the ``…_props`` row count;
+        * ``"exists_only"`` — the relation has rows but the ``…_props`` count is
+          missing/empty, so ``count`` is ``0`` and must not be shown as a number;
+        * ``"empty"`` — no rows at all.
+
+        ``has_data`` is ``True`` for ``exact`` and ``exists_only``.
+
+        Only the triple *count* degrades. If the existence probe cannot read the
+        relation (timeout, permission, I/O), the error propagates on purpose:
+        callers such as ``TwinStoreCache.get_or_fetch_graph_status`` read an
+        exception as "inconclusive" (``has_data: None``, never cached). Returning
+        ``empty`` here would be cached as a confirmed absence for the whole TTL.
+        """
         validate_table_name(table_name)
         probe = self._graph_index_probe_fqn(table_name)
         status: Dict[str, Any] = {"count": 0, "last_modified": None}
@@ -515,22 +555,44 @@ class DeltaFlatStore(GraphDBBackend):
             status["last_modified"] = row.get("lastModified")
             status["path"] = row.get("path")
             status["format"] = row.get("format")
-        total = (
-            DeltaOverviewStats(self).triple_count(table_name)
-            if probe != table_name
-            else None
-        )
-        status["count"] = total if total else self._companion_has_row_count(probe)
+        total = self._triple_count_or_none(table_name)
+        if total:
+            status["count"] = int(total)
+            status["count_kind"] = "exact"
+        elif self._companion_has_rows(probe):
+            status["count_kind"] = "exists_only"
+        else:
+            status["count_kind"] = "empty"
+        status["has_data"] = status["count_kind"] != "empty"
         return status
 
-    def _companion_has_row_count(self, table_name: str) -> int:
-        """``1``/``0`` from ``LIMIT 1`` on *table_name* (already a probe FQN)."""
+    def _triple_count_or_none(self, table_name: str) -> Optional[int]:
+        """``…_props`` row count, or ``None`` when it cannot be read.
+
+        The count lookup never raises: the status page renders this value.
+        ``triple_count`` maps a missing relation to ``None``, but a timeout,
+        permission error or I/O failure on ``COUNT(*)`` would still escape, so it
+        is caught here, logged, and reported as "no count available" (the caller
+        then degrades to ``exists_only``).
+        """
+        try:
+            return DeltaOverviewStats(self).triple_count(table_name)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("triple count unavailable for %s: %s", table_name, exc)
+            return None
+
+    def _companion_has_rows(self, table_name: str) -> bool:
+        """Whether ``LIMIT 1`` on *table_name* (already a probe FQN) returns a row.
+
+        A missing relation means "no rows". Any other error is re-raised so the
+        caller sees an inconclusive probe rather than a false ``empty``.
+        """
         try:
             rows = self._client.execute_query(f"SELECT 1 FROM {table_name} LIMIT 1")
-            return 1 if rows else 0
+            return bool(rows)
         except Exception as exc:  # noqa: BLE001
             if is_missing_relation_error(exc):
-                return 0
+                return False
             raise
 
     def get_aggregate_stats(self, table_name: str) -> Dict[str, int]:

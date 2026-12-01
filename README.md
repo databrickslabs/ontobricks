@@ -2,7 +2,7 @@
   <img src="src/front/static/global/img/ontobricks-icon.svg" alt="OntoBricks Logo" width="120" height="120">
 </p>
 
-<h1 align="center">OntoBricks 0.9.3</h1>
+<h1 align="center">OntoBricks 0.9.4</h1>
 
 <p align="center">
   <strong>Turn your Databricks tables into a living knowledge graph — in four clicks.</strong>
@@ -26,6 +26,18 @@
 </p>
 
 ---
+
+### What's new in 0.9.4
+
+- **OWL axioms drive graph reasoning**: a self `propertyChain` makes a property transitive and `owl:inverseOf` expands to the missing reverse triples (SQL `NOT EXISTS`, Delta and Lakebase; Neo4j logs a no-op).
+- **Rule outputs are fully materialised**: SWRL / Decision Table / Aggregate triples with literal objects are no longer dropped, and Aggregate rules now type their *Result entity*.
+- **Views-only triple count is accurate**: the Build page and status badge report the real `…_props` count instead of `Triples: 1` (#250).
+- **No more double-written inferences** on Lakehouse when both *Write to Delta* and *Append to graph* target the `…_inferred` table.
+- **Cohort designer can't take the app down**: live counters, path trace and sample values are bounded on large graphs (above 100k triples they show `—` instead of loading the whole graph) — fixes the 502 storms from #248.
+- **Graph Chat honours the Depth setting** and reports truncated or partial results instead of presenting them as complete (#252).
+- **Housekeeping**: refreshed `CONTRIBUTORS.md` and third-party licenses (`owlrl` W3C license corrected).
+
+Full details are in the [Release Notes](releases/ReleaseNotes_V0.9.4.md). Product direction: [Roadmap December 2026](releases/Roadmap_2026-12.md).
 
 ### What's new in 0.9.3
 

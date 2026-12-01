@@ -2,11 +2,13 @@
 
 from unittest.mock import MagicMock
 
+import pytest
 from back.core.graphdb.delta.DeltaFlatStore import DeltaFlatStore
 
 GRAPH = "cat.sch.triplestore_mydomain_V1_graph"
 SEARCH = "cat.sch.triplestore_mydomain_V1_entity_search"
 DATA = "cat.sch.triplestore_mydomain_V1_data"
+PROPS = "cat.sch.triplestore_mydomain_V1_props"
 
 
 def _domain():
@@ -89,12 +91,37 @@ class TestZeroCopyDataView:
         assert probed["has_data"] is True
         assert probed["error"] is None
 
-    def test_data_view_status_has_no_delta_detail_and_no_full_count(self):
+    def test_data_view_status_counts_props_and_never_counts_the_view(self):
+        """Regression #250: views-only ``…_data`` status showed ``Triples: 1``."""
         client = MagicMock()
+        client.sql = None
 
         def _query(sql):
             if sql == f"DESCRIBE DETAIL {DATA}":
                 raise RuntimeError(_VIEW_ERROR)
+            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+                return [{"cnt": 881669}]
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = DeltaFlatStore(client, domain=_domain())
+
+        status = store.get_status(DATA)
+        assert status["count"] == 881669
+        assert status["count_kind"] == "exact"
+        assert status["has_data"] is True
+        assert status.get("format") is None
+        assert not any(f"FROM {DATA}" in sql for sql in _sqls(client))
+
+    def test_data_view_status_without_props_is_exists_only(self):
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {DATA}":
+                raise RuntimeError(_VIEW_ERROR)
+            if "_props" in sql:
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: props")
             if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
                 return [{"1": 1}]
             raise AssertionError(f"unexpected SQL: {sql}")
@@ -103,35 +130,108 @@ class TestZeroCopyDataView:
         store = DeltaFlatStore(client, domain=_domain())
 
         status = store.get_status(DATA)
-        assert status["count"] == 1
-        assert status.get("format") is None
-        assert not any("COUNT(" in sql for sql in _sqls(client))
+        assert status["count"] == 0  # never the old ``1`` sentinel
+        assert status["count_kind"] == "exists_only"
+        assert status["has_data"] is True
+
+    def test_count_failure_degrades_to_exists_only_and_does_not_raise(self):
+        """A timeout / I/O error on ``COUNT(*)`` must not escape ``get_status``.
+
+        Regression guard from the #250 PR review (#288): the count lookup is
+        wrapped so a status probe degrades instead of failing the page.
+        """
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {DATA}":
+                raise RuntimeError(_VIEW_ERROR)
+            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+                raise RuntimeError("TIMEOUT: statement exceeded 600s")
+            if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
+                return [{"1": 1}]
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = DeltaFlatStore(client, domain=_domain())
+
+        status = store.get_status(DATA)
+        assert status["count"] == 0
+        assert status["count_kind"] == "exists_only"
+        assert status["has_data"] is True
+
+    def test_unreadable_probe_raises_instead_of_reporting_empty(self):
+        """Only the count degrades. A probe timeout must not become a false ``empty``.
+
+        ``TwinStoreCache.get_or_fetch_graph_status`` treats the exception as
+        inconclusive (``has_data: None``, not cached). Returning ``empty`` here
+        would be cached as a confirmed absence for the whole TTL.
+        """
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {DATA}":
+                raise RuntimeError(_VIEW_ERROR)
+            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+                raise RuntimeError("TIMEOUT: statement exceeded 600s")
+            if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
+                raise RuntimeError("TIMEOUT: statement exceeded 600s")
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = DeltaFlatStore(client, domain=_domain())
+
+        with pytest.raises(RuntimeError, match="TIMEOUT"):
+            store.get_status(DATA)
+
+    def test_empty_relation_status_is_empty(self):
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {DATA}":
+                raise RuntimeError(_VIEW_ERROR)
+            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+                return [{"cnt": 0}]
+            if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
+                return []
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = DeltaFlatStore(client, domain=_domain())
+
+        status = store.get_status(DATA)
+        assert status["count"] == 0
+        assert status["count_kind"] == "empty"
+        assert status["has_data"] is False
 
 
 class TestDeltaGetStatusAvoidsFullCount:
-    def test_data_table_status_does_not_count_star(self):
+    def test_data_table_status_counts_props_not_the_table(self):
         client = MagicMock()
+        client.sql = None
 
         def _query(sql):
             if sql == f"DESCRIBE DETAIL {DATA}":
                 return [
                     {
                         "format": "delta",
-                        "numRecords": 42,
                         "lastModified": "2026-10-15",
                         "path": "s3://x",
                     }
                 ]
-            if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
-                return [{"1": 1}]
+            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+                return [{"cnt": 42}]
             raise AssertionError(f"unexpected SQL: {sql}")
 
         client.execute_query.side_effect = _query
         store = DeltaFlatStore(client, domain=_domain())
 
         status = store.get_status(DATA)
-        assert status["count"] == 1
-        assert not any("COUNT(" in sql for sql in _sqls(client))
+        assert status["count"] == 42
+        assert status["count_kind"] == "exact"
+        assert not any(f"FROM {DATA}" in sql for sql in _sqls(client))
 
     def test_graph_status_counts_props_and_never_touches_the_view(self):
         client = MagicMock()
@@ -152,6 +252,7 @@ class TestDeltaGetStatusAvoidsFullCount:
 
         status = store.get_status(GRAPH)
         assert status["count"] == 1234
+        assert status["count_kind"] == "exact"
         assert not any(GRAPH in sql for sql in _sqls(client))
 
     def test_graph_status_falls_back_to_limit_1_without_props(self):
@@ -172,4 +273,7 @@ class TestDeltaGetStatusAvoidsFullCount:
         client.execute_query.side_effect = _query
         store = DeltaFlatStore(client, domain=_domain())
 
-        assert store.get_status(GRAPH)["count"] == 1
+        status = store.get_status(GRAPH)
+        assert status["count"] == 0
+        assert status["count_kind"] == "exists_only"
+        assert status["has_data"] is True
