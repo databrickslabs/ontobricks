@@ -84,3 +84,29 @@ Modified files:
 
 Tests: docs-only change; last full run `uv run --frozen pytest -q -m "not scenario"`
 -> 9796 passed, 337 skipped, 8 deselected.
+
+## fix(#250): status triple count must never raise (guard from PR #288)
+
+Context: review of PR #288 (gem3match-dev) showed the #250 fix on this branch
+had the same gap the PR reviewer flagged: with the `…_props` count now read for
+every relation name (`…_data` included), a timeout, permission error or I/O
+failure on `COUNT(*)` of `…_props` escaped `get_status`, where the old code
+returned a sentinel without touching a table. PR #288 carried the right guard;
+this folds it into the `count_kind` design and supersedes the PR.
+
+Changes:
+1. src/back/core/graphdb/delta/DeltaFlatStore.py — `_triple_count_or_none` wraps
+   the `…_props` count, logs a warning and returns `None` on any exception;
+   `get_status` then degrades to `exists_only` / `empty` instead of raising.
+2. tests/units/graphdb/delta/test_delta_status_probe.py — regression test for a
+   `COUNT(*)` timeout on the views-only `…_data` relation (no raise,
+   `exists_only`). Verified it fails when the guard is removed.
+
+Credit: guard and test scenario by Long Chengjiao (gem3match-dev), PR #288.
+
+Modified files:
+- src/back/core/graphdb/delta/DeltaFlatStore.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+- changelogs/v0.9.4/benoitcayladbx_2026-12-01.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9797 passed, 337 skipped, 8 deselected.
