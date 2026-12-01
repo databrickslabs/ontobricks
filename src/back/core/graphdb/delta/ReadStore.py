@@ -279,7 +279,19 @@ class ReadStore:
             raise
 
     def get_status(self, table_name: str) -> Dict[str, Any]:
-        """Return count/metadata without touching a live mapping VIEW."""
+        """Return count/metadata without touching a live mapping VIEW.
+
+        The triple count always comes from the ``…_props`` companion, whichever
+        relation (``…_graph`` union view, ``…_data`` view/table) is passed in.
+        The result carries ``count_kind``:
+
+        * ``"exact"`` — ``count`` is the ``…_props`` row count;
+        * ``"exists_only"`` — the relation has rows but the ``…_props`` count is
+          missing/empty, so ``count`` is ``0`` and must not be shown as a number;
+        * ``"empty"`` — no rows at all.
+
+        ``has_data`` is ``True`` for ``exact`` and ``exists_only``.
+        """
         validate_table_name(table_name)
         probe = self._graph_index_probe_fqn(table_name)
         status: Dict[str, Any] = {"count": 0, "last_modified": None}
@@ -288,22 +300,25 @@ class ReadStore:
             status["last_modified"] = row.get("lastModified")
             status["path"] = row.get("path")
             status["format"] = row.get("format")
-        total = (
-            OverviewStats(self).triple_count(table_name)
-            if probe != table_name
-            else None
-        )
-        status["count"] = total if total else self._companion_has_row_count(probe)
+        total = OverviewStats(self).triple_count(table_name)
+        if total:
+            status["count"] = int(total)
+            status["count_kind"] = "exact"
+        elif self._companion_has_rows(probe):
+            status["count_kind"] = "exists_only"
+        else:
+            status["count_kind"] = "empty"
+        status["has_data"] = status["count_kind"] != "empty"
         return status
 
-    def _companion_has_row_count(self, table_name: str) -> int:
-        """``1``/``0`` from ``LIMIT 1`` on *table_name* (already a probe FQN)."""
+    def _companion_has_rows(self, table_name: str) -> bool:
+        """Whether ``LIMIT 1`` on *table_name* (already a probe FQN) returns a row."""
         try:
             rows = self._client.execute_query(f"SELECT 1 FROM {table_name} LIMIT 1")
-            return 1 if rows else 0
+            return bool(rows)
         except Exception as exc:  # noqa: BLE001
             if is_missing_relation_error(exc):
-                return 0
+                return False
             raise
 
     def get_aggregate_stats(self, table_name: str) -> Dict[str, int]:

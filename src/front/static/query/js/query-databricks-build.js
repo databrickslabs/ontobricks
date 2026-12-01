@@ -299,16 +299,22 @@ async function loadDatabricksBuildInfo() {
         const ts = data.triplestore_status || {};
         dbxGraphHasData = !!(ts.has_data);
         const count = ts.count != null ? ts.count : 0;
+        // "exists_only": the relation has rows but no triple count is available
+        // (e.g. the …_props companion is missing) — never show a placeholder number.
+        const countUnavailable = ts.count_kind === 'exists_only';
         const statusCard = document.getElementById('dbxBuildStatusCard');
         if (statusCard) {
             const exists = ts.exists ? 'Yes' : 'No';
             const icon = isViewMode ? 'bi-eye' : 'bi-table';
             const title = isViewMode ? 'View status' : 'Delta table status';
+            const triples = countUnavailable
+                ? '<span class="text-warning">count not available — refresh the search cache</span>'
+                : '<strong>' + count + '</strong>';
             statusCard.innerHTML =
                 '<h6 class="fw-semibold mb-2"><i class="bi ' + icon + ' me-1"></i>' + title + '</h6>' +
-                '<div class="small">Exists: ' + exists + ' · Triples: <strong>' + count + '</strong></div>' +
+                '<div class="small">Exists: ' + exists + ' · Triples: ' + triples + '</div>' +
                 (isViewMode
-                    ? '<div class="small text-muted mt-1">No triples are copied — this count is a live query.</div>'
+                    ? '<div class="small text-muted mt-1">No triples are copied — the count is read from the search cache.</div>'
                     : '');
         }
 
@@ -322,7 +328,9 @@ async function loadDatabricksBuildInfo() {
             // engine, which is not the same as an empty graph.
             statusText.textContent = ts.has_data === null
                 ? 'Status unavailable'
-                : (ts.has_data ? count + ' triples loaded' : 'No data yet');
+                : (ts.has_data
+                    ? (countUnavailable ? 'Triples loaded' : count + ' triples loaded')
+                    : 'No data yet');
         }
         if (isInitialLoad) {
             dbxBuildInfoLoaded = true;

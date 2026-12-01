@@ -50,6 +50,13 @@ logger = logging.getLogger(__name__)
 SHACL_TOOL = "check_entity_shacl_facets"
 
 
+def _triples_label(status: dict) -> str:
+    """Human label for a ``/dtwin/status`` payload's triple count."""
+    if status.get("count_kind") == "exists_only":
+        return "count not available"
+    return f"{status.get('count', 0):,} triples"
+
+
 def _class_inventory_tags(cls: dict) -> list[str]:
     """Build describe_ontology inventory tags for one class."""
     tags: list[str] = []
@@ -300,7 +307,6 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             logger.warning("select_domain: could not apply tool visibility: %s", exc)
 
         has_data = data.get("has_data", False)
-        count = data.get("count", 0)
         graph_name = data.get("graph_name", "N/A")
         view_table = data.get("view_table", "N/A")
 
@@ -308,7 +314,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             f"Domain '{domain_name}' selected.",
             f"View:  {view_table}",
             f"Graph: {graph_name}",
-            f"Data:  {'Yes' if has_data else 'No'} ({count:,} triples)",
+            f"Data:  {'Yes' if has_data else 'No'} ({_triples_label(data)})",
             "",
         ]
         if hidden:
@@ -598,7 +604,6 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             return f"Could not check the graph status: {why}"
         status = data.get("reason") or "OK"
         has_data = data.get("has_data", False)
-        count = data.get("count", 0)
         graph_name = data.get("graph_name", "N/A")
         view_table = data.get("view_table", "N/A")
         return (
@@ -606,7 +611,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             f"View:    {view_table}\n"
             f"Graph:   {graph_name}\n"
             f"Status:  {status}\n"
-            f"Data:    {'Yes' if has_data else 'No'} ({count:,} triples)"
+            f"Data:    {'Yes' if has_data else 'No'} ({_triples_label(data)})"
         )
 
     # ── Tools — GraphQL queries ─────────────────────────────────────

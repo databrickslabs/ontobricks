@@ -1,0 +1,40 @@
+
+## fix(#250): views-only Lakehouse status reports the real triple count
+
+Context: port of the 0.9.4 fix for GitHub issue #250 to the 0.10.0 line. After a
+views-only Lakehouse build the Build page showed "Triples: 1" although the build
+had written 881,669 triples. `ReadStore.get_status` only counted the `…_props`
+companion when the probed name ended in `_graph`; for the `…_data` relation it
+skipped the count and returned the `SELECT 1 … LIMIT 1` existence marker, which
+the UI displayed as a count. On 0.10.0 the `…_data` relation is asserted-only, so
+`props_table_id` routes it to `…_asserted_props`; that routing is kept.
+
+Changes:
+1. src/back/core/graphdb/delta/ReadStore.py — `get_status` always counts the
+   props companion (via `OverviewStats.triple_count`, no probe gate) and returns
+   `count_kind` (`exact` / `exists_only` / `empty`) plus `has_data`; the `1`
+   sentinel is removed (`_companion_has_row_count` -> `_companion_has_rows`).
+   Shared by ViewStore and MaterializedStore.
+2. src/back/core/graphdb/delta/health.py — `probe_table_status` propagates
+   `count_kind` and `has_data`.
+3. src/api/routers/digitaltwin.py — `StatusResponse` gains `count_kind`;
+   `/dtwin/status` uses the store's `has_data`.
+4. src/front/static/query/js/query-databricks-build.js — status card and header
+   badge show "count not available — refresh the search cache" for `exists_only`;
+   removed the incorrect "this count is a live query" hint.
+5. src/mcp-server/server/tools.py — `_triples_label` helper; MCP status text says
+   "count not available" for `exists_only` instead of "0 triples".
+6. tests/units/graphdb/delta/test_delta_status_probe.py — replaced the `count == 1`
+   assertions with regression tests (exact, exists_only, empty, table mode). The
+   views-only `…_data` tests expect the `…_asserted_props` companion.
+
+Modified files:
+- src/back/core/graphdb/delta/ReadStore.py
+- src/back/core/graphdb/delta/health.py
+- src/api/routers/digitaltwin.py
+- src/front/static/query/js/query-databricks-build.js
+- src/mcp-server/server/tools.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 12635 passed, 335 skipped, 8 deselected.
