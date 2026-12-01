@@ -537,13 +537,35 @@ class DeltaFlatStore(GraphDBBackend):
             status["last_modified"] = row.get("lastModified")
             status["path"] = row.get("path")
             status["format"] = row.get("format")
-        total = (
-            DeltaOverviewStats(self).triple_count(table_name)
-            if probe != table_name
-            else None
-        )
+        # Count ``…_props`` whenever it exists: it is a physical Delta table, so
+        # ``COUNT(*)`` is answered from file metadata and costs no scan. The old
+        # ``probe != table_name`` guard skipped this for every table whose name
+        # does not end in ``_graph`` (``…_data``, for instance), which made the
+        # status report the ``LIMIT 1`` sentinel ``1`` instead of the real count.
+        #
+        # ``props_select`` only keeps triples whose subject has an ``rdf:type``,
+        # so this count approximates the build total rather than matching it
+        # exactly, and it is stale while the cache is still being rebuilt.
+        total = self._triple_count_or_none(table_name)
         status["count"] = total if total else self._companion_has_row_count(probe)
         return status
+
+    def _triple_count_or_none(self, table_name: str) -> Optional[int]:
+        """``…_props`` row count, or ``None`` when it cannot be read.
+
+        The count lookup never raises: the status page renders this value, and
+        before the guard was dropped every non-``_graph`` name was answered by
+        the ``LIMIT 1`` sentinel without touching a table. ``_count_star`` maps
+        a missing relation to ``None``; a timeout, permission error or I/O
+        failure on ``COUNT(*)`` would still escape, so it is caught here and
+        reported as "no count available" instead of breaking the page.
+        """
+
+        try:
+            return DeltaOverviewStats(self).triple_count(table_name)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("triple count unavailable for %s: %s", table_name, exc)
+            return None
 
     def _companion_has_row_count(self, table_name: str) -> int:
         """``1``/``0`` from ``LIMIT 1`` on *table_name* (already a probe FQN)."""

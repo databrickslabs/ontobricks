@@ -1,0 +1,44 @@
+## Report the real triple count for `…_data`, not the `LIMIT 1` sentinel
+
+Context: `DeltaFlatStore.get_status` only consulted
+`DeltaOverviewStats.triple_count` when the incoming table name ended in
+`_graph`. For every other name — including the `…_data` relation the build page
+probes through `probe_from_client` — the count fell through to
+`SELECT 1 … LIMIT 1`, so a build that had just reported 881,669 triples was
+shown as `Triples: 1` on the status card (#250).
+
+The guard existed so a status probe never scans the pass-through graph VIEW.
+That concern does not apply: `triple_count` counts `…_props`, a physical Delta
+table, where `COUNT(*)` is answered from file metadata.
+
+Changes:
+
+1. src/back/core/graphdb/delta/DeltaFlatStore.py
+   `get_status` calls `triple_count` for every table name instead of only for
+   `…_graph`. Added `_triple_count_or_none`, which wraps the call and logs a
+   warning on any exception, so a timeout or I/O error on `COUNT(*)` still
+   yields the sentinel rather than escaping a status probe — the behaviour
+   every non-`_graph` name had before the guard was removed.
+2. tests/units/graphdb/delta/test_delta_status_probe.py
+   Two tests asserted the old sentinel and so encoded the bug as the
+   expectation; both now assert the props row count and keep the
+   "never scan the data relation" intent with an exact-match SQL assertion.
+   Added `TestIssue250DataTableTripleCount` covering a missing props companion
+   (views-only with the cache disabled or pending) and a failing `COUNT(*)`.
+
+Limitation: `…_props` only exists once the graph/search cache has been built,
+and `props_select` keeps only triples whose subject has an `rdf:type`, so the
+reported value approximates the build total rather than matching it exactly,
+and is stale while the cache is being rebuilt. The Explorer half of #250
+(attribute search returning no entities) is not addressed here.
+
+Modified files:
+- src/back/core/graphdb/delta/DeltaFlatStore.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+
+Test result: a targeted harness that runs the extracted methods against a
+mocked warehouse client passes all four cases — `…_data` with props=881669
+reports 881669, `…_graph` with props=1234 reports 1234, a missing props
+companion reports 1, and a `COUNT(*)` timeout reports 1 instead of raising.
+`uv run --frozen pytest -q -m "not scenario"` output will replace this
+paragraph once the workflow runs on this branch.

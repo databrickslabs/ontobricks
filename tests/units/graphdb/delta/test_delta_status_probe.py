@@ -89,12 +89,21 @@ class TestZeroCopyDataView:
         assert probed["has_data"] is True
         assert probed["error"] is None
 
-    def test_data_view_status_has_no_delta_detail_and_no_full_count(self):
+    def test_data_view_status_reports_props_count_not_the_limit_sentinel(self):
+        """``…_data`` as a zero-copy VIEW still has a physical ``…_props`` table.
+
+        The status must report that table's row count. Counting ``…_props`` is
+        metadata-only; counting ``…_data`` itself would scan the view, and this
+        test still guards against that.
+        """
         client = MagicMock()
+        props = "cat.sch.triplestore_mydomain_V1_props"
 
         def _query(sql):
             if sql == f"DESCRIBE DETAIL {DATA}":
                 raise RuntimeError(_VIEW_ERROR)
+            if sql == f"SELECT COUNT(*) AS cnt FROM {props}":
+                return [{"cnt": 881669}]
             if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
                 return [{"1": 1}]
             raise AssertionError(f"unexpected SQL: {sql}")
@@ -103,14 +112,27 @@ class TestZeroCopyDataView:
         store = DeltaFlatStore(client, domain=_domain())
 
         status = store.get_status(DATA)
-        assert status["count"] == 1
+        assert status["count"] == 881669
         assert status.get("format") is None
-        assert not any("COUNT(" in sql for sql in _sqls(client))
+        # exact match: `…_data_props` is a different table and must still be allowed
+        assert not any(
+            sql.strip() == f"SELECT COUNT(*) AS cnt FROM {DATA}"
+            for sql in _sqls(client)
+        )
 
 
 class TestDeltaGetStatusAvoidsFullCount:
-    def test_data_table_status_does_not_count_star(self):
+    def test_data_table_status_counts_props_and_never_scans_the_data_table(self):
+        """Count the props companion, not the data relation.
+
+        ``DESCRIBE DETAIL`` on a Delta table exposes ``numRecords``, but for a
+        zero-copy ``…_data`` view it is either absent or stale, so the old code
+        fell back to the ``LIMIT 1`` sentinel. Reading ``…_props`` instead keeps
+        the count metadata-only — it is a physical table — and approximates what
+        the build pipeline reports.
+        """
         client = MagicMock()
+        props = "cat.sch.triplestore_mydomain_V1_props"
 
         def _query(sql):
             if sql == f"DESCRIBE DETAIL {DATA}":
@@ -122,6 +144,8 @@ class TestDeltaGetStatusAvoidsFullCount:
                         "path": "s3://x",
                     }
                 ]
+            if sql == f"SELECT COUNT(*) AS cnt FROM {props}":
+                return [{"cnt": 42}]
             if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
                 return [{"1": 1}]
             raise AssertionError(f"unexpected SQL: {sql}")
@@ -130,8 +154,12 @@ class TestDeltaGetStatusAvoidsFullCount:
         store = DeltaFlatStore(client, domain=_domain())
 
         status = store.get_status(DATA)
-        assert status["count"] == 1
-        assert not any("COUNT(" in sql for sql in _sqls(client))
+        assert status["count"] == 42
+        # exact match: `…_data_props` is a different table and must still be allowed
+        assert not any(
+            sql.strip() == f"SELECT COUNT(*) AS cnt FROM {DATA}"
+            for sql in _sqls(client)
+        )
 
     def test_graph_status_counts_props_and_never_touches_the_view(self):
         client = MagicMock()
@@ -173,3 +201,51 @@ class TestDeltaGetStatusAvoidsFullCount:
         store = DeltaFlatStore(client, domain=_domain())
 
         assert store.get_status(GRAPH)["count"] == 1
+
+
+class TestIssue250DataTableTripleCount:
+    """Regression for the views-only build reporting ``Triples: 1``.
+
+    A ``…_data`` relation (table or zero-copy view) whose ``…_props`` companion
+    holds rows must report that row count. When the props companion does not
+    exist — a views-only domain with the graph/search cache disabled or still
+    being built — the ``LIMIT 1`` sentinel remains the answer, and the status
+    page says ``1`` rather than failing.
+    """
+
+    def test_missing_props_still_falls_back_to_the_sentinel(self):
+        """No ``…_props`` yet: report the sentinel, do not raise."""
+        client = MagicMock()
+
+        def _query(sql):
+            if sql.startswith("DESCRIBE DETAIL"):
+                return [{"format": "delta"}]
+            if "_props" in sql:
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: props")
+            if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
+                return [{"1": 1}]
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = DeltaFlatStore(client, domain=_domain())
+
+        assert store.get_status(DATA)["count"] == 1
+
+    def test_count_failure_falls_back_to_the_sentinel(self):
+        """A timeout or I/O error on ``COUNT(*)`` must not escape ``get_status``."""
+        client = MagicMock()
+        props = "cat.sch.triplestore_mydomain_V1_props"
+
+        def _query(sql):
+            if sql.startswith("DESCRIBE DETAIL"):
+                return [{"format": "delta"}]
+            if sql == f"SELECT COUNT(*) AS cnt FROM {props}":
+                raise RuntimeError("TIMEOUT: statement exceeded 600s")
+            if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
+                return [{"1": 1}]
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = DeltaFlatStore(client, domain=_domain())
+
+        assert store.get_status(DATA)["count"] == 1
