@@ -110,3 +110,24 @@ Modified files:
 - changelogs/v0.9.4/benoitcayladbx_2026-12-01.log
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9797 passed, 337 skipped, 8 deselected.
+
+## docs: 0.9.4 release notes and README for the #250 status fix
+
+Context: the #250 status fix and its timeout guard (PR #288) are now on 0.9.4.
+The release notes still reported 9796 tests and did not mention the guard; the
+README "What's new in 0.9.4" list did not mention the fix.
+
+Changes:
+1. releases/ReleaseNotes_V0.9.4.md — test status updated to 9797 passed; the
+   views-only triple count entry now states that the count lookup never raises
+   and credits PR #288 (@gem3match-dev).
+2. README.md — "What's new in 0.9.4" gains a bullet for the accurate
+   views-only triple count (#250).
+
+Modified files:
+- releases/ReleaseNotes_V0.9.4.md
+- README.md
+- changelogs/v0.9.4/benoitcayladbx_2026-12-01.log
+
+Tests: docs-only change; last run on this branch `uv run --frozen pytest -q -m "not scenario"`
+-> 9797 passed, 337 skipped, 8 deselected.

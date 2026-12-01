@@ -2,7 +2,7 @@
 
 **Release window:** November 2026<br>
 **Type:** Patch release (v0.9.3 → v0.9.4)<br>
-**Test status:** `uv run --frozen pytest -q -m "not scenario"`: 9796 passed, 337 skipped, 8 deselected.
+**Test status:** `uv run --frozen pytest -q -m "not scenario"`: 9797 passed, 337 skipped, 8 deselected.
 
 This release is a patch on v0.9.3. It makes business-rule and OWL-axiom
 reasoning actually reach the graph (axiom-driven transitivity and inverse
@@ -52,6 +52,10 @@ setting. No registry schema migration and no breaking MCP tool names.
   views-only build that had written 881,669 triples. The count is now read from the
   `…_props` companion whatever relation is probed, and if it is genuinely unavailable
   the UI says *count not available* instead of showing a placeholder number.
+  The count lookup never raises: a timeout, permission or I/O error on the count
+  degrades to *count not available* and logs a warning. The timeout guard was
+  contributed in [PR #288](https://github.com/databrickslabs/ontobricks/pull/288)
+  by @gem3match-dev.
   ([#250](https://github.com/databrickslabs/ontobricks/issues/250))
 
 ---
