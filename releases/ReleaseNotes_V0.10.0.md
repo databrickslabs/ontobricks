@@ -1,7 +1,7 @@
 # OntoBricks — Release Notes V0.10.0
 
 **Release window:** October 22 – November 20, 2026<br>
-**Test status:** all changes shipped with the non-scenario suite green: 11091 passed, 334 skipped, 8 deselected (up from 9518 passed on the first v0.10.0 change).
+**Test status:** all changes shipped with the non-scenario suite green: 12636 passed, 335 skipped, 8 deselected (up from 9518 passed on the first v0.10.0 change).
 
 ---
 
@@ -162,6 +162,7 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 
 ## Bug Fixes (selected)
 
+- Fixed the views-only Lakehouse status showing `Triples: 1` after a build that wrote the full triple count. The status now reads the `…_props` count, degrades to *count not available* instead of a placeholder number, and never raises on a failed count (#250; guard from PR #288 by @gem3match-dev).
 - Fixed the ontology Generate truncation loop in paged Stage-3 completion (#173).
 - Fixed SWRL / IF-THEN built-in atoms over datatype properties in inference, materialization, and Lakebase.
 - Fixed the Studio Group and View dropdown edit-pencil border alignment.

@@ -64,3 +64,22 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 12636 passed, 335 skipped, 8 deselected.
+
+## docs: 0.10.0 release notes for the #250 status fix
+
+Context: the #250 status fix and its timeout guard (PR #288) are on 0.10.0. The
+release notes had no bug-fix entry for it and a stale test count (11091 passed).
+
+Changes:
+1. releases/ReleaseNotes_V0.10.0.md — "Bug Fixes (selected)" gains an entry for
+   the views-only triple count and the never-raising count lookup (#250; PR #288
+   by @gem3match-dev).
+2. releases/ReleaseNotes_V0.10.0.md — test status updated to 12636 passed,
+   335 skipped, 8 deselected.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Tests: docs-only change; last run on this branch `uv run --frozen pytest -q -m "not scenario"`
+-> 12636 passed, 335 skipped, 8 deselected.
