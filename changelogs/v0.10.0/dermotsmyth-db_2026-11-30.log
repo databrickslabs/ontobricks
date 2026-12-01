@@ -1,0 +1,45 @@
+## Marketplace: publish workflow (marketplace branch + tag)
+
+Context: A Databricks Marketplace listing installs the app from a subfolder of
+a tagged commit, so each published version needs a commit that holds only the
+assembled `ontobricks/` folder, tagged for the listing to pin. This was the
+last engineering step before a test listing (PLAN.md Task 4). The logic lives
+in a standard-library script, so maintainers can run it locally. That matters
+because GitHub offers manual workflow runs only once the workflow is on the
+default branch. The workflow is a thin wrapper around the script.
+
+Changes:
+
+1. scripts/marketplace/publish.py (new)
+   Assembles the app folder and builds the commit with git plumbing (a
+   temporary index, then commit-tree on top of the fetched `marketplace` tip;
+   no checkout, no local branch). It tags `marketplace-v<version>` and pushes
+   only with --push. It refuses malformed versions, a version that doesn't
+   match the checkout's pyproject.toml (pre-release suffixes allowed), and
+   any existing tag (listings pin tags). The commit message records the
+   source commit. A dry run leaves the repository untouched.
+2. .github/workflows/marketplace-publish.yml (new)
+   Runs on published releases (pushes `marketplace-<release tag>`) and by hand
+   (ref + version, a dry run unless `push` is ticked). `contents: write` is
+   scoped to the job, inputs reach the shell only through env, and runs are
+   serialised by a concurrency group.
+3. tests/units/scripts/test_marketplace_publish.py (new)
+   Version rules and the workflow contract (unit), plus real git behaviour
+   against a bare origin (integration): first publish, history, tag push, no
+   overwrite, a dry run with no trace, and the source commit recorded.
+4. marketplace/README.md
+   "Cutting a Marketplace release" now covers the workflow, a pre-release test
+   listing (v0.10.0-rc1), the local script, and the default-branch caveat.
+
+Modified files:
+- scripts/marketplace/publish.py
+- .github/workflows/marketplace-publish.yml
+- tests/units/scripts/test_marketplace_publish.py
+- marketplace/README.md
+
+Tests: uv run --frozen pytest -q -m "not scenario" --deselect tests/units/api/test_routes.py::TestHealthRoutes --deselect tests/units/core/test_health.py::TestRunReadinessChecks → 12436 passed, 336 skipped, 13 deselected in 96.5s.
+Live dry run against databrickslabs/ontobricks from 0.10.0 (23bbc07b),
+`--version v0.10.0-rc1`: commit f40c526b with only README.md + ontobricks/
+(867 files, no .env, caches or MCP server), no parent (first publish), the
+manifest with postgres_spec and the sql + apps scopes; nothing pushed, and no
+local tag or branch left.
