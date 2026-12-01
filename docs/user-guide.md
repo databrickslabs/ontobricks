@@ -1092,10 +1092,12 @@ Click **Build** in the sidebar to manage your triple store:
 |---|---|---|
 | Badge | **TABLE · materialized copy** | **VIEW · no data copy** |
 | What Build does | Copies the gateway output into the Delta table | Refreshes the gateway definition; copies nothing |
-| Triple count shown | Stored row count, as of the last build | A live query against your source tables |
+| Triple count shown | Row count of a search-cache property companion (approximate, see below) | Row count of a search-cache property companion (approximate, see below) |
 | Freshness | Point-in-time snapshot — rebuild to refresh | Always reflects current source data |
 
 In both modes `…_overrides` stays a Delta table, so edits, reasoning and cohort writes are unaffected.
+
+**Where the triple count comes from.** The status card and the header badge read the row count of a search-cache property companion in both modes (`_asserted_props` for the mapped `…_data` relation, `_props` for the full graph), so the page never re-runs the mapping SQL. The number approximates the build total: the companions keep only triples whose subject has an `rdf:type`, and they are stale while the cache is being rebuilt. If the relation has rows but the companion count is missing or cannot be read (for example the Search cache is off or has not been built yet), the card reads **count not available — refresh the search cache** instead of a number, and the badge reads **Triples loaded**. **Refresh cache** rebuilds the companions.
 
 **Cache tab.** The Build page has a **Cache** tab (after Overrides) for Search cache. It shows whether the cache is **On** or **Off**, the state (**Ready** or **Refresh required**), **Cache updated** (last companion rebuild, or the Build that first created them), and one row per companion table (adjacency out/in, properties, entity search). Use **Activate / deactivate** to open Context Settings → Search cache, and **Refresh cache** (also in the Build page ⋮ menu) to rebuild the companions. Neo4j domains show a notice instead.
 

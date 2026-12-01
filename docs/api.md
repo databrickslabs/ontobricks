@@ -783,7 +783,7 @@ Returns a comprehensive readiness status including ontology, metadata, and mappi
 
 #### `GET /api/v1/digitaltwin/status`
 
-Check backend type, table name, data availability, and triple count.
+Check backend type, table name, data availability, and triple count. The response includes `count_kind`: `exact` (`count` is the real triple count), `exists_only` (the graph has rows but no count is available, for example the search cache is not built yet; `count` is `0` and should not be shown as a number) or `empty` (no rows). `has_data` is `true` for `exact` and `exists_only`.
 
 **Parameters:**
 - `project_name` (query, optional): Domain name in the registry
@@ -2714,6 +2714,7 @@ GET /dtwin/sync/status
   "success": true,
   "has_data": true,
   "count": 1500,
+  "count_kind": "exact",
   "last_modified": "2026-02-15 14:32:10"
 }
 ```
@@ -3051,7 +3052,7 @@ GET /api/v1/digitaltwin/status
 
 **Query Parameters:** `project_name` (optional)
 
-Check backend type, table name, data availability, and triple count.
+Check backend type, table name, data availability, and triple count. The response includes `count_kind`: `exact` (`count` is the real triple count), `exists_only` (the graph has rows but no count is available, for example the search cache is not built yet; `count` is `0` and should not be shown as a number) or `empty` (no rows). `has_data` is `true` for `exact` and `exists_only`.
 
 #### Ontology (OWL)
 

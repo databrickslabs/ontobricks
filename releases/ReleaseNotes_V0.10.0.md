@@ -156,6 +156,7 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 - `docs/mcp.md` — Genie One connection setup delegated to official Databricks documentation, plus MCP example scripts moved to `resources/examples`.
 - Help Center, Starter Guide, `docs/api.md`, and `README.md` (Ontology Studio screenshot) refreshed; third-party licenses updated; `CONTRIBUTORS.md` credits @rickynho-rccl.
 - `docs/` removes the undocumented `registry_transfer` CLI (issue #227).
+- `docs/user-guide.md`, `docs/api.md`, and `docs/mcp.md` — where the Build triple count comes from, `count_kind` on the status endpoint, and the *count not available* wording (#250).
 - The frontend rules (`.cursor/11-frontend-design.mdc`) document the shared kebab menu, sidebar section card layout, and the Databricks button styles.
 
 ---

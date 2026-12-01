@@ -83,3 +83,29 @@ Modified files:
 
 Tests: docs-only change; last run on this branch `uv run --frozen pytest -q -m "not scenario"`
 -> 12636 passed, 335 skipped, 8 deselected.
+
+## docs: user guide, API and MCP docs for the #250 status fix
+
+Context: the same audit on the 0.10.0 line. The Views-only ("Virtual Graph (no
+copy)") triple count was documented as "a live query against your source
+tables", and the status endpoint's `count_kind` was undocumented. The Search
+cache default change is not on this branch, so it is not documented here.
+
+Changes:
+1. docs/user-guide.md — corrected the triple-count row and added a "Where the
+   triple count comes from" paragraph (`_asserted_props` for the mapped `…_data`
+   relation, `_props` for the full graph).
+2. docs/api.md — `count_kind` on the status endpoint (descriptions and example).
+3. docs/mcp.md — `select_domain` data line reads "count not available".
+4. releases/ReleaseNotes_V0.10.0.md — Documentation section lists the coverage.
+
+Modified files:
+- docs/user-guide.md
+- docs/api.md
+- docs/mcp.md
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Tests: see the result line appended below.
+
+Test result: 12636 passed, 335 skipped, 8 deselected (uv run --frozen pytest -q -m "not scenario").
