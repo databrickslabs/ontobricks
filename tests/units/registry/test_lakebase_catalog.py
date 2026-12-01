@@ -138,6 +138,38 @@ def test_list_domains_with_metadata_reports_errors(fake_psycopg):
     assert make_store(db).list_domains_with_metadata() == (False, [], "x")
 
 
+def test_list_latest_ontologies_reads_every_domain_in_one_statement(fake_psycopg):
+    db = FakeDB().on(
+        "SELECT DISTINCT ON (d.folder)",
+        rows=[
+            {"folder": "acme", "base_uri": "http://acme/", "classes": [{"name": "C"}]},
+            {"folder": "empty", "base_uri": None, "classes": None},
+        ],
+    )
+
+    ok, rows, err = make_store(db).list_latest_ontologies()
+
+    assert (ok, err) == (True, "")
+    assert rows == [
+        {"name": "acme", "ontology": {"base_uri": "http://acme/", "classes": [{"name": "C"}]}},
+        {"name": "empty", "ontology": {"base_uri": "", "classes": []}},
+    ]
+    assert len(db.calls) == 1, "one round trip for the whole registry"
+    call = db.calls[0]
+    assert call.params == (REGISTRY_ID,)
+    assert call.row_factory is DICT_ROW
+    assert "ORDER BY d.folder, string_to_array(v.version, '.')::int[] DESC" in call.sql
+    assert "COALESCE(NULLIF(v.ontology->>'base_uri', ''), d.base_uri, '')" in call.sql
+    for heavy in ("assignment", "design_layout", "metadata", "simulation"):
+        assert heavy not in call.sql
+
+
+def test_list_latest_ontologies_reports_errors(fake_psycopg):
+    db = FakeDB().on("SELECT DISTINCT ON", raises=RuntimeError("down"))
+
+    assert make_store(db).list_latest_ontologies() == (False, [], "down")
+
+
 def test_domain_exists_true_false_and_error():
     db = FakeDB().on("SELECT 1 FROM", rows=[(1,)])
     store = make_store(db)

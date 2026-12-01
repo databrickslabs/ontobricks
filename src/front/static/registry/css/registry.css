@@ -463,6 +463,18 @@
     outline-offset: 1px;
 }
 
+/* Wide-screen window: the canvas fills it, so no height handle */
+
+#bridgesFullscreenBody {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+#bridgesFullscreenBody .bridges-resize-handle {
+    display: none;
+}
+
 .virtual-link-arrow {
     color: var(--bs-success, #198754);
     font-size: 1rem;

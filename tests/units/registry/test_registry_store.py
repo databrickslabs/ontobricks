@@ -102,6 +102,21 @@ class _InMemoryStore(RegistryStore):
             )
         return ok, result, msg
 
+    def list_latest_ontologies(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+        latest: Dict[str, Tuple[List[int], Dict[str, Any]]] = {}
+        for (f, v), data in self._versions.items():
+            key = [int(p) for p in v.split(".")]
+            if f not in latest or key > latest[f][0]:
+                latest[f] = (key, data)
+        rows = []
+        for f in sorted(latest):
+            ontology = latest[f][1].get("ontology", {}) or {}
+            rows.append({"name": f, "ontology": {
+                "base_uri": ontology.get("base_uri", ""),
+                "classes": ontology.get("classes", []),
+            }})
+        return True, rows, "ok"
+
     def get_version_status(self, folder: str, version: str):
         data = self._versions.get((folder, version))
         if data is None:

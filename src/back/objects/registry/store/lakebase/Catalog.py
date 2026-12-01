@@ -128,6 +128,38 @@ class Catalog:
             logger.exception("list_domains_with_metadata failed")
             return False, [], str(exc)
 
+    def list_latest_ontologies(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+        try:
+            psycopg, dict_row = _require_psycopg()
+            with self._connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+                cur.execute(
+                    f"""
+                    SELECT DISTINCT ON (d.folder)
+                           d.folder,
+                           COALESCE(NULLIF(v.ontology->>'base_uri', ''), d.base_uri, '')
+                               AS base_uri,
+                           v.ontology->'classes' AS classes
+                    FROM {self._q(self._schema)}.domain_versions v
+                    JOIN {self._q(self._schema)}.domains d ON d.id = v.domain_id
+                    WHERE d.registry_id = %s
+                    ORDER BY d.folder, string_to_array(v.version, '.')::int[] DESC
+                    """,
+                    (self._registry(),),
+                )
+                rows = cur.fetchall()
+            return True, [
+                {
+                    "name": r["folder"],
+                    "ontology": {
+                        "base_uri": r["base_uri"] or "",
+                        "classes": r["classes"] or [],
+                    },
+                }
+                for r in rows
+            ], ""
+        except Exception as exc:  # noqa: BLE001
+            return False, [], str(exc)
+
     def domain_exists(self, folder: str) -> bool:
         try:
             with self._connect() as conn, conn.cursor() as cur:

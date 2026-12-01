@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import json
 import re
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
 from back.core.errors import InfrastructureError
@@ -1020,9 +1019,8 @@ class RegistryService:
     def list_all_bridges(self) -> Tuple[bool, List[Dict[str, Any]], str]:
         """Collect the bridges and virtual links of every domain in the registry.
 
-        Iterates over each domain
-        (via :meth:`RegistryStore.list_domain_folders`),
-        loads its latest version, and extracts
+        Reads the latest ontology of every domain in one store call
+        (:meth:`RegistryStore.list_latest_ontologies`) and extracts
         bridges from ``ontology.classes[].bridges`` and virtual links from
         the reference classes (``reference`` + ``importedFrom.domain``).
 
@@ -1032,30 +1030,26 @@ class RegistryService:
         ``target_class_name``, ``target_class_uri``, ``label``) and
         ``virtual_links`` (list of dicts with ``class``, ``class_uri``,
         ``emoji``, ``source_domain``, ``source_class_name``,
-        ``source_class_uri``). Every domain is listed, links or not.
+        ``source_class_uri``). Every domain with a version is listed, links
+        or not.
         """
-        ok, names, msg = self._store.list_domain_folders()
+        ok, rows, msg = self._store.list_latest_ontologies()
         if not ok:
             return False, [], msg
 
-        wanted = [n for n in sorted(names) if not n.startswith(".")]
-        if not wanted:
-            return True, [], ""
-
-        # One remote read per domain: run them in parallel (``map`` keeps the
-        # sorted order) so the Home canvas does not wait for N round trips.
-        with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
-            entries = list(pool.map(self._collect_domain_links, wanted))
+        entries = (
+            self._domain_links_entry(row["name"], row["ontology"])
+            for row in sorted(rows, key=lambda r: r["name"])
+            if not row["name"].startswith(".")
+        )
         return True, [e for e in entries if e is not None], ""
 
-    def _collect_domain_links(self, name: str) -> Optional[Dict[str, Any]]:
+    @staticmethod
+    def _domain_links_entry(
+        name: str, ontology: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
         """Bridges and virtual links of one domain (``None`` if unreadable)."""
         try:
-            d_ok, data, _ver, _msg = self.load_latest_domain_data(name)
-            if not d_ok:
-                return None
-
-            ontology = self._extract_latest_ontology(data)
             bridges, virtual_links = extract_domain_links(ontology)
             return {
                 "name": name,

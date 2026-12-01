@@ -347,6 +347,13 @@ class RegistryStore(ABC):
         """
 
     @abstractmethod
+    def list_latest_ontologies(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """``{name, ontology: {base_uri, classes}}`` of every domain's
+        numeric-latest version, in one read (Home "Context ecosystem").
+        Domains without versions are omitted.
+        """
+
+    @abstractmethod
     def domain_exists(self, folder: str) -> bool: ...
 
     @abstractmethod

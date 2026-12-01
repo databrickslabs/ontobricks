@@ -1254,6 +1254,8 @@ document.addEventListener('DOMContentLoaded', function () {
     let bridgesGraphModel = null;
     let bridgesLastSize = '';
     let bridgesLoadPromise = null;
+    // D3 zoom of the drawn canvas, for the wide-screen zoom buttons.
+    let bridgesZoomCtl = null;
 
     function invalidateRegistryBridges() {
         bridgesLoaded = false;
@@ -1316,6 +1318,12 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         }
         _setBridgesView(view);
+        _syncBridgesExpand(view);
+    }
+
+    function _syncBridgesExpand(view) {
+        const btn = document.getElementById('btnExpandBridges');
+        if (btn) btn.hidden = !(view === 'graph' && bridgesGraphModel && bridgesGraphModel.domainGroups.length);
     }
 
     document.getElementById('bridgesViewToggle')?.addEventListener('click', (e) => {
@@ -1456,6 +1464,44 @@ document.addEventListener('DOMContentLoaded', function () {
         }).observe(canvas);
     })();
 
+    // --- Wide screen: the live canvas moves into a fullscreen window and back ---
+    // (the ResizeObserver above re-lays it out for each size).
+
+    const bridgesModalEl = document.getElementById('bridgesFullscreenModal');
+    let bridgesHomeSlot = null;
+    let bridgesInlineHeight = '';
+
+    bridgesModalEl?.addEventListener('show.bs.modal', () => {
+        const container = _bridgesContainer();
+        const body = document.getElementById('bridgesFullscreenBody');
+        if (!container || !body || bridgesHomeSlot) return;
+        _closeBridgesVersionPopup();
+        bridgesHomeSlot = document.createComment('bridges canvas');
+        container.before(bridgesHomeSlot);
+        // The height set by the handle would cap the canvas: fill the window instead.
+        bridgesInlineHeight = container.style.height;
+        container.style.height = '';
+        body.appendChild(container);
+    });
+
+    bridgesModalEl?.addEventListener('hidden.bs.modal', () => {
+        const container = _bridgesContainer();
+        if (!container || !bridgesHomeSlot) return;
+        _closeBridgesVersionPopup();
+        bridgesHomeSlot.replaceWith(container);
+        bridgesHomeSlot = null;
+        container.style.height = bridgesInlineHeight;
+    });
+
+    bridgesModalEl?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-bridges-zoom]');
+        if (!btn || !bridgesZoomCtl) return;
+        const { svg, zoom, fit } = bridgesZoomCtl;
+        const action = btn.dataset.bridgesZoom;
+        if (action === 'fit') fit();
+        else svg.transition().duration(200).call(zoom.scaleBy, action === 'in' ? 1.3 : 1 / 1.3);
+    });
+
     // --- Layout: linked contexts cluster, isolated ones stay clear of each other ---
 
     function _layoutContexts(groups, links, width, height) {
@@ -1559,6 +1605,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Open a version: reuse the loaded one as is, otherwise run the standard load flow.
     function _openContextVersion(domainName, version, isLoaded) {
+        const wide = document.getElementById('bridgesFullscreenModal');
+        if (wide && typeof bootstrap !== 'undefined') bootstrap.Modal.getInstance(wide)?.hide();
         if (isLoaded) {
             if (typeof navigateToDomainGeneral === 'function') navigateToDomainGeneral();
             else window.location.href = '/domain/?section=home';
@@ -1583,7 +1631,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 escapeHtml(domainName) + '</div>' +
             '<div class="bridges-version-popup-body text-muted small">' +
                 '<span class="spinner-border spinner-border-sm me-1"></span> Loading versions...</div>';
-        document.body.appendChild(popup);
+        // Inside the wide-screen window, so its focus trap leaves the picker usable.
+        (anchor.closest('.modal') || document.body).appendChild(popup);
         _bridgesPopup = popup;
         _bridgesPopupDomain = domainName;
         _bridgesPopupAnchor = anchor;
@@ -1658,6 +1707,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!container) return;
         _closeBridgesVersionPopup();
         container.innerHTML = '';
+        bridgesZoomCtl = null;
 
         const width = container.clientWidth || container.getBoundingClientRect().width || 900;
         const height = container.clientHeight || container.getBoundingClientRect().height || 600;
@@ -1896,7 +1946,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
 
         // Fit the diagram into the viewport
-        requestAnimationFrame(() => {
+        const fit = () => {
             const bounds = g.node().getBBox();
             if (bounds.width > 0 && bounds.height > 0) {
                 const pad = 50;
@@ -1909,7 +1959,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 const ty = height / 2 - (bounds.y + bounds.height / 2) * scale;
                 svg.call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
             }
-        });
+        };
+        bridgesZoomCtl = { svg, zoom, fit };
+        requestAnimationFrame(fit);
 
         // Hover: highlight connected entities and edges
         entityG.selectAll('.bridges-entity-node')
@@ -1965,6 +2017,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (status) status.style.display = 'none';
         if (graphContainer) graphContainer.style.display = 'none';
         if (toggle) toggle.style.display = 'none';
+        _syncBridgesExpand(null);
         const summaryEl = document.getElementById('bridgesSummary');
         if (summaryEl) summaryEl.style.display = 'none';
 

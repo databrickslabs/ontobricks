@@ -521,67 +521,58 @@ class TestListDomains:
         store.list_domain_folders.assert_called_once()
 
 
-class TestListAllBridges:
-    """``list_all_bridges`` enumerates domains via the store, not
-    by listing the UC Volume's ``domains/`` folder.
-    """
+def _latest_ontologies(classes_by_domain):
+    """``store.list_latest_ontologies`` rows for ``{domain: classes}``."""
+    return [
+        {"name": name, "ontology": {"base_uri": f"http://x/{name}", "classes": classes}}
+        for name, classes in classes_by_domain.items()
+    ]
 
-    def test_uses_store_list_domain_folders(self):
+
+class TestListAllBridges:
+    """``list_all_bridges`` reads every latest ontology in one store call: no
+    per-domain version listing, document read, or UC Volume listing."""
+
+    def test_reads_all_domains_in_one_store_call(self):
         uc = _make_uc()
         uc.list_directory.side_effect = AssertionError(
             "list_all_bridges must not enumerate domains via _uc"
         )
         store = MagicMock()
-        store.list_domain_folders.return_value = (True, ["proj_a", "proj_b"], "")
+        bridge = {
+            "target_domain": "other",
+            "target_class_name": "T",
+            "target_class_uri": "http://x/other#T",
+            "label": "rel",
+        }
+        store.list_latest_ontologies.return_value = (True, _latest_ontologies({
+            "proj_a": [{"name": "C", "uri": "http://x/proj_a#C", "bridges": [bridge]}],
+            "proj_b": [{"name": "C", "uri": "http://x/proj_b#C", "bridges": [bridge]}],
+        }), "")
         svc = _make_svc(uc=uc, store=store)
 
-        svc.load_latest_domain_data = lambda name: (
-            True,
-            {
-                "info": {"description": ""},
-                "versions": {
-                    "1": {
-                        "ontology": {
-                            "base_uri": f"http://x/{name}",
-                            "classes": [
-                                {
-                                    "name": "C",
-                                    "uri": f"http://x/{name}#C",
-                                    "emoji": "📦",
-                                    "bridges": [
-                                        {
-                                            "target_domain": "other",
-                                            "target_class_name": "T",
-                                            "target_class_uri": "http://x/other#T",
-                                            "label": "rel",
-                                        }
-                                    ],
-                                }
-                            ],
-                        }
-                    }
-                },
-            },
-            "1",
-            "",
-        )
-
         ok, result, _ = svc.list_all_bridges()
+
         assert ok is True
         assert [d["name"] for d in result] == ["proj_a", "proj_b"]
+        assert [d["base_uri"] for d in result] == ["http://x/proj_a", "http://x/proj_b"]
         assert all(d["bridges"] for d in result)
+        store.list_latest_ontologies.assert_called_once_with()
+        store.list_versions.assert_not_called()
+        store.read_version.assert_not_called()
+
+    def test_store_failure_is_reported(self):
+        store = MagicMock()
+        store.list_latest_ontologies.return_value = (False, [], "down")
+
+        assert _make_svc(store=store).list_all_bridges() == (False, [], "down")
 
     def test_skips_hidden_folder_names(self):
         store = MagicMock()
-        store.list_domain_folders.return_value = (True, [".system", "real"], "")
-        svc = _make_svc(store=store)
-        svc.load_latest_domain_data = lambda name: (
-            True,
-            {"versions": {"1": {"ontology": {"base_uri": "u", "classes": []}}}},
-            "1",
-            "",
+        store.list_latest_ontologies.return_value = (
+            True, _latest_ontologies({".system": [], "real": []}), ""
         )
-        ok, result, _ = svc.list_all_bridges()
+        ok, result, _ = _make_svc(store=store).list_all_bridges()
         assert ok is True
         assert [d["name"] for d in result] == ["real"]
 
@@ -593,18 +584,10 @@ class TestListAllBridgesVirtualLinks:
     @staticmethod
     def _svc(classes_by_domain):
         store = MagicMock()
-        store.list_domain_folders.return_value = (True, sorted(classes_by_domain), "")
-        svc = _make_svc(store=store)
-        svc.load_latest_domain_data = lambda name: (
-            True,
-            {"versions": {"1": {"ontology": {
-                "base_uri": f"http://x/{name}",
-                "classes": classes_by_domain[name],
-            }}}},
-            "1",
-            "",
+        store.list_latest_ontologies.return_value = (
+            True, _latest_ontologies(classes_by_domain), ""
         )
-        return svc
+        return _make_svc(store=store)
 
     def test_reference_class_becomes_a_virtual_link_to_its_source_context(self):
         svc = self._svc({
@@ -632,22 +615,14 @@ class TestListAllBridgesVirtualLinks:
         _, result, _ = svc.list_all_bridges()
         assert result[0]["virtual_links"] == []
 
-    def test_parallel_reads_keep_the_sorted_order_and_skip_unreadable_domains(self):
+    def test_sorted_order_and_unreadable_ontology_is_skipped(self):
         names = [f"ctx{i:02d}" for i in range(12)]
-        svc = self._svc({n: [] for n in names + [".hidden"]})
-        good = svc.load_latest_domain_data
-
-        def flaky(name):
-            if name == "ctx03":
-                raise RuntimeError("boom")
-            if name == "ctx05":
-                return False, {}, "", "missing"
-            return good(name)
-
-        svc.load_latest_domain_data = flaky
-        ok, result, _ = svc.list_all_bridges()
+        classes = {n: [] for n in reversed(names)}
+        classes["ctx03"] = [None]
+        classes[".hidden"] = []
+        ok, result, _ = self._svc(classes).list_all_bridges()
         assert ok is True
-        assert [d["name"] for d in result] == [n for n in names if n not in ("ctx03", "ctx05")]
+        assert [d["name"] for d in result] == [n for n in names if n != "ctx03"]
 
     def test_unlinked_class_and_reference_without_source_are_not_links(self):
         svc = self._svc({"billing": [

@@ -313,6 +313,82 @@ def test_context_name_hover_uses_a_distinct_blue():
     assert "fill: var(--bs-primary" in hover
 
 
+def _tag(html: str, element_id: str) -> str:
+    start = html.index(f'id="{element_id}"')
+    return html[html.rindex("<", 0, start):html.index(">", start)]
+
+
+def test_header_has_an_expand_button_opening_the_fullscreen_window():
+    partial = _read(_PARTIAL)
+    tag = _tag(partial, "btnExpandBridges")
+    assert 'data-bs-toggle="modal"' in tag
+    assert 'data-bs-target="#bridgesFullscreenModal"' in tag
+    assert "title=" in tag and "aria-label=" in tag
+    # Grouped with the other icon-only utility (refresh), hidden until a graph is drawn.
+    group = partial[partial.rindex('<div class="btn-group', 0, partial.index('id="btnExpandBridges"')):]
+    group = group[:group.index("</div>")]
+    assert 'id="btnRefreshBridges"' in group
+    assert "hidden" in tag
+    assert "bi-arrows-angle-expand" in partial
+
+
+def test_fullscreen_window_mirrors_the_simple_rule_editor():
+    partial = _read(_PARTIAL)
+    modal = partial[partial.index('id="bridgesFullscreenModal"'):]
+    # Outside the Home section so the Home height rule does not apply to it.
+    assert partial.index('id="bridgesFullscreenModal"') > partial.index("</section>")
+    assert 'class="modal-dialog modal-fullscreen"' in modal
+    assert 'aria-labelledby="bridgesFullscreenTitle"' in _tag(partial, "bridgesFullscreenModal")
+    assert "Context ecosystem" in modal[:modal.index("</h5>")]
+    for action, title in (("in", "Zoom in"), ("out", "Zoom out"), ("fit", "Fit to view")):
+        assert f'data-bridges-zoom="{action}"' in modal
+        assert f'title="{title}"' in modal and f'aria-label="{title}"' in modal
+    assert 'class="btn-close" data-bs-dismiss="modal"' in modal
+    assert 'id="bridgesFullscreenBody"' in modal
+
+
+def test_registry_js_moves_the_live_canvas_into_the_window_and_back():
+    js = _read(_REGISTRY_JS)
+    block = js[js.index("// --- Wide screen"):]
+    block = block[:block.index("// --- Layout:")]
+    show = block[block.index("'show.bs.modal'"):block.index("'hidden.bs.modal'")]
+    assert "bridgesFullscreenBody" in show and "appendChild(container)" in show
+    assert "container.style.height = ''" in show
+    hidden = block[block.index("'hidden.bs.modal'"):]
+    assert "replaceWith(container)" in hidden
+    assert "container.style.height = bridgesInlineHeight" in hidden
+    # Zoom controls drive the current D3 zoom; Fit re-runs the initial fit.
+    assert "data-bridges-zoom" in block and "scaleBy" in block
+    render = js[js.index("function _renderBridgesGraph"):js.index("function _hashStr")]
+    assert "bridgesZoomCtl = { svg, zoom, fit }" in render
+    assert "requestAnimationFrame(fit)" in render
+
+
+def test_expand_button_only_shows_with_a_drawn_graph():
+    js = _read(_REGISTRY_JS)
+    sync = js[js.index("function _syncBridgesExpand"):]
+    sync = sync[:sync.index("\n    }\n")]
+    assert "bridgesGraphModel" in sync and "'graph'" in sync
+    apply = js[js.index("function _applyBridgesView"):js.index("function _syncBridgesExpand")]
+    assert "_syncBridgesExpand(" in apply
+
+
+def test_version_popup_stays_inside_the_fullscreen_window():
+    js = _read(_REGISTRY_JS)
+    fn = js[js.index("async function _toggleBridgesVersionPopup"):]
+    assert "(anchor.closest('.modal') || document.body).appendChild(popup)" in fn[:1200]
+    helper = js[js.index("function _openContextVersion"):js.index("async function _toggleBridgesVersionPopup")]
+    assert "bridgesFullscreenModal" in helper and ".hide()" in helper
+
+
+def test_fullscreen_canvas_fills_the_window_without_the_height_handle():
+    css = _read(_REGISTRY_CSS)
+    body = css[css.index("#bridgesFullscreenBody {"):]
+    body = body[:body.index("}")]
+    assert "display: flex" in body and "flex-direction: column" in body
+    assert "#bridgesFullscreenBody .bridges-resize-handle" in css
+
+
 def test_missing_context_bubbles_are_flagged_and_not_clickable():
     js = _read(_REGISTRY_JS)
     assert "domain.missing" in js and "not in registry" in js

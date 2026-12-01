@@ -155,3 +155,92 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
 
 Test result: 12705 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").
+
+## perf: Home context ecosystem loads in one registry query
+
+Context: the Home "Context ecosystem" canvas (`GET /settings/registry/bridges`)
+took ~4.6 s on a registry of 18 domains. For every domain it listed the
+versions, then read the full latest version document — ontology plus mapping
+(`assignment`), design layout, metadata, and the scenario specs and up to 500
+simulation runs — only to keep `base_uri` and the class list. Measured against
+the dev Lakebase: ~150 ms per version listing and ~550 ms per document read
+(~330 ms of it the simulation attach), 6.2 MB read where 1.5 MB is ontology.
+Now one `DISTINCT ON` query returns the latest version's `base_uri` and
+`classes` for every domain: ~230-310 ms warm (~1 s on a cold pool), same output
+as the per-domain path on all 18 domains.
+
+Changes:
+1. src/back/objects/registry/store/base.py — new abstract
+   `RegistryStore.list_latest_ontologies()` returning
+   `{name, ontology: {base_uri, classes}}` per domain with a version.
+2. src/back/objects/registry/store/lakebase/Catalog.py — Lakebase
+   implementation: one statement, latest version by numeric order, `base_uri`
+   falls back to `domains.base_uri` like `read_version` does; no heavy columns,
+   no simulation tables.
+3. src/back/objects/registry/RegistryService.py — `list_all_bridges` uses the
+   single store call (sorted, hidden folders skipped, an unreadable ontology
+   skips that domain only); the thread-pool fan-out over
+   `load_latest_domain_data` and the `ThreadPoolExecutor` import are removed.
+4. tests/units/registry/test_lakebase_catalog.py — SQL shape (one round trip,
+   numeric latest, base_uri fallback, no heavy columns) and error path.
+5. tests/units/registry/test_registry.py — `list_all_bridges` tests drive the
+   store call; assert no per-domain `list_versions` / `read_version`; store
+   failure reported.
+6. tests/units/registry/test_registry_store.py — in-memory store implements
+   `list_latest_ontologies`.
+
+Modified files:
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/back/objects/registry/RegistryService.py
+- tests/units/registry/test_lakebase_catalog.py
+- tests/units/registry/test_registry.py
+- tests/units/registry/test_registry_store.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12708 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").
+
+## feat(home): expand the Context ecosystem canvas to a fullscreen window
+
+Context: the Home "Context ecosystem" canvas could only be resized in height.
+It now opens full screen like the simple rule editor (Bootstrap
+`modal-fullscreen`, compact header with zoom in / zoom out / fit to view and a
+close button). The live canvas (legend + graph) is moved into the window and
+back, so there is one D3 drawing; the existing ResizeObserver re-lays it out
+for each size. Browser-checked (desktop 1440x900 and mobile 390x844): canvas
+fills the window, zoom buttons change the scale, the version picker opens above
+the window with keyboard focus, Escape closes the picker then the window, the
+canvas returns at its previous height, no console errors.
+
+Changes:
+1. src/front/templates/partials/registry/_registry_bridges.html — refresh and a
+   new expand button (`#btnExpandBridges`, hidden until a graph is drawn) in one
+   icon-only `btn-group-sm`; new `#bridgesFullscreenModal` after the section
+   (outside `#homeBridges`, so the Home height rule does not apply).
+2. src/front/static/registry/js/registry.js — `show.bs.modal` moves
+   `#bridgesGraphContainer` into `#bridgesFullscreenBody` (inline handle height
+   cleared), `hidden.bs.modal` puts it back and restores the height; zoom
+   buttons drive the current D3 zoom (`bridgesZoomCtl`), Fit re-runs the
+   initial fit (extracted to `fit`); `_syncBridgesExpand` shows the button only
+   in Graph view with contexts drawn; the version picker is appended to the
+   open modal (keeps Bootstrap's focus trap from stealing focus); opening a
+   version closes the window first.
+3. src/front/static/registry/css/registry.css — fullscreen body is a flex
+   column so the canvas fills it; the height handle is hidden there.
+4. src/front/templates/partials/layout/help_modal.html, docs/development.md —
+   mention the expand button.
+5. tests/units/ui/test_home_context_ecosystem.py — 6 contracts: expand button
+   (modal target, title/aria-label, grouped with refresh, hidden by default),
+   window markup mirroring the rule editor, move-in/move-back wiring and zoom,
+   expand visibility sync, popup inside the window, fullscreen CSS.
+
+Modified files:
+- src/front/templates/partials/registry/_registry_bridges.html
+- src/front/static/registry/js/registry.js
+- src/front/static/registry/css/registry.css
+- src/front/templates/partials/layout/help_modal.html
+- docs/development.md
+- tests/units/ui/test_home_context_ecosystem.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12714 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").

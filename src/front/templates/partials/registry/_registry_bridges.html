@@ -15,9 +15,17 @@
                     <i class="bi bi-table"></i> Table
                 </button>
             </div>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnRefreshBridges" title="Refresh the ecosystem">
-                <i class="bi bi-arrow-clockwise"></i>
-            </button>
+            <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-outline-secondary" id="btnRefreshBridges"
+                        title="Refresh the ecosystem" aria-label="Refresh the ecosystem">
+                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="btn btn-outline-secondary" id="btnExpandBridges" hidden
+                        data-bs-toggle="modal" data-bs-target="#bridgesFullscreenModal"
+                        title="Expand to wide screen" aria-label="Expand to wide screen">
+                    <i class="bi bi-arrows-angle-expand" aria-hidden="true"></i>
+                </button>
+            </div>
         </div>
     </div>
 
@@ -55,3 +63,32 @@
         </div>
     </div>
 </section>
+
+<!-- Wide screen: the canvas above is moved in here while the window is open (registry.js). -->
+<div class="modal fade" id="bridgesFullscreenModal" tabindex="-1" aria-labelledby="bridgesFullscreenTitle" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title" id="bridgesFullscreenTitle">
+                    <i class="bi bi-diagram-3 me-2"></i>Context ecosystem
+                </h5>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bridges-zoom="in"
+                            title="Zoom in" aria-label="Zoom in">
+                        <i class="bi bi-zoom-in" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bridges-zoom="out"
+                            title="Zoom out" aria-label="Zoom out">
+                        <i class="bi bi-zoom-out" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bridges-zoom="fit"
+                            title="Fit to view" aria-label="Fit to view">
+                        <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+            </div>
+            <div class="modal-body" id="bridgesFullscreenBody"></div>
+        </div>
+    </div>
+</div>
