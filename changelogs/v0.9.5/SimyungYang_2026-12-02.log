@@ -59,6 +59,9 @@ Changes:
    survive the cap; the probe orders by the alias.
 4. tests/units/architecture/baseline.json — ratcheted (the Delta expand method
    is now within budget).
+5. src/back/core/graphdb/adjacency.py — `ranked_entity_ctes()` docstring states
+   the remaining limit: a single level larger than the cap is still truncated
+   without an ORDER BY (review follow-up, benoitcayladbx).
 
 Generated SQL also checked on a Databricks SQL warehouse (VALUES-only levels):
 the seed and its direct neighbours are kept and the probe count reports the cap.

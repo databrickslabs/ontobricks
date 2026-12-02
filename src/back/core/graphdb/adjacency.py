@@ -139,10 +139,15 @@ def seeded_bfs_sql(
 def ranked_entity_ctes(depth: int, max_entities: int) -> list[str]:
     """CTEs that cap the BFS levels ``level_0..level_<depth>`` at *max_entities*.
 
-    Entities are kept nearest level first, so the seeds and their direct
-    neighbours always survive the cap instead of an arbitrary subset of the
-    union. ``entity_probe`` keeps one extra row so the caller can tell the
-    result was capped; ``entity_stats`` counts it.
+    Entities are kept nearest level first, so a nearer level always wins over
+    a farther one: the seeds and their direct neighbours survive the cap
+    instead of an arbitrary subset of the union. ``entity_probe`` keeps one
+    extra row so the caller can tell the result was capped; ``entity_stats``
+    counts it.
+
+    Limit: each ``level_<n>`` CTE is itself capped at *max_entities* without
+    an ``ORDER BY``, so when a single level has more entities than the cap,
+    which of them survive is unspecified.
 
     ``entity_probe`` orders by the ``hop`` alias, not ``MIN(hop)``: the alias
     shadows the column, and Databricks SQL resolves ``ORDER BY MIN(hop)`` to
