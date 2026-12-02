@@ -1201,6 +1201,8 @@ async def interpret_graph_metrics(
     before producing its structured insights.
     Returns ``{ success, sections: [{ title, body | items }] }``.
     """
+    from agents.tools.loopback_http import loopback_forwarded_headers
+
     try:
         data = await request.json()
         domain = get_domain(session_mgr)
@@ -1213,11 +1215,7 @@ async def interpret_graph_metrics(
         app_port = os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or "8000"
         base_url = f"http://localhost:{app_port}"
         session_cookies = dict(request.cookies or {})
-        session_headers = {
-            k: v
-            for k, v in request.headers.items()
-            if k.lower().startswith("x-forwarded-") or k.lower() == "x-csrf-token"
-        }
+        session_headers = loopback_forwarded_headers(request.headers)
 
         dt = DigitalTwin(domain)
         result = await run_blocking(
@@ -2761,13 +2759,10 @@ def _chat_record_turn(
 
 
 def _chat_forwarded_headers(request: Request) -> dict:
-    prefixes = ("x-forwarded-", "x-real-")
-    extra = {"x-csrf-token", "referer"}
-    return {
-        k: v
-        for k, v in request.headers.items()
-        if k.lower().startswith(prefixes) or k.lower() in extra
-    }
+    """Headers the Graph Chat agents forward on loopback calls (shared rule)."""
+    from agents.tools.loopback_http import loopback_forwarded_headers
+
+    return loopback_forwarded_headers(request.headers)
 
 
 def _chat_graph_source_kwargs(data: dict) -> dict:

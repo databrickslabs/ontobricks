@@ -52,16 +52,6 @@ def _loopback_base_url() -> str:
     return f"http://localhost:{port}"
 
 
-def _forwarded_headers(request: Request) -> dict:
-    prefixes = ("x-forwarded-", "x-real-")
-    extra = {"x-csrf-token", "referer"}
-    return {
-        k: v
-        for k, v in request.headers.items()
-        if k.lower().startswith(prefixes) or k.lower() in extra
-    }
-
-
 def _facts_user_message(prompt: str, scope: dict, existing: list) -> str:
     parts = [f"REQUEST\n{prompt}"]
     if isinstance(scope, dict) and (scope.get("focus") or scope.get("type")):
@@ -175,6 +165,8 @@ def _facts_success_payload(result, prompt: str, scope, description: str, existin
 
 
 def _facts_agent_kwargs(request: Request, body: dict, session_mgr, settings) -> dict:
+    from agents.tools.loopback_http import loopback_forwarded_headers
+
     prompt = str(body.get("prompt") or "").strip()
     if not prompt:
         raise ValidationError("Describe the facts to add")
@@ -205,7 +197,7 @@ def _facts_agent_kwargs(request: Request, body: dict, session_mgr, settings) -> 
                 "simulation_id": str(body.get("simulation_id") or ""),
             },
             "session_cookies": dict(request.cookies or {}),
-            "session_headers": _forwarded_headers(request),
+            "session_headers": loopback_forwarded_headers(request.headers),
             "user_message": _facts_user_message(prompt, scope, existing),
         },
     }
