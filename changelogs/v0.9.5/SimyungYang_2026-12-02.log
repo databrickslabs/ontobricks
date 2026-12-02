@@ -1,0 +1,18 @@
+## UC: stop reading table columns at DESCRIBE metadata sections
+
+Context: auto liquid clustering and partitioning append "# Clustering
+Information" / "# Partition Information" sections to DESCRIBE output.
+`get_table_columns()` returned those rows as columns, inflating column counts
+and flagging phantom columns as missing descriptions.
+
+Changes:
+1. src/back/core/databricks/uc/UnityCatalog.py — stop at the first blank or
+   `#` row of the DESCRIBE result.
+2. tests/units/core/test_unity_catalog.py — clustering and partition sections
+   are not returned as columns.
+
+Modified files:
+- src/back/core/databricks/uc/UnityCatalog.py
+- tests/units/core/test_unity_catalog.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9799 passed, 338 skipped, 8 deselected.
