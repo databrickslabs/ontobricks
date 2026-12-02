@@ -20,6 +20,7 @@ from databricks.sdk.errors import (
     ResourceDoesNotExist,
 )
 
+from back.core.errors import ValidationError
 from back.core.graphdb.lakebase.SyncedTableManager import (
     SyncedTableManager,
     _CompatWorkspaceClient,
@@ -163,6 +164,19 @@ class TestCreate:
             db.create_synced_database_table(synced_table=_legacy_payload())
         assert len(api.calls) == 1
 
+    def test_message_with_the_bare_project_word_does_not_trigger_the_fallback(self):
+        # "onto" appears as a plain word, not as the ``projects/onto`` path.
+        db, api = _database(
+            {
+                ("POST", "/api/2.0/postgres/synced_tables"): NotFound(
+                    "onto table not found", error_code="NOT_FOUND"
+                )
+            }
+        )
+        with pytest.raises(NotFound):
+            db.create_synced_database_table(synced_table=_legacy_payload())
+        assert len(api.calls) == 1
+
     def test_postgres_error_is_reported_when_the_database_api_fails_too(self):
         pg_error = ResourceDoesNotExist(
             "Project 'onto' does not exist", error_code="RESOURCE_DOES_NOT_EXIST"
@@ -247,13 +261,24 @@ class TestGetAndDelete:
         db, api = _database(
             {("DELETE", f"/api/2.0/postgres/synced_tables/{FQN}"): {"done": True}}
         )
-        db.delete_synced_database_table(name=FQN, purge_data=False)
+        db.delete_synced_database_table(name=FQN)
         assert "query" not in api.calls[0][2]
+
+    def test_purge_false_on_a_postgres_table_raises_and_deletes_nothing(self):
+        db, api = _database(
+            {
+                ("GET", f"/api/2.0/postgres/synced_tables/{FQN}"): _PG_TABLE,
+                ("DELETE", f"/api/2.0/postgres/synced_tables/{FQN}"): {"done": True},
+            }
+        )
+        with pytest.raises(ValidationError, match="purge_data=False"):
+            db.delete_synced_database_table(name=FQN, purge_data=False)
+        assert [c[0] for c in api.calls] == ["GET"]
 
     def test_delete_of_a_legacy_table_falls_back_and_keeps_purge_data(self):
         db, api = _database(
             {
-                ("DELETE", f"/api/2.0/postgres/synced_tables/{FQN}"): NotFound(
+                ("GET", f"/api/2.0/postgres/synced_tables/{FQN}"): NotFound(
                     "synced table not found", error_code="NOT_FOUND"
                 ),
                 ("DELETE", f"/api/2.0/database/synced_tables/{FQN}"): {},

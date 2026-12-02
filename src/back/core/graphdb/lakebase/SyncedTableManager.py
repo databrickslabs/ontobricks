@@ -395,10 +395,14 @@ class _RoutedSyncedTablesAPI(_RestDatabaseAPI):
         if code not in cls._NOT_FOUND_CODES:
             return False
         message = str(exc)
+        # The project counts only as a path (``projects/<p>``) or a quoted name,
+        # never as a bare word ("main table not found").
+        tokens = [branch_path]
+        if project:
+            tokens += [f"projects/{project}", f"'{project}'", f'"{project}"']
         return any(
             re.search(rf"(?<![\w.-]){re.escape(token)}(?![\w.-])", message)
-            for token in (branch_path, project)
-            if token
+            for token in tokens
         )
 
     def _pg_call(self, label: str, fn: Callable[[], Any]) -> Any:
@@ -477,18 +481,18 @@ class _RoutedSyncedTablesAPI(_RestDatabaseAPI):
         The Postgres ``DELETE`` has no ``purge_data`` option: it always drops
         the Postgres table (and the pipeline once no other synced table uses
         it). ``purge_data=False`` is therefore honoured only for tables
-        registered through the legacy API. The legacy call is skipped once the
-        Postgres delete succeeded.
+        registered through the legacy API; for a table registered through the
+        Postgres API it raises :class:`ValidationError` instead of silently
+        dropping data the caller asked to keep. The legacy call is skipped
+        once the Postgres delete succeeded.
         """
         if not self._postgres_api:
             super().delete_synced_database_table(name=name, purge_data=purge_data)
             return
         if not purge_data:
-            logger.warning(
-                "purge_data=False is not supported by the Postgres synced-table API; "
-                "deleting %s there drops its Postgres table",
-                name,
-            )
+            self._require_legacy_table_to_keep_data(name)
+            super().delete_synced_database_table(name=name, purge_data=purge_data)
+            return
         try:
             self._pg_call(
                 f"DELETE synced_tables/{name}",
@@ -501,6 +505,24 @@ class _RoutedSyncedTablesAPI(_RestDatabaseAPI):
             if not self._legacy_may_have_it(exc):
                 raise
         super().delete_synced_database_table(name=name, purge_data=purge_data)
+
+    def _require_legacy_table_to_keep_data(self, name: str) -> None:
+        """Raise when *name* is a Postgres-API table (``purge_data=False`` unsupported)."""
+        try:
+            self._pg_call(
+                f"GET synced_tables/{name}",
+                lambda: self._do("GET", f"{self._PG_PATH}/{name}"),
+            )
+        except InfrastructureError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - classified below
+            if self._legacy_may_have_it(exc):
+                return
+            raise
+        raise ValidationError(
+            f"purge_data=False is not supported for {name}: it is registered through "
+            "the Postgres synced-table API, whose delete always drops the Postgres table"
+        )
 
     @staticmethod
     def _as_legacy(data: dict) -> Any:
