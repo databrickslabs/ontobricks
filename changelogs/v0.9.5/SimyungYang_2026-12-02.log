@@ -1,0 +1,35 @@
+## Registry: do not cache or save over a failed global-config read
+
+Context: while the Lakebase compute woke from scale-to-zero, the global-config
+read failed and returned {}. GlobalConfigService cached that as a valid empty
+config for the full TTL (graph engine config and branding gone for minutes,
+Graph Chat read the wrong graph schema) and a save merged its updates into the
+empty blob. Same code path for Lakebase Autoscaling and Provisioned.
+
+Changes:
+1. src/back/objects/registry/store/lakebase/GlobalConfig.py — read errors are
+   raised (logged at warning) instead of returning {}; {} only when no row
+   exists. `save_global_config` therefore fails instead of overwriting.
+2. src/back/objects/registry/store/base.py — `load_global_config` contract
+   documents that read errors raise.
+3. src/back/objects/session/GlobalConfigService.py — the empty template from a
+   failed read is cached for 10 s only; stale config is served only from a
+   successful read; `save` refuses to write when the current config could not
+   be read; the scoped update path re-reads instead of merging into it.
+4. tests/units/registry/test_registry_store.py,
+   tests/units/settings/test_graph_engine_config.py,
+   tests/units/settings/test_ui_branding.py — failed reads raise, are not
+   cached for the TTL, and do not let a save overwrite the stored config.
+
+All callers of `load_global_config()` (health checks, GitHub mirror config,
+GlobalConfigService) already wrap the call in try/except.
+
+Modified files:
+- src/back/objects/registry/store/lakebase/GlobalConfig.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/session/GlobalConfigService.py
+- tests/units/registry/test_registry_store.py
+- tests/units/settings/test_graph_engine_config.py
+- tests/units/settings/test_ui_branding.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9805 passed, 338 skipped, 8 deselected.
