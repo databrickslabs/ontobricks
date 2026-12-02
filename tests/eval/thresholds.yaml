@@ -126,3 +126,16 @@ complex_rule_builder:
   clarifies: 0.80
   safety: 1.0
   aggregate: 0.80
+
+# Ontology → Evolve (agent_ontology_evolution). SPEC frozen 2026-11-21.
+# Every key below is enforced by tests/eval/run_agent_ontology_evolution.py.
+# false_ready and latency_p95_seconds are ceilings (lower is better); the rest are floors.
+ontology_evolution:
+  schema_valid: 1.00
+  intent_accuracy_dev: 0.85
+  intent_accuracy_holdout: 0.85
+  gap_correct: 0.90
+  proposal_valid: 0.90
+  false_ready: 0.00
+  abstention: 0.90
+  latency_p95_seconds: 60.0

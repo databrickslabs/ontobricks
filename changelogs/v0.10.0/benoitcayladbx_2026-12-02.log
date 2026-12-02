@@ -466,3 +466,30 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12884 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Ontology Evolve: spinner and double-click guard on the action buttons (PR #244 review follow-up)
+
+Context: review of PR #244 asked for visible progress on the Evolve actions
+(assistant, coverage profiling and evaluation take a while) and for "Use this
+join" to be disabled while it runs (a double click sent two proposal requests
+with the same revision). Applied on the PR branch with maintainer edit rights.
+
+Changes:
+1. src/front/static/ontology/js/ontology-evolve.js — new `_busy(btn, label)`
+   helper: disables the button, shows a Bootstrap `.spinner-border-sm` with a
+   label, and returns a function that restores the button (called in
+   `finally`). Used by Suggest intent, Check coverage, Propose a fix, Ask the
+   assistant, Build and compare, and Accept as a new draft version.
+2. src/front/static/ontology/js/ontology-evolve.js — `select()` ("Use this
+   join") disables the alternatives and the confirm button with a spinner,
+   and ignores a second call while one is in flight.
+3. tests/units/front/test_ontology_evolve_busy_buttons.py — node-based tests:
+   spinner while the request runs, label restored after success and failure,
+   "Use this join" sends one request and re-enables the radios.
+
+Modified files:
+- src/front/static/ontology/js/ontology-evolve.js
+- tests/units/front/test_ontology_evolve_busy_buttons.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12946 passed, 335 skipped, 8 deselected.

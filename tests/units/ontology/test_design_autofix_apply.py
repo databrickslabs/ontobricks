@@ -303,3 +303,88 @@ def test_remove_group_member(domain_session):
     assert result["success"]
     group = next(g for g in domain_session.groups if g["name"] == "G1")
     assert group["members"] == ["Payment"]
+
+
+# -- Sanity Checks behaviour is unchanged by the Evolve ops -------------------
+
+
+def _op(op, kind, name, **params):
+    return make_operation(
+        op=op,
+        target={"kind": kind, "name": name},
+        params=params,
+        rationale="t",
+        source="rule",
+        finding_id=f"f:{op}:{name}",
+    )
+
+
+_REL_MAPPING = {
+    "property": BASE + "hasOrder",
+    "source_class": BASE + "Payment",
+    "target_class": BASE + "Invoice",
+    "sql_query": "SELECT 1",
+    "source_id_column": "a",
+    "target_id_column": "b",
+}
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        # make_operation refuses Evolve ops too, so build them by hand.
+        {
+            "op": "add_relationship",
+            "target": {"kind": "relationship", "name": "paidBy"},
+            "params": {"uri": BASE + "paidBy", "domain": "Payment", "range": "Invoice"},
+        },
+        {
+            "op": "set_relationship_mapping",
+            "target": {"kind": "relationship", "name": "hasOrder"},
+            "params": {
+                "sql_query": "SELECT 2",
+                "source_id_column": "x",
+                "target_id_column": "y",
+            },
+        },
+    ],
+)
+def test_sanity_checks_cannot_apply_evolve_ops(domain_session, op):
+    _load_minimal(domain_session)
+    domain_session._data["assignment"]["relationships"] = [dict(_REL_MAPPING)]
+    before = copy.deepcopy(domain_session._data)
+    result = apply_operations(domain_session, [op])
+    assert result["success"] is False
+    assert result["error"] == f"Unknown operation: {op['op']}"
+    assert domain_session._data == before
+
+
+def test_sanity_checks_ops_apply_in_order_and_keep_relationship_remaps(
+    domain_session,
+):
+    _load_minimal(domain_session)
+    domain_session._data["assignment"]["relationships"] = [dict(_REL_MAPPING)]
+    result = apply_operations(
+        domain_session,
+        [
+            _op("rename", "class", "Payment", new_name="Payout"),
+            _op("set_description", "class", "Payout", description="renamed first"),
+        ],
+    )
+    assert result["success"], result
+    payout = next(c for c in domain_session.get_classes() if c["name"] == "Payout")
+    assert payout["description"] == "renamed first"
+    (mapping,) = domain_session.get_relationship_mappings()
+    # Only the rename's URI remap touches the relationship mapping.
+    assert mapping["source_class"] == BASE + "Payout"
+    assert mapping["sql_query"] == "SELECT 1"
+
+    _load_minimal(domain_session)
+    reversed_order = apply_operations(
+        domain_session,
+        [
+            _op("set_description", "class", "Payout", description="too early"),
+            _op("rename", "class", "Payment", new_name="Payout"),
+        ],
+    )
+    assert reversed_order["success"] is False

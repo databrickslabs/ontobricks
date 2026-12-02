@@ -191,6 +191,12 @@ env:
   # or above the node count makes them exact instead of estimated.
   - name: ONTOBRICKS_ANALYTICS_JOB_PIVOTS
     value: "64"
+  # Ontology -> Evolve: turn a question the ontology cannot answer into a
+  # reviewed relationship/mapping fix, checked on a run-owned candidate graph.
+  # Needs the Lakebase registry and a Delta (Lakehouse) graph backend.
+  # See docs/user-guide.md (Evolve).
+  - name: ONTOBRICKS_EVOLUTION_ENABLED
+    value: "false"
 # User authorization scopes — declares which Databricks APIs the app is
 # allowed to access on behalf of the logged-in user via the
 # x-forwarded-access-token header injected by the Apps platform.

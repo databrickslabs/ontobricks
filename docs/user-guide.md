@@ -572,6 +572,26 @@ Open **Ontology → Sanity Checks** (last entry of the **Design** sidebar group)
 
 **Context → Governance → Publication** shows the same error / warning / info counts in its **Consistency checks** card (*Sanity Checks (advisory)* line), with an **Open** link to this section.
 
+#### Evolve
+
+Open **Ontology → Evolve** (after **Sanity Checks**) to check whether the loaded version can answer a business question and, when it cannot, to get a reviewed fix. Evolve reads a parent version of any status and never edits it: a fix becomes a new DRAFT version only when you accept it. It needs the Lakebase registry; evaluation also needs the Lakehouse (Delta) graph backend. Turn it on with `ONTOBRICKS_EVOLUTION_ENABLED=true`.
+
+1. **Question.** Type the question. With an LLM selected under Configuration → AI, **Suggest intent** fills the typed intent (output entity, filters, aggregate) from the ontology and from the Genie Pages selected under Context → Pages for this version. Page quotes it relied on are shown under the question; a quote is kept only if it appears in the page word for word. The suggestion is a draft: edit the JSON before you check it. A path hint is kept only when a page quote backs it.
+2. **Coverage.** **Check coverage** lists every requirement (entity, mapping, relationship, filter value, source access) with its state on the current source data. *Supported as is* means the preconditions hold, not that an answer is correct. When a link is missing, coverage profiles candidate joins in the data (declared keys first, then name and value checks).
+3. **Proposed change.** **Propose a fix** builds the rule-based fix from the best join. **Ask the assistant** lets the LLM pick among the same profiled joins (up to three, best first), name the relationship and describe it in the words of your Genie Pages. It cannot write SQL; the mapping is always built from the checked columns. When more than one join is valid, the assistant ranks them and you must pick one (**Use this join**) before evaluating. Business meaning always shows *needs review*.
+4. **Evaluation.** **Build and compare** builds the parent and the candidate into separate temporary graphs from the same source data, runs the question (and any protected questions) on both and compares each answer with the expected ids or a gold table. **Accept as a new draft version** creates the next DRAFT version; review and publish work as usual, and the review shows the evaluation it came from.
+
+Genie Pages are read with your own access; a selected page you cannot read is listed as skipped. Page text can name a concept or settle which reading of a question is meant. It is never treated as proof that a join holds or that an answer is right.
+
+**Known limitations**
+
+- **Genie Page grounding is skipped in Databricks Apps.** Reading Genie Knowledge Pages as the signed-in user requires a Knowledge Pages OAuth scope, while the deployed app currently requests only the `sql` user scope. In Databricks Apps, selected Genie Pages are reported as *skipped* (`access_denied`) and the assistant runs from the ontology and profiled joins only; page grounding works when running locally.
+- **Builds run as the app.** Evaluate first checks, as you, that you can read every source table of both versions, and accept checks again. The two temporary graphs are then built by the app's service principal on the Build warehouse, because the existing build path requires it.
+- **Cancel waits for a running build.** A cancel is checked before each graph build and before each question. A build that has already started finishes first, because the Delta build has no point where it can stop.
+- **Temporary graphs are dropped when the evaluation ends**, whatever the result; the answers and the decision stay on the run. Delete or **cleanup** a run to drop anything left over; if any temporary table cannot be dropped on delete, the run is kept as *Cleanup failed* with the leftover relations recorded so you can retry delete or cleanup once access is restored.
+- **Restarts are noticed on the next visit.** If the app restarts during an evaluation, the run stays *Running* until someone next lists or opens an Evolve run. It is then marked *Interrupted* (after 5 minutes without a heartbeat), and the temporary tables it recorded are dropped the next time the runs of that context are listed. An interrupted run can be evaluated again.
+- Evaluation needs the Lakehouse (Delta) graph backend. Questions with totals or with filters other than *equals* (greater than, less than, not equal) are reported as unsupported.
+
 #### Data Quality (SHACL Shapes)
 
 Click **Data Quality** in the sidebar to define data quality rules using W3C SHACL (Shapes Constraint Language).
