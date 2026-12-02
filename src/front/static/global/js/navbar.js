@@ -1083,7 +1083,9 @@ async function closeDomainSession(options = {}) {
         invalidateDomainCaches();
         clearRememberedDomainInfo();
         if (navigate) {
-            window.location.href = '/';
+            // Land on Home with the Contexts popup open (no My tasks tab) so
+            // the user can pick the next context right away.
+            window.location.href = '/?section=domains&from=close';
         } else {
             applyDomainInfo({});
             hideDomainLoading();

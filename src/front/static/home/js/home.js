@@ -7,6 +7,8 @@
  *   - The Bridges canvas (``#homeBridges``) sits under the tiles, not in the
  *     modal; it is loaded and rendered by registry.js.
  *   - Section state mirrored to ``?section=domains|tasks``.
+ *   - ``?from=close`` (after closing a context) opens the Contexts popup with
+ *     the My tasks switcher hidden; it is restored when the popup closes.
  *   - Each section switch dispatches ``sidebarSectionChanged`` (source ``home``).
  *   - "Create a New Context" delegates to ``window.domainNew()``.
  *
@@ -62,12 +64,26 @@
             syncTileActive(null);
             clearSectionFromUrl();
             currentSection = null;
+            setContextsOnly(false);
         });
 
-        const requested = new URLSearchParams(window.location.search).get('section');
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('from') === 'close') {
+            // Arrived after closing a context: offer the Contexts picker only.
+            setContextsOnly(true);
+            openSection('domains');
+            return;
+        }
+        const requested = params.get('section');
         if (SECTIONS.includes(requested)) {
             openSection(requested);
         }
+    }
+
+    /** Hide the Contexts / My tasks switcher (Contexts-only picker mode). */
+    function setContextsOnly(on) {
+        document.querySelectorAll('#homeRegistryModal .home-registry-switcher')
+            .forEach((el) => el.classList.toggle('d-none', on));
     }
 
     /** Open the 80% modal on *section*. */
@@ -144,6 +160,7 @@
     function clearSectionFromUrl() {
         const url = new URL(window.location.href);
         url.searchParams.delete('section');
+        url.searchParams.delete('from');
         window.history.replaceState({}, '', url.href);
     }
 })();

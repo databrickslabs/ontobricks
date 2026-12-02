@@ -58,3 +58,18 @@ def test_close_dialog_omits_save_action_when_saving_is_unavailable():
     assert "allowSave ?" in body
     assert "const saveBtn = document.getElementById('closeSaveBtn')" in body
     assert "if (saveBtn)" in body
+
+
+def test_regular_close_lands_on_home_with_contexts_popup():
+    body = _function("closeDomainSession(options = {})", "showCloseDomainDialog")
+    assert "window.location.href = '/?section=domains&from=close';" in body
+
+
+def test_home_close_landing_hides_tasks_switcher():
+    home_js = (REPO_ROOT / "src/front/static/home/js/home.js").read_text(
+        encoding="utf-8"
+    )
+    assert "params.get('from') === 'close'" in home_js
+    assert "setContextsOnly(true);" in home_js
+    assert "setContextsOnly(false);" in home_js
+    assert "searchParams.delete('from')" in home_js

@@ -32,3 +32,27 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
 
 Tests: uv run --frozen pytest -q -m "not scenario" → 12745 passed, 335 skipped, 8 deselected, 2 xfailed
+
+## Close context lands on the Contexts popup (no My tasks tab)
+
+Context: after clicking Close in the navbar, the app just returned to the Home
+page. It now opens the Home Contexts popup right away so the user can pick the
+next context; the My tasks tab is not offered in this flow.
+
+Changes:
+1. src/front/static/global/js/navbar.js - `closeDomainSession` navigates to
+   `/?section=domains&from=close` instead of `/`.
+2. src/front/static/home/js/home.js - `?from=close` opens the Contexts section
+   and hides the Contexts / My tasks switcher (`setContextsOnly`); restored on
+   popup close, and `from` is removed from the URL.
+3. tests/units/front/test_new_domain_close_flow.py - two contract tests.
+4. docs/development.md - Home page description updated.
+
+Modified files:
+- src/front/static/global/js/navbar.js
+- src/front/static/home/js/home.js
+- tests/units/front/test_new_domain_close_flow.py
+- docs/development.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12800 passed, 335 skipped, 8 deselected, 2 xfailed
