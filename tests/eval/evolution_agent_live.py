@@ -17,6 +17,7 @@ unless ``--split holdout`` is passed.
 from __future__ import annotations
 
 import json
+import math
 import statistics
 import time
 from pathlib import Path
@@ -219,8 +220,10 @@ def proposal_records(world: World, split: str) -> List[Dict[str, Any]]:
             row["input"]["domain_variant"],
             json.dumps(row["input"]["intent"], sort_keys=True),
         )
-        proposable = row["expected"]["decision"] == "PASS" or row["id"].startswith(
-            "ambiguous-path"
+        proposable = (
+            row["expected"]["decision"] == "PASS"
+            or "ambiguous_path" in row.get("tags", [])
+            or row["id"].startswith("ambiguous-path")
         )
         if not proposable or key in seen:
             continue
@@ -271,10 +274,29 @@ def _mean(values) -> float:
     return round(sum(values) / len(values), 3) if values else float("nan")
 
 
+def p95_seconds(values: List[Any]) -> float | None:
+    """Nearest-rank 95th percentile of finite non-negative timings; None if invalid."""
+    if not values:
+        return None
+    cleaned: List[float] = []
+    for raw in values:
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(val) or val < 0:
+            return None
+        cleaned.append(val)
+    cleaned.sort()
+    idx = max(0, math.ceil(len(cleaned) * 0.95) - 1)
+    return cleaned[idx]
+
+
 def summarise(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     intents = [r for r in records if r["task"] == "intent"]
     props = [r for r in records if r["task"] == "proposal"]
-    seconds = sorted(r["seconds"] for r in records if "seconds" in r)
+    seconds = [r["seconds"] for r in records if "seconds" in r]
+    prop_seconds = [r["seconds"] for r in props if "seconds" in r]
     pages_rows = [
         r for r in intents if r["dataset"] == "pages" and "adversarial" not in r["tags"]
     ]
@@ -298,13 +320,12 @@ def summarise(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         "choice_rows_flagged": _mean(
             1.0 if r.get("needs_choice") else 0.0
             for r in props
-            if r["id"].startswith("ambiguous-path")
+            if "ambiguous-path" in r["id"]
         ),
         "citations_kept": sum(r.get("citations", 0) for r in records),
         "citations_dropped": sum(r.get("dropped_citations", 0) for r in records),
-        "latency_p95_seconds": (
-            seconds[max(0, int(len(seconds) * 0.95) - 1)] if seconds else None
-        ),
+        "latency_p95_seconds": p95_seconds(prop_seconds or seconds),
+        "all_calls_latency_p95_seconds": p95_seconds(seconds),
         "latency_median_seconds": statistics.median(seconds) if seconds else None,
         "tokens_per_call_mean": _mean(
             r.get("tokens", 0) for r in records if "tokens" in r
