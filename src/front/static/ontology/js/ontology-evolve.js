@@ -9,6 +9,7 @@ window.EvolveModule = {
     _caps: null,
     _suggestion: null,
     _bound: false,
+    _selecting: false,
 
     STATE_CLASSES: {
         RESOLVED: 'bg-success',
@@ -94,8 +95,7 @@ window.EvolveModule = {
             showNotification('Save the context to the registry before using Evolve', 'warning');
             return;
         }
-        const btn = document.getElementById('evoSuggestBtn');
-        btn.disabled = true;
+        const done = this._busy(document.getElementById('evoSuggestBtn'), ' Asking the assistant…');
         try {
             const out = await this._post('/evolution/intent/suggest', {
                 parent_version: String(this._ctx.version || ''),
@@ -107,7 +107,7 @@ window.EvolveModule = {
         } catch (err) {
             showNotification('The assistant could not suggest an intent: ' + err.message, 'danger');
         } finally {
-            btn.disabled = false;
+            done();
         }
     },
 
@@ -166,6 +166,20 @@ window.EvolveModule = {
             this._skippedPagesHtml(skipped) + this._citationsHtml(s.citations) + '</div>';
     },
 
+    /**
+     * Disable *btn* and show an inline spinner with *label* while a request
+     * runs. Returns a function that restores the button (call it in `finally`).
+     */
+    _busy(btn, label) {
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>' + label;
+        return () => {
+            btn.innerHTML = original;
+            btn.disabled = false;
+        };
+    },
+
     async _get(url) {
         try {
             const resp = await fetch(url, { credentials: 'same-origin' });
@@ -206,8 +220,7 @@ window.EvolveModule = {
             showNotification('Save the context to the registry before using Evolve', 'warning');
             return;
         }
-        const btn = document.getElementById('evoCheckBtn');
-        btn.disabled = true;
+        const done = this._busy(document.getElementById('evoCheckBtn'), ' Checking coverage…');
         try {
             const created = await this._post('/evolution/runs', {
                 parent_version: String(this._ctx.version || ''),
@@ -226,12 +239,17 @@ window.EvolveModule = {
         } catch (err) {
             showNotification('Coverage check failed: ' + err.message, 'danger');
         } finally {
-            btn.disabled = false;
+            done();
         }
     },
 
     async select(index) {
-        if (!this._run) return;
+        if (!this._run || this._selecting) return;
+        this._selecting = true;
+        const confirmBtn = document.getElementById('evoConfirmChoiceBtn');
+        const radios = Array.from(document.querySelectorAll('input[name="evoAlt"]'));
+        radios.forEach((r) => { r.disabled = true; });
+        const done = confirmBtn ? this._busy(confirmBtn, ' Applying…') : () => {};
         try {
             const out = await this._post('/evolution/runs/' + encodeURIComponent(this._run.id) + '/proposal',
                 { revision: this._run.revision, selected: index });
@@ -239,13 +257,19 @@ window.EvolveModule = {
             this._renderProposal(this._run.proposal);
         } catch (err) {
             showNotification('Could not switch to that fix: ' + err.message, 'danger');
+        } finally {
+            done();
+            radios.forEach((r) => { r.disabled = false; });
+            this._selecting = false;
         }
     },
 
     async propose(source) {
         if (!this._run) return;
-        const btn = document.getElementById(source === 'agent' ? 'evoProposeAgentBtn' : 'evoProposeBtn');
-        btn.disabled = true;
+        const done = this._busy(
+            document.getElementById(source === 'agent' ? 'evoProposeAgentBtn' : 'evoProposeBtn'),
+            source === 'agent' ? ' Asking the assistant…' : ' Proposing…'
+        );
         try {
             const out = await this._post('/evolution/runs/' + encodeURIComponent(this._run.id) + '/proposal',
                 { revision: this._run.revision, source: source });
@@ -254,7 +278,7 @@ window.EvolveModule = {
         } catch (err) {
             showNotification('Could not build a proposal: ' + err.message, 'danger');
         } finally {
-            btn.disabled = false;
+            done();
         }
     },
 
@@ -396,8 +420,7 @@ window.EvolveModule = {
             showNotification('The protected questions are not valid JSON', 'warning');
             return;
         }
-        const btn = document.getElementById('evoEvaluateBtn');
-        btn.disabled = true;
+        const done = this._busy(document.getElementById('evoEvaluateBtn'), ' Evaluating…');
         document.getElementById('evoAcceptBox').classList.add('d-none');
         try {
             const out = await this._post('/evolution/runs/' + encodeURIComponent(this._run.id) + '/evaluate', body);
@@ -406,7 +429,7 @@ window.EvolveModule = {
         } catch (err) {
             showNotification('Evaluation failed: ' + err.message, 'danger');
         } finally {
-            btn.disabled = false;
+            done();
         }
     },
 
@@ -466,8 +489,7 @@ window.EvolveModule = {
             confirmClass: 'btn-success',
         });
         if (!ok) return;
-        const btn = document.getElementById('evoAcceptBtn');
-        btn.disabled = true;
+        const done = this._busy(document.getElementById('evoAcceptBtn'), ' Creating the draft…');
         try {
             const out = await this._post('/evolution/runs/' + encodeURIComponent(this._run.id) + '/accept',
                 { revision: this._run.revision });
@@ -477,7 +499,7 @@ window.EvolveModule = {
         } catch (err) {
             showNotification('Accept failed: ' + err.message, 'danger');
         } finally {
-            btn.disabled = false;
+            done();
         }
     },
 };
