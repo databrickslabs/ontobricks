@@ -1,0 +1,46 @@
+## Lakebase: route synced tables through the Postgres API on Autoscaling, Provisioned unchanged
+
+Context: on Lakebase Autoscaling projects, synced tables were registered
+through the legacy `/api/2.0/database` endpoints, which only know Provisioned
+database instances and answer "Database instance is not found" for a project.
+Autoscaling projects register synced tables under
+`/api/2.0/postgres/synced_tables`. Lakebase Provisioned instances keep the
+exact previous behaviour.
+
+Changes:
+1. src/back/core/graphdb/lakebase/SyncedTableManager.py — new
+   `_RoutedSyncedTablesAPI` behind `_CompatWorkspaceClient.database`:
+   - create: a manager bound to a project branch creates through the Postgres
+     API (`spec.branch`, `spec.postgres_database`). It falls back to the
+     database API only when the Postgres API cannot serve that project/branch
+     (Postgres API not enabled, route missing, or a generic not-found that
+     names the project or branch). A missing source table, catalog or pipeline
+     surfaces as is. The original error is logged at warning on fallback, and
+     is the error raised when the database API fails too.
+   - get/delete: Postgres API first, database API for tables registered there
+     (any not-found) or when the Postgres API is not enabled. The database
+     delete is skipped once the Postgres delete succeeded.
+   - errors are classified from the structured error, not message substrings:
+     the SDK `error_code` and HTTP status class (`databricks.sdk.errors`), the
+     raw-`requests` `HTTPError` response, or the 404 `ValueError` of
+     `_RestDatabaseAPI._do`. Permission and other errors are re-raised.
+   - `purge_data`: the Postgres `DELETE /api/2.0/postgres/synced_tables/{name}`
+     has no purge option and always drops the Postgres table (and the pipeline
+     once unused). `purge_data=False` is honoured only for tables registered
+     through the database API; a warning is logged otherwise. All current
+     callers pass `purge_data=True`.
+   - a manager bound to a Provisioned instance (project without branch) never
+     calls the Postgres API.
+2. tests/units/core/test_synced_tables_rest_api.py — Autoscaling routing and
+   response reshaping; create fallback only for an unknown project/branch or
+   a disabled Postgres API, other not-found errors surface, the Postgres error
+   is reported when both APIs fail; delete skips the legacy call and sends no
+   purge option; structured classification (SDK errors, raw `HTTPError`,
+   `ValueError` 404) incl. a message containing "501"/"not enabled" that must
+   not trigger a fallback; Provisioned instance.
+
+Modified files:
+- src/back/core/graphdb/lakebase/SyncedTableManager.py
+- tests/units/core/test_synced_tables_rest_api.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9831 passed, 338 skipped, 8 deselected.
