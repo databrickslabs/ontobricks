@@ -802,6 +802,33 @@ class TestOutputClassNeedsTheWords:
             == "items"
         )
 
+    def test_filter_class_noun_is_not_a_relationship_verb(self):
+        # "Supplier" names the filter's class; it must not stem-match the
+        # direct relationship ``suppliedBy`` and settle the output class.
+        validator = IntentValidator(_index())
+        supplied_items = {
+            "output_class": "Product",
+            "mentions": ["items", "Supplier Initech"],
+            "filters": [
+                {"class": "Supplier", "attribute": "supplierName", "value": "Initech"}
+            ],
+        }
+        assert (
+            validator.ambiguous_output(
+                Intent.from_dict(supplied_items),
+                "Which items are linked to Supplier Initech?",
+            )
+            == "items"
+        )
+        # A real verb in the same question still settles it.
+        assert (
+            validator.ambiguous_output(
+                Intent.from_dict(supplied_items),
+                "Which items does Supplier Initech supply?",
+            )
+            == ""
+        )
+
     def test_uncited_pick_is_left_to_coverage(self):
         llm = _script([_call("submit_intent", {"intent": ITEMS_O1})])
         result = suggest_intent(

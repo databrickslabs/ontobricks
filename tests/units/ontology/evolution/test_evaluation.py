@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import re
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -587,6 +588,70 @@ class TestArmGraphLifecycle:
             evaluator.prepare(claimed["id"], claimed["revision"], GOLD)
         with pytest.raises(ConflictError, match="Cleanup is in progress"):
             EvolutionPipeline(svc, probe).assess(claimed["id"], claimed["revision"])
+
+    @staticmethod
+    def _abandon_claim(svc, run_id):
+        """Age the run's cleanup claim past the stale window."""
+        svc._store.runs[run_id]["updated_at"] = (
+            datetime.now(timezone.utc)
+            - timedelta(seconds=svc.CLEANUP_CLAIM_STALE_AFTER_S + 5)
+        ).isoformat()
+        return svc.get_run(run_id)
+
+    def test_stale_cleanup_claim_can_be_cleaned_up_again(self):
+        svc, evaluator, probe, _, log = _world()
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
+        claimed = svc.record_cleanup(
+            run["id"], run["revision"], run["manifest"], stage="cleanup"
+        )
+        cleaner = EvolutionCleanup(svc, evaluator._builder)
+        with pytest.raises(ConflictError, match="already in progress"):
+            cleaner.cleanup_run(object(), claimed["id"])  # a live claim still blocks
+        self._abandon_claim(svc, claimed["id"])
+        out = cleaner.cleanup_run(object(), claimed["id"])
+        assert out["relations_left"] == [] and len(out["dropped"]) == 12
+        after = svc.get_run(claimed["id"])
+        assert after["stage"] == "" and after["status"] == "EVALUATED"
+
+    def test_stale_claim_on_a_cleanup_failed_run_returns_to_cleanup_failed(self):
+        svc, evaluator, probe, _, _log = _world()
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
+        claimed = svc.record_cleanup(
+            run["id"],
+            run["revision"],
+            run["manifest"],
+            status=RunStatus.CLEANUP_FAILED.value,
+            stage="cleanup",
+        )
+        stale = self._abandon_claim(svc, claimed["id"])
+        assert EvolutionService.resting_stage(stale) == "cleanup_failed"
+        EvolutionCleanup(svc, evaluator._builder).cleanup_run(object(), stale["id"])
+        assert svc.get_run(stale["id"])["stage"] == "cleanup_failed"
+
+    def test_stale_claim_is_swept_and_unblocks_mutations(self):
+        svc, evaluator, probe, _, _log = _world()
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
+        leftover = run["manifest"]["builds"][0]["data_table"]
+        claimed = svc.record_cleanup(
+            run["id"],
+            run["revision"],
+            {**run["manifest"], "relations_left": [leftover]},
+            stage="cleanup",
+        )
+        cleaner = EvolutionCleanup(svc, evaluator._builder)
+        assert EvolutionCleanup.needs_sweep(claimed) is False  # live claim
+        stale = self._abandon_claim(svc, claimed["id"])
+        assert EvolutionService.cleanup_claim_active(stale) is False
+        assert EvolutionCleanup.needs_sweep(stale) is True
+        assert cleaner.sweep(object()) == 1
+        after = svc.get_run(stale["id"])
+        assert after["stage"] == "" and after["manifest"]["relations_left"] == []
+
+    def test_unreadable_claim_time_counts_as_live(self):
+        run = {"stage": "cleanup", "updated_at": ""}
+        assert EvolutionService.cleanup_claim_active(run) is True
+        run["updated_at"] = "not a date"
+        assert EvolutionService.cleanup_claim_active(run) is True
 
     def test_interrupted_retry_carries_forward_undropped_candidate_arm(self):
         svc, evaluator, probe, _, _log = _world()

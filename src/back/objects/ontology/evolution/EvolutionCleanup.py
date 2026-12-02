@@ -44,7 +44,7 @@ class EvolutionCleanup:
         status = run.get("status")
         if status in (RunStatus.RUNNING.value, RunStatus.CLEANUP_FAILED.value):
             return False
-        if run.get("stage") == "cleanup":
+        if EvolutionService.cleanup_claim_active(run):
             return False
         manifest = run.get("manifest") or {}
         if manifest.get("sweep_exhausted"):
@@ -129,13 +129,13 @@ class EvolutionCleanup:
         run = self._svc.get_run(run_id)
         if run["status"] == RunStatus.RUNNING.value:
             raise ConflictError("Wait for the evaluation to finish or cancel it first")
-        if run.get("stage") == "cleanup":
+        if EvolutionService.cleanup_claim_active(run):
             raise ConflictError("Cleanup is already in progress for this run")
         manifest = dict(run.get("manifest") or {})
         builds = _builds_with_leftovers(manifest)
         if not builds:
             return {"dropped": [], "relations_left": []}
-        prev_stage = run.get("stage") or ""
+        prev_stage = EvolutionService.resting_stage(run)
         claimed = self._svc.record_cleanup(
             run_id, run["revision"], manifest, stage="cleanup"
         )
@@ -173,7 +173,7 @@ class EvolutionCleanup:
             if not self.needs_sweep(run):
                 continue
             manifest = dict(run.get("manifest") or {})
-            prev_stage = run.get("stage") or ""
+            prev_stage = EvolutionService.resting_stage(run)
             prev_left = set(manifest.get("relations_left") or [])
             try:
                 claimed = self._svc.record_cleanup(

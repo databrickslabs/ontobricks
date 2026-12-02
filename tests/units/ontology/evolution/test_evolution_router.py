@@ -144,6 +144,13 @@ def wired(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_sweep_in_flight():
+    router_module._SWEEPS_IN_FLIGHT.clear()
+    yield
+    router_module._SWEEPS_IN_FLIGHT.clear()
+
+
+@pytest.fixture(autouse=True)
 def _credentials(monkeypatch):
     from back.core.helpers.DatabricksHelpers import DatabricksHelpers
 
@@ -365,8 +372,13 @@ async def test_reads_sweep_arm_graphs_a_dead_worker_left(wired):
         run["id"], domain="EvoSupplyChain", session_mgr=object(), settings=_settings()
     )
     assert out["run"]["status"] == "INTERRUPTED"
-    assert out["run"]["manifest"]["dropped"] == [planned[0]["data_table"]]
+    # The read returned without dropping anything; the sweep runs in the background.
+    assert not [e for e in wired.log if e[0] == "drop"]
+    assert len(wired.spawned) == 1
+    wired.spawned.pop()()
     assert ("drop", planned[0]["data_table"], "table") in wired.log
+    swept = wired.svc.get_run(run["id"])
+    assert swept["manifest"]["dropped"] == [planned[0]["data_table"]]
 
 
 async def test_a_failing_sweep_does_not_fail_the_read(wired, monkeypatch):
@@ -547,6 +559,53 @@ async def test_malformed_json_raises_validation_error():
         await router_module._json_object(_BadJsonRequest())
 
 
+async def test_polling_reads_start_one_sweep_per_folder(wired):
+    run = wired.svc.get_run(wired.run["id"])
+    planned = [
+        {"arm": "parent", "data_table": "cat.reg.triplestore_x__evo1234abcdp_v1_data"}
+    ]
+    wired.svc.update(
+        run["id"],
+        run["revision"],
+        {"status": "INTERRUPTED", "manifest": {**run["manifest"], "builds": planned}},
+    )
+    for _ in range(3):  # the UI polls while the sweep is still running
+        await router_module.list_runs(
+            domain="EvoSupplyChain",
+            parent_version=None,
+            session_mgr=object(),
+            settings=_settings(),
+        )
+    assert len(wired.spawned) == 1
+    wired.spawned.pop()()  # the sweep ends and releases the folder
+    assert router_module._SWEEPS_IN_FLIGHT == set()
+
+
+async def test_a_failing_background_sweep_releases_the_folder(wired, monkeypatch):
+    run = wired.svc.get_run(wired.run["id"])
+    planned = [
+        {"arm": "parent", "data_table": "cat.reg.triplestore_x__evo1234abcdp_v1_data"}
+    ]
+    wired.svc.update(
+        run["id"],
+        run["revision"],
+        {"status": "INTERRUPTED", "manifest": {**run["manifest"], "builds": planned}},
+    )
+    await router_module.list_runs(
+        domain="EvoSupplyChain",
+        parent_version=None,
+        session_mgr=object(),
+        settings=_settings(),
+    )
+
+    def boom(*_a, **_k):
+        raise RuntimeError("warehouse stopped")
+
+    monkeypatch.setattr(router_module.EvolutionCleanup, "sweep", boom)
+    wired.spawned.pop()()
+    assert router_module._SWEEPS_IN_FLIGHT == set()
+
+
 async def test_filtered_list_sweeps_the_filtered_runs(wired):
     run = wired.svc.get_run(wired.run["id"])
     planned = [
@@ -563,5 +622,9 @@ async def test_filtered_list_sweeps_the_filtered_runs(wired):
         session_mgr=object(),
         settings=_settings(),
     )
-    assert out["runs"][0]["manifest"]["dropped"] == [planned[0]["data_table"]]
+    assert not [e for e in wired.log if e[0] == "drop"]
+    wired.spawned.pop()()
     assert ("drop", planned[0]["data_table"], "table") in wired.log
+    assert wired.svc.get_run(run["id"])["manifest"]["dropped"] == [
+        planned[0]["data_table"]
+    ]

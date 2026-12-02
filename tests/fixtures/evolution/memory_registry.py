@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -20,6 +21,10 @@ def fixture_document(catalog: str = "cat", schema: str = "fix") -> Dict[str, Any
         .replace("__SCHEMA__", schema)
     )
     return json.loads(raw)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 class FakeEvolutionStore:
@@ -49,6 +54,7 @@ class FakeEvolutionStore:
             "accepted_version": "",
             "error_code": "",
             "error": "",
+            "updated_at": _now_iso(),
             **copy.deepcopy(run),
         }
         self.runs[run["id"]] = row
@@ -77,6 +83,7 @@ class FakeEvolutionStore:
             row["_beat"] = time.monotonic()
         row.update(copy.deepcopy(changes))
         row["revision"] += 1
+        row["updated_at"] = _now_iso()
         return self._public(row)
 
     def delete_evolution_run(self, folder, run_id):

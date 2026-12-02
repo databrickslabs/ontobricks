@@ -493,3 +493,67 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12946 passed, 335 skipped, 8 deselected.
+
+## Ontology Evolve follow-ups (#310): stale cleanup claim, background sweep, class-noun fix, run action buttons
+
+Context: first batch of the code items of #310 (follow-ups of PR #244, now
+merged into 0.10.0). Design questions, eval-gate items and the security
+notes of #310 stay open.
+
+Changes:
+1. src/back/objects/ontology/evolution/EvolutionService.py — a cleanup claim
+   (`stage="cleanup"`) older than `CLEANUP_CLAIM_STALE_AFTER_S` (600s, from
+   `updated_at`) is stale: `cleanup_claim_active()` is False and
+   `resting_stage()` gives the stage to return to. An unreadable timestamp
+   counts as live. `update()` honours it.
+2. src/back/objects/ontology/evolution/EvolutionCleanup.py,
+   EvaluationService.py — `cleanup_run()` and the sweep take over a stale
+   claim instead of answering 409 forever; a live claim still blocks, and the
+   run returns to its previous resting stage (`cleanup_failed` for a
+   CLEANUP_FAILED run).
+3. src/api/routers/internal/evolution.py — `GET /runs` and `GET /runs/{id}`
+   no longer run `DROP` statements inside the request: the sweep is scheduled
+   in a background thread (`_schedule_sweep`), one per folder at a time, and
+   its failures never reach the read.
+4. src/back/objects/ontology/evolution/IntentValidator.py —
+   `ambiguous_output()` ignores the words of a filter (its value and the noun
+   naming its class), so "Supplier Initech" no longer stem-matches the
+   relationship `suppliedBy` and settles the output class.
+5. src/front/templates/partials/ontology/_ontology_evolve.html,
+   src/front/static/ontology/js/ontology-evolve.js — **Cancel** button while
+   an evaluation runs (reads the fresh revision first, stays disabled with a
+   spinner until the poll sees the run stop); **Clean up** and **Delete run**
+   buttons with confirmation (Delete hidden for an accepted run), a "Cleanup
+   failed" message with the retry hint, and the page forgets a deleted run.
+6. tests/fixtures/evolution/memory_registry.py — the fake store tracks
+   `updated_at` like the real one.
+7. docs/user-guide.md, docs/api.md — the new buttons, the stale claim window
+   and the background sweep.
+8. Tests: tests/units/ontology/evolution/test_evaluation.py (stale claim:
+   cleanup, return to cleanup_failed, sweep, unreadable timestamp),
+   test_evolution_router.py (reads do not drop inline, one sweep per folder,
+   failing sweep releases the folder), test_assistant.py (class noun),
+   tests/units/front/test_ontology_evolve_run_actions.py (new).
+
+Not done: the new blind holdout for the class-noun fix (needs a fresh
+authored set and a live MLflow eval run); the deterministic eval still scores
+1.000 on all 74 rows.
+
+Modified files:
+- src/back/objects/ontology/evolution/EvolutionService.py
+- src/back/objects/ontology/evolution/EvolutionCleanup.py
+- src/back/objects/ontology/evolution/EvaluationService.py
+- src/back/objects/ontology/evolution/IntentValidator.py
+- src/api/routers/internal/evolution.py
+- src/front/templates/partials/ontology/_ontology_evolve.html
+- src/front/static/ontology/js/ontology-evolve.js
+- tests/fixtures/evolution/memory_registry.py
+- tests/units/ontology/evolution/test_evaluation.py
+- tests/units/ontology/evolution/test_evolution_router.py
+- tests/units/ontology/evolution/test_assistant.py
+- tests/units/front/test_ontology_evolve_run_actions.py
+- docs/user-guide.md
+- docs/api.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13230 passed, 335 skipped, 8 deselected, 2 xfailed.

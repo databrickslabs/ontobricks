@@ -127,7 +127,7 @@ class EvaluationService:
     def _require_evaluable(run: Dict[str, Any]) -> None:
         if run["status"] not in _EVALUABLE:
             raise ConflictError(f"A {run['status']} run cannot be evaluated")
-        if run.get("stage") == "cleanup":
+        if EvolutionService.cleanup_claim_active(run):
             raise ConflictError("Cleanup is in progress for this run — wait and retry")
         proposal = run.get("proposal") or {}
         validation = proposal.get("validation") or {}

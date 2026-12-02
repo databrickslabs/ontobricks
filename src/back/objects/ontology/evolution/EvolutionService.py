@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from back.core.errors import ConflictError, NotFoundError, ValidationError
@@ -26,6 +27,9 @@ class EvolutionService:
     """
 
     INTERRUPTED_AFTER_S = 300
+    # A cleanup claim (``stage="cleanup"``) older than this is stale: its
+    # worker died after claiming the run, so it can be claimed again.
+    CLEANUP_CLAIM_STALE_AFTER_S = 600
 
     def __init__(self, registry: Any, folder: str):
         if not folder:
@@ -113,11 +117,38 @@ class EvolutionService:
         run = self.get_run(run_id)
         if RunStatus(run["status"]).terminal:
             raise ConflictError(f"The run is {run['status']} and can no longer change")
-        if run.get("stage") == "cleanup":
+        if self.cleanup_claim_active(run):
             raise ConflictError("Cleanup is in progress for this run — wait and retry")
         return self._store.update_evolution_run(
             self._folder, run_id, int(revision), changes
         )
+
+    @classmethod
+    def cleanup_claim_active(cls, run: Dict[str, Any]) -> bool:
+        """True while a live worker holds the run's cleanup claim.
+
+        The claim bumps ``updated_at``; one older than
+        ``CLEANUP_CLAIM_STALE_AFTER_S`` is treated as abandoned. An unreadable
+        timestamp counts as live, so a claim is never stolen by mistake.
+        """
+        if run.get("stage") != "cleanup":
+            return False
+        try:
+            claimed_at = datetime.fromisoformat(str(run.get("updated_at") or ""))
+        except ValueError:
+            return True
+        if claimed_at.tzinfo is None:
+            claimed_at = claimed_at.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - claimed_at).total_seconds()
+        return age < cls.CLEANUP_CLAIM_STALE_AFTER_S
+
+    @staticmethod
+    def resting_stage(run: Dict[str, Any]) -> str:
+        """The stage a run returns to when its cleanup claim is released."""
+        stage = str(run.get("stage") or "")
+        if stage != "cleanup":
+            return stage
+        return "cleanup_failed" if run.get("status") == "CLEANUP_FAILED" else ""
 
     def update_intent(
         self, run_id: str, revision: int, intent: Dict[str, Any]

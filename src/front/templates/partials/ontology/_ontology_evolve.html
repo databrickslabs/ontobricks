@@ -33,7 +33,18 @@
                     <i class="bi bi-search me-1"></i>Check coverage
                 </button>
                 <span class="small text-muted align-self-center" id="evoRunInfo"></span>
+                <div class="btn-group btn-group-sm ms-auto d-none" id="evoRunActions" role="group" aria-label="Run actions">
+                    <button type="button" class="btn btn-outline-secondary d-none" id="evoCleanupBtn"
+                            title="Drop the temporary graphs this run built. The run itself is kept.">
+                        <i class="bi bi-eraser me-1"></i>Clean up
+                    </button>
+                    <button type="button" class="btn btn-outline-danger" id="evoDeleteBtn"
+                            title="Drop the temporary graphs and delete this run">
+                        <i class="bi bi-trash me-1"></i>Delete run
+                    </button>
+                </div>
             </div>
+            <div class="small text-danger mt-2 d-none" id="evoRunError"></div>
         </div>
     </div>
 
@@ -99,6 +110,10 @@
             <div class="d-flex gap-2 align-items-center">
                 <button type="button" class="btn btn-primary btn-sm" id="evoEvaluateBtn">
                     <i class="bi bi-play-circle me-1"></i>Build and compare
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="evoCancelBtn"
+                        title="Stop the running evaluation and drop its temporary graphs">
+                    <i class="bi bi-x-circle me-1"></i>Cancel
                 </button>
                 <span class="small text-muted" id="evoEvalStatus"></span>
             </div>

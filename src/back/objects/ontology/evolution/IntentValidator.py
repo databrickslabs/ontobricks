@@ -88,14 +88,27 @@ class IntentValidator:
         phrase that names the output class alone ("order lines") settles it,
         as does a relationship verb in the question that matches a direct link
         to only one of the candidate classes ("vendor X supply" -> Product).
-        Classes used by a filter are not candidates, as in coverage.
+        Classes used by a filter are not candidates, as in coverage, and the
+        words of a filter (its value, the noun naming its class) never count as
+        a relationship verb: "Supplier Initech" must not match ``suppliedBy``.
         """
         out = intent.output_class
         if not out or out not in self._index.classes:
             return ""
         filter_classes = {f.cls for f in intent.filters}
         words = _WORD.findall(str(question or ""))
-        q_words = [w for w in normalise(question).split() if len(w) >= 4]
+        # Words that belong to a filter (its value, or the noun naming its
+        # class: "Supplier Initech") are not relationship verbs.
+        filter_words = {
+            w for f in intent.filters for w in normalise(str(f.value)).split()
+        }
+        q_words = [
+            w
+            for w in normalise(question).split()
+            if len(w) >= 4
+            and w not in filter_words
+            and not set(self._index.resolve_mention(w)) & filter_classes
+        ]
         phrases = list(intent.mentions) + [
             " ".join(words[i : i + n])
             for n in (1, 2, 3)

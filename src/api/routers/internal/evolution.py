@@ -185,14 +185,44 @@ def _evaluation_worker(
     return work
 
 
-def _sweep(session_mgr: SessionManager, settings: Settings, svc, runs=None) -> int:
-    """Drop arm graphs left by interrupted, cancelled or incomplete-cleanup runs."""
+# Folders with a sweep thread running, so polling reads never pile sweeps up.
+_SWEEPS_IN_FLIGHT: set = set()
+_SWEEP_LOCK = threading.Lock()
+
+
+def _schedule_sweep(
+    session_mgr: SessionManager, settings: Settings, svc, runs=None
+) -> bool:
+    """Drop arm graphs left by interrupted, cancelled or incomplete-cleanup runs.
+
+    Runs in a background thread: a read must never wait on warehouse DDL (nor
+    fail on it). One sweep per folder at a time; returns whether one started.
+    """
+    folder = svc.folder
+    with _SWEEP_LOCK:
+        if folder in _SWEEPS_IN_FLIGHT:
+            return False
+        _SWEEPS_IN_FLIGHT.add(folder)
     try:
         cleaner = EvolutionCleanup(svc, _candidate_builder(session_mgr, settings))
-        return cleaner.sweep(get_domain(session_mgr), runs=runs)
+        domain = get_domain(session_mgr)
     except Exception as exc:  # noqa: BLE001 — reads must not fail on cleanup
         logger.warning("Evolve sweep failed: %s", exc)
-        return 0
+        with _SWEEP_LOCK:
+            _SWEEPS_IN_FLIGHT.discard(folder)
+        return False
+
+    def work() -> None:
+        try:
+            cleaner.sweep(domain, runs=runs)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Evolve sweep failed: %s", exc)
+        finally:
+            with _SWEEP_LOCK:
+                _SWEEPS_IN_FLIGHT.discard(folder)
+
+    _spawn(work)
+    return True
 
 
 def _list_and_recover(
@@ -201,25 +231,18 @@ def _list_and_recover(
     svc: EvolutionService,
     parent_version: Optional[str],
 ):
-    """List runs, recovering dead workers and sweeping only when a run needs it."""
+    """List runs, recovering dead workers; sweeping happens in the background."""
     marked = svc.recover_interrupted()
     runs = svc.list_runs(parent_version)
     if marked or any(EvolutionCleanup.needs_sweep(r) for r in runs):
-        swept = _sweep(
-            session_mgr,
-            settings,
-            svc,
-            runs=runs,
-        )
-        if swept:
-            runs = svc.list_runs(parent_version)
+        _schedule_sweep(session_mgr, settings, svc, runs=runs)
     return runs
 
 
 def _recover_on_get(session_mgr: SessionManager, settings: Settings, svc) -> None:
-    """Mark dead workers INTERRUPTED; sweep only when a run was just marked."""
+    """Mark dead workers INTERRUPTED; sweep in the background when one was found."""
     if svc.recover_interrupted():
-        _sweep(session_mgr, settings, svc)
+        _schedule_sweep(session_mgr, settings, svc)
 
 
 @router.get("/capabilities")

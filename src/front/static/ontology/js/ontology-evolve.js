@@ -10,6 +10,7 @@ window.EvolveModule = {
     _suggestion: null,
     _bound: false,
     _selecting: false,
+    _restoreCancel: null,
 
     STATE_CLASSES: {
         RESOLVED: 'bg-success',
@@ -64,6 +65,9 @@ window.EvolveModule = {
             });
             document.getElementById('evoEvaluateBtn').addEventListener('click', () => this.evaluate());
             document.getElementById('evoAcceptBtn').addEventListener('click', () => this.accept());
+            document.getElementById('evoCancelBtn').addEventListener('click', () => this.cancel());
+            document.getElementById('evoCleanupBtn').addEventListener('click', () => this.cleanup());
+            document.getElementById('evoDeleteBtn').addEventListener('click', () => this.deleteRun());
             this._bound = true;
         }
         const intentBox = document.getElementById('evoIntent');
@@ -204,6 +208,19 @@ window.EvolveModule = {
         return data;
     },
 
+    async _delete(url) {
+        const resp = await fetch(url + '?domain=' + encodeURIComponent(this._folder()), {
+            method: 'DELETE',
+            credentials: 'same-origin',
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+            const msg = (data && (data.message || data.detail || data.error)) || 'Request failed';
+            throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+        }
+        return data;
+    },
+
     _folder() {
         return (this._ctx && this._ctx.domain_folder) || '';
     },
@@ -286,6 +303,7 @@ window.EvolveModule = {
         document.getElementById('evoCoverageCard').classList.remove('d-none');
         document.getElementById('evoRunInfo').textContent =
             'Run ' + this._run.id + ' on version ' + this._run.parent_version;
+        this._syncRunActions();
         const badge = document.getElementById('evoReadyBadge');
         badge.className = 'badge ' + (cov.ready ? 'bg-success' : 'bg-secondary');
         badge.textContent = cov.ready ? 'Supported as is' : 'Not supported yet';
@@ -435,8 +453,11 @@ window.EvolveModule = {
 
     async _poll() {
         const status = document.getElementById('evoEvalStatus');
+        const cancelBtn = document.getElementById('evoCancelBtn');
         const started = Date.now();
         while (this._run.status === 'RUNNING') {
+            cancelBtn.classList.remove('d-none');
+            this._syncRunActions();
             const secs = Math.round((Date.now() - started) / 1000);
             status.textContent = 'Building both graphs and comparing… ' + secs + 's';
             await new Promise((r) => setTimeout(r, 3000));
@@ -445,6 +466,12 @@ window.EvolveModule = {
             if (data && data.run) this._run = data.run;
         }
         status.textContent = '';
+        cancelBtn.classList.add('d-none');
+        if (this._restoreCancel) {
+            this._restoreCancel();
+            this._restoreCancel = null;
+        }
+        this._syncRunActions();
         this._renderEvaluation(this._run.evaluation || {});
     },
 
@@ -480,6 +507,115 @@ window.EvolveModule = {
         document.getElementById('evoAcceptBox').classList.toggle('d-none', ev.decision !== 'PASS');
     },
 
+    /** Show Clean up / Delete run for the current run, as its state allows. */
+    _syncRunActions() {
+        const run = this._run;
+        const box = document.getElementById('evoRunActions');
+        const err = document.getElementById('evoRunError');
+        if (!run) {
+            box.classList.add('d-none');
+            err.classList.add('d-none');
+            return;
+        }
+        const manifest = run.manifest || {};
+        const hasRelations = (manifest.builds || []).length > 0 || (manifest.relations_left || []).length > 0;
+        const running = run.status === 'RUNNING';
+        box.classList.remove('d-none');
+        const cleanupBtn = document.getElementById('evoCleanupBtn');
+        cleanupBtn.classList.toggle('d-none', !hasRelations);
+        cleanupBtn.disabled = running;
+        const deleteBtn = document.getElementById('evoDeleteBtn');
+        // An accepted run is the evidence behind the new version's review link.
+        deleteBtn.classList.toggle('d-none', run.status === 'ACCEPTED');
+        deleteBtn.disabled = running;
+        const failed = run.status === 'CLEANUP_FAILED' || run.stage === 'cleanup_failed';
+        err.textContent = failed
+            ? 'Cleanup failed: ' + (run.error || 'some temporary graphs could not be dropped') + ' Retry Clean up or Delete run.'
+            : '';
+        err.classList.toggle('d-none', !failed);
+    },
+
+    async cancel() {
+        if (!this._run || this._run.status !== 'RUNNING') return;
+        const done = this._busy(document.getElementById('evoCancelBtn'), ' Cancelling…');
+        try {
+            // The worker may have moved the revision since the last poll.
+            const fresh = await this._get('/evolution/runs/' + encodeURIComponent(this._run.id) +
+                '?domain=' + encodeURIComponent(this._folder()));
+            if (fresh && fresh.run) this._run = fresh.run;
+            const out = await this._post('/evolution/runs/' + encodeURIComponent(this._run.id) + '/cancel',
+                { revision: this._run.revision });
+            this._run = out.run;
+            this._restoreCancel = done;
+            showNotification('Cancel requested. The evaluation stops at the next step.', 'info');
+        } catch (err) {
+            showNotification('Could not cancel the evaluation: ' + err.message, 'danger');
+            done();
+        }
+        // On success the button stays disabled with its spinner until the poll
+        // sees the run stop and hides it.
+    },
+
+    async cleanup() {
+        if (!this._run) return;
+        const ok = await showConfirmDialog({
+            title: 'Clean up this run?',
+            message: 'This drops the temporary graphs the run built from the source data. The run and its results are kept.',
+            confirmText: 'Clean up',
+            confirmClass: 'btn-primary',
+        });
+        if (!ok) return;
+        const done = this._busy(document.getElementById('evoCleanupBtn'), ' Cleaning up…');
+        try {
+            const out = await this._post('/evolution/runs/' + encodeURIComponent(this._run.id) + '/cleanup', {});
+            const left = (out.relations_left || []).length;
+            showNotification(left
+                ? left + ' temporary graph(s) could not be dropped. Try again later.'
+                : 'Temporary graphs dropped (' + (out.dropped || []).length + ').', left ? 'warning' : 'success');
+            const fresh = await this._get('/evolution/runs/' + encodeURIComponent(this._run.id) +
+                '?domain=' + encodeURIComponent(this._folder()));
+            if (fresh && fresh.run) this._run = fresh.run;
+        } catch (err) {
+            showNotification('Clean up failed: ' + err.message, 'danger');
+        } finally {
+            done();
+            this._syncRunActions();
+        }
+    },
+
+    async deleteRun() {
+        if (!this._run) return;
+        const ok = await showDeleteConfirm('run ' + this._run.id, 'Evolve');
+        if (!ok) return;
+        const done = this._busy(document.getElementById('evoDeleteBtn'), ' Deleting…');
+        try {
+            const out = await this._delete('/evolution/runs/' + encodeURIComponent(this._run.id));
+            if (out.deleted) {
+                showNotification('Run deleted.', 'success');
+                this._resetRun();
+                return;
+            }
+            showNotification('The run was kept: ' + (out.relations_left || []).length +
+                ' temporary graph(s) could not be dropped. Delete again to retry.', 'warning');
+            if (out.run) this._run = out.run;
+        } catch (err) {
+            showNotification('Delete failed: ' + err.message, 'danger');
+        } finally {
+            done();
+            this._syncRunActions();
+        }
+    },
+
+    /** Forget the current run and hide everything that depends on it. */
+    _resetRun() {
+        this._run = null;
+        ['evoCoverageCard', 'evoProposalCard', 'evoEvaluationCard'].forEach((id) =>
+            document.getElementById(id).classList.add('d-none'));
+        document.getElementById('evoRunInfo').textContent = '';
+        document.getElementById('evoEvalStatus').textContent = '';
+        document.getElementById('evoAcceptBox').classList.add('d-none');
+    },
+
     async accept() {
         if (!this._run) return;
         const ok = await showConfirmDialog({
@@ -494,6 +630,7 @@ window.EvolveModule = {
             const out = await this._post('/evolution/runs/' + encodeURIComponent(this._run.id) + '/accept',
                 { revision: this._run.revision });
             this._run = out.run;
+            this._syncRunActions();
             showNotification('Version ' + out.version + ' created as DRAFT. Submit it for review from the registry.', 'success');
             document.getElementById('evoAcceptBox').classList.add('d-none');
         } catch (err) {
