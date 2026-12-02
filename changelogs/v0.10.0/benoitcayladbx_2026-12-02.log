@@ -370,3 +370,38 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12873 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## docs: 0.10.0 release notes and README for the example context, Lakebase ports and Home canvas
+
+Context: the 0.10.0 release notes predate the last two days of work (the
+`example_customer` context, the virtual-entity inheritance fix, the Home canvas
+changes, and the 0.9.5 ports #312, #314, #315, #316, #324, #325). The README
+"What's new" list and the contributors list were also behind.
+
+Changes:
+1. releases/ReleaseNotes_V0.10.0.md — release window to December 2, 2026; test
+   status 12873 passed, 335 skipped, 8 deselected, 2 xfailed; highlights for the
+   example context and the Lakebase Autoscaling fixes; "Inherited attributes" under
+   Virtual entities; Home canvas (tools, fullscreen, single registry query) and
+   Close-context landing; new "Example context" section; documentation entries;
+   bug-fix entries for the ports; upgrade notes for deploy steps 6c / 10c, the
+   example opt-out (`EXAMPLE_SEED_ENABLED`) and the `purge_data=false` refusal.
+2. README.md — "What's new in 0.10.0" gains the example context, the Lakebase
+   Autoscaling fixes, and the inherited-attribute note on virtual entities; Get
+   Started points to `make install-example`.
+3. docs/README.md — "What's new in 0.10.0" gains rows for the example context,
+   the Lakebase Autoscaling fixes, and the inherited-attribute note on virtual
+   entities.
+4. CONTRIBUTORS.md — Simyung Yang added to Community Contributors (merged PRs
+   #312, #314, #315, #316, #324, #325). The #288 author (closed, unmerged) is not
+   added.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- README.md
+- docs/README.md
+- CONTRIBUTORS.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: docs-only change; last run on this branch `uv run --frozen pytest -q -m "not scenario"`
+-> 12873 passed, 335 skipped, 8 deselected, 2 xfailed.

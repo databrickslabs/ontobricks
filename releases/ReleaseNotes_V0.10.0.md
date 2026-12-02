@@ -1,7 +1,7 @@
 # OntoBricks — Release Notes V0.10.0
 
-**Release window:** October 22 – November 20, 2026<br>
-**Test status:** all changes shipped with the non-scenario suite green: 12636 passed, 335 skipped, 8 deselected (up from 9518 passed on the first v0.10.0 change).
+**Release window:** October 22 – December 2, 2026<br>
+**Test status:** all changes shipped with the non-scenario suite green: 12873 passed, 335 skipped, 8 deselected, 2 xfailed (up from 9518 passed on the first v0.10.0 change).
 
 ---
 
@@ -19,6 +19,8 @@
 - **Graph backend cloisonnement** — the graph database layer is split into a shared read root, a materialized hat, and capability interfaces per engine family (Delta, Lakebase, Neo4j).
 - **Context terminology** — the user-facing "Domain" is now **Context**. Routes, API fields, and stored formats are unchanged.
 - **Faster Context open** — loads land on **Context → Home**, skip simulations and OWL generation, and hydrate the Configuration section lazily.
+- **Ready-made example context** — `examples/example_customer` is a customer-journey context for an energy provider (ontology and R2RML mapping, graph not built). It is created in the registry at app startup and deploy when missing, and `make install-example` creates its Delta tables and Unity Catalog functions and views.
+- **Lakebase Autoscaling fixes** — synced tables go through the Postgres API, a bare branch name resolves against the project, and a missing schema privilege fails fast with the exact grant command.
 - **Dependabot security floors** — Pillow, certifi, authlib, dnspython, msgpack, nltk, pyasn1, graphql-core, joserfc, oauthlib, and opentelemetry-api raised to patched releases.
 
 This release is additive on v0.9.x for data and external contracts. Several UI surfaces were removed or moved; see **Upgrade Notes**.
@@ -94,6 +96,7 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 - **Explorer.** Attributes are read on demand from the source context (**Retrieve from \<context\>** / **Refresh from \<context\>**, read-only, at its highest PUBLISHED version or latest draft). **Open in \<context\>** switches to the owning context.
 - **Home.** The Context ecosystem canvas draws virtual links as dashed arrows to the source context.
 - **Stale-snapshot check.** Diagnostics warns when a source context's base URI or identity scope changed after a virtual entity was linked, when the source entity is gone, or when the source cannot be read.
+- **Inherited attributes.** A class that inherits from a virtual entity now sees the attributes of that entity in Mapping and Auto-Map. The source attributes are overlaid when the ontology loads (flagged *inherited*), and nothing is stored locally. An unreadable source is logged and skipped.
 - **Known limits.** No *referenced by* view on the source context, and no `rdf:type` triple for referenced instances (they do not count in type statistics or SHACL class targets).
 
 ### Mapping moves under Graph
@@ -135,6 +138,8 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 - **Context loading.** Loads land on **Context → Home**; the loading overlay persists across open, create, and validate navigation; Configuration data hydrates per section with spinners.
 - **Versions list** is redesigned in the Intelligence / Patterns card style with a left status badge, and the workspace map combines Switch Version.
 - **Design system.** Du Bois tabs, buttons, and kebab menus (shared `.ob-dbx-menu` component), reduced corner rounding, tighter spacing, and configurable **Create** (filled) and **Share** (outlined) colours under **Settings → Configuration → UI → Theme**.
+- **Context ecosystem canvas** (Home). Canvas tools (zoom in, zoom out, fit, expand) sit at the top right, and **expand** opens the canvas in a fullscreen window. The canvas loads in a single registry query.
+- **Close context** returns to the Home **Contexts** popup directly (no **My tasks** tab), so the next context is one click away.
 - **Dates** display as `YYYY/MM/DD HH:MM:SS` everywhere in the UI. The JSON API is unchanged.
 
 ---
@@ -148,11 +153,25 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 
 ---
 
+## Example context
+
+`examples/` ships ready-made contexts. Today it holds **`example_customer`**, the customer journey of an energy provider (customers, contracts, subscriptions, meters, readings, invoices, payments, calls, claims and interactions).
+
+- **What it contains.** The OWL ontology and the R2RML mapping, in a **DRAFT** version. The graph is not built: open the context and build it from the UI once the tables exist. The Customer class references the UC function `customer_churn_risk` (an action) and `customer_data_quality_kpis` (a virtual attribute), and the data sources include the metric views `call_metrics`, `invoice_metrics`, `subscription_metrics` and the view `vw_customer_360`.
+- **Install.** `make install-example` (or `examples/example_customer/install.sh`) creates the 10 Delta tables (about 4,700 rows by default; `--size medium` and `--size large` scale up), the functions, metric views and view, then imports the context. It is idempotent: tables that hold rows are kept and an existing context is left alone. The import calls the app's admin API, so the CLI user must be an app admin.
+- **Automatic seeding.** The app imports the context at startup when it is missing, and the deploy runs the same step on Lakebase deployments (step 10c, best effort: a failure only warns). An existing `example_customer` context is never overwritten. Settings: `EXAMPLE_SEED_ENABLED` (default `true`), `EXAMPLE_CATALOG`, `EXAMPLE_SCHEMA`, and `EXAMPLE_LOAD_DATA` (default `false`, also creates the tables during deploy).
+- **Rebuilding the example.** `examples/example_customer/build_example_obx.py` regenerates the shipped `.obx` from a full OntoBricks export, tokenising the catalog and schema and failing if workspace-specific names survive.
+
+See [`examples/README.md`](../examples/README.md) and [Example context](../docs/deployment.md#example-context).
+
+---
+
 ## Documentation
 
 - `docs/user-guide.md` — full Intelligence coverage, Purge overrides in the Build ⋮ menu, Load lands on Context → Home.
 - `docs/intelligence.md` and the Sphinx Intelligence guide — operator guide for Communities, Cohorts, Patterns, and Simulation.
 - `docs/architecture.md` and `.cursor` rules — graph backend cloisonnement and the minimal-surface checklist for agents.
+- `examples/README.md` and `docs/examples.md` — the `example_customer` context, its install options and its UC objects; `docs/deployment.md` — the **Example context** section and the new deploy steps.
 - `docs/mcp.md` — Genie One connection setup delegated to official Databricks documentation, plus MCP example scripts moved to `resources/examples`.
 - Help Center, Starter Guide, `docs/api.md`, and `README.md` (Ontology Studio screenshot) refreshed; third-party licenses updated; `CONTRIBUTORS.md` credits @rickynho-rccl.
 - `docs/` removes the undocumented `registry_transfer` CLI (issue #227).
@@ -163,6 +182,13 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 
 ## Bug Fixes (selected)
 
+- Fixed the app landing on `/access-denied?reason=bootstrap` after a deploy: the app and MCP service-principal self-permissions are restored right after `bundle deploy`, before the apps start (ported from 0.9.5, #312).
+- Fixed Explorer dropping the searched entities when the expand cap is hit: the cap keeps the seeds and the closest hop (ported from 0.9.5, #314).
+- Fixed Unity Catalog table columns including the `# Clustering Information` and `# Partition Information` sections of `DESCRIBE` (ported from 0.9.5, #315).
+- Fixed the Lakebase synced-table registration on Autoscaling projects, which used the Provisioned-only database API (`Database instance is not found`). Synced tables now go through the Postgres API; Provisioned instances keep the previous behaviour (ported from 0.9.5, #316).
+- Fixed a bare Lakebase branch name (pre-filled from `LAKEBASE_BRANCH`) being used as-is. It is joined with the saved or form project for the Graph DB settings, the health probes and the schema picker (ported from 0.9.5, #324).
+- Fixed the misleading `permission denied for schema public` when the app role lacks `USAGE` or `CREATE` on the graph schema. The check runs before any table DDL and names the schema and the `lakebase-perms` command (ported from 0.9.5, #325).
+- Fixed classes inheriting from a virtual entity not listing its attributes in Mapping and Auto-Map.
 - Fixed the views-only Lakehouse status showing `Triples: 1` after a build that wrote the full triple count. The status now reads the `…_props` count, degrades to *count not available* instead of a placeholder number, and never raises on a failed count (#250; guard from PR #288 by @gem3match-dev).
 - Fixed the ontology Generate truncation loop in paged Stage-3 completion (#173).
 - Fixed SWRL / IF-THEN built-in atoms over datatype properties in inference, materialization, and Lakebase.
@@ -206,9 +232,15 @@ Raised dependency floors to patched releases for Pillow, certifi, authlib, dnspy
 - **Backend class names.** Graph backend classes are renamed (`GraphDBBackend` → `GraphBackend`, Lakebase/Neo4j prefixes dropped). No compatibility shims; update any custom code that imports them.
 - **Dates** in the UI use `YYYY/MM/DD HH:MM:SS` in browser local time.
 
+### Deploy steps and the example context
+
+`scripts/deploy.sh` has two new steps: **6c** restores the app and MCP service-principal self-permissions before the apps start (a failure only warns; `--no-bootstrap` skips it), and **10c** imports `example_customer` on Lakebase deployments (best effort). To keep the example out of an environment, set `EXAMPLE_SEED_ENABLED=false` in `scripts/deploy.config.sh`. Note that a deleted example comes back at the next start unless seeding is disabled.
+
 ### Lakebase bootstrap
 
 Run the Lakebase bootstrap on upgrade (the standard `make deploy` does this). It now creates the `community_runs` and `pattern_runs` tables and their indexes explicitly; the app still creates them lazily if the bootstrap is skipped.
+
+On Autoscaling projects, a synced table registered through the Postgres API cannot be deleted with `purge_data=false`: the delete is refused with a clear error instead of dropping the table with only a warning. Deleting it with the purge option is unchanged.
 
 ### Pattern detection job
 

@@ -28,7 +28,9 @@ Operator guides for this version.
 | Typed SPARQL value FILTERs compiled to SQL | [User Guide](user-guide.md#sparql-playground) |
 | Graph DB cloisonnement (capability interfaces per engine family) | [Architecture](architecture.md#backend-capability-and-object-lifecycle), [Graph backends](backend.md#engine-integration) |
 | MCP end-user identity forwarding, graph tools without sticky session | [MCP](mcp.md) |
-| Virtual entities: import entities from another context as Copy or Virtual; bridge derived automatically; Unlink | [User Guide](user-guide.md#virtual-entities), [Architecture](architecture.md#virtual-entities-reference-classes) |
+| Virtual entities: import entities from another context as Copy or Virtual; bridge derived automatically; Unlink; inherited attributes in Mapping | [User Guide](user-guide.md#virtual-entities), [Architecture](architecture.md#virtual-entities-reference-classes) |
+| Ready-made `example_customer` context in `examples/`: install script, Unity Catalog functions and views, seeding at startup and deploy | [Examples](examples.md#loading-the-data), [Deployment](deployment.md#example-context), [examples/](../examples/README.md) |
+| Lakebase Autoscaling: synced tables via the Postgres API, bare branch names resolved against the project, schema-access check | [Backends](backend.md#lakebase-graph-store), [Deployment](deployment.md) |
 
 The in-app Help Center serves these same files. [ontobricks.org](https://ontobricks.org/)
 mirrors the last published `master` snapshot and stays on the previous

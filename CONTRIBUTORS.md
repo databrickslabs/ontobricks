@@ -28,6 +28,7 @@ Thank you to everyone who has contributed to OntoBricks!
 | arunnayar-byte | [@arunnayar-byte](https://github.com/arunnayar-byte) | Viewer access to graph search and Graph Chat, entity-type filter fix in the explorer, and undefined-name fixes gated by F821 in CI ([#164](https://github.com/databrickslabs/ontobricks/pull/164), [#189](https://github.com/databrickslabs/ontobricks/pull/189), [#190](https://github.com/databrickslabs/ontobricks/pull/190)) |
 | Amine Kerboute | [@CactusQuill](https://github.com/CactusQuill) | Paging of stage-3 completion output to fit the completion cap ([#206](https://github.com/databrickslabs/ontobricks/pull/206)) |
 | Diego Antonelli | [@diego-antonelli](https://github.com/diego-antonelli) | Graph Chat `max_tokens` raised to 8192 and made configurable ([#223](https://github.com/databrickslabs/ontobricks/pull/223)) |
+| Simyung Yang | [@SimyungYang](https://github.com/SimyungYang) | Deploy-time app self-permissions, Explorer expand cap, Unity Catalog `DESCRIBE` columns, and Lakebase Autoscaling fixes (synced tables, bare branch, schema access) ([#312](https://github.com/databrickslabs/ontobricks/pull/312), [#314](https://github.com/databrickslabs/ontobricks/pull/314), [#315](https://github.com/databrickslabs/ontobricks/pull/315), [#316](https://github.com/databrickslabs/ontobricks/pull/316), [#324](https://github.com/databrickslabs/ontobricks/pull/324), [#325](https://github.com/databrickslabs/ontobricks/pull/325)) |
 
 ## How to Contribute
 

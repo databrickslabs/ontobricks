@@ -42,7 +42,9 @@
 - **Auto-Map for metric views**: Auto-Map emits Unity Catalog metric-view SQL.
 - **Typed SPARQL filters**: value `FILTER`s on typed literals compile to SQL.
 - **MCP improvements**: end-user identity is forwarded past the Apps proxy, and graph tools work without a sticky session.
-- **Virtual entities**: import entities from another context as a copy or as a virtual entity that stays mapped in its source context; the bridge to it is derived automatically.
+- **Virtual entities**: import entities from another context as a copy or as a virtual entity that stays mapped in its source context; the bridge to it is derived automatically. Classes inheriting from a virtual entity see its attributes in Mapping.
+- **Ready-made example context**: `example_customer` (an energy provider's customer journey, OWL and R2RML, graph not built) is created when the app starts or deploys, and `make install-example` creates its Delta tables and Unity Catalog functions and views.
+- **Lakebase Autoscaling**: synced tables go through the Postgres API, and a bare branch name resolves against its project.
 - **Safer mapping edits**: unmapping keeps hidden entities and relationships, and set-attribute literals are materialised on entities.
 - **Dependency security floors**: raised for several Dependabot advisories (oauthlib, dnspython, opentelemetry-api, authlib and others).
 
@@ -249,6 +251,8 @@ databricks auth login --host https://<workspace>
 # edit scripts/deploy.config.sh (profile, warehouse, registry, Lakebase), then:
 make deploy
 ```
+
+To load the ready-made example context (Delta tables, Unity Catalog functions and views, and the `example_customer` context), run `make install-example` after a deploy. See [`examples/`](examples/README.md).
 
 Prerequisites (Databricks workspace with Apps enabled, a SQL Warehouse, a
 **Lakebase Autoscaling** database, and a Unity Catalog Volume for the registry
