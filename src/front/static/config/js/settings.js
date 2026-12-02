@@ -1894,6 +1894,9 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             const params = new URLSearchParams({ database });
             if (branchPath) params.set('branch_path', branchPath);
+            // A bare branch is joined with this project server-side.
+            const project = document.getElementById('lakebaseProject')?.value || '';
+            if (branchPath && project) params.set('project', project);
             const resp = await fetch(
                 '/settings/graph-engine/lakebase-pg-schemas?' + params.toString(),
                 { credentials: 'same-origin' }
