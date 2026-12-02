@@ -247,3 +247,31 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
 
 Tests: uv run --frozen pytest -q -m "not scenario" → 12755 passed, 336 skipped, 8 deselected, 2 xfailed
+
+## Port the v0.9.5 schema-access check (#325) to 0.10.0
+
+Context: a graph schema owned by another role made `CREATE TABLE` fall through to
+`public`, which failed with a misleading "permission denied for schema public".
+The fix merged into 0.9.5 through #325 also applies to 0.10.0.
+
+Changes:
+1. src/back/core/graphdb/lakebase/_companion_ddl.py — new `ensure_schema_writable()`
+   checks `has_schema_privilege(schema, 'USAGE')` and `'CREATE'` and raises
+   `InfrastructureError` naming the schema and the exact `lakebase-perms.sh`
+   command. `_create_triple_table()` runs it right after
+   `CREATE SCHEMA IF NOT EXISTS`, before any table DDL. Covers the overrides
+   companion too, since `ensure_companion()` goes through `_create_triple_table()`.
+2. tests/units/core/test_companion_ddl_schema_access.py — the privilege query,
+   the error message, and no `CREATE TABLE` when the check fails. The companion
+   test feeds one extra cursor result because `ensure_companion()` runs the
+   `digest()` and existence probes first.
+3. tests/units/core/test_lakebase_flat_store.py — the legacy-migration test
+   patches the new check so it stays about the migration.
+
+Modified files:
+- src/back/core/graphdb/lakebase/_companion_ddl.py
+- tests/units/core/test_companion_ddl_schema_access.py
+- tests/units/core/test_lakebase_flat_store.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: targeted (`test_companion_ddl_schema_access.py`, `test_lakebase_flat_store.py`, `tests/units/graphdb`, `tests/units/architecture`) → 1018 passed. Full suite `uv run --frozen pytest -q -m "not scenario"` → 12823 passed, 336 skipped, 8 deselected, 2 xfailed.
