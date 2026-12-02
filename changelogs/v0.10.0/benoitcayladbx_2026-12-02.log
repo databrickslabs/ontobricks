@@ -330,3 +330,43 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12860 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Lakebase: resolve a bare branch name against the project (port of #324 from 0.9.5)
+
+Context: forward-port of PR #324 (SimyungYang, merged on 0.9.5). On Lakebase
+Autoscaling, Settings -> Graph DB pre-fills the branch from `LAKEBASE_BRANCH`
+(a bare name such as `production`) next to a full `lakebase_project` path, so
+a saved config can hold a bare branch that BranchLakebaseAuth cannot resolve
+(it needs `projects/<p>/branches/<b>`). Provisioned instances have no branch
+and are unchanged.
+
+Changes:
+1. src/back/core/graphdb/engine_config.py — new
+   `resolve_lakebase_branch_path()` joins a bare branch with the project
+   (adding `projects/` to a bare project id); full path, empty branch or
+   missing project is returned unchanged.
+2. src/back/core/graphdb/GraphDBFactory.py, src/shared/fastapi/health.py
+   (graph DB, tables and permissions probes),
+   src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+   (health result and `_graph_engine_auth`) — resolve the branch through the
+   helper.
+3. src/api/routers/internal/settings.py, src/front/static/config/js/settings.js
+   — the schema picker sends the form project; `lakebase-pg-schemas` joins a
+   bare branch with it.
+4. Tests: tests/units/graphdb/test_graph_engine_config_keys.py,
+   tests/units/core/test_health.py,
+   tests/units/settings/test_graph_engine_lakebase.py.
+
+Modified files:
+- src/back/core/graphdb/engine_config.py
+- src/back/core/graphdb/GraphDBFactory.py
+- src/shared/fastapi/health.py
+- src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+- src/api/routers/internal/settings.py
+- src/front/static/config/js/settings.js
+- tests/units/graphdb/test_graph_engine_config_keys.py
+- tests/units/core/test_health.py
+- tests/units/settings/test_graph_engine_lakebase.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12873 passed, 335 skipped, 8 deselected, 2 xfailed.
