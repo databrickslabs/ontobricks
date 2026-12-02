@@ -1,3 +1,27 @@
+## Deploy: restore app self-permissions before the apps start
+
+Context: `databricks bundle deploy` rewrites the app ACL from databricks.yml
+`permissions:` and drops the app service principal's CAN_MANAGE on its own app
+(and the MCP service principal's CAN_USE on the main app). deploy.sh restored
+them only after `bundle run` (step 10), so anyone opening the app right after a
+deploy landed on /access-denied?reason=bootstrap until step 10 ran.
+
+Changes:
+1. scripts/deploy.sh — new step 6c runs scripts/bootstrap/app-permissions.sh
+   for both apps after `bundle deploy` (and the 6b re-deploy) and before step 8
+   starts them. It only needs `apps get` + permission updates, not a RUNNING
+   app, honours --no-bootstrap and only warns on failure. Step 10 stays as an
+   idempotent backstop; both share `grant_app_self_permissions()`. The --help
+   range follows the two new header lines.
+2. tests/units/scripts/test_deploy_app_permissions_prestart.py — step 6c runs
+   before the app start, is skipped with --no-bootstrap, and step 10 remains.
+
+Modified files:
+- scripts/deploy.sh
+- tests/units/scripts/test_deploy_app_permissions_prestart.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9804 passed, 338 skipped, 8 deselected.
+
 ## UC: stop reading table columns at DESCRIBE metadata sections
 
 Context: auto liquid clustering and partitioning append "# Clustering
