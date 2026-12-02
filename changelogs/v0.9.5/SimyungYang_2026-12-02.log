@@ -1,0 +1,29 @@
+## Lakebase: fail fast when the app role cannot use the graph schema
+
+Context: Postgres drops a schema the session has no `USAGE` on from the
+`search_path`. When the graph schema was created by another role (a local
+run, or the project owner), the unqualified `CREATE TABLE` of a build fell
+through to `public` and failed with "permission denied for schema public",
+which names the wrong schema and hides the fix. Engine-agnostic Postgres
+code: same behaviour for Lakebase Autoscaling and Provisioned.
+
+Changes:
+1. src/back/core/graphdb/lakebase/_companion_ddl.py — new
+   `ensure_schema_writable()` checks `has_schema_privilege(schema, 'USAGE')`
+   and `'CREATE'` (row presence, so dict and tuple cursors both work) and
+   raises `InfrastructureError` naming the schema and the exact
+   `scripts/bootstrap/lakebase-perms.sh` command. `_create_triple_table()`
+   runs it right after `CREATE SCHEMA IF NOT EXISTS`, before any table DDL.
+2. tests/units/core/test_companion_ddl_schema_access.py — the privilege query,
+   the error message, and no `CREATE TABLE` when the check fails (companion
+   and triple table).
+3. tests/units/core/test_lakebase_flat_store.py — the legacy-migration test
+   patches the new check instead of adding a row to its `fetchone` sequence,
+   so it stays about the migration.
+
+Modified files:
+- src/back/core/graphdb/lakebase/_companion_ddl.py
+- tests/units/core/test_companion_ddl_schema_access.py
+- tests/units/core/test_lakebase_flat_store.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9801 passed, 338 skipped, 8 deselected.
