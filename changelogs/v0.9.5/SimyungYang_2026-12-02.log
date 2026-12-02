@@ -1,0 +1,29 @@
+## Explorer: keep the searched entities when the expand cap is hit
+
+Context: the single-statement expand capped the union of all BFS levels with a
+bare `LIMIT`, so the engine could keep level-2 neighbours and drop the seeds
+and their direct neighbours once the entity cap was reached.
+
+Changes:
+1. src/back/core/graphdb/adjacency.py — `ranked_entity_ctes()` ranks entities
+   by their nearest BFS level before the cap (`MIN(hop) AS hop ... ORDER BY
+   hop, entity`). It orders by the `hop` alias, not `MIN(hop)`: Databricks SQL
+   resolves `ORDER BY MIN(hop)` to `MIN(MIN(hop))` and fails. Used by
+   `expand_and_fetch_sql` (Lakebase / Postgres).
+2. src/back/core/graphdb/delta/DeltaFlatStore.py — the Delta expand uses the
+   same helper instead of its own copy of the capped CTEs.
+3. tests/units/graphdb/test_adjacency_sql.py — seeds and level-1 neighbours
+   survive the cap; the probe orders by the alias.
+4. tests/units/architecture/baseline.json — ratcheted (the Delta expand method
+   is now within budget).
+
+Generated SQL also checked on a Databricks SQL warehouse (VALUES-only levels):
+the seed and its direct neighbours are kept and the probe count reports the cap.
+
+Modified files:
+- src/back/core/graphdb/adjacency.py
+- src/back/core/graphdb/delta/DeltaFlatStore.py
+- tests/units/graphdb/test_adjacency_sql.py
+- tests/units/architecture/baseline.json
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9800 passed, 338 skipped, 8 deselected.
