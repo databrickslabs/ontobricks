@@ -392,3 +392,63 @@ class TestSnapshotWarnings:
         copied = {"name": "Person", "uri": "http://tgt.org/onto#Person", "label": "Person",
                   "importedFrom": {"domain": "Sales", "uri": f"{SRC}Person"}}
         assert EntityImport.snapshot_warnings({"classes": [local, copied]}, {}) == []
+
+
+class TestVirtualInheritance:
+    """A class inheriting from a virtual entity gets the attributes of the source class.
+
+    The virtual entity stores no attributes locally (its source is the truth),
+    so the inherited ones are resolved from the source context on read.
+    """
+
+    @staticmethod
+    def _ontology(parent_attrs=None):
+        virtual = {"name": "Person", "uri": "http://tgt.org/onto#Person", "reference": True,
+                   "importedFrom": {"domain": "Sales", "uri": f"{SRC}Person"},
+                   "dataProperties": parent_attrs or []}
+        child = {"name": "Employee", "uri": "http://tgt.org/onto#Employee", "parent": "Person",
+                 "dataProperties": [{"name": "salary"}]}
+        grandchild = {"name": "Manager", "uri": "http://tgt.org/onto#Manager",
+                      "parent": "Employee", "dataProperties": [{"name": "salary", "inherited": True}]}
+        return {"classes": [virtual, child, grandchild], "properties": []}
+
+    @staticmethod
+    def _names(ontology, cls):
+        return [p["name"] for c in ontology["classes"] if c["name"] == cls
+                for p in c["dataProperties"]]
+
+    def test_child_gets_source_attributes_flagged_inherited(self):
+        out = EntityImport.with_virtual_inheritance(self._ontology(), {"Sales": _source()})
+        assert self._names(out, "Employee") == ["salary", "fullName"]
+        added = out["classes"][1]["dataProperties"][1]
+        assert added["inherited"] is True and added["inheritedFrom"] == "Person"
+        assert added["uri"] == f"{SRC}fullName"
+
+    def test_grandchild_inherits_through_the_chain(self):
+        out = EntityImport.with_virtual_inheritance(self._ontology(), {"Sales": _source()})
+        assert "fullName" in self._names(out, "Manager")
+
+    def test_no_duplicate_when_already_present_locally(self):
+        ontology = self._ontology(parent_attrs=[{"name": "fullName"}])
+        ontology["classes"][1]["dataProperties"].append(
+            {"name": "fullName", "inherited": True, "inheritedFrom": "Person"})
+        out = EntityImport.with_virtual_inheritance(ontology, {"Sales": _source()})
+        assert self._names(out, "Employee").count("fullName") == 1
+
+    def test_input_ontology_is_not_mutated(self):
+        ontology = self._ontology()
+        EntityImport.with_virtual_inheritance(ontology, {"Sales": _source()})
+        assert self._names(ontology, "Employee") == ["salary"]
+
+    def test_unreadable_source_leaves_class_untouched(self):
+        out = EntityImport.with_virtual_inheritance(self._ontology(), {})
+        assert self._names(out, "Employee") == ["salary"]
+
+    def test_virtual_class_itself_is_not_modified(self):
+        out = EntityImport.with_virtual_inheritance(self._ontology(), {"Sales": _source()})
+        assert self._names(out, "Person") == []
+
+    def test_source_domains_lists_only_sources_with_descendants(self):
+        assert EntityImport.virtual_parent_domains(self._ontology()) == {"Sales"}
+        alone = {"classes": [self._ontology()["classes"][0]]}
+        assert EntityImport.virtual_parent_domains(alone) == set()

@@ -113,3 +113,48 @@ def test_unlink_route_turns_linked_class_local(ctx):
 def test_unlink_requires_entity_name(ctx):
     with pytest.raises(ValidationError):
         asyncio.run(ctx.routes.entity_import_unlink(_Request({"entity": " "}), session_mgr=None))
+
+
+class TestLoadedOntologyVirtualInheritance:
+    """``/ontology/get-loaded-ontology`` carries the source attributes of virtual parents."""
+
+    @staticmethod
+    def _wire(monkeypatch, domain_session, loader):
+        from api.routers.internal import ontology as routes
+        from back.objects import registry
+
+        domain_session.ontology["classes"] = [
+            {"name": "Person", "uri": "http://tgt.org/onto#Person", "reference": True,
+             "importedFrom": {"domain": "Sales", "uri": "http://src.org/onto#Person"},
+             "dataProperties": []},
+            {"name": "Employee", "uri": "http://tgt.org/onto#Employee", "parent": "Person",
+             "dataProperties": []},
+        ]
+        monkeypatch.setattr(routes, "get_domain", lambda _mgr: domain_session)
+
+        class _Svc:
+            @staticmethod
+            def from_context(_domain, _settings):
+                return _Svc()
+
+            load_latest_domain_data = staticmethod(loader)
+            _extract_latest_ontology = staticmethod(lambda doc: doc)
+
+        monkeypatch.setattr(registry, "RegistryService", _Svc)
+        return routes
+
+    def test_child_attributes_come_from_the_source(self, monkeypatch, domain_session):
+        source = {"classes": [{"name": "Person", "uri": "http://src.org/onto#Person",
+                               "dataProperties": [{"name": "fullName"}]}]}
+        routes = self._wire(monkeypatch, domain_session, lambda name: (True, source, "1", ""))
+        body = asyncio.run(routes.get_loaded_ontology(session_mgr=None, settings=None))
+        employee = next(c for c in body["ontology"]["classes"] if c["name"] == "Employee")
+        assert [a["name"] for a in employee["dataProperties"]] == ["fullName"]
+        stored = next(c for c in domain_session.ontology["classes"] if c["name"] == "Employee")
+        assert stored["dataProperties"] == []
+
+    def test_unreadable_source_still_loads(self, monkeypatch, domain_session):
+        routes = self._wire(monkeypatch, domain_session, lambda name: (False, {}, "", "boom"))
+        body = asyncio.run(routes.get_loaded_ontology(session_mgr=None, settings=None))
+        employee = next(c for c in body["ontology"]["classes"] if c["name"] == "Employee")
+        assert employee["dataProperties"] == []

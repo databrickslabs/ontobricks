@@ -350,12 +350,42 @@ async def export_owl(
 @router.get("/get-loaded-ontology")
 async def get_loaded_ontology(
     session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
 ):
-    """Get currently loaded ontology from session."""
+    """Get currently loaded ontology from session.
+
+    Classes inheriting from a virtual entity also carry its source attributes
+    (read from the source context, never stored), so Mapping and Auto-Map see them.
+    """
     domain = get_domain(session_mgr)
     if domain.get_classes():
-        return {"success": True, "ontology": domain.ontology}
+        ontology = await _with_virtual_inheritance(domain, settings)
+        return {"success": True, "ontology": ontology}
     raise NotFoundError("No ontology loaded")
+
+
+async def _with_virtual_inheritance(domain, settings) -> dict:
+    """``domain.ontology`` with the source attributes of virtual ancestors added.
+
+    A source context that cannot be read is skipped: its descendants keep their
+    stored attributes and the page still loads.
+    """
+    from back.objects.ontology import EntityImport
+    from back.objects.registry import RegistryService
+    from back.core.helpers import run_blocking
+
+    names = EntityImport.virtual_parent_domains(domain.ontology)
+    if not names:
+        return domain.ontology
+    svc = RegistryService.from_context(domain, settings)
+    sources: dict = {}
+    for name in sorted(names):
+        ok, data, _version, msg = await run_blocking(svc.load_latest_domain_data, name)
+        if ok:
+            sources[name] = svc._extract_latest_ontology(data)
+        else:
+            logger.warning("Virtual inheritance: source context '%s' unreadable: %s", name, msg)
+    return EntityImport.with_virtual_inheritance(domain.ontology, sources)
 
 
 @router.post("/parse-owl")

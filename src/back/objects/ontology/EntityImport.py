@@ -114,6 +114,25 @@ def _relationships(ontology: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
+def _source_class(source: Dict[str, Any], reference: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The class of *source* a virtual entity points at: matched by IRI, then by name."""
+    uri = (reference.get("importedFrom") or {}).get("uri") or ""
+    classes = [c for c in source.get("classes") or [] if c.get("name")]
+    return (
+        next((c for c in classes if uri and c.get("uri") == uri), None)
+        or next((c for c in classes if c["name"] == reference.get("name")), None)
+    )
+
+
+def _virtual_ancestors(
+    classes: List[Dict[str, Any]], cls: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    """Virtual classes up the parent chain of *cls*, nearest first."""
+    by_name = {c.get("name"): c for c in classes if c.get("name")}
+    chain = ClassModel.ancestor_names(classes, cls.get("name") or "")
+    return [by_name[n] for n in chain if n in by_name and by_name[n].get("reference")]
+
+
 def _snapshot(source: Dict[str, Any], cls: Dict[str, Any]) -> Dict[str, str]:
     """Where the source context mints the instance IRIs of *cls* (frozen at link time)."""
     return {
@@ -215,12 +234,7 @@ class EntityImport:
         constraints the source declares on that class.
         """
         source = _normalized(source)
-        uri = (reference.get("importedFrom") or {}).get("uri") or ""
-        classes = [c for c in source.get("classes") or [] if c.get("name")]
-        src_cls = (
-            next((c for c in classes if uri and c.get("uri") == uri), None)
-            or next((c for c in classes if c["name"] == reference.get("name")), None)
-        )
+        src_cls = _source_class(source, reference)
         if src_cls is None:
             domain_name = (reference.get("importedFrom") or {}).get("domain") or ""
             raise NotFoundError(
@@ -235,6 +249,69 @@ class EntityImport:
             if c.get("className") == src_cls["name"]
         ]
         return {"entity": entity, "constraints": constraints}
+
+    @staticmethod
+    def virtual_parent_domains(ontology: Dict[str, Any]) -> set:
+        """Source contexts of the virtual entities that a local class inherits from."""
+        classes = (ontology or {}).get("classes") or []
+        return {
+            (v.get("importedFrom") or {}).get("domain") or ""
+            for cls in classes
+            if not cls.get("reference")
+            for v in _virtual_ancestors(classes, cls)
+        } - {""}
+
+    @staticmethod
+    def with_virtual_inheritance(
+        ontology: Dict[str, Any], sources: Dict[str, Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """Copy of *ontology* where classes inheriting from a virtual entity see its attributes.
+
+        A virtual entity stores no attributes (its source context is the truth),
+        so the stored inheritance carries nothing down. Each non-virtual class
+        gets the source attributes of its virtual ancestors, flagged
+        ``inherited`` / ``inheritedFrom`` like any inherited attribute. ``sources``
+        maps a source context name to its latest ontology; an unreadable source
+        leaves its descendants untouched. *ontology* is not mutated.
+        """
+        classes = (ontology or {}).get("classes") or []
+        normalized = {name: _normalized(src) for name, src in sources.items()}
+        out_classes: List[Dict[str, Any]] = []
+        for cls in classes:
+            extra = [] if cls.get("reference") else EntityImport._source_attributes(
+                classes, cls, normalized
+            )
+            if extra:
+                cls = {**cls, "dataProperties": [*(cls.get("dataProperties") or []), *extra]}
+            out_classes.append(cls)
+        return {**ontology, "classes": out_classes}
+
+    @staticmethod
+    def _source_attributes(
+        classes: List[Dict[str, Any]],
+        cls: Dict[str, Any],
+        sources: Dict[str, Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """Attributes *cls* inherits from its virtual ancestors and does not carry yet."""
+        seen = {p.get("name") for p in cls.get("dataProperties") or []}
+        added: List[Dict[str, Any]] = []
+        for virtual in reversed(_virtual_ancestors(classes, cls)):
+            source = sources.get((virtual.get("importedFrom") or {}).get("domain") or "")
+            src_cls = _source_class(source, virtual) if source else None
+            for prop in (src_cls or {}).get("dataProperties") or []:
+                name = prop.get("name")
+                if not name or name in seen:
+                    continue
+                seen.add(name)
+                added.append({
+                    "name": name,
+                    "localName": prop.get("localName", name),
+                    "label": prop.get("label", name),
+                    "uri": prop.get("uri", ""),
+                    "inherited": True,
+                    "inheritedFrom": virtual["name"],
+                })
+        return added
 
     @staticmethod
     def snapshot_warnings(

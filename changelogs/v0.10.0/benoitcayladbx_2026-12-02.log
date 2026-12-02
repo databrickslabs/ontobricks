@@ -1,0 +1,34 @@
+## Fix: classes inheriting from a virtual entity now see its attributes in Mapping / Auto-Map
+
+Context: a virtual (reference) entity stores no attributes locally; its source
+context is the truth. Stored inheritance (`_propagate_inherited_properties`)
+only copies the parent's local `dataProperties`, so a class whose parent is a
+virtual entity never received the inherited attributes. Mapping and Auto-Map
+read `classes[].dataProperties` from `/ontology/get-loaded-ontology`, so those
+attributes were neither listed nor auto-mapped. Studio already resolved them
+from the source at display time.
+
+1. src/back/objects/ontology/EntityImport.py
+   New `virtual_parent_domains()` and `with_virtual_inheritance()`: return a
+   copy of the ontology where each non-virtual class gets the source attributes
+   of its virtual ancestors (flagged `inherited` / `inheritedFrom`, deduplicated
+   by name, nothing stored). Extracted `_source_class()` (shared with
+   `source_view`) and `_virtual_ancestors()`.
+2. src/api/routers/internal/ontology.py
+   `GET /ontology/get-loaded-ontology` loads the source contexts of virtual
+   parents (only when a class inherits from one) and applies the overlay. An
+   unreadable source is logged and skipped.
+3. tests/units/ontology/test_entity_import.py
+   `TestVirtualInheritance`: child, grandchild, dedupe, no mutation,
+   unreadable source, virtual class untouched, source domains.
+4. tests/units/api/test_entity_import_routes.py
+   `TestLoadedOntologyVirtualInheritance`: route overlay and graceful fallback.
+
+Modified files:
+- src/back/objects/ontology/EntityImport.py
+- src/api/routers/internal/ontology.py
+- tests/units/ontology/test_entity_import.py
+- tests/units/api/test_entity_import_routes.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12745 passed, 335 skipped, 8 deselected, 2 xfailed
