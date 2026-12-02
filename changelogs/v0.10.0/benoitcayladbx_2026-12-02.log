@@ -206,3 +206,44 @@ objects created, churn-risk function, KPI table function, the 3 metric views
 re-imported by install.sh.
 
 Tests: uv run --frozen pytest -q -m "not scenario" → 12809 passed, 335 skipped, 8 deselected, 2 xfailed
+
+## Port the v0.9.5 fixes #312, #314 and #315 to 0.10.0
+
+Context: three bug fixes merged into 0.9.5 (contributor: SimyungYang) also apply
+to 0.10.0, except that the Explorer expand cap was already fixed here by
+`entity_cap_ctes()`.
+
+Changes:
+1. scripts/deploy.sh — new step 6c restores the app and MCP service-principal
+   self-permissions right after `bundle deploy` (and the 6b re-deploy), before
+   the apps start, so the app no longer lands on /access-denied?reason=bootstrap
+   after a deploy. Step 10 stays as an idempotent backstop; both share
+   `grant_app_self_permissions()`. Honours `--no-bootstrap`; a failure only warns.
+   (#312, #318)
+2. tests/units/scripts/test_deploy_app_permissions_prestart.py — step 6c runs
+   after the last bundle deploy and before the apps start, honours
+   `--no-bootstrap`, and step 10 remains.
+3. src/back/core/databricks/uc/UnityCatalog.py — `get_table_columns()` stops at
+   the first blank or `#` row of DESCRIBE, so `# Clustering Information` /
+   `# Partition Information` sections are no longer returned as columns.
+   (#315, #321)
+4. tests/units/core/test_unity_catalog.py — clustering and partition sections
+   are not returned as columns.
+5. src/back/core/graphdb/adjacency.py — `entity_cap_ctes()`: the `entities` CTE
+   re-applies `ORDER BY lvl, entity` (the probe now carries `lvl`) so the cap
+   cannot drop a seed instead of the extra probe row; docstring states that a
+   single level larger than the cap is still truncated without an ORDER BY.
+   (#314, #320)
+6. tests/units/graphdb/test_adjacency_sql.py — the `entities` CTE keeps the hop
+   order; a sqlite hub graph keeps the seed and the hub when the cap is hit.
+
+Modified files:
+- scripts/deploy.sh
+- tests/units/scripts/test_deploy_app_permissions_prestart.py
+- src/back/core/databricks/uc/UnityCatalog.py
+- tests/units/core/test_unity_catalog.py
+- src/back/core/graphdb/adjacency.py
+- tests/units/graphdb/test_adjacency_sql.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12755 passed, 336 skipped, 8 deselected, 2 xfailed
