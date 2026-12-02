@@ -194,3 +194,39 @@ Modified files:
 - tests/units/settings/test_v090_graph_engine_lakebase.py
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9810 passed, 338 skipped, 8 deselected.
+
+## Graph Chat: send loopback headers as raw bytes for non-ASCII display names
+
+Context: for a user whose Databricks display name is non-ASCII (for example
+Korean), every Graph Chat tool call failed with "'ascii' codec can't encode
+characters". Databricks Apps sends X-Forwarded-Preferred-Username as UTF-8;
+Starlette decodes header bytes as latin-1, and the router forwarded that str to
+the agent's httpx loopback client, which encodes str header values as ASCII.
+Transport-only change: no prompt or tool-schema change, so no eval delta.
+
+Changes:
+1. src/agents/tools/loopback_http.py — `loopback_forwarded_headers()` is the
+   single header-selection rule (x-forwarded-*, x-real-*, x-csrf-token,
+   referer); `loopback_wire_headers()` re-encodes values as the bytes they
+   arrived with (latin-1, UTF-8 for real Unicode); `loopback_client()` uses it,
+   covering the Graph Chat, Graph Interpreter and Cohort agents.
+2. src/api/routers/internal/dtwin.py — chat, chat/stream and
+   metrics/interpret use the shared helper; the inline copies are removed.
+   The helper is imported lazily inside each route, like the other agent
+   imports in this module. Behaviour change: metrics/interpret used to
+   forward only x-forwarded-* and x-csrf-token; it now forwards the same set
+   as chat (adds x-real-* and referer). Its only loopback call is the
+   Graph Interpreter's get_entity_details tool, which goes through the same
+   PermissionMiddleware as chat, so one header rule serves all agents.
+3. tests/units/agents/test_loopback_http.py — helper tests and a real
+   `loopback_client` through `httpx.MockTransport` with a Korean display name.
+4. tests/units/api/test_dtwin_assistant_chat.py — /dtwin/assistant/chat route
+   test with a UTF-8 Korean display name.
+
+Modified files:
+- src/agents/tools/loopback_http.py
+- src/api/routers/internal/dtwin.py
+- tests/units/agents/test_loopback_http.py
+- tests/units/api/test_dtwin_assistant_chat.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9808 passed, 338 skipped, 8 deselected.
