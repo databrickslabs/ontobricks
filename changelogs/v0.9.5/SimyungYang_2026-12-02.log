@@ -1,0 +1,43 @@
+## Lakebase: resolve a bare branch name against the project (Autoscaling)
+
+Context: on Lakebase Autoscaling, Settings -> Graph DB pre-fills the branch
+from `LAKEBASE_BRANCH` (a bare name such as `production`) next to a full
+`lakebase_project` path, so a saved config can hold a bare branch that
+BranchLakebaseAuth cannot resolve (it needs `projects/<p>/branches/<b>`).
+Lakebase Provisioned instances have no branch and keep the exact previous
+behaviour.
+
+Changes:
+1. src/back/core/graphdb/engine_config.py — `resolve_lakebase_branch_path()`
+   joins a bare branch with `lakebase_project` (adding `projects/` to a bare
+   project id); a full path, an empty branch (Provisioned) or a missing
+   project is returned unchanged.
+2. src/back/core/graphdb/GraphDBFactory.py, src/shared/fastapi/health.py
+   (graph DB, tables and permissions probes) — resolve the saved branch
+   through the helper.
+3. src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+   — the health probe and `_graph_engine_auth` resolve the branch through the
+   helper; a bare branch is joined with the saved project.
+4. src/api/routers/internal/settings.py — `GET
+   /settings/graph-engine/lakebase-pg-schemas` takes an optional `project`
+   (the project selected in the form) and joins a bare `branch_path` with it,
+   so the test call targets the form's project rather than the saved one.
+5. src/front/static/config/js/settings.js — the schema picker sends the
+   selected project with the branch.
+6. Tests: tests/units/graphdb/test_graph_engine_config_keys.py (resolver),
+   tests/units/core/test_health.py (the three probes),
+   tests/units/settings/test_v090_graph_engine_lakebase.py (bare form and
+   saved branches in `_graph_engine_auth`, route join with the form project).
+
+Modified files:
+- src/back/core/graphdb/engine_config.py
+- src/back/core/graphdb/GraphDBFactory.py
+- src/shared/fastapi/health.py
+- src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+- src/api/routers/internal/settings.py
+- src/front/static/config/js/settings.js
+- tests/units/graphdb/test_graph_engine_config_keys.py
+- tests/units/core/test_health.py
+- tests/units/settings/test_v090_graph_engine_lakebase.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9810 passed, 338 skipped, 8 deselected.
