@@ -3,6 +3,7 @@
 from back.objects.registry.RegistryCfg import RegistryCfg
 from back.objects.registry.RegistryService import RegistryService
 from back.objects.registry.RegistrySetupService import RegistrySetupService
+from back.objects.registry.SeedResult import SeedResult
 from back.objects.registry.PermissionService import (
     PermissionService,
     permission_service,
@@ -25,11 +26,14 @@ from back.objects.registry.registry_cache import (
 )
 from back.objects.registry import obx_format
 from back.objects.registry.obx_format import CURRENT_OBX_FORMAT_VERSION
+from back.objects.registry.ExampleSeeder import ExampleSeeder
 
 __all__ = [
     "RegistryCfg",
     "RegistryService",
     "RegistrySetupService",
+    "ExampleSeeder",
+    "SeedResult",
     "ReviewService",
     "CommentService",
     "PermissionService",

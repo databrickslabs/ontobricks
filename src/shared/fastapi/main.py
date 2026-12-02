@@ -5,6 +5,7 @@ This is the main FastAPI application (UI, GraphQL, health).
 Run with: uvicorn shared.fastapi.main:app --reload --port 8000
 """
 
+import asyncio
 import os
 
 from fastapi import FastAPI
@@ -106,6 +107,22 @@ This page documents the **application** surface (UI JSON routes, GraphQL, settin
 """
 
 
+async def _seed_examples(settings) -> None:
+    """Background startup task: seed the bundled example contexts."""
+    from back.core.helpers import run_blocking
+    from back.objects.registry.ExampleSeeder import ExampleSeeder
+
+    try:
+        results = await run_blocking(ExampleSeeder.run, settings)
+    except Exception as exc:  # noqa: BLE001 -- must never surface at startup
+        logger.warning("Example seeding task failed: %s", exc)
+        return
+    for result in results:
+        logger.info(
+            "Example seed: %s %s %s", result.folder or "-", result.status, result.message
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan - startup and shutdown events."""
@@ -133,8 +150,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Could not start build scheduler: %s", e)
 
+    # Example contexts (examples/*/*.obx): import the ones that are missing.
+    # Runs off the event loop so a slow registry never delays readiness, and
+    # never raises (ExampleSeeder.run reports failures instead).
+    example_seed_task = asyncio.create_task(_seed_examples(settings))
+
     yield
 
+    example_seed_task.cancel()
     if build_scheduler is not None:
         build_scheduler.stop()
     logger.info("OntoBricks FastAPI shutting down")

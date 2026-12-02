@@ -118,6 +118,14 @@ env:
   # user's personal catalog.
   - name: ONTOBRICKS_SYNC_UC_CATALOG  # optional
     value: "${APP_SYNC_UC_CATALOG}"
+  # Example contexts (examples/*/*.obx): imported at startup when missing.
+  # Never overwrites an existing context. See examples/README.md.
+  - name: EXAMPLE_SEED_ENABLED
+    value: "${EXAMPLE_SEED_ENABLED}"
+  - name: EXAMPLE_CATALOG  # optional
+    value: "${EXAMPLE_CATALOG}"
+  - name: EXAMPLE_SCHEMA
+    value: "${EXAMPLE_SCHEMA}"
   # MLflow — ensure traces are persisted to the workspace tracking server.
   - name: MLFLOW_TRACKING_URI
     value: "${APP_MLFLOW_TRACKING_URI}"

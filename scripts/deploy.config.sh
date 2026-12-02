@@ -169,5 +169,18 @@ export APP_LAKEBASE_BRANCH="${APP_LAKEBASE_BRANCH:-$LAKEBASE_BRANCH}"
 # Intentionally NOT using :- so stale exports never bleed through.
 export APP_SYNC_UC_CATALOG=""
 
+# Example contexts shipped under examples/ (see examples/README.md).
+# EXAMPLE_SEED_ENABLED  - import examples/*/*.obx at app startup and at deploy
+#                         when the context does not exist yet (never overwrites).
+# EXAMPLE_CATALOG       - Unity Catalog catalog of the example tables
+#                         (empty = the registry catalog).
+# EXAMPLE_SCHEMA        - schema of the example tables.
+# EXAMPLE_LOAD_DATA     - deploy-time only: also create the example Delta tables
+#                         (examples/example_customer/install.sh --data-only).
+export EXAMPLE_SEED_ENABLED="${EXAMPLE_SEED_ENABLED:-true}"
+export EXAMPLE_CATALOG="${EXAMPLE_CATALOG:-}"
+export EXAMPLE_SCHEMA="${EXAMPLE_SCHEMA:-example_customer}"
+export EXAMPLE_LOAD_DATA="${EXAMPLE_LOAD_DATA:-false}"
+
 # MLflow tracking URI.
 export APP_MLFLOW_TRACKING_URI="${APP_MLFLOW_TRACKING_URI:-$DEFAULT_APP_MLFLOW_TRACKING_URI}"

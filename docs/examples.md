@@ -447,11 +447,22 @@ The dataset is located in `data/customer/` and includes:
 
 #### Loading the Data
 
+The repository ships this example in `examples/example_customer/`. One script
+creates the 10 Delta tables and the Unity Catalog functions, metric views and
+view the ontology references, then imports the ready-made `example_customer`
+context (ontology and mapping, graph not built):
+
 ```bash
-cd data/customer
-python generate_data.py              # Generate CSV files
-python create_databricks_tables.py   # Load into Databricks
+./examples/example_customer/install.sh                    # tables + context
+./examples/example_customer/install.sh --no-data          # context only
+./examples/example_customer/install.sh --size medium      # ~23,500 rows
+make install-example                                      # same, via make
 ```
+
+It needs the Databricks CLI signed in and an app admin account; it is safe to
+re-run (existing tables and an existing context are kept). A deployed app also
+imports the context by itself when it is missing, see
+[Example context](deployment.md#example-context).
 
 #### Data Model
 

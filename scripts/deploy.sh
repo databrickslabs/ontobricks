@@ -882,6 +882,30 @@ if $IS_LAKEBASE; then
     fi
 fi
 
+# ── 10c. Example contexts (best effort) ────────────────────────────
+# Import examples/*/*.obx (e.g. example_customer) when the context does not
+# exist yet. Never overwrites, never fails the deploy: the app runs the same
+# seeding at startup and retries on every restart. EXAMPLE_LOAD_DATA=true
+# additionally creates the example Delta tables.
+if $IS_LAKEBASE && [[ "${EXAMPLE_SEED_ENABLED:-true}" == "true" ]]; then
+    begin_step "Example contexts"
+    if PYTHONPATH=src uv run --frozen python scripts/_internal/_seed-examples.py; then
+        ok "example contexts checked"
+    else
+        warn "example seeding reported an error — the app retries at its next start (see docs/deployment.md#example-context)"
+    fi
+    if [[ "${EXAMPLE_LOAD_DATA:-false}" == "true" ]]; then
+        if examples/example_customer/install.sh --data-only \
+                --catalog "${EXAMPLE_CATALOG:-$REGISTRY_CATALOG}" \
+                --schema "${EXAMPLE_SCHEMA:-example_customer}" \
+                --warehouse "$WAREHOUSE_ID"; then
+            ok "example tables ready"
+        else
+            warn "example table creation failed — run examples/example_customer/install.sh --data-only"
+        fi
+    fi
+fi
+
 # ── 11. Registry Lakebase schema permissions (dev-lakebase only) ───
 # When the postgres resource binding is unbound/rebound — which happens
 # every time we redeploy with a different target — Lakebase loses the

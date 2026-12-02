@@ -233,6 +233,17 @@ class Settings(BaseSettings):
         ),
     )
 
+    # Example contexts shipped under ``examples/`` (see
+    # ``back.objects.registry.ExampleSeeder``). At startup every ``*.obx`` found
+    # there is imported when its context does not exist yet. Existing contexts
+    # are never touched. ``example_catalog`` empty means "use the registry
+    # catalog"; ``examples_dir`` empty means "<app root>/examples".
+    example_seed_enabled: bool = True
+    example_catalog: str = ""
+    example_schema: str = "example_customer"
+    example_load_data: bool = False
+    examples_dir: str = ""
+
     model_config = ConfigDict(
         env_prefix="",
         case_sensitive=False,

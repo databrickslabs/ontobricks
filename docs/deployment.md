@@ -787,6 +787,35 @@ usually lacks `CAN_MANAGE` / catalog `MANAGE`. If UC privileges are
 missing, re-run `scripts/bootstrap/lakebase-perms.sh` with `-c` as a
 workspace admin.
 
+### Example context
+
+The repository ships ready-made contexts under `examples/` (today
+`example_customer`: ontology and mapping of an energy provider, graph not
+built). After a deployment, if the context does not exist, it is created so
+users find it in the registry.
+
+- **Where it runs:** at app startup (a background task, a failure never blocks
+  the app) and in `make deploy` (step "Example contexts", a failure is only a
+  warning). Both call the same code, `ExampleSeeder`.
+- **Safe by design:** the context is written only when its folder is absent.
+  An existing context is never modified, so users can edit, rename or delete it.
+  Note that a deleted example comes back at the next start unless seeding is
+  disabled.
+- **Settings** (`scripts/deploy.config.sh`, rendered into `app.yaml`):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `EXAMPLE_SEED_ENABLED` | `true` | Master switch for startup and deploy seeding |
+| `EXAMPLE_CATALOG` | registry catalog | Catalog of the example tables (`{{CATALOG}}` in the mapping) |
+| `EXAMPLE_SCHEMA` | `example_customer` | Schema of the example tables (`{{SCHEMA}}`) |
+| `EXAMPLE_LOAD_DATA` | `false` | Deploy only: also create the Delta tables |
+
+Seeding imports the ontology and mapping only. The tables and the Unity Catalog
+functions, metric views and view the ontology references are created by
+`examples/example_customer/install.sh` (or `make install-example`), or during
+`make deploy` with `EXAMPLE_LOAD_DATA=true`. Without the tables the context
+opens normally but its graph cannot be built. See `examples/README.md`.
+
 ### Step 9 — Verify
 
 ```bash

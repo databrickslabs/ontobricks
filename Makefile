@@ -12,7 +12,7 @@
 CONFIG := scripts/deploy.config.sh
 
 .PHONY: help install test test-cov scenario-campaign run dev prod setup format lint clean \
-        deploy deploy-dry-run deploy-volume deploy-no-run \
+        deploy deploy-dry-run deploy-volume deploy-no-run install-example \
         bootstrap-perms bootstrap-lakebase \
         bundle-validate bundle-summary deploy-check \
         render-app-yaml docs-toc marketplace-bundle marketplace-test-install
@@ -50,6 +50,7 @@ help:
 	@echo "    make deploy-dry-run      - Run ALL pre-deploy checks (preflight/validate/resources), no changes"
 	@echo "    make deploy-volume       - Deploy + start the dev sandbox app (Volume-only backend)"
 	@echo "    make deploy-no-run       - Deploy without starting the app (Lakebase target)"
+	@echo "    make install-example     - Create the example_customer tables and context (examples/)"
 	@echo "    make render-app-yaml     - Re-render app.yaml from template + config"
 	@echo "    make bootstrap-perms     - Grant app SP CAN_MANAGE on itself + CAN_MANAGE_RUN on the analytics job"
 	@echo "    make bootstrap-lakebase  - Grant the app SP USAGE/DML on the Lakebase registry schema"
@@ -170,6 +171,12 @@ prod:
 deploy:
 	chmod +x scripts/deploy.sh
 	unset APP_NAME MCP_APP_NAME REGISTRY_SCHEMA LAKEBASE_REGISTRY_SCHEMA LAKEBASE_REGISTRY_DATABASE APP_LAKEBASE_SCHEMA APP_LAKEBASE_DATABASE APP_LAKEBASE_PROJECT APP_LAKEBASE_BRANCH LAKEBASE_PROJECT LAKEBASE_BRANCH LAKEBASE_DATABASE LAKEBASE_SCHEMA WAREHOUSE_ID; scripts/deploy.sh
+
+# Creates the example Delta tables and imports the `example_customer` context
+# into the deployed app (admin only). Extra flags: make install-example ARGS="--no-data".
+install-example:
+	chmod +x examples/example_customer/install.sh
+	examples/example_customer/install.sh $(ARGS)
 
 deploy-dry-run:
 	chmod +x scripts/deploy.sh

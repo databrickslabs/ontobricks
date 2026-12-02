@@ -267,7 +267,7 @@ by the Databricks CLI.
 
 The [documentation hub](docs/README.md) groups pages the same way as in-app Help:
 
-- **Start here** — [Get Started](docs/getting-started.md) · [Examples](docs/examples.md) · [Feature inventory](docs/user-guide.md#feature-inventory)
+- **Start here** — [Get Started](docs/getting-started.md) · [Examples](docs/examples.md) (ready-made context in [`examples/`](examples/README.md)) · [Feature inventory](docs/user-guide.md#feature-inventory)
 - **Using OntoBricks** — [User Guide](docs/user-guide.md) · [Advanced features](docs/advanced_features.md) · [MCP](docs/mcp.md)
 - **Platform** — [Graph backends](docs/backend.md) · [Architecture](docs/architecture.md) · [API](docs/api.md)
 - **Deploy & develop** — [Deployment](docs/deployment.md) · [Development](docs/development.md)

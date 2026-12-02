@@ -33,6 +33,105 @@ Modified files:
 
 Tests: uv run --frozen pytest -q -m "not scenario" → 12745 passed, 335 skipped, 8 deselected, 2 xfailed
 
+
+## Feature: `example_customer` example context shipped in `examples/` and seeded at deploy
+
+Context: a fresh deployment had an empty registry, and the Customer Journey
+sample data had been removed from the repo (`data/customer/`, commit
+`adf3b603`). The repo now ships a ready-made `example_customer` context
+(ontology + mapping, graph not built), the scripts that create its Delta
+tables, and an installer. After any deployment, if the context does not exist,
+it is created. An existing context is never modified.
+
+1. examples/example_customer/example_customer.obx (new)
+   Standard `.obx` export built from the `cust360auto` v5 context: ontology,
+   mapping (R2RML source) and diagram layout. Workspace data removed (table
+   cache, simulations, knowledge pages, LLM endpoint, graph state, class
+   actions and virtual attributes pointing outside the dataset). Renamed to
+   `example_customer` / `ExampleCustomer`; table references tokenised as
+   `{{CATALOG}}.{{SCHEMA}}`.
+2. examples/example_customer/build_example_obx.py (new)
+   Reproducible rebuild of the `.obx` from a full export; fails if a
+   workspace-specific name survives.
+3. examples/example_customer/data/generate_data.py (new, restored from
+   `adf3b603^` and adapted)
+   Creates and loads the 10 Delta tables through the SQL warehouse. Changes:
+   default schema `example_customer`, identifier validation, tables that
+   already hold rows are kept (no duplicate rows on re-run), views opt-in
+   (`--with-views`). Install test fix: rows are now inlined as escaped SQL
+   literals (`_sql_literal`); the original `%s` placeholders are rejected by
+   databricks-sql-connector 4.x native parameter mode (PARSE_SYNTAX_ERROR).
+4. examples/example_customer/install.sh, _install_helpers.py (new)
+   One command: creates the tables, then imports the context through
+   `POST /settings/registry/import` with the Databricks CLI OAuth token.
+   Idempotent, `--no-data` / `--data-only` / `--size` / `--drop-existing` /
+   `--dry-run`. `make install-example` wraps it. Install test fix: writes are
+   sent with the double-submit CSRF cookie + `X-CSRF-Token` header the app
+   requires (the import was refused with HTTP 403 `csrf` without it).
+   Verified on the deployed `ontobricks-10x` app: 10 tables / 4,700 rows created
+   in `benoit_cayla.example_customer`, the 22 mapping queries all run against
+   them, the context imports as DRAFT, and a second run leaves tables and
+   context untouched.
+5. src/back/objects/registry/ExampleSeeder.py, SeedResult.py (new)
+   Idempotent seeder: scans `examples/*/*.obx`, resolves the tokens (validated
+   identifiers), writes the context only when its folder is absent. Never
+   raises; skips when the registry is not configured or initialised.
+   Re-exported by `back/objects/registry/__init__.py`.
+6. src/shared/fastapi/main.py
+   `lifespan()` starts a background task (`_seed_examples`) that runs the
+   seeder off the event loop; a failure is logged and never blocks startup.
+7. src/shared/config/settings.py
+   New settings: `example_seed_enabled`, `example_catalog`, `example_schema`,
+   `example_load_data`, `examples_dir`.
+8. scripts/deploy.sh, scripts/_internal/_seed-examples.py (new),
+   scripts/deploy.config.sh, app.yaml.template, Makefile
+   New best-effort step 10c "Example contexts" (warning only), optional
+   `EXAMPLE_LOAD_DATA=true` to create the tables at deploy time, new
+   `EXAMPLE_*` variables rendered into `app.yaml`, `make install-example`.
+9. tests/units/examples/test_example_customer.py,
+   tests/units/registry/test_example_seeder.py,
+   tests/units/scripts/test_seed_examples.py,
+   tests/units/scripts/test_marketplace_package.py
+   Shipped `.obx` content (no workspace strings, tokens, mapping columns match
+   the generated tables), rebuild script, helpers, `install.sh` (dry run and
+   fake CLI: import, already exists, refused), seeder behaviour, deploy hook,
+   startup task. Marketplace test allowlists the three `EXAMPLE_*` template
+   vars (Marketplace installs do not ship `examples/`).
+10. docs/deployment.md, docs/examples.md, README.md, examples/README.md,
+    examples/example_customer/README.md, examples/example_customer/data/README.md
+    New "Example context" section, install instructions replacing the removed
+    `data/customer/` flow.
+
+Modified files:
+- examples/README.md
+- examples/example_customer/README.md
+- examples/example_customer/example_customer.obx
+- examples/example_customer/build_example_obx.py
+- examples/example_customer/install.sh
+- examples/example_customer/_install_helpers.py
+- examples/example_customer/data/README.md
+- examples/example_customer/data/generate_data.py
+- src/back/objects/registry/ExampleSeeder.py
+- src/back/objects/registry/SeedResult.py
+- src/back/objects/registry/__init__.py
+- src/shared/fastapi/main.py
+- src/shared/config/settings.py
+- scripts/deploy.sh
+- scripts/_internal/_seed-examples.py
+- scripts/deploy.config.sh
+- app.yaml.template
+- Makefile
+- tests/units/examples/test_example_customer.py
+- tests/units/registry/test_example_seeder.py
+- tests/units/scripts/test_seed_examples.py
+- tests/units/scripts/test_marketplace_package.py
+- docs/deployment.md
+- docs/examples.md
+- README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12798 passed, 335 skipped, 8 deselected, 2 xfailed
+
 ## Close context lands on the Contexts popup (no My tasks tab)
 
 Context: after clicking Close in the navbar, the app just returned to the Home
@@ -56,3 +155,54 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
 
 Tests: uv run --frozen pytest -q -m "not scenario" → 12800 passed, 335 skipped, 8 deselected, 2 xfailed
+
+## example_customer: ship the UC functions, metric views and view the ontology references
+
+Context: the first version of the example dropped the Customer class actions and
+virtual attributes and the data-source list because the Unity Catalog objects
+they point at were not part of the example. They are now shipped and created by
+the installer, so the context matches the original one (minus the workspace job).
+
+Changes:
+1. examples/example_customer/uc/functions/customer_churn_risk.sql,
+   uc/functions/customer_data_quality_kpis.sql - tokenised scalar and table UC
+   functions (class action and virtual attribute of Customer).
+2. examples/example_customer/uc/metric_views/{call,invoice,subscription}_metrics.sql,
+   uc/views/vw_customer_360.sql - tokenised metric views and view.
+3. examples/example_customer/data/create_uc_objects.py - runs the SQL files
+   through the SQL warehouse (CREATE OR REPLACE, identifier validation, a failing
+   object is reported and the others still run).
+4. examples/example_customer/install.sh - new step after the tables, new
+   `--no-uc-objects` flag (`--no-data` skips tables and UC objects).
+5. examples/example_customer/build_example_obx.py - keeps class actions and
+   virtual attributes backed by a function of the example schema (drops the job
+   action), keeps the `metadata` data-source list (minus `select_error`), drops the
+   class `dashboard` link to the source workspace (previously leaked), stricter
+   leak guard (`bcay`, `.cloud.databricks.com`).
+6. examples/example_customer/example_customer.obx - rebuilt.
+7. tests/units/examples/test_example_customer.py - checks for the UC references,
+   data sources, SQL files vs generated tables, `create_uc_objects.py`, install flag.
+8. examples/example_customer/README.md, examples/example_customer/data/README.md,
+   docs/examples.md, docs/deployment.md,
+   docs/superpowers/specs/2026-12-02-example-customer-context-design.md - docs.
+
+Modified files:
+- examples/example_customer/uc/** (6 new SQL files)
+- examples/example_customer/data/create_uc_objects.py
+- examples/example_customer/install.sh
+- examples/example_customer/build_example_obx.py
+- examples/example_customer/example_customer.obx
+- tests/units/examples/test_example_customer.py
+- examples/example_customer/README.md
+- examples/example_customer/data/README.md
+- docs/examples.md
+- docs/deployment.md
+- docs/superpowers/specs/2026-12-02-example-customer-context-design.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Install test (workspace profile DEFAULT, benoit_cayla.example_customer): 6 UC
+objects created, churn-risk function, KPI table function, the 3 metric views
+(MEASURE queries) and vw_customer_360 all return data; context deleted and
+re-imported by install.sh.
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12809 passed, 335 skipped, 8 deselected, 2 xfailed

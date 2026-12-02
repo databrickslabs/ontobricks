@@ -38,6 +38,11 @@ DEPLOY_ONLY_ENV = {
     "LAKEBASE_DATABASE",
     "LAKEBASE_BRANCH",
     "ONTOBRICKS_SYNC_UC_CATALOG",  # optional, managed-synced only
+    # Marketplace installs do not ship examples/, so seeding is a no-op there
+    # and the Settings defaults apply.
+    "EXAMPLE_SEED_ENABLED",
+    "EXAMPLE_CATALOG",
+    "EXAMPLE_SCHEMA",
 }
 
 
