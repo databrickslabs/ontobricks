@@ -230,3 +230,64 @@ Modified files:
 - tests/units/api/test_dtwin_assistant_chat.py
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9808 passed, 338 skipped, 8 deselected.
+
+## Registry: do not cache or save over a failed global-config read
+
+Context: while the Lakebase compute woke from scale-to-zero, the global-config
+read failed and returned {}. GlobalConfigService cached that as a valid empty
+config for the full TTL (graph engine config and branding gone for minutes,
+Graph Chat read the wrong graph schema) and a save merged its updates into the
+empty blob. Same code path for Lakebase Autoscaling and Provisioned.
+
+Changes:
+1. src/back/objects/registry/store/lakebase/GlobalConfig.py — read errors are
+   raised (logged at warning) instead of returning {}; {} only when no row
+   exists. `save_global_config` therefore fails instead of overwriting.
+2. src/back/objects/registry/store/base.py — `load_global_config` contract
+   documents that read errors raise.
+3. src/back/objects/session/GlobalConfigService.py — reads go through
+   `_read_store()`, which returns `(data, read_ok)` for that call only; the
+   shared cache only ever holds a successful read.
+   - `load()`: a failed read serves the last successful read (stale, whatever
+     its age), and the empty template only when nothing was ever read. After a
+     failure, non-forced loads serve that fallback for 10 s before retrying the
+     store. Callers resolving the graph engine config therefore keep the last
+     good engine config while the compute wakes. The 30-minute stale ceiling
+     (`_STALE_CACHE_TTL`) is removed.
+   - `_save()` / new `_save_merged()`: refuse to write unless the read made in
+     the same call succeeded; updates are never merged into the cache or the
+     template. The decision comes from the call's own read result, not from
+     instance state another request could change (no shared `_cache_ok` flag).
+   - Scoped updates (`set_ui_branding`, `set_delta_warehouse_id`) build their
+     update from that same store read instead of the cached copy, so they can
+     no longer write back a stale `ui_branding` or `graph_engine_config`.
+   - New `invalidate()` expires the cache but keeps the last good read as the
+     fallback.
+4. src/back/objects/registry/schedule/BuildScheduler.py — uses
+   `global_config_service.invalidate()` instead of clearing private cache
+   attributes (which also dropped the fallback).
+5. tests/units/registry/test_registry_store.py — failed reads raise; a save
+   whose read fails writes nothing; a missing row is an empty config.
+6. tests/units/settings/test_graph_engine_config.py — retry window, stale
+   fallback of any age, graph engine config kept on a failed read,
+   `invalidate()`, save refused when its own read fails (even with a fresh
+   cache), save not affected by another request's failure, scoped updates.
+   Time is patched in the service module's namespace, not globally.
+7. tests/units/settings/test_ui_branding.py,
+   tests/units/settings/test_delta_warehouse_config.py — scoped-update tests
+   run against a fake store and assert what is written.
+
+All callers of `load_global_config()` (health checks, GitHub mirror config,
+GlobalConfigService) already wrap the call in try/except.
+
+Modified files:
+- src/back/objects/registry/store/lakebase/GlobalConfig.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/session/GlobalConfigService.py
+- src/back/objects/registry/schedule/BuildScheduler.py
+- tests/units/registry/test_registry_store.py
+- tests/units/settings/test_delta_warehouse_config.py
+- tests/units/settings/test_graph_engine_config.py
+- tests/units/settings/test_ui_branding.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9812 passed, 338 skipped, 8 deselected.
