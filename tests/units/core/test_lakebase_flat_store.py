@@ -805,7 +805,9 @@ def test_create_triple_table_migrates_legacy_before_indexes():
     # table exists, missing object_hash, then digest() present after ensure_pgcrypto
     cur.fetchone.side_effect = [(1,), None, (1,)]
 
-    _create_triple_table(cur, "ontobricks_graph", "g_v1__app")
+    # The schema access check has its own tests; keep this one about the migration.
+    with patch("back.core.graphdb.lakebase._companion_ddl.ensure_schema_writable"):
+        _create_triple_table(cur, "ontobricks_graph", "g_v1__app")
 
     executed = [str(c[0][0]) for c in cur.execute.call_args_list]
     assert any("CREATE TABLE IF NOT EXISTS g_v1__app" in s for s in executed)
