@@ -139,10 +139,15 @@ class Builder(GraphBuilder):
             self._get_client(), view_fqn, table_fqn, mode=mode
         )
 
-    def drop_relation(self, fqn: str, *, kind: str = "table") -> None:
+    def drop_relation(
+        self, fqn: str, *, kind: str = "table", strict: bool = False
+    ) -> None:
         from back.core.graphdb.delta import materialize
 
-        materialize.drop_relation(self._get_client(), fqn, kind=kind)
+        if strict:
+            materialize.drop_relation(self._get_client(), fqn, kind=kind, strict=True)
+        else:
+            materialize.drop_relation(self._get_client(), fqn, kind=kind)
 
     def count_triples(self, relation_fqn: str) -> int:
         from back.core.graphdb.delta import materialize

@@ -27,7 +27,19 @@ from back.objects.ontology.evolution.CandidateFactory import CandidateFactory
 logger = get_logger(__name__)
 
 ARMS = ("parent", "candidate")
-_OWNED = re.compile(r"__evo[0-9a-f]{8}[pc]_v[0-9]+")
+_OWNED_LEAF = re.compile(
+    r"triplestore_[a-z0-9_]+__evo[0-9a-f]{8}[pc]_v[0-9]+"
+    r"(?:_(?:data|inferred|overrides|asserted|graph))?"
+)
+_BUILD_KEYS = (
+    "graph_view",
+    "asserted_view",
+    "view_table",
+    "overrides_table",
+    "inferred_table",
+    "data_table",
+)
+_TABLE_SUFFIXES = ("_data", "_inferred", "_overrides")
 
 
 class CandidateBuilder:
@@ -114,13 +126,18 @@ class CandidateBuilder:
             raise ValidationError(
                 "Could not derive a run-owned graph location", detail=data_table
             )
-        return {
+        planned = {
             "arm": arm,
             "view_table": view_table,
             "data_table": data_table,
             "inferred_table": builder.inferred_table_fqn(),
             "graph_view": builder.graph_view_fqn(),
         }
+        if hasattr(builder, "overrides_fqn"):
+            planned["overrides_table"] = builder.overrides_fqn()
+        if hasattr(builder, "asserted_view_fqn"):
+            planned["asserted_view"] = builder.asserted_view_fqn()
+        return planned
 
     def build(self, domain: Any, run_id: str, arm: str) -> Dict[str, Any]:
         """Materialize *domain*'s graph; returns relation names and triple count."""
@@ -176,30 +193,126 @@ class CandidateBuilder:
     # -- cleanup --------------------------------------------------------
 
     @staticmethod
-    def is_owned(fqn: str) -> bool:
-        """True only for relations named by an Evolve arm."""
-        leaf = (fqn or "").rsplit(".", 1)[-1].lower()
-        return leaf.startswith("triplestore_") and bool(_OWNED.search(leaf))
+    def _split_fqn(fqn: str) -> Optional[tuple[str, str, str]]:
+        parts = [p.strip("`").strip() for p in str(fqn or "").split(".")]
+        if len(parts) != 3 or not all(parts):
+            return None
+        return parts[0].lower(), parts[1].lower(), parts[2].lower()
 
     @staticmethod
-    def owned_relations(manifest_builds: List[Dict[str, Any]]) -> List[str]:
+    def is_owned(
+        fqn: str, *, expected_namespace: Optional[tuple[str, str]] = None
+    ) -> bool:
+        """True only for relations named by an Evolve arm in *expected_namespace*."""
+        parts = CandidateBuilder._split_fqn(fqn)
+        if parts is None:
+            return False
+        cat, sch, leaf = parts
+        if expected_namespace is not None:
+            exp_cat = str(expected_namespace[0]).strip("`").strip().lower()
+            exp_sch = str(expected_namespace[1]).strip("`").strip().lower()
+            if (cat, sch) != (exp_cat, exp_sch):
+                return False
+        return bool(_OWNED_LEAF.fullmatch(leaf))
+
+    @staticmethod
+    def owned_relations(
+        manifest_builds: List[Dict[str, Any]],
+        *,
+        expected_namespace: Optional[tuple[str, str]] = None,
+    ) -> List[str]:
         names = []
         for build in manifest_builds or []:
-            for key in ("graph_view", "view_table", "inferred_table", "data_table"):
-                fqn = build.get(key) or ""
-                if fqn and CandidateBuilder.is_owned(fqn) and fqn not in names:
+            candidates = [build.get(key) or "" for key in _BUILD_KEYS]
+            # Recover 0.10.0 companions for older manifests that only stored view_table.
+            view_table = build.get("view_table") or ""
+            if view_table and CandidateBuilder.is_owned(
+                view_table, expected_namespace=expected_namespace
+            ):
+                if not build.get("asserted_view"):
+                    candidates.append(f"{view_table}_asserted")
+                if not build.get("overrides_table"):
+                    candidates.append(f"{view_table}_overrides")
+            for fqn in candidates:
+                if (
+                    fqn
+                    and CandidateBuilder.is_owned(
+                        fqn, expected_namespace=expected_namespace
+                    )
+                    and fqn not in names
+                ):
                     names.append(fqn)
         return names
 
-    def drop(self, domain: Any, manifest_builds: List[Dict[str, Any]]) -> List[str]:
-        """Drop the run-owned relations recorded in the manifest; returns what was dropped."""
+    def _expected_namespace(
+        self, domain: Any, builder: Any
+    ) -> Optional[tuple[str, str]]:
+        """Derive ``(catalog, schema)`` where this domain's arm graphs live."""
+        try:
+            ref = builder.data_table_fqn()
+        except Exception:  # noqa: BLE001
+            ref = ""
+        parts = self._split_fqn(ref)
+        if parts is not None:
+            return parts[0], parts[1]
+        delta = getattr(domain, "delta", None) or {}
+        reg = self._session_settings.get("registry") or {}
+        cat = (
+            delta.get("catalog")
+            or reg.get("catalog")
+            or getattr(self._settings, "registry_catalog", "")
+            or ""
+        )
+        sch = (
+            delta.get("schema")
+            or reg.get("schema")
+            or getattr(self._settings, "registry_schema", "")
+            or ""
+        )
+        return (str(cat), str(sch)) if (cat and sch) else None
+
+    def drop_manifest(
+        self, domain: Any, manifest_builds: List[Dict[str, Any]]
+    ) -> tuple[List[str], List[str]]:
+        """Drop run-owned relations matching this domain's catalog/schema.
+
+        Returns ``(dropped, remaining)``; ``remaining`` is non-empty when any
+        owned relation could not be dropped or the namespace could not be verified.
+        """
+        any_owned = self.owned_relations(manifest_builds)
+        if not any_owned:
+            return [], []
         builder = self._builder(domain)
-        dropped = []
-        for fqn in self.owned_relations(manifest_builds):
-            kind = "table" if fqn.endswith(("_data", "_inferred")) else "view"
+        ns = self._expected_namespace(domain, builder)
+        if ns is None:
+            logger.warning(
+                "Evolve cleanup refused: could not verify catalog/schema for %d relation(s)",
+                len(any_owned),
+            )
+            return [], any_owned
+        targets = self.owned_relations(manifest_builds, expected_namespace=ns)
+        skipped = [fqn for fqn in any_owned if fqn not in targets]
+        if skipped:
+            logger.warning(
+                "Evolve cleanup skipped %d relation(s) outside %s.%s: %s",
+                len(skipped),
+                ns[0],
+                ns[1],
+                ", ".join(skipped[:5]),
+            )
+        dropped: List[str] = []
+        remaining: List[str] = list(skipped)
+        for fqn in targets:
+            kind = "table" if fqn.lower().endswith(_TABLE_SUFFIXES) else "view"
             try:
-                builder.drop_relation(fqn, kind=kind)
+                builder.drop_relation(fqn, kind=kind, strict=True)
                 dropped.append(fqn)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Evolve cleanup could not drop %s: %s", fqn, exc)
+                remaining.append(fqn)
+        return dropped, remaining
+
+    def drop(self, domain: Any, manifest_builds: List[Dict[str, Any]]) -> List[str]:
+        """Drop the run-owned relations recorded in the manifest; returns what was dropped."""
+        dropped, _remaining = self.drop_manifest(domain, manifest_builds)
         return dropped

@@ -12,7 +12,7 @@ The arm graphs are scratch space: the decision, the answers and the
 evaluation hash are stored on the run, so the run-owned relations are
 dropped when the evaluation ends, whatever the outcome. Each arm's relation
 names are written to the manifest before its build starts, so a worker that
-dies mid-build still leaves a record ``sweep_interrupted`` can drop.
+dies mid-build still leaves a record ``EvolutionCleanup.sweep`` can drop.
 
 Cancellation is checked before each arm build, after the builds and before
 each question. A Delta build already running is not interrupted (the build
@@ -35,6 +35,7 @@ from back.core.logging import get_logger
 from back.objects.ontology.evolution.ArmSqlQuery import ArmSqlQuery
 from back.objects.ontology.evolution.CandidateBuilder import ARMS, CandidateBuilder
 from back.objects.ontology.evolution.Decision import Decision
+from back.objects.ontology.evolution.EvolutionCleanup import EvolutionCleanup
 from back.objects.ontology.evolution.EvolutionPipeline import parent_slice
 from back.objects.ontology.evolution.EvolutionService import EvolutionService
 from back.objects.ontology.evolution.Intent import Intent
@@ -126,6 +127,8 @@ class EvaluationService:
     def _require_evaluable(run: Dict[str, Any]) -> None:
         if run["status"] not in _EVALUABLE:
             raise ConflictError(f"A {run['status']} run cannot be evaluated")
+        if run.get("stage") == "cleanup":
+            raise ConflictError("Cleanup is in progress for this run — wait and retry")
         proposal = run.get("proposal") or {}
         validation = proposal.get("validation") or {}
         if not validation.get("passed") or not (run.get("candidate") or {}).get(
@@ -242,49 +245,10 @@ class EvaluationService:
         manifest = dict(self._svc.get_run(run_id).get("manifest") or {})
         domain = next(iter(domains.values()), None)
         if domain is not None and manifest.get("builds"):
-            manifest = self.drop_relations(domain, manifest)
+            manifest = EvolutionCleanup(self._svc, self._builder).drop_relations(
+                domain, manifest
+            )
         return self._write(run_id, {**changes, "manifest": manifest})
-
-    def drop_relations(self, domain: Any, manifest: Dict[str, Any]) -> Dict[str, Any]:
-        """Drop the manifest's run-owned relations; returns the updated manifest."""
-        builds = manifest.get("builds") or []
-        dropped = self._builder.drop(domain, builds)
-        left = [
-            fqn
-            for fqn in CandidateBuilder.owned_relations(builds)
-            if fqn not in dropped
-        ]
-        return {
-            **manifest,
-            "dropped": sorted(set(manifest.get("dropped") or []) | set(dropped)),
-            "relations_left": left,
-            "relations_dropped_at": datetime.now(timezone.utc).isoformat(),
-        }
-
-    def sweep_interrupted(self, domain: Any) -> int:
-        """Drop the arm graphs of runs a dead worker left INTERRUPTED or CANCELLED."""
-        swept = 0
-        for run in self._svc.list_runs():
-            manifest = run.get("manifest") or {}
-            if (
-                run["status"] not in ("INTERRUPTED", RunStatus.CANCELLED.value)
-                or not manifest.get("builds")
-                or (
-                    manifest.get("relations_dropped_at")
-                    and not manifest.get("relations_left")
-                )
-            ):
-                continue
-            try:
-                self._svc.update(
-                    run["id"],
-                    run["revision"],
-                    {"manifest": self.drop_relations(domain, manifest)},
-                )
-                swept += 1
-            except OntoBricksError as exc:
-                logger.warning("Evolve sweep skipped %s: %s", run["id"], exc)
-        return swept
 
     @staticmethod
     def _inconclusive(evaluation, code: str, exc: Exception) -> Dict[str, Any]:
@@ -301,11 +265,29 @@ class EvaluationService:
 
     def _record_builds(self, run_id: str, builds: List[Dict[str, Any]]) -> None:
         manifest = dict(self._svc.get_run(run_id).get("manifest") or {})
-        for key in ("dropped", "relations_left", "relations_dropped_at"):
+        prior_dropped = set(manifest.get("dropped") or [])
+        prior_owned = CandidateBuilder.owned_relations(manifest.get("builds") or [])
+        new_owned = set(CandidateBuilder.owned_relations(builds))
+        carry = sorted(
+            (
+                set(manifest.get("relations_left") or [])
+                | (set(prior_owned) - prior_dropped)
+            )
+            - new_owned
+        )
+        for key in (
+            "dropped",
+            "relations_left",
+            "relations_dropped_at",
+            "sweep_exhausted",
+        ):
             manifest.pop(key, None)
+        next_manifest: Dict[str, Any] = {**manifest, "builds": builds}
+        if carry:
+            next_manifest["relations_left"] = carry
         self._write(
             run_id,
-            {"manifest": {**manifest, "builds": builds}, "touch_heartbeat": True},
+            {"manifest": next_manifest, "touch_heartbeat": True},
         )
 
     def _evaluate(

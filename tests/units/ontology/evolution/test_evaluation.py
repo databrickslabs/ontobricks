@@ -18,12 +18,14 @@ from back.objects.ontology.evolution import (
     CandidateBuilder,
     Decision,
     EvaluationService,
+    EvolutionCleanup,
     EvolutionPipeline,
     EvolutionReviewLink,
     EvolutionService,
     Intent,
     OntologyIndex,
     PathQueryBuilder,
+    RunStatus,
     SourceAccessDenied,
     VersionAllocator,
 )
@@ -82,7 +84,7 @@ class FakeGraphBuilder:
         else:
             tm.complete_task(task_id, result={"triple_count": 42})
 
-    def drop_relation(self, fqn, *, kind="table"):
+    def drop_relation(self, fqn, *, kind="table", strict=False):
         self._log.append(("drop", fqn, kind))
 
 
@@ -391,7 +393,7 @@ class TestArmGraphLifecycle:
         run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
         assert run["evaluation"]["decision"] == "PASS"
         manifest = run["manifest"]
-        assert len(_drops(log)) == 8 and all("__evo" in d for d in _drops(log))
+        assert len(_drops(log)) == 12 and all("__evo" in d for d in _drops(log))
         assert manifest["dropped"] == _drops(log)
         assert manifest["relations_left"] == [] and manifest["relations_dropped_at"]
 
@@ -401,7 +403,7 @@ class TestArmGraphLifecycle:
         assert run["evaluation"]["decision"] == "INCONCLUSIVE"
         # The parent arm failed before reporting; its names were recorded first.
         assert [b["arm"] for b in run["manifest"]["builds"]] == ["parent"]
-        assert len(_drops(log)) == 4
+        assert len(_drops(log)) == 6
 
     def test_cancel_during_a_build_stops_before_the_next_and_drops(self):
         svc, evaluator, probe, _, log = _world()
@@ -417,7 +419,7 @@ class TestArmGraphLifecycle:
         run = evaluator.execute(run["id"])
         assert run["status"] == "CANCELLED"
         assert len([e for e in log if e[0] == "build"]) == 1  # candidate never built
-        assert len(_drops(log)) == 4
+        assert len(_drops(log)) == 6
         assert svc.list_results(run["id"]) == []
 
     def test_cancel_between_questions_skips_the_rest(self, monkeypatch):
@@ -441,7 +443,7 @@ class TestArmGraphLifecycle:
         run = evaluator.execute(run["id"])
         assert run["status"] == "CANCELLED"
         assert len(svc.list_results(run["id"])) == 2  # target only, both arms
-        assert len(_drops(log)) == 8
+        assert len(_drops(log)) == 12
 
     def test_re_evaluation_records_fresh_builds(self):
         svc, evaluator, probe, _, log = _world()
@@ -464,11 +466,12 @@ class TestArmGraphLifecycle:
         svc.INTERRUPTED_AFTER_S = -1  # the heartbeat has gone stale
         assert svc.recover_interrupted() == 1
         assert svc.get_run(run["id"])["status"] == "INTERRUPTED"
-        assert evaluator.sweep_interrupted(domain) == 1
-        assert len(_drops(log)) == 4
+        cleaner = EvolutionCleanup(svc, evaluator._builder)
+        assert cleaner.sweep(domain) == 1
+        assert len(_drops(log)) == 6
         manifest = svc.get_run(run["id"])["manifest"]
         assert manifest["relations_left"] == [] and manifest["relations_dropped_at"]
-        assert evaluator.sweep_interrupted(domain) == 0  # nothing left to drop
+        assert cleaner.sweep(domain) == 0  # nothing left to drop
 
     def test_sweep_ignores_live_and_finished_runs(self):
         svc, evaluator, probe, _, log = _world()
@@ -476,9 +479,138 @@ class TestArmGraphLifecycle:
         live = evaluator.prepare(*_ids(_proposed(svc, probe, key="b")), GOLD)
         svc.heartbeat(live["id"])
         before = len(_drops(log))
-        assert evaluator.sweep_interrupted(object()) == 0
+        assert EvolutionCleanup(svc, evaluator._builder).sweep(object()) == 0
         assert len(_drops(log)) == before
         assert done["status"] == "EVALUATED"
+
+    def test_sweep_picks_up_evaluated_run_with_relations_left_and_preserves_status(
+        self,
+    ):
+        svc, evaluator, probe, _, log = _world()
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
+        leftover = run["manifest"]["builds"][0]["data_table"]
+        run = svc.record_cleanup(
+            run["id"],
+            run["revision"],
+            {**run["manifest"], "relations_left": [leftover]},
+        )
+        cleaner = EvolutionCleanup(svc, evaluator._builder)
+        assert EvolutionCleanup.needs_sweep(run) is True
+        assert cleaner.sweep(object()) == 1
+        after = svc.get_run(run["id"])
+        assert after["status"] == "EVALUATED"
+        assert after["manifest"]["relations_left"] == []
+
+    def test_cleanup_failed_is_terminal_not_auto_swept_and_retry_deletes(self):
+        svc, evaluator, probe, _, log = _world()
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
+
+        class _BoomBuilder:
+            def data_table_fqn(self):
+                return "cat.reg.triplestore_x_V1_data"
+
+            def drop_relation(self, fqn, *, kind="table", strict=False):
+                raise RuntimeError("warehouse denied DROP")
+
+        failing = CandidateBuilder(
+            None,
+            {"registry": {"catalog": "cat", "schema": "reg"}},
+            builder_factory=lambda d: _BoomBuilder(),
+        )
+        res = EvolutionCleanup(svc, failing).delete_run(object(), run["id"])
+        assert res["deleted"] is False and res["relations_left"]
+        stuck = svc.get_run(run["id"])
+        assert stuck["status"] == RunStatus.CLEANUP_FAILED.value
+        assert stuck["stage"] == "cleanup_failed"
+        assert RunStatus(stuck["status"]).terminal is True
+        assert EvolutionCleanup.needs_sweep(stuck) is False
+        with pytest.raises(ConflictError):
+            svc.update_intent(stuck["id"], stuck["revision"], ACME)
+        # Manual cleanup_run can also retry a CLEANUP_FAILED run without 409.
+        manual = EvolutionCleanup(svc, evaluator._builder).cleanup_run(
+            object(), run["id"]
+        )
+        assert manual["relations_left"] == [] and len(manual["dropped"]) == 12
+        # Retrying delete once drops succeed removes the run cleanly.
+        done = EvolutionCleanup(svc, evaluator._builder).delete_run(object(), run["id"])
+        assert done["deleted"] is True and len(done["dropped"]) == 12
+        with pytest.raises(NotFoundError):
+            svc.get_run(run["id"])
+
+    def test_cleanup_run_preserves_accepted_status_when_drop_fails(self):
+        svc, registry, probe, run = _passed()
+        accepted = VersionAllocator(svc, registry, probe).accept(*_ids(run))["run"]
+
+        class _BoomBuilder:
+            def data_table_fqn(self):
+                return "cat.reg.triplestore_x_V1_data"
+
+            def drop_relation(self, fqn, *, kind="table", strict=False):
+                raise RuntimeError("warehouse denied DROP")
+
+        failing = CandidateBuilder(
+            None,
+            {"registry": {"catalog": "cat", "schema": "reg"}},
+            builder_factory=lambda d: _BoomBuilder(),
+        )
+        out = EvolutionCleanup(svc, failing).cleanup_run(object(), accepted["id"])
+        assert out["relations_left"]
+        after = svc.get_run(accepted["id"])
+        assert after["status"] == RunStatus.ACCEPTED.value
+        assert after["stage"] == accepted["stage"]
+
+    def test_sweep_stops_retrying_undroppable_foreign_leftovers(self):
+        svc, evaluator, probe, _, _log = _world()
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
+        foreign = "other_cat.other_sch.triplestore_x__evo1234abcdp_V1_data"
+        run = svc.record_cleanup(
+            run["id"],
+            run["revision"],
+            {**run["manifest"], "relations_left": [foreign]},
+        )
+        cleaner = EvolutionCleanup(svc, evaluator._builder)
+        assert cleaner.sweep(object()) == 1
+        after_first = svc.get_run(run["id"])
+        assert after_first["manifest"]["sweep_exhausted"] is True
+        assert after_first["manifest"]["relations_left"] == [foreign]
+        assert EvolutionCleanup.needs_sweep(after_first) is False
+        assert cleaner.sweep(object()) == 0
+        assert svc.get_run(run["id"])["revision"] == after_first["revision"]
+
+    def test_evaluate_and_mutations_refuse_run_while_cleanup_stage_is_active(self):
+        svc, evaluator, probe, _, _log = _world()
+        run = _evaluate(evaluator, svc, _proposed(svc, probe), GOLD)
+        claimed = svc.record_cleanup(
+            run["id"], run["revision"], run["manifest"], stage="cleanup"
+        )
+        with pytest.raises(ConflictError, match="Cleanup is in progress"):
+            evaluator.prepare(claimed["id"], claimed["revision"], GOLD)
+        with pytest.raises(ConflictError, match="Cleanup is in progress"):
+            EvolutionPipeline(svc, probe).assess(claimed["id"], claimed["revision"])
+
+    def test_interrupted_retry_carries_forward_undropped_candidate_arm(self):
+        svc, evaluator, probe, _, _log = _world()
+        run = _proposed(svc, probe)
+        cand_data = f"cat.reg.triplestore_evosupplychain__evo{run['id'][:8]}c_V1_data"
+        prior_builds = [
+            {
+                "arm": "parent",
+                "data_table": f"cat.reg.triplestore_evosupplychain__evo{run['id'][:8]}p_V1_data",
+            },
+            {"arm": "candidate", "data_table": cand_data},
+        ]
+        run = svc.update(
+            run["id"],
+            run["revision"],
+            {
+                "status": "INTERRUPTED",
+                "manifest": {**run["manifest"], "builds": prior_builds},
+            },
+        )
+        # Retry records only the parent arm before failing; candidate must stay tracked.
+        evaluator._record_builds(run["id"], [prior_builds[0]])
+        after = svc.get_run(run["id"])
+        assert cand_data in after["manifest"].get("relations_left", [])
 
 
 class TestOutcomes:
@@ -715,16 +847,84 @@ class TestCandidateBuilder:
                 "view_table": "c.s.triplestore_x__evoabcdef12p_V1",
                 "data_table": "c.s.triplestore_x__evoabcdef12p_V1_data",
                 "inferred_table": "c.s.triplestore_x__evoabcdef12p_V1_inferred",
+                "overrides_table": "c.s.triplestore_x__evoabcdef12p_V1_overrides",
+                "asserted_view": "c.s.triplestore_x__evoabcdef12p_V1_asserted",
                 "graph_view": "c.s.triplestore_x__evoabcdef12p_V1_graph",
             },
-            {"data_table": "c.s.triplestore_x_V1_data", "graph_view": "c.s.other"},
+            {
+                "data_table": "c.s.triplestore_x_V1_data",
+                "graph_view": "c.s.other",
+                # Wrong catalog/schema must never be dropped even with an __evo leaf.
+                "view_table": "other_cat.s.triplestore_x__evoabcdef12p_V1",
+                "inferred_table": "c.other_sch.triplestore_x__evoabcdef12p_V1_inferred",
+            },
         ]
-        dropped = self._builder(log).drop(object(), builds)
-        assert len(dropped) == 4
+        builder = CandidateBuilder(
+            None,
+            {"registry": {"catalog": "c", "schema": "s"}},
+            task_manager=get_task_manager(),
+            builder_factory=lambda d: FakeGraphBuilder(d, log),
+        )
+        dropped, left = builder.drop_manifest(object(), builds)
+        assert len(dropped) == 6
+        assert sorted(left) == [
+            "c.other_sch.triplestore_x__evoabcdef12p_V1_inferred",
+            "other_cat.s.triplestore_x__evoabcdef12p_V1",
+            "other_cat.s.triplestore_x__evoabcdef12p_V1_asserted",
+            "other_cat.s.triplestore_x__evoabcdef12p_V1_overrides",
+        ]
         kinds = {fqn: kind for _, fqn, kind in log}
         assert kinds["c.s.triplestore_x__evoabcdef12p_V1_data"] == "table"
+        assert kinds["c.s.triplestore_x__evoabcdef12p_V1_overrides"] == "table"
         assert kinds["c.s.triplestore_x__evoabcdef12p_V1_graph"] == "view"
+        assert kinds["c.s.triplestore_x__evoabcdef12p_V1_asserted"] == "view"
         assert "c.s.triplestore_x_V1_data" not in kinds
+        assert "other_cat.s.triplestore_x__evoabcdef12p_V1" not in kinds
+        assert "c.other_sch.triplestore_x__evoabcdef12p_V1_inferred" not in kinds
+
+    def test_real_delta_builder_drop_failure_surfaces_in_remaining(self):
+        from back.core.graphdb.delta.Builder import Builder as DeltaBuilder
+
+        class _DeniedClient:
+            def execute_statement(self, sql):
+                raise RuntimeError("PERMISSION_DENIED on DROP")
+
+        fqn = "c.s.triplestore_x__evoabcdef12p_V1_data"
+        builder = CandidateBuilder(
+            None,
+            {"registry": {"catalog": "c", "schema": "s"}},
+            builder_factory=lambda d: DeltaBuilder(d, None, client=_DeniedClient()),
+        )
+        dropped, left = builder.drop_manifest(object(), [{"data_table": fqn}])
+        assert dropped == []
+        assert left == [fqn]
+
+    @pytest.mark.parametrize(
+        "fqn,expected",
+        [
+            ("c.s.triplestore_x__evoabcdef12p_V1", True),
+            ("c.s.triplestore_x__evoabcdef12c_V12_data", True),
+            ("c.s.triplestore_x__evoabcdef12c_V12_overrides", True),
+            ("c.s.triplestore_x__evoabcdef12c_V12_asserted", True),
+            ("c.s.triplestore_x__evoabcdef12p_V1_extra", False),
+            ("c.s.prefix_triplestore_x__evoabcdef12p_V1", False),
+            ("triplestore_x__evoabcdef12p_V1", False),
+            ("c.s.triplestore_x__evoabcdef12x_V1", False),
+        ],
+    )
+    def test_is_owned_uses_anchored_fullmatch(self, fqn, expected):
+        assert CandidateBuilder.is_owned(fqn) is expected
+
+    def test_drop_manifest_refuses_when_namespace_unverified(self):
+        log = []
+        builds = [{"data_table": "c.s.triplestore_x__evoabcdef12p_V1_data"}]
+        builder = CandidateBuilder(
+            None, {}, builder_factory=lambda d: FakeGraphBuilder(d, log)
+        )
+        dropped, left = builder.drop_manifest(object(), builds)
+        assert dropped == []
+        assert left == ["c.s.triplestore_x__evoabcdef12p_V1_data"]
+        assert log == []
 
 
 class TestArmSqlQueryDefaults:

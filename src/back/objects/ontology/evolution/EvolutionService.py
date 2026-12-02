@@ -113,6 +113,8 @@ class EvolutionService:
         run = self.get_run(run_id)
         if RunStatus(run["status"]).terminal:
             raise ConflictError(f"The run is {run['status']} and can no longer change")
+        if run.get("stage") == "cleanup":
+            raise ConflictError("Cleanup is in progress for this run — wait and retry")
         return self._store.update_evolution_run(
             self._folder, run_id, int(revision), changes
         )
@@ -149,6 +151,36 @@ class EvolutionService:
         if run["status"] == RunStatus.RUNNING.value:
             raise ConflictError("Cancel the run before deleting it")
         return self._store.delete_evolution_run(self._folder, run_id)
+
+    def record_cleanup(
+        self,
+        run_id: str,
+        revision: int,
+        manifest: Dict[str, Any],
+        *,
+        status: Optional[str] = None,
+        stage: Optional[str] = None,
+        error_code: Optional[str] = None,
+        error: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Persist relation cleanup progress (allowed on terminal runs via CAS).
+
+        Only updates ``status`` when explicitly provided (e.g. claiming
+        ``CLEANUP_FAILED`` on delete); cleanup/sweep on ``ACCEPTED``,
+        ``EVALUATED``, ``CANCELLED`` or ``INTERRUPTED`` runs preserves status.
+        """
+        changes: Dict[str, Any] = {"manifest": manifest}
+        if status is not None:
+            changes["status"] = status
+        if stage is not None:
+            changes["stage"] = stage
+        if error_code is not None:
+            changes["error_code"] = error_code
+        if error is not None:
+            changes["error"] = str(error)[:500]
+        return self._store.update_evolution_run(
+            self._folder, run_id, int(revision), changes
+        )
 
     def heartbeat(self, run_id: str) -> None:
         """Keep a RUNNING run from being marked INTERRUPTED (no revision bump)."""

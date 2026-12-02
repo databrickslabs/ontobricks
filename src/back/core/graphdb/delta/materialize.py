@@ -128,9 +128,7 @@ def set_bloom_filter_columns(client: Any, table_fqn: str, columns: str) -> None:
             f"'delta.bloomFilter.columns' = '{columns}')",
         )
     except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "Bloom filter TBLPROPERTIES failed for %s: %s", table_fqn, exc
-        )
+        logger.warning("Bloom filter TBLPROPERTIES failed for %s: %s", table_fqn, exc)
 
 
 def build_props_ctas_sql(spo_fqn: str, props_fqn: str) -> str:
@@ -170,9 +168,7 @@ def _row_key_match(left: str, right: str) -> str:
 
 
 def _overrides_rows(overrides_fqn: str, where: str) -> str:
-    return (
-        f"SELECT subject, predicate, object FROM {overrides_fqn} WHERE {where}"
-    )
+    return f"SELECT subject, predicate, object FROM {overrides_fqn} WHERE {where}"
 
 
 def build_union_view_sql(graph_fqn: str, data_fqn: str, overrides_fqn: str) -> str:
@@ -372,7 +368,12 @@ def build_hide_statements(
     rule (``reasoning``) never drops them (D2), so it issues the hide alone.
     """
     hide = build_hide_sql(
-        overrides_fqn, data_fqn, batch, author=author, change_id=change_id, origin=origin
+        overrides_fqn,
+        data_fqn,
+        batch,
+        author=author,
+        change_id=change_id,
+        origin=origin,
     )
     if origin == ORIGIN_USER:
         return [hide, build_drop_user_adds_sql(overrides_fqn, batch)]
@@ -412,18 +413,22 @@ def create_data_view(client: Any, view_fqn: str, data_fqn: str) -> None:
     run_sql(client, sql)
 
 
-def drop_relation(client: Any, fqn: str, *, kind: str) -> None:
-    """Best-effort ``DROP {TABLE,VIEW} IF EXISTS`` on *fqn*.
+def drop_relation(client: Any, fqn: str, *, kind: str, strict: bool = False) -> None:
+    """Drop *fqn* via ``DROP {TABLE,VIEW} IF EXISTS``.
 
-    Failure is logged and swallowed: the only caller is
-    :func:`apply_data_relation`, clearing a relation of the *other* kind whose
-    usual state is "not there at all".
+    When *strict* is False (default, used by :func:`apply_data_relation` to
+    clear a relation of the other kind whose usual state is absent), failures
+    are logged and swallowed. When *strict* is True (used by Evolve arm
+    cleanup), errors propagate so callers do not discard the cleanup manifest
+    while temporary tables remain.
     """
     validate_table_name(fqn)
     statement = "TABLE" if kind == "table" else "VIEW"
     try:
         run_sql(client, f"DROP {statement} IF EXISTS {fqn}")
     except Exception as exc:  # noqa: BLE001
+        if strict:
+            raise
         logger.debug("DROP %s %s failed (may not exist): %s", statement, fqn, exc)
 
 
@@ -506,7 +511,9 @@ def migrate_inferred(
     if not inferred_fqn or not relation_exists(client, inferred_fqn):
         return False
     logger.info("Migrating legacy inferred rows: %s -> %s", inferred_fqn, overrides_fqn)
-    run_sql(client, build_migrate_inferred_sql(overrides_fqn, inferred_fqn, origin_expr))
+    run_sql(
+        client, build_migrate_inferred_sql(overrides_fqn, inferred_fqn, origin_expr)
+    )
     return True
 
 

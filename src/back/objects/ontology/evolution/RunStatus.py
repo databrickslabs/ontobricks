@@ -17,7 +17,13 @@ class RunStatus(str, Enum):
     CANCELLED = "CANCELLED"
     FAILED = "FAILED"
     INTERRUPTED = "INTERRUPTED"
+    CLEANUP_FAILED = "CLEANUP_FAILED"
 
     @property
     def terminal(self) -> bool:
-        return self in (RunStatus.ACCEPTED, RunStatus.CANCELLED, RunStatus.FAILED)
+        return self in (
+            RunStatus.ACCEPTED,
+            RunStatus.CANCELLED,
+            RunStatus.FAILED,
+            RunStatus.CLEANUP_FAILED,
+        )

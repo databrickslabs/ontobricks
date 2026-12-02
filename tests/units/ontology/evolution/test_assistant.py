@@ -776,6 +776,32 @@ class TestOutputClassNeedsTheWords:
         none = {**ITEMS_O1, "output_class": None}
         assert validator.ambiguous_output(Intent.from_dict(none), q) == ""
 
+    def test_direct_relationship_verb_disambiguates_output_class(self):
+        validator = IntentValidator(_index())
+        supplied_items = {
+            "output_class": "Product",
+            "mentions": ["items", "vendor Initech"],
+            "filters": [
+                {"class": "Supplier", "attribute": "supplierName", "value": "Initech"}
+            ],
+        }
+        # "supply" matches suppliedBy (Product -> Supplier), not OrderLine.
+        assert (
+            validator.ambiguous_output(
+                Intent.from_dict(supplied_items),
+                "Which items does the vendor Initech supply?",
+            )
+            == ""
+        )
+        # Generic wording does not name a direct relationship -> still ambiguous.
+        assert (
+            validator.ambiguous_output(
+                Intent.from_dict(supplied_items),
+                "Which items are linked to the vendor Initech?",
+            )
+            == "items"
+        )
+
     def test_uncited_pick_is_left_to_coverage(self):
         llm = _script([_call("submit_intent", {"intent": ITEMS_O1})])
         result = suggest_intent(

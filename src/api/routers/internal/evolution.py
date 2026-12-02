@@ -7,6 +7,7 @@ The prefix sits outside the status gate on purpose: Evolve reads a parent
 version of any status and never edits it.
 """
 
+import json
 import threading
 from typing import Callable, Optional
 
@@ -21,6 +22,7 @@ from back.objects.ontology.evolution import (
     CandidateBuilder,
     EvaluationService,
     EvolutionAssistant,
+    EvolutionCleanup,
     EvolutionPipeline,
     EvolutionService,
     VersionAllocator,
@@ -44,10 +46,40 @@ def _actor(request: Request) -> str:
 
 
 async def _json_object(request: Request) -> dict:
-    data = await request.json()
+    try:
+        data = await request.json()
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise ValidationError("Body must be valid JSON") from exc
     if not isinstance(data, dict):
         raise ValidationError("Body must be a JSON object")
     return data
+
+
+def _parse_int(body: dict, field: str, *, default: Optional[int] = None) -> int:
+    """Parse an integer body field or raise a 422 ValidationError."""
+    raw = body.get(field)
+    if raw is None or raw == "":
+        if default is not None:
+            return default
+        raise ValidationError(f"{field} is required", status_code=422)
+    if isinstance(raw, bool):
+        raise ValidationError(f"{field} must be an integer", status_code=422)
+    if isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, str):
+        try:
+            value = int(raw.strip())
+        except ValueError as exc:
+            raise ValidationError(
+                f"{field} must be an integer", status_code=422
+            ) from exc
+    else:
+        raise ValidationError(f"{field} must be an integer", status_code=422)
+    if value < 0:
+        raise ValidationError(
+            f"{field} must be a non-negative integer", status_code=422
+        )
+    return value
 
 
 def _require_enabled(settings: Settings) -> None:
@@ -153,23 +185,41 @@ def _evaluation_worker(
     return work
 
 
-def _recover(session_mgr: SessionManager, settings: Settings, svc, *, sweep: bool):
-    """Mark dead workers' runs INTERRUPTED and drop the arm graphs they left.
-
-    Runs on list and get, so a run on a restarted pod shows INTERRUPTED the
-    next time anyone opens Evolve for any domain. The sweep runs on every
-    list, and on get only when a run was just marked.
-    """
-    marked = svc.recover_interrupted()
-    if not (sweep or marked):
-        return
+def _sweep(session_mgr: SessionManager, settings: Settings, svc, runs=None) -> int:
+    """Drop arm graphs left by interrupted, cancelled or incomplete-cleanup runs."""
     try:
-        evaluator = EvaluationService(
-            svc, _candidate_builder(session_mgr, settings), None
-        )
-        evaluator.sweep_interrupted(get_domain(session_mgr))
+        cleaner = EvolutionCleanup(svc, _candidate_builder(session_mgr, settings))
+        return cleaner.sweep(get_domain(session_mgr), runs=runs)
     except Exception as exc:  # noqa: BLE001 — reads must not fail on cleanup
         logger.warning("Evolve sweep failed: %s", exc)
+        return 0
+
+
+def _list_and_recover(
+    session_mgr: SessionManager,
+    settings: Settings,
+    svc: EvolutionService,
+    parent_version: Optional[str],
+):
+    """List runs, recovering dead workers and sweeping only when a run needs it."""
+    marked = svc.recover_interrupted()
+    runs = svc.list_runs(parent_version)
+    if marked or any(EvolutionCleanup.needs_sweep(r) for r in runs):
+        swept = _sweep(
+            session_mgr,
+            settings,
+            svc,
+            runs=runs,
+        )
+        if swept:
+            runs = svc.list_runs(parent_version)
+    return runs
+
+
+def _recover_on_get(session_mgr: SessionManager, settings: Settings, svc) -> None:
+    """Mark dead workers INTERRUPTED; sweep only when a run was just marked."""
+    if svc.recover_interrupted():
+        _sweep(session_mgr, settings, svc)
 
 
 @router.get("/capabilities")
@@ -193,7 +243,7 @@ async def capabilities(
     }
 
 
-@router.get("/runs")
+@router.get("/runs", dependencies=_builder_only)
 async def list_runs(
     domain: str = Query(...),
     parent_version: Optional[str] = Query(None),
@@ -201,8 +251,10 @@ async def list_runs(
     settings: Settings = Depends(get_settings),
 ):
     svc = _service(session_mgr, settings, domain)
-    await run_blocking(lambda: _recover(session_mgr, settings, svc, sweep=True))
-    return {"runs": await run_blocking(svc.list_runs, parent_version)}
+    runs = await run_blocking(
+        lambda: _list_and_recover(session_mgr, settings, svc, parent_version)
+    )
+    return {"runs": runs}
 
 
 @router.post("/runs", status_code=202, dependencies=_builder_only)
@@ -254,7 +306,7 @@ async def suggest_intent(
     }
 
 
-@router.get("/runs/{run_id}")
+@router.get("/runs/{run_id}", dependencies=_builder_only)
 async def get_run(
     run_id: str,
     domain: str = Query(...),
@@ -262,7 +314,7 @@ async def get_run(
     settings: Settings = Depends(get_settings),
 ):
     svc = _service(session_mgr, settings, domain)
-    await run_blocking(lambda: _recover(session_mgr, settings, svc, sweep=False))
+    await run_blocking(lambda: _recover_on_get(session_mgr, settings, svc))
     return {"run": await run_blocking(svc.get_run, run_id)}
 
 
@@ -274,11 +326,12 @@ async def update_intent(
     settings: Settings = Depends(get_settings),
 ):
     body = await _json_object(request)
+    revision = _parse_int(body, "revision", default=0)
     svc = _service(session_mgr, settings, str(body.get("domain") or ""))
     run = await run_blocking(
         svc.update_intent,
         run_id,
-        int(body.get("revision") or 0),
+        revision,
         body.get("intent") or {},
     )
     return {"run": run}
@@ -292,10 +345,9 @@ async def cancel_run(
     settings: Settings = Depends(get_settings),
 ):
     body = await _json_object(request)
+    revision = _parse_int(body, "revision", default=0)
     svc = _service(session_mgr, settings, str(body.get("domain") or ""))
-    return {
-        "run": await run_blocking(svc.cancel, run_id, int(body.get("revision") or 0))
-    }
+    return {"run": await run_blocking(svc.cancel, run_id, revision)}
 
 
 @router.delete("/runs/{run_id}", dependencies=_builder_only)
@@ -305,15 +357,10 @@ async def delete_run(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Delete a run and drop the run-owned graph relations it built."""
+    """Delete a run only after every run-owned graph relation has dropped."""
     svc = _service(session_mgr, settings, domain)
-    run = await run_blocking(svc.get_run, run_id)
-    builds = (run.get("manifest") or {}).get("builds") or []
-    dropped = []
-    if builds:
-        builder = _candidate_builder(session_mgr, settings)
-        dropped = await run_blocking(builder.drop, get_domain(session_mgr), builds)
-    return {"deleted": await run_blocking(svc.delete_run, run_id), "dropped": dropped}
+    cleaner = EvolutionCleanup(svc, _candidate_builder(session_mgr, settings))
+    return await run_blocking(cleaner.delete_run, get_domain(session_mgr), run_id)
 
 
 @router.post("/runs/{run_id}/assess", dependencies=_builder_only)
@@ -325,10 +372,9 @@ async def assess_run(
 ):
     """Run the coverage check for the run's intent against its parent version."""
     body = await _json_object(request)
+    revision = _parse_int(body, "revision", default=0)
     pipe = _pipeline(session_mgr, settings, str(body.get("domain") or ""))
-    return {
-        "run": await run_blocking(pipe.assess, run_id, int(body.get("revision") or 0))
-    }
+    return {"run": await run_blocking(pipe.assess, run_id, revision)}
 
 
 @router.post("/runs/{run_id}/proposal", dependencies=_builder_only)
@@ -346,14 +392,17 @@ async def propose(
     current proposal.
     """
     body = await _json_object(request)
+    revision = _parse_int(body, "revision", default=0)
+    selected = (
+        _parse_int(body, "selected") if body.get("selected") is not None else None
+    )
     folder = str(body.get("domain") or "")
     pipe = _pipeline(session_mgr, settings, folder)
-    revision = int(body.get("revision") or 0)
     operations = body.get("operations")
     if operations is not None and not isinstance(operations, list):
         raise ValidationError("operations must be a list")
-    if body.get("selected") is not None:
-        run = await run_blocking(pipe.select, run_id, revision, int(body["selected"]))
+    if selected is not None:
+        run = await run_blocking(pipe.select, run_id, revision, selected)
     elif body.get("source") == "agent":
         assistant = _assistant(
             session_mgr, settings, _service(session_mgr, settings, folder)
@@ -380,19 +429,18 @@ async def evaluate(
     caller; the builds then run as the app on the Build warehouse.
     """
     body = await _json_object(request)
+    revision = _parse_int(body, "revision", default=0)
     svc = _service(session_mgr, settings, str(body.get("domain") or ""))
     probe = _probe(session_mgr, settings)
     evaluator = EvaluationService(
         svc, _candidate_builder(session_mgr, settings), probe, settings=settings
     )
-    run = await run_blocking(
-        evaluator.prepare, run_id, int(body.get("revision") or 0), body
-    )
+    run = await run_blocking(evaluator.prepare, run_id, revision, body)
     _spawn(_evaluation_worker(evaluator, svc, run_id))
     return {"run": run}
 
 
-@router.get("/runs/{run_id}/results")
+@router.get("/runs/{run_id}/results", dependencies=_builder_only)
 async def results(
     run_id: str,
     domain: str = Query(...),
@@ -412,11 +460,10 @@ async def accept(
 ):
     """Create the next DRAFT version from a PASS run (idempotent)."""
     body = await _json_object(request)
+    revision = _parse_int(body, "revision", default=0)
     svc = _service(session_mgr, settings, str(body.get("domain") or ""))
     allocator = VersionAllocator(svc, svc.registry, _probe(session_mgr, settings))
-    result = await run_blocking(
-        allocator.accept, run_id, int(body.get("revision") or 0)
-    )
+    result = await run_blocking(allocator.accept, run_id, revision)
     return result
 
 
@@ -434,10 +481,5 @@ async def cleanup(
     """
     body = await _json_object(request)
     svc = _service(session_mgr, settings, str(body.get("domain") or ""))
-    run = await run_blocking(svc.get_run, run_id)
-    if run["status"] == "RUNNING":
-        raise ConflictError("Wait for the evaluation to finish or cancel it first")
-    builds = (run.get("manifest") or {}).get("builds") or []
-    builder = _candidate_builder(session_mgr, settings)
-    dropped = await run_blocking(builder.drop, get_domain(session_mgr), builds)
-    return {"dropped": dropped}
+    cleaner = EvolutionCleanup(svc, _candidate_builder(session_mgr, settings))
+    return await run_blocking(cleaner.cleanup_run, get_domain(session_mgr), run_id)

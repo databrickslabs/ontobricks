@@ -82,7 +82,10 @@ def test_suggestion_is_escaped():
             {
                 "agent": {
                     "model": P,
-                    "context_pages": {"pages": [P], "skipped": [P]},
+                    "context_pages": {
+                        "pages": [P],
+                        "skipped": [{"name": P, "reason": P}],
+                    },
                     "dropped_citations": P,
                 },
                 "ambiguities": [P],
@@ -157,6 +160,9 @@ def test_proposal_is_escaped():
                 "needs_choice": True,
                 "choice_confirmed": False,
                 "source": "agent",
+                "agent": {
+                    "context_pages": {"skipped": [{"name": P, "reason": P}]},
+                },
                 "validation": {
                     "passed": True,
                     "checks": [{"name": P, "status": P, "reason": P}],

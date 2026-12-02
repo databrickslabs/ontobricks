@@ -570,9 +570,10 @@ Genie Pages are read with your own access; a selected page you cannot read is li
 
 **Known limitations**
 
+- **Genie Page grounding is skipped in Databricks Apps.** Reading Genie Knowledge Pages as the signed-in user requires a Knowledge Pages OAuth scope, while the deployed app currently requests only the `sql` user scope. In Databricks Apps, selected Genie Pages are reported as *skipped* (`access_denied`) and the assistant runs from the ontology and profiled joins only; page grounding works when running locally.
 - **Builds run as the app.** Evaluate first checks, as you, that you can read every source table of both versions, and accept checks again. The two temporary graphs are then built by the app's service principal on the Build warehouse, because the existing build path requires it.
 - **Cancel waits for a running build.** A cancel is checked before each graph build and before each question. A build that has already started finishes first, because the Delta build has no point where it can stop.
-- **Temporary graphs are dropped when the evaluation ends**, whatever the result; the answers and the decision stay on the run. Delete or **cleanup** a run to drop anything left over.
+- **Temporary graphs are dropped when the evaluation ends**, whatever the result; the answers and the decision stay on the run. Delete or **cleanup** a run to drop anything left over; if any temporary table cannot be dropped on delete, the run is kept as *Cleanup failed* with the leftover relations recorded so you can retry delete or cleanup once access is restored.
 - **Restarts are noticed on the next visit.** If the app restarts during an evaluation, the run stays *Running* until someone next lists or opens an Evolve run. It is then marked *Interrupted* (after 5 minutes without a heartbeat), and the temporary tables it recorded are dropped the next time the runs of that context are listed. An interrupted run can be evaluated again.
 - Evaluation needs the Lakehouse (Delta) graph backend. Questions with totals or with filters other than *equals* (greater than, less than, not equal) are reported as unsupported.
 

@@ -112,7 +112,11 @@ def wired(monkeypatch):
     )
 
     svc, _evaluator, probe, registry, log = _world()
-    session_domain = SimpleNamespace(domain_folder="EvoSupplyChain", settings={})
+    session_domain = SimpleNamespace(
+        domain_folder="EvoSupplyChain",
+        settings={"registry": {"catalog": "cat", "schema": "reg"}},
+        delta={"catalog": "cat", "schema": "reg"},
+    )
     spawned = []
     monkeypatch.setattr(router_module, "_service", lambda m, s, f: svc)
     monkeypatch.setattr(router_module, "_probe", lambda m, s: MemorySourceProbe())
@@ -121,7 +125,9 @@ def wired(monkeypatch):
         router_module,
         "_candidate_builder",
         lambda m, s: router_module.CandidateBuilder(
-            None, {}, builder_factory=lambda d: FakeGraphBuilder(d, log)
+            None,
+            {"registry": {"catalog": "cat", "schema": "reg"}},
+            builder_factory=lambda d: FakeGraphBuilder(d, log),
         ),
     )
     real = router_module.EvaluationService
@@ -183,7 +189,7 @@ async def test_evaluate_accept_results_and_delete(wired):
         session_mgr=object(),
         settings=_settings(),
     )
-    assert len(cleaned["dropped"]) == 8
+    assert len(cleaned["dropped"]) == 12
     assert wired.svc.get_run(run["id"])["status"] == "ACCEPTED"
 
     other = wired.svc.create_run(
@@ -195,7 +201,7 @@ async def test_evaluate_accept_results_and_delete(wired):
     gone = await router_module.delete_run(
         other["id"], domain="EvoSupplyChain", session_mgr=object(), settings=_settings()
     )
-    assert gone["deleted"] is True and len(gone["dropped"]) == 8
+    assert gone["deleted"] is True and len(gone["dropped"]) == 12
 
 
 def test_worker_heartbeat_ticks_until_the_work_ends(monkeypatch):
@@ -346,7 +352,7 @@ async def test_reads_sweep_arm_graphs_a_dead_worker_left(wired):
 
     run = wired.svc.get_run(wired.run["id"])
     planned = [
-        {"arm": "parent", "data_table": "c.s.triplestore_x__evo1234abcdp_v1_data"}
+        {"arm": "parent", "data_table": "cat.reg.triplestore_x__evo1234abcdp_v1_data"}
     ]
     run = wired.svc.update(
         run["id"],
@@ -364,6 +370,16 @@ async def test_reads_sweep_arm_graphs_a_dead_worker_left(wired):
 
 
 async def test_a_failing_sweep_does_not_fail_the_read(wired, monkeypatch):
+    run = wired.svc.get_run(wired.run["id"])
+    planned = [
+        {"arm": "parent", "data_table": "cat.reg.triplestore_x__evo1234abcdp_v1_data"}
+    ]
+    wired.svc.update(
+        run["id"],
+        run["revision"],
+        {"status": "INTERRUPTED", "manifest": {**run["manifest"], "builds": planned}},
+    )
+
     def boom(*_a, **_k):
         raise RuntimeError("warehouse stopped")
 
@@ -375,3 +391,177 @@ async def test_a_failing_sweep_does_not_fail_the_read(wired, monkeypatch):
         settings=_settings(),
     )
     assert out["runs"]
+
+
+async def test_list_runs_skips_sweep_when_nothing_is_interrupted(wired, monkeypatch):
+    builder_calls = []
+    monkeypatch.setattr(
+        router_module, "_candidate_builder", lambda *a: builder_calls.append(1)
+    )
+    list_calls = []
+    orig_list = wired.svc.list_runs
+
+    def spy_list(*a, **k):
+        list_calls.append(1)
+        return orig_list(*a, **k)
+
+    monkeypatch.setattr(wired.svc, "list_runs", spy_list)
+    out = await router_module.list_runs(
+        domain="EvoSupplyChain",
+        parent_version=None,
+        session_mgr=object(),
+        settings=_settings(),
+    )
+    assert out["runs"]
+    assert builder_calls == []
+    assert len(list_calls) == 1
+
+
+async def test_delete_run_keeps_record_as_cleanup_failed_when_drop_fails(
+    wired, monkeypatch
+):
+    run = wired.svc.get_run(wired.run["id"])
+    planned = [
+        {"arm": "parent", "data_table": "cat.reg.triplestore_x__evo1234abcdp_v1_data"}
+    ]
+    run = wired.svc.update(
+        run["id"],
+        run["revision"],
+        {"status": "EVALUATED", "manifest": {**run["manifest"], "builds": planned}},
+    )
+
+    class _FailingDropBuilder:
+        def data_table_fqn(self):
+            return "cat.reg.triplestore_x_V1_data"
+
+        def drop_relation(self, fqn, *, kind="table", strict=False):
+            raise RuntimeError("warehouse unreachable")
+
+    monkeypatch.setattr(
+        router_module,
+        "_candidate_builder",
+        lambda m, s: router_module.CandidateBuilder(
+            None,
+            {"registry": {"catalog": "cat", "schema": "reg"}},
+            builder_factory=lambda d: _FailingDropBuilder(),
+        ),
+    )
+    out = await router_module.delete_run(
+        run["id"], domain="EvoSupplyChain", session_mgr=object(), settings=_settings()
+    )
+    assert out["deleted"] is False
+    assert out["relations_left"] == [planned[0]["data_table"]]
+    kept = wired.svc.get_run(run["id"])
+    assert kept["status"] == "CLEANUP_FAILED"
+    assert kept["error_code"] == "cleanup_failed"
+    assert kept["manifest"]["relations_left"] == [planned[0]["data_table"]]
+
+
+async def test_delete_run_refuses_running_before_dropping(wired):
+    run = wired.svc.get_run(wired.run["id"])
+    planned = [
+        {"arm": "parent", "data_table": "cat.reg.triplestore_x__evo1234abcdp_v1_data"}
+    ]
+    wired.svc.update(
+        run["id"],
+        run["revision"],
+        {"status": "RUNNING", "manifest": {**run["manifest"], "builds": planned}},
+    )
+    with pytest.raises(ConflictError):
+        await router_module.delete_run(
+            run["id"],
+            domain="EvoSupplyChain",
+            session_mgr=object(),
+            settings=_settings(),
+        )
+    assert wired.log == []
+
+
+@pytest.mark.parametrize("bad_revision", ["abc", True, 1.5, -1, [], {}])
+async def test_invalid_revision_returns_422_across_endpoints(wired, bad_revision):
+    run_id = wired.run["id"]
+    base = {"domain": "EvoSupplyChain", "revision": bad_revision}
+    calls = [
+        router_module.update_intent(
+            run_id, _Request({**base, "intent": {}}), object(), _settings()
+        ),
+        router_module.cancel_run(run_id, _Request(base), object(), _settings()),
+        router_module.assess_run(run_id, _Request(base), object(), _settings()),
+        router_module.propose(run_id, _Request(base), object(), _settings()),
+        router_module.evaluate(run_id, _Request(base), object(), _settings()),
+        router_module.accept(run_id, _Request(base), object(), _settings()),
+    ]
+    for coro in calls:
+        with pytest.raises(ValidationError) as exc_info:
+            await coro
+        assert exc_info.value.status_code == 422
+
+
+async def test_invalid_selected_returns_422(wired):
+    with pytest.raises(ValidationError) as exc_info:
+        await router_module.propose(
+            wired.run["id"],
+            _Request(
+                {
+                    "domain": "EvoSupplyChain",
+                    "revision": wired.run["revision"],
+                    "selected": "bad",
+                }
+            ),
+            object(),
+            _settings(),
+        )
+    assert exc_info.value.status_code == 422
+
+
+def test_viewer_cannot_read_runs_or_results():
+    from back.core.errors import AuthorizationError
+    from back.objects.registry import ROLE_VIEWER
+
+    guarded = {
+        (route.path, tuple(sorted(route.methods))): route.dependencies
+        for route in router_module.router.routes
+    }
+    for key in (
+        ("/evolution/runs", ("GET",)),
+        ("/evolution/runs/{run_id}", ("GET",)),
+        ("/evolution/runs/{run_id}/results", ("GET",)),
+    ):
+        deps = guarded[key]
+        assert deps, f"{key} must require builder role"
+        req = SimpleNamespace(
+            state=SimpleNamespace(user_domain_role=ROLE_VIEWER, user_role="")
+        )
+        with pytest.raises(AuthorizationError):
+            deps[0].dependency(req)
+
+
+async def test_malformed_json_raises_validation_error():
+    import json
+
+    class _BadJsonRequest:
+        async def json(self):
+            raise json.JSONDecodeError("bad", "{", 1)
+
+    with pytest.raises(ValidationError, match="valid JSON"):
+        await router_module._json_object(_BadJsonRequest())
+
+
+async def test_filtered_list_sweeps_the_filtered_runs(wired):
+    run = wired.svc.get_run(wired.run["id"])
+    planned = [
+        {"arm": "parent", "data_table": "cat.reg.triplestore_x__evo1234abcdp_v1_data"}
+    ]
+    wired.svc.update(
+        run["id"],
+        run["revision"],
+        {"status": "INTERRUPTED", "manifest": {**run["manifest"], "builds": planned}},
+    )
+    out = await router_module.list_runs(
+        domain="EvoSupplyChain",
+        parent_version="1",
+        session_mgr=object(),
+        settings=_settings(),
+    )
+    assert out["runs"][0]["manifest"]["dropped"] == [planned[0]["data_table"]]
+    assert ("drop", planned[0]["data_table"], "table") in wired.log

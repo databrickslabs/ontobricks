@@ -6,10 +6,21 @@ import re
 from typing import Dict, List
 
 from back.objects.ontology.evolution.Intent import Intent
-from back.objects.ontology.evolution.OntologyIndex import OntologyIndex
+from back.objects.ontology.evolution.OntologyIndex import OntologyIndex, normalise
 
 FILTER_OPS = ("eq", "ne", "gt", "lt", "ge", "le")
 _WORD = re.compile(r"[A-Za-z0-9']+")
+_REL_STOPS = frozenset({"has", "have", "with", "from", "that", "this", "into", "onto"})
+
+
+def _stem_match(word_a: str, word_b: str) -> bool:
+    if word_a == word_b:
+        return True
+    if len(word_a) < 4 or len(word_b) < 4:
+        return False
+    if word_a.startswith(word_b) or word_b.startswith(word_a):
+        return True
+    return len(word_a) >= 5 and len(word_b) >= 5 and word_a[:5] == word_b[:5]
 
 
 class IntentValidator:
@@ -47,12 +58,36 @@ class IntentValidator:
                 errors.append(f"unknown_relationship:{name}")
         return {"errors": errors, "notes": sorted(set(notes))}
 
+    def _rel_disambiguates(
+        self, hits: List[str], out: str, filter_classes: set[str], q_words: List[str]
+    ) -> bool:
+        """True when a direct relationship mentioned in the question singles out *out*."""
+        if not filter_classes or not q_words:
+            return False
+        supported = []
+        for cls in hits:
+            for rel_name, _a, nxt in self._index.neighbours(cls):
+                if nxt not in filter_classes:
+                    continue
+                rel = self._index.relationships.get(rel_name) or {}
+                tokens = set(
+                    normalise(rel_name).split()
+                    + normalise(rel.get("label") or "").split()
+                )
+                tokens = {t for t in tokens if len(t) >= 4 and t not in _REL_STOPS}
+                if any(_stem_match(t, qw) for t in tokens for qw in q_words):
+                    supported.append(cls)
+                    break
+        return supported == [out]
+
     def ambiguous_output(self, intent: Intent, question: str = "") -> str:
         """The phrase naming the output class that fits other classes as well; '' if none.
 
         "Which items are in order O1?" reads as order lines or as products:
         both classes match "items" and nothing in the question decides. A
-        phrase that names the output class alone ("order lines") settles it.
+        phrase that names the output class alone ("order lines") settles it,
+        as does a relationship verb in the question that matches a direct link
+        to only one of the candidate classes ("vendor X supply" -> Product).
         Classes used by a filter are not candidates, as in coverage.
         """
         out = intent.output_class
@@ -60,6 +95,7 @@ class IntentValidator:
             return ""
         filter_classes = {f.cls for f in intent.filters}
         words = _WORD.findall(str(question or ""))
+        q_words = [w for w in normalise(question).split() if len(w) >= 4]
         phrases = list(intent.mentions) + [
             " ".join(words[i : i + n])
             for n in (1, 2, 3)
@@ -74,7 +110,9 @@ class IntentValidator:
             ]
             if out not in hits:
                 continue
-            if len(hits) == 1:
+            if len(hits) == 1 or self._rel_disambiguates(
+                hits, out, filter_classes, q_words
+            ):
                 return ""
             ambiguous = ambiguous or phrase
         return ambiguous

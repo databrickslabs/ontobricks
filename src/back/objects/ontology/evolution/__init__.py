@@ -10,6 +10,7 @@ from back.objects.ontology.evolution.CoverageState import CoverageState
 from back.objects.ontology.evolution.Decision import Decision
 from back.objects.ontology.evolution.EvaluationService import EvaluationService
 from back.objects.ontology.evolution.EvolutionAssistant import EvolutionAssistant
+from back.objects.ontology.evolution.EvolutionCleanup import EvolutionCleanup
 from back.objects.ontology.evolution.EvolutionPipeline import EvolutionPipeline
 from back.objects.ontology.evolution.EvolutionReviewLink import EvolutionReviewLink
 from back.objects.ontology.evolution.EvolutionService import EvolutionService
@@ -44,6 +45,7 @@ __all__ = [
     "Decision",
     "EvaluationService",
     "EvolutionAssistant",
+    "EvolutionCleanup",
     "EvolutionPipeline",
     "EvolutionReviewLink",
     "EvolutionService",

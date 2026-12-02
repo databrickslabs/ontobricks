@@ -124,24 +124,46 @@ window.EvolveModule = {
             .replace(/\s*\|\s*/g, ': ');
     },
 
+    _skippedPagesHtml(skipped) {
+        if (!skipped || !skipped.length) return '';
+        const denied = skipped.filter((p) => p && p.reason === 'access_denied').length;
+        const other = skipped.filter((p) => !p || p.reason !== 'access_denied');
+        const parts = [];
+        if (denied) {
+            parts.push(
+                Number(denied) +
+                ' selected Genie Page(s) skipped (access denied — in Databricks Apps the user OAuth scope is currently limited to SQL; locally, check your page permissions).'
+            );
+        }
+        if (other.length) {
+            const reasons = Array.from(new Set(other.map((p) => (p && p.reason) || 'unavailable'))).join(', ');
+            parts.push(
+                Number(other.length) +
+                ' selected Genie Page(s) could not be read (' + escapeHtml(reasons) + ').'
+            );
+        }
+        return '<div class="text-warning-emphasis mt-1">' + parts.join('<br>') + '</div>';
+    },
+
     _renderSuggestion(s) {
         const agent = s.agent || {};
         const pages = ((agent.context_pages || {}).pages || []).length;
-        const skipped = ((agent.context_pages || {}).skipped || []).length;
+        const skipped = (agent.context_pages || {}).skipped || [];
         const dropped = Number(agent.dropped_citations) || 0;
+        const pageSummary = pages
+            ? ' and ' + Number(pages) + ' Genie Page' + (pages > 1 ? 's' : '')
+            : (skipped.length ? ' (Genie Pages skipped)' : ' (no Genie Pages selected)');
         const lines = [
             'Suggested by ' + escapeHtml(agent.model || 'the assistant') + ' from the ontology' +
-                (pages ? ' and ' + pages + ' Genie Page' + (pages > 1 ? 's' : '') : ' (no Genie Pages selected)') +
-                '. Check it before running coverage.',
+                pageSummary + '. Check it before running coverage.',
         ];
-        if (skipped) lines.push(skipped + ' selected page(s) could not be read with your access.');
         if (dropped) lines.push(dropped + ' quote(s) were not found in the pages and were dropped.');
         (s.ambiguities || []).forEach((a) => lines.push('Unclear: ' + escapeHtml(a)));
         (s.notes || []).forEach((n) => lines.push(escapeHtml(this.REASONS[n.split(':')[0]] || n) +
             ' (' + escapeHtml(n.split(':').slice(1).join(':')) + ')'));
         document.getElementById('evoSuggestInfo').innerHTML =
             '<div class="alert alert-light border small mb-0">' + lines.join('<br>') +
-            this._citationsHtml(s.citations) + '</div>';
+            this._skippedPagesHtml(skipped) + this._citationsHtml(s.citations) + '</div>';
     },
 
     async _get(url) {
@@ -306,7 +328,9 @@ window.EvolveModule = {
                 this.select(Number(picked ? picked.value : 0));
             });
         }
-        document.getElementById('evoCitations').innerHTML = this._citationsHtml(alt.citations);
+        const skippedPages = ((proposal.agent || {}).context_pages || {}).skipped || [];
+        document.getElementById('evoCitations').innerHTML =
+            this._skippedPagesHtml(skippedPages) + this._citationsHtml(alt.citations);
         document.getElementById('evoFacts').innerHTML =
             (proposal.source === 'agent' ? fact('Suggested by the assistant', false, true) : '') +
             fact('Join found in the data', true) +
