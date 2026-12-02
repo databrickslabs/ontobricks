@@ -151,6 +151,12 @@ def entity_cap_ctes(depth: int, max_entities: int) -> list[str]:
     keep only hop-2 Interaction subjects whose linking triples (and the
     Contract/Agent they hang off) never made the cut — Explorer then paints
     a cloud of unlinked Interaction nodes.
+
+    ``entities`` re-applies ``ORDER BY lvl, entity``: a ``LIMIT`` on the probe
+    CTE alone leaves the surviving rows to the engine, which could drop a seed
+    instead of the extra probe row. Each ``level_<n>`` CTE is itself capped at
+    *max_entities* without an ``ORDER BY``, so when a single level has more
+    entities than the cap, which of them survive is unspecified.
     """
     depth = max(0, int(depth))
     max_entities = max(1, int(max_entities))
@@ -166,12 +172,13 @@ def entity_cap_ctes(depth: int, max_entities: int) -> list[str]:
         ),
         (
             "entity_probe AS ("
-            f"SELECT entity FROM ranked_entities "
+            f"SELECT entity, lvl FROM ranked_entities "
             f"ORDER BY lvl, entity LIMIT {max_entities + 1})"
         ),
         (
             "entities AS ("
-            f"SELECT entity FROM entity_probe LIMIT {max_entities})"
+            f"SELECT entity FROM entity_probe "
+            f"ORDER BY lvl, entity LIMIT {max_entities})"
         ),
         (
             "entity_stats AS ("

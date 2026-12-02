@@ -154,6 +154,51 @@ def test_entity_cap_keeps_closer_hops_first():
     assert "SELECT DISTINCT entity FROM (" not in sql
 
 
+def test_entities_cte_reapplies_the_hop_order():
+    sql = expand_and_fetch_sql(
+        flavor="spark",
+        adj_out="o",
+        adj_in="i",
+        spo="g",
+        selected_uris=["http://ex/a"],
+        depth=2,
+        max_entities=10,
+        max_triples=100,
+        escape=lambda s: s.replace("'", "''"),
+    )
+    assert "entities AS (SELECT entity FROM entity_probe ORDER BY lvl, entity LIMIT 10)" in sql
+
+
+def test_capped_expansion_keeps_seeds_and_nearest_levels_first():
+    """seed -> hub -> 100 leaves; seed and hub sort after the leaves by name."""
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE adj_out (src TEXT, dst TEXT)")
+    conn.execute("CREATE TABLE adj_in (src TEXT, dst TEXT)")
+    conn.execute("CREATE TABLE g (subject TEXT, predicate TEXT, object TEXT)")
+    edges = [("z_seed", "y_hub")] + [(f"leaf{i:03d}", "y_hub") for i in range(100)]
+    for src, dst in edges:
+        conn.execute("INSERT INTO adj_out VALUES (?, ?)", (src, dst))
+        conn.execute("INSERT INTO adj_in VALUES (?, ?)", (src, dst))
+        conn.execute("INSERT INTO g VALUES (?, 'rel', ?)", (src, dst))
+    conn.execute("INSERT INTO g VALUES ('y_hub', 'label', 'Hub')")
+    sql = expand_and_fetch_sql(
+        flavor="postgres",
+        adj_out="adj_out",
+        adj_in="adj_in",
+        spo="g",
+        selected_uris=["z_seed"],
+        depth=2,
+        max_entities=5,
+        max_triples=1000,
+        escape=lambda s: s.replace("'", "''"),
+    )
+    subjects = {row[0] for row in conn.execute(sql)}
+    assert {"z_seed", "y_hub"} <= subjects
+    assert len(subjects) == 5
+
+
 def test_spark_payload_join_broadcasts_entities():
     sql = expand_and_fetch_sql(
         flavor="spark",
