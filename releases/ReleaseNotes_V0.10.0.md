@@ -61,6 +61,7 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 
 - **Engine swap.** SWRL execution is replaced by SHACL-AF rules. Authoring, the stored model, provenance (`swrl:<rule>`), and result stats are preserved; SQL execution on Delta and Lakebase stays byte-for-byte compatible.
 - **Naming.** SWRL naming is removed from the UI, docs, code, and routes in favour of **IF-THEN**; legacy persisted keys and `swrlb:` prefixes are still read.
+- **Removal rules.** A Complex rule written as a SPARQL 1.1 Update `DELETE` (`DELETE DATA`, `DELETE WHERE`, or `DELETE {…} WHERE {…}`, with no `INSERT` and no `GRAPH`) hides the stored triples its pattern matches. On Lakebase and Delta the hidden triples are recorded as overrides and the source tables are not changed; on Neo4j the matching triples are deleted from the property graph.
 - **Two rule families.** Decision Tables and Aggregate rules are removed. The former If-Then family is **Simple**; the former SPARQL family is **Complex**.
 - **Set-attribute consequents.** IF/THEN rules can set data-property values; numeric literals are materialised correctly on Postgres Lakebase.
 - **Complex rules.** A compiler built on rdflib's SPARQL algebra accepts an explicit subset and refuses anything else, on save and at run time (no more silent zero-triple results). Typed SPARQL value `FILTER`s compile to SQL (#210).

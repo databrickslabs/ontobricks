@@ -405,3 +405,30 @@ Modified files:
 
 Tests: docs-only change; last run on this branch `uv run --frozen pytest -q -m "not scenario"`
 -> 12873 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## docs: README and release notes cover Studio groups, business rules and the SPARQL subset
+
+Context: the README "What's new" list and body did not mention Ontology Studio
+groups and Business Views, the business-rule changes (SHACL-AF, Simple and Complex
+families, SWRL and Decision Table / Aggregate removal) or SPARQL support. The
+release notes did not list SPARQL removal rules (`DELETE`). The SPARQL wording
+follows the documented support boundary: a fail-closed subset, not full SPARQL 1.1.
+
+Changes:
+1. README.md — "What's new in 0.10.0" gains bullets for Studio groups and Business
+   Views, business rules on SHACL-AF, and the SPARQL 1.1 subset (CONSTRUCT and
+   DELETE rules compile to SQL; unsupported constructs are refused).
+2. README.md — "Design ontologies visually" mentions groups and Business Views;
+   "Build, reason and explore" describes the business rules and their SHACL-AF
+   execution.
+3. releases/ReleaseNotes_V0.10.0.md — "Business rules and reasoning" gains a
+   Removal rules bullet (SPARQL 1.1 Update DELETE forms; overrides on Lakebase and
+   Delta, direct deletion on Neo4j).
+
+Modified files:
+- README.md
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: docs-only change; no code touched. Last full run on this branch
+`uv run --frozen pytest -q -m "not scenario"` -> 12873 passed, 335 skipped, 8 deselected, 2 xfailed.

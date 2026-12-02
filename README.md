@@ -43,6 +43,9 @@
 - **Typed SPARQL filters**: value `FILTER`s on typed literals compile to SQL.
 - **MCP improvements**: end-user identity is forwarded past the Apps proxy, and graph tools work without a sticky session.
 - **Virtual entities**: import entities from another context as a copy or as a virtual entity that stays mapped in its source context; the bridge to it is derived automatically. Classes inheriting from a virtual entity see its attributes in Mapping.
+- **Ontology Studio groups and Business Views**: group entities on the Studio canvas with exclusive membership and collapse or expand them, and save **Business Views** (named, filtered layouts of the model) from the View dropdown. Studio is now the only ontology canvas; OntoViz is removed.
+- **Business rules on SHACL-AF**: IF-THEN rules run as canonical SHACL-AF rules, still executed as SQL at scale. The rule families are now **Simple** (IF-THEN) and **Complex** (SPARQL `CONSTRUCT`); Decision Tables, Aggregate rules and the SWRL naming are removed. A Complex rule can also remove triples with a SPARQL `DELETE`, hidden through overrides on Lakebase and Delta, so the source tables are not changed.
+- **SPARQL 1.1 subset, fail-closed**: `CONSTRUCT` and `DELETE` rules (SPARQL 1.1 Update) compile to SQL, and any construct outside the supported subset is refused with a clear error instead of being partly translated. The SPARQL playground runs `SELECT` on the same kind of documented subset.
 - **Ready-made example context**: `example_customer` (an energy provider's customer journey, OWL and R2RML, graph not built) is created when the app starts or deploys, and `make install-example` creates its Delta tables and Unity Catalog functions and views.
 - **Lakebase Autoscaling**: synced tables go through the Postgres API, and a bare branch name resolves against its project.
 - **Safer mapping edits**: unmapping keeps hidden entities and relationships, and set-attribute literals are materialised on entities.
@@ -122,9 +125,10 @@ checks, remain available while No LLM is selected.
 
 ### Design ontologies visually or with AI
 Create entities, relationships and inheritance on the **Ontology Studio** canvas,
-or import industry standards in one click (FIBO, CDISC, IOF, HL7 FHIR
-R4/R4B/R5) and your own OWL/RDFS. A floating **AI Assistant** edits your
-ontology through natural language.
+group related entities, and save **Business Views** (named, filtered layouts of
+the model) from the View dropdown. You can also import industry standards in one
+click (FIBO, CDISC, IOF, HL7 FHIR R4/R4B/R5) and your own OWL/RDFS. A floating
+**AI Assistant** edits your ontology through natural language.
 
 <p align="center">
   <img src="docs/screenshots/Ontology-design.png" alt="Ontology Studio: visual ontology design canvas with entities, relationships and the details panel on the right" width="900">
@@ -146,7 +150,9 @@ before they break your graph.
 
 ### Build, reason and explore
 Materialize triples incrementally, then **reason** over the graph with OWL 2 RL
-inference, IF-THEN rules and SHACL validation. Explore interactively: two-phase
+inference, business rules and SHACL validation. Business rules are IF-THEN
+rules drawn in the editor, or SPARQL `CONSTRUCT` and `DELETE` rules for patterns
+the editor cannot draw; they run as SHACL-AF. Explore interactively: two-phase
 search, N-hop neighbour expansion, cross-domain bridge navigation, community
 detection from Intelligence → Discovery → Communities (label propagation on a Databricks
 job, so it scales to graphs of any size), and explainable
