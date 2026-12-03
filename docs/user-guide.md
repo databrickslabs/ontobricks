@@ -871,7 +871,7 @@ Industry-standard modules are fetched directly from their official servers/repos
 
 ### Preview OWL Output
 
-Open **Ontology → General** and switch to the **OWL** tab to preview the generated OWL in Turtle format (default). Use **Copy**, **Download** or **Regenerate** from that tab to get the same OWL. REST clients and MCP can request the same document as W3C [JSON-LD](https://www.w3.org/TR/json-ld11/) via `format=json-ld` on `GET /api/v1/domain/ontology` or `GET /export-owl`.
+Open **Ontology → General** and switch to the **OWL** tab to preview the generated OWL in Turtle format (default). Use **Copy**, **Download** or **Regenerate** from that tab to get the same OWL. The format picker next to **Download** switches the preview between **Turtle (.ttl)** and W3C [JSON-LD](https://www.w3.org/TR/json-ld11/) (**JSON-LD (.jsonld)**); **Copy** and **Download** use the format displayed. Switching to JSON-LD first re-syncs the ontology with the current design. The Export menu (local file, Unity Catalog) always exports Turtle. REST clients and MCP can request the same document as JSON-LD via `format=json-ld` on `GET /api/v1/domain/ontology` or `GET /export-owl`.
 
 ### Save Your Ontology
 

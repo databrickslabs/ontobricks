@@ -971,7 +971,7 @@ document.getElementById('exportOwlBtn')?.addEventListener('click', function(e) {
 
 // Export to local file
 function exportOwlToLocal() {
-    const owlContent = document.getElementById('owlPreview').value;
+    const owlContent = getOwlTurtleContent();
     if (!owlContent) {
         showNotification('No OWL content to export. Please create an ontology first.', 'warning');
         return;
@@ -995,7 +995,7 @@ function exportOwlToLocal() {
 
 // Export to Unity Catalog
 function exportOwlToUC() {
-    const owlContent = document.getElementById('owlPreview').value;
+    const owlContent = getOwlTurtleContent();
     if (!owlContent) {
         showNotification('No OWL content to export. Please create an ontology first.', 'warning');
         return;

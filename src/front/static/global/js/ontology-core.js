@@ -425,6 +425,12 @@ async function autoGenerateOwl() {
                 await saveConfigToSession();
             }
 
+            // The OWL tab can show another serialization (JSON-LD): re-render the
+            // preview from the now-synced session.
+            if (typeof window.applyOwlPreviewFormat === 'function') {
+                await window.applyOwlPreviewFormat();
+            }
+
             // Auto-validate and update navbar
             if (typeof window.autoValidateOntology === 'function') {
                 window.autoValidateOntology();

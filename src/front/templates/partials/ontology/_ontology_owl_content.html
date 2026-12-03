@@ -1,13 +1,18 @@
 <!-- OWL tab body (General section) — JS: /static/ontology/js/ontology-owl-content.js -->
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
-        <h5 class="mb-1"><i class="bi bi-file-earmark-code me-2"></i>OWL Content (Turtle Format)</h5>
+        <h5 class="mb-1"><i class="bi bi-file-earmark-code me-2"></i>OWL Content</h5>
         <p class="text-muted mb-0 small">Generated OWL representation of your ontology</p>
     </div>
     <div class="d-flex align-items-center gap-2">
         <button type="button" class="btn btn-sm btn-outline-secondary" id="copyOwl">
             <i class="bi bi-clipboard me-1"></i> Copy
         </button>
+        <select class="form-select form-select-sm w-auto" id="owlDownloadFormat"
+                aria-label="OWL format" title="OWL format (preview, copy and download)">
+            <option value="turtle" selected>Turtle (.ttl)</option>
+            <option value="json-ld">JSON-LD (.jsonld)</option>
+        </select>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="downloadOwl">
             <i class="bi bi-download me-1"></i> Download
         </button>

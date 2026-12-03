@@ -292,37 +292,49 @@ Modified files:
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13309 passed, 335 skipped, 8 deselected, 2 xfailed.
 
-## OWL tab: Turtle / JSON-LD download format picker
+## OWL tab: Turtle / JSON-LD format picker (preview, copy, download)
 
-Context: The OWL tab (Ontology -> General) only downloaded Turtle, although the
-REST API and MCP already serve the ontology as JSON-LD (`format=json-ld` on
-`/ontology/export-owl`). Users had no way to get JSON-LD from the UI. A format
-picker now sits next to Download. The preview and Copy stay in Turtle. JSON-LD
-downloads re-sync the session first (autoGenerateOwl) so the server-side export
-matches the current design. Downloads are refused while validation errors are
-shown, for both formats, so a validation report is never saved as an OWL file.
+Context: The OWL tab (Ontology -> General) only showed and downloaded Turtle,
+although the REST API and MCP already serve the ontology as JSON-LD
+(`format=json-ld` on `/ontology/export-owl`). A format picker now sits next to
+Download and drives the preview: picking JSON-LD re-runs autoGenerateOwl() (which
+syncs the session), then re-renders the preview from
+GET /ontology/export-owl?format=json-ld. Copy and Download use the displayed
+format (.ttl / .jsonld). Copy and Download are refused while validation errors are
+shown, so a validation report is never saved as an OWL file. The Export menu
+(local file / Unity Catalog) stays Turtle whatever the preview shows. First
+iteration changed only the download format and left the preview in Turtle; it was
+reworked because selecting JSON-LD visibly changed nothing.
 
 Changes:
 
 1. src/front/templates/partials/ontology/_ontology_owl_content.html
    Add the `#owlDownloadFormat` select (Turtle .ttl / JSON-LD .jsonld); neutral OWL heading.
 2. src/front/static/ontology/js/ontology-owl-content.js
-   Format table (extension + MIME); Turtle download from the preview; JSON-LD download
-   via GET /ontology/export-owl?format=json-ld after autoGenerateOwl(); error-state guard.
-3. docs/user-guide.md
+   Preview follows the picker via `applyOwlPreviewFormat()` (fetches JSON-LD, falls back to
+   Turtle on failure); change handler re-runs generation; Copy/Download use the displayed
+   format; `getOwlTurtleContent()` exposes the Turtle text for Turtle-only exports.
+3. src/front/static/global/js/ontology-core.js
+   autoGenerateOwl() calls `window.applyOwlPreviewFormat()` once the session is saved.
+4. src/front/static/ontology/js/ontology-information.js
+   Export to local file / Unity Catalog read the Turtle via `getOwlTurtleContent()`.
+5. docs/user-guide.md
    Document the format picker in the OWL tab section.
-4. src/front/templates/partials/layout/help_modal.html
-   Help center: mention the Turtle / JSON-LD picker next to Download.
-5. tests/units/front/test_owl_download_format.py
-   New unit tests: template ids and options, JSON-LD fetch after sync, extension/MIME, error guard, endpoint format.
+6. src/front/templates/partials/layout/help_modal.html
+   Help center: mention the picker drives preview, Copy and Download.
+7. tests/units/front/test_owl_download_format.py
+   New unit tests: template ids/options, change handler, JSON-LD hook, hook-after-sync order,
+   extension/MIME, error guards, Turtle-only exports, endpoint format.
 
 Modified files:
 
 - src/front/templates/partials/ontology/_ontology_owl_content.html
 - src/front/static/ontology/js/ontology-owl-content.js
+- src/front/static/global/js/ontology-core.js
+- src/front/static/ontology/js/ontology-information.js
 - docs/user-guide.md
 - src/front/templates/partials/layout/help_modal.html
 - tests/units/front/test_owl_download_format.py
 - changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
 
-Tests: `uv run --frozen pytest -q -m "not scenario"` — 13301 passed, 335 skipped, 8 deselected, 2 xfailed. `node --check` on the modified JS: OK. Browser check not run (unit-only scope).
+Tests: `uv run --frozen pytest -q -m "not scenario"` — 13312 passed, 335 skipped, 8 deselected, 2 xfailed. `node --check` on the 3 modified JS files: OK. Browser check not run (unit-only scope).
