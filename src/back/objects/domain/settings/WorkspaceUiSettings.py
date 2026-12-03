@@ -544,6 +544,48 @@ class WorkspaceUiSettings:
         return {"success": True, "evolution_enabled": enabled}
 
     @staticmethod
+    def get_communities_enabled_result(
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Return whether Intelligence → Communities is on (default on)."""
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = True
+        try:
+            enabled = _ss.global_config_service.get_communities_enabled(
+                host, token, registry_cfg
+            )
+        except Exception as exc:  # noqa: BLE001 - unreadable means on (default)
+            logger.debug("Communities toggle lookup skipped: %s", exc)
+        return {"success": True, "communities_enabled": bool(enabled)}
+
+    @staticmethod
+    def save_communities_enabled_result(
+        enabled: bool,
+        email: str,
+        user_token: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Persist the Intelligence → Communities toggle globally (admin only)."""
+        SettingsService.require_admin_error(email, user_token, session_mgr, settings)
+
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = bool(enabled)
+        ok, msg = _ss.global_config_service.set_communities_enabled(
+            host, token, registry_cfg, enabled
+        )
+        if not ok:
+            raise InfrastructureError(
+                "Failed to save the Communities setting", detail=msg
+            )
+        return {"success": True, "communities_enabled": enabled}
+
+    @staticmethod
     def save_use_cloud_fetch_result(
         enabled: bool,
         email: str,

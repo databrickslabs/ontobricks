@@ -1575,7 +1575,10 @@ above and [Intelligence → Analytics](intelligence.md#discovery--analytics).
 
 Communities finds clusters of tightly connected entities, with no groups
 defined in advance. It uses label propagation on a Databricks job and can be
-limited to one entity type.
+limited to one entity type. Communities is an **experimental feature that is on
+by default**: an admin can hide it (and refuse new Detect / Materialize runs)
+with **Enable Intelligence → Discovery → Communities (experimental)** in
+**Settings → Global → Experimental features**.
 
 1. **Detect** — computes a bounded preview of the largest communities, with
    size statistics, modularity, rounds and whether the run converged.

@@ -1671,6 +1671,14 @@ which could not finish on large domains (proxy timeout, memory). It now runs
 on a dedicated serverless Lakeflow job, and every read the app performs is
 bounded.
 
+Communities is an experimental feature that ships **on**. The instance-wide
+`communities_enabled` flag (Settings → Global → Experimental features, stored in
+the global config, resolved by `resolve_communities_enabled`, fail-open) hides
+the menu entry, the page section and its script (`feature: "communities"` in
+`menu_config.json`), and makes Detect and Materialize return a validation error
+while it is off. Reads and Purge stay open so an existing partition keeps
+colouring Explorer.
+
 1. **Detect** (`POST /dtwin/clusters/detect`) checks `community_job_status`
    (admin toggle → job name → non-empty `…_data` snapshot), then starts a
    `community_detection` background task. `TwinAnalytics.detect_clusters`

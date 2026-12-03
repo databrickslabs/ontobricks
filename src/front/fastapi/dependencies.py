@@ -14,7 +14,7 @@ import time as _time
 
 from typing import Optional
 
-from back.core.helpers import resolve_evolution_enabled
+from back.core.helpers import resolve_communities_enabled, resolve_evolution_enabled
 from back.core.logging import get_logger
 from front.config import filter_menu, get_menu_by_id, get_menu_config
 from shared.config.constants import APP_VERSION
@@ -180,9 +180,12 @@ templates.env.globals["ui_branding_for"] = ui_branding_for
 templates.env.globals["brand_page_title"] = brand_page_title
 templates.env.globals["ui_branding_css_vars"] = ui_branding_css_vars
 
-# Instance-wide features an admin switches on in Settings → Global. Each entry
+# Instance-wide features an admin toggles in Settings → Global. Each entry
 # maps the ``feature`` key used in ``menu_config.json`` to its resolver.
-_FEATURE_RESOLVERS = {"evolution": resolve_evolution_enabled}
+_FEATURE_RESOLVERS = {
+    "evolution": resolve_evolution_enabled,
+    "communities": resolve_communities_enabled,
+}
 
 
 def request_feature_enabled(request: Request | None, name: str) -> bool:

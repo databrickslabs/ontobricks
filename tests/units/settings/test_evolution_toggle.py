@@ -223,7 +223,7 @@ class TestFilterMenu:
     def test_none_passes_through(self):
         assert filter_menu(None, lambda name: True) is None
 
-    def test_the_shipped_menu_gates_evolve_only(self):
+    def test_the_shipped_menu_gates_evolve_and_communities(self):
         gated = [
             item["id"]
             for menu in get_menu_config()["menus"]
@@ -231,7 +231,7 @@ class TestFilterMenu:
             for item in group.get("items", [])
             if item.get("feature")
         ]
-        assert gated == ["evolve"]
+        assert gated == ["evolve", "communities"]
         evolve = get_menu_by_id("ontology")
         off = filter_menu(evolve, lambda name: False)
         assert "evolve" not in [i["id"] for g in off["groups"] for i in g["items"]]

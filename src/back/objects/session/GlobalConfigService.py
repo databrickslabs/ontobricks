@@ -690,6 +690,32 @@ class GlobalConfigService:
             host, token, registry_cfg, {"evolution_enabled": bool(enabled)}
         )
 
+    def get_communities_enabled(
+        self, host: str, token: str, registry_cfg: Dict[str, str]
+    ) -> bool:
+        """Return whether Intelligence → Communities is on (default ``True``).
+
+        The mirror image of :meth:`get_evolution_enabled`: an experimental
+        feature that ships **on**, so only an explicit admin "off" hides it.
+        Unset and unparseable values mean "on".
+        """
+        parsed = _parse_bool(
+            self.load(host, token, registry_cfg).get("communities_enabled")
+        )
+        return True if parsed is None else parsed
+
+    def set_communities_enabled(
+        self,
+        host: str,
+        token: str,
+        registry_cfg: Dict[str, str],
+        enabled: bool,
+    ) -> Tuple[bool, str]:
+        """Persist the admin's Intelligence → Communities on/off toggle."""
+        return self._save(
+            host, token, registry_cfg, {"communities_enabled": bool(enabled)}
+        )
+
     def get_github_config(
         self, host: str, token: str, registry_cfg: Dict[str, str]
     ) -> Dict[str, Any]:

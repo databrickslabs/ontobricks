@@ -1053,6 +1053,34 @@ async def save_evolution_enabled(
     )
 
 
+@router.get("/communities-enabled")
+async def get_communities_enabled(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Get whether Intelligence → Communities is turned on (on by default)."""
+    return await run_blocking(
+        WorkspaceUiSettings.get_communities_enabled_result, session_mgr, settings
+    )
+
+
+@router.post("/save-communities-enabled")
+async def save_communities_enabled(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Save the Intelligence → Communities toggle (admin only, global)."""
+    data = await request.json()
+    enabled = bool(data.get("communities_enabled", True))
+    email, _display_name, user_token, _user_role, _user_domain_role = (
+        _settings_request_identity(request)
+    )
+    return WorkspaceUiSettings.save_communities_enabled_result(
+        enabled, email, user_token, session_mgr, settings
+    )
+
+
 @router.post("/save-cloud-fetch")
 async def save_cloud_fetch(
     request: Request,

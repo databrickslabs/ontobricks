@@ -33,6 +33,10 @@ document.addEventListener('DOMContentLoaded', function () {
     // Same guard for the Ontology Evolve checkbox: it ships disabled and is only
     // enabled once the stored value is known, so an unread box is never saved.
     let evolutionHydrated = false;
+    // Same guard for the Intelligence Communities checkbox. It ships *unchecked*
+    // although the feature is on by default, so an unread box must never be
+    // saved: that would silently turn the feature off for everyone.
+    let communitiesHydrated = false;
     // Same contract for the graph-read bounds: their inputs live in the Global
     // section but the Save handler posts them from every section, and a blank
     // input means "clear the admin override". Without the flag a failed
@@ -186,6 +190,7 @@ document.addEventListener('DOMContentLoaded', function () {
     loadDataAssetsImportLimit();
     loadAnalyticsJobEnabled();
     loadEvolutionEnabled();
+    loadCommunitiesEnabled();
     // Preload the Delta warehouse selection + registry location so the Delta
     // panel reflects the saved SQL warehouse. Also preload graph_engine_config
     // so Neo4j / Lakebase connection forms hydrate from the registry before
@@ -766,6 +771,31 @@ document.addEventListener('DOMContentLoaded', function () {
             console.log('Could not read the Evolve setting', error);
         } finally {
             if (!evolutionHydrated && note) {
+                note.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>'
+                    + 'Could not read the current setting, so it cannot be changed '
+                    + 'from this page. Reload to try again.';
+            }
+        }
+    }
+
+    async function loadCommunitiesEnabled() {
+        const input = document.getElementById('communitiesEnabled');
+        if (!input) return;
+        const note = document.getElementById('communitiesEnabledNote');
+        communitiesHydrated = false;
+        input.disabled = true;
+        try {
+            const resp = await fetch('/settings/communities-enabled', { credentials: 'same-origin' });
+            const result = await resp.json();
+            if (!result.success) return;
+            input.checked = !!result.communities_enabled;
+            communitiesHydrated = true;
+            input.disabled = false;
+            if (note) note.textContent = '';
+        } catch (error) {
+            console.log('Could not read the Communities setting', error);
+        } finally {
+            if (!communitiesHydrated && note) {
                 note.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>'
                     + 'Could not read the current setting, so it cannot be changed '
                     + 'from this page. Reload to try again.';
@@ -5198,6 +5228,22 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!r.success) errors.push('Ontology Evolve: ' + r.message);
                 else loadEvolutionEnabled();
             } catch (e) { errors.push('Ontology Evolve: ' + e.message); }
+        }
+
+        // 3f. Save the Intelligence → Communities toggle (same hydration guard).
+        const communitiesInput = document.getElementById('communitiesEnabled');
+        if (communitiesInput && communitiesHydrated) {
+            try {
+                const resp = await fetch('/settings/save-communities-enabled', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ communities_enabled: communitiesInput.checked })
+                });
+                const r = await resp.json();
+                if (!r.success) errors.push('Intelligence Communities: ' + r.message);
+                else loadCommunitiesEnabled();
+            } catch (e) { errors.push('Intelligence Communities: ' + e.message); }
         }
 
         // 4. Graph DB connection config + Delta warehouse (same tab; top Save only)

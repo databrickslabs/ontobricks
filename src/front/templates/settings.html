@@ -1056,11 +1056,32 @@
                                 <!-- TAB 2 · Experimental features (opt-in, admin only) -->
                                 <div class="tab-pane fade" id="glpane-experimental" role="tabpanel" aria-labelledby="gltab-experimental">
                                     <p class="small text-muted mb-3">
-                                        Features still under evaluation. They are off by default, apply to all users, and may change or be removed.
+                                        Features still under evaluation. They apply to all users and may change or be removed. Each one shows its default below; a switched-off feature is hidden from the menus.
                                     </p>
                                     <div class="mb-4">
                                         <label class="form-label fw-semibold">
+                                            Intelligence Communities
+                                            <span class="badge bg-secondary-subtle text-secondary-emphasis border ms-2">On by default</span>
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 settings-badge-admin-note">
+                                                <i class="bi bi-shield-lock me-1"></i>Admin only &ndash; applies to all users
+                                            </span>
+                                        </label>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="communitiesEnabled" disabled>
+                                            <label class="form-check-label" for="communitiesEnabled">
+                                                Enable Intelligence &rarr; Discovery &rarr; Communities (experimental)
+                                            </label>
+                                        </div>
+                                        <small class="text-muted d-block mt-1">
+                                            <i class="bi bi-info-circle"></i> Communities finds clusters of tightly connected entities, which you can materialize so Explorer colours and collapses them. On by default: when you turn it off, <strong>Communities</strong> is hidden from the Intelligence menus and detecting or materializing a partition is refused. A partition that is already materialized stays in place, still colours Explorer, and can still be purged.
+                                        </small>
+                                        <small id="communitiesEnabledNote" class="text-muted d-block mt-1"></small>
+                                    </div>
+                                    <hr>
+                                    <div class="mb-4">
+                                        <label class="form-label fw-semibold">
                                             Ontology Evolve
+                                            <span class="badge bg-secondary-subtle text-secondary-emphasis border ms-2">Off by default</span>
                                             <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 settings-badge-admin-note">
                                                 <i class="bi bi-shield-lock me-1"></i>Admin only &ndash; applies to all users
                                             </span>

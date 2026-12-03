@@ -426,6 +426,32 @@ class DatabricksHelpers:
             return False
 
     @staticmethod
+    def resolve_communities_enabled(settings) -> bool:
+        """Return whether Intelligence → Communities is on (default ``True``).
+
+        Same instance-wide lookup as :meth:`resolve_evolution_enabled`, but the
+        feature ships **on**: no registry configured yet, an unreachable store
+        or an unset toggle all mean "on". Only an explicit admin "off" in
+        **Settings › Global › Experimental features** hides it.
+        """
+        from back.objects.session import global_config_service
+
+        try:
+            host, token, registry_cfg = DatabricksHelpers.resolve_app_registry_context(
+                settings
+            )
+            if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
+                return True
+            return bool(
+                global_config_service.get_communities_enabled(host, token, registry_cfg)
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort, fail open
+            logger.debug(
+                "Could not resolve the Communities toggle, treating as on: %s", exc
+            )
+            return True
+
+    @staticmethod
     def resolve_analytics_job_name(settings) -> str:
         """Return the graph-analytics job name, or ``""`` if none can be formed.
 

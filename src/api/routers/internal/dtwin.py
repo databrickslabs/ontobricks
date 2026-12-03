@@ -71,6 +71,7 @@ from back.core.helpers import (
     get_databricks_client,
     get_triplestore_sql_credentials,
     require_domain_llm,
+    resolve_communities_enabled,
     run_blocking,
 )
 
@@ -373,6 +374,20 @@ async def load_triplestore(
 # ===========================================
 
 
+def _require_communities_enabled(settings: Settings) -> None:
+    """Refuse new community work while an admin has switched the feature off.
+
+    Only the routes that start a detection or write a partition are gated:
+    reads and *Purge* stay open so a partition materialized earlier keeps
+    colouring Explorer and can still be cleaned up.
+    """
+    if not resolve_communities_enabled(settings):
+        raise ValidationError(
+            "Communities is turned off",
+            detail="An admin can turn it on in Settings → Global → Experimental features",
+        )
+
+
 def _cluster_graph(domain, settings):
     """Graph store and graph name for the clusters routes."""
     store = _require_graph_store(domain, settings)
@@ -405,6 +420,7 @@ async def detect_clusters(
     from back.core.task_manager import get_task_manager
 
     assert_domain_graph_read(request)
+    _require_communities_enabled(settings)
     try:
         data = await request.json()
     except Exception:
@@ -554,6 +570,7 @@ async def materialize_clusters(
     from back.core.task_manager import get_task_manager
 
     assert_domain_graph_read(request)
+    _require_communities_enabled(settings)
     domain = get_domain(session_mgr)
     store, graph_name = _cluster_graph(domain, settings)
     if not await run_blocking(TwinAnalytics(domain).detection_summary, graph_name, settings):

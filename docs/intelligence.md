@@ -168,6 +168,14 @@ series API: [User Guide — Analytics](user-guide.md#analytics-intelligence--dis
 
 ## Discovery → Communities
 
+> **Experimental feature, on by default.** An admin can untick **Enable
+> Intelligence → Discovery → Communities (experimental)** in **Settings →
+> Global → Experimental features** (applies to all users, takes effect on the
+> next page load). While it is off, *Communities* is hidden from the
+> Intelligence menus and Home, and **Detect** and **Materialize** are refused.
+> A partition that is already materialized stays in place, still colours
+> Explorer, and can still be purged through the API.
+
 **In plain words.** Communities finds *clusters*: groups of entities that are
 much more connected to each other than to the rest of the graph, like
 neighbourhoods in a city. Nobody defines the groups; they emerge from the

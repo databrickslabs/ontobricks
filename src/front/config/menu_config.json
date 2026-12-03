@@ -753,6 +753,7 @@
                             "icon": "bi-diagram-3",
                             "default": false,
                             "requires": null,
+                            "feature": "communities",
                             "description": "Detect clusters of tightly connected entities.",
                             "help_jump": "docs",
                             "help_doc": "intelligence"

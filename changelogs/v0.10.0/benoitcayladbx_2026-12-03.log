@@ -357,3 +357,67 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` — 13312 passed, 335 skipped, 8 deselected, 2 xfailed. `node --check` on the 3 modified JS files: OK. Browser check not run (unit-only scope).
+
+================================================================================
+Intelligence → Communities as an experimental feature (on by default)
+================================================================================
+
+Context:
+Communities is now an admin-toggled experimental feature, built on the same
+mechanism as Ontology → Evolve but with the opposite default: it ships ON. An
+admin can untick it in Settings → Global → Experimental features; the entry is
+then hidden from the Intelligence sidebar, Home tiles and workspace map, the
+page section and its script are not rendered, and Detect / Materialize are
+refused. Reads and Purge stay open so an already materialized partition keeps
+colouring Explorer and can still be cleaned up. Unset, unreadable and
+unparseable values all mean "on" (fail-open); only an explicit "off" hides it.
+
+Changes:
+
+1. src/back/objects/session/GlobalConfigService.py
+   `get_communities_enabled` (default True) and `set_communities_enabled`, stored as
+   `communities_enabled` in the global config.
+2. src/back/core/helpers/DatabricksHelpers.py, src/back/core/helpers/__init__.py
+   `resolve_communities_enabled(settings)`: instance-wide, fail-open resolver.
+3. src/back/objects/domain/settings/WorkspaceUiSettings.py
+   `get_communities_enabled_result` / `save_communities_enabled_result` (admin only).
+4. src/api/routers/internal/settings.py
+   `GET /settings/communities-enabled`, `POST /settings/save-communities-enabled`.
+5. src/front/fastapi/dependencies.py
+   Register the `communities` feature resolver (menus + `feature_enabled('communities')`).
+6. src/front/config/menu_config.json
+   Gate the Intelligence → Communities item with `"feature": "communities"`.
+7. src/front/templates/intelligence.html
+   Render the communities section and `intelligence-communities.js` only when enabled.
+8. src/api/routers/internal/dtwin.py
+   `_require_communities_enabled`; Detect and Materialize return a validation error when off.
+9. src/front/templates/settings.html, src/front/static/config/js/settings.js
+   New "Intelligence Communities" checkbox in the Experimental features tab with a
+   hydration guard (an unread box is never saved); "On/Off by default" badges; intro text updated.
+10. tests/units/settings/test_communities_toggle.py (new), tests/units/settings/test_evolution_toggle.py
+    Storage, service, resolver, menus (sidebar/home/map), page gating, API gate and Settings
+    wiring tests; shipped-menu test now expects both gated items.
+11. docs/intelligence.md, docs/user-guide.md, docs/architecture.md
+    Document the toggle and its scope.
+
+Modified files:
+
+- src/back/objects/session/GlobalConfigService.py
+- src/back/core/helpers/DatabricksHelpers.py
+- src/back/core/helpers/__init__.py
+- src/back/objects/domain/settings/WorkspaceUiSettings.py
+- src/api/routers/internal/settings.py
+- src/api/routers/internal/dtwin.py
+- src/front/fastapi/dependencies.py
+- src/front/config/menu_config.json
+- src/front/templates/intelligence.html
+- src/front/templates/settings.html
+- src/front/static/config/js/settings.js
+- tests/units/settings/test_communities_toggle.py
+- tests/units/settings/test_evolution_toggle.py
+- docs/intelligence.md
+- docs/user-guide.md
+- docs/architecture.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` — 13350 passed, 335 skipped, 8 deselected, 2 xfailed. `node --check` on settings.js: OK. Browser check not run (unit-only scope).
