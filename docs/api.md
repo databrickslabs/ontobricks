@@ -1188,7 +1188,7 @@ This document describes the REST API endpoints available in OntoBricks.
 
 ### Evolve Endpoints (`/evolution`)
 
-Requires `ONTOBRICKS_EVOLUTION_ENABLED=true` and the Lakebase registry. Every request names the loaded context folder as `domain` (409 if it differs from the session) and, for runs, the run `revision` (409 on a stale revision). Mutations require domain Builder. Writes on a run never change the parent version.
+Requires Ontology → Evolve to be turned on by an admin in **Settings → Global → Experimental features** (off by default; requests are refused while it is off) and the Lakebase registry. Every request names the loaded context folder as `domain` (409 if it differs from the session) and, for runs, the run `revision` (409 on a stale revision). Mutations require domain Builder. Writes on a run never change the parent version.
 
 | Method | Path | Purpose |
 |--------|------|---------|

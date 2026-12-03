@@ -15,7 +15,11 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from api.routers.internal._guards import require
 from back.core.errors import ConflictError, ValidationError
-from back.core.helpers import require_domain_llm, run_blocking
+from back.core.helpers import (
+    require_domain_llm,
+    resolve_evolution_enabled,
+    run_blocking,
+)
 from back.core.helpers.DatabricksHelpers import DatabricksHelpers
 from back.core.logging import get_logger
 from back.objects.ontology.evolution import (
@@ -83,10 +87,10 @@ def _parse_int(body: dict, field: str, *, default: Optional[int] = None) -> int:
 
 
 def _require_enabled(settings: Settings) -> None:
-    if not settings.evolution_enabled:
+    if not resolve_evolution_enabled(settings):
         raise ValidationError(
-            "Ontology Evolve is turned off for this deployment",
-            detail="Set ONTOBRICKS_EVOLUTION_ENABLED=true",
+            "Ontology Evolve is turned off",
+            detail="An admin can turn it on in Settings → Global → Experimental features",
         )
 
 
@@ -253,7 +257,7 @@ async def capabilities(
     domain = get_domain(session_mgr)
     backend = str((getattr(domain, "info", None) or {}).get("graph_backend") or "")
     return {
-        "enabled": bool(settings.evolution_enabled),
+        "enabled": resolve_evolution_enabled(settings),
         "registry": "lakebase",
         "graph_backend": backend,
         "execution_supported": backend in ("", "databricks", "delta"),

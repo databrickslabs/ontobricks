@@ -4,125 +4,294 @@
 <div class="content-section">
 <div class="section-header d-flex justify-content-between align-items-center mb-4">
     <div class="me-auto">
-        <h4 class="mb-1"><i class="bi bi-signpost-split me-2"></i>Evolve</h4>
+        <h4 class="mb-1"><i class="bi bi-signpost-split me-2"></i>Evolve
+            <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 align-middle evo-experimental-badge"
+                  title="Experimental: Evolve is opt-in and may change. An admin turns it on in Settings → Global → Experimental features.">
+                <i class="bi bi-flask me-1"></i>Experimental feature
+            </span>
+        </h4>
         <p class="text-muted mb-0 small">Check whether this version can answer a question. When it cannot, get a reviewed fix with the evidence behind it. The version itself is never changed here.</p>
     </div>
 </div>
 
-<div class="alert alert-secondary d-none" id="evoDisabled" role="status"></div>
-
-<div id="evoBody">
-    <div class="card mb-3">
-        <div class="card-header fw-semibold">1. Question</div>
-        <div class="card-body">
-            <label class="form-label small" for="evoQuestion">Business question</label>
-            <div class="input-group input-group-sm mb-2">
-                <input type="text" class="form-control" id="evoQuestion"
-                       placeholder="Which orders contain products supplied by Acme?">
-                <button type="button" class="btn btn-outline-primary d-none" id="evoSuggestBtn"
-                        title="Experimental: let the assistant draft a typed intent from the ontology and selected Genie Pages">
-                    <i class="bi bi-stars me-1"></i>Suggest intent (experimental)
+<div class="card h-100">
+    <div class="card-body p-0 ob-tabs-wrap">
+        <ul class="nav nav-tabs ob-tabs nav-fill" id="evoTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="evoTabMainBtn" data-bs-toggle="tab"
+                        data-bs-target="#evoPaneMain" type="button" role="tab"
+                        aria-controls="evoPaneMain" aria-selected="true">
+                    <i class="bi bi-signpost-split me-1"></i>Evolve
                 </button>
-            </div>
-            <div id="evoSuggestInfo" class="mb-2"></div>
-            <label class="form-label small" for="evoIntent">Interpreted intent (edit before checking)</label>
-            <textarea class="form-control form-control-sm font-monospace evo-intent" id="evoIntent" rows="8" spellcheck="false"></textarea>
-            <div class="form-text">Output class, filters as <code>{"class", "attribute", "op": "eq", "value"}</code>. Aggregates and other filter operators are reported as unsupported.</div>
-            <div class="mt-2 d-flex gap-2">
-                <button type="button" class="btn btn-primary btn-sm" id="evoCheckBtn">
-                    <i class="bi bi-search me-1"></i>Check coverage
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="evoTabHowBtn" data-bs-toggle="tab"
+                        data-bs-target="#evoPaneHow" type="button" role="tab"
+                        aria-controls="evoPaneHow" aria-selected="false">
+                    <i class="bi bi-info-circle me-1"></i>How it works
                 </button>
-                <span class="small text-muted align-self-center" id="evoRunInfo"></span>
-                <div class="btn-group btn-group-sm ms-auto d-none" id="evoRunActions" role="group" aria-label="Run actions">
-                    <button type="button" class="btn btn-outline-secondary d-none" id="evoCleanupBtn"
-                            title="Drop the temporary graphs this run built. The run itself is kept.">
-                        <i class="bi bi-eraser me-1"></i>Clean up
-                    </button>
-                    <button type="button" class="btn btn-outline-danger" id="evoDeleteBtn"
-                            title="Drop the temporary graphs and delete this run">
-                        <i class="bi bi-trash me-1"></i>Delete run
-                    </button>
-                </div>
-            </div>
-            <div class="small text-danger mt-2 d-none" id="evoRunError"></div>
-        </div>
-    </div>
+            </li>
+        </ul>
 
-    <div class="card mb-3 d-none" id="evoCoverageCard">
-        <div class="card-header fw-semibold d-flex justify-content-between">
-            <span>2. Coverage</span>
-            <span class="badge" id="evoReadyBadge"></span>
-        </div>
-        <div class="card-body">
-            <p class="small text-muted mb-2">Coverage checks the preconditions for an answer on the current source tables. It is not an accuracy score.</p>
-            <div id="evoGap" class="mb-2"></div>
-            <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap evo-obligations">
-                <thead><tr><th>Requirement</th><th>State</th><th>Why</th></tr></thead>
-                <tbody id="evoObligations"></tbody>
-            </table>
-            <div id="evoJoins"></div>
-            <div class="d-flex gap-2">
-                <button type="button" class="btn btn-outline-primary btn-sm d-none" id="evoProposeBtn">
-                    <i class="bi bi-lightbulb me-1"></i>Propose a fix
-                </button>
-                <button type="button" class="btn btn-outline-primary btn-sm d-none" id="evoProposeAgentBtn"
-                        title="Experimental: let the assistant pick and name up to three fixes from the joins above, using the Genie Pages">
-                    <i class="bi bi-stars me-1"></i>Ask the assistant (experimental)
-                </button>
-            </div>
-        </div>
-    </div>
+        <div class="tab-content" id="evoTabContent">
+            <div class="tab-pane fade show active p-3" id="evoPaneMain"
+                 role="tabpanel" aria-labelledby="evoTabMainBtn">
+                <div class="alert alert-secondary d-none" id="evoDisabled" role="status"></div>
+                <div class="evo-backend-note small text-muted mb-3 d-none" id="evoBackendNote" role="note"></div>
 
-    <div class="card mb-3 d-none" id="evoProposalCard">
-        <div class="card-header fw-semibold">3. Proposed change</div>
-        <div class="card-body">
-            <div class="evo-facts mb-3" id="evoFacts"></div>
-            <div id="evoAlternatives"></div>
-            <div id="evoOps"></div>
-            <div id="evoCitations"></div>
-            <h6 class="mt-3 small fw-semibold">Validation</h6>
-            <ul class="list-unstyled small mb-0" id="evoChecks"></ul>
-        </div>
-    </div>
+                <div id="evoBody">
+                    <div class="card mb-3">
+                        <div class="card-header fw-semibold">1. Question</div>
+                        <div class="card-body">
+                            <label class="form-label small" for="evoQuestion">Business question</label>
+                            <div class="input-group input-group-sm mb-2">
+                                <input type="text" class="form-control" id="evoQuestion"
+                                       placeholder="Which orders contain products supplied by Acme?">
+                                <button type="button" class="btn btn-outline-primary d-none" id="evoSuggestBtn"
+                                        title="Experimental: let the assistant draft a typed intent from the ontology and selected Genie Pages">
+                                    <i class="bi bi-stars me-1"></i>Suggest intent (experimental)
+                                </button>
+                            </div>
+                            <div id="evoSuggestInfo" class="mb-2"></div>
+                            <label class="form-label small" for="evoIntent">Interpreted intent (edit before checking)</label>
+                            <textarea class="form-control form-control-sm font-monospace evo-intent" id="evoIntent" rows="8" spellcheck="false"></textarea>
+                            <div class="form-text">Output class, filters as <code>{"class", "attribute", "op": "eq", "value"}</code>. Aggregates and other filter operators are reported as unsupported.</div>
+                            <div class="mt-2 d-flex gap-2">
+                                <button type="button" class="btn btn-primary btn-sm" id="evoCheckBtn">
+                                    <i class="bi bi-search me-1"></i>Check coverage
+                                </button>
+                                <span class="small text-muted align-self-center" id="evoRunInfo"></span>
+                                <div class="btn-group btn-group-sm ms-auto d-none" id="evoRunActions" role="group" aria-label="Run actions">
+                                    <button type="button" class="btn btn-outline-secondary d-none" id="evoCleanupBtn"
+                                            title="Drop the temporary graphs this run built. The run itself is kept.">
+                                        <i class="bi bi-eraser me-1"></i>Clean up
+                                    </button>
+                                    <button type="button" class="btn btn-outline-danger" id="evoDeleteBtn"
+                                            title="Drop the temporary graphs and delete this run">
+                                        <i class="bi bi-trash me-1"></i>Delete run
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="small text-danger mt-2 d-none" id="evoRunError"></div>
+                        </div>
+                    </div>
 
-    <div class="card mb-3 d-none" id="evoEvaluationCard">
-        <div class="card-header fw-semibold d-flex justify-content-between">
-            <span>4. Evaluation</span>
-            <span class="badge" id="evoDecisionBadge"></span>
-        </div>
-        <div class="card-body">
-            <p class="small text-muted mb-2">Builds the parent and the candidate into separate, temporary graphs from the same source data, runs the question on both and compares each answer with the expected one. The parent graph and version are not touched.</p>
-            <div class="row g-2 mb-2">
-                <div class="col-md-6">
-                    <label class="form-label small" for="evoExpected">Expected answer (ids, comma separated)</label>
-                    <input type="text" class="form-control form-control-sm" id="evoExpected" placeholder="O1, O3, O5">
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label small" for="evoGoldTable">or a gold table and question id</label>
-                    <div class="input-group input-group-sm">
-                        <input type="text" class="form-control" id="evoGoldTable" placeholder="catalog.schema.gold_answers">
-                        <input type="text" class="form-control evo-gold-qid" id="evoGoldQuestion" placeholder="question id">
+                    <div class="card mb-3 d-none" id="evoCoverageCard">
+                        <div class="card-header fw-semibold d-flex justify-content-between">
+                            <span>2. Coverage</span>
+                            <span class="badge" id="evoReadyBadge"></span>
+                        </div>
+                        <div class="card-body">
+                            <p class="small text-muted mb-2">Coverage checks the preconditions for an answer on the current source tables. It is not an accuracy score.</p>
+                            <div id="evoGap" class="mb-2"></div>
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap evo-obligations">
+                                <thead><tr><th>Requirement</th><th>State</th><th>Why</th></tr></thead>
+                                <tbody id="evoObligations"></tbody>
+                            </table>
+                            <div id="evoJoins"></div>
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-outline-primary btn-sm d-none" id="evoProposeBtn">
+                                    <i class="bi bi-lightbulb me-1"></i>Propose a fix
+                                </button>
+                                <button type="button" class="btn btn-outline-primary btn-sm d-none" id="evoProposeAgentBtn"
+                                        title="Experimental: let the assistant pick and name up to three fixes from the joins above, using the Genie Pages">
+                                    <i class="bi bi-stars me-1"></i>Ask the assistant (experimental)
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card mb-3 d-none" id="evoProposalCard">
+                        <div class="card-header fw-semibold">3. Proposed change</div>
+                        <div class="card-body">
+                            <div class="evo-facts mb-3" id="evoFacts"></div>
+                            <div id="evoAlternatives"></div>
+                            <div id="evoOps"></div>
+                            <div id="evoCitations"></div>
+                            <h6 class="mt-3 small fw-semibold">Validation</h6>
+                            <ul class="list-unstyled small mb-0" id="evoChecks"></ul>
+                        </div>
+                    </div>
+
+                    <div class="card mb-3 d-none" id="evoEvaluationCard">
+                        <div class="card-header fw-semibold d-flex justify-content-between">
+                            <span>4. Evaluation</span>
+                            <span class="badge" id="evoDecisionBadge"></span>
+                        </div>
+                        <div class="card-body">
+                            <p class="small text-muted mb-2">Builds the parent and the candidate into separate, temporary graphs from the same source data, runs the question on both and compares each answer with the expected one. The parent graph and version are not touched.</p>
+                            <div class="row g-2 mb-2">
+                                <div class="col-md-6">
+                                    <label class="form-label small" for="evoExpected">Expected answer (ids, comma separated)</label>
+                                    <input type="text" class="form-control form-control-sm" id="evoExpected" placeholder="O1, O3, O5">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small" for="evoGoldTable">or a gold table and question id</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" class="form-control" id="evoGoldTable" placeholder="catalog.schema.gold_answers">
+                                        <input type="text" class="form-control evo-gold-qid" id="evoGoldQuestion" placeholder="question id">
+                                    </div>
+                                </div>
+                            </div>
+                            <label class="form-label small" for="evoChecksInput">Questions that must not change (optional JSON list)</label>
+                            <textarea class="form-control form-control-sm font-monospace evo-intent mb-2" id="evoChecksInput" rows="3" spellcheck="false" placeholder='[{"question_id": "acme_products", "intent": {"output_class": "Product", "filters": [...]}}]'></textarea>
+                            <div class="d-flex gap-2 align-items-center">
+                                <button type="button" class="btn btn-primary btn-sm" id="evoEvaluateBtn">
+                                    <i class="bi bi-play-circle me-1"></i>Build and compare
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="evoCancelBtn"
+                                        title="Stop the running evaluation and drop its temporary graphs">
+                                    <i class="bi bi-x-circle me-1"></i>Cancel
+                                </button>
+                                <span class="small text-muted" id="evoEvalStatus"></span>
+                            </div>
+                            <div id="evoEvaluation" class="mt-3"></div>
+                            <div class="mt-2 d-none" id="evoAcceptBox">
+                                <button type="button" class="btn btn-success btn-sm" id="evoAcceptBtn">
+                                    <i class="bi bi-check2-circle me-1"></i>Accept as a new draft version
+                                </button>
+                                <span class="small text-muted ms-2">Creates the next DRAFT version from the candidate. Review and publish work as usual.</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
-            <label class="form-label small" for="evoChecksInput">Questions that must not change (optional JSON list)</label>
-            <textarea class="form-control form-control-sm font-monospace evo-intent mb-2" id="evoChecksInput" rows="3" spellcheck="false" placeholder='[{"question_id": "acme_products", "intent": {"output_class": "Product", "filters": [...]}}]'></textarea>
-            <div class="d-flex gap-2 align-items-center">
-                <button type="button" class="btn btn-primary btn-sm" id="evoEvaluateBtn">
-                    <i class="bi bi-play-circle me-1"></i>Build and compare
-                </button>
-                <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="evoCancelBtn"
-                        title="Stop the running evaluation and drop its temporary graphs">
-                    <i class="bi bi-x-circle me-1"></i>Cancel
-                </button>
-                <span class="small text-muted" id="evoEvalStatus"></span>
-            </div>
-            <div id="evoEvaluation" class="mt-3"></div>
-            <div class="mt-2 d-none" id="evoAcceptBox">
-                <button type="button" class="btn btn-success btn-sm" id="evoAcceptBtn">
-                    <i class="bi bi-check2-circle me-1"></i>Accept as a new draft version
-                </button>
-                <span class="small text-muted ms-2">Creates the next DRAFT version from the candidate. Review and publish work as usual.</span>
+
+            <div class="tab-pane fade p-3" id="evoPaneHow"
+                 role="tabpanel" aria-labelledby="evoTabHowBtn">
+
+                <div class="evo-how-it-works small">
+                    <p class="howto-lead mb-3">
+                        <strong>Evolve fixes an ontology that cannot answer a question.</strong> You ask a business
+                        question; Evolve checks, on your real data, whether the ontology and its mappings can answer it.
+                        When something is missing, it proposes a small, reviewed fix and proves it works before anything
+                        is saved.
+                    </p>
+                    <p class="howto-example mb-4">
+                        <strong>Energy example.</strong> <em>“Which meters belong to the contracts of Jacob Martin?”</em>
+                        The ontology knows <strong>Customer</strong>, <strong>Contract</strong> and <strong>Meter</strong>,
+                        but has no relationship between a contract and a meter. Evolve finds that the meter table points at
+                        contracts, proposes the missing <strong>hasMeter</strong> relationship, checks that the question now
+                        returns the right meters, and, once you accept, saves it as a new draft version.
+                    </p>
+
+                    <figure class="howto-figure">
+                        <svg class="howto-svg" viewBox="0 0 720 150" role="img" aria-labelledby="evoHowFig1Title">
+                            <title id="evoHowFig1Title">The five steps of Evolve, from the question to a new draft version</title>
+                            <defs>
+                                <marker id="evoHowArrow" viewBox="0 0 10 10" refX="9" refY="5"
+                                        markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                    <path class="hw-arrowhead" d="M0,0 L10,5 L0,10 z"/>
+                                </marker>
+                            </defs>
+                            <rect class="hw-node hw-node--anchor" x="6" y="30" width="122" height="60" rx="10"/>
+                            <text class="hw-title" x="67" y="55" text-anchor="middle">1. Question</text>
+                            <text class="hw-small" x="67" y="73" text-anchor="middle">what to answer</text>
+                            <rect class="hw-node" x="152" y="30" width="122" height="60" rx="10"/>
+                            <text class="hw-title" x="213" y="55" text-anchor="middle">2. Coverage</text>
+                            <text class="hw-small" x="213" y="73" text-anchor="middle">what is missing</text>
+                            <rect class="hw-node" x="298" y="30" width="122" height="60" rx="10"/>
+                            <text class="hw-title" x="359" y="55" text-anchor="middle">3. Proposal</text>
+                            <text class="hw-small" x="359" y="73" text-anchor="middle">a reviewed fix</text>
+                            <rect class="hw-node" x="444" y="30" width="122" height="60" rx="10"/>
+                            <text class="hw-title" x="505" y="55" text-anchor="middle">4. Evaluation</text>
+                            <text class="hw-small" x="505" y="73" text-anchor="middle">before / after</text>
+                            <rect class="hw-node hw-node--added" x="590" y="30" width="122" height="60" rx="10"/>
+                            <text class="hw-title" x="651" y="55" text-anchor="middle">5. Accept</text>
+                            <text class="hw-small" x="651" y="73" text-anchor="middle">new DRAFT version</text>
+                            <path class="hw-edge" d="M129,60 L150,60" marker-end="url(#evoHowArrow)"/>
+                            <path class="hw-edge" d="M275,60 L296,60" marker-end="url(#evoHowArrow)"/>
+                            <path class="hw-edge" d="M421,60 L442,60" marker-end="url(#evoHowArrow)"/>
+                            <path class="hw-edge" d="M567,60 L588,60" marker-end="url(#evoHowArrow)"/>
+                            <rect class="hw-node hw-node--muted" x="152" y="108" width="414" height="30" rx="8"/>
+                            <text class="hw-small" x="359" y="127" text-anchor="middle">The version you started from is only read, never changed</text>
+                        </svg>
+                        <figcaption>Nothing is saved until you accept. Each step can be repeated or abandoned.</figcaption>
+                    </figure>
+
+                    <h6 class="fw-semibold mb-2">Step 1: Ask a question</h6>
+                    <p class="text-muted mb-3">
+                        Type the question in your own words. Evolve turns it into an <strong>intent</strong>: the entity the
+                        answer lists (the <em>output class</em>), the filters (for example <code>Customer.lastname = Martin</code>)
+                        and the names mentioned. You can edit the intent before checking it. With an assistant model selected
+                        under Configuration → AI, <strong>Suggest intent</strong> drafts it for you from the ontology and your
+                        Genie Pages.
+                    </p>
+
+                    <h6 class="fw-semibold mb-2">Step 2: Check coverage</h6>
+                    <p class="text-muted mb-2">
+                        Evolve lists what the question needs (the entity, its mapping to a table, each relationship on the
+                        way, each filter value) and marks each requirement as met or not on the <strong>current source
+                        data</strong>. Hover a state or the <i class="bi bi-info-circle"></i> next to a reason to see what it
+                        means and what to check. <em>Supported as is</em> means the preconditions hold. It does not mean the
+                        answer is correct.
+                    </p>
+                    <figure class="howto-figure">
+                        <svg class="howto-svg" viewBox="0 0 720 170" role="img" aria-labelledby="evoHowFig2Title">
+                            <title id="evoHowFig2Title">A missing relationship between Contract and Meter, found in the data</title>
+                            <defs>
+                                <marker id="evoHowArrow2" viewBox="0 0 10 10" refX="9" refY="5"
+                                        markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                    <path class="hw-arrowhead" d="M0,0 L10,5 L0,10 z"/>
+                                </marker>
+                                <marker id="evoHowArrow3" viewBox="0 0 10 10" refX="9" refY="5"
+                                        markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                    <path class="hw-arrowhead hw-arrowhead--added" d="M0,0 L10,5 L0,10 z"/>
+                                </marker>
+                            </defs>
+                            <rect class="hw-node hw-node--anchor" x="20" y="45" width="130" height="50" rx="10"/>
+                            <text class="hw-title" x="85" y="68" text-anchor="middle">Customer</text>
+                            <text class="hw-small" x="85" y="84" text-anchor="middle">Jacob Martin</text>
+                            <rect class="hw-node" x="290" y="45" width="130" height="50" rx="10"/>
+                            <text class="hw-title" x="355" y="68" text-anchor="middle">Contract</text>
+                            <text class="hw-small" x="355" y="84" text-anchor="middle">in the ontology</text>
+                            <rect class="hw-node hw-node--removed" x="560" y="45" width="140" height="50" rx="10"/>
+                            <text class="hw-title" x="630" y="68" text-anchor="middle">Meter</text>
+                            <text class="hw-small" x="630" y="84" text-anchor="middle">not linked to Contract</text>
+                            <path class="hw-edge" d="M151,70 L288,70" marker-end="url(#evoHowArrow2)"/>
+                            <text class="hw-small" x="220" y="62" text-anchor="middle">holds</text>
+                            <path class="hw-edge hw-edge--removed" d="M421,70 L558,70"/>
+                            <text class="hw-small" x="490" y="62" text-anchor="middle">no relationship</text>
+                            <path class="hw-edge hw-edge--added" d="M355,96 C355,140 630,140 630,97" marker-end="url(#evoHowArrow3)"/>
+                            <text class="hw-small" x="492" y="150" text-anchor="middle">found in the data: meters.contract_id = contracts.id</text>
+                        </svg>
+                        <figcaption>The gap is a missing relationship. The data already contains a join that could fill it.</figcaption>
+                    </figure>
+
+                    <h6 class="fw-semibold mb-2">Step 3: Review the proposed change</h6>
+                    <p class="text-muted mb-3">
+                        <strong>Propose a fix</strong> builds the change from the best join found in the data: a new relationship
+                        and its mapping. It is deterministic and needs no model. The experimental <strong>Ask the
+                        assistant</strong> lets a model rank up to three joins and name the relationship in your own words, but
+                        it cannot write SQL: the mapping is always built from the columns Evolve checked. Business meaning always
+                        shows <em>needs review</em>, because only you know whether the link means what you think.
+                    </p>
+
+                    <h6 class="fw-semibold mb-2">Step 4: Prove it on a copy</h6>
+                    <p class="text-muted mb-3">
+                        <strong>Build and compare</strong> builds two <em>temporary</em> graphs from the same source data, one for
+                        the version you started from and one with the fix, runs the question on both and compares each answer with
+                        the answer you expect (a list of ids, or a gold table). You can add questions that must not change, so a
+                        fix that breaks another answer is caught. The temporary graphs are dropped when the evaluation ends.
+                        This needs the Lakehouse (Delta) graph backend.
+                    </p>
+
+                    <h6 class="fw-semibold mb-2">Step 5: Accept as a new draft version</h6>
+                    <p class="text-muted mb-3">
+                        If the fix passes, <strong>Accept</strong> creates the next <strong>DRAFT</strong> version from the
+                        candidate. Review and publish work as usual, and the review shows the evaluation the fix came from.
+                        The version you started from stays exactly as it was.
+                    </p>
+
+                    <h6 class="fw-semibold mb-2">Good to know</h6>
+                    <ul class="text-muted mb-3">
+                        <li><strong>Experimental.</strong> Evolve is opt-in (Settings → Global → Experimental features) and its behaviour may change.</li>
+                        <li><strong>What it can fix today:</strong> add a relationship, or set the mapping of an existing one. It cannot add entities, totals or filters other than <em>equals</em>.</li>
+                        <li><strong>Who:</strong> Builders and above. Coverage runs with your own access to the source tables.</li>
+                        <li><strong>Cost:</strong> an evaluation writes temporary copies of the mapped graph to the registry schema as the app, and drops them when it finishes. Use <strong>Clean up</strong> or <strong>Delete run</strong> to retry a drop that failed.</li>
+                        <li><strong>Needs</strong> the Lakebase registry; evaluation also needs the Lakehouse (Delta) graph backend.</li>
+                    </ul>
+                </div>
             </div>
         </div>
     </div>

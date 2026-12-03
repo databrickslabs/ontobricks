@@ -45,9 +45,6 @@ env:
     value: "20"
   - name: ONTOBRICKS_ANALYTICS_JOB_PIVOTS
     value: "64"
-  # Ontology -> Evolve stays off; it needs a Delta graph backend (see template).
-  - name: ONTOBRICKS_EVOLUTION_ENABLED
-    value: "false"
 
 # Mirrors manifest.yaml user_api_scopes (Marketplace installs read the manifest).
 authorization:

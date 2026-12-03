@@ -1,0 +1,203 @@
+## Ontology Evolve: Settings → Global toggle replaces the env variable
+
+Context: Ontology → Evolve was switched on with the deployment variable
+`ONTOBRICKS_EVOLUTION_ENABLED`, and its menu entry was always shown, even
+when the feature was off. The switch is now an admin-only setting in
+Settings → Global, off by default, and while it is off Evolve is not offered
+in any menu. There is no environment variable behind it any more: an unset,
+unreadable or unparseable value all mean "off".
+
+Changes:
+
+1. src/back/objects/session/GlobalConfigService.py
+   Add `get_evolution_enabled` (two-state, default False) and
+   `set_evolution_enabled`; extract the shared `_parse_bool` helper (Extract
+   Function) now used by the analytics-job getter as well.
+2. src/back/core/helpers/DatabricksHelpers.py, src/back/core/helpers/__init__.py
+   Add `resolve_evolution_enabled(settings)`: reads the toggle through the app
+   registry context and fails closed (no registry or lookup error -> off).
+3. src/back/objects/domain/settings/WorkspaceUiSettings.py
+   Add `get_evolution_enabled_result` / `save_evolution_enabled_result`
+   (admin only). `SettingsService` is not touched: it is over the size budget.
+4. src/api/routers/internal/settings.py
+   Add `GET /settings/evolution-enabled` and `POST /settings/save-evolution-enabled`.
+5. src/api/routers/internal/evolution.py
+   `_require_enabled` and `/evolution/capabilities` use the Settings toggle.
+6. src/shared/config/settings.py
+   Remove the `evolution_enabled` setting (and the env variable alias).
+7. app.yaml.template, marketplace/app.yaml
+   Remove the `ONTOBRICKS_EVOLUTION_ENABLED` entry.
+8. src/front/config/__init__.py, src/front/config/menu_config.json
+   Add `filter_menu`; menu items opt in to gating with a `feature` key and the
+   Evolve item is tagged `"feature": "evolution"`.
+9. src/front/fastapi/dependencies.py
+   `get_menu` is now request-aware and hides items whose feature is off; new
+   `feature_enabled()` template helper; the flag is resolved once per request.
+10. src/front/templates/ontology.html, src/front/templates/partials/layout/_workspace_map_modal.html
+    Evolve section, CSS and JS are only emitted when the feature is on; the
+    workspace map uses the filtered `get_menu`. The sidebar and the workspace
+    home tiles already go through `get_menu`.
+11. src/front/templates/settings.html, src/front/static/config/js/settings.js
+    New "Ontology Evolve" checkbox in Settings → Global, unchecked and inert
+    until the stored value is read (same hydration guard as the analytics
+    toggle, so an unread box is never saved).
+12. src/front/static/ontology/js/ontology-evolve.js
+    The "turned off" message points to Settings → Global.
+13. docs/user-guide.md, docs/deployment.md, docs/api.md, docs/architecture.md
+    Document the toggle; rename the §3.2.1 heading and update its anchors.
+14. tests/units/settings/test_evolution_toggle.py (new)
+    Getter/setter, admin gating, fail-closed resolver, menu filtering, sidebar /
+    workspace home / workspace map rendering with the flag on and off, page
+    gating and Settings page wiring.
+15. tests/units/settings/test_app_yaml_template.py, tests/units/ontology/evolution/test_evolution_router.py, tests/units/front/test_workspace_map_modal.py
+    Adapt to the removed variable; assert it is absent from the app config;
+    capabilities report the toggle; the modal test supplies `get_menu`.
+
+Notes: the toggle is read through the global-config cache (5 min TTL), so on
+a multi-worker deployment another worker can lag by up to that long. The menu
+is rendered server-side, so the Evolve entry appears or disappears on the next
+page load after saving. Deployments that set `ONTOBRICKS_EVOLUTION_ENABLED`
+must now tick the box in Settings → Global (the variable is ignored).
+
+Modified files:
+- src/back/objects/session/GlobalConfigService.py
+- src/back/core/helpers/DatabricksHelpers.py
+- src/back/core/helpers/__init__.py
+- src/back/objects/domain/settings/WorkspaceUiSettings.py
+- src/api/routers/internal/settings.py
+- src/api/routers/internal/evolution.py
+- src/shared/config/settings.py
+- app.yaml.template
+- marketplace/app.yaml
+- src/front/config/__init__.py
+- src/front/config/menu_config.json
+- src/front/fastapi/dependencies.py
+- src/front/templates/ontology.html
+- src/front/templates/partials/layout/_workspace_map_modal.html
+- src/front/templates/settings.html
+- src/front/static/config/js/settings.js
+- src/front/static/ontology/js/ontology-evolve.js
+- docs/user-guide.md
+- docs/deployment.md
+- docs/api.md
+- docs/architecture.md
+- tests/units/settings/test_evolution_toggle.py
+- tests/units/settings/test_app_yaml_template.py
+- tests/units/ontology/evolution/test_evolution_router.py
+- tests/units/front/test_workspace_map_modal.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13282 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+
+## Evolve: explain every coverage reason in a tooltip
+
+Context: the Evolve coverage table showed bare codes such as `class_not_mapped`
+for an entity that does exist in the ontology, with no hint of what was
+missing. Every requirement, state and reason now has a short sentence plus a
+tooltip saying what it means and what to check.
+
+Changes:
+
+1. src/front/static/ontology/js/ontology-evolve.js
+   Add sentences for the reasons that had none (`class_not_mapped`,
+   `no_output_class`, `attribute_not_in_ontology`, `attribute_not_mapped`,
+   `several_class_pairs`); add `REASON_HELP`, `STATE_HELP` and `KIND_HELP`
+   tables; new `_whyHtml` renders the reason with an info icon whose tooltip
+   explains it and shows the raw code; badges and requirement names get tooltips.
+2. src/front/static/ontology/css/ontology-evolve.css
+   Help cursor on the info icon.
+3. tests/units/front/test_ontology_evolve_reasons.py (new)
+   Reads the reason codes emitted by the backend (AST) and fails when one has
+   no sentence or tooltip; checks states and kinds; renders the cell under node.
+4. docs/user-guide.md
+   Mention the tooltips in the Coverage step.
+
+Modified files:
+- src/front/static/ontology/js/ontology-evolve.js
+- src/front/static/ontology/css/ontology-evolve.css
+- tests/units/front/test_ontology_evolve_reasons.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13286 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+
+## Settings → Global: Parameters and Experimental features tabs
+
+Context: Settings → Global had grown into one long form. It now uses the
+standard page tabs (`nav nav-tabs ob-tabs`, card-integrated pattern from
+`.cursor/11 §Tabs`): **Parameters** for the regular settings and **Experimental
+features** for opt-in features, starting with Ontology Evolve.
+
+Changes:
+
+1. src/front/templates/settings.html
+   Wrap the Global section in a two-tab card. Parameters holds Default Base URI,
+   Registry Cache TTL, edit-lock lease, data-assets import limit, graph query
+   limits, Knowledge-Graph Analytics and the API documentation links;
+   Experimental features holds the Ontology Evolve toggle with a short notice.
+   The Save button stays in the section header and saves both tabs.
+2. tests/units/settings/test_evolution_toggle.py
+   Assert the two tabs exist and that Evolve is only in the experimental pane.
+3. docs/user-guide.md, docs/deployment.md, docs/api.md, docs/architecture.md,
+   src/front/static/ontology/js/ontology-evolve.js, src/api/routers/internal/evolution.py
+   Point to Settings → Global → Experimental features.
+
+Modified files:
+- src/front/templates/settings.html
+- tests/units/settings/test_evolution_toggle.py
+- docs/user-guide.md
+- docs/deployment.md
+- docs/api.md
+- docs/architecture.md
+- src/front/static/ontology/js/ontology-evolve.js
+- src/api/routers/internal/evolution.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13288 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+================================================================================
+Ontology -> Evolve page: Experimental badge, How it works tab, backend note
+================================================================================
+
+Context:
+The Evolve page needed to signal that it is experimental, explain the
+"candidate evaluation needs the Lakehouse (Delta) backend" message without an
+alert background, and document the process the way Intelligence -> Patterns does.
+
+Changes:
+1. src/front/templates/partials/ontology/_ontology_evolve.html
+   "Experimental feature" badge after the title; content moved into the standard
+   card-integrated tabs ("Evolve" / "How it works"); the How it works tab has a
+   lead, an energy example, two figures and the five steps; new #evoBackendNote.
+2. src/front/static/ontology/js/ontology-evolve.js
+   The unsupported-backend message is a plain note (no alert) built by
+   _backendNoteHtml: names the backend, says what still works, why evaluation
+   needs Delta (two temporary graph copies) and what to do.
+3. src/front/static/ontology/css/ontology-evolve.css
+   Styles for the badge, note and How it works pane.
+4. src/front/static/global/css/howto.css (new), src/front/static/intelligence/css/intelligence.css,
+   src/front/templates/base.html
+   Generic how-it-works styles moved out of intelligence.css into a shared global
+   stylesheet so Evolve can reuse them.
+5. tests/units/front/test_ontology_evolve_page.py (new),
+   tests/units/front/test_intelligence_page_contract.py
+   Cover badge, tabs, how-it-works steps, plain backend note, shared CSS; the
+   Intelligence contract now reads the shared stylesheet.
+6. docs/user-guide.md
+   Mention the badge, the How it works tab and the backend note.
+
+Modified files:
+- src/front/templates/partials/ontology/_ontology_evolve.html
+- src/front/static/ontology/js/ontology-evolve.js
+- src/front/static/ontology/css/ontology-evolve.css
+- src/front/static/global/css/howto.css
+- src/front/static/intelligence/css/intelligence.css
+- src/front/templates/base.html
+- tests/units/front/test_ontology_evolve_page.py
+- tests/units/front/test_intelligence_page_contract.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13294 passed, 335 skipped, 8 deselected, 2 xfailed.

@@ -401,6 +401,31 @@ class DatabricksHelpers:
         return env_default if configured is None else bool(configured)
 
     @staticmethod
+    def resolve_evolution_enabled(settings) -> bool:
+        """Return whether an admin turned Ontology → Evolve on (default ``False``).
+
+        The toggle lives in **Settings › Global** and is instance-wide, so it is
+        read through the app registry context rather than the loaded domain.
+        Anything that prevents the lookup (no registry configured yet, store
+        unreachable) means "off": the feature is opt-in and must never appear
+        because a read failed.
+        """
+        from back.objects.session import global_config_service
+
+        try:
+            host, token, registry_cfg = DatabricksHelpers.resolve_app_registry_context(
+                settings
+            )
+            if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
+                return False
+            return bool(
+                global_config_service.get_evolution_enabled(host, token, registry_cfg)
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort, fail closed
+            logger.debug("Could not resolve the Evolve toggle, treating as off: %s", exc)
+            return False
+
+    @staticmethod
     def resolve_analytics_job_name(settings) -> str:
         """Return the graph-analytics job name, or ``""`` if none can be formed.
 

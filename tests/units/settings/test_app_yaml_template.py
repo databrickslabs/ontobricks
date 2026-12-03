@@ -38,11 +38,6 @@ DTWIN_CHAT_VARS = {
     "ONTOBRICKS_DTWIN_CHAT_MAX_TOKENS": "dtwin_chat_max_tokens",
 }
 
-EVOLUTION_VARS = {
-    "ONTOBRICKS_EVOLUTION_ENABLED": "evolution_enabled",
-}
-
-
 def _pyproject() -> dict:
     with open(REPO_ROOT / "pyproject.toml", "rb") as fh:
         return tomllib.load(fh)
@@ -131,13 +126,11 @@ class TestJobToggleIsOptIn:
         assert env_map["ONTOBRICKS_ANALYTICS_JOB_NAME"] == ""
 
 
-class TestEvolutionToggleIsOptIn:
-    def test_evolve_ships_disabled(self, env_map):
-        assert env_map["ONTOBRICKS_EVOLUTION_ENABLED"] == "false"
-
-    @pytest.mark.parametrize("var,field", sorted(EVOLUTION_VARS.items()))
-    def test_template_matches_settings_default(self, env_map, var, field, monkeypatch):
-        _assert_round_trips(env_map, var, field, monkeypatch)
+class TestEvolutionIsNotAnEnvVariable:
+    def test_evolve_is_an_admin_toggle_not_a_deployment_variable(self, env_map):
+        # Ontology → Evolve is switched on in Settings → Global (off by default),
+        # so a deployment descriptor must not carry a second, competing switch.
+        assert "ONTOBRICKS_EVOLUTION_ENABLED" not in env_map
 
 
 class TestStartCommandExtras:

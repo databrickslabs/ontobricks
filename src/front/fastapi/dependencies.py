@@ -12,8 +12,13 @@ import random
 import re
 import time as _time
 
+from typing import Optional
+
+from back.core.helpers import resolve_evolution_enabled
 from back.core.logging import get_logger
+from front.config import filter_menu, get_menu_by_id, get_menu_config
 from shared.config.constants import APP_VERSION
+from shared.config.settings import get_settings
 from shared.fastapi.ui_branding import (
     brand_page_title as _brand_page_title,
     get_request_ui_branding,
@@ -175,11 +180,45 @@ templates.env.globals["ui_branding_for"] = ui_branding_for
 templates.env.globals["brand_page_title"] = brand_page_title
 templates.env.globals["ui_branding_css_vars"] = ui_branding_css_vars
 
-# Menu configuration available in all templates as {{ menu_config }}
-from front.config import get_menu_config, get_menu_by_id
+# Instance-wide features an admin switches on in Settings → Global. Each entry
+# maps the ``feature`` key used in ``menu_config.json`` to its resolver.
+_FEATURE_RESOLVERS = {"evolution": resolve_evolution_enabled}
 
+
+def request_feature_enabled(request: Request | None, name: str) -> bool:
+    """Whether feature *name* is on, resolved once per request and memoized."""
+    resolver = _FEATURE_RESOLVERS.get(name)
+    if resolver is None:
+        return False
+    cache = getattr(getattr(request, "state", None), "features", None)
+    if cache is None:
+        cache = {}
+        if request is not None:
+            request.state.features = cache
+    if name not in cache:
+        cache[name] = bool(resolver(get_settings()))
+    return cache[name]
+
+
+@pass_context
+def feature_enabled(context: dict, name: str) -> bool:
+    """Template helper: ``{% if feature_enabled('evolution') %}``."""
+    return request_feature_enabled(context.get("request"), name)
+
+
+@pass_context
+def get_menu(context: dict, menu_id: str) -> Optional[dict]:
+    """A menu entry without the items whose feature is switched off."""
+    request = context.get("request")
+    return filter_menu(
+        get_menu_by_id(menu_id), lambda name: request_feature_enabled(request, name)
+    )
+
+
+# Menu configuration available in all templates as {{ menu_config }}
 templates.env.globals["menu_config"] = get_menu_config()
-templates.env.globals["get_menu"] = get_menu_by_id
+templates.env.globals["get_menu"] = get_menu
+templates.env.globals["feature_enabled"] = feature_enabled
 
 # App version from pyproject.toml (single source of truth) as {{ app_version }}
 from shared.config.constants import MAX_NOTIFICATIONS

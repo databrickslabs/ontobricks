@@ -46,6 +46,77 @@ window.EvolveModule = {
         output_class_ambiguous: 'The question\'s words fit more than one entity and nothing decides between them, so the assistant\'s pick was removed. Name the entity in the question or choose it in the intent.',
         path_hint_dropped_without_citation: 'The assistant named a path without a page to back it; the path was removed so coverage chooses it.',
         unmodelled_direct_link: 'A path exists, but the catalog declares a shorter link the ontology does not model. The existing path may not mean what the question asks; keep it with path_hint.',
+        class_not_mapped: 'This entity has no usable data mapping in this version.',
+        no_output_class: 'The intent does not say which entity the answer should list.',
+        attribute_not_in_ontology: 'The ontology has no such attribute on this entity.',
+        attribute_not_mapped: 'The attribute exists but is not mapped to a column.',
+        several_class_pairs: 'The data links more than one pair of entities on the way. Name the path with path_hint.',
+    },
+
+    // Longer explanation shown in a tooltip next to the short reason: what it
+    // means and what to check. Reasons without an entry fall back to REASONS.
+    REASON_HELP: {
+        class_not_mapped: 'The entity exists in the ontology, but the version being checked has no usable mapping for it. ' +
+            'Evolve needs an entity mapping that is not excluded, with a Unity Catalog table (catalog, schema and table) and an id column. ' +
+            'A mapping defined only by a custom SQL query has no table and fails this check. ' +
+            'Check Mapping for this entity, and that Evolve is reading the version that holds the mapping (the parent version of this run).',
+        no_output_class: 'Evolve needs to know which entity the answer lists. Set "output_class" in the intent to that entity ' +
+            '(for example the entity you want returned), or name it in the question and use Suggest intent.',
+        attribute_not_in_ontology: 'The filter or selected attribute is not defined on this entity in the ontology. ' +
+            'Check the attribute name in the intent (names are case-sensitive) or add the attribute in Entities.',
+        attribute_not_mapped: 'The attribute is defined in the ontology but no source column is mapped to it, so the filter cannot be checked on the data. ' +
+            'Map the attribute to a column in Mapping.',
+        class_not_in_ontology: 'The intent names an entity the ontology does not define. Evolve can add relationships and mappings, not entities. ' +
+            'Check the spelling in the intent or add the entity in Entities first.',
+        relationship_not_mapped: 'The relationship is defined in the ontology but has no mapping to data, so no rows can be linked. ' +
+            'Map it in Mapping, or let Evolve propose a mapping from the joins it finds in the data.',
+        relationship_not_in_ontology: 'The data contains a join between these entities, but the ontology has no relationship for it. ' +
+            'Evolve can propose the missing relationship and its mapping.',
+        no_join_evidence: 'Evolve found no declared key or matching values that link these two entities, so it cannot propose a fix. ' +
+            'The link may need a table that is not mapped yet.',
+        identity_not_unique: 'The id column of the entity mapping has duplicate values in its table, so rows cannot be told apart. ' +
+            'Pick a unique key column in Mapping.',
+        computed_entity_id: 'The entity id is built in the mapping SQL, not read from a column. Evolve needs an id column that exists on the table.',
+        mapping_dangling: 'The mapping links rows whose ids do not exist on the other side. Check that both entity mappings use the same key.',
+        access_denied: 'Your Unity Catalog grants do not let you read this table. Ask the owner for SELECT access, then check again.',
+        unavailable: 'The table could not be found or inspected (renamed, dropped, or the warehouse is unreachable).',
+        several_joins: 'More than one join is valid in the data. Use Ask the assistant to rank them, then choose one with Use this join.',
+        several_paths: 'More than one path connects these entities. Choose the one you mean with path_hint in the intent.',
+        several_classes: 'The phrase fits more than one entity. Name the one you mean in the intent.',
+        value_matches_several_entities: 'The filter value is found on more than one entity, so the filter could apply to either.',
+        aggregation_not_supported_v1: 'Evolve checks whether a question can be answered, not totals or other aggregates. Remove the aggregate from the intent.',
+        filter_op_not_supported_v1: 'Only "equals" filters are checked for now.',
+        path_exceeds_budget: 'The entities are further apart than the number of relationships Evolve will follow (max_edges in the intent, 3 by default).',
+        several_class_pairs: 'The data links the two entities through more than one pair of intermediate entities, so Evolve cannot tell which route you mean. ' +
+            'Name the route with path_hint in the intent.',
+        shared_reference_path: 'The two entities are only connected because both point at the same third entity (for example the same country). ' +
+            'That is rarely what the question means. Confirm the route with path_hint in the intent.',
+        unmodelled_direct_link: 'A route exists in the ontology, but the data declares a shorter link that the ontology does not model. ' +
+            'The existing route may not mean what the question asks. Keep it with path_hint, or let Evolve propose the direct relationship.',
+    },
+
+    // What each state means, shown as a tooltip on the state badge.
+    STATE_HELP: {
+        RESOLVED: 'Met: the ontology, the mapping and the data satisfy this requirement.',
+        AMBIGUOUS: 'More than one reading fits. A choice is needed before this can be resolved.',
+        MISSING_SEMANTICS: 'Something the question needs is not in the ontology or its mappings.',
+        INACCESSIBLE: 'You are not allowed to read the source this requirement depends on.',
+        STALE: 'The result no longer matches the current version or data. Check again.',
+        UNVERIFIED: 'The data could not confirm this requirement (for example a key that is not unique).',
+        UNSUPPORTED: 'Evolve does not check this kind of requirement yet.',
+        SOURCE_UNAVAILABLE: 'The source could not be found or inspected.',
+    },
+
+    // What each kind of requirement is, shown as a tooltip on its name.
+    KIND_HELP: {
+        entity: 'An entity (class) the answer lists.',
+        class: 'An entity (class) that must exist in the ontology.',
+        mapping: 'The mapping of an entity or relationship to Unity Catalog tables and columns.',
+        relationship: 'A link between two entities.',
+        filter: 'A filter value that must be found in the mapped column.',
+        property: 'An attribute that must exist in the ontology.',
+        source: 'A source table that must be readable.',
+        metric: 'A total or other aggregate.',
     },
 
     DEFAULT_INTENT: {
@@ -76,14 +147,17 @@ window.EvolveModule = {
         this._caps = caps;
         const disabled = document.getElementById('evoDisabled');
         if (!caps || !caps.enabled) {
-            disabled.textContent = 'Evolve is turned off for this deployment (ONTOBRICKS_EVOLUTION_ENABLED).';
+            disabled.textContent = 'Evolve is turned off. An admin can turn it on in Settings → Global → Experimental features.';
             disabled.classList.remove('d-none');
             document.getElementById('evoBody').classList.add('d-none');
             return;
         }
+        const note = document.getElementById('evoBackendNote');
         if (!caps.execution_supported) {
-            disabled.textContent = 'Coverage works on this graph backend, but candidate evaluation needs the Lakehouse (Delta) backend.';
-            disabled.classList.remove('d-none');
+            note.innerHTML = this._backendNoteHtml(caps.graph_backend);
+            note.classList.remove('d-none');
+        } else {
+            note.classList.add('d-none');
         }
         document.getElementById('evoSuggestBtn').classList.toggle('d-none', !caps.assistant);
         this._ctx = await this._get('/domain/version-status');
@@ -310,9 +384,11 @@ window.EvolveModule = {
 
         const rows = (cov.obligations || []).map((o) => {
             const cls = this.STATE_CLASSES[o.state] || 'bg-secondary';
-            return '<tr><td><code>' + escapeHtml(o.key) + '</code></td>' +
-                '<td><span class="badge ' + cls + '">' + escapeHtml(o.state) + '</span></td>' +
-                '<td class="small">' + escapeHtml(this.REASONS[o.reason] || o.reason || '') + '</td></tr>';
+            return '<tr><td><code title="' + escapeHtml(this.KIND_HELP[o.kind] || '') + '">' +
+                escapeHtml(o.key) + '</code></td>' +
+                '<td><span class="badge ' + cls + '" title="' + escapeHtml(this.STATE_HELP[o.state] || '') + '">' +
+                escapeHtml(o.state) + '</span></td>' +
+                '<td class="small">' + this._whyHtml(o.reason) + '</td></tr>';
         });
         document.getElementById('evoObligations').innerHTML = rows.join('');
 
@@ -335,6 +411,27 @@ window.EvolveModule = {
         document.getElementById('evoProposeBtn').classList.toggle('d-none', cov.decision_hint !== 'PROPOSE');
         document.getElementById('evoProposeAgentBtn').classList.toggle('d-none',
             !(cov.decision_hint === 'PROPOSE' || cov.choice_needed) || !(this._caps && this._caps.assistant));
+    },
+
+    /** Why evaluation is unavailable on this graph backend, and what still works. */
+    _backendNoteHtml(backend) {
+        const name = backend ? 'the ' + escapeHtml(backend) + ' graph backend' : 'this graph backend';
+        return '<i class="bi bi-info-circle me-1"></i><strong>Evaluation is not available on ' + name + '.</strong> ' +
+            'You can still check coverage and propose a fix here. Evaluating a fix builds two temporary copies of ' +
+            'the graph from the same source data, the current version and the candidate, and compares their answers. ' +
+            'That is only implemented for the Lakehouse (Delta) graph backend. To evaluate, use the Lakehouse (Delta) ' +
+            'backend for this context and build it again. See <em>How it works</em> for the full process.';
+    },
+
+    /** Short reason plus an info icon whose tooltip explains it and what to check. */
+    _whyHtml(reason) {
+        if (!reason) return '';
+        const short = this.REASONS[reason] || reason;
+        const help = this.REASON_HELP[reason];
+        const tip = (help ? help + '\n\n' : '') + 'Code: ' + reason;
+        return escapeHtml(short) +
+            ' <i class="bi bi-info-circle text-muted ms-1 evo-why-help" tabindex="0" role="img"' +
+            ' title="' + escapeHtml(tip) + '" aria-label="' + escapeHtml(tip) + '"></i>';
     },
 
     _gapText(gap) {

@@ -8,6 +8,27 @@
     font-size: 0.8125rem;
 }
 
+#evolve-section .evo-experimental-badge {
+    font-size: 0.6875rem;
+    font-weight: 600;
+}
+
+#evolve-section .evo-backend-note {
+    max-width: 60rem;
+}
+
+#evolve-section .evo-how-it-works h6 {
+    color: var(--db-text, #191817);
+}
+
+#evolve-section .evo-how-it-works code {
+    font-size: 0.8em;
+}
+
+#evolve-section .evo-why-help {
+    cursor: help;
+}
+
 #evolve-section .evo-joins .evo-chosen {
     font-weight: 600;
 }

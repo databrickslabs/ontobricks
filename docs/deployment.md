@@ -336,7 +336,7 @@ Implications for Layer 2:
   configured user scopes (`sql` in `app.yaml.template`/`databricks.yml`, `sql`
   and `apps` in `marketplace/manifest.yaml`) cannot include `knowledge` — Genie
   Page grounding is skipped until Knowledge Pages user scopes are supported.
-- **Ontology → Evolve (`ONTOBRICKS_EVOLUTION_ENABLED=true`) splits probe vs
+- **Ontology → Evolve (when an admin turns it on in Settings → Global → Experimental features) splits probe vs
   arm-build identity.** Coverage probes, gold-table lookups, pre-evaluation /
   first-accept source checks, and source-version reads run **on-behalf-of the
   signed-in user** (fail-closed). The paired parent and candidate **arm builds**
@@ -347,7 +347,7 @@ Implications for Layer 2:
   `<registry_catalog>.<registry_schema>` until cleanup drops it. Review
   inherited catalog and schema grants on the registry schema before enabling
   Evolve in production — see
-  [§3.2.1](#321--registry-schema-grant-review-when-ontobricks_evolution_enabledtrue).
+  [§3.2.1](#321--registry-schema-grant-review-when-ontology-evolve-is-enabled).
 - **Local dev is unchanged** — OBO and the Team gate are no-ops outside App mode
   (`is_databricks_app()` guards), so a single developer token keeps working.
 
@@ -1090,7 +1090,7 @@ Prefer the explicit list above for a production workspace because `ALL PRIVILEGE
 > GRANT ALL PRIVILEGES ON CATALOG `<registry_catalog>` TO `<mcp-sp>`;
 > ```
 
-#### 3.2.1 — Registry schema grant review when `ONTOBRICKS_EVOLUTION_ENABLED=true`
+#### 3.2.1 — Registry schema grant review when Ontology Evolve is enabled
 
 When **Ontology → Evolve** evaluates a proposed fix, it first verifies as the
 signed-in user (OBO) that the caller can inspect the discovered source tables
@@ -1137,7 +1137,8 @@ table holding mapped subject/predicate/object triples), `_overrides`,
   — require **at least the domain Builder role** (App admins also qualify) and
   serve stored evidence without rerunning source authorization.
 
-Before enabling `ONTOBRICKS_EVOLUTION_ENABLED=true` in a shared workspace:
+Before an admin turns on **Ontology → Evolve** (Settings → Global → Experimental features) in a shared
+workspace:
 
 1. **Audit effective catalog and schema grants.** Inspect both catalog-level
    (inherited) and schema-level grants — `SHOW GRANTS ON SCHEMA` alone does not

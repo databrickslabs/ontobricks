@@ -46,6 +46,27 @@ _CACHE_TTL = 300  # seconds — admin-only settings rarely change
 _STALE_CACHE_TTL = 30 * 60  # 30 minutes
 
 
+def _parse_bool(raw: Any) -> Optional[bool]:
+    """Parse a stored toggle: ``None`` when absent or not recognisable.
+
+    JSON can round-trip through a text column in some backends, so ``"false"``
+    must not read back as truthy the way a bare ``bool(raw)`` would have it.
+    """
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    if isinstance(raw, str):
+        token = raw.strip().lower()
+        if token in {"1", "true", "yes", "on"}:
+            return True
+        if token in {"0", "false", "no", "off"}:
+            return False
+    return None
+
+
 class GlobalConfigService:
     """Read/write instance-wide configuration via the active store."""
 
@@ -628,20 +649,9 @@ class GlobalConfigService:
         var that enables it. Deliberately absent from :meth:`_empty` so a failed
         or unconfigured load yields ``None`` rather than masking that fallback.
         """
-        raw = self.load(host, token, registry_cfg).get("analytics_job_enabled", None)
-        if raw is None or raw == "":
-            return None
-        if isinstance(raw, bool):
-            return raw
-        if isinstance(raw, (int, float)):
-            return bool(raw)
-        if isinstance(raw, str):
-            token_ = raw.strip().lower()
-            if token_ in {"1", "true", "yes", "on"}:
-                return True
-            if token_ in {"0", "false", "no", "off"}:
-                return False
-        return None
+        return _parse_bool(
+            self.load(host, token, registry_cfg).get("analytics_job_enabled", None)
+        )
 
     def set_analytics_job_enabled(
         self,
@@ -653,6 +663,31 @@ class GlobalConfigService:
         """Persist the admin's graph-analytics job on/off toggle."""
         return self._save(
             host, token, registry_cfg, {"analytics_job_enabled": bool(enabled)}
+        )
+
+    def get_evolution_enabled(
+        self, host: str, token: str, registry_cfg: Dict[str, str]
+    ) -> bool:
+        """Return whether an admin turned Ontology → Evolve on (default ``False``).
+
+        Two-state, unlike :meth:`get_analytics_job_enabled`: the feature is
+        opt-in and has no deployment default to fall back to, so an unset,
+        unreadable or unparseable value all mean "off".
+        """
+        return bool(
+            _parse_bool(self.load(host, token, registry_cfg).get("evolution_enabled"))
+        )
+
+    def set_evolution_enabled(
+        self,
+        host: str,
+        token: str,
+        registry_cfg: Dict[str, str],
+        enabled: bool,
+    ) -> Tuple[bool, str]:
+        """Persist the admin's Ontology → Evolve on/off toggle."""
+        return self._save(
+            host, token, registry_cfg, {"evolution_enabled": bool(enabled)}
         )
 
     def get_github_config(

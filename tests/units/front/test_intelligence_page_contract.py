@@ -418,7 +418,7 @@ def test_scenarios_list_has_how_it_works_tab():
 )
 def test_how_it_works_tabs_have_business_diagrams(partial, min_figures, phrases):
     html = _read(FRONT / "templates/partials/intelligence" / partial)
-    css = _read(FRONT / "static/intelligence/css/intelligence.css")
+    css = _read(FRONT / "static/global/css/howto.css")
     assert html.count('<figure class="howto-figure">') >= min_figures
     assert html.count('class="howto-svg"') >= min_figures
     assert 'role="img"' in html

@@ -296,6 +296,7 @@
                             "icon": "bi-signpost-split",
                             "default": false,
                             "requires": null,
+                            "feature": "evolution",
                             "description": "Check whether this version can answer a question, and get a reviewed fix when it cannot.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"

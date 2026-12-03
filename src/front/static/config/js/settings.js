@@ -29,6 +29,10 @@ document.addEventListener('DOMContentLoaded', function () {
     // failed or had not resolved yet would make the next Save silently write
     // "off" over an admin's "on" — with no error and nobody touching the box.
     let analyticsJobHydrated = false;
+
+    // Same guard for the Ontology Evolve checkbox: it ships disabled and is only
+    // enabled once the stored value is known, so an unread box is never saved.
+    let evolutionHydrated = false;
     // Same contract for the graph-read bounds: their inputs live in the Global
     // section but the Save handler posts them from every section, and a blank
     // input means "clear the admin override". Without the flag a failed
@@ -181,6 +185,7 @@ document.addEventListener('DOMContentLoaded', function () {
     loadGraphLimits();
     loadDataAssetsImportLimit();
     loadAnalyticsJobEnabled();
+    loadEvolutionEnabled();
     // Preload the Delta warehouse selection + registry location so the Delta
     // panel reflects the saved SQL warehouse. Also preload graph_engine_config
     // so Neo4j / Lakebase connection forms hydrate from the registry before
@@ -736,6 +741,31 @@ document.addEventListener('DOMContentLoaded', function () {
             // A failed read leaves the box disabled and says so, rather than
             // showing a plausible-looking "off" the next Save would persist.
             if (!analyticsJobHydrated && note) {
+                note.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>'
+                    + 'Could not read the current setting, so it cannot be changed '
+                    + 'from this page. Reload to try again.';
+            }
+        }
+    }
+
+    async function loadEvolutionEnabled() {
+        const input = document.getElementById('evolutionEnabled');
+        if (!input) return;
+        const note = document.getElementById('evolutionEnabledNote');
+        evolutionHydrated = false;
+        input.disabled = true;
+        try {
+            const resp = await fetch('/settings/evolution-enabled', { credentials: 'same-origin' });
+            const result = await resp.json();
+            if (!result.success) return;
+            input.checked = !!result.evolution_enabled;
+            evolutionHydrated = true;
+            input.disabled = false;
+            if (note) note.textContent = '';
+        } catch (error) {
+            console.log('Could not read the Evolve setting', error);
+        } finally {
+            if (!evolutionHydrated && note) {
                 note.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>'
                     + 'Could not read the current setting, so it cannot be changed '
                     + 'from this page. Reload to try again.';
@@ -5150,6 +5180,24 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!r.success) errors.push('Analytics job: ' + r.message);
                 else loadAnalyticsJobEnabled();
             } catch (e) { errors.push('Analytics job: ' + e.message); }
+        }
+
+        // 3e. Save the Ontology → Evolve toggle. Only once the checkbox holds the
+        // stored state: this handler is shared by every Save button, and an
+        // unhydrated (unchecked) box must not overwrite an admin's "on".
+        const evolutionInput = document.getElementById('evolutionEnabled');
+        if (evolutionInput && evolutionHydrated) {
+            try {
+                const resp = await fetch('/settings/save-evolution-enabled', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ evolution_enabled: evolutionInput.checked })
+                });
+                const r = await resp.json();
+                if (!r.success) errors.push('Ontology Evolve: ' + r.message);
+                else loadEvolutionEnabled();
+            } catch (e) { errors.push('Ontology Evolve: ' + e.message); }
         }
 
         // 4. Graph DB connection config + Delta warehouse (same tab; top Save only)

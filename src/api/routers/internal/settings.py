@@ -26,7 +26,11 @@ from api.routers.internal._helpers import map_route_errors
 from back.core.logging import get_logger, LogManager
 
 from back.objects.domain import SettingsService as config_service
-from back.objects.domain.settings import GitHubSettings, RegistrySettings
+from back.objects.domain.settings import (
+    GitHubSettings,
+    RegistrySettings,
+    WorkspaceUiSettings,
+)
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 logger = get_logger(__name__)
@@ -1019,6 +1023,32 @@ async def save_analytics_job_enabled(
         _settings_request_identity(request)
     )
     return config_service.save_analytics_job_enabled_result(
+        enabled, email, user_token, session_mgr, settings
+    )
+
+
+@router.get("/evolution-enabled")
+async def get_evolution_enabled(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Get whether Ontology → Evolve is turned on (off by default)."""
+    return await run_blocking(WorkspaceUiSettings.get_evolution_enabled_result, session_mgr, settings)
+
+
+@router.post("/save-evolution-enabled")
+async def save_evolution_enabled(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Save the Ontology → Evolve toggle (admin only, global)."""
+    data = await request.json()
+    enabled = bool(data.get("evolution_enabled", False))
+    email, _display_name, user_token, _user_role, _user_domain_role = (
+        _settings_request_identity(request)
+    )
+    return WorkspaceUiSettings.save_evolution_enabled_result(
         enabled, email, user_token, session_mgr, settings
     )
 

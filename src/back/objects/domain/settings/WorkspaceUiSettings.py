@@ -504,6 +504,46 @@ class WorkspaceUiSettings:
         return {"success": True, "analytics_job_enabled": enabled, "source": "admin"}
 
     @staticmethod
+    def get_evolution_enabled_result(
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Return whether Ontology → Evolve is turned on (default off)."""
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = False
+        try:
+            enabled = _ss.global_config_service.get_evolution_enabled(
+                host, token, registry_cfg
+            )
+        except Exception as exc:  # noqa: BLE001 - unreadable means off
+            logger.debug("Evolve toggle lookup skipped: %s", exc)
+        return {"success": True, "evolution_enabled": bool(enabled)}
+
+    @staticmethod
+    def save_evolution_enabled_result(
+        enabled: bool,
+        email: str,
+        user_token: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Persist the Ontology → Evolve toggle globally (admin only)."""
+        SettingsService.require_admin_error(email, user_token, session_mgr, settings)
+
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = bool(enabled)
+        ok, msg = _ss.global_config_service.set_evolution_enabled(
+            host, token, registry_cfg, enabled
+        )
+        if not ok:
+            raise InfrastructureError("Failed to save the Evolve setting", detail=msg)
+        return {"success": True, "evolution_enabled": enabled}
+
+    @staticmethod
     def save_use_cloud_fetch_result(
         enabled: bool,
         email: str,

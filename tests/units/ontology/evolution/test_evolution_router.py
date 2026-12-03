@@ -13,7 +13,18 @@ pytestmark = pytest.mark.unit
 
 
 def _settings(enabled=True):
+    """Settings stub; the toggle itself is stubbed by the autouse fixture below."""
     return SimpleNamespace(evolution_enabled=enabled)
+
+
+@pytest.fixture(autouse=True)
+def _toggle(monkeypatch):
+    """The Settings → Global toggle, driven by the stub's ``evolution_enabled``."""
+    monkeypatch.setattr(
+        router_module,
+        "resolve_evolution_enabled",
+        lambda settings: bool(getattr(settings, "evolution_enabled", False)),
+    )
 
 
 @pytest.fixture
@@ -57,6 +68,15 @@ async def test_capabilities_report_backend_support(loaded):
     loaded.info["graph_backend"] = "neo4j"
     out = await router_module.capabilities(session_mgr=object(), settings=_settings())
     assert out["execution_supported"] is False
+
+
+async def test_capabilities_report_the_settings_toggle(loaded):
+    off = await router_module.capabilities(
+        session_mgr=object(), settings=_settings(False)
+    )
+    on = await router_module.capabilities(session_mgr=object(), settings=_settings())
+    assert off["enabled"] is False
+    assert on["enabled"] is True
 
 
 class TestMiddlewareClassification:
