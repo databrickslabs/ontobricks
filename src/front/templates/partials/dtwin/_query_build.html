@@ -244,12 +244,22 @@
                         </div>
                         <p class="text-muted small mb-2" id="buildCacheStatusLine"></p>
 
+                        <div class="row g-3 mb-3" id="buildCacheGraphsRow"></div>
+
                         <div class="table-responsive">
-                            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                            <!-- Grouped header: not data-ob-sortable (list-filter sorts single-row headers only) -->
+                            <table class="table table-hover align-middle ob-runs-table">
                                 <thead>
                                     <tr>
-                                        <th>Companion</th>
-                                        <th>Table</th>
+                                        <th rowspan="2">Companion</th>
+                                        <th colspan="3" class="text-center border-start">Certified Graph</th>
+                                        <th colspan="3" class="text-center border-start">Original Graph</th>
+                                    </tr>
+                                    <tr>
+                                        <th class="border-start">Table</th>
+                                        <th>Status</th>
+                                        <th class="text-end">Rows</th>
+                                        <th class="border-start">Table</th>
                                         <th>Status</th>
                                         <th class="text-end">Rows</th>
                                     </tr>

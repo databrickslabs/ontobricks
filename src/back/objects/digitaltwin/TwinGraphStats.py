@@ -29,7 +29,10 @@ class TwinGraphStats:
             "total_triples"
         )
         has_graph_cache = "graph_cache" in cached
-        return bool(has_kind and has_job_reason and has_graph_cache and not inconsistent)
+        # Payloads cached before the Certified / Original split lack the block.
+        has_graph_versions = "graph_versions" in (cached.get("graph_cache") or {})
+        fresh = has_kind and has_job_reason and has_graph_cache and has_graph_versions
+        return bool(fresh and not inconsistent)
 
     @staticmethod
     def assemble(
@@ -44,6 +47,7 @@ class TwinGraphStats:
         job_blocked_reason: str,
         companions: Optional[List[Dict[str, Any]]] = None,
         communities: Optional[Dict[str, Any]] = None,
+        graph_versions: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         total_count = agg["total"]
         label_count = agg["label_count"]
@@ -65,7 +69,7 @@ class TwinGraphStats:
             "analytics_job_available": job_available,
             "analytics_job_blocked_reason": job_blocked_reason,
             "graph_cache": TwinGraphStats._graph_cache_block(
-                domain, companions or []
+                domain, companions or [], graph_versions
             ),
             "intelligence": TwinGraphStats._intelligence_block(
                 inferred_count, communities
@@ -115,8 +119,58 @@ class TwinGraphStats:
             return empty
 
     @staticmethod
+    def graph_versions(
+        store: Any,
+        domain: Any,
+        graph_name: str,
+        base_uri: str,
+        certified_total: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Triple counts of the Certified and Original graphs, plus derived breakdown.
+
+        *graph_name* is the domain's logical certified graph (not a sandbox).
+        *certified_total* reuses a count the caller already has. Each figure is
+        best-effort: a failed probe yields ``None`` instead of failing the stats.
+        """
+        from back.core.logging import get_logger
+
+        log = get_logger(__name__)
+
+        certified = certified_total
+        if certified is None:
+            try:
+                certified = int(store.get_aggregate_stats(graph_name)["total"])
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Certified graph count failed: %s", exc)
+
+        original = None
+        try:
+            original = int(store.count_triples(store.synced_table_name(graph_name)))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("Original graph count failed: %s", exc)
+
+        derived = None
+        if getattr(store, "supports_inferred_breakdown", False):
+            try:
+                categories = store.get_inferred_breakdown(graph_name, base_uri)
+                derived = {
+                    "triples": sum(int(c["triples"]) for c in categories),
+                    "categories": categories,
+                }
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Derived breakdown failed: %s", exc)
+
+        return {
+            "certified": {"label": "Certified Graph", "triples": certified},
+            "original": {"label": "Original Graph", "triples": original},
+            "derived": derived,
+        }
+
+    @staticmethod
     def _graph_cache_block(
-        domain: Any, companions: List[Dict[str, Any]]
+        domain: Any,
+        companions: List[Dict[str, Any]],
+        graph_versions: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         from back.core.graphdb.GraphDBFactory import GraphDBFactory
         from back.core.graphdb.search_cache import (
@@ -156,6 +210,7 @@ class TwinGraphStats:
             "state": state,
             "refreshed_at": refreshed_at,
             "companions": companions,
+            "graph_versions": graph_versions,
         }
 
     @staticmethod

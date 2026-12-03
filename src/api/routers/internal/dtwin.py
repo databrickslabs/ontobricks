@@ -1967,6 +1967,22 @@ async def triplestore_stats(
         )
 
         job_available, job_blocked_reason = analytics_job_configured(domain, settings)
+
+        # Certified / Original triple counts and the derived breakdown always
+        # describe the domain's own graph, even for a sandbox request.
+        domain_graph = effective_graph_name(domain)
+        base_uri = (domain.ontology.get("base_uri") or DEFAULT_BASE_URI).strip()
+        graph_versions = None
+        if getattr(store, "supports_adjacency", False):
+            graph_versions = await run_blocking(
+                TwinGraphStats.graph_versions,
+                store,
+                domain,
+                domain_graph,
+                base_uri,
+                agg["total"] if graph_name == domain_graph else None,
+            )
+
         result = TwinGraphStats.assemble(
             domain,
             settings,
@@ -1978,6 +1994,7 @@ async def triplestore_stats(
             job_blocked_reason=job_blocked_reason,
             companions=companions,
             communities=communities,
+            graph_versions=graph_versions,
         )
         DigitalTwin(domain).set_ts_cache("stats", result)
         return result

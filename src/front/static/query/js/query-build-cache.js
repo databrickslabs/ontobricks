@@ -39,32 +39,63 @@ const BuildCacheModule = (() => {
         }
     }
 
-    function companionRows(companions) {
-        const specs = [
-            { key: 'adj_out', label: 'Adjacency out' },
-            { key: 'adj_in', label: 'Adjacency in' },
-            { key: 'props', label: 'Properties' },
-            { key: 'entity_search', label: 'Entity search' },
-            { key: 'entity_search_asserted', label: 'Entity search (asserted)' },
-            { key: 'adj_out_asserted', label: 'Adjacency out (asserted)' },
-            { key: 'adj_in_asserted', label: 'Adjacency in (asserted)' },
-            { key: 'props_asserted', label: 'Properties (asserted)' },
-        ];
+    // One row per companion family: the Certified Graph and Original Graph
+    // companions sit side by side. Keys are the `companions[].key` values
+    // returned by /dtwin/sync/stats.
+    const COMPANION_GROUPS = [
+        { label: 'Adjacency out', certified: 'adj_out', original: 'adj_out_asserted' },
+        { label: 'Adjacency in', certified: 'adj_in', original: 'adj_in_asserted' },
+        { label: 'Properties', certified: 'props', original: 'props_asserted' },
+        { label: 'Entity search', certified: 'entity_search', original: 'entity_search_asserted' },
+    ];
+
+    function companionCell(item) {
+        const ready = !!(item && item.ready);
+        return {
+            table: (item && item.table) || '—',
+            ready,
+            rows: ready && item.row_count != null
+                ? numberFormat.format(Number(item.row_count))
+                : '—',
+        };
+    }
+
+    function companionGroups(companions) {
         const byKey = {};
         (companions || []).forEach((item) => {
             if (item && item.key) byKey[item.key] = item;
         });
-        return specs.map((spec) => {
-            const item = byKey[spec.key] || {};
-            return {
-                label: item.label || spec.label,
-                table: item.table || '—',
-                ready: !!item.ready,
-                rows: item.ready && item.row_count != null
-                    ? numberFormat.format(Number(item.row_count))
-                    : (item.ready ? '—' : 'Missing'),
-            };
-        });
+        return COMPANION_GROUPS.map((group) => ({
+            label: group.label,
+            certified: companionCell(byKey[group.certified]),
+            original: companionCell(byKey[group.original]),
+        }));
+    }
+
+    function cellElement(className) {
+        const td = document.createElement('td');
+        if (className) td.className = className;
+        return td;
+    }
+
+    function appendCompanionCells(tr, cell, groupClass) {
+        const tableTd = cellElement(groupClass);
+        const code = document.createElement('code');
+        code.textContent = cell.table;
+        tableTd.appendChild(code);
+
+        const statusTd = cellElement();
+        const badge = document.createElement('span');
+        badge.className = cell.ready
+            ? 'badge bg-success bg-opacity-10 text-success border border-success'
+            : 'badge bg-warning bg-opacity-10 text-warning border border-warning';
+        badge.textContent = cell.ready ? 'Ready' : 'Missing';
+        statusTd.appendChild(badge);
+
+        const rowsTd = cellElement('text-end');
+        rowsTd.textContent = cell.rows;
+
+        tr.append(tableTd, statusTd, rowsTd);
     }
 
     function renderCompanions(cache) {
@@ -72,38 +103,67 @@ const BuildCacheModule = (() => {
         const empty = el('buildCacheCompanionsEmpty');
         if (!body) return;
         body.textContent = '';
-        const rows = companionRows(cache.companions);
-        const anyReady = rows.some((row) => row.ready);
-        rows.forEach((row) => {
+        const groups = companionGroups(cache.companions);
+        let anyReady = false;
+        groups.forEach((group) => {
             const tr = document.createElement('tr');
-            const cells = [
-                row.label,
-                row.table,
-                row.ready ? 'Ready' : 'Missing',
-                row.rows,
-            ];
-            cells.forEach((value, index) => {
-                const td = document.createElement('td');
-                if (index === 3) td.className = 'text-end';
-                if (index === 1) {
-                    const code = document.createElement('code');
-                    code.textContent = value;
-                    td.appendChild(code);
-                } else if (index === 2) {
-                    const badge = document.createElement('span');
-                    badge.className = row.ready
-                        ? 'badge bg-success bg-opacity-10 text-success border border-success'
-                        : 'badge bg-warning bg-opacity-10 text-warning border border-warning';
-                    badge.textContent = value;
-                    td.appendChild(badge);
-                } else {
-                    td.textContent = value;
-                }
-                tr.appendChild(td);
-            });
+            const labelTd = cellElement('fw-semibold');
+            labelTd.textContent = group.label;
+            tr.appendChild(labelTd);
+            appendCompanionCells(tr, group.certified, 'border-start');
+            appendCompanionCells(tr, group.original, 'border-start');
             body.appendChild(tr);
+            anyReady = anyReady || group.certified.ready || group.original.ready;
         });
         if (empty) empty.classList.toggle('d-none', anyReady);
+    }
+
+    // Triple counts per graph (Certified = mapped + user edits + derived,
+    // Original = mapped + user edits) and the derived breakdown.
+    function graphCards(versions) {
+        const count = (value) => (value == null ? '—' : numberFormat.format(Number(value)));
+        const certified = versions.certified || {};
+        const original = versions.original || {};
+        const derived = versions.derived;
+        const categoryHint = derived
+            ? derived.categories
+                .map((c) => `${c.label} ${numberFormat.format(c.triples)}`)
+                .join(' · ')
+            : '';
+        return [
+            {
+                label: 'Certified Graph triples',
+                value: count(certified.triples),
+                icon: 'bi-diagram-3',
+                color: 'primary',
+                hint: 'Mapped + user edits + derived',
+            },
+            {
+                label: 'Original Graph triples',
+                value: count(original.triples),
+                icon: 'bi-file-earmark-text',
+                color: 'success',
+                hint: 'Mapped + user edits only',
+            },
+            {
+                label: 'Derived triples',
+                value: derived ? numberFormat.format(derived.triples) : '—',
+                icon: 'bi-lightbulb',
+                color: 'warning',
+                hint: categoryHint,
+            },
+        ];
+    }
+
+    function renderGraphVersions(cache) {
+        const row = el('buildCacheGraphsRow');
+        if (!row) return;
+        const versions = cache.graph_versions;
+        if (!versions || typeof _insightKpiHtml !== 'function') {
+            row.innerHTML = '';
+            return;
+        }
+        row.innerHTML = _insightKpiHtml(graphCards(versions), 'col-md-4');
     }
 
     function showUnsupported(message) {
@@ -134,6 +194,7 @@ const BuildCacheModule = (() => {
             showUnsupported();
             return;
         }
+        renderGraphVersions(cache);
         renderCompanions(cache);
         showOnly('buildCacheContent');
     }

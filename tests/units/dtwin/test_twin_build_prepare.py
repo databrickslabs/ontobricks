@@ -427,7 +427,7 @@ class TestGraphStats:
         cached = {
             "top_predicates": [{"uri": "p", "kind": "attribute"}],
             "analytics_job_blocked_reason": "",
-            "graph_cache": {"supported": True},
+            "graph_cache": {"supported": True, "graph_versions": None},
         }
         assert TwinGraphStats.cache_is_fresh(cached) is True
 

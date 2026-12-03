@@ -59,6 +59,18 @@ def test_cache_pane_exposes_hooks(element_id):
     assert f'id="{element_id}"' in BUILD_HTML
 
 
+def test_companions_table_groups_origin_and_asserted_columns():
+    pane = BUILD_HTML.split('id="buildPaneCache"', 1)[1]
+    table_head = pane.split('id="buildCacheCompanionsBody"', 1)[0].rsplit("<table", 1)[1]
+    assert 'colspan="3"' in table_head
+    assert ">Certified Graph<" in table_head
+    assert ">Original Graph<" in table_head
+    assert 'id="buildCacheGraphsRow"' in BUILD_HTML
+    assert 'rowspan="2"' in table_head
+    # list-filter's sorter only handles single-row headers.
+    assert "data-ob-sortable" not in table_head
+
+
 def test_script_is_loaded_and_fetches_stats():
     assert "query/js/query-build-cache.js" in DTWIN_HTML
     assert "/dtwin/sync/stats" in CACHE_JS

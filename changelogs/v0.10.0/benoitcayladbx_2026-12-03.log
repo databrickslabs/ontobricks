@@ -201,3 +201,128 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13294 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+
+## Build → Cache: companion table grouped by family (Origin / Asserted columns)
+
+Context:
+The companion table in Build → Cache listed the eight search-cache companions
+as a flat list, so each "(asserted)" twin sat far from its certified table and
+the identical row counts looked like duplicates. Each companion family now gets
+one row, with the Origin (certified) and Asserted companions side by side.
+
+Changes:
+
+1. src/front/templates/partials/dtwin/_query_build.html
+   Two-row header: "Companion" (rowspan 2), then an "Origin" group and an
+   "Asserted" group, each with Table / Status / Rows. The table is no longer
+   `data-ob-sortable` (list-filter only sorts single-row headers).
+2. src/front/static/query/js/query-build-cache.js
+   Replace `companionRows` with `COMPANION_GROUPS` (Adjacency out, Adjacency in,
+   Properties, Entity search) and `companionGroups`; `renderCompanions` paints
+   one row per group through the shared `appendCompanionCells` helper. The
+   response keys and the empty-state logic are unchanged.
+3. tests/units/front/test_build_cache_tab_contract.py
+   Assert the grouped header (Origin / Asserted, rowspan, no sort attribute).
+
+Modified files:
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/static/query/js/query-build-cache.js
+- tests/units/front/test_build_cache_tab_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13295 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+
+## Build → Cache: Certified Graph / Original Graph triple counts and derived breakdown
+
+Context:
+The Origin / Asserted labels did not match the names the UI already uses for
+the two graphs (Explorer and Simulation show "Certified Graph" and "Original
+Graph"), and the tab gave no triple count per graph, so an unexpected gap
+between the two families could not be explained from the page. The tab now
+uses the same names and shows the triple count of each graph and the derived
+triples split by category.
+
+Changes:
+
+1. src/back/objects/digitaltwin/TwinGraphStats.py
+   Add `graph_versions` (Certified triples, Original triples, derived breakdown,
+   each best-effort: a failed probe yields `None`). `assemble` and
+   `_graph_cache_block` carry it as `graph_cache.graph_versions`. `cache_is_fresh`
+   treats a payload without the block as stale.
+2. src/api/routers/internal/dtwin.py
+   `triplestore_stats` computes `graph_versions` for the domain's own graph
+   (never a sandbox), only when the backend supports search-cache companions.
+   The Certified count reuses the aggregate already computed when the request
+   targets the domain graph.
+3. src/front/templates/partials/dtwin/_query_build.html
+   Strip container `#buildCacheGraphsRow`; column groups renamed to
+   "Certified Graph" and "Original Graph".
+4. src/front/static/query/js/query-build-cache.js
+   `renderGraphVersions` paints three KPI tiles (Certified, Original, Derived with
+   the category breakdown) through the shared `_insightKpiHtml`; companion keys
+   renamed from origin/asserted to certified/original.
+5. tests/units/dtwin/test_graph_versions.py (new)
+   Counts, reuse of the certified total, failed-probe tolerance, derived block
+   absence, stale cache without the block, assemble carries the block.
+6. tests/units/dtwin/test_twin_build_prepare.py
+   The fresh-cache fixture now carries `graph_versions`, as a payload written by
+   this version does.
+7. tests/units/front/test_build_cache_tab_contract.py
+   Assert the new group headers and the strip container.
+8. docs/user-guide.md
+   Cache tab section describes the strip and the two column groups.
+
+Notes: the stats payload is cached (ts cache), so the extra counts run once per
+cache miss. On a cache miss the stats call now runs one extra count and one
+breakdown query. The Overview tab KPI cards still use the older
+"(asserted)" labels; they were left unchanged.
+
+Modified files:
+- src/back/objects/digitaltwin/TwinGraphStats.py
+- src/api/routers/internal/dtwin.py
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/static/query/js/query-build-cache.js
+- tests/units/dtwin/test_graph_versions.py
+- tests/units/dtwin/test_twin_build_prepare.py
+- tests/units/front/test_build_cache_tab_contract.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13309 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## OWL tab: Turtle / JSON-LD download format picker
+
+Context: The OWL tab (Ontology -> General) only downloaded Turtle, although the
+REST API and MCP already serve the ontology as JSON-LD (`format=json-ld` on
+`/ontology/export-owl`). Users had no way to get JSON-LD from the UI. A format
+picker now sits next to Download. The preview and Copy stay in Turtle. JSON-LD
+downloads re-sync the session first (autoGenerateOwl) so the server-side export
+matches the current design. Downloads are refused while validation errors are
+shown, for both formats, so a validation report is never saved as an OWL file.
+
+Changes:
+
+1. src/front/templates/partials/ontology/_ontology_owl_content.html
+   Add the `#owlDownloadFormat` select (Turtle .ttl / JSON-LD .jsonld); neutral OWL heading.
+2. src/front/static/ontology/js/ontology-owl-content.js
+   Format table (extension + MIME); Turtle download from the preview; JSON-LD download
+   via GET /ontology/export-owl?format=json-ld after autoGenerateOwl(); error-state guard.
+3. docs/user-guide.md
+   Document the format picker in the OWL tab section.
+4. src/front/templates/partials/layout/help_modal.html
+   Help center: mention the Turtle / JSON-LD picker next to Download.
+5. tests/units/front/test_owl_download_format.py
+   New unit tests: template ids and options, JSON-LD fetch after sync, extension/MIME, error guard, endpoint format.
+
+Modified files:
+
+- src/front/templates/partials/ontology/_ontology_owl_content.html
+- src/front/static/ontology/js/ontology-owl-content.js
+- docs/user-guide.md
+- src/front/templates/partials/layout/help_modal.html
+- tests/units/front/test_owl_download_format.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` — 13301 passed, 335 skipped, 8 deselected, 2 xfailed. `node --check` on the modified JS: OK. Browser check not run (unit-only scope).
