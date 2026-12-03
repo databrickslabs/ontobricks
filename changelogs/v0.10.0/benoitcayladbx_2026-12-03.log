@@ -292,6 +292,25 @@ Modified files:
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13309 passed, 335 skipped, 8 deselected, 2 xfailed.
 
+
+## README: SHACL added to the standards badge
+
+Context:
+The "standards" badge in the README header listed OWL, JSON-LD, R2RML and
+SPARQL, but not SHACL, which OntoBricks uses for its SHACL-AF business rules
+and data quality checks.
+
+Changes:
+
+1. README.md
+   Standards badge text now reads OWL · JSON-LD · R2RML · SHACL · SPARQL.
+
+Modified files:
+- README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+Tests: not run (documentation-only change, no code touched).
+
 ## OWL tab: Turtle / JSON-LD format picker (preview, copy, download)
 
 Context: The OWL tab (Ontology -> General) only showed and downloaded Turtle,
