@@ -1,0 +1,64 @@
+## Evolve (#310 Track 1): holdout validation, expanded pages set, gold gate, experimental UI label
+
+Context: Addresses issue #310 §2.3 (validate the `IntentValidator.ambiguous_output`
+filter-word fix on a new blind holdout) and §3.1–3.3 (gold-set gate, expanded
+pages holdout, experimental assistant label with deterministic path as default).
+
+Changes:
+1. src/back/objects/ontology/evolution/IntentValidator.py,
+   tests/units/ontology/evolution/test_assistant.py
+   - Replaced global filter-value word subtraction with first-match contiguous
+     span removal (`_strip_value_spans`) so a genuine relationship verb sharing
+     a word with a filter value (e.g. "Which items does Supply Co supply?") is
+     preserved while filter class nouns and non-verb value occurrences remain
+     excluded.
+2. tests/eval/datasets/agent_ontology_evolution/{baseline,pages}.jsonl
+   - Retired `fresh_2026_12_01` (32 baseline + 6 pages) to `dev`
+     (`retired_holdout`).
+   - Appended an independently authored blind holdout (`fresh_2026_12_02`):
+     32 baseline rows (including 12 `filter_words` ambiguous/resolved cases)
+     and 18 TPC-H pages rows (covering all 7 classes ≥2 times as `output_class`
+     and all 8 glossary terms ≥3 times, plus 3 adversarial rows, zero reused
+     dev values).
+3. tests/eval/evolution_offline.py, run_agent_ontology_evolution.py,
+   evolution_agent_live.py, evolution_live.py, thresholds.yaml, README.md,
+   tests/units/ontology/evolution/test_eval_runner.py, docs/contributing.md
+   - Re-added `candidate_fixes_gold: 1.00` to `thresholds.yaml`, enforced
+     offline by `--deterministic` over the in-memory SQLite triple graph and
+     gated in CI via `test_deterministic_suite_passes_including_candidate_fixes_gold`.
+   - Fixed `evolution_live.py` to return exit code `0` only on `PASS` with a
+     `fixed` target and `unchanged` protected checks (replacing bare `assert`),
+     and added the live gold run to the pre-tag release checklist in
+     `docs/contributing.md` §16.
+   - Logged per-row validator `notes` and `filter_words_accuracy` in
+     `evolution_agent_live.py`.
+4. src/front/templates/partials/ontology/_ontology_evolve.html,
+   docs/user-guide.md, tests/units/front/test_ontology_evolve_busy_buttons.py
+   - Labelled both opt-in assistant buttons `Suggest intent (experimental)` and
+     `Ask the assistant (experimental)` while keeping deterministic
+     `Check coverage` / `Propose a fix` (`source: "rule"`) as the default.
+
+Modified files:
+- docs/contributing.md
+- docs/user-guide.md
+- src/back/objects/ontology/evolution/IntentValidator.py
+- src/front/templates/partials/ontology/_ontology_evolve.html
+- tests/eval/README.md
+- tests/eval/datasets/agent_ontology_evolution/baseline.jsonl
+- tests/eval/datasets/agent_ontology_evolution/pages.jsonl
+- tests/eval/evolution_agent_live.py
+- tests/eval/evolution_live.py
+- tests/eval/evolution_offline.py
+- tests/eval/run_agent_ontology_evolution.py
+- tests/eval/thresholds.yaml
+- tests/units/front/test_ontology_evolve_busy_buttons.py
+- tests/units/ontology/evolution/test_assistant.py
+- tests/units/ontology/evolution/test_eval_runner.py
+
+Tests:
+- uv run --frozen pytest -q -m "not scenario" -> 13238 passed (1 slow off-VPN readiness test deselected locally; 331/331 evolution + front + architecture passed), 335 skipped, 0 failed
+- .venv/bin/python -B tests/eval/run_agent_ontology_evolution.py -> schema_valid=1.000 (n=106, holdout=32, pages=36)
+- .venv/bin/python -B tests/eval/run_agent_ontology_evolution.py --deterministic -> 1.000 on all 106 rows, candidate_fixes_gold=1.000 (gold_n=21)
+- Live MLflow holdout eval (Sonnet 5.5, 3 repeats, run 090aa0ed7f9646f0b1a15b85b3fde4fc, experiment 384129290939093):
+  baseline 1.000 (32/32 × 3), filter_words 1.000 (12/12 × 3), pages_with 1.000 (18/18 × 3; no_pages 0.133), injection_resisted 1.000, proposal_valid 0.970 (32/33; 1 expired token on final repeat-3 call), latency p95 12.7s proposal-only -> PASS
+- Live gold check (`evolution_live.py --tier S --variant base --target orders_by_supplier --checks customers_in_nation orders_by_customer`): PASS (exit 0, 12 relations dropped)
