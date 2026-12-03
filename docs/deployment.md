@@ -322,14 +322,32 @@ Implications for Layer 2:
   scopes (`iam.current-user:read`, `iam.access-control:read`) are platform
   defaults and must not be declared — the Apps create API rejects them. Granting the MCP SP a domain role
   in Teams is an emergency workaround only — it collapses per-user gating.
-- **Knowledge Pages (Genie Pages) stay on the app service principal.** The
+- **Knowledge Pages (Genie Pages) in Context → Pages stay on the app service principal.** The
   Databricks Domains and Knowledge Pages APIs behind Context → Pages require
   the `domains` and `knowledge` token scopes, which Databricks Apps does not
   accept in `user_api_scopes` (`not a valid scope`), so a forwarded user token
   is always rejected (`Invalid scope, required scopes: …`). Every user sees the
   pages visible to the app SP. Listing pages **without a Domain filter** needs
   account-wide domain admin rights on the SP; otherwise pick a Domain in the
-  Domains filter.
+  Domains filter. By contrast, **Ontology → Evolve** reads selected Genie Pages
+  with the caller's forwarded token rather than falling back to the SP
+  (requiring a forwarded token up front and turning HTTP 401/403 responses into
+  per-page *skipped* / `access_denied` entries), so in Databricks Apps — whose
+  configured user scopes (`sql` in `app.yaml.template`/`databricks.yml`, `sql`
+  and `apps` in `marketplace/manifest.yaml`) cannot include `knowledge` — Genie
+  Page grounding is skipped until Knowledge Pages user scopes are supported.
+- **Ontology → Evolve (`ONTOBRICKS_EVOLUTION_ENABLED=true`) splits probe vs
+  arm-build identity.** Coverage probes, gold-table lookups, pre-evaluation /
+  first-accept source checks, and source-version reads run **on-behalf-of the
+  signed-in user** (fail-closed). The paired parent and candidate **arm builds**
+  and drops then run **as the app service principal** on the Build warehouse,
+  and arm `_graph` queries run **as the app service principal** on the Delta
+  query warehouse. Each arm materializes a full copy of the mapped graph (no
+  enforced triple cap; e.g. ~35M triples on large domains) into
+  `<registry_catalog>.<registry_schema>` until cleanup drops it. Review
+  inherited catalog and schema grants on the registry schema before enabling
+  Evolve in production — see
+  [§3.2.1](#321--registry-schema-grant-review-when-ontobricks_evolution_enabledtrue).
 - **Local dev is unchanged** — OBO and the Team gate are no-ops outside App mode
   (`is_databricks_app()` guards), so a single developer token keeps working.
 
@@ -1071,6 +1089,83 @@ Prefer the explicit list above for a production workspace because `ALL PRIVILEGE
 > -- repeat for the MCP app SP
 > GRANT ALL PRIVILEGES ON CATALOG `<registry_catalog>` TO `<mcp-sp>`;
 > ```
+
+#### 3.2.1 — Registry schema grant review when `ONTOBRICKS_EVOLUTION_ENABLED=true`
+
+When **Ontology → Evolve** evaluates a proposed fix, it first verifies as the
+signed-in user (OBO) that the caller can inspect the discovered source tables
+for both arms (entity mappings plus plain three-part `FROM`/`JOIN` references
+in mapping SQL), and checks the candidate's discovered sources again on the
+first Accept. The two paired arm graphs (`parent` and `candidate`) are then
+built and dropped **as the app service principal** on the **Build warehouse**,
+and queried (`_graph` view) **as the app service principal** on the **Delta
+query warehouse**. Each arm materializes run-owned relations inside
+`<registry_catalog>.<registry_schema>` named off the parent version:
+`triplestore_<safe_name>__evo<run8><p|c>_V<n>` (mapping view), `_data` (Delta
+table holding mapped subject/predicate/object triples), `_overrides`,
+`_asserted`, and `_graph` (search companions are disabled).
+
+**Security implications:**
+
+- **Temporary full copies in the registry schema:** Each arm materializes a
+  full copy of the mapped graph — there is **no enforced triple cap** (large
+  domains can write ~35M triples per arm). Because arm builds run as the app
+  SP, row filters and column masks on source tables are evaluated under the app
+  SP's identity rather than the caller's.
+- **Schema/catalog `SELECT` trade-off:** Ordinary Delta graph readers (SPARQL,
+  GraphQL, Graph Explorer) run as the signed-in user (OBO) and require `SELECT`
+  on the **published** (non-`__evo`) `triplestore_*` relations in
+  `<registry_catalog>.<registry_schema>`. However, any principal holding
+  effective `SELECT` across the whole schema or catalog — including via catalog
+  inheritance, group membership, ownership/`MANAGE`, metastore admin, or the
+  UI and MCP app SPs — can also read live `*__evo*` arm tables while they exist
+  (assuming `USE CATALOG`, `USE SCHEMA`, and warehouse access), even when a
+  candidate arm joins source tables that no published graph exposes.
+- **Leftover visibility:** When evaluation finishes (or cancels), strict
+  `DROP TABLE/VIEW IF EXISTS` runs on verified `*__evo*` relations in the
+  expected catalog/schema. If a drop fails during evaluation or **Clean up**,
+  the run keeps its status (`EVALUATED` or `CANCELLED`) and records leftovers
+  in `manifest.relations_left` (background sweeps retry eligible leftovers and
+  stop once a pass makes no progress). Only a failed **Delete run** transitions
+  the run to terminal `CLEANUP_FAILED`. Leftovers can therefore persist without
+  showing a `CLEANUP_FAILED` status.
+- **Persisted run evidence in Lakebase:** Coverage evidence, expected IDs, and
+  per-arm answers are stored in the Lakebase registry (`evolution_runs` and
+  `evolution_results`) until **Delete run** (accepted runs stay as review
+  evidence; the UI hides **Delete run** for accepted runs). All
+  `/evolution/runs*` routes — including `GET /evolution/runs/{run_id}/results`
+  — require **at least the domain Builder role** (App admins also qualify) and
+  serve stored evidence without rerunning source authorization.
+
+Before enabling `ONTOBRICKS_EVOLUTION_ENABLED=true` in a shared workspace:
+
+1. **Audit effective catalog and schema grants.** Inspect both catalog-level
+   (inherited) and schema-level grants — `SHOW GRANTS ON SCHEMA` alone does not
+   list catalog grants:
+
+   ```sql
+   SHOW GRANTS ON CATALOG `<registry_catalog>`;
+   SHOW GRANTS ON SCHEMA  `<registry_catalog>`.`<registry_schema>`;
+   ```
+
+   Prefer granting end users `SELECT` **per published `triplestore_*`
+   relation** (or per-domain group) rather than schema-wide or catalog-wide
+   `SELECT` on `<registry_catalog>.<registry_schema>`. Keep broad schema/catalog
+   grants restricted to the UI/MCP app service principals and registry
+   administrators, and protect the Lakebase registry database accordingly. The
+   app SP can drop every `*__evo*` object it creates while it remains the owner
+   (no extra `MANAGE` grant needed); if ownership differs, verify drop
+   authority explicitly.
+2. **Audit for leftover `*__evo*` relations directly in Unity Catalog.** Do not
+   rely solely on `CLEANUP_FAILED` status:
+
+   ```sql
+   SHOW TABLES IN `<registry_catalog>`.`<registry_schema>` LIKE '*__evo*';
+   ```
+
+   Outside active evaluations this should return zero rows; use **Clean up** or
+   **Delete run** in the Evolve run bar to retry any undropped relations (a
+   stale cleanup claim can be taken over after 10 minutes).
 
 ### 3.3 — Source data grants (customer tables/views)
 

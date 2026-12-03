@@ -1,0 +1,41 @@
+## Evolve (#310 Track 2): security docs for arm builds and registry schema grants
+
+Context: Addresses issue #310 §4.1 (document that Ontology Evolve arm builds run
+as the app service principal and temporarily copy mapped source data into the
+registry UC schema until cleanup, plus guidance on reviewing catalog/schema
+grants) and cross-references §4.2 (Genie Pages OAuth scope limitation in
+Databricks Apps).
+
+Changes:
+1. docs/deployment.md
+   - Documented Ontology Evolve's full identity split under OBO data-plane
+     identity (caller OBO for probes, gold lookups, pre-evaluate / first-accept
+     source checks, and source-version reads; app SP for Build-warehouse arm
+     builds/drops and Delta-query-warehouse arm `_graph` queries) and fail-
+     closed Genie Pages behaviour when `knowledge`/`domains` scopes are absent.
+   - Added §3.2.1 ("Registry schema grant review when
+     `ONTOBRICKS_EVOLUTION_ENABLED=true`"): explains the no-cap full mapped
+     copy footprint, row-filter/column-mask SP evaluation, the schema/catalog
+     `SELECT` trade-off vs per-relation `SELECT` for OBO Delta graph readers,
+     `SHOW GRANTS ON CATALOG` + `SHOW GRANTS ON SCHEMA` + `SHOW TABLES … LIKE
+     '*__evo*'` audit commands, `manifest.relations_left` vs `CLEANUP_FAILED`
+     behaviour, Lakebase run-evidence persistence, and Builder-or-higher route
+     gating.
+2. docs/architecture.md
+   - Added "Ontology → Evolve Data Governance & Temporary Graphs" under
+     Security Considerations with cross-link to `deployment.md` §3.2.1.
+3. docs/user-guide.md
+   - Updated Evolve Known limitations ("Builds run as the app" and temporary
+     graph cleanup / `CLEANUP_FAILED` vs `manifest.relations_left`) and the
+     Security section, linking to `deployment.md` §3.2.1.
+
+Modified files:
+- changelogs/v0.10.0/Praneeth16_2026-12-03.log (new)
+- docs/architecture.md
+- docs/deployment.md
+- docs/user-guide.md
+
+Tests:
+- Docs-only change: `git diff --check` clean; `tests/units/api/test_help_api.py`
+  -> 42 passed; anchor `#321--registry-schema-grant-review-when-ontobricks_evolution_enabledtrue`
+  verified against GitHub heading rules and `src/front/static/global/js/help-docs.js`.
