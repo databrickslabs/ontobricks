@@ -416,7 +416,8 @@ Typical release flow:
 1. `release/<version>` from up-to-date `main`.
 2. Bump `pyproject.toml`.
 3. Release notes from `changelogs/vX.X.X/` using `releases/ReleaseNotes_V0.2.0.md` as template → `releases/ReleaseNotes_Vx.x.x.md`.
-4. Tag `vX.X.X`, GitHub Release, then deploy (`make deploy` / DAB — [deployment.md](deployment.md)).
+4. Pre-tag verification for **Ontology → Evolve** (when `src/back/objects/ontology/evolution/` or `src/agents/agent_ontology_evolution/` changed since the last tag): run the live gold check against a Lakebase + Delta workspace (`uv run --frozen python tests/eval/evolution_live.py --tier S --variant base --target orders_by_supplier --checks customers_in_nation orders_by_customer` and `--target orders_by_part`, both must exit `0` with `decision: PASS`), and re-run `tests/eval/run_agent_ontology_evolution.py --live --split holdout --repeats 3` if prompts or tools changed.
+5. Tag `vX.X.X`, GitHub Release, then deploy (`make deploy` / DAB — [deployment.md](deployment.md)).
 
 Operators on 0.9.x → 0.10: [update_to_0.10.0.md](../update_to_0.10.0.md).
 

@@ -96,7 +96,8 @@ def scenario(args) -> dict:
         doc["info"]["knowledge_pages"] = [{"name": GLOSSARY_PAGE}]
     folder = sanitize_domain_folder(doc["info"]["name"])
     ok, msg = registry.store.write_version(folder, "1", doc)
-    assert ok, msg
+    if not ok:
+        raise RuntimeError(f"Could not seed {folder} v1: {msg}")
     svc = EvolutionService(registry, folder)
     qs = questions(params(probe, schema))
     out = {
@@ -238,6 +239,24 @@ def scenario(args) -> dict:
     return out
 
 
+def scenario_passed(result: dict, *, evaluated: bool) -> bool:
+    """True iff the live scenario produced a passing proposal (and PASS evaluation)."""
+    proposal = result.get("proposal") or {}
+    if not proposal.get("passed"):
+        return False
+    if not evaluated:
+        return True
+    ev = result.get("evaluation") or {}
+    if ev.get("decision") != "PASS":
+        return False
+    questions_out = ev.get("questions") or []
+    if not questions_out:
+        return False
+    target_ok = questions_out[0].get("outcome") == "fixed"
+    checks_ok = all(q.get("outcome") == "unchanged" for q in questions_out[1:])
+    return target_ok and checks_ok
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tier", default="S")
@@ -253,8 +272,9 @@ def main() -> int:
         help="LLM endpoint: the agent writes the intent (glossary wording) and the proposal",
     )
     args = ap.parse_args()
-    print(json.dumps(scenario(args), indent=1, default=str))
-    return 0
+    result = scenario(args)
+    print(json.dumps(result, indent=1, default=str))
+    return 0 if scenario_passed(result, evaluated=not args.no_evaluate) else 1
 
 
 if __name__ == "__main__":

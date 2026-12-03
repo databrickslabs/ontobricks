@@ -131,7 +131,7 @@ def _threshold(name: str) -> float:
 
 
 def deterministic(rows: list[dict]) -> int:
-    """Score coverage, gap, ops, validation and decision offline."""
+    """Score coverage, gap, ops, validation, decision and offline gold fixes."""
     if not rows:
         print("ontology_evolution deterministic: no rows to score")
         return 1
@@ -150,6 +150,8 @@ def deterministic(rows: list[dict]) -> int:
     }
     totals = {name: 0.0 for name in judges}
     totals["validation_failure"] = 0.0
+    gold_total = 0
+    gold_hits = 0
     failures = []
     for row in rows:
         observed = observe(row)
@@ -166,14 +168,32 @@ def deterministic(rows: list[dict]) -> int:
         bad = [
             n for n, v in scores.items() if (v < 1.0 if n != "false_ready" else v > 0.0)
         ]
+        exp = row["expected"]
+        expects_gold = (
+            exp.get("decision") == "PASS"
+            and not exp.get("simulate")
+            and (
+                exp.get("gold_ids_override") is not None
+                or bool(exp.get("gold_question_id"))
+            )
+        )
+        if expects_gold:
+            gold_total += 1
+            if observed.get("gold_fixed"):
+                gold_hits += 1
+            else:
+                bad.append("candidate_fixes_gold")
         if bad:
             failures.append((row["id"], bad, observed))
     n = len(rows)
     means = {name: total / n for name, total in totals.items()}
+    gold_rate = (gold_hits / gold_total) if gold_total else 0.0
+    means["candidate_fixes_gold"] = gold_rate
+    gold_floor = _threshold("candidate_fixes_gold")
     print(
         "ontology_evolution deterministic "
         + " ".join(f"{k}={v:.3f}" for k, v in means.items())
-        + f" n={n}"
+        + f" n={n} gold_n={gold_total} (gold_floor={gold_floor:.2f})"
     )
     for row_id, bad, observed in failures:
         print(
@@ -183,6 +203,8 @@ def deterministic(rows: list[dict]) -> int:
         means["gap_correct"] >= _threshold("gap_correct")
         and means["false_ready"] <= _threshold("false_ready")
         and means["abstention"] >= _threshold("abstention")
+        and gold_total > 0
+        and gold_rate >= gold_floor
     )
     return 0 if gates and not failures else 1
 

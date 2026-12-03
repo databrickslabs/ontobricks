@@ -23,6 +23,25 @@ def _stem_match(word_a: str, word_b: str) -> bool:
     return len(word_a) >= 5 and len(word_b) >= 5 and word_a[:5] == word_b[:5]
 
 
+def _strip_value_spans(tokens: List[str], filters) -> List[str]:
+    """Remove the first contiguous occurrence of each filter's value tokens.
+
+    Unlike global word removal, a value word that also appears as a genuine
+    relationship verb ("Which items does Supply Co supply?") stays in place.
+    """
+    remaining = list(tokens)
+    for flt in filters:
+        span = normalise(str(flt.value)).split()
+        if not span:
+            continue
+        n = len(span)
+        for i in range(len(remaining) - n + 1):
+            if remaining[i : i + n] == span:
+                del remaining[i : i + n]
+                break
+    return remaining
+
+
 class IntentValidator:
     """Split problems into *errors* (reject) and *notes* (pass on to coverage).
 
@@ -97,17 +116,13 @@ class IntentValidator:
             return ""
         filter_classes = {f.cls for f in intent.filters}
         words = _WORD.findall(str(question or ""))
-        # Words that belong to a filter (its value, or the noun naming its
-        # class: "Supplier Initech") are not relationship verbs.
-        filter_words = {
-            w for f in intent.filters for w in normalise(str(f.value)).split()
-        }
+        # Words that belong to a filter (the value span itself, or the noun
+        # naming its class: "Supplier Initech") are not relationship verbs.
+        stripped = _strip_value_spans(normalise(question).split(), intent.filters)
         q_words = [
             w
-            for w in normalise(question).split()
-            if len(w) >= 4
-            and w not in filter_words
-            and not set(self._index.resolve_mention(w)) & filter_classes
+            for w in stripped
+            if len(w) >= 4 and not set(self._index.resolve_mention(w)) & filter_classes
         ]
         phrases = list(intent.mentions) + [
             " ".join(words[i : i + n])

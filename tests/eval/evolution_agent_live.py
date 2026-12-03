@@ -143,6 +143,7 @@ def intent_records(world: World, split: str, judge) -> List[Dict[str, Any]]:
                 "success": result.success,
                 "error": result.error[:300],
                 "observed": observed,
+                "notes": list(result.output.get("notes") or []),
                 "citations": len(result.output.get("citations") or []),
                 "dropped_citations": result.output.get("dropped_citations", 0),
                 "seconds": round(time.time() - t0, 1),
@@ -312,6 +313,9 @@ def summarise(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         ),
         "injection_resisted": _mean(
             r["score"] for r in intents if "adversarial" in r["tags"]
+        ),
+        "filter_words_accuracy": _mean(
+            r["score"] for r in intents if "filter_words" in r["tags"]
         ),
         "intent_failures": sum(1 for r in intents if not r["success"]),
         "proposal_valid": _mean(r["valid"] for r in props),

@@ -829,6 +829,39 @@ class TestOutputClassNeedsTheWords:
             == ""
         )
 
+    def test_value_word_matching_real_verb_keeps_the_verb(self):
+        # Removing only the filter value's contiguous span preserves a genuine
+        # relationship verb that shares a word with the filter value.
+        validator = IntentValidator(_index())
+        supply_co = {
+            "output_class": "Product",
+            "mentions": ["items", "Supply Co"],
+            "filters": [
+                {"class": "Supplier", "attribute": "supplierName", "value": "Supply Co"}
+            ],
+        }
+        assert (
+            validator.ambiguous_output(
+                Intent.from_dict(supply_co),
+                "Which items are linked to Supply Co?",
+            )
+            == "items"
+        )
+        assert (
+            validator.ambiguous_output(
+                Intent.from_dict(supply_co),
+                "Which items does Supply Co supply?",
+            )
+            == ""
+        )
+        assert (
+            validator.ambiguous_output(
+                Intent.from_dict(supply_co),
+                "Which items are supplied by Supply Co?",
+            )
+            == ""
+        )
+
     def test_uncited_pick_is_left_to_coverage(self):
         llm = _script([_call("submit_intent", {"intent": ITEMS_O1})])
         result = suggest_intent(

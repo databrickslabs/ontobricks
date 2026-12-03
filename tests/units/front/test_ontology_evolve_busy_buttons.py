@@ -72,7 +72,9 @@ def _run(script: str) -> dict:
     code = _HARNESS.replace("__SOURCE__", json.dumps(str(EVOLVE_JS))).replace(
         "__SCRIPT__", script
     )
-    done = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    done = subprocess.run(
+        ["node", "-e", code], capture_output=True, text=True, timeout=30
+    )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
@@ -89,35 +91,30 @@ class TestBusyButtons:
         ],
     )
     def test_button_shows_spinner_then_restores_label(self, call, button):
-        out = _run(
-            f"""
+        out = _run(f"""
             const p = {call};
             await tick();
             out.during = snap('{button}');
             release(true);
             await p;
             out.after = snap('{button}');
-            """
-        )
+            """)
         assert out["during"]["disabled"] is True
         assert "spinner-border spinner-border-sm" in out["during"]["html"]
         assert out["after"] == {"disabled": False, "html": "Label"}
 
     def test_button_is_restored_when_the_request_fails(self):
-        out = _run(
-            """
+        out = _run("""
             const p = m.propose('rule');
             await tick();
             release(false);
             await p;
             out.after = snap('evoProposeBtn');
-            """
-        )
+            """)
         assert out["after"] == {"disabled": False, "html": "Label"}
 
     def test_use_this_join_is_disabled_and_not_sent_twice(self):
-        out = _run(
-            """
+        out = _run("""
             els['evoConfirmChoiceBtn'] = el('evoConfirmChoiceBtn');
             const first = m.select(1);
             const second = m.select(1);
@@ -130,11 +127,35 @@ class TestBusyButtons:
             await second;
             out.after = snap('evoConfirmChoiceBtn');
             out.radios_after = radios.map((r) => r.disabled);
-            """
-        )
+            """)
         assert out["calls"] == 1
         assert out["during"]["disabled"] is True
         assert "spinner-border" in out["during"]["html"]
         assert out["radios_during"] == [True, True]
         assert out["after"] == {"disabled": False, "html": "Label"}
         assert out["radios_after"] == [False, False]
+
+    def test_assistant_buttons_labelled_experimental_and_rule_is_default(self):
+        template = (
+            REPO_ROOT / "src/front/templates/partials/ontology/_ontology_evolve.html"
+        ).read_text(encoding="utf-8")
+        assert "Suggest intent (experimental)" in template
+        assert "Ask the assistant (experimental)" in template
+        assert (
+            'id="evoSuggestBtn"' in template and 'id="evoProposeAgentBtn"' in template
+        )
+        # Deterministic Propose a fix posts source: 'rule'.
+        out = _run("""
+            const bodies = [];
+            const origFetch = global.fetch;
+            global.fetch = (url, opts) => {
+                bodies.push(opts && opts.body ? JSON.parse(opts.body) : null);
+                return origFetch(url, opts);
+            };
+            const p = m.propose('rule');
+            await tick();
+            release(true);
+            await p;
+            out.bodies = bodies;
+            """)
+        assert out["bodies"][0]["source"] == "rule"

@@ -20,6 +20,7 @@ Eval harness lives in `tests/eval/`. Each agent has:
 | `agent_dtwin_chat` | 🟡 seed (3 examples) | ❌ | ❌ | (proposed in SPEC) |
 | `agent_simulation_facts` | 🟢 27 examples | 🟡 dry-run schema | 🟡 rule-based | SPEC §5 |
 | `agent_complex_rule_builder` | 🟢 15 examples + 3 regression | 🟢 dry-run + live (MLflow) | 🟢 rule-based | aggregate 0.80 |
+| `agent_ontology_evolution` | 🟢 baseline + TPC-H pages | 🟢 dry-run + deterministic (incl. offline gold) + live (MLflow) | 🟢 rule-based | `thresholds.yaml` (`ontology_evolution`) |
 
 **Recommended first to fully build:** `agent_auto_icon_assign` (deterministic top-K classification; trivial judge). The SPEC scaffold flags this.
 
@@ -76,6 +77,23 @@ Exit code is non-zero if any scenario fails; with `--mlflow-experiment` the
 metrics and the JSON report are logged to one MLflow run whose URI is printed
 (paste it into the PR). Offline coverage of the harness itself:
 `tests/eval/test_large_schema_stress.py`.
+
+## Ontology → Evolve (`agent_ontology_evolution`)
+
+- **Dry-run contract (baseline + pages):** `uv run --frozen python tests/eval/run_agent_ontology_evolution.py`
+- **Deterministic + offline gold (`candidate_fixes_gold: 1.00`, also enforced in pytest G1):**
+  `uv run --frozen python tests/eval/run_agent_ontology_evolution.py --deterministic`
+- **Live agent eval (3 repeats, MLflow + UC traces):**
+  ```bash
+  uv run --frozen python tests/eval/run_agent_ontology_evolution.py --live --split holdout --repeats 3 \
+    --mlflow-experiment <experiment-path> --trace-uc <catalog.schema.prefix> --trace-warehouse <warehouse-id>
+  ```
+- **Live Delta + Lakebase gold check (release checklist):**
+  ```bash
+  uv run --frozen python tests/eval/evolution_live.py --tier S --variant base \
+    --target orders_by_supplier --checks customers_in_nation orders_by_customer
+  ```
+  Exits `0` only when `decision == "PASS"`, the target outcome is `fixed`, and all protected checks are `unchanged`.
 
 ## CI integration
 
