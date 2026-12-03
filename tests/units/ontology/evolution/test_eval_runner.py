@@ -1,12 +1,14 @@
-"""Unit tests for tests/eval/run_agent_ontology_evolution.py threshold enforcement."""
+"""Unit tests for tests/eval/run_agent_ontology_evolution.py and evolution_live.py."""
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 import pytest
 import yaml
 
+from tests.eval import evolution_live
 from tests.eval import run_agent_ontology_evolution as runner
 from tests.eval.evolution_agent_live import p95_seconds
 
@@ -42,6 +44,7 @@ def test_every_threshold_key_is_known_and_enforced():
         "intent_accuracy_holdout",
         "gap_correct",
         "proposal_valid",
+        "candidate_fixes_gold",
         "false_ready",
         "abstention",
         "latency_p95_seconds",
@@ -120,3 +123,74 @@ def test_dry_run_validates_both_baseline_and_pages():
     rows = runner.load_rows()
     assert runner.dry_run(rows, split="all") == 0
     assert runner.dry_run([], split="holdout") == 1
+
+
+def test_deterministic_suite_passes_including_candidate_fixes_gold(capsys):
+    """Enforces deterministic coverage, proposal and offline gold gates in CI."""
+    rows = runner.load_rows()
+    assert runner.deterministic(rows) == 0
+    out = capsys.readouterr().out
+    assert "candidate_fixes_gold=1.000" in out
+
+
+def test_deterministic_fails_on_wrong_gold_answer():
+    rows = [
+        copy.deepcopy(r)
+        for r in runner.load_rows()
+        if r["expected"].get("decision") == "PASS"
+        and r["expected"].get("gold_question_id")
+        and not r["expected"].get("simulate")
+    ][:1]
+    assert rows, "expected at least one PASS row with gold_question_id"
+    rows[0]["expected"]["gold_ids_override"] = ["WRONG_ID"]
+    assert runner.deterministic(rows) == 1
+
+
+@pytest.mark.parametrize(
+    "result,evaluated,expected",
+    [
+        (
+            {
+                "proposal": {"passed": True},
+                "evaluation": {
+                    "decision": "PASS",
+                    "questions": [
+                        {"id": "target", "outcome": "fixed"},
+                        {"id": "check1", "outcome": "unchanged"},
+                    ],
+                },
+            },
+            True,
+            True,
+        ),
+        (
+            {
+                "proposal": {"passed": True},
+                "evaluation": {
+                    "decision": "FAIL",
+                    "questions": [{"id": "target", "outcome": "still_broken"}],
+                },
+            },
+            True,
+            False,
+        ),
+        (
+            {
+                "proposal": {"passed": True},
+                "evaluation": {
+                    "decision": "PASS",
+                    "questions": [
+                        {"id": "target", "outcome": "fixed"},
+                        {"id": "check1", "outcome": "regressed"},
+                    ],
+                },
+            },
+            True,
+            False,
+        ),
+        ({"proposal": {"passed": False}}, False, False),
+        ({"proposal": {"passed": True}}, False, True),
+    ],
+)
+def test_evolution_live_scenario_passed(result, evaluated, expected):
+    assert evolution_live.scenario_passed(result, evaluated=evaluated) is expected
