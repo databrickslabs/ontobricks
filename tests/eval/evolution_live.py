@@ -240,7 +240,13 @@ def scenario(args) -> dict:
 
 
 def scenario_passed(result: dict, *, evaluated: bool) -> bool:
-    """True iff the live scenario produced a passing proposal (and PASS evaluation)."""
+    """True iff the live scenario produced a passing proposal (and PASS evaluation).
+
+    ``EvaluationService._questions`` places the target question first
+    (``questions[0]``). When ``result["target"]`` is set, the matching question
+    must exist by ``id`` (an unmatched target fails); when omitted, falls back
+    to ``questions[0]``.
+    """
     proposal = result.get("proposal") or {}
     if not proposal.get("passed"):
         return False
@@ -252,9 +258,17 @@ def scenario_passed(result: dict, *, evaluated: bool) -> bool:
     questions_out = ev.get("questions") or []
     if not questions_out:
         return False
-    target_ok = questions_out[0].get("outcome") == "fixed"
-    checks_ok = all(q.get("outcome") == "unchanged" for q in questions_out[1:])
-    return target_ok and checks_ok
+    target_id = result.get("target")
+    if target_id:
+        target = next((q for q in questions_out if q.get("id") == target_id), None)
+        if target is None:
+            return False
+    else:
+        target = questions_out[0]
+    checks = [q for q in questions_out if q is not target]
+    return target.get("outcome") == "fixed" and all(
+        q.get("outcome") == "unchanged" for q in checks
+    )
 
 
 def main() -> int:
