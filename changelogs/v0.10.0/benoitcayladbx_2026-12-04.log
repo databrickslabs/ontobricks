@@ -31,3 +31,37 @@ imports are not changed: a stored context without the flag still resolves to on.
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` -> 13397 passed, 335 skipped, 8 deselected, 2 xfailed.
 - Browser check not run.
+
+## Mapping Diagnostics: "nothing mapped" state instead of green zeros
+
+### Context
+On Graph -> Build with the mapping not ready (no entity or relationship mapped yet),
+the Diagnostics popup showed four zero KPI tiles, green zero badges and the lines
+"No entity mapping issues." / "No relationship mapping issues." / "No source table
+permission issues.". Read next to the red "Mapping: Not ready" badge, that looked
+like a clean result. The backend returns `summary.total == 0` with empty lists in
+that state and the popup had no case for it.
+
+### Changes
+1. src/front/templates/partials/mapping/_mapping_diagnostics_modal.html
+   - New `#diagNothingMapped` block: "Nothing is mapped yet", an Auto-Map button and an
+     Open Mapping link.
+2. src/front/static/mapping/js/mapping-diagnostics.js
+   - `_isNothingMapped(data)` / `_showNothingMapped()`: when no entity, relationship or
+     source table was checked, show the new block instead of the KPI tiles and the
+     per-section "No ... issues" lines. The Auto-Map button is hidden for users who
+     cannot edit. It closes the popup first and opens the Auto-Map dialog once the
+     popup is fully hidden, so the two modals never stack.
+3. tests/units/front/test_mapping_diagnostics_modal.py
+   - Contract tests for the empty state and the hand-over to the Auto-Map dialog.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/front/templates/partials/mapping/_mapping_diagnostics_modal.html
+- src/front/static/mapping/js/mapping-diagnostics.js
+- tests/units/front/test_mapping_diagnostics_modal.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13399 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Headless Chromium on a live session with an empty mapping: empty state shown, KPI tiles
+  and results hidden, hand-over opens the Auto-Map dialog with a single backdrop.

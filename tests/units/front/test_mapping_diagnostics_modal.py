@@ -61,3 +61,25 @@ def test_build_opens_diagnostics_modal_when_not_ready():
 def test_diagnostics_js_loads_via_api():
     js = DIAG_JS.read_text(encoding="utf-8")
     assert "/mapping/diagnostics" in js
+
+
+def test_diagnostics_has_a_nothing_mapped_state():
+    """With no mapping at all the popup must not claim "No ... issues" (green 0/0/0/0)."""
+    html = MODAL.read_text(encoding="utf-8")
+    js = DIAG_JS.read_text(encoding="utf-8")
+    assert 'id="diagNothingMapped"' in html
+    assert 'id="diagNothingMappedAutoMapBtn"' in html
+    assert "/dtwin/?section=design" in html
+    assert "function _isNothingMapped" in js
+    assert "function _showNothingMapped" in js
+    # The empty state short-circuits before the per-section "No ... issues" copy.
+    body = js.split("async function runDiagnostics()", 1)[1]
+    assert body.index("_isNothingMapped(data)") < body.index("No entity mapping issues.")
+    assert "_showSection('diagNothingMapped', false)" in body.split("try {", 1)[0]
+
+
+def test_diagnostics_nothing_mapped_auto_map_hands_over_to_the_auto_map_dialog():
+    js = DIAG_JS.read_text(encoding="utf-8")
+    assert "diagNothingMappedAutoMapBtn" in js
+    assert "hidden.bs.modal" in js
+    assert "AutoAssignModule.open()" in js

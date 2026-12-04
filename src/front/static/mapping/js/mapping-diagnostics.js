@@ -182,8 +182,30 @@
         if (el) el.classList.toggle('d-none', !visible);
     }
 
+    /** True when the backend found no entity, relationship or source table to check. */
+    function _isNothingMapped(data) {
+        var summary = data.summary || {};
+        return !(summary.total || 0)
+            && !(data.entities || []).length
+            && !(data.relationships || []).length
+            && !(data.permissions || []).length;
+    }
+
+    /**
+     * Nothing is mapped yet: "No ... issues" under green zero badges would read
+     * as a clean bill of health, so show a dedicated state that points at the fix.
+     */
+    function _showNothingMapped() {
+        var canEdit = !(window.OB && typeof window.OB.canEditOntology === 'function'
+            && !window.OB.canEditOntology());
+        var btn = document.getElementById('diagNothingMappedAutoMapBtn');
+        if (btn) btn.classList.toggle('d-none', !canEdit || typeof window.AutoAssignModule === 'undefined');
+        _showSection('diagNothingMapped', true);
+    }
+
     async function runDiagnostics() {
         _showSection('diagEmptyState', false);
+        _showSection('diagNothingMapped', false);
         _showSection('diagResults', false);
         _showSection('diagKpiTiles', false);
         _showSection('diagLoading', true);
@@ -194,6 +216,11 @@
             var data = await resp.json();
 
             if (!data.success) throw new Error(data.message || 'Diagnostics failed');
+
+            if (_isNothingMapped(data)) {
+                _showNothingMapped();
+                return;
+            }
 
             var summary = data.summary || {};
             document.getElementById('diagTotalCount').textContent = summary.total || 0;
@@ -251,6 +278,19 @@
     document.addEventListener('DOMContentLoaded', function () {
         var btn = document.getElementById('runDiagnosticsBtn');
         if (btn) btn.addEventListener('click', runDiagnostics);
+
+        // Hand over to the Auto-Map dialog once this one is fully closed, so the
+        // two modals never stack.
+        var autoMapBtn = document.getElementById('diagNothingMappedAutoMapBtn');
+        var diagModalEl = document.getElementById('mappingDiagnosticsModal');
+        if (autoMapBtn && diagModalEl) {
+            autoMapBtn.addEventListener('click', function () {
+                diagModalEl.addEventListener('hidden.bs.modal', function () {
+                    if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.open();
+                }, { once: true });
+                bootstrap.Modal.getOrCreateInstance(diagModalEl).hide();
+            });
+        }
 
         var params = new URLSearchParams(window.location.search);
         var autoOpen = params.get('open') === 'diagnostics'

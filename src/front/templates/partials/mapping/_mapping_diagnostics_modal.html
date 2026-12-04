@@ -68,6 +68,23 @@
                     <p class="text-muted mt-3">Click <strong>Run Diagnostics</strong> to validate all entity and relationship mappings.</p>
                 </div>
 
+                <!-- Nothing mapped yet: there is nothing to diagnose -->
+                <div id="diagNothingMapped" class="text-center py-5 d-none">
+                    <i class="bi bi-diagram-3 display-4 text-muted"></i>
+                    <p class="fw-semibold mt-3 mb-1">Nothing is mapped yet</p>
+                    <p class="text-muted mb-3">
+                        There is nothing to diagnose until at least one entity or relationship
+                        has a mapping. Run Auto-Map, or map manually in Mapping.
+                    </p>
+                    <button type="button" class="btn btn-primary btn-sm" id="diagNothingMappedAutoMapBtn"
+                            data-requires-llm>
+                        <i class="bi bi-lightning-charge me-1"></i> Auto-Map
+                    </button>
+                    <a href="/dtwin/?section=design" class="btn btn-outline-secondary btn-sm ms-2">
+                        <i class="bi bi-diagram-2 me-1"></i> Open Mapping
+                    </a>
+                </div>
+
                 <!-- Results -->
                 <div id="diagResults" class="d-none">
                     <div class="accordion" id="diagAccordion">
