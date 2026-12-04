@@ -81,7 +81,8 @@ def test_chrome_layout_is_brand_context_actions_switcher_utilities():
     assert html.index("obSidebarToggle") < html.index("brandLogoImg")
     assert html.index("brandLogoImg") < html.index("ob-subnav-flex-spacer")
     assert html.index("ob-subnav-flex-spacer") < html.index("domainContextTrigger")
-    assert html.index("domainContextTrigger") < html.index("ob-subnav-close-btn")
+    assert html.index("domainContextTrigger") < html.index("ob-subnav-open-btn")
+    assert html.index("ob-subnav-open-btn") < html.index("ob-subnav-close-btn")
     assert html.index("ob-subnav-close-btn") < html.index("ob-subnav-save-btn")
     assert html.index("ob-subnav-save-btn") < html.index("activityCenterToggle")
     assert html.index("activityCenterToggle") < html.index("obAppSwitcher")
@@ -194,14 +195,14 @@ def test_navbar_icons_share_one_hover_square():
             or "var(--ob-subnav-btn-radius)" in block
         ), selector
 
-    # Save/Close: bare at rest, Activity hover on hover (no border either way).
+    # Open/Close/Save: bare at rest, Activity hover on hover (no border either way).
     rest = re.search(
-        r"\.ob-subnav-save-btn,\s*\.ob-subnav-close-btn\s*\{([^}]*)\}",
+        r"\.ob-subnav-save-btn,\s*\.ob-subnav-open-btn,\s*\.ob-subnav-close-btn\s*\{([^}]*)\}",
         css,
     )
     assert rest and "background: transparent" in rest.group(1) and "border: 0" in rest.group(1)
     hover = re.search(
-        r"\.ob-subnav-save-btn:hover,\s*\.ob-subnav-close-btn:hover\s*\{([^}]*)\}",
+        r"\.ob-subnav-save-btn:hover,\s*\.ob-subnav-open-btn:hover,\s*\.ob-subnav-close-btn:hover\s*\{([^}]*)\}",
         css,
     )
     assert hover and "background: var(--db-hover-indigo)" in hover.group(1)
@@ -224,6 +225,7 @@ def test_activity_and_user_have_room_for_the_notification_badge():
 def test_chrome_actions_share_databricks_button_class():
     html = _read(BASE_HTML)
     assert 'class="ob-subnav-action ob-subnav-close-btn' in html
+    assert 'class="ob-subnav-action ob-subnav-open-btn' in html
     assert 'class="ob-subnav-action ob-subnav-save-btn' in html
     js = (REPO_ROOT / "src/front/static/global/js/edit-lock.js").read_text(
         encoding="utf-8"

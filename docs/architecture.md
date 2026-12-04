@@ -665,8 +665,8 @@ The UI uses a consistent **sidebar layout** across all main pages:
 - **Settings override in same L2 slot:** when `body[data-page="settings"]`
   and a domain is loaded, `#obSubnav` swaps to a single return control
   (`#settingsDomainReturnLink`) under `#settingsDomainReturnNav`; domain
-  chrome (`[data-subnav-domain-chrome]`, including the app switcher and
-  Close/Save) is hidden.
+  chrome (`[data-subnav-domain-chrome]`, including the app switcher, Open,
+  Close and Save) is hidden.
 - **Workspace map:** clicking `#domainContextTrigger` opens
   `#workspaceMapModal` (menu-driven four-column map). The same handler is
   bound to `#settingsDomainReturnLink`; its fallback `href` is `/domain/` when

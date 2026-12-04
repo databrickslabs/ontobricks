@@ -559,7 +559,7 @@ L2 are merged; do not restore a second top nav.
   (on Home, the Activity button is not necessary and is hidden via CSS).
 - Domain chrome toggles via `updateDomainMenuVisibility(hasDomain)` in
   `navbar.js` (elements marked `data-subnav-domain-chrome`):
-  - **Workspace page + loaded domain:** show Context crumb, Close/Save, app switcher.
+  - **Workspace page + loaded domain:** show Context crumb, Open, Close, Save, app switcher.
   - **Settings/Home + loaded domain:** show `#settingsDomainReturnLink` only
     (hide workspace domain chrome).
   - **No loaded domain:** hide domain chrome and the settings return.
@@ -599,8 +599,14 @@ Do not reuse Domain's `bi-box` for Graph (or any other top-level menu).
 5. **Domain crumb** (`#domainContextTrigger`, `.ob-subnav-crumb`, domain chrome):
    domain name, optional status badge, version badge (`#domainContextVersion`),
    and caret. Opens `#workspaceMapModal` (also hosts Switch Version / New Version).
-6. **Close** (`.ob-subnav-close-btn`) then **Save** (`#menuSaveDomain`,
-   `.ob-subnav-save-btn`) — domain chrome. See action-styles below.
+6. **Open** (`#menuOpenDomain`, `.ob-subnav-open-btn`, `href="/?section=domains"`,
+   `data-navbar-action="domainOpen"`), then **Close** (`#menuCloseDomain`,
+   `.ob-subnav-close-btn`), then **Save** (`#menuSaveDomain`,
+   `.ob-subnav-save-btn`) — domain chrome. Open is never gated on a saved domain
+   and shows no save/discard prompt. It opens the Contexts popup in place (fragment
+   from `GET /registry/contexts-popup`, no redirect); Close keeps its save/discard
+   prompt. See
+   action-styles below.
 7. **App switcher** (`#obAppSwitcher`, `.ob-subnav-app-switcher`): Databricks-style
    9-dot `nav-icon` after Close/Save. Opens `.ob-app-switcher-menu` as a vertical
    list (icon + title + subtitle + check) for Context / Ontology / Graph /
@@ -637,13 +643,13 @@ Do not reuse Domain's `bi-box` for Graph (or any other top-level menu).
   `--ob-subnav-btn-radius`, 13px weight 500): white surface, 1px `--db-border`,
   secondary label/icon. Hover uses the same fill as Activity
   (`--db-hover-indigo`) — never a gradient and never the Create/Share fills.
-  Save and Close are **icon-only** (visible label removed; `title` + `aria-label`
+  Open, Close and Save are **icon-only** (visible label removed; `title` + `aria-label`
   required): bare at rest, and on hover they show the same `--ob-subnav-icon-hit`
   (2rem) / `--ob-subnav-icon-radius` square as Activity and the feature switcher,
   filled with `--db-hover-indigo`. Resume is **text-only** (`Resume`, no icon),
   warning-coloured. Save keeps its dirty dot (`.ob-subnav-save-dirty`). No
   shortcut keycap.
-  Rendered right-side order: Context → Close → Save → app switcher → Activity →
+  Rendered right-side order: Context → Open → Close → Save → app switcher → Activity →
   User. Preserve existing IDs, permission classes, and handlers.
 - Shared ownership: markup in `templates/base.html`, styling in
   `static/global/css/main.css`, behavior in `static/global/js/navbar.js`, menus

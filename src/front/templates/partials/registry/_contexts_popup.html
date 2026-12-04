@@ -1,0 +1,27 @@
+{# Contexts popup opened in place from the top bar (Open). Served by
+   GET /registry/contexts-popup and inserted once into the current page.
+   registry.js fills #registryDomainsList; row actions use its existing delegation.
+   The Home modal (home.html) keeps Export / Import / New Context. #}
+<div class="modal fade" id="contextsPopupModal" tabindex="-1"
+     aria-labelledby="contextsPopupTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header align-items-center py-3">
+                <h5 class="modal-title mb-0" id="contextsPopupTitle">
+                    <i class="bi bi-boxes me-2"></i>Contexts
+                </h5>
+                <button type="button" class="btn-close ms-auto" data-bs-dismiss="modal"
+                        aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="registryDomainsSection" class="d-flex">
+                    <div id="registryDomainsList" class="w-100">
+                        <div class="text-center text-muted small py-3">
+                            <span class="spinner-border spinner-border-sm me-1"></span> Loading contexts...
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

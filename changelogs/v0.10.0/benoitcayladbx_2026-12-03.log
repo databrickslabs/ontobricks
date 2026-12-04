@@ -421,3 +421,208 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` — 13350 passed, 335 skipped, 8 deselected, 2 xfailed. `node --check` on settings.js: OK. Browser check not run (unit-only scope).
+
+================================================================================
+Clone an existing context (Registry → Browse)
+================================================================================
+
+Context:
+Admins can now clone one version of a registry context into a new, independent
+context (v1, DRAFT). Design: docs/superpowers/specs/2026-12-03-clone-context-design.md.
+
+Changes:
+1. src/back/objects/registry/DomainRename.py (new), src/back/objects/domain/settings/ObxSettings.py
+   Extracted the rename/URI-rewrite helpers out of ObxSettings (behavior unchanged; the .obx
+   import delegates to them); new optional `base_uri_auto` flag.
+2. src/back/objects/registry/DomainCloner.py (new), src/back/objects/registry/__init__.py
+   `DomainCloner.clone()`: validates name (CamelCase) and Base URI (absolute, different from the
+   source), reads the chosen version without scenarios, rewrites identity + URIs, re-keys it to
+   version 1, sets DRAFT, resets the graph-cache state, writes it and copies the documents
+   (a document-copy failure is a warning, not an error).
+3. src/back/objects/registry/store/base.py, store/lakebase/Documents.py
+   New store method `copy_documents_to_domain` (parsed text only, never bytes or scenarios) across contexts.
+4. src/back/objects/domain/settings/RegistryDomainSettings.py, src/api/routers/internal/settings.py
+   New admin-only `POST /settings/registry/domains/{name}/clone` (defaults: latest version,
+   auto Base URI from the Settings default).
+5. src/front/static/registry/js/registry-clone.js (new), registry.js, registry.css, base.html
+   Clone button on each context row + modal (name, source version, Base URI following the name).
+6. tests/units/registry/test_domain_cloner.py (new), test_lakebase_documents.py,
+   test_registry_document_copy.py, tests/fixtures/factories/registry/fake_document_store.py,
+   tests/units/front/test_registry_clone_contract.py (new)
+   Cloner, service wrapper, SQL shape, fake store and front contract tests.
+7. docs/user-guide.md
+   New "Cloning a Context" section and feature-list entry.
+
+Modified files:
+
+- src/back/objects/registry/DomainRename.py (new)
+- src/back/objects/registry/DomainCloner.py (new)
+- src/back/objects/registry/__init__.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/Documents.py
+- src/back/objects/domain/settings/ObxSettings.py
+- src/back/objects/domain/settings/RegistryDomainSettings.py
+- src/api/routers/internal/settings.py
+- src/front/static/registry/js/registry-clone.js (new)
+- src/front/static/registry/js/registry.js
+- src/front/static/registry/css/registry.css
+- src/front/templates/base.html
+- tests/units/registry/test_domain_cloner.py (new)
+- tests/units/registry/test_lakebase_documents.py
+- tests/units/registry/test_registry_document_copy.py
+- tests/fixtures/factories/registry/fake_document_store.py
+- tests/units/front/test_registry_clone_contract.py (new)
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` — 13380 passed, 335 skipped, 8 deselected, 2 xfailed. `node --check` on registry.js / registry-clone.js: OK. Browser check not run (unit-only scope).
+
+## Top bar: Close replaced by a direct Open-context action
+
+Context: The top bar Close button ran a save/discard prompt before releasing the
+edit lock and returning Home. It is replaced by an Open button that goes straight
+to the Contexts popup (Home `?section=domains`), with no save prompt. The
+workspace map modal keeps its own Close action.
+
+Changes:
+1. src/front/config/menu_config.json
+   - Added a `domainOpen` action (label Open, icon `bi-folder2-open`, id
+     `menuOpenDomain`) to the Context `navbar_actions`. The `domainClose` action
+     is kept for the workspace map modal.
+2. src/front/templates/base.html
+   - Top bar picks the `domainOpen` action and renders an `<a>` with class
+     `ob-subnav-open-btn`, `href="/?section=domains"`, `data-navbar-action`.
+     It is not gated by `btn-requires-domain`, so it works without a saved domain.
+   - Comments updated from Close/Save to Open/Save.
+3. src/front/static/global/js/navbar.js
+   - New `domainOpen()` navigates to `/?section=domains`. It does not call the
+     close dialog, `closeCurrentDomain` or `closeDomainSession`, and does not
+     release the edit lock. Exported as `window.domainOpen`.
+4. src/front/static/global/js/base-ui-handlers.js
+   - Whitelisted `domainOpen` for `data-navbar-action` dispatch.
+5. src/front/static/global/css/main.css
+   - `.ob-subnav-close-btn` renamed to `.ob-subnav-open-btn` in the bare-icon
+     rest/hover/focus rules and the disabled rule (the top-bar Close no longer
+     exists; the disabled rule drops the `btn-requires-domain` variant).
+6. tests/units/front/test_navbar_open_context.py (new)
+   - Contract tests: rendered Open action, not gated on save, chrome order,
+     menu config (Open added, Close kept for the modal), handler whitelist,
+     `domainOpen` navigation without a prompt, bare icon CSS.
+7. tests/units/front/test_segmented_subnav_contract.py,
+   tests/units/front/test_app_switcher_contract.py,
+   tests/units/front/test_mobile_subnav_contract.py
+   - Updated selectors from `ob-subnav-close-btn` to `ob-subnav-open-btn`.
+8. docs/user-guide.md, docs/architecture.md, .cursor/11-frontend-design.mdc
+   - Top-bar wording Close → Open. Documented that Open does not release the edit
+     lock (Close in the workspace map header still does).
+
+Behaviour note: Open navigates away without saving. Unsaved edits on the
+current page are not persisted, and the edit lock is kept until Close or lease
+expiry.
+
+Modified files:
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+- docs/user-guide.md
+- docs/architecture.md
+- .cursor/11-frontend-design.mdc
+- src/front/config/menu_config.json
+- src/front/templates/base.html
+- src/front/static/global/js/navbar.js
+- src/front/static/global/js/base-ui-handlers.js
+- src/front/static/global/css/main.css
+- tests/units/front/test_navbar_open_context.py (new)
+- tests/units/front/test_segmented_subnav_contract.py
+- tests/units/front/test_app_switcher_contract.py
+- tests/units/front/test_mobile_subnav_contract.py
+
+Tests:
+- New contract tests failed before the change (7 failed), then passed.
+- `uv run --frozen pytest -q tests/units/front/` -> 2911 passed, 1 skipped.
+- `uv run --frozen pytest -q -m "not scenario"` -> 13387 passed, 335 skipped, 8 deselected, 2 xfailed.
+- `node --check` on navbar.js and base-ui-handlers.js: OK. menu_config.json parses.
+- Jinja render of the chrome block with the real menu config: Open renders with
+  the right action, id and icon; nothing renders without a loaded domain.
+- Browser check not run.
+
+## Top bar: restore Close next to the new Open button (correction)
+
+Context: The previous change replaced the top-bar Close button with Open. Close
+was meant to stay, with Open added beside it. Close is restored with its original
+behaviour (save/discard prompt, edit-lock release); Open remains a direct link to
+the Contexts popup.
+
+Changes:
+1. src/front/templates/base.html
+   - Top bar selects the `domainOpen` and `domainClose` actions and renders, in
+     order: Open (`ob-subnav-open-btn`, no `btn-requires-domain`), Close
+     (`ob-subnav-close-btn`, `btn-requires-domain`, original markup), Save.
+2. src/front/static/global/css/main.css
+   - Bare-icon rest/hover/focus rules and the Close disabled rule cover
+     `.ob-subnav-open-btn` and `.ob-subnav-close-btn` again.
+3. tests/units/front/test_navbar_open_context.py
+   - Rewritten: Open and Close rendered, order Context → Open → Close → Save →
+     app switcher, Open not gated on a saved domain.
+4. tests/units/front/test_segmented_subnav_contract.py,
+   tests/units/front/test_app_switcher_contract.py,
+   tests/units/front/test_mobile_subnav_contract.py
+   - Chrome order and CSS selectors include Open and Close again.
+5. docs/user-guide.md, docs/architecture.md, .cursor/11-frontend-design.mdc
+   - Top bar lists Open, Close, Save. Close releases the edit lock from the top
+     bar or the workspace map header; Open does not.
+
+Modified files:
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+- src/front/templates/base.html
+- src/front/static/global/css/main.css
+- tests/units/front/test_navbar_open_context.py
+- tests/units/front/test_segmented_subnav_contract.py
+- tests/units/front/test_app_switcher_contract.py
+- tests/units/front/test_mobile_subnav_contract.py
+- docs/user-guide.md
+- docs/architecture.md
+- .cursor/11-frontend-design.mdc
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/` -> 2912 passed, 1 skipped.
+- `uv run --frozen pytest -q -m "not scenario"` -> 13388 passed, 335 skipped, 8 deselected, 2 xfailed.
+- `node --check` on navbar.js: OK. Jinja render of the chrome block with the real menu config: Open, Close and Save render in order.
+- Browser check not run.
+
+## Top bar: Open shows the Contexts popup in place (no redirect)
+
+Context: The Open button navigated to Home (`/?section=domains`). It now shows
+the Contexts popup on the current page. The popup is fetched once, on first use,
+so pages that do not click Open load nothing extra.
+
+Changes:
+1. src/front/routes/registry.py
+   - New `GET /registry/contexts-popup` returning the popup fragment.
+2. src/front/templates/partials/registry/_contexts_popup.html (new)
+   - Modal `#contextsPopupModal` with `#registryDomainsList`, filled by
+     registry.js. Header actions that are bound only on Home (New Context,
+     Export, Import) are not included.
+3. src/front/static/global/js/navbar.js
+   - `domainOpen()` is async: fetches the fragment on first use, inserts it,
+     shows the modal, and calls `loadRegistryDomains(true)`. No redirect; no
+     save/discard prompt; the edit lock is not released.
+4. tests/units/front/test_navbar_open_context.py
+   - Replaced the redirect assertion with: no `window.location`, fetch of the
+     fragment, modal show, forced list load. Added a route/fragment contract.
+5. docs/user-guide.md, .cursor/11-frontend-design.mdc
+   - Open described as an in-place popup.
+
+Modified files:
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+- src/front/routes/registry.py
+- src/front/templates/partials/registry/_contexts_popup.html (new)
+- src/front/static/global/js/navbar.js
+- tests/units/front/test_navbar_open_context.py
+- docs/user-guide.md
+- .cursor/11-frontend-design.mdc
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/` -> 2915 passed, 1 skipped.
+- Fragment rendered through the app's Jinja environment: modal, list container present.
+- `node --check` on navbar.js: OK.
+- Browser check not run.

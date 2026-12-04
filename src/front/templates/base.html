@@ -70,7 +70,7 @@
     <!-- Navigation (driven by menu_config.json) -->
     {# Single app chrome bar (former L1 + L2 merged).
        LEFT: sidebar toggle → brand
-       RIGHT: Context+version → Close/Save → app switcher → Activity → User #}
+       RIGHT: Context+version → Open/Save → app switcher → Activity → User #}
     {% set ontology_m = namespace(v=none) %}
     {% set kg_m       = namespace(v=none) %}
     {% set intel_m      = namespace(v=none) %}
@@ -140,8 +140,19 @@
 
                 <li class="ob-subnav-item d-none" data-subnav-domain-chrome>
                     {% set save_action = namespace(v=none) %}
+                    {% set open_action = namespace(v=none) %}
                     {% set close_action = namespace(v=none) %}
-                    {% if domain_m.v %}{% for a in domain_m.v.navbar_actions %}{% if a.action == 'domainSave' %}{% set save_action.v = a %}{% elif a.action == 'domainClose' %}{% set close_action.v = a %}{% endif %}{% endfor %}{% endif %}
+                    {% if domain_m.v %}{% for a in domain_m.v.navbar_actions %}{% if a.action == 'domainSave' %}{% set save_action.v = a %}{% elif a.action == 'domainOpen' %}{% set open_action.v = a %}{% elif a.action == 'domainClose' %}{% set close_action.v = a %}{% endif %}{% endfor %}{% endif %}
+                    {% if open_action.v %}
+                    {# Opens the Contexts popup directly (no save/discard prompt), so not gated on a saved domain. #}
+                    <a class="ob-subnav-action ob-subnav-open-btn" href="/?section=domains"
+                       data-navbar-action="{{ open_action.v.action }}"
+                       {% if open_action.v.element_id %}id="{{ open_action.v.element_id }}"{% endif %}
+                       title="Open a context"
+                       aria-label="{{ open_action.v.label }}">
+                        <i class="bi {{ open_action.v.icon }}" aria-hidden="true"></i>
+                    </a>
+                    {% endif %}
                     {% if close_action.v %}
                     <a class="ob-subnav-action ob-subnav-close-btn btn-requires-domain" href="#"
                        data-navbar-action="{{ close_action.v.action }}"
@@ -209,7 +220,7 @@
                     </div>
                 </li>
 
-                {# Databricks-style app switcher (9-dot) — after Close/Save. #}
+                {# Databricks-style app switcher (9-dot) — after Open/Save. #}
                 <li class="ob-subnav-item dropdown d-none" data-subnav-domain-chrome>
                     <button type="button"
                             class="ob-subnav-app-switcher"

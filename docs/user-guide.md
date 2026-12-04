@@ -159,7 +159,7 @@ Domain chrome inside it is mutually exclusive:
   (`#settingsDomainReturnLink`) and hides the workspace rail.
 - On **Settings** or **Home** with no loaded domain, domain chrome stays hidden.
 - On workspace pages with a loaded domain, the right side shows Context + version,
-  Close / Save, then the **app switcher** (Context, Ontology, Graph, Intelligence,
+  Open, Close, Save, then the **app switcher** (Context, Ontology, Graph, Intelligence,
   and Settings for admins).
 - On workspace pages with no loaded domain, domain chrome stays hidden.
 - The app switcher always opens that workspace's **Home** page
@@ -1942,8 +1942,9 @@ To keep two people from silently overwriting each other, a **DRAFT** version can
 - The lock is **held until the editor explicitly closes the domain**, or until their
   editing session goes idle for the lease period (10 minutes by default). Simply navigating
   around the app keeps the lease alive automatically, and closing a tab does **not** hand the
-  domain to someone else straight away — the editor keeps it until they click **Close** or
-  the lease lapses. The editor's browser quietly renews the lease in the background while the
+  domain to someone else straight away — the editor keeps it until they click **Close** (top bar
+  or workspace map header) or the lease lapses. The top-bar **Open** button does not release the
+  lock; it only opens the Contexts popup. The editor's browser quietly renews the lease in the background while the
   domain is open, so an actively-used session never expires. **Hover the domain name in the
   top navbar** while you are editing to see a live countdown of the remaining lease (the time
   before it would expire if the tab went idle).
@@ -3463,7 +3464,7 @@ check runs, then one gauge per dimension (completeness, cardinality, uniqueness,
 - **Registry modal from navbar**: Open **Registry → Browse** as a modal overlay from the top navbar without leaving the current domain; legacy `/registry/` URLs redirect into Home with the modal opened.
 - **Registry Browse for “Active” version**: Expand a domain in **Registry → Browse** to set which version is **Active** (API/MCP); the Domain app no longer exposes a per-version toggle on **Context → Versions** (badge only).
 - **Versions popup New Version**: The navbar Versions popup can create the next DRAFT version of the open domain; Context → Versions uses the same action. The loaded-domain badge stays visible across Settings navigation and transient navbar refresh failures.
-- **Navigation context**: The L2 row shows the domain and version badge, the app switcher, and Close / Save; the sidebar starts on **Home** for each workspace.
+- **Navigation context**: The L2 row shows the domain and version badge, Open / Close / Save, and the app switcher; the sidebar starts on **Home** for each workspace. **Open** shows the Contexts popup on the current page (no redirect, no save prompt); **Close** keeps its save/discard prompt.
 - **Keyboard Shortcuts**: `Cmd/Ctrl+S` to save domain, `Cmd/Ctrl+K` to focus sidebar search, `?` for a shortcut overlay.
 - **Toast Notifications**: All user feedback uses non-blocking toast notifications (no `alert()` dialogs).
 

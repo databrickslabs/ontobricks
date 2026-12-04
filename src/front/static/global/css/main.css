@@ -834,9 +834,10 @@ body {
     border-color: var(--db-border);
 }
 
-/* Save and Close: bare icons at rest (no fill, no border). Hover shows the
-   same rounded square as Activity / the feature switcher. */
+/* Open, Close and Save: bare icons at rest (no fill, no border). Hover shows
+   the same rounded square as Activity / the feature switcher. */
 .ob-subnav-save-btn,
+.ob-subnav-open-btn,
 .ob-subnav-close-btn {
     position: relative;
     color: var(--db-text-secondary);
@@ -847,6 +848,7 @@ body {
 }
 
 .ob-subnav-save-btn:hover,
+.ob-subnav-open-btn:hover,
 .ob-subnav-close-btn:hover {
     color: var(--db-text);
     background: var(--db-hover-indigo);
@@ -855,6 +857,7 @@ body {
 }
 
 .ob-subnav-save-btn:focus,
+.ob-subnav-open-btn:focus,
 .ob-subnav-close-btn:focus {
     color: var(--db-text);
     background: var(--db-hover-indigo);

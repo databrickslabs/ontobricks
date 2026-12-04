@@ -37,6 +37,12 @@
                     "element_id": "menuSwitchDomain"
                 },
                 {
+                    "label": "Open",
+                    "icon": "bi-folder2-open",
+                    "action": "domainOpen",
+                    "element_id": "menuOpenDomain"
+                },
+                {
                     "label": "Close",
                     "icon": "bi-box-arrow-right",
                     "action": "domainClose",

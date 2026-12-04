@@ -10,6 +10,7 @@
         domainLoad: true,
         domainSave: true,
         domainSwitch: true,
+        domainOpen: true,
         domainClose: true
     };
 

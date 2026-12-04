@@ -591,7 +591,7 @@ function enableMenusAfterSave() {
 /**
  * Update domain chrome inside the single app bar based on domain state.
  *
- * The bar (#obSubnav) is always visible. Domain chrome (Context + Close/Save +
+ * The bar (#obSubnav) is always visible. Domain chrome (Context + Open/Save +
  * app switcher) shows on workspace pages with a loaded domain. The
  * "Back to context" return control shows on Settings and Home when a domain
  * is open in session.
@@ -1062,6 +1062,30 @@ async function closeCurrentDomain(options = {}) {
 
 async function domainClose() {
     await closeCurrentDomain({ navigate: true });
+}
+
+/**
+ * Top-bar "Open": show the Contexts popup on the current page (no redirect).
+ * The popup markup is fetched once, on first use. No save/discard prompt and
+ * no edit-lock release; the loaded context stays in the session.
+ */
+async function domainOpen() {
+    try {
+        let modalEl = document.getElementById('contextsPopupModal');
+        if (!modalEl) {
+            const resp = await fetch('/registry/contexts-popup', { credentials: 'same-origin' });
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            document.body.insertAdjacentHTML('beforeend', await resp.text());
+            modalEl = document.getElementById('contextsPopupModal');
+        }
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        // Force a fresh list: the popup DOM is new even when the list cache is warm.
+        if (typeof window.loadRegistryDomains === 'function') {
+            window.loadRegistryDomains(true);
+        }
+    } catch (error) {
+        showNotification('Could not open contexts: ' + error.message, 'error');
+    }
 }
 
 /**
@@ -1779,6 +1803,7 @@ function handleImportResponse(data) {
 window.domainNew = domainNew;
 window.domainSave = domainSave;
 window.domainClose = domainClose;
+window.domainOpen = domainOpen;
 window.domainSwitch = domainSwitch;
 window.createNewDomainVersion = createNewDomainVersion;
 window.domainLoad = domainLoad;
