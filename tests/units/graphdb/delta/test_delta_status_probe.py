@@ -253,3 +253,56 @@ class TestDeltaGetStatusAvoidsFullCount:
         assert status["count"] == 0
         assert status["count_kind"] == "exists_only"
         assert status["has_data"] is True
+
+
+class TestCacheOffStatusFallsBackToLiveRows:
+    """Search cache off: no props/entity-search companions exist.
+
+    The graph must still read as populated. The fallback is one bounded
+    ``LIMIT 1`` on the live relation (never a ``COUNT`` on the pass-through view).
+    """
+
+    def test_populated_graph_without_companions_is_exists_only(self):
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {SEARCH}":
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: entity_search")
+            if sql == f"DESCRIBE DETAIL {GRAPH}":
+                raise RuntimeError(_VIEW_ERROR)
+            if "_props" in sql or "_entity_search" in sql:
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: companion")
+            if sql == f"SELECT 1 FROM {GRAPH} LIMIT 1":
+                return [{"1": 1}]
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = MaterializedStore(client, domain=_domain())
+
+        status = store.get_status(GRAPH)
+        assert status["count_kind"] == "exists_only"
+        assert status["has_data"] is True
+        assert not any(sql.startswith("SELECT COUNT(") and GRAPH in sql for sql in _sqls(client))
+
+    def test_empty_graph_without_companions_stays_empty(self):
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {SEARCH}":
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: entity_search")
+            if sql == f"DESCRIBE DETAIL {GRAPH}":
+                raise RuntimeError(_VIEW_ERROR)
+            if "_props" in sql or "_entity_search" in sql:
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: companion")
+            if sql == f"SELECT 1 FROM {GRAPH} LIMIT 1":
+                return []
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = MaterializedStore(client, domain=_domain())
+
+        status = store.get_status(GRAPH)
+        assert status["count_kind"] == "empty"
+        assert status["has_data"] is False

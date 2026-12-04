@@ -129,6 +129,22 @@ class TestConfidentAnswersAreUnchanged:
         assert result.get("graph_check_error") is None
         assert "does not exist" in result["reason"]
 
+    async def test_cache_off_rows_without_a_count_still_read_as_built(self):
+        """Cache off: no count companion, but the live LIMIT 1 probe saw rows."""
+        dt = DigitalTwin(_domain())
+        store = _store(exists=True, count=0)
+        store.get_status.return_value = {
+            "count": 0,
+            "count_kind": "exists_only",
+            "has_data": True,
+            "path": None,
+        }
+        with _probing(store):
+            result = await dt.fetch_graph_triplestore_status(MagicMock())
+
+        assert result["has_data"] is True
+        assert result.get("reason") is None
+
     async def test_an_existing_but_empty_graph_is_distinguished(self):
         dt = DigitalTwin(_domain())
         with _probing(_store(exists=True, count=0)):

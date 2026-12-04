@@ -112,3 +112,43 @@ click: the run starts by itself and the trigger is disabled with a spinner until
 - Headless Chromium on a live session (start/task endpoints stubbed): one click on Build
   Auto-Map -> no dialog, button and inline link disabled with spinner during submit and
   run, restored at completion, readiness reloaded, no page errors.
+
+## Explorer and Build read "Graph not built" when the search cache is off
+
+### Context
+With the search cache disabled on a Lakehouse (Virtual Graph, no copy) context, Graph
+Explorer showed "Knowledge Graph not ready" and Build reported the triples as missing,
+although the graph returned data (Explorer preview and expansion worked). The status
+probe counted rows only from the props companion, and the entity-search fallback also
+needs a companion. Both are absent with the cache off, so the status came back
+`count_kind=empty` and `has_data=false`.
+
+### Changes
+1. src/back/core/graphdb/delta/ReadStore.py
+   - `get_status`: when no companion is available, fall back to a bounded
+     `SELECT 1 ... LIMIT 1` on the probe, then on the live relation. Reports
+     `count_kind=exists_only` (no count is invented). Never a `COUNT(*)` on the view.
+   - `_companion_has_rows` renamed to `_has_rows` (generic LIMIT 1 probe).
+2. src/back/objects/digitaltwin/cache/TwinStoreCache.py
+   - `fetch_graph_triplestore_status`: `has_data` also accepts the status `has_data`
+     flag, so an `exists_only` graph is no longer reported as empty.
+3. tests/units/graphdb/delta/test_delta_status_probe.py
+   - Cache-off status: populated graph -> `exists_only`/`has_data=True`; empty -> `empty`.
+4. tests/units/dtwin/test_graph_status_probe_failure.py
+   - Cache-off rows without a count still read as built.
+
+### Trade-off
+With the cache off, each status refresh runs one `LIMIT 1` on the mapping view (source
+SQL), and the UI shows "Triples: count not available" instead of an exact number.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/back/core/graphdb/delta/ReadStore.py
+- src/back/objects/digitaltwin/cache/TwinStoreCache.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+- tests/units/dtwin/test_graph_status_probe_failure.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13408 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Live check (cache off): `/dtwin/sync/status?refresh=true` -> `has_data: true`; headless
+  Chromium: Graph Explorer shows "Graph ready · Lakehouse" with the search panel, no gate.

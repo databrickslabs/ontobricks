@@ -300,6 +300,7 @@ class TwinStoreCache:
             graph_store = get_graphdb(domain, settings)
             graph_exists = False
             graph_count = 0
+            graph_has_rows = False
             graph_path = None
             probe_error = None
             if graph_store:
@@ -310,12 +311,17 @@ class TwinStoreCache:
                     if graph_exists:
                         gs = await run_blocking(graph_store.get_status, graph_name)
                         graph_count = int(gs.get("count", 0) or 0)
+                        # A live LIMIT 1 probe can confirm rows even when no count
+                        # is available (count_kind "exists_only", e.g. cache off).
+                        graph_has_rows = bool(gs.get("has_data"))
                         graph_path = gs.get("path")
                 except Exception as e:
                     logger.warning("Graph status check failed: %s", e)
                     probe_error = str(e) or e.__class__.__name__
 
-            graph_ok = None if probe_error else (graph_exists and graph_count > 0)
+            graph_ok = None if probe_error else (
+                graph_exists and (graph_count > 0 or graph_has_rows)
+            )
             build_stamp = (domain.triplestore or {}).get("build_last_update")
             result: Dict[str, Any] = {
                 "success": True,

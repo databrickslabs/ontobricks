@@ -307,7 +307,9 @@ class ReadStore:
         if total:
             status["count"] = int(total)
             status["count_kind"] = "exact"
-        elif self._companion_has_rows(probe):
+        elif self._has_rows(probe) or self._has_rows(self._sql_relation(table_name)):
+            # Companions are absent (search cache off, or not built yet): fall back
+            # to a bounded LIMIT 1 on the probe, then on the live relation itself.
             status["count_kind"] = "exists_only"
         else:
             status["count_kind"] = "empty"
@@ -329,8 +331,8 @@ class ReadStore:
             logger.warning("triple count unavailable for %s: %s", table_name, exc)
             return None
 
-    def _companion_has_rows(self, table_name: str) -> bool:
-        """Whether ``LIMIT 1`` on *table_name* (already a probe FQN) returns a row."""
+    def _has_rows(self, table_name: str) -> bool:
+        """Whether ``LIMIT 1`` on *table_name* (already a resolved FQN) returns a row."""
         try:
             rows = self._client.execute_query(f"SELECT 1 FROM {table_name} LIMIT 1")
             return bool(rows)
