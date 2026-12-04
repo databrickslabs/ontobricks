@@ -393,7 +393,9 @@ def test_home_registry_uses_launch_tiles_and_eighty_percent_modal():
     assert template.count('role="tab"') == 2
     assert 'id="homeTabContent"' in template
 
-    css = _read(HOME_TEMPLATE.parent.parent / "static" / "home" / "css" / "home.css")
+    css = _read(
+        HOME_TEMPLATE.parent.parent / "static" / "registry" / "css" / "registry-modal.css"
+    )
     assert "80vw" in css
     assert "80vh" in css
 

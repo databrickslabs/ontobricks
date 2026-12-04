@@ -125,3 +125,18 @@ def test_open_and_close_share_the_bare_chrome_icon_styles():
     )
     assert rest and "background: transparent" in rest.group(1)
     assert "border: 0" in rest.group(1)
+
+
+def test_popup_layout_css_is_global_not_home_only():
+    """Open on a workspace page must look like Home: the 80% layout lives in a
+    stylesheet loaded by base.html, not in home.css."""
+    css = _read(REPO_ROOT / "src/front/static/registry/css/registry-modal.css")
+    home_css = _read(REPO_ROOT / "src/front/static/home/css/home.css")
+    base = _read(REPO_ROOT / "src/front/templates/base.html")
+    home_html = _read(REPO_ROOT / "src/front/templates/home.html")
+    for selector in (".home-registry-dialog", "#homeRegistryModal.show", "#home-pane-tasks"):
+        assert selector in css
+        assert selector not in home_css
+    assert "registry/css/registry-modal.css" in base
+    assert "registry/css/registry-my-tasks.css" in base
+    assert "registry-my-tasks.css" not in home_html

@@ -703,3 +703,43 @@ now live in one place and are reused by Home and by the top-bar Open action.
 - `uv run --frozen pytest -q -m "not scenario"` -> 13394 passed, 335 skipped, 8 deselected, 2 xfailed.
 - `node --check` on navbar.js, registry-modal.js, home.js, home-tasks.js, registry.js: OK.
 - Browser check not run.
+
+## Top-bar Open: popup looked different from Home (global popup CSS)
+
+### Context
+Opened from a workspace page, the shared Contexts / My tasks popup was narrower than
+on Home and the Description column disappeared. The popup layout rules (80vw / 80vh
+dialog, flex panes) lived in `home/css/home.css`, which only the Home page loads, so
+elsewhere the dialog fell back to the Bootstrap default width and the fixed-layout
+registry table had no room left for the description. The My tasks styles had the same
+Home-only loading.
+
+### Changes
+1. src/front/static/registry/css/registry-modal.css (new)
+   - Popup layout block moved out of home.css (`#homeRegistryModal`,
+     `.home-registry-*`, `#homeTabContent`, pane rules, mobile rules).
+2. src/front/static/home/css/home.css
+   - Popup block removed (Home keeps its own hero / tiles / canvas rules).
+3. src/front/templates/base.html
+   - Loads `registry/css/registry-modal.css` and `registry/css/registry-my-tasks.css`
+     on every page.
+4. src/front/templates/home.html
+   - Drops the now-global `registry-my-tasks.css` link.
+5. tests/units/front/test_navbar_open_context.py
+   - New contract test: popup layout selectors live in the global stylesheet, are
+     absent from home.css, and the stylesheets are loaded by base.html.
+6. tests/units/front/test_clarity_design_contract.py
+   - 80vw / 80vh check reads the new stylesheet.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+- src/front/static/registry/css/registry-modal.css (new)
+- src/front/static/home/css/home.css
+- src/front/templates/base.html
+- src/front/templates/home.html
+- tests/units/front/test_navbar_open_context.py
+- tests/units/front/test_clarity_design_contract.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13395 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Browser check not run.
