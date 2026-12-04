@@ -88,12 +88,12 @@ def test_autoassign_js_blocks_when_uc_metadata_missing():
     assert "/domain/?section=metadata" in js
 
 
-def test_build_ctas_open_automap_modal():
+def test_build_ctas_run_automap_without_the_modal():
     sync = SYNC_HTML.read_text(encoding="utf-8")
     dbx = DBX_JS.read_text(encoding="utf-8")
-    assert "AutoAssignModule.open" in sync
+    assert "AutoAssignModule.runFromPage" in sync
     assert 'href="/mapping/?section=autoassign"' not in sync
-    assert "AutoAssignModule.open" in dbx
+    assert "AutoAssignModule.runFromPage" in dbx
     assert 'href="/mapping/?section=autoassign"' not in dbx
 
 

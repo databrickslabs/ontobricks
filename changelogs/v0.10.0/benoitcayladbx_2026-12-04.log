@@ -65,3 +65,50 @@ that state and the popup had no case for it.
 - `uv run --frozen pytest -q -m "not scenario"` -> 13399 passed, 335 skipped, 8 deselected, 2 xfailed.
 - Headless Chromium on a live session with an empty mapping: empty state shown, KPI tiles
   and results hidden, hand-over opens the Auto-Map dialog with a single backdrop.
+
+## One-click Auto-Map from the Build page
+
+### Context
+On Graph / Build, clicking Auto-Map (or the inline "Auto-Map" link, or the button of the
+Diagnostics empty state) only opened the Batch Auto-Map dialog, which still needed a
+second click on Start. It looked like nothing happened. The expected behaviour is one
+click: the run starts by itself and the trigger is disabled with a spinner until it ends.
+
+### Changes
+1. src/front/static/mapping/js/mapping-autoassign.js
+   - New `AutoAssignModule.runFromPage()`: loads the same inputs as the dialog (ontology,
+     mapping config, metadata quality), then submits the async task through `start()`.
+     No dialog. If a run is already going it opens the dialog to show its progress.
+   - New `_setPageTriggersBusy`, `_applyPageTriggerState`, `syncPageTriggers` and
+     `_finishPageRun`: every `[data-automap-run]` trigger is disabled with a spinner
+     while the run is submitted and running, then restored; Build readiness is reloaded
+     when the run ends (completed, failed, cancelled or polling error).
+   - `start()` now returns `true` when a task was submitted and `false` otherwise.
+2. src/front/static/query/js/query-databricks-build.js
+   - Auto-Map button and inline alert link call `runFromPage()` and carry
+     `data-automap-run`; the busy state is re-applied after the readiness card re-renders.
+3. src/front/templates/partials/dtwin/_query_sync.html
+   - Same change for the non-Lakehouse Build view.
+4. src/front/static/mapping/js/mapping-diagnostics.js
+   - The "Nothing is mapped yet" Auto-Map button now runs `runFromPage()` after the
+     popup is closed.
+5. tests/units/front/test_build_automap_one_click.py (new), test_build_automap_cta.py,
+   test_mapping_automap_modal.py, test_mapping_diagnostics_modal.py
+   - Contract tests for the one-click flow and the updated triggers.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/front/static/mapping/js/mapping-autoassign.js
+- src/front/static/mapping/js/mapping-diagnostics.js
+- src/front/static/query/js/query-databricks-build.js
+- src/front/templates/partials/dtwin/_query_sync.html
+- tests/units/front/test_build_automap_one_click.py
+- tests/units/front/test_build_automap_cta.py
+- tests/units/front/test_mapping_automap_modal.py
+- tests/units/front/test_mapping_diagnostics_modal.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13405 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Headless Chromium on a live session (start/task endpoints stubbed): one click on Build
+  Auto-Map -> no dialog, button and inline link disabled with spinner during submit and
+  run, restored at completion, readiness reloaded, no page errors.

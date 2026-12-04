@@ -78,8 +78,8 @@ def test_diagnostics_has_a_nothing_mapped_state():
     assert "_showSection('diagNothingMapped', false)" in body.split("try {", 1)[0]
 
 
-def test_diagnostics_nothing_mapped_auto_map_hands_over_to_the_auto_map_dialog():
+def test_diagnostics_nothing_mapped_auto_map_hands_over_to_the_page_run():
     js = DIAG_JS.read_text(encoding="utf-8")
     assert "diagNothingMappedAutoMapBtn" in js
     assert "hidden.bs.modal" in js
-    assert "AutoAssignModule.open()" in js
+    assert "AutoAssignModule.runFromPage()" in js

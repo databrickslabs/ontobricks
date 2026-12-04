@@ -279,14 +279,14 @@
         var btn = document.getElementById('runDiagnosticsBtn');
         if (btn) btn.addEventListener('click', runDiagnostics);
 
-        // Hand over to the Auto-Map dialog once this one is fully closed, so the
-        // two modals never stack.
+        // Run Auto-Map once this popup is fully closed, so the page (not a stacked
+        // modal) shows the busy state.
         var autoMapBtn = document.getElementById('diagNothingMappedAutoMapBtn');
         var diagModalEl = document.getElementById('mappingDiagnosticsModal');
         if (autoMapBtn && diagModalEl) {
             autoMapBtn.addEventListener('click', function () {
                 diagModalEl.addEventListener('hidden.bs.modal', function () {
-                    if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.open();
+                    if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.runFromPage();
                 }, { once: true });
                 bootstrap.Modal.getOrCreateInstance(diagModalEl).hide();
             });

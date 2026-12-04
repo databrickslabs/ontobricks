@@ -76,6 +76,9 @@ window.AutoAssignModule = {
     _metadataMissing: false,
     /** Original {html, disabled} of action buttons while they show a spinner, by id. */
     _busyButtons: {},
+    /** True while a one-click run from the Build page is submitting or running. */
+    _pageBusy: false,
+    _pageStarting: false,
 
     /**
      * Open the Batch Auto-Map modal (Studio / Manual / Build).
@@ -92,6 +95,99 @@ window.AutoAssignModule = {
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
         // shown.bs.modal also kicks prepare; share one in-flight promise.
         await this._prepareModal();
+    },
+
+    /**
+     * One-click Auto-Map for Graph / Build: no dialog. Loads the same inputs as the
+     * dialog, submits the async task through ``start()`` and keeps every
+     * ``[data-automap-run]`` trigger disabled with a spinner until the run ends.
+     * Progress stays in the navbar task tracker; the dialog remains reachable
+     * from Studio / Manual.
+     */
+    runFromPage: async function() {
+        if (this.isRunning) {
+            // A run is already going: show its progress instead of starting another.
+            await this.open();
+            return;
+        }
+        if (this._pageStarting) return;
+        this._pageStarting = true;
+        this._setPageTriggersBusy(true);
+        let submitted = false;
+        try {
+            await this.ensureLoaded();
+            await this.refreshMappingConfig();
+            await this.checkMetadataQuality();
+            this._setPreparing(false);
+            if (this._metadataMissing) {
+                showNotification(
+                    'No Unity Catalog metadata loaded. Load tables under Context → Metadata.',
+                    'error'
+                );
+                return;
+            }
+            submitted = await this.start();
+        } catch (error) {
+            console.error('[AutoAssign] Run from page error:', error);
+            this._setPreparing(false);
+            showNotification('Error starting auto-map: ' + error.message, 'error');
+        } finally {
+            this._pageStarting = false;
+            if (!submitted) this._setPageTriggersBusy(false);
+        }
+    },
+
+    /** Disable (spinner) or restore every Build-page Auto-Map trigger. */
+    _setPageTriggersBusy: function(busy) {
+        this._pageBusy = !!busy;
+        document.querySelectorAll('[data-automap-run]').forEach((el) => {
+            this._applyPageTriggerState(el, !!busy);
+        });
+    },
+
+    _applyPageTriggerState: function(el, busy) {
+        const spinner = el.querySelector(':scope > .automap-run-spinner');
+        const icon = el.querySelector(':scope > i.bi');
+        if (busy) {
+            if (spinner) return;
+            el.dataset.automapWasDisabled = el.disabled ? '1' : '';
+            el.disabled = true;
+            el.setAttribute('aria-busy', 'true');
+            const sp = document.createElement('span');
+            sp.className = 'spinner-border spinner-border-sm me-1 automap-run-spinner';
+            sp.setAttribute('role', 'status');
+            sp.setAttribute('aria-hidden', 'true');
+            if (icon) {
+                icon.classList.add('d-none');
+                icon.before(sp);
+            } else {
+                el.prepend(sp);
+            }
+            return;
+        }
+        if (!spinner) return;
+        spinner.remove();
+        if (icon) icon.classList.remove('d-none');
+        el.disabled = el.dataset.automapWasDisabled === '1';
+        delete el.dataset.automapWasDisabled;
+        el.removeAttribute('aria-busy');
+    },
+
+    /** Re-apply the busy state after the Build card re-renders its buttons. */
+    syncPageTriggers: function() {
+        if (this._pageBusy) this._setPageTriggersBusy(true);
+    },
+
+    /** A run ended (any outcome): free the triggers and refresh Build readiness. */
+    _finishPageRun: function() {
+        this._setPageTriggersBusy(false);
+        if (!document.querySelector('[data-automap-run]')) return;
+        if (document.getElementById('dbxBuildReadinessCard')
+            && typeof loadDatabricksBuildInfo === 'function') {
+            loadDatabricksBuildInfo();
+        } else if (typeof loadSyncInfo === 'function') {
+            loadSyncInfo();
+        }
     },
 
     _wireModal: function(modalEl) {
@@ -751,6 +847,7 @@ window.AutoAssignModule = {
                         this.showReport({ notify: true });
                         await this.refreshMappingConfig();
                         this.enableSidebarMenus();
+                        this._finishPageRun();
                         break;
                     } else if (task.status === 'failed') {
                         sessionStorage.removeItem(AUTO_ASSIGN_TASK_KEY);
@@ -758,6 +855,7 @@ window.AutoAssignModule = {
                         this.isRunning = false;
                         this.hideProgressUI();
                         this.enableSidebarMenus();
+                        this._finishPageRun();
                         await this.refreshMappingConfig();
                         showNotification('Auto-map failed: ' + (task.error || 'Unknown error'), 'error');
                         break;
@@ -767,6 +865,7 @@ window.AutoAssignModule = {
                         this.isRunning = false;
                         this.hideProgressUI();
                         this.enableSidebarMenus();
+                        this._finishPageRun();
                         await this.refreshMappingConfig();
                         showNotification('Auto-map was cancelled', 'warning');
                         break;
@@ -778,6 +877,7 @@ window.AutoAssignModule = {
                     this.isRunning = false;
                     this.hideProgressUI();
                     this.enableSidebarMenus();
+                        this._finishPageRun();
                     showNotification('Error monitoring auto-map', 'error');
                     break;
                 }
@@ -794,9 +894,9 @@ window.AutoAssignModule = {
     start: async function() {
         if (this._preparing) {
             showNotification('Auto-Map is still preparing — please wait a moment.', 'info', 2500);
-            return;
+            return false;
         }
-        if (this.isRunning) return;
+        if (this.isRunning) return false;
         
         const ontology = MappingState.loadedOntology || {};
         const classes = ontology.classes || [];
@@ -804,7 +904,7 @@ window.AutoAssignModule = {
         
         if (classes.length === 0 && properties.length === 0) {
             showNotification('No ontology entities or properties found', 'info');
-            return;
+            return false;
         }
         
         // Filter out excluded entities and relationships
@@ -826,7 +926,7 @@ window.AutoAssignModule = {
         
         if (unassignedClasses.length === 0 && unassignedProperties.length === 0) {
             showNotification('All entities and relationships are already assigned', 'info');
-            return;
+            return false;
         }
         
         const entities = unassignedClasses.map(entity => {
@@ -855,7 +955,7 @@ window.AutoAssignModule = {
                 'No Unity Catalog metadata loaded. Load tables under Context → Metadata.',
                 'error'
             );
-            return;
+            return false;
         }
 
         // Batch Auto-Map uses domain catalog_metadata on the server.
@@ -882,7 +982,7 @@ window.AutoAssignModule = {
                     'Error: ' + (result.detail || result.message || 'Auto-Map failed'),
                     'error'
                 );
-                return;
+                return false;
             }
             
             // Save task ID and start monitoring
@@ -904,10 +1004,12 @@ window.AutoAssignModule = {
             
             // Start monitoring
             this.monitorTask(result.task_id);
+            return true;
             
         } catch (error) {
             console.error('[AutoAssign] Start error:', error);
             showNotification('Error starting auto-map: ' + error.message, 'error');
+            return false;
         } finally {
             this._setButtonBusy('startAutoAssignBtn', false);
         }

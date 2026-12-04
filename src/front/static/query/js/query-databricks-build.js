@@ -260,9 +260,9 @@ async function loadDatabricksBuildInfo() {
             const autoMapBtn = (!dbxBuildReady && canOfferAutoMap)
                 ? '<button type="button"'
                     + ' class="btn btn-sm btn-outline-primary py-0 px-2"'
-                    + ' id="dbxBuildAutoMapBtn"'
-                    + ' onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.open();"'
-                    + ' title="Open Batch Auto-Map to generate SQL mappings">'
+                    + ' id="dbxBuildAutoMapBtn" data-automap-run'
+                    + ' onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.runFromPage();"'
+                    + ' title="Run Auto-Map to generate the SQL mappings">'
                     + '<i class="bi bi-lightning-charge me-1"></i>Auto-Map</button>'
                 : '';
             const diagBtn = !dbxBuildReady
@@ -279,7 +279,7 @@ async function loadDatabricksBuildInfo() {
                     + '<i class="bi bi-exclamation-triangle mt-1 flex-shrink-0"></i>'
                     + '<div><strong>Mapping must be ready before you can build.</strong>'
                     + '<ol class="mb-0 ps-3 mt-1">'
-                    + '<li>Run <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.open();">Auto-Map</button> (or map manually in'
+                    + '<li>Run <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" data-automap-run onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.runFromPage();">Auto-Map</button> (or map manually in'
                     + ' <a href="/dtwin/?section=design">Mapping</a>)'
                     + ' so Mapping shows Ready.</li>'
                     + '<li>View <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" onclick="if (typeof MappingDiagnostics !== \'undefined\') MappingDiagnostics.open();">Diagnostics</button> to inspect mapping issues or schema drift.</li>'
@@ -294,6 +294,8 @@ async function loadDatabricksBuildInfo() {
                 + diagBtn
                 + '</div>'
                 + notReadyAlert;
+            // A one-click Auto-Map may still be running: keep its triggers busy.
+            if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.syncPageTriggers();
         }
 
         const ts = data.triplestore_status || {};
