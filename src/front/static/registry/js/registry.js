@@ -730,508 +730,513 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    document.getElementById('btnRefreshDomains')?.addEventListener('click', () => loadRegistryDomains(true));
+    /** Bind the Contexts popup: list actions, Export / Import (shared partial). */
+    function initRegistryModal() {
+        document.getElementById('btnRefreshDomains')?.addEventListener('click', () => loadRegistryDomains(true));
 
-    // =====================================================================
-    //  OBX EXPORT / IMPORT
-    // =====================================================================
+        // =====================================================================
+        //  OBX EXPORT / IMPORT
+        // =====================================================================
 
-    document.getElementById('btnExportDomains')?.addEventListener('click', openExportObxModal);
-    document.getElementById('btnImportDomains')?.addEventListener('click', openImportObxModal);
+        document.getElementById('btnExportDomains')?.addEventListener('click', openExportObxModal);
+        document.getElementById('btnImportDomains')?.addEventListener('click', openImportObxModal);
 
-    async function openExportObxModal() {
-        const tbody = document.getElementById('exportObxTableBody');
-        const modalEl = document.getElementById('exportObxModal');
-        if (!tbody || !modalEl) return;
+        async function openExportObxModal() {
+            const tbody = document.getElementById('exportObxTableBody');
+            const modalEl = document.getElementById('exportObxModal');
+            if (!tbody || !modalEl) return;
 
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted small py-3">' +
-            '<span class="spinner-border spinner-border-sm me-1"></span> Loading…</td></tr>';
-        showStackedModal(modalEl);
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted small py-3">' +
+                '<span class="spinner-border spinner-border-sm me-1"></span> Loading…</td></tr>';
+            showStackedModal(modalEl);
 
-        try {
-            const resp = await fetch('/settings/registry/domains', { credentials: 'same-origin' });
-            const data = await resp.json();
-            if (!data.success) {
+            try {
+                const resp = await fetch('/settings/registry/domains', { credentials: 'same-origin' });
+                const data = await resp.json();
+                if (!data.success) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-danger small py-3">' +
+                        escapeHtml(data.message || 'Could not load contexts') + '</td></tr>';
+                    return;
+                }
+                const rows = data.domains || [];
+                if (!rows.length) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-muted small py-3 text-center">' +
+                        'No contexts in registry yet</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = rows.map((d, idx) => {
+                    const versions = (d.versions || []).map(v => typeof v === 'object' ? v.version : v);
+                    const verBadges = versions.length
+                        ? versions.slice(0, 4).map(v => '<span class="badge bg-secondary me-1">v' + escapeHtml(v) + '</span>').join('')
+                            + (versions.length > 4 ? '<span class="text-muted small">+' + (versions.length - 4) + '</span>' : '')
+                        : '<span class="text-muted small fst-italic">none</span>';
+                    const versionCheckboxes = versions.map(v =>
+                        '<label class="form-check form-check-inline">' +
+                            '<input type="checkbox" class="form-check-input export-obx-version" data-version="' + escapeHtml(v) + '">' +
+                            '<span class="form-check-label small">v' + escapeHtml(v) + '</span>' +
+                        '</label>'
+                    ).join('');
+                    return '<tr class="export-obx-row" data-domain="' + escapeHtml(d.name) + '">' +
+                        '<td class="text-center"><input type="checkbox" class="form-check-input export-obx-pick" checked></td>' +
+                        '<td class="fw-semibold"><i class="bi bi-box me-1 text-primary"></i>' + escapeHtml(d.name) + '</td>' +
+                        '<td class="text-center" data-sort="' + versions.length + '">' + verBadges + '</td>' +
+                        '<td>' +
+                            '<select class="form-select form-select-sm export-obx-mode">' +
+                                '<option value="latest" selected>Latest only</option>' +
+                                '<option value="active">Active (MCP)</option>' +
+                                '<option value="all">All versions</option>' +
+                                '<option value="selected">Choose…</option>' +
+                            '</select>' +
+                        '</td>' +
+                        '<td class="export-obx-versions-cell" style="display:none;">' + versionCheckboxes + '</td>' +
+                    '</tr>';
+                }).join('');
+
+                tbody.querySelectorAll('.export-obx-mode').forEach(sel => {
+                    sel.addEventListener('change', () => {
+                        const cell = sel.closest('tr')?.querySelector('.export-obx-versions-cell');
+                        if (cell) cell.style.display = sel.value === 'selected' ? '' : 'none';
+                    });
+                });
+
+                const selectAll = document.getElementById('exportObxSelectAll');
+                if (selectAll) {
+                    selectAll.checked = true;
+                    selectAll.onchange = () => {
+                        tbody.querySelectorAll('.export-obx-pick').forEach(cb => { cb.checked = selectAll.checked; });
+                    };
+                }
+            } catch (e) {
                 tbody.innerHTML = '<tr><td colspan="5" class="text-danger small py-3">' +
-                    escapeHtml(data.message || 'Could not load contexts') + '</td></tr>';
-                return;
+                    escapeHtml(e.message || 'Network error') + '</td></tr>';
             }
-            const rows = data.domains || [];
-            if (!rows.length) {
-                tbody.innerHTML = '<tr><td colspan="5" class="text-muted small py-3 text-center">' +
-                    'No contexts in registry yet</td></tr>';
-                return;
-            }
-            tbody.innerHTML = rows.map((d, idx) => {
-                const versions = (d.versions || []).map(v => typeof v === 'object' ? v.version : v);
-                const verBadges = versions.length
-                    ? versions.slice(0, 4).map(v => '<span class="badge bg-secondary me-1">v' + escapeHtml(v) + '</span>').join('')
-                        + (versions.length > 4 ? '<span class="text-muted small">+' + (versions.length - 4) + '</span>' : '')
-                    : '<span class="text-muted small fst-italic">none</span>';
-                const versionCheckboxes = versions.map(v =>
-                    '<label class="form-check form-check-inline">' +
-                        '<input type="checkbox" class="form-check-input export-obx-version" data-version="' + escapeHtml(v) + '">' +
-                        '<span class="form-check-label small">v' + escapeHtml(v) + '</span>' +
-                    '</label>'
-                ).join('');
-                return '<tr class="export-obx-row" data-domain="' + escapeHtml(d.name) + '">' +
-                    '<td class="text-center"><input type="checkbox" class="form-check-input export-obx-pick" checked></td>' +
-                    '<td class="fw-semibold"><i class="bi bi-box me-1 text-primary"></i>' + escapeHtml(d.name) + '</td>' +
-                    '<td class="text-center" data-sort="' + versions.length + '">' + verBadges + '</td>' +
-                    '<td>' +
-                        '<select class="form-select form-select-sm export-obx-mode">' +
-                            '<option value="latest" selected>Latest only</option>' +
-                            '<option value="active">Active (MCP)</option>' +
-                            '<option value="all">All versions</option>' +
-                            '<option value="selected">Choose…</option>' +
-                        '</select>' +
-                    '</td>' +
-                    '<td class="export-obx-versions-cell" style="display:none;">' + versionCheckboxes + '</td>' +
-                '</tr>';
-            }).join('');
+        }
 
-            tbody.querySelectorAll('.export-obx-mode').forEach(sel => {
-                sel.addEventListener('change', () => {
-                    const cell = sel.closest('tr')?.querySelector('.export-obx-versions-cell');
-                    if (cell) cell.style.display = sel.value === 'selected' ? '' : 'none';
+        document.getElementById('btnExportObxConfirm')?.addEventListener('click', async () => {
+            const tbody = document.getElementById('exportObxTableBody');
+            if (!tbody) return;
+            const rows = Array.from(tbody.querySelectorAll('.export-obx-row'));
+            const selected = [];
+            rows.forEach(row => {
+                const pick = row.querySelector('.export-obx-pick');
+                if (!pick || !pick.checked) return;
+                const name = row.dataset.domain;
+                const mode = row.querySelector('.export-obx-mode')?.value || 'latest';
+                const entry = { name, mode };
+                if (mode === 'selected') {
+                    entry.versions = Array.from(row.querySelectorAll('.export-obx-version'))
+                        .filter(cb => cb.checked)
+                        .map(cb => cb.dataset.version);
+                    if (!entry.versions.length) return;
+                }
+                selected.push(entry);
+            });
+
+            if (!selected.length) {
+                showNotification('Pick at least one context to export', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('btnExportObxConfirm');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Exporting…';
+
+            try {
+                const resp = await fetch('/settings/registry/export', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ domains: selected })
+                });
+                if (!resp.ok) {
+                    let msg = 'Export failed (' + resp.status + ')';
+                    try { const j = await resp.json(); msg = j.message || msg; } catch (_) {}
+                    showNotification(msg, 'error');
+                    return;
+                }
+                const blob = await resp.blob();
+                const dispo = resp.headers.get('Content-Disposition') || '';
+                const m = dispo.match(/filename="([^"]+)"/);
+                const filename = m ? m[1] : ('ontobricks-' + new Date().toISOString().slice(0, 10) + '.obx');
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+                showNotification('Exported ' + selected.length + ' context(s) to ' + filename, 'success');
+                bootstrap.Modal.getInstance(document.getElementById('exportObxModal'))?.hide();
+            } catch (e) {
+                showNotification('Export error: ' + e.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
+        });
+
+        const IMPORT_NAME_PATTERN = /^[A-Z][A-Za-z0-9]{0,63}$/;
+
+        function sanitizeImportFolder(name) {
+            return name.trim().toLowerCase().replace(/[ -]/g, '_').replace(/[^a-z0-9_]/g, '') ||
+                'untitled_domain';
+        }
+
+        function syncImportActionControls(row) {
+            const input = row.querySelector('.import-obx-name');
+            const conflictActions = row.querySelector('.import-obx-conflict-actions');
+            const createAction = row.querySelector('.import-obx-create-action');
+            const targetsExisting = row.dataset.exists === '1' &&
+                sanitizeImportFolder(input?.value || '') === row.dataset.name;
+            conflictActions?.classList.toggle('d-none', !targetsExisting);
+            createAction?.classList.toggle('d-none', targetsExisting);
+        }
+
+        function syncImportPickState() {
+            const rows = document.querySelectorAll('#importObxTableBody .import-obx-row');
+            const selectAll = document.getElementById('importObxSelectAll');
+            const btn = document.getElementById('btnImportObxConfirm');
+            let checkedCount = 0;
+            rows.forEach(row => {
+                const picked = !!row.querySelector('.import-obx-pick')?.checked;
+                if (picked) checkedCount += 1;
+                row.classList.toggle('table-secondary', !picked);
+                row.querySelectorAll('.import-obx-name, input[type="radio"]').forEach(el => {
+                    el.disabled = !picked;
                 });
             });
+            if (selectAll) {
+                selectAll.checked = rows.length > 0 && checkedCount === rows.length;
+                selectAll.indeterminate = checkedCount > 0 && checkedCount < rows.length;
+            }
+            if (btn) btn.disabled = checkedCount === 0;
+        }
 
-            const selectAll = document.getElementById('exportObxSelectAll');
+        // The file being imported: either the picked .obx or one rebuilt from GitHub.
+        let pendingImportFile = null;
+        let pendingImportFromGithub = false;
+
+        function openImportObxModal() {
+            const modalEl = document.getElementById('importObxModal');
+            if (!modalEl) return;
+            pendingImportFile = null;
+            pendingImportFromGithub = false;
+            document.getElementById('importObxStep1').classList.remove('d-none');
+            document.getElementById('importObxStep2').classList.add('d-none');
+            document.getElementById('importObxFile').value = '';
+            document.getElementById('importObxPreviewError').classList.add('d-none');
+            document.getElementById('importObxPreviewBusy')?.classList.add('d-none');
+            document.getElementById('btnImportObxConfirm').classList.add('d-none');
+            document.getElementById('btnImportObxConfirm').disabled = false;
+            const selectAll = document.getElementById('importObxSelectAll');
             if (selectAll) {
                 selectAll.checked = true;
-                selectAll.onchange = () => {
-                    tbody.querySelectorAll('.export-obx-pick').forEach(cb => { cb.checked = selectAll.checked; });
-                };
+                selectAll.indeterminate = false;
             }
-        } catch (e) {
-            tbody.innerHTML = '<tr><td colspan="5" class="text-danger small py-3">' +
-                escapeHtml(e.message || 'Network error') + '</td></tr>';
+            showStackedModal(modalEl);
         }
-    }
 
-    document.getElementById('btnExportObxConfirm')?.addEventListener('click', async () => {
-        const tbody = document.getElementById('exportObxTableBody');
-        if (!tbody) return;
-        const rows = Array.from(tbody.querySelectorAll('.export-obx-row'));
-        const selected = [];
-        rows.forEach(row => {
-            const pick = row.querySelector('.export-obx-pick');
-            if (!pick || !pick.checked) return;
-            const name = row.dataset.domain;
-            const mode = row.querySelector('.export-obx-mode')?.value || 'latest';
-            const entry = { name, mode };
-            if (mode === 'selected') {
-                entry.versions = Array.from(row.querySelectorAll('.export-obx-version'))
-                    .filter(cb => cb.checked)
-                    .map(cb => cb.dataset.version);
-                if (!entry.versions.length) return;
-            }
-            selected.push(entry);
+        document.getElementById('importObxFile')?.addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (file) previewImportFile(file);
         });
 
-        if (!selected.length) {
-            showNotification('Pick at least one context to export', 'warning');
-            return;
-        }
-
-        const btn = document.getElementById('btnExportObxConfirm');
-        const originalHtml = btn.innerHTML;
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Exporting…';
-
-        try {
-            const resp = await fetch('/settings/registry/export', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ domains: selected })
-            });
-            if (!resp.ok) {
-                let msg = 'Export failed (' + resp.status + ')';
-                try { const j = await resp.json(); msg = j.message || msg; } catch (_) {}
-                showNotification(msg, 'error');
-                return;
-            }
-            const blob = await resp.blob();
-            const dispo = resp.headers.get('Content-Disposition') || '';
-            const m = dispo.match(/filename="([^"]+)"/);
-            const filename = m ? m[1] : ('ontobricks-' + new Date().toISOString().slice(0, 10) + '.obx');
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            URL.revokeObjectURL(url);
-            showNotification('Exported ' + selected.length + ' context(s) to ' + filename, 'success');
-            bootstrap.Modal.getInstance(document.getElementById('exportObxModal'))?.hide();
-        } catch (e) {
-            showNotification('Export error: ' + e.message, 'error');
-        } finally {
-            btn.disabled = false;
-            btn.innerHTML = originalHtml;
-        }
-    });
-
-    const IMPORT_NAME_PATTERN = /^[A-Z][A-Za-z0-9]{0,63}$/;
-
-    function sanitizeImportFolder(name) {
-        return name.trim().toLowerCase().replace(/[ -]/g, '_').replace(/[^a-z0-9_]/g, '') ||
-            'untitled_domain';
-    }
-
-    function syncImportActionControls(row) {
-        const input = row.querySelector('.import-obx-name');
-        const conflictActions = row.querySelector('.import-obx-conflict-actions');
-        const createAction = row.querySelector('.import-obx-create-action');
-        const targetsExisting = row.dataset.exists === '1' &&
-            sanitizeImportFolder(input?.value || '') === row.dataset.name;
-        conflictActions?.classList.toggle('d-none', !targetsExisting);
-        createAction?.classList.toggle('d-none', targetsExisting);
-    }
-
-    function syncImportPickState() {
-        const rows = document.querySelectorAll('#importObxTableBody .import-obx-row');
-        const selectAll = document.getElementById('importObxSelectAll');
-        const btn = document.getElementById('btnImportObxConfirm');
-        let checkedCount = 0;
-        rows.forEach(row => {
-            const picked = !!row.querySelector('.import-obx-pick')?.checked;
-            if (picked) checkedCount += 1;
-            row.classList.toggle('table-secondary', !picked);
-            row.querySelectorAll('.import-obx-name, input[type="radio"]').forEach(el => {
-                el.disabled = !picked;
-            });
-        });
-        if (selectAll) {
-            selectAll.checked = rows.length > 0 && checkedCount === rows.length;
-            selectAll.indeterminate = checkedCount > 0 && checkedCount < rows.length;
-        }
-        if (btn) btn.disabled = checkedCount === 0;
-    }
-
-    // The file being imported: either the picked .obx or one rebuilt from GitHub.
-    let pendingImportFile = null;
-    let pendingImportFromGithub = false;
-
-    function openImportObxModal() {
-        const modalEl = document.getElementById('importObxModal');
-        if (!modalEl) return;
-        pendingImportFile = null;
-        pendingImportFromGithub = false;
-        document.getElementById('importObxStep1').classList.remove('d-none');
-        document.getElementById('importObxStep2').classList.add('d-none');
-        document.getElementById('importObxFile').value = '';
-        document.getElementById('importObxPreviewError').classList.add('d-none');
-        document.getElementById('importObxPreviewBusy')?.classList.add('d-none');
-        document.getElementById('btnImportObxConfirm').classList.add('d-none');
-        document.getElementById('btnImportObxConfirm').disabled = false;
-        const selectAll = document.getElementById('importObxSelectAll');
-        if (selectAll) {
-            selectAll.checked = true;
-            selectAll.indeterminate = false;
-        }
-        showStackedModal(modalEl);
-    }
-
-    document.getElementById('importObxFile')?.addEventListener('change', (e) => {
-        const file = e.target.files?.[0];
-        if (file) previewImportFile(file);
-    });
-
-    document.getElementById('btnImportFromGithub')?.addEventListener('click', async (e) => {
-        const btn = e.currentTarget;
-        const errEl = document.getElementById('importObxPreviewError');
-        const busyEl = document.getElementById('importObxPreviewBusy');
-        errEl.classList.add('d-none');
-        btn.disabled = true;
-        busyEl?.classList.remove('d-none');
-        const ac = new AbortController();
-        const timer = setTimeout(() => ac.abort(), 60000);
-        try {
-            const resp = await fetch('/settings/github/obx', {
-                credentials: 'same-origin',
-                signal: ac.signal
-            });
-            const data = await resp.json();
-            if (!resp.ok || data.success === false) {
-                errEl.textContent = data.message || 'Could not read the GitHub repository';
+        document.getElementById('btnImportFromGithub')?.addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            const errEl = document.getElementById('importObxPreviewError');
+            const busyEl = document.getElementById('importObxPreviewBusy');
+            errEl.classList.add('d-none');
+            btn.disabled = true;
+            busyEl?.classList.remove('d-none');
+            const ac = new AbortController();
+            const timer = setTimeout(() => ac.abort(), 60000);
+            try {
+                const resp = await fetch('/settings/github/obx', {
+                    credentials: 'same-origin',
+                    signal: ac.signal
+                });
+                const data = await resp.json();
+                if (!resp.ok || data.success === false) {
+                    errEl.textContent = data.message || 'Could not read the GitHub repository';
+                    errEl.classList.remove('d-none');
+                    if (typeof showNotification === 'function') {
+                        showNotification(errEl.textContent, 'error');
+                    }
+                    return;
+                }
+                pendingImportFile = null;
+                pendingImportFromGithub = true;
+                renderImportObxPreview(data);
+            } catch (err) {
+                const timedOut = err && err.name === 'AbortError';
+                errEl.textContent = timedOut
+                    ? 'GitHub import timed out. Try again, or use Sync all in Settings → GitHub first.'
+                    : ('Network error: ' + err.message);
                 errEl.classList.remove('d-none');
                 if (typeof showNotification === 'function') {
                     showNotification(errEl.textContent, 'error');
                 }
-                return;
+            } finally {
+                clearTimeout(timer);
+                busyEl?.classList.add('d-none');
+                btn.disabled = false;
             }
-            pendingImportFile = null;
-            pendingImportFromGithub = true;
-            renderImportObxPreview(data);
-        } catch (err) {
-            const timedOut = err && err.name === 'AbortError';
-            errEl.textContent = timedOut
-                ? 'GitHub import timed out. Try again, or use Sync all in Settings → GitHub first.'
-                : ('Network error: ' + err.message);
-            errEl.classList.remove('d-none');
-            if (typeof showNotification === 'function') {
-                showNotification(errEl.textContent, 'error');
-            }
-        } finally {
-            clearTimeout(timer);
-            busyEl?.classList.add('d-none');
-            btn.disabled = false;
-        }
-    });
+        });
 
-    async function previewImportFile(file) {
-        const errEl = document.getElementById('importObxPreviewError');
-        const busyEl = document.getElementById('importObxPreviewBusy');
-        const input = document.getElementById('importObxFile');
-        errEl.classList.add('d-none');
-        busyEl?.classList.remove('d-none');
-        input.disabled = true;
-        try {
-            const form = new FormData();
-            form.append('file', file);
-            const resp = await fetch('/settings/registry/import/preview', {
-                method: 'POST',
-                credentials: 'same-origin',
-                body: form
-            });
-            const data = await resp.json();
-            if (!resp.ok || !data.success) {
-                errEl.textContent = data.message || 'Could not read the .obx file';
+        async function previewImportFile(file) {
+            const errEl = document.getElementById('importObxPreviewError');
+            const busyEl = document.getElementById('importObxPreviewBusy');
+            const input = document.getElementById('importObxFile');
+            errEl.classList.add('d-none');
+            busyEl?.classList.remove('d-none');
+            input.disabled = true;
+            try {
+                const form = new FormData();
+                form.append('file', file);
+                const resp = await fetch('/settings/registry/import/preview', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    body: form
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) {
+                    errEl.textContent = data.message || 'Could not read the .obx file';
+                    errEl.classList.remove('d-none');
+                    return;
+                }
+                pendingImportFile = file;
+                renderImportObxPreview(data);
+            } catch (err) {
+                errEl.textContent = 'Network error: ' + err.message;
                 errEl.classList.remove('d-none');
-                return;
+            } finally {
+                busyEl?.classList.add('d-none');
+                input.disabled = false;
             }
-            pendingImportFile = file;
-            renderImportObxPreview(data);
-        } catch (err) {
-            errEl.textContent = 'Network error: ' + err.message;
-            errEl.classList.remove('d-none');
-        } finally {
-            busyEl?.classList.add('d-none');
-            input.disabled = false;
         }
-    }
 
-    function renderImportObxPreview(data) {
-        document.getElementById('importObxStep1').classList.add('d-none');
-        document.getElementById('importObxStep2').classList.remove('d-none');
-        const obxConfirmBtn = document.getElementById('btnImportObxConfirm');
-        obxConfirmBtn.classList.remove('d-none');
+        function renderImportObxPreview(data) {
+            document.getElementById('importObxStep1').classList.add('d-none');
+            document.getElementById('importObxStep2').classList.remove('d-none');
+            const obxConfirmBtn = document.getElementById('btnImportObxConfirm');
+            obxConfirmBtn.classList.remove('d-none');
 
-        const meta = document.getElementById('importObxMeta');
-        meta.innerHTML =
-            '<i class="bi bi-info-circle me-1"></i> ' +
-            'Format version: <strong>' + escapeHtml(String(data.format_version || '?')) + '</strong> · ' +
-            'Produced by OntoBricks <strong>' + escapeHtml(data.ontobricks_version || '?') + '</strong>' +
-            (data.exported_at ? ' · Exported ' + escapeHtml(data.exported_at) : '') +
-            (data.exported_by ? ' by <code>' + escapeHtml(data.exported_by) + '</code>' : '');
+            const meta = document.getElementById('importObxMeta');
+            meta.innerHTML =
+                '<i class="bi bi-info-circle me-1"></i> ' +
+                'Format version: <strong>' + escapeHtml(String(data.format_version || '?')) + '</strong> · ' +
+                'Produced by OntoBricks <strong>' + escapeHtml(data.ontobricks_version || '?') + '</strong>' +
+                (data.exported_at ? ' · Exported ' + escapeHtml(data.exported_at) : '') +
+                (data.exported_by ? ' by <code>' + escapeHtml(data.exported_by) + '</code>' : '');
 
-        const tbody = document.getElementById('importObxTableBody');
-        tbody.innerHTML = (data.domains || []).map((d, idx) => {
-            const versionBadges = (d.incoming_versions || []).map(v => {
-                const conflict = (d.conflicting_versions || []).includes(v);
-                const title = conflict
-                    ? ' title="Exists locally — will be skipped"'
-                    : ' title="Will be written"';
-                return '<span class="badge ' + (conflict ? 'bg-warning text-dark' : 'bg-secondary') +
-                    ' me-1"' + title + '>v' + escapeHtml(v) + '</span>';
+            const tbody = document.getElementById('importObxTableBody');
+            tbody.innerHTML = (data.domains || []).map((d, idx) => {
+                const versionBadges = (d.incoming_versions || []).map(v => {
+                    const conflict = (d.conflicting_versions || []).includes(v);
+                    const title = conflict
+                        ? ' title="Exists locally — will be skipped"'
+                        : ' title="Will be written"';
+                    return '<span class="badge ' + (conflict ? 'bg-warning text-dark' : 'bg-secondary') +
+                        ' me-1"' + title + '>v' + escapeHtml(v) + '</span>';
+                }).join('');
+                const statusCell = d.exists
+                    ? '<span class="ob-run-status"><i class="bi bi-exclamation-triangle-fill text-warning" aria-hidden="true"></i>Exists</span>'
+                    : '<span class="ob-run-status is-success"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i>New</span>';
+                const importName = d.exists
+                    ? (d.suggested_new_name || d.display_name || d.name)
+                    : (d.display_name || d.name);
+                const actionControls = d.exists
+                    ? '<div class="btn-group btn-group-sm import-obx-conflict-actions" role="group">' +
+                          actionRadio(idx, 'skip', 'Skip', true, false) +
+                          actionRadio(idx, 'add_missing', 'Add missing versions', false, false) +
+                      '</div>' +
+                      '<span class="small text-muted import-obx-create-action d-none">' +
+                          '<i class="bi bi-plus-circle me-1"></i>Create new</span>'
+                    : '<span class="small text-muted import-obx-create-action">' +
+                          '<i class="bi bi-plus-circle me-1"></i>Create new</span>';
+                return '<tr class="import-obx-row" data-name="' + escapeHtml(d.name) + '" data-exists="' + (d.exists ? '1' : '0') + '">' +
+                    '<td class="text-center"><input type="checkbox" class="form-check-input import-obx-pick" checked aria-label="Import this domain"></td>' +
+                    '<td><i class="bi bi-box me-1 text-primary"></i>' + escapeHtml(d.name) +
+                        (d.original_name && d.original_name !== d.name
+                            ? '<div class="small text-muted">from <code>' + escapeHtml(d.original_name) + '</code></div>'
+                            : '') +
+                    '</td>' +
+                    '<td>' +
+                        '<input type="text" class="form-control form-control-sm import-obx-name" ' +
+                            'value="' + escapeHtml(importName) + '" required maxlength="64" ' +
+                            'pattern="[A-Z][A-Za-z0-9]*" autocomplete="off" spellcheck="false" ' +
+                            'aria-label="Imported context name">' +
+                        '<div class="invalid-feedback">Use a unique CamelCase alphanumeric name.</div>' +
+                    '</td>' +
+                    '<td data-sort="' + (d.incoming_versions || []).length + '">' + versionBadges + '</td>' +
+                    '<td>' + statusCell + '</td>' +
+                    '<td>' + actionControls + '</td>' +
+                '</tr>';
             }).join('');
-            const statusCell = d.exists
-                ? '<span class="ob-run-status"><i class="bi bi-exclamation-triangle-fill text-warning" aria-hidden="true"></i>Exists</span>'
-                : '<span class="ob-run-status is-success"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i>New</span>';
-            const importName = d.exists
-                ? (d.suggested_new_name || d.display_name || d.name)
-                : (d.display_name || d.name);
-            const actionControls = d.exists
-                ? '<div class="btn-group btn-group-sm import-obx-conflict-actions" role="group">' +
-                      actionRadio(idx, 'skip', 'Skip', true, false) +
-                      actionRadio(idx, 'add_missing', 'Add missing versions', false, false) +
-                  '</div>' +
-                  '<span class="small text-muted import-obx-create-action d-none">' +
-                      '<i class="bi bi-plus-circle me-1"></i>Create new</span>'
-                : '<span class="small text-muted import-obx-create-action">' +
-                      '<i class="bi bi-plus-circle me-1"></i>Create new</span>';
-            return '<tr class="import-obx-row" data-name="' + escapeHtml(d.name) + '" data-exists="' + (d.exists ? '1' : '0') + '">' +
-                '<td class="text-center"><input type="checkbox" class="form-check-input import-obx-pick" checked aria-label="Import this domain"></td>' +
-                '<td><i class="bi bi-box me-1 text-primary"></i>' + escapeHtml(d.name) +
-                    (d.original_name && d.original_name !== d.name
-                        ? '<div class="small text-muted">from <code>' + escapeHtml(d.original_name) + '</code></div>'
-                        : '') +
-                '</td>' +
-                '<td>' +
-                    '<input type="text" class="form-control form-control-sm import-obx-name" ' +
-                        'value="' + escapeHtml(importName) + '" required maxlength="64" ' +
-                        'pattern="[A-Z][A-Za-z0-9]*" autocomplete="off" spellcheck="false" ' +
-                        'aria-label="Imported context name">' +
-                    '<div class="invalid-feedback">Use a unique CamelCase alphanumeric name.</div>' +
-                '</td>' +
-                '<td data-sort="' + (d.incoming_versions || []).length + '">' + versionBadges + '</td>' +
-                '<td>' + statusCell + '</td>' +
-                '<td>' + actionControls + '</td>' +
-            '</tr>';
-        }).join('');
 
-        tbody.querySelectorAll('.import-obx-row').forEach(row => {
-            const input = row.querySelector('.import-obx-name');
-            input?.addEventListener('input', () => {
-                input.classList.remove('is-invalid');
+            tbody.querySelectorAll('.import-obx-row').forEach(row => {
+                const input = row.querySelector('.import-obx-name');
+                input?.addEventListener('input', () => {
+                    input.classList.remove('is-invalid');
+                    syncImportActionControls(row);
+                });
+                row.querySelector('.import-obx-pick')?.addEventListener('change', syncImportPickState);
                 syncImportActionControls(row);
             });
-            row.querySelector('.import-obx-pick')?.addEventListener('change', syncImportPickState);
-            syncImportActionControls(row);
+
+            const selectAll = document.getElementById('importObxSelectAll');
+            if (selectAll) {
+                selectAll.checked = true;
+                selectAll.indeterminate = false;
+                selectAll.onchange = () => {
+                    tbody.querySelectorAll('.import-obx-pick').forEach(cb => {
+                        cb.checked = selectAll.checked;
+                    });
+                    syncImportPickState();
+                };
+            }
+            syncImportPickState();
+        }
+
+        function actionRadio(rowIdx, value, label, checked, disabled) {
+            const id = 'obx-action-' + rowIdx + '-' + value;
+            const outline = value === 'add_missing' ? 'primary' : 'secondary';
+            return '<input type="radio" class="btn-check" name="obx-action-' + rowIdx + '" ' +
+                        'id="' + id + '" value="' + value + '" ' +
+                        (checked ? 'checked' : '') + ' ' + (disabled ? 'disabled' : '') + '>' +
+                    '<label class="btn btn-outline-' + outline +
+                        '" for="' + id + '">' + escapeHtml(label) + '</label>';
+        }
+
+        document.getElementById('btnImportObxConfirm')?.addEventListener('click', async () => {
+            const file = pendingImportFile;
+            if (!file && !pendingImportFromGithub) {
+                showNotification('Pick a .obx file first', 'warning');
+                return;
+            }
+
+            const decisions = [];
+            const targetFolders = new Set();
+            let namesValid = true;
+            document.querySelectorAll('#importObxTableBody .import-obx-row').forEach(row => {
+                const sourceFolder = row.dataset.name;
+                if (!row.querySelector('.import-obx-pick')?.checked) {
+                    decisions.push({ name: sourceFolder, action: 'skip' });
+                    return;
+                }
+                const nameInput = row.querySelector('.import-obx-name');
+                const importName = nameInput?.value.trim() || '';
+                const targetFolder = sanitizeImportFolder(importName);
+                const duplicate = targetFolders.has(targetFolder);
+                const valid = IMPORT_NAME_PATTERN.test(importName) && !duplicate;
+
+                nameInput?.classList.toggle('is-invalid', !valid);
+                if (!valid) {
+                    namesValid = false;
+                    return;
+                }
+                targetFolders.add(targetFolder);
+
+                if (sourceFolder !== targetFolder) {
+                    decisions.push({
+                        name: sourceFolder,
+                        action: 'rename',
+                        new_name: importName
+                    });
+                } else if (row.dataset.exists === '1') {
+                    const chosen = row.querySelector('input[type="radio"]:checked')?.value || 'skip';
+                    decisions.push({
+                        name: sourceFolder,
+                        action: chosen === 'skip' ? 'skip' : 'add_missing'
+                    });
+                } else {
+                    decisions.push({ name: sourceFolder, action: 'add_missing' });
+                }
+            });
+
+            const selectedCount = document.querySelectorAll(
+                '#importObxTableBody .import-obx-pick:checked'
+            ).length;
+            if (!selectedCount) {
+                showNotification('Pick at least one context to import', 'warning');
+                return;
+            }
+
+            if (!namesValid) {
+                showNotification(
+                    'Use a unique CamelCase alphanumeric name for every imported context',
+                    'warning'
+                );
+                document.querySelector('#importObxTableBody .import-obx-name.is-invalid')?.focus();
+                return;
+            }
+
+            const addMissing = decisions.filter(d =>
+                d.action === 'overwrite' || d.action === 'add_missing'
+            ).length;
+            if (addMissing > 0) {
+                const ok = await showConfirmDialog({
+                    title: 'Confirm import',
+                    message:
+                        'Existing versions will be left unchanged. Only missing ' +
+                        'versions will be added (' + addMissing + ' context(s)).',
+                    confirmText: 'Import',
+                    confirmClass: 'btn-primary',
+                    icon: 'info-circle'
+                });
+                if (!ok) return;
+            }
+
+            const btn = document.getElementById('btnImportObxConfirm');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Importing…';
+
+            try {
+                const form = new FormData();
+                if (pendingImportFromGithub) {
+                    form.append('from_github', '1');
+                } else {
+                    form.append('file', file);
+                }
+                form.append('decisions', JSON.stringify(decisions));
+                const resp = await fetch('/settings/registry/import', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    body: form
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) {
+                    showNotification(data.message || 'Import failed', 'error');
+                    return;
+                }
+                let successMsg = data.message || 'Import complete';
+                const skippedBits = (data.domains || [])
+                    .filter(d => (d.skipped_versions || []).length)
+                    .map(d => d.name + ' v' + d.skipped_versions.join(', v'));
+                if (skippedBits.length) {
+                    successMsg += ' — skipped existing: ' + skippedBits.join('; ');
+                }
+                showNotification(successMsg, 'success');
+                if (data.errors && data.errors.length) {
+                    console.warn('OBX import warnings:', data.errors);
+                }
+                bootstrap.Modal.getInstance(document.getElementById('importObxModal'))?.hide();
+                invalidateRegistryBridges();
+                loadRegistryDomains(true);
+            } catch (e) {
+                showNotification('Import error: ' + e.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
         });
 
-        const selectAll = document.getElementById('importObxSelectAll');
-        if (selectAll) {
-            selectAll.checked = true;
-            selectAll.indeterminate = false;
-            selectAll.onchange = () => {
-                tbody.querySelectorAll('.import-obx-pick').forEach(cb => {
-                    cb.checked = selectAll.checked;
-                });
-                syncImportPickState();
-            };
-        }
-        syncImportPickState();
     }
-
-    function actionRadio(rowIdx, value, label, checked, disabled) {
-        const id = 'obx-action-' + rowIdx + '-' + value;
-        const outline = value === 'add_missing' ? 'primary' : 'secondary';
-        return '<input type="radio" class="btn-check" name="obx-action-' + rowIdx + '" ' +
-                    'id="' + id + '" value="' + value + '" ' +
-                    (checked ? 'checked' : '') + ' ' + (disabled ? 'disabled' : '') + '>' +
-                '<label class="btn btn-outline-' + outline +
-                    '" for="' + id + '">' + escapeHtml(label) + '</label>';
-    }
-
-    document.getElementById('btnImportObxConfirm')?.addEventListener('click', async () => {
-        const file = pendingImportFile;
-        if (!file && !pendingImportFromGithub) {
-            showNotification('Pick a .obx file first', 'warning');
-            return;
-        }
-
-        const decisions = [];
-        const targetFolders = new Set();
-        let namesValid = true;
-        document.querySelectorAll('#importObxTableBody .import-obx-row').forEach(row => {
-            const sourceFolder = row.dataset.name;
-            if (!row.querySelector('.import-obx-pick')?.checked) {
-                decisions.push({ name: sourceFolder, action: 'skip' });
-                return;
-            }
-            const nameInput = row.querySelector('.import-obx-name');
-            const importName = nameInput?.value.trim() || '';
-            const targetFolder = sanitizeImportFolder(importName);
-            const duplicate = targetFolders.has(targetFolder);
-            const valid = IMPORT_NAME_PATTERN.test(importName) && !duplicate;
-
-            nameInput?.classList.toggle('is-invalid', !valid);
-            if (!valid) {
-                namesValid = false;
-                return;
-            }
-            targetFolders.add(targetFolder);
-
-            if (sourceFolder !== targetFolder) {
-                decisions.push({
-                    name: sourceFolder,
-                    action: 'rename',
-                    new_name: importName
-                });
-            } else if (row.dataset.exists === '1') {
-                const chosen = row.querySelector('input[type="radio"]:checked')?.value || 'skip';
-                decisions.push({
-                    name: sourceFolder,
-                    action: chosen === 'skip' ? 'skip' : 'add_missing'
-                });
-            } else {
-                decisions.push({ name: sourceFolder, action: 'add_missing' });
-            }
-        });
-
-        const selectedCount = document.querySelectorAll(
-            '#importObxTableBody .import-obx-pick:checked'
-        ).length;
-        if (!selectedCount) {
-            showNotification('Pick at least one context to import', 'warning');
-            return;
-        }
-
-        if (!namesValid) {
-            showNotification(
-                'Use a unique CamelCase alphanumeric name for every imported context',
-                'warning'
-            );
-            document.querySelector('#importObxTableBody .import-obx-name.is-invalid')?.focus();
-            return;
-        }
-
-        const addMissing = decisions.filter(d =>
-            d.action === 'overwrite' || d.action === 'add_missing'
-        ).length;
-        if (addMissing > 0) {
-            const ok = await showConfirmDialog({
-                title: 'Confirm import',
-                message:
-                    'Existing versions will be left unchanged. Only missing ' +
-                    'versions will be added (' + addMissing + ' context(s)).',
-                confirmText: 'Import',
-                confirmClass: 'btn-primary',
-                icon: 'info-circle'
-            });
-            if (!ok) return;
-        }
-
-        const btn = document.getElementById('btnImportObxConfirm');
-        const originalHtml = btn.innerHTML;
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Importing…';
-
-        try {
-            const form = new FormData();
-            if (pendingImportFromGithub) {
-                form.append('from_github', '1');
-            } else {
-                form.append('file', file);
-            }
-            form.append('decisions', JSON.stringify(decisions));
-            const resp = await fetch('/settings/registry/import', {
-                method: 'POST',
-                credentials: 'same-origin',
-                body: form
-            });
-            const data = await resp.json();
-            if (!resp.ok || !data.success) {
-                showNotification(data.message || 'Import failed', 'error');
-                return;
-            }
-            let successMsg = data.message || 'Import complete';
-            const skippedBits = (data.domains || [])
-                .filter(d => (d.skipped_versions || []).length)
-                .map(d => d.name + ' v' + d.skipped_versions.join(', v'));
-            if (skippedBits.length) {
-                successMsg += ' — skipped existing: ' + skippedBits.join('; ');
-            }
-            showNotification(successMsg, 'success');
-            if (data.errors && data.errors.length) {
-                console.warn('OBX import warnings:', data.errors);
-            }
-            bootstrap.Modal.getInstance(document.getElementById('importObxModal'))?.hide();
-            invalidateRegistryBridges();
-            loadRegistryDomains(true);
-        } catch (e) {
-            showNotification('Import error: ' + e.message, 'error');
-        } finally {
-            btn.disabled = false;
-            btn.innerHTML = originalHtml;
-        }
-    });
-
+    window.initRegistryModal = initRegistryModal;
+    if (document.getElementById('homeRegistryModal')) initRegistryModal();
     // =====================================================================
     //  BRIDGES
     // =====================================================================

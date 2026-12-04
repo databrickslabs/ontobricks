@@ -6,13 +6,17 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REGISTRY_JS = REPO_ROOT / "src/front/static/registry/js/registry.js"
 HOME_JS = REPO_ROOT / "src/front/static/home/js/home.js"
+REGISTRY_MODAL_JS = REPO_ROOT / "src/front/static/global/js/registry-modal.js"
 
 
 def test_home_tab_events_identify_their_source():
+    """Popup section changes are announced once, by the shared opener, for Home tiles."""
     source = HOME_JS.read_text(encoding="utf-8")
-    assert source.count("source: 'home'") >= 1
-    assert "homeRegistryModal" in source
-    assert "sidebarSectionChanged" in source
+    shared = REGISTRY_MODAL_JS.read_text(encoding="utf-8")
+    assert "homeRegistryModal" in shared
+    assert "dispatchEvent(new CustomEvent('registryModalSectionChanged'" in shared
+    assert "addEventListener('registryModalSectionChanged'" in source
+    assert "sidebarSectionChanged" not in source
 
 
 def test_registry_domain_loads_are_deduplicated_and_cached_briefly():

@@ -17,7 +17,7 @@ def test_home_new_domain_button_requires_admin():
 
 
 def test_home_js_wires_create_button_to_domain_new():
-    js = (FRONT / "static" / "home" / "js" / "home.js").read_text(
+    js = (FRONT / "static" / "global" / "js" / "registry-modal.js").read_text(
         encoding="utf-8"
     )
     assert "btnHomeNewDomain" in js

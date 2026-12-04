@@ -1065,24 +1065,13 @@ async function domainClose() {
 }
 
 /**
- * Top-bar "Open": show the Contexts popup on the current page (no redirect).
- * The popup markup is fetched once, on first use. No save/discard prompt and
- * no edit-lock release; the loaded context stays in the session.
+ * Top-bar "Open": show the shared Contexts / My tasks popup on the current page
+ * (no redirect). No save/discard prompt and no edit-lock release; the loaded
+ * context stays in the session.
  */
 async function domainOpen() {
     try {
-        let modalEl = document.getElementById('contextsPopupModal');
-        if (!modalEl) {
-            const resp = await fetch('/registry/contexts-popup', { credentials: 'same-origin' });
-            if (!resp.ok) throw new Error('HTTP ' + resp.status);
-            document.body.insertAdjacentHTML('beforeend', await resp.text());
-            modalEl = document.getElementById('contextsPopupModal');
-        }
-        bootstrap.Modal.getOrCreateInstance(modalEl).show();
-        // Force a fresh list: the popup DOM is new even when the list cache is warm.
-        if (typeof window.loadRegistryDomains === 'function') {
-            window.loadRegistryDomains(true);
-        }
+        await window.openRegistryModal('domains');
     } catch (error) {
         showNotification('Could not open contexts: ' + error.message, 'error');
     }

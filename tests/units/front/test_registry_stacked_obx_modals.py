@@ -25,12 +25,13 @@ def test_registry_child_modal_is_centered(template: Path):
 
 
 def test_registry_child_modals_are_siblings_not_nested():
-    home = HOME_TEMPLATE.read_text(encoding="utf-8")
+    popup = (REPO_ROOT / "src/front/templates/partials/registry/_registry_modal.html").read_text(encoding="utf-8")
     domains = REGISTRY_DOMAINS.read_text(encoding="utf-8")
-    registry_close = home.rfind("</div>")
     for modal_name in ("_export_obx_modal.html", "_import_obx_modal.html"):
         assert modal_name not in domains
-        assert home.index(modal_name) > registry_close
+        # Included after the popup, outside its dialog markup.
+        assert popup.index(modal_name) > popup.index('id="homeRegistryModal"')
+        assert popup.index(modal_name) > popup.rindex("</div>", 0, popup.index(modal_name))
 
 
 def test_export_uses_shared_stacked_modal_helper():

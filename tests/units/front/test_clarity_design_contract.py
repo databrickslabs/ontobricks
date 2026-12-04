@@ -381,7 +381,9 @@ def test_build_page_uses_the_card_integrated_tab_pattern():
 
 def test_home_registry_uses_launch_tiles_and_eighty_percent_modal():
     """Home only: launch tiles open an 80% modal (no card-integrated tab rail)."""
-    template = _read(HOME_TEMPLATE)
+    template = _read(HOME_TEMPLATE) + _read(
+        HOME_TEMPLATE.parent / "partials" / "registry" / "_registry_modal.html"
+    )
     assert 'class="home-nav-tiles" id="homeTabs"' in template
     assert 'id="homeRegistryModal"' in template
     assert "home-registry-dialog" in template

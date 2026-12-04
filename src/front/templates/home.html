@@ -93,46 +93,9 @@
     <a href="https://www.databricks.com" target="_blank" rel="noopener noreferrer">Databricks</a>.
 </p>
 
-<!-- 80% Registry modal (opened by the launch tiles) -->
-<div class="modal fade" id="homeRegistryModal" tabindex="-1" aria-labelledby="homeRegistryModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered home-registry-dialog">
-        <div class="modal-content home-registry-modal-content">
-            <div class="modal-header align-items-center py-3">
-                <h5 class="modal-title mb-0" id="homeRegistryModalLabel">
-                    <i class="bi bi-boxes me-2"></i><span id="homeRegistryModalTitle">Contexts</span>
-                </h5>
-                <div class="d-flex align-items-center gap-3 ms-auto">
-                    <div class="btn-group btn-group-sm home-registry-switcher" role="group" aria-label="Registry section">
-                        <button type="button" class="btn btn-outline-primary" data-home-section="domains"
-                                id="home-modal-tab-domains" aria-pressed="false">Contexts</button>
-                        <button type="button" class="btn btn-outline-primary" data-home-section="tasks"
-                                id="home-modal-tab-tasks" aria-pressed="false">My tasks</button>
-                    </div>
-                    <div id="registryStatus" class="home-registry-status" style="display:none;"></div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-            </div>
-            <div class="modal-body p-0 d-flex flex-column">
-                <div class="tab-content p-3" id="homeTabContent">
-                    <div class="tab-pane fade show active" id="home-pane-domains" role="tabpanel"
-                         aria-labelledby="home-tab-domains">
-                        {% include "partials/registry/_registry_domains.html" %}
-                    </div>
-                    <div class="tab-pane fade" id="home-pane-tasks" role="tabpanel"
-                         aria-labelledby="home-tab-tasks">
-                        {% include "partials/home/_home_my_tasks.html" %}
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-{% include 'partials/registry/_export_obx_modal.html' %}
-{% include 'partials/registry/_import_obx_modal.html' %}
+{% include "partials/registry/_registry_modal.html" %}
 
 <!-- Home page JavaScript (extracted from template) -->
 <script src="{{ url_for('static', filename='registry/js/registry-bridges-model.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='home/js/home.js') }}?v={{ asset_version }}"></script>
-<script src="{{ url_for('static', filename='home/js/home-tasks.js') }}?v={{ asset_version }}"></script>
 {% endblock %}

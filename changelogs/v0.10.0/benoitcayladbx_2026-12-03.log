@@ -626,3 +626,80 @@ Tests:
 - Fragment rendered through the app's Jinja environment: modal, list container present.
 - `node --check` on navbar.js: OK.
 - Browser check not run.
+
+## Top-bar Open: shared Contexts / My tasks popup (refactor)
+
+### Context
+The in-place Open popup (`/registry/contexts-popup`, `_contexts_popup.html`) was a
+reduced copy of the Home popup: it lacked My tasks and the New / Export / Import
+actions. The requirement is that Open shows exactly the Home popup, implemented as
+common code rather than a copy. The Home popup markup, its bindings and its opener
+now live in one place and are reused by Home and by the top-bar Open action.
+
+### Changes
+1. src/front/templates/partials/registry/_registry_modal.html (new)
+   - Single source of the Contexts / My tasks popup (`#homeRegistryModal`), with the
+     switcher, both panes, and the Export / Import modal includes.
+2. src/front/templates/partials/registry/_contexts_popup.html (deleted)
+   - Replaced by the shared partial above.
+3. src/front/routes/registry.py
+   - `GET /registry/contexts-popup` replaced by `GET /registry/modal`, which renders
+     the shared partial.
+4. src/front/static/global/js/registry-modal.js (new)
+   - `window.openRegistryModal(section)`: fetches the shared partial once, initialises
+     it through `window.initRegistryModal()`, shows it, and loads the list (forced when
+     freshly inserted). Dispatches `registryModalSectionChanged` on section change and
+     hide. Binds New Context to `window.domainNew()`.
+5. src/front/static/global/js/navbar.js
+   - `domainOpen()` calls `window.openRegistryModal('domains')` (no redirect, no save
+     prompt, edit lock not released).
+6. src/front/static/registry/js/registry.js
+   - List, Export and Import bindings moved into `initRegistryModal()` (exported on
+     `window`), so they are wired for both Home and the top-bar popup.
+7. src/front/static/home/js/home.js
+   - Reduced to launch tiles, `?section=` / `?from=close` handling and URL sync. Opens
+     through `window.openRegistryModal`. Listens to `registryModalSectionChanged`
+     instead of `sidebarSectionChanged` (which would switch workspace sidebars).
+8. src/front/static/home/js/home-tasks.js
+   - Exposes `window.loadHomeTasks`; no longer listens to `sidebarSectionChanged`.
+9. src/front/templates/home.html
+   - Inline modal replaced by `{% include "partials/registry/_registry_modal.html" %}`.
+10. src/front/templates/base.html
+    - Loads `global/js/registry-modal.js` and `home/js/home-tasks.js` globally (the
+      registry-clone line is not part of this change).
+11. tests/units/front/test_navbar_open_context.py
+    - Open tests assert the shared opener and the `/registry/modal` partial.
+12. tests/units/front/test_admin_only_domain_create.py, test_clarity_design_contract.py,
+    test_registry_modal_loading.py, test_registry_operational_status.py,
+    test_registry_stacked_obx_modals.py, tests/units/ui/test_home_and_explorer_contracts.py
+    - Repointed from home.html / home.js to the shared partial and `registry-modal.js`
+      where the markup and logic moved.
+13. .cursor/11-frontend-design.mdc
+    - Open documented as the shared popup via `GET /registry/modal`.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+- .cursor/11-frontend-design.mdc
+- src/front/routes/registry.py
+- src/front/templates/partials/registry/_registry_modal.html (new)
+- src/front/templates/partials/registry/_contexts_popup.html (deleted)
+- src/front/templates/home.html
+- src/front/templates/base.html
+- src/front/static/global/js/registry-modal.js (new)
+- src/front/static/global/js/navbar.js
+- src/front/static/home/js/home.js
+- src/front/static/home/js/home-tasks.js
+- src/front/static/registry/js/registry.js
+- tests/units/front/test_navbar_open_context.py
+- tests/units/front/test_admin_only_domain_create.py
+- tests/units/front/test_clarity_design_contract.py
+- tests/units/front/test_registry_modal_loading.py
+- tests/units/front/test_registry_operational_status.py
+- tests/units/front/test_registry_stacked_obx_modals.py
+- tests/units/ui/test_home_and_explorer_contracts.py
+
+### Tests
+- `uv run --frozen pytest -q tests/units/front/ tests/units/ui tests/units/api` -> 3765 passed, 1 skipped.
+- `uv run --frozen pytest -q -m "not scenario"` -> 13394 passed, 335 skipped, 8 deselected, 2 xfailed.
+- `node --check` on navbar.js, registry-modal.js, home.js, home-tasks.js, registry.js: OK.
+- Browser check not run.

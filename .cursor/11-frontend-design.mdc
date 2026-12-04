@@ -603,10 +603,10 @@ Do not reuse Domain's `bi-box` for Graph (or any other top-level menu).
    `data-navbar-action="domainOpen"`), then **Close** (`#menuCloseDomain`,
    `.ob-subnav-close-btn`), then **Save** (`#menuSaveDomain`,
    `.ob-subnav-save-btn`) — domain chrome. Open is never gated on a saved domain
-   and shows no save/discard prompt. It opens the Contexts popup in place (fragment
-   from `GET /registry/contexts-popup`, no redirect); Close keeps its save/discard
-   prompt. See
-   action-styles below.
+   and shows no save/discard prompt. It opens the same Contexts / My tasks popup as
+   Home, in place (shared partial `partials/registry/_registry_modal.html` fetched from
+   `GET /registry/modal` by `global/js/registry-modal.js`; no redirect); Close keeps its
+   save/discard prompt. See action-styles below.
 7. **App switcher** (`#obAppSwitcher`, `.ob-subnav-app-switcher`): Databricks-style
    9-dot `nav-icon` after Close/Save. Opens `.ob-app-switcher-menu` as a vertical
    list (icon + title + subtitle + check) for Context / Ontology / Graph /

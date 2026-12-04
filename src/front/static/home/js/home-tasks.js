@@ -1,9 +1,9 @@
 /**
- * Home → My tasks tab
+ * My tasks pane of the shared Contexts / My tasks popup (global/js/registry-modal.js).
  *
  * Review worklist + tasks assigned to the current user. The tab is always
- * visible; an empty state is shown when there is nothing to do. Reloads each
- * time the tab is opened (``sidebarSectionChanged`` with section ``tasks``).
+ * visible; an empty state is shown when there is nothing to do. The popup calls
+ * ``window.loadHomeTasks()`` each time the tab is opened.
  *
  * Data source: GET /review/my-tasks (see ReviewService.my_tasks).
  */
@@ -11,9 +11,7 @@
     'use strict';
 
     document.addEventListener('DOMContentLoaded', loadTasks);
-    document.addEventListener('sidebarSectionChanged', (e) => {
-        if (e.detail?.section === 'tasks') loadTasks();
-    });
+    window.loadHomeTasks = loadTasks;
 
     async function loadTasks() {
         const container = document.getElementById('homeTasksContainer');

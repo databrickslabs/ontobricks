@@ -15,12 +15,13 @@ from pathlib import Path
 _FRONT = Path(__file__).resolve().parents[3] / "src" / "front"
 _HOME = _FRONT / "templates" / "home.html"
 _MENU = _FRONT / "config" / "menu_config.json"
+_REGISTRY_MODAL = _FRONT / "templates" / "partials" / "registry" / "_registry_modal.html"
 
 
 def test_home_is_the_registry_tabs_without_gateway():
     html = _HOME.read_text(encoding="utf-8")
     assert 'id="homeTabs"' in html
-    assert "partials/registry/_registry_domains.html" in html
+    assert "partials/registry/_registry_domains.html" in _REGISTRY_MODAL.read_text(encoding="utf-8")
     assert 'id="domainGateway"' not in html
     assert "workflow-card" not in html
     assert 'id="classCount"' not in html
@@ -50,7 +51,7 @@ def test_home_has_centered_databrickslabs_credit_at_bottom():
     assert "100% powered by" in credit
     # Sits after the resources strip, before the modals.
     assert credit_start > html.index('class="home-resources"')
-    assert credit_start < html.index('id="homeRegistryModal"')
+    assert credit_start < html.index('partials/registry/_registry_modal.html')
     assert ".home-labs-credit" in (
         _FRONT / "static" / "home" / "css" / "home.css"
     ).read_text(encoding="utf-8")
@@ -113,7 +114,7 @@ def test_home_has_only_contexts_and_tasks_tiles_and_popup_sections():
     assert 'id="home-modal-tab-bridges"' not in html
     assert 'id="home-pane-bridges"' not in html
     assert 'data-home-section="bridges"' not in html
-    modal = html[html.index('id="homeRegistryModal"'):]
+    modal = _REGISTRY_MODAL.read_text(encoding="utf-8")
     assert "_registry_bridges.html" not in modal
 
     js = _HOME_JS.read_text(encoding="utf-8")
@@ -130,7 +131,7 @@ def test_home_shows_the_bridges_canvas_directly_under_the_tiles():
     include = html.index("partials/registry/_registry_bridges.html")
     assert html.index('id="homeTabs"') < include
     assert include < html.index('class="home-resources"')
-    assert include < html.index('id="homeRegistryModal"')
+    assert include < html.index('partials/registry/_registry_modal.html')
 
     partial = _BRIDGES.read_text(encoding="utf-8")
     assert 'id="homeBridges"' in partial

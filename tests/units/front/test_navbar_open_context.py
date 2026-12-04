@@ -80,33 +80,41 @@ def test_domain_open_is_whitelisted_for_navbar_dispatch():
     assert "domainOpen: true" in _read(BASE_UI_HANDLERS)
 
 
-def test_domain_open_shows_contexts_popup_in_place_without_save_prompt():
+def test_domain_open_uses_the_shared_popup_without_save_prompt():
     source = _read(NAVBAR_JS)
     body = source.split("async function domainOpen()", 1)[1].split("\n}\n", 1)[0]
-    # No redirect: the popup is fetched and shown on the current page.
+    # The same popup as Home, opened in place: no redirect, no close flow.
     assert "window.location" not in body
-    assert "fetch('/registry/contexts-popup'" in body
-    assert "getOrCreateInstance(modalEl).show()" in body
-    assert "window.loadRegistryDomains(true)" in body
+    assert "await window.openRegistryModal('domains');" in body
     assert "showCloseDomainDialog" not in body
     assert "closeCurrentDomain" not in body
     assert "closeDomainSession" not in body
     assert "window.domainOpen = domainOpen;" in source
 
 
-def test_contexts_popup_route_serves_the_list_fragment():
+def test_shared_popup_is_served_as_the_home_partial():
     route = _read(REPO_ROOT / "src/front/routes/registry.py")
-    assert '@router.get("/contexts-popup"' in route
-    assert "partials/registry/_contexts_popup.html" in route
+    assert '@router.get("/modal"' in route
+    assert "partials/registry/_registry_modal.html" in route
     fragment = _read(
-        REPO_ROOT / "src/front/templates/partials/registry/_contexts_popup.html"
+        REPO_ROOT / "src/front/templates/partials/registry/_registry_modal.html"
     )
-    assert 'id="contextsPopupModal"' in fragment
-    # registry.js renders the rows into this container.
-    assert 'id="registryDomainsList"' in fragment
-    # Header actions bound only on Home are not in the popup.
-    assert "btnExportDomains" not in fragment
-    assert "btnHomeNewDomain" not in fragment
+    # Same markup as Home: switcher, both panes, list and Export / Import.
+    assert 'id="homeRegistryModal"' in fragment
+    domains = _read(REPO_ROOT / "src/front/templates/partials/registry/_registry_domains.html")
+    assert 'id="registryDomainsList"' in domains
+    assert 'id="home-pane-tasks"' in fragment
+    assert "partials/registry/_registry_domains.html" in fragment
+    assert "_export_obx_modal.html" in fragment
+    assert "_import_obx_modal.html" in fragment
+
+
+def test_home_and_top_bar_share_one_popup_opener():
+    registry_modal = _read(REPO_ROOT / "src/front/static/global/js/registry-modal.js")
+    home_js = _read(REPO_ROOT / "src/front/static/home/js/home.js")
+    assert "window.openRegistryModal = async function" in registry_modal
+    assert "window.openRegistryModal(section)" in home_js
+    assert "fetch('/registry/modal'" in registry_modal
 
 
 def test_open_and_close_share_the_bare_chrome_icon_styles():

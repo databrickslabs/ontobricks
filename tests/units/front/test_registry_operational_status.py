@@ -7,10 +7,11 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 REGISTRY_JS = REPO_ROOT / "src/front/static/registry/js/registry.js"
 DOMAINS_HTML = REPO_ROOT / "src/front/templates/partials/registry/_registry_domains.html"
 HOME_TEMPLATE = REPO_ROOT / "src/front/templates/home.html"
+REGISTRY_MODAL = REPO_ROOT / "src/front/templates/partials/registry/_registry_modal.html"
 
 
 def test_registry_status_lives_in_the_home_card_header():
-    home = HOME_TEMPLATE.read_text(encoding="utf-8")
+    home = REGISTRY_MODAL.read_text(encoding="utf-8")
     domains = DOMAINS_HTML.read_text(encoding="utf-8")
     header = home.split('id="homeTabContent"', 1)[0]
     assert 'id="registryStatus"' in header
