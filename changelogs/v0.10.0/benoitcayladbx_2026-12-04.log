@@ -1,0 +1,33 @@
+## New contexts start with the Search cache off
+
+### Context
+The Search cache (adjacency, entity-search and property companions) was on by default
+for every new context, and stayed in `pending_refresh` until the first rebuild. It is
+now off by default for new contexts, so they read the live triple relation until the
+operator opts in from Context -> Configuration -> Backend. Existing contexts and
+imports are not changed: a stored context without the flag still resolves to on.
+
+### Changes
+1. src/back/objects/session/DomainSession.py
+   - `get_empty_domain()`: `graph_cache_enabled` is `False` and `graph_cache_state` is
+     `disabled` for new contexts. `normalize_graph_cache_enabled` keeps its `True`
+     fallback so legacy stored contexts keep the cache on. Turning the switch on
+     resolves the state to `pending_refresh` (Build or Refresh cache required).
+2. src/front/templates/partials/domain/_domain_information.html
+   - Search cache hint: off by default for new contexts (Virtual Graph note kept).
+3. tests/units/domain/test_domain_session.py
+   - New-context default is off/disabled; enabling it resolves to `pending_refresh`;
+     a legacy context without the flag stays on.
+4. docs/user-guide.md
+   - Backend table and feature list: Search cache is off by default for new contexts.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log (new)
+- src/back/objects/session/DomainSession.py
+- src/front/templates/partials/domain/_domain_information.html
+- tests/units/domain/test_domain_session.py
+- docs/user-guide.md
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13397 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Browser check not run.

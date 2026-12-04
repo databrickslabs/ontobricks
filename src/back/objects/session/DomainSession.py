@@ -94,11 +94,13 @@ def get_empty_domain() -> Dict[str, Any]:
                 # New domains default to view; missing values on import still
                 # normalise to table so legacy Lakehouse domains keep a copy.
                 "lakehouse_materialization": "view",
-                # Search companions (adj / entity-search / props). On until
-                # the operator turns the Backend switch off. New domains stay
-                # pending_refresh until the first successful rebuild.
-                "graph_cache_enabled": True,
-                "graph_cache_state": "pending_refresh",
+                # Search companions (adj / entity-search / props). New domains
+                # start with the cache OFF (live reads); the operator opts in
+                # with the Backend switch, which then requires a Build or
+                # Refresh cache (pending_refresh). Stored domains that predate
+                # the flag still resolve to ON via normalize_graph_cache_enabled.
+                "graph_cache_enabled": False,
+                "graph_cache_state": "disabled",
                 # UC Knowledge Pages curated for later Ontology Generate.
                 # Snapshots only (no body); empty means no page sources.
                 "knowledge_pages": [],

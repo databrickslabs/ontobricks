@@ -29,10 +29,15 @@ class TestGetEmptyDomain:
         data = get_empty_domain()
         assert data["domain"]["info"]["llm_endpoint_kind"] == ""
 
-    def test_default_search_cache_is_on_and_pending(self):
+    def test_default_search_cache_is_off_for_new_domains(self):
         info = get_empty_domain()["domain"]["info"]
-        assert info["graph_cache_enabled"] is True
-        assert info["graph_cache_state"] == "pending_refresh"
+        assert info["graph_cache_enabled"] is False
+        assert info["graph_cache_state"] == "disabled"
+
+    def test_legacy_domain_without_flag_keeps_search_cache_on(self):
+        from back.core.graphdb.search_cache import normalize_graph_cache_enabled
+
+        assert normalize_graph_cache_enabled(None) is True
 
     def test_default_registry(self):
         data = get_empty_domain()
@@ -574,9 +579,19 @@ class TestExportImport:
         """The Information picker defaults to Virtual Graph (no copy) for a brand-new domain."""
         assert domain_session.info["lakehouse_materialization"] == "view"
 
-    def test_new_session_search_cache_pending_until_rebuild(self, domain_session):
-        assert domain_session.info["graph_cache_enabled"] is True
-        assert domain_session.info["graph_cache_state"] == "pending_refresh"
+    def test_new_session_search_cache_is_off(self, domain_session):
+        assert domain_session.info["graph_cache_enabled"] is False
+        assert domain_session.info["graph_cache_state"] == "disabled"
+
+    def test_enabling_search_cache_on_new_session_requires_refresh(self, domain_session):
+        from back.core.graphdb.search_cache import normalize_graph_cache_state
+
+        state = normalize_graph_cache_state(
+            domain_session.info["graph_cache_state"],
+            enabled=True,
+            default_when_missing="pending_refresh",
+        )
+        assert state == "pending_refresh"
 
     def test_graph_cache_round_trip(self, domain_session):
         domain_session.info["graph_cache_enabled"] = False
