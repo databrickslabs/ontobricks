@@ -451,10 +451,11 @@
                                             <label for="lakebaseSyncTableMode" class="form-label small fw-semibold mb-1">Lakeflow schedule</label>
                                             <select class="form-select form-select-sm" id="lakebaseSyncTableMode">
                                                 <option value="snapshot" selected>Snapshot — full refresh on each Knowledge Graph build</option>
+                                                <option value="triggered">Incremental — sync only the triples that changed</option>
                                             </select>
                                             <div class="form-text small mt-1 mb-0 text-muted">
-                                                Snapshot is the only schedule that works here: the Lakeflow source is an R2RML view, which has no Change Data Feed.
-                                                Triggered and Continuous need CDF on a Delta table.
+                                                Incremental keeps a Change Data Feed copy of the triples in Unity Catalog. Each build then offers to send Lakebase only the added and removed rows or to recopy everything; Auto picks from the change count.
+                                                Switching recreates the synced table on the next build.
                                             </div>
                                         </div>
                                         <div class="col-12 col-lg-6">

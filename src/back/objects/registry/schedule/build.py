@@ -107,6 +107,16 @@ def _view_sql_for_graph_store(sql_text: str, store) -> str:
     return sql_text
 
 
+def _mapping_fingerprint(builder: Any, domain: Any) -> str:
+    """Same fingerprint as an interactive build, so the build dialog can compare."""
+    if domain is None:
+        return ""
+    from shared.config.constants import DEFAULT_BASE_URI
+
+    base_uri = (domain.ontology or {}).get("base_uri", DEFAULT_BASE_URI)
+    return builder.mapping_fingerprint(domain.get_r2rml() or "", base_uri)
+
+
 def _apply_synced_pipeline(
     store,
     src,
@@ -147,14 +157,21 @@ def _apply_synced_pipeline(
         synced_uc,
         task_log_prefix=f"Scheduled build [{domain_name}]",
     )
-    mgr.ensure(
-        synced_uc,
-        source_table_full_name=view_table,
-        primary_key_columns=builder.lakeflow_primary_key(),
-        sync_mode=store.sync_table_mode,
+    # Free the ``_sync`` name before registering (same as an interactive build).
+    store.drop_app_owned_sync_artifacts_if_present(graph_name)
+    sync_source = builder.lakeflow_sync_source(
+        src,
+        view_table,
+        store.sync_table_mode,
+        fingerprint=_mapping_fingerprint(builder, domain),
     )
+    synced_uc = getattr(sync_source.register(mgr, synced_uc), "name", None) or synced_uc
     store.ensure_synced_companion(graph_name)
-    state = mgr.trigger_and_wait(synced_uc, timeout_s=store.sync_timeout_s)
+    state = mgr.trigger_and_wait(
+        synced_uc,
+        timeout_s=store.sync_timeout_s,
+        full_refresh=sync_source.full_refresh,
+    )
     logger.info(
         "Scheduled build [%s]: synced table %s state=%s",
         domain_name,

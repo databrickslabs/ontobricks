@@ -278,7 +278,7 @@ global warehouse).
 | `schema` | string | `ontobricks_graph` | Postgres schema for graph triple tables. Overridden by the Registry Volume schema when Settings → Registry resolves a non-empty triplet. |
 | `database` | string | injected `PGDATABASE` | Postgres database name — overrides the Apps-injected value. |
 | `sync_mode` | string | omitted → `app_managed` at runtime; Settings proposes `managed_synced` | Write mode: `managed_synced` (Lakeflow, Settings default) or `app_managed` (direct COPY). Workspaces that never save the key keep `app_managed`. |
-| `sync_table_mode` | string | `snapshot` | Lakeflow schedule. Only `snapshot` is valid: the source is an R2RML view (no CDF). Legacy `triggered` / `continuous` values are coerced to `snapshot`. |
+| `sync_table_mode` | string | `snapshot` | Lakeflow schedule. `snapshot` copies every triple of the R2RML view on each build. `triggered` (shown as **Incremental**) MERGEs the view into a Change Data Feed Delta table `<view>_cdf` and syncs only the changed rows. `continuous` is coerced to `triggered`. |
 | `sync_timeout_s` | int | `600` | Max seconds to wait for a Lakeflow sync run to complete. |
 | `sync_uc_catalog` | string | *(auto-detected)* | UC catalog for synced table registration. Auto-detected from Registry settings / `ONTOBRICKS_SYNC_UC_CATALOG` / `domain.delta.catalog`. |
 
@@ -1598,8 +1598,34 @@ Postgres **synced table** in lock-step with the R2RML view, and the app
 only orchestrates. Reasoning + cohort writes (small volumes) keep their
 direct PG path through a writable **companion table**; readers see both
 via a **UNION view** with the legacy table name, so SPARQL / KG search
-code is unchanged. Triggered and Continuous Lakeflow schedules are not
-offered: the source is a view and has no Change Data Feed.
+code is unchanged.
+
+The Lakeflow schedule is a choice (`sync_table_mode`, `LakeflowSyncSource`):
+
+- **Snapshot** (default) syncs straight from the R2RML view; every build
+  recopies all triples.
+- **Incremental** (`triggered`) MERGEs the view into `<view>_cdf`, a Delta
+  table with Change Data Feed keyed on the synced-table primary key. Each
+  build then refreshes the pipeline one of three ways, chosen in the build
+  dialog (`POST /dtwin/sync/start` body `sync_refresh`; scheduled and API
+  builds use `auto`):
+  - `incremental` — no `full_refresh`: Lakebase receives only the inserted
+    and deleted rows.
+  - `full` — `full_refresh`: every row is recopied.
+  - `auto` (default) — full when the MERGE changed at least half of the
+    rows, incremental otherwise. A new `<view>_cdf` always loads fully.
+- Measured on Lakebase Autoscaling (10M triples, 4–16 CU, 2026-12-03): an
+  incremental refresh took 42 s at 0.1% change, 46 s at 1%, 51 s at 5% and
+  63 s at 20%; a full refresh about 145 s whatever changed. A full refresh
+  of the triggered table (157 s) is as fast as a snapshot, so one table
+  serves both kinds.
+- The build dialog (`GET /dtwin/sync/refresh-plan`) shows whether the
+  mapping changed since the last build — the build stores a fingerprint of
+  the R2RML and base URI as the `ontobricks.mapping_fingerprint` property
+  of `<view>_cdf` — and the inserted/deleted counts of the last MERGE.
+- A synced table cannot change source or schedule in place: when the
+  registration does not match the selected mode, the build deletes and
+  recreates it. Going back to Snapshot also drops `<view>_cdf`.
 
 #### Postgres layout per graph version
 
@@ -1622,7 +1648,7 @@ uniform 5-column shape.
   "schema": "ontobricks_graph",         // fallback PG schema only when Registry has no Volume schema
   "database": "appdb",                   // PG database (overrides PGDATABASE)
   "sync_mode": "managed_synced",         // Settings proposes this; omitted still means app_managed at runtime
-  "sync_table_mode": "snapshot",         // snapshot only (views have no CDF; triggered/continuous are coerced)
+  "sync_table_mode": "snapshot",         // or "triggered" (incremental, via <view>_cdf with CDF)
   "sync_timeout_s": 600,                  // wait deadline for a sync run
   "sync_uc_catalog": "main"              // UC catalog for synced table registration (optional override)
 }

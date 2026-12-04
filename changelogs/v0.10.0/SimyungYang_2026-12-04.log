@@ -1,0 +1,77 @@
+## Lakebase managed sync: incremental Lakeflow refresh, chosen per build (Auto / Incremental / Full)
+
+Context: managed sync recopied every triple on each build. The synced table
+read the R2RML view, which has no Change Data Feed, so only the Snapshot
+schedule could run; a rebuild that changes a few triples still moved all of
+them into Lakebase.
+
+Measured on Lakebase Autoscaling (10M triples, 4-16 CU): an incremental
+(triggered) refresh took 42 s at 0.1% changed rows, 46 s at 1%, 51 s at 5%
+and 63 s at 20%; a full refresh took about 145 s whatever changed. A full
+refresh of the triggered table (157 s) matched a snapshot, so one triggered
+table serves both kinds. After incremental refreshes the source and the
+Lakebase table matched (row count and checksums), and a table-property
+change on the source did not break the change feed. Deleting a synced table
+through the Postgres API also drops its Postgres table, so the same name can
+be recreated at once.
+
+A live build that switched a domain from app-managed to managed sync failed
+at the adjacency rebuild: the leftover app-managed `_sync` table pushed the
+registration onto the ghost fallback name `_sync_b`, which adjacency and the
+asserted-triple reads do not follow, and the table was dropped only in step 5.
+
+Changes:
+1. src/back/core/graphdb/lakebase/LakeflowSyncSource.py (new)
+   Prepares the synced-table source per `sync_table_mode`. Snapshot syncs the view and drops a leftover `<view>_cdf`. Incremental MERGEs the view into `<view>_cdf` (Delta, Change Data Feed on, keyed on the synced-table primary key: insert new triples, delete vanished ones), reads the inserted/deleted counts from the Delta history, and stores a mapping fingerprint as the `ontobricks.mapping_fingerprint` table property. `full_refresh` follows the build's choice: `auto` goes full at 50% changed rows, a new change-feed table always loads fully. `register()` recreates a registration made for the other source or schedule and waits for the delete to finish first. `last_build_summary()` feeds the build dialog.
+2. src/back/core/graphdb/lakebase/Base.py
+   `normalize_sync_table_mode` accepts `triggered`; `continuous` is coerced to `triggered`. Adds `SYNC_TABLE_SNAPSHOT` / `SYNC_TABLE_TRIGGERED`.
+3. src/back/core/graphdb/lakebase/SyncedTableManager.py
+   `trigger_refresh` and `trigger_and_wait` take `full_refresh` (default True).
+4. src/back/core/graphdb/lakebase/Builder.py
+   `lakeflow_sync_source`, `mapping_fingerprint` and `sync_refresh_plan`, so callers outside `graphdb/` keep going through the builder capability.
+5. src/back/core/graphdb/engine_config.py
+   `SYNC_REFRESH_*` choices and `normalize_sync_refresh`.
+6. src/back/objects/digitaltwin/build/_build_pipeline.py
+   Step 3 drops app-owned `_sync` artifacts before registering (was step 5) and registers through `LakeflowSyncSource`; step 5 refreshes with its `full_refresh` and names the refresh kind and counts in the progress text.
+7. src/back/objects/registry/schedule/build.py
+   Scheduled builds drop app-owned artifacts before registering, record the same fingerprint, follow a fallback synced-table name and run with `auto`.
+8. src/back/objects/digitaltwin/build/TwinSyncRefreshPlan.py (new), src/api/routers/internal/dtwin.py
+   `GET /dtwin/sync/refresh-plan` returns the choices, the mapping-changed hint and the last MERGE counts; `POST /dtwin/sync/start` takes `sync_refresh`.
+9. src/back/objects/digitaltwin/DigitalTwin.py, src/back/objects/digitaltwin/TwinBackgroundTasks.py
+   Pass `sync_refresh` to the build pipeline.
+10. src/front/static/query/js/query-sync.js
+    Build asks for the refresh (Auto recommended) with the hints; skipped when the sync is not incremental.
+11. src/front/templates/settings.html, src/front/static/config/js/settings.js
+    Lakeflow schedule offers Incremental.
+12. docs/backend.md, docs/architecture.md, docs/deployment.md, docs/user-guide.md
+    Both schedules, the per-build choice and the measurements.
+
+Modified files:
+- src/back/core/graphdb/lakebase/LakeflowSyncSource.py (new)
+- src/back/core/graphdb/lakebase/Base.py
+- src/back/core/graphdb/lakebase/Builder.py
+- src/back/core/graphdb/lakebase/SyncedTableManager.py
+- src/back/core/graphdb/lakebase/__init__.py
+- src/back/core/graphdb/engine_config.py
+- src/back/objects/digitaltwin/build/TwinSyncRefreshPlan.py (new)
+- src/back/objects/digitaltwin/build/__init__.py
+- src/back/objects/digitaltwin/build/_build_pipeline.py
+- src/back/objects/digitaltwin/__init__.py
+- src/back/objects/digitaltwin/DigitalTwin.py
+- src/back/objects/digitaltwin/TwinBackgroundTasks.py
+- src/back/objects/registry/schedule/build.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/query/js/query-sync.js
+- src/front/static/config/js/settings.js
+- src/front/templates/settings.html
+- docs/backend.md, docs/architecture.md, docs/deployment.md, docs/user-guide.md
+- tests/units/core/test_lakeflow_sync_source.py (new)
+- tests/units/dtwin/test_twin_sync_refresh_plan.py (new)
+- tests/units/core/test_synced_table_manager.py
+- tests/units/dtwin/test_build_pipeline_streaming.py
+- tests/units/dtwin/test_twin_background_tasks.py
+- tests/units/front/test_settings_lakebase_sync_defaults.py
+- tests/units/graphdb/test_graph_engine_config_keys.py
+- tests/units/settings/test_graph_engine_config.py
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12790 passed, 336 skipped, 8 deselected, 2 xfailed

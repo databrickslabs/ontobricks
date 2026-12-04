@@ -27,6 +27,7 @@ from back.objects.digitaltwin.explorer.TwinOntologyGroups import TwinOntologyGro
 from back.objects.digitaltwin.query.TwinSparqlTranslate import TwinSparqlTranslate
 from back.objects.digitaltwin.build.TwinLakehouseBuild import TwinLakehouseBuild
 from back.objects.digitaltwin.build.TwinInferredMaterialize import TwinInferredMaterialize
+from back.objects.digitaltwin.build.TwinSyncRefreshPlan import TwinSyncRefreshPlan
 from back.objects.digitaltwin.TwinGraphStats import TwinGraphStats
 from back.objects.digitaltwin.node.NodeContextService import NodeContextService
 from back.objects.digitaltwin.node.NodeBusinessRuleService import NodeBusinessRuleService
@@ -64,6 +65,7 @@ __all__ = [
     "TwinMapping",
     "TwinOntologyGroups",
     "TwinSparqlTranslate",
+    "TwinSyncRefreshPlan",
     "TwinNeighborTriples",
     "TwinResolve",
     "TwinStoreCache",

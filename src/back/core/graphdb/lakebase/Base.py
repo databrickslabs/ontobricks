@@ -56,33 +56,35 @@ def validate_graph_schema(name: str) -> str:
 
 
 _ALLOWED_SYNC_MODES = ("app_managed", "managed_synced")
-_LEGACY_UNSUPPORTED_SYNC_TABLE_MODES = frozenset({"triggered", "continuous"})
+SYNC_TABLE_SNAPSHOT = "snapshot"
+SYNC_TABLE_TRIGGERED = "triggered"
+_SYNC_TABLE_MODES = (SYNC_TABLE_SNAPSHOT, SYNC_TABLE_TRIGGERED)
 
 
 def normalize_sync_table_mode(value: Any = None) -> str:
-    """Return the Lakeflow schedule OntoBricks can run against an R2RML view.
+    """Return the Lakeflow schedule: ``snapshot`` (default) or ``triggered``.
 
-    Triggered and Continuous need Change Data Feed. The mapped source is a
-    Unity Catalog view, so only Snapshot is valid. Legacy values are coerced.
+    Snapshot copies every triple of the R2RML view on each build. Triggered
+    syncs a Change Data Feed copy of the view (``LakeflowSyncSource``), so a
+    build only moves the rows that changed. ``continuous`` is coerced to
+    ``triggered``: the source only changes when a build runs.
     """
     if value is None:
-        return "snapshot"
+        return SYNC_TABLE_SNAPSHOT
     if not isinstance(value, str):
         raise ValueError("graph_engine_config.sync_table_mode must be a string")
     v = value.strip().lower()
-    if not v or v == "snapshot":
-        return "snapshot"
-    if v in _LEGACY_UNSUPPORTED_SYNC_TABLE_MODES:
+    if not v:
+        return SYNC_TABLE_SNAPSHOT
+    if v in _SYNC_TABLE_MODES:
+        return v
+    if v == "continuous":
         logger.warning(
-            "sync_table_mode=%r is not supported for R2RML views (no Change Data "
-            "Feed); using snapshot",
-            value,
+            "sync_table_mode='continuous' keeps a pipeline running between builds; "
+            "using triggered"
         )
-        return "snapshot"
-    raise ValueError(
-        "graph_engine_config.sync_table_mode must be snapshot "
-        "(triggered and continuous require CDF and cannot sync a view)"
-    )
+        return SYNC_TABLE_TRIGGERED
+    raise ValueError("graph_engine_config.sync_table_mode must be snapshot or triggered")
 
 
 def validate_engine_config_keys(config: Dict[str, Any]) -> Tuple[bool, str]:
@@ -96,9 +98,9 @@ def validate_engine_config_keys(config: Dict[str, Any]) -> Tuple[bool, str]:
       for Lakebase (Postgres ``search_path`` + UC synced-table middle segment).
     * ``sync_mode``        -- ``app_managed`` (runtime default when omitted) or
       ``managed_synced`` (what Settings proposes when the key is unset).
-    * ``sync_table_mode``  -- Lakeflow scheduling. Only ``snapshot`` is
-      supported (source is a view with no CDF). Legacy ``triggered`` /
-      ``continuous`` values are coerced to ``snapshot``.
+    * ``sync_table_mode``  -- Lakeflow scheduling: ``snapshot`` (default, full
+      copy per build) or ``triggered`` (incremental, from a Change Data Feed
+      copy of the view). ``continuous`` is coerced to ``triggered``.
     * ``sync_timeout_s``   -- positive integer; how long to wait for a sync run.
     * ``sync_uc_catalog``  -- UC catalog where the synced table is registered;
       defaults to the snapshot Delta catalog used by the build pipeline.

@@ -225,6 +225,15 @@ class TestRefreshAndWait:
         )
         assert run_id == "run-1"
 
+    def test_trigger_refresh_without_full_refresh_applies_the_change_feed(self):
+        client = MagicMock()
+        client.database.get_synced_database_table.return_value = _synced(
+            pipeline_id="pid-42"
+        )
+        client.pipelines.start_update.return_value = SimpleNamespace(update_id="r")
+        _make_manager(client).trigger_refresh("cat.sch.tab", full_refresh=False)
+        assert client.pipelines.start_update.call_args.kwargs["full_refresh"] is False
+
     def test_trigger_refresh_raises_when_synced_missing(self):
         client = MagicMock()
         client.database.get_synced_database_table.return_value = None
