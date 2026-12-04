@@ -335,3 +335,28 @@ minted on the MasterOntology IRI.
 
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` -> 13450 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+---
+
+## Explorer: typed virtual entities keep their owning context and the Retrieve button
+
+### Context
+Since the build emits a type and a label for a virtual entity, its node has triples in the graph and
+is no longer a stub. The Explorer only flagged stub nodes as virtual, so the Entity Info showed the
+loaded context (Finance) instead of the owning one (masterontology) and the Attributes section had
+no "Retrieve from <context>" button, although the IRI was right.
+
+### Changes
+1. src/front/static/query/js/query-d3graph.js
+   - Finalize pass: any entity whose IRI is under a virtual entity's source prefix is flagged
+     `virtual` and gets the class URI, whether or not it has triples.
+2. tests/units/front/test_graph_virtual_entity_nodes.py
+   - Contract test for the new flag.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/front/static/query/js/query-d3graph.js
+- tests/units/front/test_graph_virtual_entity_nodes.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13451 passed, 335 skipped, 8 deselected, 2 xfailed.

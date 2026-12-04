@@ -42,3 +42,14 @@ def test_virtual_node_carries_its_class_and_flag():
     assert "typeUri: virtualTarget ? virtualTarget.uri : undefined" in D3
     # the same-id attribute bridge must not decorate a virtual stub
     assert "entity.virtual || entity.hasRealLabel" in D3
+
+
+def test_typed_virtual_node_with_triples_is_flagged_virtual():
+    """The build emits a type and a label for a virtual entity, so its node has
+    triples and is not a stub any more: it must still be flagged virtual, or the
+    panel shows the local context and no "Retrieve from <context>" button."""
+    finalize = D3.split("// Pass 4: Finalize entities", 1)[1].split("// Apply Visual Search filters", 1)[0]
+    assert "virtualEntityForIri(entity.id)" in finalize
+    assert "entity.virtual = true;" in finalize
+    # the owning class stays reachable for the panel (Context row, Retrieve button)
+    assert "entity.typeUri = entity.typeUri || virtualOwner.uri;" in finalize

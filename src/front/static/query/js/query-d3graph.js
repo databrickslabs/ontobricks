@@ -776,6 +776,14 @@ async function buildGraph(results, columns) {
         
         // Also store the full type URI for filtering
         entity.typeUri = entity.typeUri || null;
+
+        // A virtual entity carries a type and a label under its source IRI, so its
+        // node has triples and is not a stub: flag it anyway (owning context, Retrieve).
+        const virtualOwner = virtualEntityForIri(entity.id);
+        if (virtualOwner) {
+            entity.virtual = true;
+            entity.typeUri = entity.typeUri || virtualOwner.uri;
+        }
         
         // Set default label from URI if not set
         if (!entity.label) {
