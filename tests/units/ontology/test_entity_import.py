@@ -204,7 +204,7 @@ class TestLinkToSource:
         assert result["linked"] == ["Address"]
         addr = _cls(target, "Address")
         assert addr["reference"] is True
-        assert addr["uri"] == "http://tgt.org/onto#Address"
+        assert addr["uri"] == f"{SRC}Address"
         assert addr["importedFrom"] == {
             "domain": "Sales", "version": "3", "uri": f"{SRC}Address",
             "instance_base": "http://src.org/onto/", "segment": "Address",
@@ -254,6 +254,89 @@ class TestLinkToSource:
         with pytest.raises(ValidationError):
             _link(target, links=["Ghost"])
         assert calls == []
+
+
+class TestLinkReplacesClassUri:
+    """A same-named local class converted to virtual takes the source class IRI."""
+
+    OLD = "http://tgt.org/onto#Customer"
+
+    def _populate(self, session):
+        session.ontology["constraints"] = [
+            {"type": "valueCheck", "className": self.OLD, "attributeName": "email"},
+            {"type": "valueCheck", "className": "http://tgt.org/onto#Address"},
+        ]
+        session.ontology["shacl_shapes"] = [
+            {"id": "s1", "target": {"class": self.OLD}, "nested": [self.OLD, "keep"]},
+        ]
+        session.ontology["cohort_rules"] = [{"name": "r", "classUri": self.OLD}]
+        session.assignment["entities"] = [
+            {"ontology_class": self.OLD, "sql_query": "SELECT 1"},
+            {"ontology_class": "http://tgt.org/onto#Address", "sql_query": "SELECT 2"},
+        ]
+        session.assignment["relationships"] = [
+            {"property": "http://tgt.org/onto#places", "source_class": self.OLD,
+             "target_class": "http://tgt.org/onto#Address", "sql_query": f"SELECT '{self.OLD}'"},
+        ]
+
+    def test_converted_class_takes_source_uri_and_reports_the_rename(self, target_with_customer):
+        result = _link(target_with_customer, links=["Customer"])
+        assert _cls(target_with_customer, "Customer")["uri"] == f"{SRC}Customer"
+        assert result["uri_renames"] == {self.OLD: f"{SRC}Customer"}
+
+    def test_references_are_rewritten_everywhere(self, target_with_customer):
+        self._populate(target_with_customer)
+        _link(target_with_customer, links=["Customer"])
+        new = f"{SRC}Customer"
+        onto = target_with_customer.ontology
+        assert onto["constraints"][0]["className"] == new
+        assert onto["constraints"][1]["className"] == "http://tgt.org/onto#Address"
+        assert onto["shacl_shapes"][0]["target"]["class"] == new
+        assert onto["shacl_shapes"][0]["nested"] == [new, "keep"]
+        assert onto["cohort_rules"][0]["classUri"] == new
+        entities = target_with_customer.assignment["entities"]
+        assert [e["ontology_class"] for e in entities] == [new, "http://tgt.org/onto#Address"]
+        rel = target_with_customer.assignment["relationships"][0]
+        assert (rel["source_class"], rel["target_class"]) == (new, "http://tgt.org/onto#Address")
+        assert rel["sql_query"] == f"SELECT '{self.OLD}'"  # only whole-value matches are rewritten
+
+    def test_import_provenance_is_never_rewritten(self, target_with_customer):
+        _cls(target_with_customer, "Customer")["importedFrom"] = {"domain": "Old", "uri": self.OLD}
+        _link(target_with_customer, links=["Customer"])
+        assert _cls(target_with_customer, "Customer")["importedFrom"]["domain"] == "Sales"
+        other = {"name": "Twin", "uri": "http://tgt.org/onto#Twin",
+                 "importedFrom": {"domain": "Old", "uri": self.OLD}}
+        target_with_customer.ontology["classes"].append(other)
+        _link(target_with_customer, links=["Customer"])
+        assert other["importedFrom"]["uri"] == self.OLD
+
+    def test_uri_is_kept_when_another_class_already_owns_the_source_uri(self, target_with_customer):
+        target_with_customer.ontology["classes"].append(
+            {"name": "Twin", "uri": f"{SRC}Customer", "label": "Twin"}
+        )
+        result = _link(target_with_customer, links=["Customer"])
+        assert _cls(target_with_customer, "Customer")["uri"] == self.OLD
+        assert result["uri_renames"] == {}
+
+    def test_second_import_is_a_no_op_for_uris(self, target_with_customer):
+        _link(target_with_customer, links=["Customer"])
+        result = _link(target_with_customer, links=["Customer"])
+        assert result["uri_renames"] == {}
+        assert _cls(target_with_customer, "Customer")["uri"] == f"{SRC}Customer"
+
+    def test_unlink_keeps_the_source_uri(self, target_with_customer):
+        _link(target_with_customer, links=["Customer"])
+        EntityImport(target_with_customer).unlink_reference("Customer")
+        assert _cls(target_with_customer, "Customer")["uri"] == f"{SRC}Customer"
+
+    def test_change_is_recorded_with_the_renames(self, target_with_customer, monkeypatch):
+        seen = {}
+        monkeypatch.setattr(
+            target_with_customer, "record_change",
+            lambda *a, **k: seen.update(k),
+        )
+        _link(target_with_customer, links=["Customer"])
+        assert seen["meta"]["uri_renames"] == {self.OLD: f"{SRC}Customer"}
 
 
 class TestVirtualAbsent:

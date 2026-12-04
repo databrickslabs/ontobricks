@@ -51,6 +51,12 @@
                     <label for="baseUri" class="form-label">Base URI</label>
                     <input type="text" class="form-control ob-form-readonly-muted" id="baseUri" value="" readonly disabled>
                     <small class="text-muted"><i class="bi bi-info-circle"></i> Managed in <a href="/domain/">Configuration</a>. This URI is the namespace for all ontology entities.</small>
+                    <div class="mt-2 ontology-edit-btn">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="alignIrisBtn"
+                                title="Move the entity and relationship IRIs minted under another namespace to the Base URI">
+                            <i class="bi bi-link-45deg me-1"></i> Align IRIs on Base URI
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Validation Status (auto-updated) -->

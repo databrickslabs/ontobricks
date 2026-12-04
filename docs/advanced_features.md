@@ -313,7 +313,9 @@ Implementation: `OntologyRdfExtras` (`CONSUMED_PREDICATES` +
   **Virtual**, keeps attributes/icon/description/parent, records
   `importedFrom`. Mappings, rules, constraints, and groups are **not** copied.
 - **Virtual** entities (per-entity choice on the same import) are created in this
-  context as reference classes, or convert the same-named local class. They are
+  context as reference classes, or convert the same-named local class, which then
+  takes the source class IRI (all references to the old IRI are rewritten; the
+  response and the change log carry `uri_renames`). They are
   read-only here and refuse an entity mapping. Relationships to and from them
   are created and mapped here. R2RML emits no TriplesMap for the reference class
   (an existing local entity mapping becomes inactive), keeps the relationship

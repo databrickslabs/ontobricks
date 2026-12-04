@@ -292,7 +292,7 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
    |------|------------|--------------|
    | **Copy** (default) | The name is free here | Adds a local copy that you map in this context. |
    | **Keep existing** (default) | The name already exists here (**Exists** badge) | Copies nothing; the existing entity is the endpoint of the imported relationships. |
-   | **Virtual** | Always | Adds a *reference* entity mapped in its source context (see [Virtual entities](#virtual-entities)). When the name already exists here, the local entity becomes the reference; if it was mapped, the modal warns that its local mapping becomes inactive (**Unlink** restores it). |
+   | **Virtual** | Always | Adds a *reference* entity mapped in its source context (see [Virtual entities](#virtual-entities)). When the name already exists here, the local entity becomes the reference and takes the IRI of the source entity (every mapping, constraint, SHACL shape and rule that used the old IRI is updated); if it was mapped, the modal warns that its local mapping becomes inactive (**Unlink** reactivates it and keeps the source IRI). Rebuild the graph afterwards so instance IRIs follow. |
    | **Rename** | The name already exists here | Copies the entity under a new name (prefilled with `<name>_<context>`). |
 
    The footer reads *N entities, N virtual entities and N relationships will be added*.
@@ -1717,7 +1717,7 @@ The **Global** tab in the Context → Configuration section contains the main co
 |-------|-------------|
 | **Context Name** | CamelCase, alphanumeric only (e.g. `MyOntologyContext`). Defaults to `NewContext`. Non-alphanumeric characters are stripped automatically and words are capitalized as you type. |
 | **Version** | Current version number with version selector. |
-| **Base URI** | The base namespace for all ontology entities. By default, auto-generated from `Settings → Default Base URI Domain / ContextName#`. Toggle the **Custom** switch to enter a custom URI. |
+| **Base URI** | The base namespace for all ontology entities. By default, auto-generated from `Settings → Default Base URI Domain / ContextName#`. Toggle the **Custom** switch to enter a custom URI. Changing it does not rewrite existing IRIs: use **Ontology Studio → General → Align IRIs on Base URI** to move them. |
 | **Description** | Free-text description of the context. |
 | **Author** | Automatically pre-filled with the current Databricks user email. Editable. |
 | **API / MCP** | Toggle **Expose via API & MCP** to make this context visible through the REST API (`/api/v1/domains`) and the MCP server. Disabled by default. Once exposed, the [MCP tab](#mcp-tab) narrows down which tools and ontology attachments the context actually publishes. |
@@ -2091,6 +2091,11 @@ Copied: ontology, mapping, settings and the parsed Knowledge Store documents. No
 graph and its caches (build the clone to create them), build and analytics history, comments, tasks,
 schedules, role assignments, and what-if scenarios. A name that already exists is refused. If the
 documents cannot be copied the clone is still created and a warning is shown.
+
+Entity and relationship IRIs are re-homed under the clone's Base URI (`<Base URI><LocalName>`), including
+those the source had minted in an older namespace such as `https://ontobricks.com/ontology#`. External
+vocabularies and entities linked to or copied from another context keep their IRI. The response reports
+the count as `iris_aligned`.
 
 API: `POST /settings/registry/domains/{name}/clone` (admin) with
 `{"new_name", "version", "base_uri", "base_uri_auto"}`.
@@ -3449,6 +3454,7 @@ check runs, then one gauge per dimension (completeness, cardinality, uniqueness,
 - **Duplicate context names**: Save to registry is blocked when the sanitized name already exists (`/domain/check-name` + guard on **Save**); inline validation clears when the name is cleared or the check errors.
 - **Navbar context identity**: Top bar name/version invalidate cached `/navbar/state` (and related caches) after domain mutations so reloads and navigations do not show stale labels for up to 15 seconds.
 - **Import/Export**: Import OWL (Turtle, RDF/XML, JSON-LD) and RDFS ontologies, import industry-standard ontologies (FIBO, CDISC, IOF, HL7 FHIR R4/R4B/R5), import/export R2RML mappings, and export OWL as Turtle or JSON-LD.
+- **Align IRIs on Base URI**: Ontology Studio → General previews, then moves the entity and relationship IRIs minted under another namespace (e.g. after a clone) under the context Base URI and points each virtual entity back at the IRI of its source class, updating mappings and rules. `POST /ontology/align-iris` (`{"dry_run": true}` to preview).
 - **Clone a Context**: Admins can clone a chosen version of a context into a new context (v1, DRAFT) from **Registry → Browse**, with a new name and Base URI (URIs rewritten); ontology, mapping, settings and documents are copied, the graph is not.
 - **Registry OBX Export/Import**: Export one or more registry domains to a portable `.obx` file directly from **Registry → Browse** with per-domain version-mode selection (Latest / Active / All / Choose). Import with per-domain selection checkboxes plus conflict resolution (Skip / Add missing versions / Rename). Existing local versions are never replaced; the highest newly written version starts as DRAFT. An integer `format_version` field ensures backward compatibility as the format evolves.
 - **GitHub Repository Mirror**: One GitHub repository per instance (**Settings → GitHub**) receives a commit on every registry save, organised by domain and version, with the OWL and R2RML Turtle files next to the JSON sources (ontology, rules, mappings, layouts, options). Restore with **Import → Load from GitHub repository**. See [Configuration → GitHub](#configuration--github-repository-mirror).

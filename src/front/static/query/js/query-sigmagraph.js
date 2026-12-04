@@ -1673,7 +1673,6 @@ var SigmaGraph = (function () {
         }
 
         var esc = (typeof escapeHtml === 'function') ? escapeHtml : _esc;
-        var truncUri = (typeof truncateUri === 'function') ? truncateUri : function (u) { return u; };
         var icon = (typeof getEntityIcon === 'function') ? getEntityIcon(entity) : (attrs.icon || '📦');
         var displayLabel = (typeof getDisplayLabel === 'function') ? getDisplayLabel(entity) : (entity.label || _extractLocalName(nodeId));
 
@@ -1782,7 +1781,7 @@ var SigmaGraph = (function () {
             '<span class="entity-detail-icon">' + ontologyTypeEmoji + '</span>' +
             '<div class="entity-detail-title">' +
             '<h6>' + esc(displayLabel) + '</h6>' +
-            '<small title="' + esc(entity.id) + '">' + esc(truncUri(entity.id)) + '</small>' +
+            '<small title="' + esc(entity.id) + '">' + esc(entity.id) + '</small>' +
             '</div></div>';
 
         var _secIdx = 0;

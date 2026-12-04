@@ -17,6 +17,7 @@ from back.objects.ontology.Editor import Editor
 from back.objects.ontology.EntityImport import EntityImport
 from back.objects.ontology.Groups import Groups
 from back.objects.ontology.Import import IndustryKind, Import
+from back.objects.ontology.IriAlignment import IriAlignment
 from back.objects.ontology.Owl import Owl
 from back.objects.ontology.Rules import Rules
 from back.core.w3c.shacl.constants import QUALITY_CATEGORIES  # noqa: F401
@@ -497,6 +498,9 @@ class Ontology:
             source, names, renames,
             source_domain=source_domain, source_version=source_version, links=links,
         )
+
+    def align_iris(self, *, dry_run: bool = False) -> Dict[str, Any]:
+        return IriAlignment(self._domain).align(dry_run=dry_run)
 
     def unlink_entity_reference(self, name: str) -> Dict[str, Any]:
         return EntityImport(self._domain).unlink_reference(name)

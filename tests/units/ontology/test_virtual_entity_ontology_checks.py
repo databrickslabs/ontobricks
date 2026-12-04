@@ -150,7 +150,7 @@ class TestChangeLog:
 
 class TestEditAndDeleteGuards:
     def test_unlinked_class_can_be_edited_again(self, target):
-        uri = f"{TGT}Address"
+        uri = f"{SRC}Address"  # a converted class takes the source IRI
         _import(target, links=["Address"])
         with pytest.raises(ValidationError):
             Editor(target).update_class({"uri": uri, "name": "Address", "label": "Delivery"})
@@ -165,7 +165,7 @@ class TestEditAndDeleteGuards:
         _import(target, links=["Address"])
         with pytest.raises(ValidationError, match="Sales"):
             Editor(target).update_class(
-                {"uri": f"{TGT}Address", "name": "Address", "label": "X", "reference": False}
+                {"uri": f"{SRC}Address", "name": "Address", "label": "X", "reference": False}
             )
         assert _cls(target, "Address")["reference"] is True
 
@@ -174,7 +174,8 @@ class TestEditAndDeleteGuards:
             {"ontology_class": f"{TGT}Address", "sql_query": "SELECT 1", "id_column": "id"}
         ]
         _import(target, links=["Address"])
-        result = Editor(target).delete_class_by_uri(f"{TGT}Address")
+        assert target.assignment["entities"][0]["ontology_class"] == f"{SRC}Address"
+        result = Editor(target).delete_class_by_uri(f"{SRC}Address")
         assert result["mapping_removed"] is True
         assert target.get_entity_mappings() == []
 
@@ -184,7 +185,7 @@ class TestEditAndDeleteGuards:
             {"base_uri": SRC, "classes": [{"name": "Address", "uri": f"{SRC}Address"}],
              "properties": []},
             target.ontology,
-            {"entities": [{"ontology_class": f"{TGT}Address"}]},
+            {"entities": [{"ontology_class": f"{SRC}Address"}]},
         )
         (address,) = catalog["entities"]
         assert address["exists"] is True

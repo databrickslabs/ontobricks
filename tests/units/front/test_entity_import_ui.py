@@ -160,3 +160,11 @@ def test_map_shows_reference_badge_top_left():
 def test_auto_assign_never_targets_reference_classes():
     js = (REPO_ROOT / "src/front/static/mapping/js/mapping-autoassign.js").read_text(encoding="utf-8")
     assert js.count("!c.reference") == 3
+
+
+def test_import_reports_iris_replaced_by_virtual_links():
+    """A converted class takes the source IRI: tell the user the graph must be rebuilt."""
+    js = JS.read_text(encoding="utf-8")
+
+    assert "result.uri_renames" in js
+    assert "rebuild the graph" in js.lower()

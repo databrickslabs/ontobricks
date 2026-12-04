@@ -19,6 +19,7 @@ from back.core.errors import (
     ValidationError,
 )
 from back.core.logging import get_logger
+from back.objects.ontology.IriAlignment import IriAlignment
 from back.objects.registry.DomainRename import DomainRename
 from back.objects.registry.RegistryService import RegistryService
 from back.objects.session.DomainSession import sanitize_domain_folder
@@ -113,7 +114,8 @@ class DomainCloner:
     ) -> Dict[str, Any]:
         """Clone ``source_folder`` @ ``source_version`` into context ``new_name``.
 
-        Returns ``{"folder", "name", "version", "documents_copied", "warnings"}``.
+        Returns ``{"folder", "name", "version", "documents_copied", "iris_aligned",
+        "warnings"}``.
         """
         name = self.validate_name(new_name)
         uri = self.validate_base_uri(base_uri)
@@ -148,6 +150,11 @@ class DomainCloner:
             doc, source_version, name, uri, base_uri_auto=base_uri_auto
         )
         self._finalize_doc(prepared, source_version)
+        # Prefix rewriting only moves IRIs under the source base; re-home the
+        # ones minted elsewhere (legacy defaults, older bases) under the new one.
+        aligned = IriAlignment.align_version_doc(
+            prepared, CLONE_VERSION, uri, old_base=old_base
+        )
 
         w_ok, w_msg = self._registry.write_version(
             target_folder, CLONE_VERSION, prepared
@@ -182,5 +189,6 @@ class DomainCloner:
             "name": name,
             "version": CLONE_VERSION,
             "documents_copied": copied,
+            "iris_aligned": len(aligned),
             "warnings": warnings,
         }

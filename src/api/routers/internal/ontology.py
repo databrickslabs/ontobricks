@@ -2049,6 +2049,24 @@ async def entity_import_unlink(
         return Ontology(domain).unlink_entity_reference(name)
 
 
+@router.post("/align-iris")
+async def align_iris(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Re-home the context's own class/relationship IRIs under its Base URI.
+
+    Body ``{"dry_run": true}`` only reports what would move.
+    """
+    with map_route_errors("Aligning IRIs failed", logger):
+        try:
+            data = await request.json()
+        except ValueError:
+            data = {}
+        domain = get_domain(session_mgr)
+        return Ontology(domain).align_iris(dry_run=bool((data or {}).get("dry_run")))
+
+
 # ===========================================
 # OWL File Operations (Unity Catalog)
 # ===========================================

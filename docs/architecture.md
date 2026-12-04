@@ -764,7 +764,7 @@ Copied entities also carry `importedFrom` (`domain`, `version`, `uri`) but no
 | Route | Call |
 |-------|------|
 | `GET /ontology/entity-import/domains/{domain_name}/catalog` | `EntityImport.build_catalog` — source entities/relationships from the latest registry version, flagged `exists` and `existing_mapped` (the same-named local class already has an active entity mapping) |
-| `POST /ontology/entity-import` | `EntityImport.import_entities(source, names, renames, links=…)` — `entities` are copied, `links` become reference classes (a same-named local class is converted, otherwise one is created); source relationships are imported when both endpoints resolve here and at least one is created by this import. An entity cannot be copied and linked at once, and linked entities cannot be renamed |
+| `POST /ontology/entity-import` | `EntityImport.import_entities(source, names, renames, links=…)` — `entities` are copied, `links` become reference classes (a same-named local class is converted and takes the source class IRI, with every reference to the old IRI rewritten and returned as `uri_renames`; otherwise one is created); source relationships are imported when both endpoints resolve here and at least one is created by this import. An entity cannot be copied and linked at once, and linked entities cannot be renamed |
 | `POST /ontology/entity-import/unlink` | `EntityImport.unlink_reference(name)` — drops `reference`, keeps `importedFrom`, so the class becomes local and mappable |
 
 Importing from the currently loaded context is refused.

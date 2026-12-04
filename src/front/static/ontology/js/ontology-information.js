@@ -9,6 +9,48 @@
 // Ontology name is readonly (derived from domain name lowercase).
 // No input listener needed — the value is set by loadOntologyFromSession.
 
+// Align IRIs on the Base URI: preview, confirm, apply.
+async function postAlignIris(dryRun) {
+    const response = await fetch('/ontology/align-iris', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        credentials: 'same-origin',
+        body: JSON.stringify({dry_run: dryRun})
+    });
+    const body = await response.json();
+    if (!response.ok || body.success === false) {
+        throw new Error([body.message, body.detail].filter(Boolean).join(': ') || 'Request failed');
+    }
+    return body;
+}
+
+document.getElementById('alignIrisBtn')?.addEventListener('click', async function() {
+    try {
+        const preview = await postAlignIris(true);
+        if (!preview.renamed) {
+            showNotification('All entity and relationship IRIs already use the Base URI.', 'info');
+            return;
+        }
+        const rows = Object.entries(preview.uri_renames)
+            .map(([from, to]) => `<div class="small text-break"><code>${escapeHtml(from)}</code><br>&rarr; <code>${escapeHtml(to)}</code></div>`)
+            .join('<hr class="my-1">');
+        const confirmed = await showConfirmDialog({
+            title: 'Align IRIs on Base URI',
+            messageHtml: `${preview.classes} entities and ${preview.properties} relationships/attributes will move under <code>${escapeHtml(preview.base_uri)}</code>. Mappings and rules are updated; rebuild the graph afterwards.`,
+            detailHtml: rows,
+            confirmText: 'Align',
+            icon: 'link-45deg'
+        });
+        if (!confirmed) return;
+        const result = await postAlignIris(false);
+        if (typeof loadOntologyFromSession === 'function') await loadOntologyFromSession();
+        if (typeof initOntologyMap === 'function') initOntologyMap();
+        showNotification(`${result.renamed} IRIs aligned on ${result.base_uri}. Rebuild the graph to refresh instance IRIs.`, 'success');
+    } catch (error) {
+        showNotification('Aligning IRIs failed: ' + error.message, 'error');
+    }
+});
+
 // Reset ontology
 document.getElementById('resetOntology')?.addEventListener('click', async function() {
     const confirmed = await showConfirmDialog({

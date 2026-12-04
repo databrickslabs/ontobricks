@@ -18,6 +18,7 @@ from back.core.logging import get_logger
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from back.core.w3c.r2rml.R2RMLGenerator import R2RMLGenerator
 from back.objects.ontology.ClassModel import ClassModel
+from back.objects.ontology.IriAlignment import IriAlignment
 
 if TYPE_CHECKING:
     from back.objects.session.DomainSession import DomainSession
@@ -373,8 +374,10 @@ class EntityImport:
         self._validate_renames(renames, existing)
         base = _uri_base(s.ontology.get("base_uri") or "")
         resolve = self._resolver(renames, existing, set(names) | set(links))
-        linked = self._link_classes(links, source_by_name, source, existing, classes,
-                                    base, resolve, source_domain, source_version)
+        linked, uri_renames = self._link_classes(
+            links, source_by_name, source, existing, classes,
+            base, resolve, source_domain, source_version,
+        )
         imported, skipped = self._import_classes(
             names, source_by_name, source, base, resolve,
             source_domain, source_version, classes,
@@ -386,6 +389,7 @@ class EntityImport:
         if imported or linked or relationships:
             s.ontology["classes"] = classes
             s.ontology["properties"] = properties
+            IriAlignment.apply_renames(s, uri_renames)
             s.clear_generated_content()
             s.record_change(
                 "entities_imported",
@@ -399,6 +403,7 @@ class EntityImport:
                     "source_version": source_version,
                     "entities": imported,
                     "linked": linked,
+                    "uri_renames": uri_renames,
                     "relationships": relationships,
                 },
             )
@@ -412,6 +417,7 @@ class EntityImport:
             "success": True,
             "imported": imported,
             "linked": linked,
+            "uri_renames": uri_renames,
             "skipped": skipped,
             "relationships": relationships,
             "skipped_relationships": skipped_relationships,
@@ -467,11 +473,17 @@ class EntityImport:
         resolve: Resolver,
         source_domain: str,
         source_version: str,
-    ) -> List[str]:
+    ) -> Tuple[List[str], Dict[str, str]]:
         """Make each virtual entity a reference class: convert the same-named local class,
-        or create it from the source entity when this context does not have it."""
+        or create it from the source entity when this context does not have it.
+
+        A converted class takes the source class IRI so both contexts name the
+        class alike. Returns the linked names and the ``{old: new}`` IRI renames
+        the caller must propagate to every reference (mappings, constraints, ...).
+        """
         by_name = {c["name"]: c for c in classes if c.get("name")}
         linked: List[str] = []
+        renames: Dict[str, str] = {}
         for name in links:
             src = source_by_name[name]
             local = by_name.get(existing.get(name.lower()))
@@ -480,6 +492,8 @@ class EntityImport:
                     src, name, source, base, resolve, source_domain, source_version
                 )
                 classes.append(local)
+            else:
+                renames.update(EntityImport._adopt_source_uri(local, src, classes))
             local["reference"] = True
             local["importedFrom"] = {
                 "domain": source_domain,
@@ -488,7 +502,25 @@ class EntityImport:
                 **_snapshot(source, src),
             }
             linked.append(local["name"])
-        return linked
+        return linked, renames
+
+    @staticmethod
+    def _adopt_source_uri(
+        local: Dict[str, Any], src: Dict[str, Any], classes: List[Dict[str, Any]]
+    ) -> Dict[str, str]:
+        """Give *local* the IRI of *src*; ``{old: new}`` when it changed, else ``{}``.
+
+        Kept as is when the source has no absolute IRI or when another local
+        class already owns it (two classes must never share an IRI).
+        """
+        new_uri = (src.get("uri") or "").strip()
+        old_uri = local.get("uri") or ""
+        if not new_uri.startswith(("http://", "https://")) or new_uri == old_uri:
+            return {}
+        if any(c is not local and c.get("uri") == new_uri for c in classes):
+            return {}
+        local["uri"] = new_uri
+        return {old_uri: new_uri} if old_uri else {}
 
     def _resolver(
         self, renames: Dict[str, str], existing: Dict[str, str], selected: set

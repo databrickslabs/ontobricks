@@ -296,6 +296,14 @@
                     + `${counted(result.relationships.length, 'relationship', 'relationships')}`,
                 'success'
             );
+            const renamed = Object.keys(result.uri_renames || {}).length;
+            if (renamed) {
+                showNotification(
+                    `${counted(renamed, 'class', 'classes')} now use the IRI of the source context. `
+                        + 'Rebuild the graph to refresh instance IRIs.',
+                    'info'
+                );
+            }
             const skipped = result.skipped.map(s => s.name)
                 .concat(result.skipped_relationships.map(s => s.name));
             if (skipped.length) {

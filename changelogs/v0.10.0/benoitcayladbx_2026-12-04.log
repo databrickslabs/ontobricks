@@ -152,3 +152,143 @@ SQL), and the UI shows "Triples: count not available" instead of an exact number
 - `uv run --frozen pytest -q -m "not scenario"` -> 13408 passed, 335 skipped, 8 deselected, 2 xfailed.
 - Live check (cache off): `/dtwin/sync/status?refresh=true` -> `has_data: true`; headless
   Chromium: Graph Explorer shows "Graph ready · Lakehouse" with the search panel, no gate.
+
+## Entity detail header shows the full IRI
+
+### Context
+In Graph Explorer, the entity detail header showed the IRI cut in the middle
+(`https://ontology.databric...e/Customer/CUST0000102`): `truncateUri` kept the first 25 and
+last 22 characters, which hid the namespace and made IRIs hard to read or copy. The header
+`<small>` already wraps (`word-break: break-all`), so the full IRI fits without truncation.
+The same report ("Anna Martin" returning one customer) is not a bug: the example data
+generator makes every customer name unique, so one match is the expected result.
+
+### Changes
+1. src/front/static/query/js/query-entity-details.js
+   - Header renders `escapeHtml(entity.id)` instead of `truncateUri(entity.id)`.
+   - Removed the now-unused `truncateUri` helper.
+2. src/front/static/query/js/query-sigmagraph.js
+   - Explorer node-details header renders the full IRI; removed the `truncUri` shim.
+3. tests/units/front/test_entity_detail_full_iri.py
+   - Contract tests: no `truncateUri`, full IRI in both headers, header keeps wrapping.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/front/static/query/js/query-entity-details.js
+- src/front/static/query/js/query-sigmagraph.js
+- tests/units/front/test_entity_detail_full_iri.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13411 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Virtual import: a converted local class takes the source class IRI
+
+### Context
+Importing an entity in Virtual mode when a same-named local class exists converted that class
+into a reference class but left its IRI untouched (e.g. Finance `Customer` stayed
+`https://databricks-ontology.com/Cust360Auto#Customer` after linking to `masterontology`).
+The spec had kept the local IRI on purpose; it is now amended so both contexts name the class
+alike. Instance IRIs were already minted under the source base; the built graph only follows
+after a rebuild.
+
+### Changes
+1. src/back/objects/ontology/EntityImport.py
+   - `_link_classes` returns `(linked, uri_renames)`; a converted class adopts the source IRI
+     through the new `_adopt_source_uri` (kept when the source IRI is not absolute, equal, or
+     already owned by another local class).
+   - New `_replace_uris` / `_apply_uri_renames`: every whole-value reference to the old IRI is
+     rewritten in the ontology (constraints, SHACL shapes, cohort and other rules, ...), the
+     mappings (`ontology_class`, `source_class`, `target_class`) and the design layout.
+     `importedFrom` is never rewritten.
+   - `import_entities` returns `uri_renames` and records it in the `entities_imported` change.
+2. src/front/static/ontology/js/ontology-entity-import.js
+   - Info notification when classes took the source IRI, asking to rebuild the graph.
+3. tests/units/ontology/test_entity_import.py
+   - New `TestLinkReplacesClassUri` (IRI adopted, references rewritten, provenance kept,
+     collision guard, idempotent re-import, Unlink keeps the source IRI, change-log meta);
+     updated the existing link snapshot test.
+4. tests/units/ontology/test_virtual_entity_ontology_checks.py
+   - Four edit/delete/catalog guard tests now address the converted class by the source IRI.
+5. tests/units/front/test_entity_import_ui.py
+   - Contract: the import reports replaced IRIs.
+6. docs/user-guide.md, docs/advanced_features.md, docs/architecture.md,
+   docs/superpowers/specs/2026-11-30-entity-import-link-to-source-design.md
+   - Document the new behavior and `uri_renames`.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/advanced_features.md
+- docs/architecture.md
+- docs/superpowers/specs/2026-11-30-entity-import-link-to-source-design.md
+- docs/user-guide.md
+- src/back/objects/ontology/EntityImport.py
+- src/front/static/ontology/js/ontology-entity-import.js
+- tests/units/front/test_entity_import_ui.py
+- tests/units/ontology/test_entity_import.py
+- tests/units/ontology/test_virtual_entity_ontology_checks.py
+
+### Notes
+- Existing contexts converted before this change keep their old IRI; importing the entity again
+  in Virtual mode applies the new behavior. No automatic migration.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13419 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+---
+
+## Align context IRIs on the Base URI (clone fix + Studio repair action)
+
+### Context
+Studio showed wrong IRIs in cloned contexts: the Finance context (cloned from cust360auto)
+kept `https://ontobricks.com/ontology#Payment` instead of `https://ontology.databricks.com/Finance#Payment`.
+Cloning only rewrote IRIs under the source Base URI prefix, and changing the Base URI in
+Configuration never rewrote stored IRIs.
+
+### Changes
+1. src/back/objects/ontology/IriAlignment.py (new)
+   - `plan()` computes `{old: new}` for the context's own classes/relationships minted in an
+     OntoBricks namespace (legacy defaults, previous base) and moves them to `{base}{LocalName}`.
+     External vocabularies, virtual/copied entities, imported-source namespaces and collisions are skipped.
+   - `align()` (session, with `dry_run`), `apply_renames()` (ontology + mappings + layout) and
+     `align_version_doc()` (clone).
+2. src/back/core/w3c/rdf_utils.py
+   - `replace_exact_uris` (moved from EntityImport, shared by import and alignment).
+3. src/back/objects/ontology/EntityImport.py
+   - Uses the shared helpers; behavior unchanged.
+4. src/back/objects/registry/DomainCloner.py
+   - Clone re-homes IRIs under the new Base URI; response gains `iris_aligned`.
+5. src/api/routers/internal/ontology.py, src/back/objects/ontology/Ontology.py,
+   src/back/objects/ontology/__init__.py
+   - `POST /ontology/align-iris` (`dry_run` supported) and `Ontology.align_iris`.
+6. src/front/templates/partials/ontology/_ontology_information.html,
+   src/front/static/ontology/js/ontology-information.js
+   - "Align IRIs on Base URI" button (General tab): preview, confirm, apply.
+7. tests: tests/units/ontology/test_iri_alignment.py, tests/units/api/test_align_iris_endpoint.py,
+   tests/units/front/test_align_iris_ui.py (new); tests/units/registry/test_domain_cloner.py (updated)
+8. docs/user-guide.md
+   - Documents the clone behavior and the repair action.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/user-guide.md
+- src/api/routers/internal/ontology.py
+- src/back/core/w3c/rdf_utils.py
+- src/back/objects/ontology/EntityImport.py
+- src/back/objects/ontology/IriAlignment.py
+- src/back/objects/ontology/Ontology.py
+- src/back/objects/ontology/__init__.py
+- src/back/objects/registry/DomainCloner.py
+- src/front/static/ontology/js/ontology-information.js
+- src/front/templates/partials/ontology/_ontology_information.html
+- tests/units/api/test_align_iris_endpoint.py
+- tests/units/front/test_align_iris_ui.py
+- tests/units/ontology/test_iri_alignment.py
+- tests/units/registry/test_domain_cloner.py
+
+### Notes
+- Virtual entities take back the IRI of their source class (`importedFrom.uri`) when aligning,
+  unless another class already owns it (follow-up: they were left on the cloned context's IRI).
+- After aligning, rebuild the graph so instance IRIs are regenerated.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13442 passed, 335 skipped, 8 deselected, 2 xfailed.

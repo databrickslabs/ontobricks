@@ -294,7 +294,7 @@ async function showEntityDetails(entity) {
             <span class="entity-detail-icon">${ontologyTypeEmoji}</span>
             <div class="entity-detail-title">
                 <h6>${escapeHtml(displayLabel)}</h6>
-                <small title="${escapeHtml(entity.id)}">${truncateUri(entity.id)}</small>
+                <small title="${escapeHtml(entity.id)}">${escapeHtml(entity.id)}</small>
             </div>
         </div>
         
@@ -820,11 +820,6 @@ function getEntityAttributes(entityId) {
     }
     
     return attributes;
-}
-
-function truncateUri(uri) {
-    if (!uri || uri.length <= 50) return uri;
-    return uri.substring(0, 25) + '...' + uri.substring(uri.length - 22);
 }
 
 function findMappingByType(entityType) {

@@ -78,6 +78,7 @@ def test_clone_rewrites_identity_and_writes_v1_draft():
         "name": "ClaimsCopy",
         "version": "1",
         "documents_copied": 2,
+        "iris_aligned": 0,
         "warnings": [],
     }
     reg.read_version.assert_called_once_with("claims", "3", include_simulations=False)
@@ -215,3 +216,32 @@ def test_service_requires_a_configured_registry():
             RegistryDomainSettings.clone_registry_domain_result(
                 "claims", "", "ClaimsCopy", "", True, MagicMock(), MagicMock()
             )
+
+
+def test_clone_re_homes_iris_minted_outside_the_source_base():
+    """Legacy / previous-base namespaces move under the clone's Base URI; externals stay."""
+    legacy = "https://ontobricks.com/ontology#"
+    fibo = "https://spec.edmcouncil.org/fibo/Party"
+    doc = _doc()
+    body = doc["versions"]["3"]
+    body["ontology"]["classes"] += [
+        {"name": "Payment", "uri": legacy + "Payment"},
+        {"name": "Party", "uri": fibo},
+    ]
+    body["ontology"]["properties"] = [
+        {"name": "amount", "uri": legacy + "amount", "type": "DatatypeProperty"}
+    ]
+    body["assignment"]["entities"].append({"ontology_class": legacy + "Payment"})
+    reg = _registry(doc=doc)
+    out = DomainCloner(reg).clone("claims", "3", "ClaimsCopy", NEW)
+
+    written = reg.write_version.call_args[0][2]["versions"]["1"]
+    classes = {c["name"]: c["uri"] for c in written["ontology"]["classes"]}
+    assert classes["Claim"] == NEW + "Claim"
+    assert classes["Payment"] == NEW + "Payment"
+    assert classes["Party"] == fibo
+    assert written["ontology"]["properties"][0]["uri"] == NEW + "amount"
+    assert [e["ontology_class"] for e in written["assignment"]["entities"]] == [
+        NEW + "Claim", NEW + "Payment",
+    ]
+    assert out["iris_aligned"] == 2
