@@ -360,3 +360,66 @@ no "Retrieve from <context>" button, although the IRI was right.
 
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` -> 13451 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+---
+
+## Virtual import links under the IRI the source class should have
+
+### Context
+Importing Agent from MasterOntology as Virtual into ContactCenter kept the IRI
+`https://databricks-ontology.com/ContactCenter#Agent`: MasterOntology's own Agent class still
+carried that clone leftover (Person has the same issue with a Cust360Auto IRI), and the import
+adopted the source IRI as is.
+
+### Changes
+1. src/back/objects/ontology/EntityImport.py
+   - `_source_iri_fixes()` plans the source's own stale IRIs with `IriAlignment.plan` and the link
+     uses the corrected IRI (`{source base}{LocalName}`) for both a converted local class and a new
+     virtual class; `importedFrom.uri` records it. Source IRIs in external namespaces are kept.
+2. tests/units/ontology/test_entity_import.py
+   - `TestLinkToSourceWithStaleSourceIri` (4 tests).
+3. docs/user-guide.md
+   - Virtual import mode mentions the corrected IRI.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/user-guide.md
+- src/back/objects/ontology/EntityImport.py
+- tests/units/ontology/test_entity_import.py
+
+### Notes
+- Replayed on the real MasterOntology: linking Agent into ContactCenter gives
+  `https://ontology.databricks.com/MasterOntology#Agent`.
+- Already-linked entities are fixed by importing them again in Virtual mode.
+- MasterOntology itself can be repaired with Align IRIs on Base URI (Ontology > General).
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13455 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Build says "Mapping not ready" although every mapping is green on a context with a virtual entity
+
+### Context
+ContactCenter linked Agent from MasterOntology (virtual). Agent kept its old local entity mapping
+(inactive), whose attribute mappings no longer cover every data property of the linked class.
+`Mapping.compute_mapping_gaps` counted those as "not assigned" attributes, so the Build readiness
+card showed "Not ready" while the Mapping graph was green (virtual entities are green).
+
+### Changes
+1. src/back/objects/mapping/Mapping.py
+   - `compute_mapping_gaps` no longer reports unmapped attributes for reference (virtual) classes,
+     even when a leftover local mapping exists.
+2. tests/units/mapping/test_virtual_entity_mapping_checks.py
+   - Removed the strict `xfail` on `test_leftover_local_mapping_does_not_report_attributes_of_a_virtual_entity`
+     (known gap, now fixed).
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/back/objects/mapping/Mapping.py
+- tests/units/mapping/test_virtual_entity_mapping_checks.py
+
+### Notes
+- Verified on the real ContactCenter session: `mapping_valid` goes from False
+  (`2 attribute(s) not assigned`: Agent First Name / Last Name) to True.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13456 passed, 335 skipped, 8 deselected, 1 xfailed (size budget re-checked after trimming the change).

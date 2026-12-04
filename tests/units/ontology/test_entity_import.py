@@ -535,3 +535,45 @@ class TestVirtualInheritance:
         assert EntityImport.virtual_parent_domains(self._ontology()) == {"Sales"}
         alone = {"classes": [self._ontology()["classes"][0]]}
         assert EntityImport.virtual_parent_domains(alone) == set()
+
+
+class TestLinkToSourceWithStaleSourceIri:
+    """A source class whose own IRI is not under its Base URI (clone leftovers) is linked
+    under the IRI it should have: ``{source base}{LocalName}``."""
+
+    STALE = "https://databricks-ontology.com/Elsewhere#"
+
+    def _stale_source(self):
+        source = _source()
+        for cls in source["classes"]:
+            if cls["name"] in ("Customer", "Address"):
+                cls["uri"] = f"{self.STALE}{cls['name']}"
+        return source
+
+    def test_existing_local_class_takes_the_corrected_source_iri(self, target_with_customer):
+        result = _link(target_with_customer, links=["Customer"], source=self._stale_source())
+        assert _cls(target_with_customer, "Customer")["uri"] == f"{SRC}Customer"
+        assert result["uri_renames"] == {"http://tgt.org/onto#Customer": f"{SRC}Customer"}
+
+    def test_iri_is_corrected_even_when_it_equals_the_local_one(self, target):
+        """The local class already carries the stale source IRI: it still moves."""
+        _cls(target, "Address")["uri"] = f"{self.STALE}Address"
+        result = _link(target, links=["Address"], source=self._stale_source())
+        assert _cls(target, "Address")["uri"] == f"{SRC}Address"
+        assert result["uri_renames"] == {f"{self.STALE}Address": f"{SRC}Address"}
+
+    def test_new_virtual_class_is_created_under_the_corrected_iri(self, target):
+        _link(target, links=["Customer"], source=self._stale_source())
+        customer = _cls(target, "Customer")
+        assert customer["uri"] == f"{SRC}Customer"
+        assert customer["importedFrom"]["uri"] == f"{SRC}Customer"
+
+    def test_source_iri_outside_known_namespaces_is_kept(self, target_with_customer):
+        source = _source()
+        _cls_in(source, "Customer")["uri"] = "https://spec.example.org/fibo/Customer"
+        _link(target_with_customer, links=["Customer"], source=source)
+        assert _cls(target_with_customer, "Customer")["uri"] == "https://spec.example.org/fibo/Customer"
+
+
+def _cls_in(ontology, name):
+    return next(c for c in ontology["classes"] if c["name"] == name)

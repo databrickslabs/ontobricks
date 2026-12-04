@@ -100,6 +100,16 @@ def _imported_uri(
     return target_base + name
 
 
+def _source_iri_fixes(source: Dict[str, Any]) -> Dict[str, str]:
+    """``{stale: corrected}`` IRIs of the source context's own classes.
+
+    A source class minted in another namespace (e.g. a cloned context never
+    re-homed) is linked under the IRI it should have in its own Base URI.
+    """
+    base = (source.get("base_uri") or "").strip()
+    return IriAlignment.plan(source, base) if base.startswith(("http://", "https://")) else {}
+
+
 def _normalized(source: Dict[str, Any]) -> Dict[str, Any]:
     """Deep copy of *source* with top-level datatype properties folded into classes."""
     source = copy.deepcopy(source)
@@ -484,8 +494,11 @@ class EntityImport:
         by_name = {c["name"]: c for c in classes if c.get("name")}
         linked: List[str] = []
         renames: Dict[str, str] = {}
+        fixes = _source_iri_fixes(source)
         for name in links:
             src = source_by_name[name]
+            if src.get("uri") in fixes:
+                src = {**src, "uri": fixes[src["uri"]]}
             local = by_name.get(existing.get(name.lower()))
             if local is None:
                 local = EntityImport._copy_class(

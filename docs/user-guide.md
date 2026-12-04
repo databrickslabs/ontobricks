@@ -292,7 +292,7 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
    |------|------------|--------------|
    | **Copy** (default) | The name is free here | Adds a local copy that you map in this context. |
    | **Keep existing** (default) | The name already exists here (**Exists** badge) | Copies nothing; the existing entity is the endpoint of the imported relationships. |
-   | **Virtual** | Always | Adds a *reference* entity mapped in its source context (see [Virtual entities](#virtual-entities)). When the name already exists here, the local entity becomes the reference and takes the IRI of the source entity (every mapping, constraint, SHACL shape and rule that used the old IRI is updated); if it was mapped, the modal warns that its local mapping becomes inactive (**Unlink** reactivates it and keeps the source IRI). Rebuild the graph afterwards so instance IRIs follow. |
+   | **Virtual** | Always | Adds a *reference* entity mapped in its source context (see [Virtual entities](#virtual-entities)). When the name already exists here, the local entity becomes the reference and takes the IRI of the source entity (when the source class still carries an IRI minted in another namespace, e.g. after a clone, the IRI it should have under the source's Base URI is used; every mapping, constraint, SHACL shape and rule that used the old IRI is updated); if it was mapped, the modal warns that its local mapping becomes inactive (**Unlink** reactivates it and keeps the source IRI). Rebuild the graph afterwards so instance IRIs follow. |
    | **Rename** | The name already exists here | Copies the entity under a new name (prefilled with `<name>_<context>`). |
 
    The footer reads *N entities, N virtual entities and N relationships will be added*.

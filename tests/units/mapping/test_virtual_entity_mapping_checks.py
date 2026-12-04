@@ -215,14 +215,6 @@ class TestMappingGaps:
         _, unmapped, *_ = Mapping.compute_mapping_gaps([self.CLIENT, self.ORDER], props, [], mapped)
         assert unmapped == []
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "Known gap: a leftover (inactive) local mapping on a linked class still counts "
-            "as an entity mapping, so the attributes of the virtual entity are reported "
-            "as unmapped in the completeness view."
-        ),
-    )
     def test_leftover_local_mapping_does_not_report_attributes_of_a_virtual_entity(self):
         leftover = [{"ontology_class": f"{BASE}Client", "attribute_mappings": {}}]
         _, _, attributes, *_ = Mapping.compute_mapping_gaps([self.CLIENT], [], leftover, [])

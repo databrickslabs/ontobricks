@@ -1605,7 +1605,8 @@ class Mapping:
         for cls in active_classes:
             cls_uri = cls.get("uri") or cls.get("name")
             data_props = cls.get("dataProperties", [])
-            if not data_props or cls_uri not in mapped_class_uris:
+            # Virtual classes: mapped in their source, ignore leftover mapping.
+            if not data_props or cls.get("reference") or cls_uri not in mapped_class_uris:
                 continue
             em = mapping_by_class.get(cls_uri, {})
             attr_map = em.get("attribute_mappings", {})
