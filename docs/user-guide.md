@@ -2107,7 +2107,9 @@ linked or not (isolated ones carry a *no links* badge), and the links between th
 two kinds of arrows: a solid blue arrow for a **bridge** (a class declares a counterpart
 entity in another context) and a dashed green open arrow for a **virtual link** (a
 virtual/reference entity mapped in another context points at its source entity). A
-legend above the canvas names both. A link whose other end is not in the registry (for
+legend above the canvas names both. Each context bubble carries a small badge on its
+top-left edge with its graph backend (the Lakebase, Lakehouse or Neo4j logo, or a slash for
+*No backend*), the same as the Backend column of the Contexts table. A link whose other end is not in the registry (for
 example a bridge to a deleted or renamed context) is still drawn: the missing context shows as
 a red dotted *not in registry* bubble. The canvas sits directly on the page background
 (no white card). Click a **context name** to open it: a small popup lists the available

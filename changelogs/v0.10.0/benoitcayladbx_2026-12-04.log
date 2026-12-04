@@ -423,3 +423,44 @@ card showed "Not ready" while the Mapping graph was green (virtual entities are 
 
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` -> 13456 passed, 335 skipped, 8 deselected, 1 xfailed (size budget re-checked after trimming the change).
+
+## Context ecosystem: backend badge on each context
+
+### Context
+The Home "Context ecosystem" canvas showed each context without its graph backend, while the
+Contexts table shows it. The user asked for a small backend icon on the top-left of each context.
+
+### Changes
+1. src/back/objects/registry/store/lakebase/Catalog.py
+   - `list_latest_ontologies` also reads `domain_versions.info` and returns `graph_backend`
+     (normalized, default `lakebase`) on each row.
+2. src/back/objects/registry/store/base.py
+   - Docstring of `list_latest_ontologies` lists the new `graph_backend` key.
+3. src/back/objects/registry/RegistryService.py
+   - `_domain_links_entry` carries `graph_backend` into each bridges entry.
+4. src/front/static/registry/js/registry-bridges-model.js
+   - `addDomain` keeps `graphBackend` per context (empty for a context named only by a link).
+5. src/front/static/registry/js/registry.js
+   - `BACKEND_BADGES` maps `lakebase`/`databricks`/`neo4j` to the existing brand logos and `none`
+     to a slash. Each registry context gets a badge on the top-left edge of its bubble
+     (`-r * SQRT1_2`), with a `Backend: <label>` tooltip. Missing contexts get no badge.
+6. docs/user-guide.md
+   - Context ecosystem section describes the backend badge.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/user-guide.md
+- src/back/objects/registry/RegistryService.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/front/static/registry/js/registry-bridges-model.js
+- src/front/static/registry/js/registry.js
+- tests/units/registry/test_lakebase_catalog.py
+- tests/units/registry/test_registry.py
+- tests/units/ui/test_home_context_ecosystem.py
+
+### Notes
+- Visual check of the badge placement is still to be done in the running app (not verified in a browser).
+
+### Tests
+- `uv run --frozen pytest -q tests/units/registry tests/units/ui/test_home_context_ecosystem.py` -> 928 passed; full suite 13461 passed, 335 skipped, 8 deselected, 1 xfailed.

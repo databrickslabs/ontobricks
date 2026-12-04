@@ -10,7 +10,8 @@
  *
  * Output ``{ domainGroups, entities, links }``:
  *   - ``domainGroups``: EVERY registry context (linked or not), each with the
- *     entity names drawn inside its bubble. A link naming a context that is not
+ *     entity names drawn inside its bubble and its ``graphBackend`` (``lakebase``,
+ *     ``databricks``, ``neo4j``, ``none``; empty for a context not in the registry). A link naming a context that is not
  *     in the registry (stale target) is kept, so no bridge is hidden: its target
  *     becomes a group flagged ``missing: true`` (drawn as "not in registry").
  *   - ``entities``: ``context::name`` -> { id, name, domain, emoji, virtual }.
@@ -30,11 +31,17 @@
         const entityMap = {};
         const links = [];
 
-        function addDomain(id, baseUri) {
+        function addDomain(id, baseUri, graphBackend) {
             if (!domainMap[id]) {
-                domainMap[id] = { id: id, baseUri: baseUri || '', entities: new Set() };
-            } else if (baseUri && !domainMap[id].baseUri) {
-                domainMap[id].baseUri = baseUri;
+                domainMap[id] = {
+                    id: id, baseUri: baseUri || '', graphBackend: graphBackend || '',
+                    entities: new Set(),
+                };
+            } else {
+                if (baseUri && !domainMap[id].baseUri) domainMap[id].baseUri = baseUri;
+                if (graphBackend && !domainMap[id].graphBackend) {
+                    domainMap[id].graphBackend = graphBackend;
+                }
             }
         }
 
@@ -54,7 +61,7 @@
         }
 
         // Every context first: isolated ones are part of the ecosystem too.
-        (domains || []).forEach(d => addDomain(d.name, d.base_uri));
+        (domains || []).forEach(d => addDomain(d.name, d.base_uri, d.graph_backend));
         const registered = new Set(Object.keys(domainMap));
 
         (domains || []).forEach(d => {

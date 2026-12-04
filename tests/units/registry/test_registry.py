@@ -577,6 +577,30 @@ class TestListAllBridges:
         assert [d["name"] for d in result] == ["real"]
 
 
+class TestListAllBridgesGraphBackend:
+    """Each context reports its graph backend, for the ecosystem badge."""
+
+    @staticmethod
+    def _rows(rows):
+        store = MagicMock()
+        store.list_latest_ontologies.return_value = (True, rows, "")
+        return _make_svc(store=store).list_all_bridges()[1]
+
+    def test_backend_is_carried_per_context(self):
+        result = self._rows([
+            {"name": "a", "graph_backend": "neo4j", "ontology": {"base_uri": "", "classes": []}},
+            {"name": "b", "graph_backend": "none", "ontology": {"base_uri": "", "classes": []}},
+        ])
+        assert [(d["name"], d["graph_backend"]) for d in result] == [("a", "neo4j"), ("b", "none")]
+
+    def test_missing_or_unknown_backend_defaults_to_lakebase(self):
+        result = self._rows([
+            {"name": "a", "ontology": {"base_uri": "", "classes": []}},
+            {"name": "b", "graph_backend": "bogus", "ontology": {"base_uri": "", "classes": []}},
+        ])
+        assert [d["graph_backend"] for d in result] == ["lakebase", "lakebase"]
+
+
 class TestListAllBridgesVirtualLinks:
     """Each context also reports its virtual (reference) classes: the links to
     the context that owns the entity, for the Home "Context ecosystem" canvas."""

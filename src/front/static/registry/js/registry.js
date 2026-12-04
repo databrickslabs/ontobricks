@@ -1260,6 +1260,13 @@ document.addEventListener('DOMContentLoaded', function () {
     const VIRTUAL_COLOR = 'var(--bs-success, #198754)';
     // Context named by a link but absent from the registry.
     const MISSING_CONTEXT_COLOR = 'var(--bs-danger, #dc3545)';
+    // Graph backend badge on each context (same brand icons as the Browse table).
+    const BACKEND_BADGES = {
+        lakebase: { icon: '/static/global/img/lakebase-icon.svg', label: 'Lakebase' },
+        databricks: { icon: '/static/global/img/lakehouse-icon.png', label: 'Lakehouse' },
+        neo4j: { icon: '/static/global/img/neo4j-icon.svg', label: 'Neo4j' },
+        none: { icon: null, label: 'No backend (ontology only)' },
+    };
     const NODE_PALETTE = [
         '#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f',
         '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'
@@ -1853,6 +1860,34 @@ document.addEventListener('DOMContentLoaded', function () {
                 .text(domain.missing
                     ? 'not in registry'
                     : (count === 0 ? 'no links' : count + ' entit' + (count !== 1 ? 'ies' : 'y')));
+
+            // Backend badge, on the top-left edge of the context bubble.
+            const badge = BACKEND_BADGES[domain.graphBackend];
+            if (badge && !domain.missing) {
+                const bx = -domain._r * Math.SQRT1_2;
+                const by = -domain._r * Math.SQRT1_2;
+                const bg = dg.append('g')
+                    .attr('class', 'bridges-domain-backend')
+                    .attr('transform', 'translate(' + bx + ',' + by + ')');
+                bg.append('title').text('Backend: ' + badge.label);
+                bg.append('circle')
+                    .attr('r', 11)
+                    .attr('fill', '#fff')
+                    .attr('stroke', domain._color)
+                    .attr('stroke-width', 1.5);
+                if (badge.icon) {
+                    bg.append('image')
+                        .attr('href', badge.icon)
+                        .attr('x', -8).attr('y', -8)
+                        .attr('width', 16).attr('height', 16);
+                } else {
+                    // No backend: a slash marks the context as ontology-only.
+                    bg.append('line')
+                        .attr('x1', -5).attr('y1', 5).attr('x2', 5).attr('y2', -5)
+                        .attr('stroke', domain._color)
+                        .attr('stroke-width', 1.5);
+                }
+            }
         });
 
         // Edge layer (behind entity nodes)

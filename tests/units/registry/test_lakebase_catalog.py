@@ -142,8 +142,9 @@ def test_list_latest_ontologies_reads_every_domain_in_one_statement(fake_psycopg
     db = FakeDB().on(
         "SELECT DISTINCT ON (d.folder)",
         rows=[
-            {"folder": "acme", "base_uri": "http://acme/", "classes": [{"name": "C"}]},
-            {"folder": "empty", "base_uri": None, "classes": None},
+            {"folder": "acme", "base_uri": "http://acme/", "classes": [{"name": "C"}],
+             "info": {"graph_backend": "databricks"}},
+            {"folder": "empty", "base_uri": None, "classes": None, "info": None},
         ],
     )
 
@@ -151,8 +152,10 @@ def test_list_latest_ontologies_reads_every_domain_in_one_statement(fake_psycopg
 
     assert (ok, err) == (True, "")
     assert rows == [
-        {"name": "acme", "ontology": {"base_uri": "http://acme/", "classes": [{"name": "C"}]}},
-        {"name": "empty", "ontology": {"base_uri": "", "classes": []}},
+        {"name": "acme", "graph_backend": "databricks",
+         "ontology": {"base_uri": "http://acme/", "classes": [{"name": "C"}]}},
+        {"name": "empty", "graph_backend": "lakebase",
+         "ontology": {"base_uri": "", "classes": []}},
     ]
     assert len(db.calls) == 1, "one round trip for the whole registry"
     call = db.calls[0]
@@ -160,6 +163,7 @@ def test_list_latest_ontologies_reads_every_domain_in_one_statement(fake_psycopg
     assert call.row_factory is DICT_ROW
     assert "ORDER BY d.folder, string_to_array(v.version, '.')::int[] DESC" in call.sql
     assert "COALESCE(NULLIF(v.ontology->>'base_uri', ''), d.base_uri, '')" in call.sql
+    assert "v.info AS info" in call.sql
     for heavy in ("assignment", "design_layout", "metadata", "simulation"):
         assert heavy not in call.sql
 

@@ -172,6 +172,39 @@ class TestGraphModel:
 # ---------------------------------------------------------------------------
 
 
+@needs_node
+class TestGraphBackend:
+    def test_each_context_carries_its_graph_backend(self):
+        model = _model([
+            {"name": "sales", "graph_backend": "lakebase", "bridges": [_bridge("crm", "Contact")]},
+            {"name": "crm", "graph_backend": "databricks"},
+            {"name": "ops", "graph_backend": "none"},
+        ])
+        groups = {g["id"]: g for g in model["domainGroups"]}
+        assert groups["sales"]["graphBackend"] == "lakebase"
+        assert groups["crm"]["graphBackend"] == "databricks"
+        assert groups["ops"]["graphBackend"] == "none"
+
+    def test_context_only_named_by_a_link_has_no_backend(self):
+        model = _model([{"name": "sales", "bridges": [_bridge("gone", "Contact")]}])
+        assert _group(model, "gone")["graphBackend"] == ""
+
+
+def test_canvas_badges_each_context_with_its_backend_icon():
+    js = _read(_REGISTRY_JS)
+    assert "const BACKEND_BADGES" in js
+    for key in ("lakebase", "databricks", "neo4j", "none"):
+        assert f"        {key}: {{" in js
+    assert "/static/global/img/lakebase-icon.svg" in js
+    assert "/static/global/img/lakehouse-icon.png" in js
+    assert "/static/global/img/neo4j-icon.svg" in js
+    # Top-left of the bubble, and never on a context missing from the registry.
+    assert "-domain._r * Math.SQRT1_2" in js
+    assert "BACKEND_BADGES[domain.graphBackend]" in js
+    assert "!domain.missing" in js
+    assert "'bridges-domain-backend'" in js
+
+
 def test_card_is_titled_context_ecosystem_not_bridges():
     partial = _read(_PARTIAL)
     start = partial.index('id="homeBridgesTitle"')

@@ -138,7 +138,8 @@ class Catalog:
                            d.folder,
                            COALESCE(NULLIF(v.ontology->>'base_uri', ''), d.base_uri, '')
                                AS base_uri,
-                           v.ontology->'classes' AS classes
+                           v.ontology->'classes' AS classes,
+                           v.info AS info
                     FROM {self._q(self._schema)}.domain_versions v
                     JOIN {self._q(self._schema)}.domains d ON d.id = v.domain_id
                     WHERE d.registry_id = %s
@@ -147,9 +148,14 @@ class Catalog:
                     (self._registry(),),
                 )
                 rows = cur.fetchall()
+            from back.core.graphdb.GraphDBFactory import normalize_graph_backend
+
             return True, [
                 {
                     "name": r["folder"],
+                    "graph_backend": normalize_graph_backend(
+                        (r["info"] or {}).get("graph_backend")
+                    ),
                     "ontology": {
                         "base_uri": r["base_uri"] or "",
                         "classes": r["classes"] or [],
