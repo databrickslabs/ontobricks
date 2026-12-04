@@ -28,6 +28,7 @@ from back.core.logging import get_logger, LogManager
 from back.objects.domain import SettingsService as config_service
 from back.objects.domain.settings import (
     GitHubSettings,
+    RegistryDomainSettings,
     RegistrySettings,
     WorkspaceUiSettings,
 )
@@ -465,6 +466,38 @@ async def delete_registry_domain(
     return config_service.delete_registry_domain_result(
         domain_name, session_mgr, settings, delete_github=delete_github
     )
+
+
+@router.post(
+    "/registry/domains/{domain_name}/clone",
+    dependencies=[Depends(require(ROLE_ADMIN))],
+)
+async def clone_registry_domain(
+    domain_name: str,
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Clone one version of a context into a new context (admin only).
+
+    Body: ``{"new_name": str, "version": str (default: latest),
+    "base_uri": str (default: auto from the name), "base_uri_auto": bool}``.
+    The clone has a single version ``1`` in DRAFT; the graph is not copied.
+    """
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise ValidationError("Request body must be a JSON object")
+    with map_route_errors("clone registry context", logger):
+        return await run_blocking(
+            RegistryDomainSettings.clone_registry_domain_result,
+            domain_name,
+            str(payload.get("version") or ""),
+            str(payload.get("new_name") or ""),
+            str(payload.get("base_uri") or ""),
+            bool(payload.get("base_uri_auto", False)),
+            session_mgr,
+            settings,
+        )
 
 
 @router.delete("/registry/domains/{domain_name}/versions/{version}")

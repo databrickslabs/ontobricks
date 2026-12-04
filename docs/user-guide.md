@@ -2075,6 +2075,26 @@ the API/MCP **Active** selection managed in **Registry → Browse**.
    It does not stay on Home or reload Registry Browse. Publication and
    Validation entry points that already jump to `?section=review` are unchanged.
 
+#### Cloning a Context
+
+Administrators can clone a context from **Registry → Browse**: hover a context row and click the
+**Clone** button (next to Delete).
+
+1. Enter the **new context name** (CamelCase alphanumeric, same rules as *New Context*).
+2. Pick the **source version** (the latest is preselected). It becomes **v1** of the new context.
+3. Check the **Base URI**. It is prefilled as `<default Base URI>/<Name>#` and follows the name until you
+   edit it (then it is stored as a custom URI). It must differ from the source's Base URI, because
+   every URI of the source (classes, properties, mapping) is rewritten under the new prefix.
+4. Click **Clone Context**. The new context appears in the list with a single **DRAFT** version.
+
+Copied: ontology, mapping, settings and the parsed Knowledge Store documents. Not copied: the built
+graph and its caches (build the clone to create them), build and analytics history, comments, tasks,
+schedules, role assignments, and what-if scenarios. A name that already exists is refused. If the
+documents cannot be copied the clone is still created and a warning is shown.
+
+API: `POST /settings/registry/domains/{name}/clone` (admin) with
+`{"new_name", "version", "base_uri", "base_uri_auto"}`.
+
 The Home page shows two launch tiles (**Contexts** and **My tasks**) that open the
 Registry popup, and the **Context ecosystem** canvas directly under them (it is no
 longer part of the popup). The canvas always draws **every** context of the registry,
@@ -3429,6 +3449,7 @@ check runs, then one gauge per dimension (completeness, cardinality, uniqueness,
 - **Duplicate context names**: Save to registry is blocked when the sanitized name already exists (`/domain/check-name` + guard on **Save**); inline validation clears when the name is cleared or the check errors.
 - **Navbar context identity**: Top bar name/version invalidate cached `/navbar/state` (and related caches) after domain mutations so reloads and navigations do not show stale labels for up to 15 seconds.
 - **Import/Export**: Import OWL (Turtle, RDF/XML, JSON-LD) and RDFS ontologies, import industry-standard ontologies (FIBO, CDISC, IOF, HL7 FHIR R4/R4B/R5), import/export R2RML mappings, and export OWL as Turtle or JSON-LD.
+- **Clone a Context**: Admins can clone a chosen version of a context into a new context (v1, DRAFT) from **Registry → Browse**, with a new name and Base URI (URIs rewritten); ontology, mapping, settings and documents are copied, the graph is not.
 - **Registry OBX Export/Import**: Export one or more registry domains to a portable `.obx` file directly from **Registry → Browse** with per-domain version-mode selection (Latest / Active / All / Choose). Import with per-domain selection checkboxes plus conflict resolution (Skip / Add missing versions / Rename). Existing local versions are never replaced; the highest newly written version starts as DRAFT. An integer `format_version` field ensures backward compatibility as the format evolves.
 - **GitHub Repository Mirror**: One GitHub repository per instance (**Settings → GitHub**) receives a commit on every registry save, organised by domain and version, with the OWL and R2RML Turtle files next to the JSON sources (ontology, rules, mappings, layouts, options). Restore with **Import → Load from GitHub repository**. See [Configuration → GitHub](#configuration--github-repository-mirror).
 - **Project Save/Load**: Save and load projects as JSON for backup or sharing.

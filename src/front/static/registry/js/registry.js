@@ -473,7 +473,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<th style="width:8rem;">Backend</th>' +
                     '<th>Description</th>' +
                     '<th class="text-center" style="width:5rem;">Versions</th>' +
-                    '<th class="text-end" style="width:3rem;"></th>' +
+                    '<th class="text-end" style="width:5.5rem;"></th>' +
                 '</tr></thead><tbody>';
 
             rows.forEach((d, idx) => {
@@ -498,6 +498,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 const isCurrent = currentFolder && d.name === currentFolder;
                 const nameLabel = escapeHtml(d.name) +
                     (isCurrent ? ' <span class="badge bg-primary-subtle text-primary border ms-1" style="font-size:0.65rem;">current</span>' : '');
+                const cloneBtn = '<button type="button" class="btn btn-sm btn-outline-secondary border-0 registry-clone-btn" data-requires-app="admin" ' +
+                          'data-domain="' + escapeHtml(d.name) + '" title="Clone this context into a new one">' +
+                          '<i class="bi bi-files"></i></button>';
                 const deleteBtn = isCurrent
                     ? '<button type="button" class="btn btn-sm border-0 text-muted" data-requires-app="admin" disabled title="Cannot delete the currently loaded domain">' +
                           '<i class="bi bi-trash"></i></button>'
@@ -520,7 +523,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<td class="text-nowrap">' + backend + '</td>' +
                     '<td class="text-muted text-truncate" title="' + escapeHtml(d.description || '') + '">' + desc + '</td>' +
                     '<td class="text-center">' + versionsBadge + '</td>' +
-                    '<td class="text-end">' + deleteBtn + '</td>' +
+                    '<td class="text-end text-nowrap">' + cloneBtn + deleteBtn + '</td>' +
                 '</tr>';
                 if (hasVersions) {
                     html += '<tr id="' + rowId + '" class="registry-version-panel" style="display:none;">' +
@@ -576,13 +579,21 @@ document.addEventListener('DOMContentLoaded', function () {
 
             listDiv.querySelectorAll('.registry-domain-row').forEach(row => {
                 row.addEventListener('click', (e) => {
-                    if (e.target.closest('.registry-delete-btn')) return;
+                    if (e.target.closest('.registry-delete-btn, .registry-clone-btn')) return;
                     const target = document.getElementById(row.dataset.target);
                     if (!target) return;
                     const chevron = row.querySelector('.registry-chevron');
                     const isOpen = target.style.display !== 'none';
                     target.style.display = isOpen ? 'none' : '';
                     if (chevron) chevron.style.transform = isOpen ? '' : 'rotate(90deg)';
+                });
+            });
+
+            listDiv.querySelectorAll('.registry-clone-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const row = (registryDomainRows || []).find(r => r.name === btn.dataset.domain);
+                    if (row && typeof cloneRegistryDomain === 'function') cloneRegistryDomain(row);
                 });
             });
 

@@ -743,3 +743,71 @@ Home-only loading.
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` -> 13395 passed, 335 skipped, 8 deselected, 2 xfailed.
 - Browser check not run.
+
+## Clone a context (admin)
+
+### Context
+Administrators need to start a new context from an existing one without rebuilding
+its ontology, mapping and settings. The clone is an independent context with a single
+version (V1, DRAFT) built from a chosen source version. Design:
+`docs/superpowers/specs/2026-12-03-clone-context-design.md`.
+
+### Changes
+1. src/back/objects/registry/DomainCloner.py (new)
+   - `DomainCloner.clone(...)`: validates the new name and Base URI, rewrites URIs,
+     finalises the document as V1 DRAFT, and copies Knowledge Store documents. The
+     built graph, history, comments, tasks, reviews, schedules and permissions are
+     not copied.
+2. src/back/objects/registry/DomainRename.py (new)
+   - URI prefix rewriting extracted from the `.obx` import so that import and clone
+     share one implementation.
+3. src/back/objects/domain/settings/ObxSettings.py
+   - Uses `DomainRename` instead of the inline rename helpers.
+4. src/back/objects/domain/settings/RegistryDomainSettings.py
+   - `clone_registry_domain_result(...)` service entry point.
+5. src/api/routers/internal/settings.py
+   - `POST /settings/registry/domains/{domain_name}/clone` (admin).
+6. src/back/objects/registry/__init__.py, store/base.py, store/lakebase/Documents.py
+   - Document copy support for the clone (Knowledge Store documents).
+7. src/front/static/registry/js/registry-clone.js (new)
+   - Clone dialog: CamelCase name with live validation, source version dropdown
+     (latest by default), Base URI auto-prefilled and following the name until edited.
+8. src/front/static/registry/js/registry.js
+   - Clone button on the context row (admin only), column widened; row click ignores
+     the clone button.
+9. src/front/static/registry/css/registry.css
+   - Clone button styling and actions column width.
+10. src/front/templates/base.html
+    - Loads `registry/js/registry-clone.js`.
+11. docs/user-guide.md
+    - "Cloning a Context" section and Clone bullet in the feature list.
+12. Tests: tests/units/registry/test_domain_cloner.py (new),
+    tests/units/front/test_registry_clone_contract.py (new),
+    tests/units/registry/test_lakebase_documents.py,
+    tests/units/registry/test_registry_document_copy.py,
+    tests/fixtures/factories/registry/fake_document_store.py.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-03.log
+- docs/user-guide.md
+- src/api/routers/internal/settings.py
+- src/back/objects/domain/settings/ObxSettings.py
+- src/back/objects/domain/settings/RegistryDomainSettings.py
+- src/back/objects/registry/__init__.py
+- src/back/objects/registry/DomainCloner.py (new)
+- src/back/objects/registry/DomainRename.py (new)
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/Documents.py
+- src/front/static/registry/css/registry.css
+- src/front/static/registry/js/registry.js
+- src/front/static/registry/js/registry-clone.js (new)
+- src/front/templates/base.html
+- tests/fixtures/factories/registry/fake_document_store.py
+- tests/units/front/test_registry_clone_contract.py (new)
+- tests/units/registry/test_domain_cloner.py (new)
+- tests/units/registry/test_lakebase_documents.py
+- tests/units/registry/test_registry_document_copy.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13395 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Browser check not run.

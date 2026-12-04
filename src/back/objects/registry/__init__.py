@@ -27,12 +27,16 @@ from back.objects.registry.registry_cache import (
 from back.objects.registry import obx_format
 from back.objects.registry.obx_format import CURRENT_OBX_FORMAT_VERSION
 from back.objects.registry.ExampleSeeder import ExampleSeeder
+from back.objects.registry.DomainRename import DomainRename
+from back.objects.registry.DomainCloner import DomainCloner
 
 __all__ = [
     "RegistryCfg",
     "RegistryService",
     "RegistrySetupService",
     "ExampleSeeder",
+    "DomainRename",
+    "DomainCloner",
     "SeedResult",
     "ReviewService",
     "CommentService",

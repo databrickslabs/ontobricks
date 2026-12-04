@@ -167,6 +167,55 @@ class RegistryDomainSettings:
             ) from e
 
     @staticmethod
+    def clone_registry_domain_result(
+        domain_name: str,
+        version: str,
+        new_name: str,
+        base_uri: str,
+        base_uri_auto: bool,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Clone one version of a registry context into a new context (V1, DRAFT)."""
+        from back.objects.registry.DomainCloner import DomainCloner
+
+        try:
+            domain = _ss.get_domain(session_mgr)
+            svc = _ss.RegistryService.from_context(domain, settings)
+            if not svc.cfg.is_configured:
+                raise ValidationError("Registry not configured")
+
+            source_version = (version or "").strip() or svc.get_latest_version(
+                domain_name
+            )
+            if not source_version:
+                raise NotFoundError(f'Context "{domain_name}" has no version')
+            name = DomainCloner.validate_name(new_name)
+            uri = (base_uri or "").strip() or _ss.build_auto_base_uri(
+                name, _ss.resolve_default_base_uri(domain, settings)
+            )
+
+            result = DomainCloner(svc).clone(
+                domain_name,
+                source_version,
+                name,
+                uri,
+                base_uri_auto=bool(base_uri_auto),
+            )
+            return {
+                "success": True,
+                "message": f'Context "{domain_name}" cloned as "{result["name"]}"',
+                **result,
+            }
+        except OntoBricksError:
+            raise
+        except Exception as e:
+            logger.exception("Clone registry domain failed: %s", e)
+            raise InfrastructureError(
+                "Clone registry context failed", detail=str(e)
+            ) from e
+
+    @staticmethod
     def delete_registry_version_result(
         domain_name: str,
         version: str,

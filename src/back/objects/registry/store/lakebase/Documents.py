@@ -454,6 +454,61 @@ class Documents:
             logger.warning("copy_documents_to_version(%s) failed: %s", folder, exc)
             return False, str(exc)
 
+    def copy_documents_to_domain(
+        self,
+        src_folder: str,
+        src_version: str,
+        dst_folder: str,
+        dst_version: str,
+    ) -> Tuple[bool, str]:
+        """Copy parsed docs of ``(src_folder, src_version)`` into another domain.
+
+        Text only — the transient source bytes are never copied. The
+        destination domain must already exist (its ``domains`` row is created
+        by ``write_version``). Scenario specs and runs are *not* carried.
+        """
+        if not self._ensure_domain_documents_table():
+            return False, "domain_documents table unavailable"
+        try:
+            sch = self._q(self._schema)
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    INSERT INTO {sch}.domain_documents
+                        (domain_id, version, filename, source_hash, parser,
+                         status, parsed_text, source_bytes, size_bytes,
+                         output_schema, error, parsed_at, updated_at)
+                    SELECT (SELECT t.id FROM {sch}.domains t
+                            WHERE t.registry_id = %s AND t.folder = %s),
+                           %s, dd.filename, dd.source_hash,
+                           dd.parser, dd.status, dd.parsed_text, NULL,
+                           dd.size_bytes, dd.output_schema, dd.error,
+                           dd.parsed_at, now()
+                    FROM {sch}.domain_documents dd
+                    JOIN {sch}.domains d ON d.id = dd.domain_id
+                    WHERE d.registry_id = %s AND d.folder = %s
+                      AND dd.version = %s
+                    ON CONFLICT (domain_id, version, filename) DO NOTHING
+                    """,
+                    (
+                        self._registry(),
+                        dst_folder,
+                        str(dst_version),
+                        self._registry(),
+                        src_folder,
+                        str(src_version),
+                    ),
+                )
+            return True, ""
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "copy_documents_to_domain(%s -> %s) failed: %s",
+                src_folder,
+                dst_folder,
+                exc,
+            )
+            return False, str(exc)
+
     def count_documents(self, folder: str, version: str) -> int:
         """Number of document rows for ``(folder, version)``."""
         if not self._ensure_domain_documents_table():

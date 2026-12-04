@@ -44,12 +44,14 @@
     white-space: nowrap;
 }
 
-.registry-domain-table tbody tr .registry-delete-btn {
+.registry-domain-table tbody tr .registry-delete-btn,
+.registry-domain-table tbody tr .registry-clone-btn {
     opacity: 0;
     transition: opacity 0.15s;
 }
 
-.registry-domain-table tbody tr:hover .registry-delete-btn {
+.registry-domain-table tbody tr:hover .registry-delete-btn,
+.registry-domain-table tbody tr:hover .registry-clone-btn {
     opacity: 1;
 }
 

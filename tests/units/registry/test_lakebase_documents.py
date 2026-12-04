@@ -87,6 +87,7 @@ def test_ensure_documents_table_skips_ddl_when_present_and_fails_soft():
         (lambda s: s.set_document_ready("f", "1", "a", parsed_text="t"), (False, "domain_documents table unavailable")),
         (lambda s: s.delete_documents("f", "1", ["a"]), ["domain_documents table unavailable"]),
         (lambda s: s.copy_documents_to_version("f", "1", "2"), (False, "domain_documents table unavailable")),
+        (lambda s: s.copy_documents_to_domain("f", "1", "g", "1"), (False, "domain_documents table unavailable")),
         (lambda s: s.count_documents("f", "1"), 0),
     ],
 )
@@ -332,6 +333,23 @@ def test_copy_documents_to_version_reports_error():
     assert make_store(db).copy_documents_to_version("acme", "1", "2") == (False, "e")
 
 
+def test_copy_documents_to_domain_targets_the_destination_domain_without_bytes():
+    db = FakeDB()
+
+    assert make_store(db).copy_documents_to_domain("acme", 3, "acme2", 1) == (True, "")
+    call = next(c for c in db.sql_with("INSERT INTO") if "domain_documents" in c.sql)
+    assert "dd.parsed_text, NULL" in call.sql, "source_bytes must not be copied"
+    assert "ON CONFLICT (domain_id, version, filename) DO NOTHING" in call.sql
+    assert call.params == (REGISTRY_ID, "acme2", "1", REGISTRY_ID, "acme", "3")
+    assert not any("simulations" in c.sql for c in db.calls), "scenarios stay behind"
+
+
+def test_copy_documents_to_domain_reports_error():
+    db = FakeDB().on("INSERT INTO", raises=RuntimeError("e"))
+
+    assert make_store(db).copy_documents_to_domain("a", "1", "b", "1") == (False, "e")
+
+
 def test_count_documents_hit_and_error():
     db = FakeDB().on("SELECT count(*)", rows=[(7,)])
     store = make_store(db)
@@ -364,6 +382,7 @@ def test_base_document_api_defaults_are_tolerant():
     assert RegistryStore.set_document_pending(None, "f", "1", "a")[0] is False
     assert RegistryStore.delete_documents(None, "f", "1", ["a"]) == []
     assert RegistryStore.copy_documents_to_version(None, "f", "1", "2") == (True, "")
+    assert RegistryStore.copy_documents_to_domain(None, "f", "1", "g", "1") == (True, "")
     assert RegistryStore.count_documents(None, "f", "1") == 0
 
 

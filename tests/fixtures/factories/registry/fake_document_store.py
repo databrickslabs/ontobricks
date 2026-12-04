@@ -156,6 +156,16 @@ class FakeDocumentStore:
                 self._rows[(folder, to_version, fn)] = clone
         return True, ""
 
+    def copy_documents_to_domain(
+        self, src_folder: str, src_version: str, dst_folder: str, dst_version: str
+    ) -> Tuple[bool, str]:
+        for (f, v, fn), row in list(self._rows.items()):
+            if f == src_folder and v == src_version:
+                clone = dict(row)
+                clone["source_bytes"] = None
+                self._rows[(dst_folder, dst_version, fn)] = clone
+        return True, ""
+
     def count_documents(self, folder: str, version: str) -> int:
         return sum(
             1 for (f, v, _fn) in self._rows if f == folder and v == version

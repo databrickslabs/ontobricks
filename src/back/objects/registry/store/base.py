@@ -1029,6 +1029,16 @@ class RegistryStore(EvolutionStoreDefaults, ABC):
         """Copy parsed docs forward (text, not bytes). Default: no-op."""
         return True, ""
 
+    def copy_documents_to_domain(
+        self,
+        src_folder: str,
+        src_version: str,
+        dst_folder: str,
+        dst_version: str,
+    ) -> Tuple[bool, str]:
+        """Copy parsed docs into another domain (text, not bytes). Default: no-op."""
+        return True, ""
+
     def count_documents(self, folder: str, version: str) -> int:
         """Number of document rows. Default: ``0``."""
         return 0
