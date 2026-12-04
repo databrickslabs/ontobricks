@@ -31,7 +31,7 @@ class R2RMLGenerator:
         self.rr = Namespace("http://www.w3.org/ns/r2rml#")
         self.ont = Namespace(self.base_uri)
         self._segment_map: Dict[str, str] = {}
-        self._references: Dict[str, Dict[str, str]] = {}
+        self._references: Dict[str, str] = {}
 
     @staticmethod
     def normalize_base(base_uri: str) -> str:
@@ -52,18 +52,6 @@ class R2RMLGenerator:
             base_uri = DEFAULT_BASE_URI
         return base_uri
 
-    @staticmethod
-    def _reference_snapshots(ontology_config: Dict[str, Any] = None) -> Dict[str, Dict[str, str]]:
-        """Reference classes (linked to another context) by URI and name → source snapshot."""
-        refs: Dict[str, Dict[str, str]] = {}
-        for cls in (ontology_config or {}).get("classes") or []:
-            if not cls.get("reference"):
-                continue
-            for key in (cls.get("uri"), cls.get("name")):
-                if key:
-                    refs[key] = cls.get("importedFrom") or {}
-        return refs
-
     def _endpoint_prefix(self, class_uri: str, class_name: str) -> str:
         """Instance-IRI prefix of a relationship endpoint.
 
@@ -71,9 +59,9 @@ class R2RMLGenerator:
         graphs share one IRI per entity. Any other class uses this context's base.
         """
         for key in (class_uri, class_name):
-            snapshot = self._references.get(key) if key else None
-            if snapshot and snapshot.get("instance_base") and snapshot.get("segment"):
-                return f"{snapshot['instance_base']}{snapshot['segment']}/"
+            prefix = self._references.get(key) if key else None
+            if prefix:
+                return prefix
         return f"{self.base_uri}{class_name}/"
 
     def _endpoint_template(self, class_uri: str, class_name: str, column: str) -> Literal:
@@ -85,7 +73,7 @@ class R2RMLGenerator:
         self, mappings: List[Dict[str, Any]], ontology_config: Dict[str, Any] = None
     ) -> List[Dict[str, Any]]:
         """Drop excluded mappings and those of reference classes (mapped in their source context)."""
-        self._references = self._reference_snapshots(ontology_config)
+        self._references = InstanceIdentity.reference_prefixes(ontology_config)
         return [
             m
             for m in mappings

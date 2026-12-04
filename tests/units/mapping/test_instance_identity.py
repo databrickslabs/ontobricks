@@ -179,3 +179,31 @@ class TestApplyScope:
         ont = {}
         assert InstanceIdentity.apply_scope(ont, {"identity_scope": "class"}) is False
         assert "identity_scope" not in ont
+
+
+class TestReferencePrefixes:
+    ONT = {
+        "classes": [
+            {"name": "Customer", "uri": "http://m/onto#Customer", "reference": True,
+             "importedFrom": {"instance_base": "http://m/onto/", "segment": "Customer"}},
+            {"name": "Stale", "uri": "http://m/onto#Stale", "reference": True,
+             "importedFrom": {"instance_base": "", "segment": ""}},
+            {"name": "Order", "uri": B + "Order"},
+        ]
+    }
+
+    def test_virtual_classes_are_listed_by_uri_and_name(self):
+        refs = InstanceIdentity.reference_prefixes(self.ONT)
+        assert refs["http://m/onto#Customer"] == refs["Customer"] == "http://m/onto/Customer/"
+        assert B + "Order" not in refs and "Order" not in refs
+
+    def test_incomplete_snapshot_is_listed_with_an_empty_prefix(self):
+        assert InstanceIdentity.reference_prefixes(self.ONT)["Stale"] == ""
+
+    def test_lookup_by_uri_label_or_local_name_tells_virtual_from_local(self):
+        refs = InstanceIdentity.reference_prefixes(self.ONT)
+        assert InstanceIdentity.reference_prefix(refs, "http://m/onto#Customer", "") == "http://m/onto/Customer/"
+        assert InstanceIdentity.reference_prefix(refs, "", "Customer") == "http://m/onto/Customer/"
+        assert InstanceIdentity.reference_prefix(refs, B + "Customer", "x") == "http://m/onto/Customer/"
+        assert InstanceIdentity.reference_prefix(refs, B + "Order", "Order") is None
+        assert InstanceIdentity.reference_prefixes(None) == {}

@@ -200,6 +200,83 @@ class TestAugmentEntityMappings:
 
 
 # ---------------------------------------------------------------------------
+# Virtual (reference) entities: minted in the source context's namespace
+# ---------------------------------------------------------------------------
+
+MASTER_CLASS = "http://master.org/onto#Customer"
+MASTER_NB = "http://master.org/onto/"
+
+
+def _reference_ontology(**snapshot_over):
+    snapshot = {
+        "domain": "master",
+        "uri": MASTER_CLASS,
+        "instance_base": MASTER_NB,
+        "segment": "Customer",
+    }
+    snapshot.update(snapshot_over)
+    return {
+        "classes": [
+            {"name": "Customer", "uri": MASTER_CLASS, "reference": True,
+             "importedFrom": snapshot},
+            {"name": "Order", "uri": f"{NB}Order"},
+        ]
+    }
+
+
+def _reference_cfg(**over):
+    return _entity_cfg(ontology_class=MASTER_CLASS, **over)
+
+
+class TestAugmentReferenceEntities:
+    def test_virtual_entity_gets_a_type_and_label_under_the_source_iri(self):
+        out = TwinMapping.augment_mappings_from_config(
+            {}, {"entities": [_reference_cfg()]}, BASE, _reference_ontology()
+        )
+        m = out[MASTER_CLASS]
+        assert m["uri_template"] == f"{MASTER_NB}Customer/{{cid}}"
+        assert m["predicates"] == {RDFS_LABEL: {"type": "column", "column": "cname"}}
+
+    def test_nothing_is_minted_under_the_local_base(self):
+        out = TwinMapping.augment_mappings_from_config(
+            {}, {"entities": [_reference_cfg()]}, BASE, _reference_ontology()
+        )
+        assert all(NB not in m["uri_template"] for m in out.values())
+
+    def test_virtual_entity_without_a_query_or_a_snapshot_is_skipped(self):
+        no_query = _reference_cfg(sql_query="")
+        assert TwinMapping.augment_mappings_from_config(
+            {}, {"entities": [no_query]}, BASE, _reference_ontology()
+        ) == {}
+        stale = _reference_ontology(instance_base="", segment="")
+        assert TwinMapping.augment_mappings_from_config(
+            {}, {"entities": [_reference_cfg()]}, BASE, stale
+        ) == {}
+
+    def test_local_entities_are_unchanged(self):
+        out = TwinMapping.augment_mappings_from_config(
+            {}, {"entities": [_entity_cfg(ontology_class=f"{NB}Order",
+                                          ontology_class_label="Order")]},
+            BASE, _reference_ontology(),
+        )
+        assert out[f"{NB}Order"]["uri_template"].startswith(f"{NB}Order/")
+        assert f"{NB}email" in out[f"{NB}Order"]["predicates"]
+
+    def test_relationship_endpoint_on_a_virtual_entity_uses_the_source_namespace(self):
+        entities = [
+            {"ontology_class": MASTER_CLASS, "ontology_class_label": "Customer",
+             "id_column": "cid"},
+            _ENTITIES[1],
+        ]
+        out = _aug_rels(
+            [_rel(source_class="Customer")], entities=entities,
+            ontology=_reference_ontology(),
+        )
+        assert out[0]["subject_template"] == f"{MASTER_NB}Customer/{{cid}}"
+        assert out[0]["object_template"] == f"{NB}Sales_Order/{{oid}}"
+
+
+# ---------------------------------------------------------------------------
 # augment_relationships_from_config
 # ---------------------------------------------------------------------------
 

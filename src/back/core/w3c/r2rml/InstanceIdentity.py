@@ -58,6 +58,41 @@ class InstanceIdentity:
         return InstanceIdentity.segment_map(ontology_config).get(segment, segment)
 
     @staticmethod
+    def reference_prefixes(ontology_config: Optional[Dict[str, Any]]) -> Dict[str, str]:
+        """Virtual (reference) classes, by URI and name → instance-IRI prefix in the source context.
+
+        A class is listed whenever it is linked to another context; its prefix
+        is ``""`` when the link snapshot is incomplete (no usable source namespace).
+        """
+        refs: Dict[str, str] = {}
+        for cls in (ontology_config or {}).get("classes") or []:
+            if not cls.get("reference"):
+                continue
+            snap = cls.get("importedFrom") or {}
+            prefix = (
+                f"{snap['instance_base']}{snap['segment']}/"
+                if snap.get("instance_base") and snap.get("segment")
+                else ""
+            )
+            for key in (cls.get("uri"), cls.get("name")):
+                if key:
+                    refs[key] = prefix
+        return refs
+
+    @staticmethod
+    def reference_prefix(
+        refs: Dict[str, str], class_uri: str, class_label: str
+    ) -> Optional[str]:
+        """Source-context prefix of a virtual entity found in *refs*.
+
+        ``None`` when the class is not virtual, ``""`` when its snapshot is unusable.
+        """
+        for key in (class_uri, class_label, uri_local_name(class_uri or "")):
+            if key and key in refs:
+                return refs[key]
+        return None
+
+    @staticmethod
     def sibling_collisions(
         ontology_config: Optional[Dict[str, Any]], entity_mappings: List[Dict[str, Any]]
     ) -> Dict[str, List[str]]:

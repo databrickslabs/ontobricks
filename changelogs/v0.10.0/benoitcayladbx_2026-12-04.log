@@ -292,3 +292,46 @@ Configuration never rewrote stored IRIs.
 
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` -> 13442 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+---
+
+## Virtual entities are minted in the source namespace at build time
+
+### Context
+After linking Customer and Contract from MasterOntology, Explorer still showed
+`https://ontology.databricks.com/Finance/Customer/CUST0000102` with no contract. The R2RML
+generator skips virtual (reference) classes, but the build-time config augmentation
+(`TwinMapping.augment_mappings_from_config`) re-created them from the stored (inactive) mapping under
+the local Base URI, so the node had the wrong IRI and none of the relationship edges, which are
+minted on the MasterOntology IRI.
+
+### Changes
+1. src/back/objects/digitaltwin/query/TwinMapping.py
+   - Entity augmentation: a virtual entity gets only `rdf:type` and `rdfs:label`, minted under
+     `importedFrom.instance_base + segment`; skipped when it has no query or an unusable snapshot.
+   - Relationship augmentation: endpoints on a virtual entity use the source namespace.
+2. src/back/core/w3c/r2rml/InstanceIdentity.py, src/back/core/w3c/r2rml/R2RMLGenerator.py
+   - `InstanceIdentity.reference_prefixes()` / `reference_prefix()` give the source instance prefix of
+     each virtual class; the generator uses them instead of its own snapshot helper.
+3. tests/units/dtwin/test_twin_mapping.py, tests/units/mapping/test_instance_identity.py
+   - `TestAugmentReferenceEntities` (5 tests) and `TestReferencePrefixes` (3 tests).
+4. docs/user-guide.md, docs/superpowers/specs/2026-11-30-entity-import-link-to-source-design.md
+   - The build now emits a type and a label for virtual entities (spec follow-up done).
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/superpowers/specs/2026-11-30-entity-import-link-to-source-design.md
+- docs/user-guide.md
+- src/back/core/w3c/r2rml/InstanceIdentity.py
+- src/back/core/w3c/r2rml/R2RMLGenerator.py
+- src/back/objects/digitaltwin/query/TwinMapping.py
+- tests/units/dtwin/test_twin_mapping.py
+- tests/units/mapping/test_instance_identity.py
+
+### Notes
+- Replayed on the Finance session: no `Finance/Customer` or `Finance/Contract` IRI is left in the
+  generated SQL; Customer and Contract are typed and labelled under `MasterOntology/...`.
+- Rebuild the graph to apply it. Attributes of a virtual entity stay in the source context.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13450 passed, 335 skipped, 8 deselected, 2 xfailed.
