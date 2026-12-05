@@ -100,3 +100,25 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-05.log
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13505 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Explorer: default the Match filter to "Contains"
+
+Context: the graph explorer search defaulted to "Starts with". Searching for a
+partial name then returned no results unless the user changed the filter, so
+the default is switched to "Contains".
+
+Changes:
+1. src/front/templates/partials/dtwin/_query_sigmagraph.html
+   - The "Contains" option is now the selected default in the Match select.
+2. src/front/static/query/js/query-sigmagraph.js
+   - The search fallback when the Match select has no value is now `contains`.
+3. tests/units/front/test_explorer_match_default.py
+   - Assertions updated to the new default; "Starts with" stays available.
+
+Modified files:
+- src/front/templates/partials/dtwin/_query_sigmagraph.html
+- src/front/static/query/js/query-sigmagraph.js
+- tests/units/front/test_explorer_match_default.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-05.log
+
+Tests: uv run --frozen pytest -q tests/units/front/test_explorer_match_default.py → 3 passed.

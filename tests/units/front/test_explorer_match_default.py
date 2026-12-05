@@ -9,17 +9,18 @@ SIGMA_JS = REPO_ROOT / "src/front/static/query/js/query-sigmagraph.js"
 REASONING_JS = REPO_ROOT / "src/front/static/query/js/query-reasoning.js"
 
 
-def test_html_defaults_match_to_starts_with() -> None:
+def test_html_defaults_match_to_contains() -> None:
     html = SIGMA_HTML.read_text(encoding="utf-8")
     assert 'id="sgFilterMatchType"' in html
-    assert '<option value="starts" selected>Starts with</option>' in html
-    assert '<option value="contains">Contains</option>' in html
+    assert '<option value="contains" selected>Contains</option>' in html
+    assert '<option value="starts">Starts with</option>' in html
+    assert '<option value="starts" selected>' not in html
 
 
-def test_search_fallback_is_starts() -> None:
+def test_search_fallback_is_contains() -> None:
     js = SIGMA_JS.read_text(encoding="utf-8")
-    assert "?.value || 'starts'" in js
-    assert "?.value || 'contains'" not in js
+    assert "?.value || 'contains'" in js
+    assert "?.value || 'starts'" not in js
 
 
 def test_programmatic_local_name_search_keeps_contains() -> None:
