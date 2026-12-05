@@ -9,10 +9,20 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, Optional
 
-from back.core.errors import InfrastructureError
+from back.core.errors import InfrastructureError, ValidationError
 from back.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def _graph_table_or_empty(domain: Any, settings: Any) -> str:
+    """Graph relation for status probes; ``""`` while no UC target is configured."""
+    from back.core.helpers import effective_graph_query_table
+
+    try:
+        return effective_graph_query_table(domain, settings)
+    except ValidationError:
+        return ""
 
 # Session TTL for ``domain.triplestore.stats`` sections (status, dt_existence, aggregate stats).
 _TS_STATS_CACHE_TTL_SECONDS = 300
@@ -179,7 +189,7 @@ class TwinStoreCache:
         domain = self._domain
         graph_engine = _digital_twin().resolve_graph_engine(domain, settings)
         view_table = effective_view_table(domain)
-        graph_name = effective_graph_query_table(domain, settings)
+        graph_name = _graph_table_or_empty(domain, settings)
 
         result: Dict[str, Any] = {
             "view_exists": None,
@@ -295,7 +305,19 @@ class TwinStoreCache:
 
         domain = self._domain
         try:
-            graph_name = effective_graph_query_table(domain, settings)
+            graph_name = _graph_table_or_empty(domain, settings)
+            if not graph_name:
+                # No Unity Catalog target configured yet: nothing can have
+                # been built, which is an answer rather than a failure.
+                return {
+                    "success": True,
+                    "has_data": False,
+                    "count": 0,
+                    "view_table": effective_view_table(domain),
+                    "graph_name": None,
+                    "graph_check_error": None,
+                    "reason": "Graph does not exist yet",
+                }
             view_table = effective_view_table(domain)
             graph_store = get_graphdb(domain, settings)
             graph_exists = False
@@ -374,7 +396,7 @@ class TwinStoreCache:
         domain = self._domain
         graph_engine = _digital_twin().resolve_graph_engine(domain, settings)
         view_table = effective_view_table(domain)
-        graph_name = effective_graph_query_table(domain, settings)
+        graph_name = _graph_table_or_empty(domain, settings)
         last_built = domain.last_build or None
         last_update = domain.last_update or None
 

@@ -238,3 +238,75 @@ Modified files:
 
 Tests: `uv run --frozen pytest -q tests/units/graphdb` -> 985 passed. Full suite
 not re-run after this additive change (last full run: 13547 passed).
+
+## Lakehouse build + Serve: ServePipeline and build/serve routing (slices 2-3)
+
+Context: the Serve plane and the two-plane factory routing of the "Lakehouse
+build and Serve" design. Authoring and compute (`for_write`, DRAFT / IN-REVIEW,
+simulations) always resolve to the Lakehouse; only a PUBLISHED version whose
+serving is `online` on Lakebase or Neo4j reads from its serve store. The legacy
+`graph_backend` / `lakehouse_materialization` / `neo4j_connection` keys stay the
+persisted source of truth for now and are interpreted through
+`normalize_domain_backend_info`.
+
+1. src/back/core/graphdb/serve/ (new package)
+   - `ServeContext` (shared run state, cancel + progress, effective
+     search-cache switch: the Serve override wins over the domain flag).
+   - `ServePipeline` (materialize the `…_served` pivot on the build warehouse,
+     then run the backend target; `lakehouse` serves in place and only refreshes
+     companions).
+   - `LakebaseServeTarget` (`managed_synced`: UC schema, synced table over the
+     pivot, Lakeflow sync, reader views; `app_managed`: streamed COPY into a
+     staging table and atomic swap).
+   - `Neo4jServeTarget` (reset, bulk load asserted then derived rows, stamping
+     `_derived` on relationships).
+   - `_companions.py` (companion rebuild shared by the SQL targets).
+2. src/back/core/graphdb/lakebase/ServeOps.py, _companion_ddl.py, FlatStore.py
+   Reader views over the served table, staging/swap load, index rename.
+3. src/back/core/graphdb/neo4j/Store.py, WriteOps.py
+   `insert_triples(..., derived=...)` stamps `_derived`; `None` keeps the
+   previous Cypher.
+4. src/back/core/graphdb/engine_config.py
+   `apply_serve_overrides()` merges the allowlisted overrides over the global
+   `Settings -> Back end` section.
+5. src/back/core/graphdb/delta/_table_naming.py, delta/Builder.py
+   `served_table_fqn()`, `Builder.materialize_served()`.
+6. src/back/core/graphdb/GraphDBFactory.py
+   New `get_build_store`, `get_serve_store`, `serves_from_external_store`,
+   `resolve_build_mode`, `resolve_serve_target`, `resolve_read_backend`.
+   `create(engine=None)` routes reads of an online PUBLISHED Lakebase / Neo4j
+   version to the serve store and everything else to the Lakehouse. The legacy
+   resolvers now describe the build plane (`databricks` / `delta`);
+   `get_provisioner` follows the serve target.
+7. src/back/core/graphdb/serve_state.py (moved from back/objects/registry/)
+   Keeps `back.core` free of a dependency on `back.objects`.
+8. src/back/core/graphdb/SearchCachePolicy.py, back/core/helpers/SQLHelpers.py,
+   back/objects/digitaltwin/TwinGraphStats.py, api/routers/internal/dtwin.py
+   Read-side decisions (search-cache mode, query table, adjacency refresh) use
+   `resolve_read_backend`.
+9. src/back/objects/digitaltwin/cache/TwinStoreCache.py
+   A missing Unity Catalog target now reads as "graph does not exist yet"
+   instead of a 502 on the status probes.
+10. src/back/objects/ontology/evolution/CandidateBuilder.py
+    Ontology Evolve only refuses ontology-only (`none`) versions.
+11. Tests: tests/units/graphdb/serve/test_serve_pipeline.py (new, 20),
+    test_serve_engine_config.py, test_lakebase_serve_ops.py, Neo4j `_derived`
+    stamp tests; routing tests rewritten for the two planes.
+
+Modified files:
+- src/back/core/graphdb/serve/* (new)
+- src/back/core/graphdb/lakebase/{ServeOps.py (new),_companion_ddl.py,FlatStore.py}
+- src/back/core/graphdb/neo4j/{Store.py,WriteOps.py}
+- src/back/core/graphdb/{GraphDBFactory.py,SearchCachePolicy.py,engine_config.py,serve_state.py}
+- src/back/core/graphdb/delta/{Builder.py,_table_naming.py}
+- src/back/core/helpers/SQLHelpers.py
+- src/back/objects/digitaltwin/{TwinGraphStats.py,cache/TwinStoreCache.py}
+- src/back/objects/ontology/evolution/CandidateBuilder.py
+- src/back/objects/registry/store/{base.py,lakebase/Catalog.py}
+- src/back/objects/session/DomainSession.py
+- src/api/routers/internal/dtwin.py
+- tests/units/** (routing tests updated, new serve tests)
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 13596 passed before the
+last three fixes; the three failing tests plus the surrounding suites
+(graphdb, dtwin, api routes, ontology evolution; 2278 tests) pass afterwards.

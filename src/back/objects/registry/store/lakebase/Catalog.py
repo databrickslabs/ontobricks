@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from back.core.errors import ConflictError, InfrastructureError
 from back.core.mcp_tools import coerce_mcp_policy
 from back.objects.registry.registry_cache import invalidate_registry_cache
-from back.objects.registry.serve_state import (
+from back.core.graphdb.serve_state import (
     SERVE_STATE_KEYS,
     SERVE_STATUSES,
     serve_state_from_row,

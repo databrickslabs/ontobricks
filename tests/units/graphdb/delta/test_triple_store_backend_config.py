@@ -34,25 +34,27 @@ class TestPerDomainResolution:
         d.info = {"graph_backend": backend}
         return d
 
-    def test_lakebase_maps_to_lakebase(self):
+    def test_lakebase_builds_on_the_lakehouse_and_serves_from_lakebase(self):
         d = self._domain("lakebase")
-        assert GraphDBFactory._resolve_triple_store_backend(d) == "lakebase"
-        assert GraphDBFactory._resolve_graph_engine(d) == "lakebase"
+        assert GraphDBFactory._resolve_triple_store_backend(d) == "databricks"
+        assert GraphDBFactory._resolve_graph_engine(d) == "delta"
+        assert GraphDBFactory.resolve_serve_target(d) == ("lakebase", {})
 
     def test_databricks_maps_to_delta_backend(self):
         d = self._domain("databricks")
         assert GraphDBFactory._resolve_triple_store_backend(d) == "databricks"
 
-    def test_neo4j_maps_to_neo4j_engine(self):
+    def test_neo4j_builds_on_the_lakehouse_and_serves_from_neo4j(self):
         d = self._domain("neo4j")
-        assert GraphDBFactory._resolve_triple_store_backend(d) == "lakebase"
-        assert GraphDBFactory._resolve_graph_engine(d) == "neo4j"
+        assert GraphDBFactory._resolve_triple_store_backend(d) == "databricks"
+        assert GraphDBFactory._resolve_graph_engine(d) == "delta"
+        assert GraphDBFactory.resolve_serve_target(d)[0] == "neo4j"
 
-    def test_missing_defaults_to_lakebase(self):
+    def test_missing_defaults_to_the_lakehouse_build(self):
         d = MagicMock()
         d.info = {}
-        assert GraphDBFactory._resolve_triple_store_backend(d) == "lakebase"
-        assert GraphDBFactory._resolve_graph_engine(d) == "lakebase"
+        assert GraphDBFactory._resolve_triple_store_backend(d) == "databricks"
+        assert GraphDBFactory._resolve_graph_engine(d) == "delta"
 
 
 class TestLakehouseMaterialization:
@@ -98,7 +100,7 @@ class TestEffectiveGraphQueryTable:
         domain.current_version = 5
         domain.delta = {"catalog": "benoit_cayla", "schema": "ontobricks"}
         with patch(
-            "back.core.graphdb.GraphDBFactory.GraphDBFactory._resolve_triple_store_backend",
+            "back.core.graphdb.GraphDBFactory.GraphDBFactory.resolve_read_backend",
             return_value="databricks",
         ):
             table = effective_graph_query_table(domain, include_inferred=True)
@@ -110,7 +112,7 @@ class TestEffectiveGraphQueryTable:
         domain.current_version = 5
         domain.delta = {"catalog": "benoit_cayla", "schema": "ontobricks"}
         with patch(
-            "back.core.graphdb.GraphDBFactory.GraphDBFactory._resolve_triple_store_backend",
+            "back.core.graphdb.GraphDBFactory.GraphDBFactory.resolve_read_backend",
             return_value="databricks",
         ):
             table = effective_graph_query_table(domain, include_inferred=False)
@@ -122,7 +124,7 @@ class TestEffectiveGraphQueryTable:
         domain.current_version = 5
         domain.delta = {}
         with patch(
-            "back.core.graphdb.GraphDBFactory.GraphDBFactory._resolve_triple_store_backend",
+            "back.core.graphdb.GraphDBFactory.GraphDBFactory.resolve_read_backend",
             return_value="lakebase",
         ):
             table = effective_graph_query_table(domain)

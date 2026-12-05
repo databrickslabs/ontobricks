@@ -86,8 +86,13 @@ class WriteOps:
         triples: List[Dict[str, str]],
         batch_size: int = 2000,
         on_progress: Optional[Callable[[int, int], None]] = None,
+        *,
+        derived: Optional[bool] = None,
     ) -> int:
         """Write triples as a property graph. Returns the triple count consumed.
+
+        *derived* (Serve pipeline only) stamps the ``_derived`` boolean on every
+        relationship written; ``None`` leaves relationships unstamped.
 
         Per batch, three phases keep the graph consistent regardless of triple
         ordering (a relationship may reference a node whose own triples arrive
@@ -120,7 +125,7 @@ class WriteOps:
 
             # Phase 2: relationships (batched — one UNWIND per reltype)
             if planned.edges:
-                self._merge_edges(label, planned.edges)
+                self._merge_edges(label, planned.edges, derived)
 
             agg_label_map.update(planned.label_map)
             agg_reltype_map.update(planned.reltype_map)
@@ -163,7 +168,9 @@ class WriteOps:
                 rows=rows,
             )
 
-    def _merge_edges(self, label: str, edges: List[Any]) -> None:
+    def _merge_edges(
+        self, label: str, edges: List[Any], derived: Optional[bool] = None
+    ) -> None:
         """MERGE relationships in bulk — one ``UNWIND`` statement per reltype.
 
         Relationship types cannot be parameterised in Cypher, so we group edges
@@ -178,12 +185,16 @@ class WriteOps:
         for e in edges:
             by_reltype[e.reltype].append({"s": e.subject, "o": e.object})
 
+        rel_var = "" if derived is None else "rel"
+        stamp = "" if derived is None else " SET rel._derived = $derived"
+        extra = {} if derived is None else {"derived": bool(derived)}
         for reltype, rows in by_reltype.items():
             self._conn.run(
                 f"UNWIND $rows AS r "
                 f"MATCH (s:`{label}` {{uri: r.s}}), (o:`{label}` {{uri: r.o}}) "
-                f"MERGE (s)-[:`{reltype}`]->(o)",
+                f"MERGE (s)-[{rel_var}:`{reltype}`]->(o){stamp}",
                 rows=rows,
+                **extra,
             )
 
     def delete_triples(

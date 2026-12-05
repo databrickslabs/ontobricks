@@ -99,9 +99,17 @@ class TestResolveMode:
         d = _domain(graph_cache_enabled=True, graph_cache_state="ready")
         assert P.resolve_search_cache_mode(d, False) == "force_off"
 
-    @pytest.mark.parametrize("backend", ["neo4j", "none"])
-    def test_non_sql_backend_is_always_force_off_without_override(self, backend):
-        d = _domain(backend=backend, graph_cache_enabled=True)
+    def test_ontology_only_is_always_force_off_without_override(self):
+        d = _domain(backend="none", graph_cache_enabled=True)
+        assert P.resolve_search_cache_mode(d, None) == "force_off"
+
+    def test_online_neo4j_serve_store_is_force_off(self):
+        d = _domain(
+            backend="neo4j",
+            graph_cache_enabled=True,
+            status="PUBLISHED",
+            neo4j_connection="conn",
+        )
         assert P.resolve_search_cache_mode(d, None) == "force_off"
 
     def test_unknown_backend_defaults_to_lakebase_policy(self):

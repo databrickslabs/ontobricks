@@ -29,6 +29,7 @@ from back.core.graphdb.lakebase._companion_rebuild import (
     refresh_graph_companions_for,
 )
 from back.core.graphdb.lakebase.InferredBreakdownMixin import InferredBreakdownMixin
+from back.core.graphdb.lakebase.ServeOps import ServeOps
 from back.core.graphdb.lakebase.OverrideOpsMixin import (
     _COPY_INSERT_TEMP,
     OverrideOpsMixin,
@@ -113,7 +114,7 @@ def _reraise_lakebase_index_limit(
     ) from exc
 
 
-class FlatStore(OverrideOpsMixin, InferredBreakdownMixin, Base):
+class FlatStore(ServeOps, OverrideOpsMixin, InferredBreakdownMixin, Base):
     """Flat-model triple store on Lakebase Postgres.
 
     In ``app_managed`` mode, one physical table per logical graph name lives

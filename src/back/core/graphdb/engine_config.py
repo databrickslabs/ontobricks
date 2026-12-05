@@ -342,3 +342,44 @@ def resolve_lakehouse_use_sea(cfg: Optional[Mapping[str, Any]]) -> bool:
     selects the native Kernel backend for Statement Execution API queries.
     """
     return _coerce_bool(lakehouse_section(cfg).get("use_sea"), default=False)
+
+
+# Serve overrides that only steer the Serve pipeline, never a store's config.
+_SERVE_PIPELINE_ONLY_OVERRIDES = frozenset({"search_cache"})
+
+
+def apply_serve_overrides(
+    backend: str,
+    global_cfg: Optional[Mapping[str, Any]],
+    overrides: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Merge a version's non-secret Serve *overrides* over the global config.
+
+    Returns the per-backend section the store factory expects, with empty
+    override values inheriting the global ``Settings → Back end`` value:
+
+    * ``lakebase`` — the Lakebase bucket plus ``lakebase_branch`` / ``database``
+      / ``schema`` / ``sync_mode`` / ``sync_table_mode``;
+    * ``neo4j`` — the Neo4j bucket (named ``connections`` kept) plus a
+      ``database`` override applied to the chosen connection profile at
+      resolve time by the factory;
+    * ``lakehouse`` — the Lakehouse bucket plus ``warehouse_id`` / ``use_sea``.
+
+    ``search_cache`` is a pipeline switch, not a store setting, and is skipped.
+    """
+    backend = (backend or "").strip().lower()
+    if backend == "lakebase":
+        section = lakebase_section(global_cfg)
+    elif backend == "neo4j":
+        section = neo4j_section(global_cfg)
+    elif backend == "lakehouse":
+        section = lakehouse_section(global_cfg)
+    else:
+        return {}
+    for key, value in (overrides or {}).items():
+        if key in _SERVE_PIPELINE_ONLY_OVERRIDES or key == "connection":
+            continue
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        section[key] = value
+    return section

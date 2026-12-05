@@ -309,10 +309,15 @@ class Store(MaterializedGraphBackend):
         batch_size: int = 2000,
         on_progress: Optional[Callable[[int, int], None]] = None,
         origin: str = "reasoning",
+        *,
+        derived: Optional[bool] = None,
     ) -> int:
-        # *origin* is ignored: Neo4j keeps no per-triple provenance, only the
-        # journal of user edits (see ``OverrideJournal``).
-        return self._writes.insert_triples(table_name, triples, batch_size, on_progress)
+        # *origin* is ignored. *derived* is only set by the Serve pipeline: it
+        # stamps ``_derived`` on the relationships it writes so asserted-only
+        # reads can filter them. ``None`` writes no provenance at all.
+        return self._writes.insert_triples(
+            table_name, triples, batch_size, on_progress, derived=derived
+        )
 
     # -- User overrides: applied at once, journaled to survive a Build ----
 

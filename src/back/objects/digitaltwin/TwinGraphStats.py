@@ -183,7 +183,7 @@ class TwinGraphStats:
 
         info = getattr(domain, "info", None)
         info = info if isinstance(info, dict) else {}
-        backend = GraphDBFactory._resolve_graph_backend(domain)
+        backend = GraphDBFactory.resolve_read_backend(domain)
         supported = backend in SEARCH_CACHE_SQL_BACKENDS
         enabled = bool(supported) and normalize_graph_cache_enabled(
             info.get("graph_cache_enabled")

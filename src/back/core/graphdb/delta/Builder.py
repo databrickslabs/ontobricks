@@ -73,6 +73,32 @@ class Builder(GraphBuilder):
 
         return _table_naming.asserted_view_fqn(self._domain, self._settings)
 
+    def served_table_fqn(self) -> str:
+        """The ``…_served`` pivot a PUBLISHED version projects to its target."""
+        from back.core.graphdb.delta import _table_naming
+
+        return _table_naming.served_table_fqn(self._domain, self._settings)
+
+    def materialize_served(self) -> str:
+        """Rebuild the ``…_served`` pivot from the graph + asserted views.
+
+        Returns the pivot FQN. Raises ``ValidationError`` when the relation
+        names cannot be resolved (no Unity Catalog target configured).
+        """
+        from back.core.errors import ValidationError
+        from back.core.graphdb.delta.materialize import materialize_served
+
+        served = self.served_table_fqn()
+        graph = self.graph_view_fqn()
+        asserted = self.asserted_view_fqn()
+        if not (served and graph and asserted):
+            raise ValidationError(
+                "Cannot resolve the Lakehouse graph relations — configure the "
+                "Unity Catalog target first"
+            )
+        materialize_served(self._get_client(), graph, asserted, served)
+        return served
+
     def managed_relation_fqns(self) -> set:
         """Lower-cased FQNs of every table / view the app owns for this domain."""
         from back.core.graphdb.delta import _table_naming

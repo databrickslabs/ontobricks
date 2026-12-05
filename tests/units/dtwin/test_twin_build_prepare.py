@@ -483,7 +483,7 @@ class TestGraphStats:
         assert payload["analytics_job_blocked_reason"] == "not configured"
         assert payload["inferred_triples"] == 3
         assert payload["graph_cache"]["supported"] is True
-        assert payload["graph_cache"]["backend"] == "lakebase"
+        assert payload["graph_cache"]["backend"] == "databricks"
         assert payload["intelligence"]["inferred_triples"] == 3
         assert payload["intelligence"]["communities"]["ready"] is False
 

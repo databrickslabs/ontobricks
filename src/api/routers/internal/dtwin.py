@@ -276,7 +276,7 @@ async def refresh_adjacency_only(
     from back.core.task_manager import get_task_manager
 
     domain = get_domain(session_mgr)
-    backend = GraphDBFactory._resolve_graph_backend(domain)
+    backend = GraphDBFactory.resolve_read_backend(domain)
     if backend in ("neo4j", "none"):
         raise ValidationError(
             "Adjacency refresh is only available for lakebase and databricks graph backends."

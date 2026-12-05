@@ -5,11 +5,18 @@ from unittest.mock import patch, MagicMock
 from back.core.graphdb import GraphDBFactory, get_graphdb
 
 
-def _mock_domain(host="https://h", token="tok", warehouse_id="wh"):
+def _mock_domain(host="https://h", token="tok", warehouse_id="wh", **info):
     domain = MagicMock()
     domain.databricks = {"host": host, "token": token, "warehouse_id": warehouse_id}
-    domain.info = {"name": "TestDomain"}
+    domain.info = {"name": "TestDomain", **info}
     return domain
+
+
+def _published_lakebase_domain():
+    """A PUBLISHED version whose serving is online on Lakebase."""
+    return _mock_domain(
+        graph_backend="lakebase", status="PUBLISHED", serve_status="online"
+    )
 
 
 class TestGetGraphdb:
@@ -19,15 +26,9 @@ class TestGetGraphdb:
         assert result is None
 
     def test_auto_resolves_to_lakebase(self):
-        """When engine is None, auto-resolve dispatches to the lakebase engine."""
-        domain = _mock_domain()
+        """An online published Lakebase version reads from its serve store."""
+        domain = _published_lakebase_domain()
         with (
-            patch.object(
-                GraphDBFactory, "_resolve_triple_store_backend", return_value="lakebase"
-            ),
-            patch.object(
-                GraphDBFactory, "_resolve_graph_engine", return_value="lakebase"
-            ),
             patch.object(
                 GraphDBFactory, "_resolve_graph_engine_config", return_value={}
             ),
@@ -58,15 +59,9 @@ class TestGetGraphdb:
             mock_delta.assert_called_once()
 
     def test_auto_passes_resolved_engine_config(self):
-        domain = _mock_domain()
+        domain = _published_lakebase_domain()
         cfg = {"database": "db1", "schema": "g"}
         with (
-            patch.object(
-                GraphDBFactory, "_resolve_triple_store_backend", return_value="lakebase"
-            ),
-            patch.object(
-                GraphDBFactory, "_resolve_graph_engine", return_value="lakebase"
-            ),
             patch.object(
                 GraphDBFactory, "_resolve_graph_engine_config", return_value=cfg
             ),

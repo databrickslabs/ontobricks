@@ -117,7 +117,7 @@ class SearchCachePolicy:
         if request_cache is False:
             return "force_off"
 
-        backend = GraphDBFactory._resolve_graph_backend(domain)
+        backend = GraphDBFactory.resolve_read_backend(domain)
         if backend not in SEARCH_CACHE_SQL_BACKENDS:
             return "force_off"
 

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from back.objects.registry.serve_state import (
+from back.core.graphdb.serve_state import (
     SERVE_FAILED,
     SERVE_NOT_SERVED,
     SERVE_ONLINE,

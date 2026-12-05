@@ -29,7 +29,7 @@ from typing import Dict, Any, List, Optional, Set, Tuple
 
 from back.core.logging import get_logger
 from back.core.mcp_tools import coerce_mcp_policy
-from back.objects.registry.serve_state import SERVE_STATE_KEYS
+from back.core.graphdb.serve_state import SERVE_STATE_KEYS
 from back.objects.domain.payload import migrate_legacy_if_then_key
 from shared.config.constants import DEFAULT_BASE_URI
 

@@ -168,8 +168,10 @@ class TestResolveMode:
         )
         assert resolve_search_cache_mode(domain, None) == "force_off"
 
-    def test_neo4j_omitted_is_force_off(self):
-        domain = _domain(graph_backend="neo4j")
+    def test_online_neo4j_serve_store_omitted_is_force_off(self):
+        domain = _domain(
+            graph_backend="neo4j", status="PUBLISHED", neo4j_connection="conn"
+        )
         assert resolve_search_cache_mode(domain, None) == "force_off"
 
 

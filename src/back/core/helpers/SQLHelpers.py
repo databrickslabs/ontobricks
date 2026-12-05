@@ -218,13 +218,14 @@ class SQLHelpers:
           true; otherwise the asserted relation (mapped triples plus user
           overrides, no derived triples) via *store.synced_table_name*, falling
           back to the ``…_data`` relation without a store.
-        * **lakebase** — union view (``Domain_V<n>``) when *include_inferred* is true,
-          otherwise the asserted relation via *store.synced_table_name*.
+        * **lakebase** (an online serve store) — the reader view
+          (``Domain_V<n>``) when *include_inferred* is true, otherwise the
+          asserted view via *store.synced_table_name*.
         """
         from back.core.errors import ValidationError
         from back.core.graphdb.GraphDBFactory import GraphDBFactory
 
-        backend = GraphDBFactory._resolve_triple_store_backend(domain, settings)
+        backend = GraphDBFactory.resolve_read_backend(domain)
         if backend == "databricks":
             if include_inferred:
                 from back.core.graphdb.GraphDBFactory import GraphDBFactory

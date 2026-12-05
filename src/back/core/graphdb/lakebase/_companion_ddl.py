@@ -49,6 +49,22 @@ _TRIPLE_TABLE_COLUMNS = """
             PRIMARY KEY (subject, predicate, object_hash)
 """
 
+# Serve table: the read-only projection of the Delta ``…_served`` pivot.
+# ``origin`` is ``asserted`` or ``derived`` (see ``overrides.SERVED_ORIGIN_*``);
+# readers get the asserted graph by filtering on it, with no overrides table.
+_SERVED_TABLE_COLUMNS = """
+            subject TEXT NOT NULL,
+            predicate TEXT NOT NULL,
+            object TEXT NOT NULL,
+            object_hash BYTEA GENERATED ALWAYS AS (
+                digest(coalesce(object, ''), 'sha256')
+            ) STORED,
+            datatype TEXT,
+            lang TEXT,
+            origin TEXT NOT NULL DEFAULT 'asserted',
+            PRIMARY KEY (subject, predicate, object_hash)
+"""
+
 # Overrides table: one row per (triple, op). ``op`` is part of the key so a ``del``
 # row can coexist with a derived ``add`` row of the same triple (a user deleting a
 # reasoned triple); the stores keep user ``add`` and ``del`` rows exclusive.
@@ -452,6 +468,21 @@ def ensure_graph_indexes(cur: Any, table_ref: str) -> None:
         )
 
 
+def rename_graph_indexes(cur: Any, old_table: str, new_table: str) -> None:
+    """Rename the standard graph indexes of *old_table* to *new_table*'s names.
+
+    Index names derive from the table name, so a table swapped in under a new
+    name must take over the names the previous table released.
+    """
+    old = old_table.split(".")[-1].strip('"')
+    new = new_table.split(".")[-1].strip('"')
+    for sfx, _ in _TRIPLE_TABLE_INDEXES:
+        cur.execute(
+            f"ALTER INDEX IF EXISTS {_idx_name(old, sfx)} "
+            f"RENAME TO {_idx_name(new, sfx)}"
+        )
+
+
 def ensure_schema_writable(cur: Any, schema: str) -> None:
     """Fail fast when the session cannot use and create in the graph *schema*.
 
@@ -612,6 +643,39 @@ def union_view_sql(view: str, synced: str, companion: str, *, asserted: bool) ->
         f"SELECT a.subject, a.predicate, a.object, a.datatype, a.lang "
         f"FROM {companion} a WHERE {add_filter} AND {_not_hidden('a', companion)}"
     )
+
+
+def stage_phy(synced: str) -> str:
+    """Postgres name of the staging table swapped in for *synced* on a refresh."""
+    suffix = "__stage"
+    bare = synced.split(".")[-1].strip('"')
+    return f"{bare[: _PG_IDENTIFIER_MAX_BYTES - len(suffix)]}{suffix}"
+
+
+def served_view_sql(view: str, synced: str, *, asserted: bool) -> str:
+    """Reader view over the served table (no overrides table, no union).
+
+    The shape matches the legacy union view (``subject, predicate, object,
+    datatype, lang``) so every reader keeps working. With *asserted* only the
+    ``origin = 'asserted'`` rows are kept, which is what ``include_inferred=false``
+    queries.
+    """
+    where = " WHERE s.origin = 'asserted'" if asserted else ""
+    return (
+        f"CREATE OR REPLACE VIEW {view} AS "
+        "SELECT s.subject, s.predicate, s.object, "
+        "NULL::TEXT AS datatype, NULL::TEXT AS lang "
+        f"FROM {synced} s{where}"
+    )
+
+
+def ensure_served_views(
+    cur: Any, view: str, synced: str, asserted_view: str
+) -> None:
+    """``CREATE OR REPLACE`` the effective and asserted reader views."""
+    _drop_table_in_the_way(cur, view)
+    cur.execute(served_view_sql(view, synced, asserted=False))
+    cur.execute(served_view_sql(asserted_view, synced, asserted=True))
 
 
 def ensure_union_view(

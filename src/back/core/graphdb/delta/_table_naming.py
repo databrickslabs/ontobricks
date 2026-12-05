@@ -14,6 +14,7 @@ _SUFFIX_ASSERTED = "_asserted"
 _SUFFIX_GRAPH = "_graph"
 _SUFFIX_ANALYTICS = "_analytics"
 _SUFFIX_DQ = "_dq"
+_SUFFIX_SERVED = "_served"
 _SUFFIX_ADJ_OUT = "_adj_out"
 _SUFFIX_ADJ_IN = "_adj_in"
 _SUFFIX_ENTITY_SEARCH = "_entity_search"
@@ -38,6 +39,7 @@ def graph_leaf_suffixes() -> tuple[str, ...]:
         _SUFFIX_ADJ_IN,
         _SUFFIX_PROPS,
         _SUFFIX_ANALYTICS,
+        _SUFFIX_SERVED,
         _SUFFIX_OVERRIDES,
         _SUFFIX_ASSERTED,
         _SUFFIX_INFERRED,
@@ -125,6 +127,19 @@ def graph_view_fqn(domain: Any, settings: Any = None) -> str:
         return ""
     cat, sch, base = view.split(".", 2)
     return f"{cat}.{sch}.{base}{_SUFFIX_GRAPH}"
+
+
+def served_table_fqn(domain: Any, settings: Any = None) -> str:
+    """Serve pivot Delta TABLE (``…_served``) projected to Lakebase / Neo4j."""
+    view = view_fqn(domain, settings)
+    if not view or view.count(".") != 2:
+        return ""
+    cat, sch, base = view.split(".", 2)
+    return f"{cat}.{sch}.{base}{_SUFFIX_SERVED}"
+
+
+def served_suffix() -> str:
+    return _SUFFIX_SERVED
 
 
 def analytics_snapshot_fqn(domain: Any, settings: Any = None) -> str:

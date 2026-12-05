@@ -181,3 +181,39 @@ class TestCohortDelete:
         w.delete_cohort_triples("G", f"{NS}cohort/", f"{NS}inCohort")
         cy = " ".join(_all_cypher(conn))
         assert "n.uri STARTS WITH $prefix" in cy and "DETACH DELETE n" in cy
+
+
+class TestDerivedStamp:
+    """Serve pipeline: ``derived`` stamps ``_derived`` on relationships only."""
+
+    def _ops(self):
+        return _writeops()
+
+    _TRIPLES = [
+        {
+            "subject": "http://ex/a",
+            "predicate": "http://ex/knows",
+            "object": "http://ex/b",
+        }
+    ]
+
+    def test_derived_true_stamps_the_relationship(self):
+        ops, conn = self._ops()
+        ops.insert_triples("G_V1", self._TRIPLES, derived=True)
+        edge_calls = [c for c in conn.run.call_args_list if "MERGE (s)-[" in c.args[0]]
+        assert len(edge_calls) == 1
+        assert "-[rel:`knows`]->(o) SET rel._derived = $derived" in edge_calls[0].args[0]
+        assert edge_calls[0].kwargs["derived"] is True
+
+    def test_derived_false_stamps_asserted(self):
+        ops, conn = self._ops()
+        ops.insert_triples("G_V1", self._TRIPLES, derived=False)
+        edge = next(c for c in conn.run.call_args_list if "MERGE (s)-[" in c.args[0])
+        assert edge.kwargs["derived"] is False
+
+    def test_default_writes_no_provenance(self):
+        ops, conn = self._ops()
+        ops.insert_triples("G_V1", self._TRIPLES)
+        edge = next(c for c in conn.run.call_args_list if "MERGE (s)-[" in c.args[0])
+        assert "_derived" not in edge.args[0]
+        assert "derived" not in edge.kwargs

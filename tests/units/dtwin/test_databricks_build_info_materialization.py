@@ -82,5 +82,6 @@ def test_a_non_lakehouse_domain_is_never_view_only(api_client, domain_session):
     payload = _info(
         api_client, _configure(domain_session, "view", backend="lakebase")
     )
-    assert payload["triple_store_backend"] == "lakebase"
+    # The build always runs on the Lakehouse; Lakebase is only a serve target.
+    assert payload["triple_store_backend"] == "databricks"
     assert payload["materialization"] == "table"

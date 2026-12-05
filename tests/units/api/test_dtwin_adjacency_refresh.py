@@ -20,7 +20,13 @@ class _Request:
 
 class _Domain:
     def __init__(self, backend: str):
-        self.info = {"graph_backend": backend}
+        # Lakebase / Neo4j are serve targets: reads only hit them once the
+        # version is published and online.
+        external = backend in ("lakebase", "neo4j")
+        self.info = {
+            "graph_backend": backend,
+            "status": "PUBLISHED" if external else "DRAFT",
+        }
         self.triplestore = {}
         self.last_build = "2026-01-01T00:00:00Z"
         self.last_update = "2026-01-01T00:00:00Z"

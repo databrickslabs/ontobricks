@@ -140,16 +140,17 @@ class TestGetBuilder:
 
     def test_auto_resolution_from_domain_backend(self):
         from back.core.graphdb.delta.Builder import Builder as DeltaBuilder
-        from back.core.graphdb.lakebase.Builder import Builder as LakebaseBuilder
 
         assert isinstance(
             GraphDBFactory.get_builder(_domain("databricks")), DeltaBuilder
         )
+        # The build always runs on the Lakehouse, whatever the serve target.
         assert isinstance(
-            GraphDBFactory.get_builder(_domain("lakebase")), LakebaseBuilder
+            GraphDBFactory.get_builder(_domain("lakebase")), DeltaBuilder
         )
-        # Neo4j has no auto builder engine — analytics forces Delta explicitly.
-        assert GraphDBFactory.get_builder(_domain("neo4j")) is None
+        assert isinstance(
+            GraphDBFactory.get_builder(_domain("neo4j")), DeltaBuilder
+        )
 
     def test_unknown_backend_returns_none(self):
         assert GraphDBFactory.get_builder(_domain("none")) is None
@@ -174,15 +175,14 @@ class TestGetHealthProbe:
 
     def test_auto_resolution_from_domain_backend(self):
         from back.core.graphdb.delta.HealthProbe import HealthProbe as DeltaHealthProbe
-        from back.core.graphdb.lakebase.HealthProbe import HealthProbe as LakebaseHealthProbe
 
         assert isinstance(
             GraphDBFactory.get_health_probe(_domain("databricks")), DeltaHealthProbe
         )
         assert isinstance(
-            GraphDBFactory.get_health_probe(_domain("lakebase")), LakebaseHealthProbe
+            GraphDBFactory.get_health_probe(_domain("lakebase")), DeltaHealthProbe
         )
-        assert GraphDBFactory.get_health_probe(_domain("neo4j")) is None
+        assert GraphDBFactory.get_health_probe(_domain("none")) is None
 
 
 class TestGetProvisioner:
@@ -203,13 +203,17 @@ class TestGetProvisioner:
 
     def test_auto_resolution_from_domain_backend(self):
         from back.core.graphdb.lakebase.Provisioner import Provisioner
+        from back.core.graphdb.neo4j.Provisioner import Provisioner as Neo4jProvisioner
 
+        # The provisioner follows the *serve* target.
         assert isinstance(
             GraphDBFactory.get_provisioner(_domain("lakebase")), Provisioner
         )
-        # databricks -> delta engine, which has no provisioner
+        assert isinstance(
+            GraphDBFactory.get_provisioner(_domain("neo4j")), Neo4jProvisioner
+        )
+        # the Lakehouse serves in place, so it has no provisioner
         assert GraphDBFactory.get_provisioner(_domain("databricks")) is None
-        assert GraphDBFactory.get_provisioner(_domain("neo4j")) is None
 
 
 class TestGetSimulation:
