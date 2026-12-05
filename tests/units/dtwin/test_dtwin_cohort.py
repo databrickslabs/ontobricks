@@ -8,6 +8,7 @@ import pytest
 from back.core.errors import NotFoundError, ValidationError
 from back.core.graphdb.constants import RDF_TYPE
 from back.objects.digitaltwin import DigitalTwin
+from back.objects.digitaltwin.cohort import CohortService
 
 
 BASE_URI = "http://acme/"
@@ -355,7 +356,9 @@ class TestPreviewHelpers:
             dt.cohort_class_stats(PERSON, store, "graph")
         assert store.count_triples.call_count == 1
 
-    def test_unexpected_count_failure_warns_and_falls_back(self, domain, monkeypatch):
+    def test_unexpected_count_failure_fails_closed(self, domain, monkeypatch):
+        # #323: when the size check errors we cannot prove the graph is small,
+        # so the preview is blocked instead of loading the whole graph.
         import importlib
 
         cs_mod = importlib.import_module(
@@ -367,16 +370,235 @@ class TestPreviewHelpers:
         store = _store()
         store.count_triples.side_effect = RuntimeError("warehouse down")
         out = DigitalTwin(domain).cohort_class_stats(PERSON, store, "graph")
-        assert out["instance_count"] == 5
+        assert out["too_large"] is True
+        assert out["size_unknown"] is True
+        assert out["triple_count"] is None
+        store.query_triples.assert_not_called()
         log.warning.assert_called_once()
 
     def test_previews_run_when_count_unavailable(self, domain):
-        # A backend that can't cheaply count must not be blocked — fall back.
+        # A backend that can't cheaply count is not blocked up-front; the
+        # shared loader enforces the cap on the loaded triples instead.
         store = _store()
         store.count_triples.side_effect = NotImplementedError("no cheap count")
         dt = DigitalTwin(domain)
         out = dt.cohort_class_stats(PERSON, store, "graph")
         assert out["instance_count"] == 5
+
+    def test_oversized_graph_without_count_is_dropped_after_load(
+        self, domain, monkeypatch
+    ):
+        import importlib
+
+        cs_mod = importlib.import_module(
+            "back.objects.digitaltwin.cohort.CohortService"
+        )
+
+        monkeypatch.setenv("ONTOBRICKS_COHORT_PREVIEW_MAX_TRIPLES", "5")
+        store = _store()
+        store.count_triples.side_effect = NotImplementedError("no cheap count")
+        dt = DigitalTwin(domain)
+        out = dt.cohort_class_stats(PERSON, store, "graph")
+        assert out["too_large"] is True
+        assert out["triple_count"] == len(_graph())
+        assert out["preview_cap"] == 5
+        # Negative result is remembered: no second full load within the TTL.
+        dt.cohort_class_stats(PERSON, store, "graph")
+        assert store.query_triples.call_count == 1
+        entry = cs_mod._preview_triples_cache["graph"]
+        assert entry[1] is None  # the oversized triples are not retained
+
+
+class TestSharedPreviewLoad:
+    """#323: previews share one triple load and are concurrency-limited."""
+
+    def test_sequential_previews_share_one_load(self, domain, good_rule_dict):
+        store = _store()
+        dt = DigitalTwin(domain)
+        dt.cohort_class_stats(PERSON, store, "graph")
+        dt.cohort_node_count(good_rule_dict, store, "graph")
+        dt.cohort_edge_count(good_rule_dict, store, "graph")
+        dt.cohort_path_trace(good_rule_dict, store, "graph")
+        dt.cohort_sample_values(PERSON, STATUS, store, "graph")
+        assert store.query_triples.call_count == 1
+
+    def test_concurrent_previews_are_single_flight(self, domain, monkeypatch):
+        import threading
+        import time
+
+        from back.objects.digitaltwin.cohort.CohortService import (
+            _reset_preview_count_cache,
+        )
+
+        # Enough slots that the limiter is not what serialises the callers.
+        monkeypatch.setenv("ONTOBRICKS_COHORT_PREVIEW_CONCURRENCY", "8")
+        _reset_preview_count_cache()
+
+        store = _store()
+        calls = []
+
+        def slow_query(_graph_name):
+            calls.append(1)
+            time.sleep(0.2)
+            return _graph()
+
+        store.query_triples.side_effect = slow_query
+        dt = DigitalTwin(domain)
+        results = []
+        threads = [
+            threading.Thread(
+                target=lambda: results.append(
+                    dt.cohort_class_stats(PERSON, store, "graph")
+                )
+            )
+            for _ in range(6)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(calls) == 1
+        assert [r["instance_count"] for r in results] == [5] * 6
+
+    def test_shared_triples_expire_after_ttl(self, domain, monkeypatch):
+        import importlib
+
+        cs_mod = importlib.import_module(
+            "back.objects.digitaltwin.cohort.CohortService"
+        )
+
+        store = _store()
+        dt = DigitalTwin(domain)
+        dt.cohort_class_stats(PERSON, store, "graph")
+        monkeypatch.setattr(cs_mod, "_PREVIEW_TRIPLES_TTL_S", 0.0)
+        dt.cohort_class_stats(PERSON, store, "graph")
+        assert store.query_triples.call_count == 2
+
+    def test_cache_retains_a_bounded_number_of_graphs(self, domain, monkeypatch):
+        import importlib
+
+        cs_mod = importlib.import_module(
+            "back.objects.digitaltwin.cohort.CohortService"
+        )
+
+        store = _store()
+        dt = DigitalTwin(domain)
+        for name in ("g1", "g2", "g3"):
+            dt.cohort_class_stats(PERSON, store, name)
+        assert len(cs_mod._preview_triples_cache) == cs_mod._PREVIEW_TRIPLES_MAX_ENTRIES
+
+    def test_materialize_invalidates_shared_cache(self, domain, good_rule_dict):
+        store = _store()
+        dt = DigitalTwin(domain)
+        dt.save_cohort_rule(good_rule_dict)
+        dt.cohort_class_stats(PERSON, store, "graph")
+        dt.materialize_cohort("exempt-pool", store, "graph")
+        dt.cohort_class_stats(PERSON, store, "graph")
+        # Once for the first preview, once after materialise dropped the cache
+        # (materialise itself uses a private, uncached builder load).
+        previews_loads = store.query_triples.call_count
+        assert previews_loads == 3
+
+    def test_busy_when_no_slot_frees_up(self, domain, monkeypatch):
+        import importlib
+
+        cs_mod = importlib.import_module(
+            "back.objects.digitaltwin.cohort.CohortService"
+        )
+
+        monkeypatch.setenv("ONTOBRICKS_COHORT_PREVIEW_CONCURRENCY", "1")
+        monkeypatch.setattr(cs_mod, "_PREVIEW_SLOT_WAIT_S", 0.05)
+        store = _store()
+        slots = cs_mod._get_preview_slots()
+        assert slots.acquire(timeout=1)  # hold the only slot
+        try:
+            out = DigitalTwin(domain).cohort_class_stats(PERSON, store, "graph")
+        finally:
+            slots.release()
+        assert out == {"busy": True}
+        store.query_triples.assert_not_called()
+
+    def test_busy_keeps_sample_values_shape(self, domain, monkeypatch):
+        import importlib
+
+        cs_mod = importlib.import_module(
+            "back.objects.digitaltwin.cohort.CohortService"
+        )
+
+        monkeypatch.setenv("ONTOBRICKS_COHORT_PREVIEW_CONCURRENCY", "1")
+        monkeypatch.setattr(cs_mod, "_PREVIEW_SLOT_WAIT_S", 0.05)
+        slots = cs_mod._get_preview_slots()
+        assert slots.acquire(timeout=1)
+        try:
+            out = DigitalTwin(domain).cohort_sample_values(
+                PERSON, STATUS, _store(), "graph"
+            )
+        finally:
+            slots.release()
+        assert out == {"values": [], "busy": True}
+
+    def test_slot_released_after_error(self, domain, monkeypatch):
+        import importlib
+
+        cs_mod = importlib.import_module(
+            "back.objects.digitaltwin.cohort.CohortService"
+        )
+
+        monkeypatch.setenv("ONTOBRICKS_COHORT_PREVIEW_CONCURRENCY", "1")
+        store = _store()
+        store.query_triples.side_effect = RuntimeError("boom")
+        dt = DigitalTwin(domain)
+        with pytest.raises(RuntimeError):
+            dt.cohort_class_stats(PERSON, store, "graph")
+        slots = cs_mod._get_preview_slots()
+        assert slots.acquire(blocking=False)
+        slots.release()
+
+    def test_counters_single_load_and_all_values(self, domain, good_rule_dict):
+        store = _store()
+        out = CohortService(domain).counters(good_rule_dict, store, "graph")
+        assert out == {
+            "instance_count": 5,
+            "matching_count": 4,
+            "total_count": 5,
+            "edge_count": 4,
+        }
+        assert store.query_triples.call_count == 1
+
+    def test_counters_blocked_on_large_graph(self, domain, good_rule_dict):
+        from back.objects.digitaltwin.cohort.CohortService import PREVIEW_MAX_TRIPLES
+
+        store = _store()
+        store.count_triples.return_value = PREVIEW_MAX_TRIPLES + 1
+        out = CohortService(domain).counters(good_rule_dict, store, "graph")
+        assert out["too_large"] is True
+        store.query_triples.assert_not_called()
+
+    def test_explain_is_guarded_on_large_graph(self, domain, good_rule_dict):
+        from back.objects.digitaltwin.cohort.CohortService import PREVIEW_MAX_TRIPLES
+        store = _store()
+        store.count_triples.return_value = PREVIEW_MAX_TRIPLES + 1
+        out = CohortService(domain).explain(good_rule_dict, "Alice", store, "graph")
+        assert out["too_large"] is True
+        store.query_triples.assert_not_called()
+
+    def test_preview_cap_is_env_configurable(self, domain, monkeypatch):
+        monkeypatch.setenv("ONTOBRICKS_COHORT_PREVIEW_MAX_TRIPLES", "10")
+        store = _store()
+        store.count_triples.return_value = 11
+        out = DigitalTwin(domain).cohort_class_stats(PERSON, store, "graph")
+        assert out["too_large"] is True
+        assert out["preview_cap"] == 10
+
+    @pytest.mark.parametrize("raw", ["abc", "0", "-3", ""])
+    def test_bad_cap_env_falls_back_to_default(self, raw, monkeypatch):
+        from back.objects.digitaltwin.cohort.CohortService import (
+            PREVIEW_MAX_TRIPLES,
+            preview_max_triples,
+        )
+
+        monkeypatch.setenv("ONTOBRICKS_COHORT_PREVIEW_MAX_TRIPLES", raw)
+        assert preview_max_triples() == PREVIEW_MAX_TRIPLES
 
     def test_path_trace_pinpoints_collapse(self, domain):
         """Bad predicate URI → first-hop neighbours_raw == 0."""

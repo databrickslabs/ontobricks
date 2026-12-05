@@ -18,6 +18,7 @@ const CohortModule = {
     _busyPreview: false,
     _busyMaterialize: false,
     _counterTimers: {},
+    _counterAbort: null,        // AbortController of the in-flight counters request
 
     // ---- bootstrap ------------------------------------------------------
 
@@ -116,7 +117,6 @@ const CohortModule = {
         }
         sel.onchange = () => {
             this.markDirty();
-            this._refreshClassCount();
             this._renderLinks();
         };
     },
@@ -393,9 +393,7 @@ const CohortModule = {
 
         this._renderLinks();
         this._renderCompat();
-        this._refreshClassCount();
-        this._refreshEdgeCount();
-        this._refreshNodeCount();
+        this._refreshCounters();
         this._renderRuleSummary();
 
         this._syncActionButtons();
@@ -516,81 +514,95 @@ const CohortModule = {
     },
 
     _scheduleCounters() {
-        clearTimeout(this._counterTimers.edge);
-        clearTimeout(this._counterTimers.node);
-        clearTimeout(this._counterTimers.cls);
-        this._counterTimers.cls = setTimeout(() => this._refreshClassCount(), 250);
-        this._counterTimers.edge = setTimeout(() => this._refreshEdgeCount(), 350);
-        this._counterTimers.node = setTimeout(() => this._refreshNodeCount(), 350);
+        clearTimeout(this._counterTimers.all);
+        this._counterTimers.all = setTimeout(() => this._refreshCounters(), 350);
     },
 
     // ---- Live counters --------------------------------------------------
+    //
+    // One request per edit (``/preview/counters``) instead of the former
+    // class-stats + node-count + edge-count trio, so the server loads the
+    // graph once (databricks-labs/ontobricks#323).  A newer edit aborts the
+    // in-flight request; the server already shares its triple load.
 
-    async _refreshClassCount() {
-        const el = document.getElementById('cohortClassCount');
-        if (!el) return;
-        const class_uri = this.rule?.class_uri;
-        if (!class_uri) { el.textContent = '—'; return; }
-        el.textContent = '…';
-        try {
-            const url = `/dtwin/cohorts/preview/class-stats?class_uri=${encodeURIComponent(class_uri)}`;
-            const r = await fetch(url, { credentials: 'include' });
-            const data = await r.json();
-            if (this._applyTooLarge(el, data)) return;
-            el.textContent = (data.instance_count ?? '—').toLocaleString();
-        } catch {
-            el.textContent = '—';
+    _counterEls() {
+        return {
+            cls: document.getElementById('cohortClassCount'),
+            edge: document.getElementById('cohortEdgeCount'),
+            match: document.getElementById('cohortMatchCount'),
+        };
+    },
+
+    _setCounters(els, text, title = '') {
+        for (const el of Object.values(els)) {
+            if (!el) continue;
+            el.textContent = text;
+            el.title = title;
         }
     },
 
-    // Graph too large to preview live — the server skipped the full-graph
-    // load (databricks-labs/ontobricks#248). Show a hint instead of a count.
-    _applyTooLarge(el, data) {
-        if (!data || !data.too_large) { if (el) el.title = ''; return false; }
-        el.textContent = '—';
+    async _refreshCounters() {
+        const els = this._counterEls();
+        if (!els.cls && !els.edge && !els.match) return;
+        if (this._counterAbort) this._counterAbort.abort();
+        this._counterAbort = null;
+        if (!this.rule?.class_uri) { this._setCounters(els, '—'); return; }
+        const ctrl = new AbortController();
+        this._counterAbort = ctrl;
+        this._setCounters(els, '…');
+        try {
+            const r = await fetch('/dtwin/cohorts/preview/counters', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(this.rule),
+                signal: ctrl.signal,
+            });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const data = await r.json();
+            if (ctrl.signal.aborted) return;
+            if (this._applyPreviewGuard(els, data)) return;
+            const fmt = (v) => (v ?? '—').toLocaleString();
+            if (els.cls) { els.cls.textContent = fmt(data.instance_count); els.cls.title = ''; }
+            if (els.edge) { els.edge.textContent = fmt(data.edge_count); els.edge.title = ''; }
+            if (els.match) {
+                els.match.textContent =
+                    `${(data.matching_count ?? 0).toLocaleString()} / ${(data.total_count ?? 0).toLocaleString()}`;
+                els.match.title = '';
+            }
+        } catch (e) {
+            // An aborted request means a newer one owns the display.
+            if (ctrl.signal.aborted) return;
+            this._setCounters(els, '—');
+        } finally {
+            if (this._counterAbort === ctrl) this._counterAbort = null;
+        }
+    },
+
+    // The server declined to run the live preview: graph too large (or its
+    // size unknown) or the server is busy (databricks-labs/ontobricks#248,
+    // #323).  Show a hint instead of a count.
+    _previewGuardMessage(data) {
+        if (!data) return '';
+        if (data.busy) {
+            return 'Live preview is busy — counters refresh on your next edit.';
+        }
+        if (!data.too_large) return '';
+        if (data.size_unknown) {
+            return 'Could not determine the graph size, so the live preview is disabled ' +
+                   'to protect the app.';
+        }
         const n = (data.triple_count ?? 0).toLocaleString();
-        el.title = `Graph too large for live preview (${n} triples). ` +
-                   `Live preview is disabled above ${(data.preview_cap ?? 0).toLocaleString()} ` +
-                   `triples to protect the app.`;
+        return `Graph too large for live preview (${n} triples). ` +
+               `Live preview is disabled above ${(data.preview_cap ?? 0).toLocaleString()} ` +
+               `triples to protect the app.`;
+    },
+
+    _applyPreviewGuard(els, data) {
+        const msg = this._previewGuardMessage(data);
+        if (!msg) return false;
+        this._setCounters(els, '—', msg);
         return true;
-    },
-
-    async _refreshEdgeCount() {
-        const el = document.getElementById('cohortEdgeCount');
-        if (!el) return;
-        if (!this.rule?.class_uri) { el.textContent = '—'; return; }
-        el.textContent = '…';
-        try {
-            const r = await fetch('/dtwin/cohorts/preview/edge-count', {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(this.rule),
-            });
-            const data = await r.json();
-            if (this._applyTooLarge(el, data)) return;
-            el.textContent = (data.edge_count ?? '—').toLocaleString();
-        } catch { el.textContent = '—'; }
-    },
-
-    async _refreshNodeCount() {
-        const el = document.getElementById('cohortMatchCount');
-        if (!el) return;
-        if (!this.rule?.class_uri) { el.textContent = '—'; return; }
-        el.textContent = '…';
-        try {
-            const r = await fetch('/dtwin/cohorts/preview/node-count', {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(this.rule),
-            });
-            const data = await r.json();
-            if (this._applyTooLarge(el, data)) return;
-            const m = data.matching_count ?? 0;
-            const t = data.total_count ?? 0;
-            el.textContent = `${m.toLocaleString()} / ${t.toLocaleString()}`;
-        } catch { el.textContent = '—'; }
     },
 
     // ---- Section 3 (Linked when) ---------------------------------------
@@ -1750,11 +1762,9 @@ const CohortModule = {
                 return;
             }
             const data = await r.json();
-            if (data && data.too_large) {
-                target.innerHTML = `<div class="text-muted">
-                    Graph too large to trace live (${(data.triple_count ?? 0).toLocaleString()}
-                    triples; limit ${(data.preview_cap ?? 0).toLocaleString()}).
-                </div>`;
+            const guardMsg = this._previewGuardMessage(data);
+            if (guardMsg) {
+                target.innerHTML = `<div class="text-muted">${this._esc(guardMsg)}</div>`;
                 return;
             }
             target.innerHTML = this._renderTraceHtml(data);
@@ -1873,7 +1883,10 @@ const CohortModule = {
         });
         const data = await r.json();
         let html = '';
-        if (!data.in_class) {
+        const guardMsg = this._previewGuardMessage(data);
+        if (guardMsg) {
+            html = `<div class="text-muted small">${this._esc(guardMsg)}</div>`;
+        } else if (!data.in_class) {
             html = `<div class="text-muted small">${this._esc(data.reason || 'Not in target entity.')}</div>`;
         } else if (data.in_cohort) {
             html = `<div class="small">
@@ -1933,9 +1946,10 @@ const CohortModule = {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const data = await r.json();
             values = (data.values || []).map(v => String(v));
-            if (data.too_large) {
+            const guardMsg = this._previewGuardMessage(data);
+            if (guardMsg) {
                 listEl.innerHTML = '<div class="text-muted small fst-italic px-2 py-3">' +
-                    'Graph too large to list sample values live — type a value below.</div>';
+                    `${this._esc(guardMsg)} Type a value below.</div>`;
             }
         } catch (e) {
             listEl.innerHTML = `<div class="text-danger small px-2 py-3">Failed to load values: ${this._esc(e.message || e)}</div>`;

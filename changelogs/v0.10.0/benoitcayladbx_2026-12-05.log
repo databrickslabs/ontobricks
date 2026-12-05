@@ -1,0 +1,102 @@
+## Business rules: no attribute reads or writes on virtual entities
+
+Context: a virtual (reference) entity is mapped in another context, so its
+attributes are not stored here. An IF-THEN attribute condition, an IF-THEN
+set-attribute action, or a Complex (SPARQL) data predicate on such an entity
+could never match. The restriction is enforced at every write path, and
+relationships to a virtual entity stay allowed.
+
+1. src/back/objects/ontology/Rules.py
+   New `virtual_name_sets()` (virtual class names and relationship names) and
+   `virtual_attribute_errors()`: an IF-THEN 2-argument atom, or a SPARQL data
+   predicate, whose subject variable is explicitly typed by a virtual class is
+   an error. Object properties and builtins are not checked. Extracted
+   `_sparql_pattern_parts()` so the reference and virtual checks share the split.
+2. src/back/objects/ontology/Ontology.py
+   One-line delegators for `virtual_name_sets()` and `virtual_attribute_errors()`.
+3. src/back/objects/ontology/RulesPackage.py
+   `apply_package()` takes an optional `extra_errors(key, rule)` callable so the
+   rules-file import applies the same check.
+4. src/api/routers/internal/ontology.py
+   - `save_if_then_rule`, `validate_if_then_rule`, `save_rule` and `validate_rule`
+     (Complex) refuse the rule. A disabled Complex rule is not checked.
+   - `_validate_business_rule` and the accept route apply the check to generated
+     rules.
+   - `import_rules` applies the check to imported rules.
+   - New helpers `_virtual_name_sets()` and `_virtual_rule_errors()`.
+5. src/front/static/ontology/js/ontology-if-then.js
+   Attribute-condition and set-attribute subject lists exclude virtual entities
+   (`_isVirtualClass`, `_attributeSubjects`), with a hint when only virtual
+   entities are selected.
+6. tests/units/ontology/test_rules_virtual_attributes.py (new)
+   Rule-level checks for IF-THEN and Complex rules, plus the name sets.
+7. tests/units/api/test_rules_virtual_routes.py (new)
+   Save, validate, disabled-rule and import paths refuse the rule.
+8. tests/units/front/test_if_then_attribute_conditions.py
+   Contract updated: subjects come from `_attributeSubjects()`, and virtual
+   entities are excluded.
+
+Not covered: class-membership atoms on a virtual entity in an IF-THEN antecedent
+or a SPARQL `a` pattern still compile, but a virtual instance has no local
+`rdf:type`, so they match nothing. Not blocked in this change. The business-rules
+generator's own pre-filter (`_drop_rules_with_unknown_refs`) is unchanged; the
+accept route rejects these rules.
+
+Modified files:
+- src/back/objects/ontology/Rules.py
+- src/back/objects/ontology/Ontology.py
+- src/back/objects/ontology/RulesPackage.py
+- src/api/routers/internal/ontology.py
+- src/front/static/ontology/js/ontology-if-then.js
+- tests/units/ontology/test_rules_virtual_attributes.py
+- tests/units/api/test_rules_virtual_routes.py
+- tests/units/front/test_if_then_attribute_conditions.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-05.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 13488 passed, 335 skipped, 8 deselected, 1 xfailed
+
+## Cohort Builder: stop live counters from OOM-killing the app (#323)
+
+Context: issue #323 (port of the v0.9.5 fix to v0.10.0) — editing rules in the Cohort Builder fired three live
+counters (`class-stats`, `node-count`, `edge-count`) per edit. Each request built
+its own `CohortBuilder` and loaded a private, uncapped copy of the whole graph, so
+a burst of edits kept many copies alive and the app was OOM-killed (no traceback).
+The #248 size guard only covered graphs above 100k triples and failed open when the
+`COUNT` errored. Lowering `ONTOBRICKS_GRAPH_QUERY_TIMEOUT_S` is not a workaround.
+
+Changes:
+1. src/back/objects/digitaltwin/cohort/CohortService.py — shared, single-flight
+   triple cache for live previews (per-graph lock, 30 s TTL, max 2 graphs retained,
+   negative entry for oversized graphs, dropped after `materialize`).
+2. src/back/objects/digitaltwin/cohort/CohortService.py — process-wide concurrency
+   gate (`ONTOBRICKS_COHORT_PREVIEW_CONCURRENCY`, default 2); saturated requests
+   return `{"busy": true}` after 5 s.
+3. src/back/objects/digitaltwin/cohort/CohortService.py — size guard now fails
+   closed (`too_large` + `size_unknown` when `COUNT` errors); cap configurable via
+   `ONTOBRICKS_COHORT_PREVIEW_MAX_TRIPLES`; post-load cap check for backends
+   without a cheap count; `explain` is now guarded like the other previews; all
+   previews go through one `_run_preview` helper (removes duplicated guard code).
+4. src/back/objects/digitaltwin/cohort/CohortService.py — new `counters()`
+   returning class / matching / edge counts from one graph load.
+5. src/back/objects/digitaltwin/cohort/CohortService.py — `_SharedTripleStore`
+   proxy hands the shared cache to `CohortBuilder` (no engine change needed).
+6. src/api/routers/internal/dtwin.py — new `POST /dtwin/cohorts/preview/counters`
+   endpoint.
+7. src/front/static/query/js/query-cohorts.js — the designer calls the single
+   `counters` endpoint (was 3 requests per edit), aborts the stale in-flight
+   request with `AbortController`, and shows hints for `too_large`, `size_unknown`
+   and `busy` (also in trace, explain and sample-values).
+8. tests/units/dtwin/test_dtwin_cohort.py — tests for single-flight loading, TTL,
+   bounded retention, invalidation, busy/slot release, fail-closed guard, env
+   config, counters and guarded explain.
+9. docs/advanced_features.md — documented the new endpoint, safeguards and env vars.
+
+Modified files:
+- src/back/objects/digitaltwin/cohort/CohortService.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/query/js/query-cohorts.js
+- tests/units/dtwin/test_dtwin_cohort.py
+- docs/advanced_features.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-05.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13505 passed, 335 skipped, 8 deselected, 1 xfailed.
