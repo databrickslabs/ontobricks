@@ -29,6 +29,7 @@ from typing import Dict, Any, List, Optional, Set, Tuple
 
 from back.core.logging import get_logger
 from back.core.mcp_tools import coerce_mcp_policy
+from back.objects.registry.serve_state import SERVE_STATE_KEYS
 from back.objects.domain.payload import migrate_legacy_if_then_key
 from shared.config.constants import DEFAULT_BASE_URI
 
@@ -163,6 +164,7 @@ def _export_domain_info(domain: Dict[str, Any]) -> Dict[str, Any]:
         normalize_graph_backend,
         normalize_lakehouse_materialization,
     )
+    from back.core.graphdb.serve_config import normalize_domain_backend_info
     from back.core.graphdb.search_cache import (
         GRAPH_CACHE_STATE_READY,
         normalize_graph_cache_enabled,
@@ -170,6 +172,11 @@ def _export_domain_info(domain: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     info = domain["info"]
+    # Derived from the legacy keys: the session never stores the new shape yet.
+    legacy_only = {
+        k: v for k, v in info.items() if k not in ("build_mode", "serve_config")
+    }
+    backend_info = normalize_domain_backend_info(legacy_only)
     return {
         "name": info.get("name", "NewDomain"),
         "description": info.get("description", ""),
@@ -185,6 +192,8 @@ def _export_domain_info(domain: Dict[str, Any]) -> Dict[str, Any]:
         "lakehouse_materialization": normalize_lakehouse_materialization(
             info.get("lakehouse_materialization")
         ),
+        "build_mode": backend_info["build_mode"],
+        "serve_config": backend_info["serve_config"],
         "graph_cache_enabled": normalize_graph_cache_enabled(
             info.get("graph_cache_enabled")
         ),
@@ -227,6 +236,13 @@ def _import_domain_info(domain: Dict[str, Any], info: Dict[str, Any]) -> None:
     target["lakehouse_materialization"] = normalize_lakehouse_materialization(
         info.get("lakehouse_materialization")
     )
+    # ``build_mode`` / ``serve_config`` are derived from the legacy keys on
+    # export for now (the legacy keys stay the source of truth until the
+    # factory and UI migrate), so they are deliberately not stored here.
+    # Operational serve state is registry-owned (read-only on import).
+    for key in SERVE_STATE_KEYS:
+        if key in info:
+            target[key] = info[key]
     target["graph_cache_enabled"] = normalize_graph_cache_enabled(
         info.get("graph_cache_enabled"),
         default=True,

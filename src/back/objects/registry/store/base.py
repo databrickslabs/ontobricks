@@ -509,6 +509,23 @@ class RegistryStore(EvolutionStoreDefaults, ABC):
         info["last_build"] = ts
         return self.write_version(folder, version, data)
 
+    def stamp_serve_state(
+        self,
+        folder: str,
+        version: str,
+        *,
+        serve_status: str,
+        serve_backend: Optional[str] = None,
+        last_served: Optional[str] = None,
+        serve_error: Optional[str] = None,
+    ) -> Tuple[bool, str]:
+        """Targeted update of the operational serve state of a version.
+
+        Stores without serve-state columns report the capability as missing
+        rather than rewriting the whole document. Returns ``(ok, message)``.
+        """
+        return False, "serve state is not supported by this registry store"
+
     @abstractmethod
     def load_build_runs(
         self,

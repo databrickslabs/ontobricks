@@ -26,6 +26,7 @@ _READY_FLAGS = (
     "_graph_analytics_ready",
     "_graph_analytics_runs_ready",
     "_status_column_ready",
+    "_serve_columns_ready",
     "_quorum_column_ready",
     "_mcp_policy_column_ready",
     "_review_events_ready",

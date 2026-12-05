@@ -56,7 +56,15 @@ class DomainRepoLayout:
         "if_then_rules": "ontology/rules/swrl.json",
     }
 
-    VOLATILE_INFO_KEYS = ("last_update", "last_build", "graph_cache_state")
+    VOLATILE_INFO_KEYS = (
+        "last_update",
+        "last_build",
+        "graph_cache_state",
+        "serve_backend",
+        "serve_status",
+        "last_served",
+        "serve_error",
+    )
     SECRET_KEYS = frozenset({"password", "client_secret", "access_token", "token"})
 
     _VERSION_PATH_RE = re.compile(r"^domains/([^/]+)/versions/V([^/]+)/(.+)$")

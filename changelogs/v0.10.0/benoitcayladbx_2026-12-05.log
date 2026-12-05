@@ -149,3 +149,57 @@ Modified files:
 Tests: baseline before the change 13504 passed, 336 skipped, 1 xfailed
 (`uv run --frozen pytest -q -m "not scenario"`). New file: 25 passed. Full
 suite not re-run after this additive change.
+
+## Lakehouse build + Serve: registry serve state (slice 1, part 2)
+
+Context: second step of the "Lakehouse build and Serve" design. The operational
+serving state of a version is stored in dedicated `domain_versions` columns,
+separate from the governance status, and written only by targeted updates so a
+background Serve run can never clobber a session save. Nothing calls
+`stamp_serve_state` yet, so there is no behaviour change. A version that is
+already PUBLISHED reads as `online`, so no data migration is needed.
+
+1. src/back/objects/registry/serve_state.py (new)
+   Serve-status constants (`not_served`, `serving`, `online`, `failed`),
+   `SERVE_STATE_KEYS` and `serve_state_from_row()` (legacy PUBLISHED + not_served
+   reads as online).
+2. src/back/objects/registry/store/lakebase/schema.sql
+   New `domain_versions` columns `serve_backend`, `serve_status` (CHECK on the
+   four values), `last_served`, `serve_error`.
+3. src/back/objects/registry/store/lakebase/store.py
+   New shared `_serve_columns_ready` flag.
+4. src/back/objects/registry/store/lakebase/Catalog.py
+   - `_ensure_domain_versions_serve_columns()`: lazy, ownership-aware
+     `ADD COLUMN IF NOT EXISTS` self-heal, same pattern as the status column.
+   - `read_version()` selects the four columns and exposes them in `info`.
+   - `write_version()` strips the serve keys from the `info` blob and never
+     writes the serve columns.
+   - New `stamp_serve_state()`: targeted UPDATE of the given columns only.
+5. src/back/objects/registry/store/base.py
+   Default `stamp_serve_state()` returns "not supported" for stores without the
+   columns.
+6. src/back/objects/registry/gitsync/DomainRepoLayout.py
+   The four serve keys are volatile (not synced to Git).
+7. src/back/objects/session/DomainSession.py
+   - Export adds `build_mode` and `serve_config`, derived from the legacy keys
+     (legacy stays the source of truth until the factory and UI migrate; the
+     session does not store the new shape yet).
+   - Import keeps the registry-owned serve state keys.
+8. tests/units/registry/test_serve_state.py (new, 20 tests); tests/units/registry/_fake_pg.py
+   and tests/units/domain/test_load_domain_from_uc_perf.py (new ready flag).
+
+Modified files:
+- src/back/objects/registry/serve_state.py (new)
+- src/back/objects/registry/store/lakebase/schema.sql
+- src/back/objects/registry/store/lakebase/store.py
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/gitsync/DomainRepoLayout.py
+- src/back/objects/session/DomainSession.py
+- tests/units/registry/test_serve_state.py (new)
+- tests/units/registry/_fake_pg.py
+- tests/units/domain/test_load_domain_from_uc_perf.py
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 13547 passed, 336
+skipped, 1 xfailed (baseline 13504 + 43 new). Two export/import tests were added
+after that run; `tests/units/registry/test_serve_state.py` -> 20 passed.

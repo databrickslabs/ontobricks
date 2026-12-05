@@ -82,6 +82,14 @@ CREATE TABLE IF NOT EXISTS domain_versions (
                     CHECK (status IN ('DRAFT', 'IN-REVIEW', 'PUBLISHED')),
     last_update     text NOT NULL DEFAULT '',
     last_build      text NOT NULL DEFAULT '',
+    -- Operational serving state (independent of the governance ``status``):
+    -- only written by targeted updates from the Serve pipeline.
+    serve_backend   text NOT NULL DEFAULT '',
+    serve_status    text NOT NULL DEFAULT 'not_served'
+                    CHECK (serve_status IN
+                           ('not_served', 'serving', 'online', 'failed')),
+    last_served     text NOT NULL DEFAULT '',
+    serve_error     text NOT NULL DEFAULT '',
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
     UNIQUE (domain_id, version)

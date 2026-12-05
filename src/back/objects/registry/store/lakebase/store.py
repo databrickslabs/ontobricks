@@ -391,6 +391,10 @@ class LakebaseRegistryStore(
     # column existed (same pattern as ``_build_runs_ready``).
     _status_column_ready = _SharedStoreState(False)
     # Guards the lazy ``ALTER TABLE ... ADD COLUMN IF NOT EXISTS
+    # serve_status`` (+ ``serve_backend`` / ``last_served`` / ``serve_error``)
+    # used to self-heal deployments created before Publish & Serve existed.
+    _serve_columns_ready = _SharedStoreState(False)
+    # Guards the lazy ``ALTER TABLE ... ADD COLUMN IF NOT EXISTS
     # review_quorum`` used to self-heal deployments created before the
     # per-domain sign-off quorum existed (same pattern as
     # ``_status_column_ready``).
