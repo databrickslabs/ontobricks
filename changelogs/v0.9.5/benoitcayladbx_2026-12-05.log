@@ -67,3 +67,36 @@ Modified files:
 - changelogs/v0.9.5/benoitcayladbx_2026-12-05.log
 
 Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9891 passed, 337 skipped, 8 deselected.
+
+## Docs: README "What's new in 0.9.5", Release Notes V0.9.5, contributors
+
+Context: release preparation for 0.9.5 (patch on 0.9.4). The README and docs hub
+only covered up to 0.9.4, and the Explorer docs still described "Starts with" as
+the default match after #330.
+
+Changes:
+1. releases/ReleaseNotes_V0.9.5.md — new release notes (highlights, per-area
+   details, upgrade notes, contributors) built from changelogs/v0.9.5/ and the
+   merged PRs #311, #312, #314, #315, #316, #323, #324, #325 and issue #330.
+2. README.md — "What's new in 0.9.5" section linking the release notes.
+3. docs/README.md — "What's new in 0.9.5" table and quick link to the release notes.
+4. docs/user-guide.md, docs/backend.md — Explorer match type default is now
+   Contains (aligns with #330).
+5. CONTRIBUTORS.md — added Simyung Yang (#311, #312, #314, #315, #316, #324, #325)
+   and Praneeth Paikray (#241, #242, #244, #326, #327, merged on the 0.10.0 line).
+6. Licenses: no change needed — pyproject.toml and uv.lock only differ from the
+   0.9.4 baseline by the version bump (no dependency added, removed or changed).
+
+Not included: PR #313 / issue #319 (global-config read failures) is still open
+and is not part of these notes.
+
+Modified files:
+- releases/ReleaseNotes_V0.9.5.md
+- README.md
+- docs/README.md
+- docs/user-guide.md
+- docs/backend.md
+- CONTRIBUTORS.md
+- changelogs/v0.9.5/benoitcayladbx_2026-12-05.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9891 passed, 337 skipped, 8 deselected (re-run after the doc edits).

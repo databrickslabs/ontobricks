@@ -27,6 +27,17 @@
 
 ---
 
+### What's new in 0.9.5
+
+- **Cohort Builder can't OOM-kill the app**: live previews share one single-flight graph cache, run behind a concurrency gate (`ONTOBRICKS_COHORT_PREVIEW_CONCURRENCY`) and fail closed when the graph size is unknown. The designer now makes one `counters` call per edit instead of three (#323).
+- **Lakebase Autoscaling fixes**: synced tables go through the Postgres API (Provisioned is unchanged), a bare branch name such as `production` resolves against the project, and a Build fails fast with the exact `lakebase-perms.sh` command when the app role cannot use the graph schema.
+- **Graph Chat works for non-ASCII display names**: loopback headers are sent as the bytes they arrived with, so accounts with Korean or other non-ASCII names no longer hit `'ascii' codec can't encode`.
+- **No access-denied window after a deploy**: the app service principals get their own permissions back before the apps start.
+- **Explorer keeps what you searched for**: when the expand cap is hit, seeds and their direct neighbours win over level-2 neighbours (#314), and Find now defaults to **Contains** instead of *Starts with* (#330).
+- **Unity Catalog metadata is exact**: clustering and partition sections of `DESCRIBE` are no longer read as columns (#315).
+
+Full details are in the [Release Notes](releases/ReleaseNotes_V0.9.5.md). Product direction: [Roadmap December 2026](releases/Roadmap_2026-12.md).
+
 ### What's new in 0.9.4
 
 - **OWL axioms drive graph reasoning**: a self `propertyChain` makes a property transitive and `owl:inverseOf` expands to the missing reverse triples (SQL `NOT EXISTS`, Delta and Lakebase; Neo4j logs a no-op).

@@ -949,7 +949,7 @@ select seed entities and returns after you choose **Explore selected**.
 **Find & Filter:**
 - **Find**: Search for entities by label or URI — matching entities and their neighbors are highlighted and the camera zooms to focus on results
 - **Filters**: Advanced filtering by entity type, field (label/URI), match type
-  (starts with by default; contains, exact, ends with), with relationship depth
+  (contains by default; starts with, exact, ends with), with relationship depth
   control — rebuilds the graph with only matching triples
 
 **Entity Details Panel (right):**
