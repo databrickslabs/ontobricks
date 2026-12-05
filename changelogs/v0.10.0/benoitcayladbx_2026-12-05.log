@@ -122,3 +122,30 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-05.log
 
 Tests: uv run --frozen pytest -q tests/units/front/test_explorer_match_default.py → 3 passed.
+
+## Lakehouse build + Serve: build-mode / serve-config model (slice 1, part 1)
+
+Context: first step of the "Lakehouse build and Serve" design (build always on
+the Lakehouse, backend chosen at Publish). This part adds the pure config model
+and the legacy bridge only. Nothing reads it yet, so there is no behaviour
+change.
+
+1. src/back/core/graphdb/serve_config.py (new)
+   `BUILD_MODES` (table, view, none), `SERVE_BACKENDS` (lakehouse, lakebase,
+   neo4j, none), per-backend allowlist of non-secret override keys,
+   `validate_serve_config()` (rejects secret-bearing, unknown or foreign keys,
+   overrides on `none`, and Neo4j without a `connection`), and
+   `normalize_domain_backend_info()` (read-time mapping of legacy
+   `graph_backend` / `lakehouse_materialization` / `neo4j_connection`; pure,
+   never mutates its input).
+2. tests/units/graphdb/test_serve_config.py (new)
+   25 tests covering the vocabulary, the legacy mapping, the defaults and the
+   validation errors.
+
+Modified files:
+- src/back/core/graphdb/serve_config.py (new)
+- tests/units/graphdb/test_serve_config.py (new)
+
+Tests: baseline before the change 13504 passed, 336 skipped, 1 xfailed
+(`uv run --frozen pytest -q -m "not scenario"`). New file: 25 passed. Full
+suite not re-run after this additive change.
