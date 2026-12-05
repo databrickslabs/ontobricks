@@ -203,3 +203,38 @@ Modified files:
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 13547 passed, 336
 skipped, 1 xfailed (baseline 13504 + 43 new). Two export/import tests were added
 after that run; `tests/units/registry/test_serve_state.py` -> 20 passed.
+
+## Lakehouse build + Serve: `…_served` pivot table SQL (slice 2, part 1)
+
+Context: first part of the Serve pipeline. The pivot table projected to Lakebase
+and Neo4j is a plain CDF-enabled Delta table rather than the R2RML or anti-join
+view, so a Lakeflow synced table can read it in snapshot or incremental mode.
+Only the SQL builder and its executor are added; `ServePipeline` itself (Lakehouse
+in-place, Lakebase `managed_synced` / `app_managed`, Neo4j bulk load) is not
+written yet, and nothing calls these functions.
+
+1. src/back/core/graphdb/overrides.py
+   New `SERVED_ORIGIN_ASSERTED` / `SERVED_ORIGIN_DERIVED` (the four override
+   origins collapse to these two in the served table).
+2. src/back/core/graphdb/delta/materialize.py
+   - `build_served_ctas_sql(graph_fqn, asserted_fqn, served_fqn)`: clustered
+     `(predicate, subject)` Delta table with `delta.enableChangeDataFeed`,
+     columns `subject, predicate, object, object_hash (SHA-256), origin`. Built
+     from the effective `_graph` view (`del` rows already subtracted) LEFT JOINed
+     to the `_asserted` view, so `asserted` wins over `derived` and every triple
+     appears exactly once.
+   - `materialize_served()` runs it.
+   Deviation from the spec text: the asserted set comes from the existing
+   `_asserted` view instead of re-deriving it from `_overrides`, so the add/del
+   semantics stay defined in one place.
+3. tests/units/graphdb/delta/test_materialize_served.py (new)
+   SQL shape: clustering, CDF property, columns, dedup, asserted-wins join,
+   empty-name guard, executor.
+
+Modified files:
+- src/back/core/graphdb/overrides.py
+- src/back/core/graphdb/delta/materialize.py
+- tests/units/graphdb/delta/test_materialize_served.py (new)
+
+Tests: `uv run --frozen pytest -q tests/units/graphdb` -> 985 passed. Full suite
+not re-run after this additive change (last full run: 13547 passed).

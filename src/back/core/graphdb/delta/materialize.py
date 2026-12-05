@@ -28,6 +28,8 @@ from back.core.graphdb.overrides import (
     OP_ADD,
     OP_DEL,
     ORIGIN_USER,
+    SERVED_ORIGIN_ASSERTED,
+    SERVED_ORIGIN_DERIVED,
     validate_hide_origin,
 )
 from back.core.graphdb.props import props_select
@@ -215,6 +217,40 @@ def build_asserted_view_sql(
         f"{_overrides_rows(overrides_fqn, f'op = {_lit(OP_DEL)}')}"
         ") d ON "
         f"{_row_key_match('u', 'd')}"
+    )
+
+
+def build_served_ctas_sql(
+    graph_fqn: str, asserted_fqn: str, served_fqn: str
+) -> str:
+    """Spark SQL for the ``…_served`` pivot TABLE projected to Lakebase / Neo4j.
+
+    One row per effective triple (``del`` rows are already subtracted by
+    *graph_fqn*), tagged ``origin``:
+
+    * ``asserted`` — also present in *asserted_fqn* (mapped data + user adds);
+      wins when a triple is both asserted and derived;
+    * ``derived`` — reasoning, cohort and community triples only.
+
+    ``object_hash`` (SHA-256 of ``object``) gives a bounded primary-key
+    component, since literals can be arbitrarily long. The table is a plain
+    CDF-enabled Delta table (never a view) so a Lakeflow synced table can
+    read it in snapshot or incremental mode.
+    """
+    validate_table_name(graph_fqn)
+    validate_table_name(asserted_fqn)
+    validate_table_name(served_fqn)
+    return (
+        f"CREATE OR REPLACE TABLE {served_fqn} USING DELTA "
+        "CLUSTER BY (predicate, subject) "
+        "TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true') "
+        "AS SELECT g.subject, g.predicate, g.object, "
+        "sha2(CAST(g.object AS STRING), 256) AS object_hash, "
+        f"CASE WHEN a.subject IS NULL THEN {_lit(SERVED_ORIGIN_DERIVED)} "
+        f"ELSE {_lit(SERVED_ORIGIN_ASSERTED)} END AS origin "
+        f"FROM (SELECT DISTINCT subject, predicate, object FROM {graph_fqn}) g "
+        f"LEFT JOIN (SELECT DISTINCT subject, predicate, object "
+        f"FROM {asserted_fqn}) a ON {_row_key_match('g', 'a')}"
     )
 
 
@@ -482,6 +518,20 @@ def ensure_graph_view(
         graph_fqn,
         data_fqn,
         overrides_fqn,
+    )
+    run_sql(client, sql)
+
+
+def materialize_served(
+    client: Any, graph_fqn: str, asserted_fqn: str, served_fqn: str
+) -> None:
+    """Replace *served_fqn* with the effective graph tagged by provenance."""
+    sql = build_served_ctas_sql(graph_fqn, asserted_fqn, served_fqn)
+    logger.info(
+        "Materializing served pivot: %s (graph=%s, asserted=%s)",
+        served_fqn,
+        graph_fqn,
+        asserted_fqn,
     )
     run_sql(client, sql)
 

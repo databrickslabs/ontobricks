@@ -35,6 +35,12 @@ ORIGIN_COMMUNITY = "community"
 ORIGINS = (ORIGIN_USER, ORIGIN_REASONING, ORIGIN_COHORT, ORIGIN_COMMUNITY)
 DERIVED_ORIGINS = (ORIGIN_REASONING, ORIGIN_COHORT, ORIGIN_COMMUNITY)
 
+# Provenance vocabulary of the ``…_served`` pivot table: the four override
+# origins collapse to "asserted" (mapped data + user adds) or "derived"
+# (reasoning, cohorts, communities).
+SERVED_ORIGIN_ASSERTED = "asserted"
+SERVED_ORIGIN_DERIVED = "derived"
+
 Triple = Dict[str, str]
 
 
