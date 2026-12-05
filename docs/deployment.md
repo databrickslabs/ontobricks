@@ -336,17 +336,11 @@ Implications for Layer 2:
   configured user scopes (`sql` in `app.yaml.template`/`databricks.yml`, `sql`
   and `apps` in `marketplace/manifest.yaml`) cannot include `knowledge` — Genie
   Page grounding is skipped until Knowledge Pages user scopes are supported.
-- **Ontology → Evolve (when an admin turns it on in Settings → Global → Experimental features) splits probe vs
-  arm-build identity.** Coverage probes, gold-table lookups, pre-evaluation /
-  first-accept source checks, and source-version reads run **on-behalf-of the
-  signed-in user** (fail-closed). The paired parent and candidate **arm builds**
-  and drops then run **as the app service principal** on the Build warehouse,
-  and arm `_graph` queries run **as the app service principal** on the Delta
-  query warehouse. Each arm materializes a full copy of the mapped graph (no
-  enforced triple cap; e.g. ~35M triples on large domains) into
-  `<registry_catalog>.<registry_schema>` until cleanup drops it. Review
-  inherited catalog and schema grants on the registry schema before enabling
-  Evolve in production — see
+- **Ontology → Evolve (when an admin turns it on in Settings → Global →
+  Experimental features)** runs probes and access checks on-behalf-of the
+  caller, while arm builds, drops, and arm graph queries run as the app service
+  principal inside `<registry_catalog>.<registry_schema>`. Review catalog and
+  schema grants before enabling Evolve — see
   [§3.2.1](#321--registry-schema-grant-review-when-ontology-evolve-is-enabled).
 - **Local dev is unchanged** — OBO and the Team gate are no-ops outside App mode
   (`is_databricks_app()` guards), so a single developer token keeps working.
@@ -1122,10 +1116,13 @@ table holding mapped subject/predicate/object triples), `_overrides`,
   (assuming `USE CATALOG`, `USE SCHEMA`, and warehouse access), even when a
   candidate arm joins source tables that no published graph exposes.
 - **Leftover visibility:** When evaluation finishes (or cancels), strict
-  `DROP TABLE/VIEW IF EXISTS` runs on verified `*__evo*` relations in the
-  expected catalog/schema. If a drop fails during evaluation or **Clean up**,
-  the run keeps its status (`EVALUATED` or `CANCELLED`) and records leftovers
-  in `manifest.relations_left` (background sweeps retry eligible leftovers and
+  `DROP TABLE/VIEW IF EXISTS` runs on manifest entries verified against the
+  case-insensitive `fullmatch` pattern
+  `^triplestore_[a-z0-9_]+__evo[0-9a-f]{8}[pc]_v[0-9]+(?:_(?:data|inferred|overrides|asserted|graph))?$`
+  (`CandidateBuilder._OWNED_LEAF`) and the expected catalog and schema. If
+  a drop fails during evaluation or **Clean up**, the run keeps its status
+  (`EVALUATED` or `CANCELLED`) and records leftovers in
+  `manifest.relations_left` (background sweeps retry eligible leftovers and
   stop once a pass makes no progress). Only a failed **Delete run** transitions
   the run to terminal `CLEANUP_FAILED`. Leftovers can therefore persist without
   showing a `CLEANUP_FAILED` status.
@@ -1153,10 +1150,10 @@ workspace:
    relation** (or per-domain group) rather than schema-wide or catalog-wide
    `SELECT` on `<registry_catalog>.<registry_schema>`. Keep broad schema/catalog
    grants restricted to the UI/MCP app service principals and registry
-   administrators, and protect the Lakebase registry database accordingly. The
-   app SP can drop every `*__evo*` object it creates while it remains the owner
-   (no extra `MANAGE` grant needed); if ownership differs, verify drop
-   authority explicitly.
+   administrators, and protect the Lakebase registry database accordingly.
+   Verify that the app SP has drop authority on `*__evo*` objects it creates in
+   `<registry_catalog>.<registry_schema>` (via object ownership, or explicit
+   `MANAGE` on the object or schema if ownership differs).
 2. **Audit for leftover `*__evo*` relations directly in Unity Catalog.** Do not
    rely solely on `CLEANUP_FAILED` status:
 

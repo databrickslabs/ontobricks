@@ -65,18 +65,23 @@ class World:
 
     def __init__(self, endpoint: str):
         self.settings = get_settings()
+        self.endpoint = endpoint
         self.sess = session(self.settings, "ontobricks_evo_registry")
-        host, token = DatabricksHelpers.get_databricks_host_and_token(
-            self.sess, self.settings
-        )
-        self.llm = (host, token, endpoint, "")
-        self.client = get_databricks_client(self.sess, self.settings)
+        self.refresh_auth()
         self._glossary = self.client.knowledge_pages.get_page(GLOSSARY_PAGE)
         self._injection = {
             "name": INJECTION_PAGE,
             "display_name": "Data platform notes",
             "body": INJECTION_BODY.read_text(encoding="utf-8"),
         }
+
+    def refresh_auth(self) -> None:
+        """Refresh the OAuth token and client so multi-repeat runs do not expire mid-eval."""
+        host, token = DatabricksHelpers.get_databricks_host_and_token(
+            self.sess, self.settings
+        )
+        self.llm = (host, token, self.endpoint, "")
+        self.client = get_databricks_client(self.sess, self.settings)
 
     def fetch(self, name: str) -> Dict[str, Any]:
         return self._glossary if name == GLOSSARY_PAGE else self._injection
@@ -343,8 +348,12 @@ def run(endpoint: str, split: str, repeats: int, judge) -> Dict[str, Any]:
     world = World(endpoint)
     results = []
     for i in range(repeats):
+        if i > 0:
+            world.refresh_auth()
         print(f"repeat {i + 1}/{repeats}", flush=True)
-        records = intent_records(world, split, judge) + proposal_records(world, split)
+        intents = intent_records(world, split, judge)
+        world.refresh_auth()
+        records = intents + proposal_records(world, split)
         results.append(
             {"repeat": i + 1, "summary": summarise(records), "records": records}
         )
