@@ -17,10 +17,12 @@ backward compatibility.
 
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from back.core.databricks.uc.identifiers import quote_uc_identifier
 from back.core.errors import NotFoundError, ValidationError
@@ -38,6 +40,36 @@ logger = get_logger(__name__)
 #: databricks-labs/ontobricks#248.
 PREVIEW_MAX_TRIPLES = 100_000
 
+#: Override the live-preview cap (default :data:`PREVIEW_MAX_TRIPLES`).
+_ENV_PREVIEW_MAX_TRIPLES = "ONTOBRICKS_COHORT_PREVIEW_MAX_TRIPLES"
+#: Max live-preview computations running at once in this process (default 2).
+_ENV_PREVIEW_CONCURRENCY = "ONTOBRICKS_COHORT_PREVIEW_CONCURRENCY"
+_DEFAULT_PREVIEW_CONCURRENCY = 2
+#: How long a preview request waits for a free slot before answering ``busy``.
+_PREVIEW_SLOT_WAIT_S = 5.0
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    """Return the positive int in env var *name*, else *default*."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("Ignoring non-integer %s=%r", name, raw)
+        return default
+    if value <= 0:
+        logger.warning("Ignoring non-positive %s=%r", name, raw)
+        return default
+    return value
+
+
+def preview_max_triples() -> int:
+    """Return the live-preview triple cap (env-configurable)."""
+    return _env_positive_int(_ENV_PREVIEW_MAX_TRIPLES, PREVIEW_MAX_TRIPLES)
+
+
 #: The designer fires ~3 counters per edit; reuse the triple count for a few
 #: seconds so the size check costs one warehouse ``COUNT`` per burst, not three
 #: per keystroke.  Only a guard -- slight staleness is harmless.
@@ -45,11 +77,151 @@ _PREVIEW_COUNT_TTL_S = 30.0
 _preview_count_cache: Dict[str, Any] = {}
 _preview_count_lock = threading.Lock()
 
+#: Shared, single-flight triple cache for the live previews.  Each preview
+#: request used to build its own ``CohortBuilder`` and load a private copy of
+#: the whole graph, so a burst of edits kept many copies alive at once and
+#: OOM-killed the app (databricks-labs/ontobricks#323).  Now concurrent
+#: requests for the same graph wait on one load and share the (read-only)
+#: result for a short TTL.  At most ``_PREVIEW_TRIPLES_MAX_ENTRIES`` graphs
+#: are retained.
+_PREVIEW_TRIPLES_TTL_S = 30.0
+_PREVIEW_TRIPLES_MAX_ENTRIES = 2
+#: ``graph_name -> (loaded_at, triples | None, triple_count)``; ``triples`` is
+#: ``None`` when the graph turned out to exceed the cap (negative entry).
+_preview_triples_cache: Dict[str, Any] = {}
+_preview_triples_locks: Dict[str, threading.Lock] = {}
+_preview_triples_guard = threading.Lock()
+
+_preview_slots: Optional[threading.BoundedSemaphore] = None
+_preview_slots_guard = threading.Lock()
+
+
+class _PreviewTooLarge(Exception):
+    """Raised when a graph exceeds the live-preview cap once loaded."""
+
+    def __init__(self, triple_count: int) -> None:
+        super().__init__(f"graph has {triple_count} triples")
+        self.triple_count = triple_count
+
 
 def _reset_preview_count_cache() -> None:
-    """Drop cached triple counts (used by tests)."""
+    """Drop cached triple counts and shared triples (used by tests)."""
+    global _preview_slots
     with _preview_count_lock:
         _preview_count_cache.clear()
+    with _preview_triples_guard:
+        _preview_triples_cache.clear()
+        _preview_triples_locks.clear()
+    with _preview_slots_guard:
+        _preview_slots = None
+
+
+def invalidate_preview_cache(graph_name: str) -> None:
+    """Forget cached count/triples for *graph_name* (call after graph writes)."""
+    with _preview_count_lock:
+        _preview_count_cache.pop(graph_name, None)
+    with _preview_triples_guard:
+        _preview_triples_cache.pop(graph_name, None)
+
+
+def _fresh_triples_entry(graph_name: str, now: float) -> Optional[tuple]:
+    """Return the cached entry for *graph_name* when still within the TTL."""
+    hit = _preview_triples_cache.get(graph_name)
+    if hit is not None and now - hit[0] < _PREVIEW_TRIPLES_TTL_S:
+        return hit
+    return None
+
+
+def _entry_to_triples(entry: tuple) -> List[Dict[str, str]]:
+    """Unpack a cache entry, raising :class:`_PreviewTooLarge` for negatives."""
+    _, triples, count = entry
+    if triples is None:
+        raise _PreviewTooLarge(count)
+    return triples
+
+
+def _shared_triples(store: Any, graph_name: str, cap: int) -> List[Dict[str, str]]:
+    """Load the graph's triples once per burst and share the result.
+
+    Single-flight: a per-graph lock makes concurrent callers wait for one
+    ``store.query_triples`` instead of each loading a private copy.  The
+    returned list is shared and must be treated as read-only.  If the loaded
+    graph exceeds *cap* (size check unavailable, or the graph grew since the
+    ``COUNT``), the triples are dropped and :class:`_PreviewTooLarge` raised.
+    """
+    now = time.monotonic()
+    with _preview_triples_guard:
+        entry = _fresh_triples_entry(graph_name, now)
+        lock = _preview_triples_locks.setdefault(graph_name, threading.Lock())
+    if entry is not None:
+        return _entry_to_triples(entry)
+
+    with lock:
+        now = time.monotonic()
+        with _preview_triples_guard:
+            entry = _fresh_triples_entry(graph_name, now)
+        if entry is not None:
+            return _entry_to_triples(entry)
+
+        triples = store.query_triples(graph_name)
+        count = len(triples)
+        keep = triples if count <= cap else None
+        with _preview_triples_guard:
+            _preview_triples_cache[graph_name] = (time.monotonic(), keep, count)
+            # Bound retained memory: keep only the newest few graphs.
+            while len(_preview_triples_cache) > _PREVIEW_TRIPLES_MAX_ENTRIES:
+                oldest = min(
+                    _preview_triples_cache, key=lambda k: _preview_triples_cache[k][0]
+                )
+                del _preview_triples_cache[oldest]
+                _preview_triples_locks.pop(oldest, None)
+        if keep is None:
+            raise _PreviewTooLarge(count)
+        return keep
+
+
+class _SharedTripleStore:
+    """Store proxy whose ``query_triples`` goes through the shared cache.
+
+    Handed to :class:`CohortBuilder` for live previews so it reuses one
+    in-memory copy of the graph instead of loading a private one; every
+    other attribute is forwarded to the wrapped store.
+    """
+
+    def __init__(self, store: Any, cap: int) -> None:
+        self._store = store
+        self._cap = cap
+
+    def query_triples(self, graph_name: str) -> List[Dict[str, str]]:
+        return _shared_triples(self._store, graph_name, self._cap)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+
+def _get_preview_slots() -> threading.BoundedSemaphore:
+    """Return the process-wide preview concurrency gate (lazy, env-sized)."""
+    global _preview_slots
+    with _preview_slots_guard:
+        if _preview_slots is None:
+            _preview_slots = threading.BoundedSemaphore(
+                _env_positive_int(
+                    _ENV_PREVIEW_CONCURRENCY, _DEFAULT_PREVIEW_CONCURRENCY
+                )
+            )
+        return _preview_slots
+
+
+@contextmanager
+def _preview_slot() -> Iterator[bool]:
+    """Acquire a preview slot; yields ``False`` if none freed up in time."""
+    slots = _get_preview_slots()
+    acquired = slots.acquire(timeout=_PREVIEW_SLOT_WAIT_S)
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            slots.release()
 
 
 def _cached_triple_count(store: Any, graph_name: str) -> int:
@@ -125,12 +297,21 @@ class CohortService:
     # Engine / preview helpers
     # ------------------------------------------------------------------
 
-    def _builder(self, store: Any, graph_name: str) -> Any:
+    def _builder(
+        self, store: Any, graph_name: str, *, shared_triples: bool = False
+    ) -> Any:
+        """Build a :class:`CohortBuilder` for *store* / *graph_name*.
+
+        ``shared_triples=True`` (live previews) loads the graph through the
+        process-wide single-flight cache instead of a private copy.
+        """
         from back.core.graph_analysis.CohortBuilder import CohortBuilder
         from shared.config.constants import DEFAULT_BASE_URI
 
         ontology = getattr(self._domain, "ontology", {}) or {}
         base_uri = ontology.get("base_uri") or DEFAULT_BASE_URI
+        if shared_triples:
+            store = _SharedTripleStore(store, preview_max_triples())
         return CohortBuilder(store, graph_name, base_uri=base_uri)
 
     @staticmethod
@@ -275,6 +456,7 @@ class CohortService:
             try:
                 triple_count = builder.materialize_to_graph(rule, result)
                 out["materialized_triples"] = max(int(triple_count or 0), 0)
+                invalidate_preview_cache(graph_name)  # graph changed
             except Exception as exc:
                 logger.exception(
                     "Cohort materialise to graph failed for %s: %s", rule.id, exc
@@ -299,9 +481,7 @@ class CohortService:
                         all_members = sorted(
                             {m for c in result.cohorts for m in c.members}
                         )
-                        labels = (
-                            member_label_resolver(all_members) or {}
-                        )
+                        labels = member_label_resolver(all_members) or {}
                     except Exception as exc:
                         logger.warning(
                             "Cohort label resolver failed: %s", exc
@@ -334,36 +514,93 @@ class CohortService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _preview_blocked(store: Any, graph_name: str) -> Optional[Dict[str, Any]]:
-        """Return a ``too_large`` payload when the graph exceeds the live-preview
-        budget, else ``None``.
+    def _too_large_payload(
+        triple_count: Optional[int], *, size_unknown: bool = False
+    ) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "too_large": True,
+            "triple_count": triple_count,
+            "preview_cap": preview_max_triples(),
+        }
+        if size_unknown:
+            payload["size_unknown"] = True
+        return payload
+
+    @classmethod
+    def _preview_blocked(cls, store: Any, graph_name: str) -> Optional[Dict[str, Any]]:
+        """Return a ``too_large`` payload when the live preview must not run,
+        else ``None``.
 
         Uses the backend's cheap ``count_triples`` COUNT pushdown so we decide
-        *without* loading the whole graph. If the count can't be obtained (an
-        engine without a cheap count), we don't block — the preview falls back
-        to its existing behaviour. An unexpected failure is logged at WARNING
-        because the fallback is the unbounded full-graph load.
-        See databricks-labs/ontobricks#248.
+        *without* loading the whole graph.  The guard **fails closed**: if the
+        count errors out we cannot prove the graph is small, so the preview is
+        blocked (``size_unknown``) instead of falling back to an unbounded
+        full-graph load (databricks-labs/ontobricks#323).  A backend without a
+        cheap count (``NotImplementedError``) is allowed through; the shared
+        loader then enforces the cap on the loaded triples.
+        See also databricks-labs/ontobricks#248.
         """
         try:
             n = _cached_triple_count(store, graph_name)
         except NotImplementedError:
             logger.debug("Cohort preview size check unsupported by this backend")
             return None
-        except Exception as exc:  # noqa: BLE001 — best-effort sizing
+        except Exception as exc:  # noqa: BLE001 — cannot prove the graph is small
             logger.warning(
-                "Cohort preview size check failed (%s); falling back to an "
-                "unbounded full-graph preview",
+                "Cohort preview size check failed (%s); blocking the live "
+                "preview rather than loading the full graph",
                 exc,
             )
-            return None
-        if isinstance(n, int) and n > PREVIEW_MAX_TRIPLES:
-            return {
-                "too_large": True,
-                "triple_count": n,
-                "preview_cap": PREVIEW_MAX_TRIPLES,
-            }
+            return cls._too_large_payload(None, size_unknown=True)
+        if isinstance(n, int) and n > preview_max_triples():
+            return cls._too_large_payload(n)
         return None
+
+    def _run_preview(
+        self,
+        store: Any,
+        graph_name: str,
+        compute: Callable[[Any], Dict[str, Any]],
+        *,
+        base: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Run a live-preview *compute(builder)* under every safety guard.
+
+        1. size guard (``COUNT`` pushdown, fails closed);
+        2. process-wide concurrency gate (``busy`` when saturated);
+        3. a builder backed by the shared single-flight triple cache, whose
+           post-load cap check turns an oversized graph into ``too_large``.
+
+        *base* is merged into every guard payload (e.g. ``{"values": []}``)
+        so callers keep their response shape when the preview is skipped.
+        """
+        base = base or {}
+        blocked = self._preview_blocked(store, graph_name)
+        if blocked is not None:
+            return {**base, **blocked}
+        with _preview_slot() as acquired:
+            if not acquired:
+                return {**base, "busy": True}
+            builder = self._builder(store, graph_name, shared_triples=True)
+            try:
+                return compute(builder)
+            except _PreviewTooLarge as exc:
+                return {**base, **self._too_large_payload(exc.triple_count)}
+
+    @staticmethod
+    def _links_of(rule_dict: Dict[str, Any]) -> List[Any]:
+        from back.core.graph_analysis import CohortLink
+
+        return [CohortLink.from_dict(lk) for lk in rule_dict.get("links", []) or []]
+
+    @staticmethod
+    def _compat_of(rule_dict: Dict[str, Any]) -> List[Any]:
+        from back.core.graph_analysis import CohortCompat
+
+        return [
+            CohortCompat.from_dict(cc)
+            for cc in rule_dict.get("compatibility", []) or []
+        ]
 
     def class_stats(
         self,
@@ -372,11 +609,11 @@ class CohortService:
         graph_name: str,
     ) -> Dict[str, Any]:
         """Return ``{instance_count}`` for *class_uri* in the live graph."""
-        blocked = self._preview_blocked(store, graph_name)
-        if blocked is not None:
-            return blocked
-        builder = self._builder(store, graph_name)
-        return {"instance_count": builder.count_class_members(class_uri)}
+        return self._run_preview(
+            store,
+            graph_name,
+            lambda b: {"instance_count": b.count_class_members(class_uri)},
+        )
 
     def edge_count(
         self,
@@ -384,16 +621,14 @@ class CohortService:
         store: Any,
         graph_name: str,
     ) -> Dict[str, Any]:
-        from back.core.graph_analysis import CohortLink
-
-        blocked = self._preview_blocked(store, graph_name)
-        if blocked is not None:
-            return blocked
         class_uri = rule_dict.get("class_uri", "")
-        links = [CohortLink.from_dict(lk) for lk in rule_dict.get("links", []) or []]
+        links = self._links_of(rule_dict)
         combine = rule_dict.get("links_combine", "any") or "any"
-        builder = self._builder(store, graph_name)
-        return {"edge_count": builder.count_link_edges(class_uri, links, combine)}
+        return self._run_preview(
+            store,
+            graph_name,
+            lambda b: {"edge_count": b.count_link_edges(class_uri, links, combine)},
+        )
 
     def node_count(
         self,
@@ -401,19 +636,45 @@ class CohortService:
         store: Any,
         graph_name: str,
     ) -> Dict[str, Any]:
-        from back.core.graph_analysis import CohortCompat
-
-        blocked = self._preview_blocked(store, graph_name)
-        if blocked is not None:
-            return blocked
         class_uri = rule_dict.get("class_uri", "")
-        compatibility = [
-            CohortCompat.from_dict(cc)
-            for cc in rule_dict.get("compatibility", []) or []
-        ]
-        builder = self._builder(store, graph_name)
-        matching, total = builder.count_matching_nodes(class_uri, compatibility)
-        return {"matching_count": matching, "total_count": total}
+        compatibility = self._compat_of(rule_dict)
+
+        def compute(b: Any) -> Dict[str, Any]:
+            matching, total = b.count_matching_nodes(class_uri, compatibility)
+            return {"matching_count": matching, "total_count": total}
+
+        return self._run_preview(store, graph_name, compute)
+
+    def counters(
+        self,
+        rule_dict: Dict[str, Any],
+        store: Any,
+        graph_name: str,
+    ) -> Dict[str, Any]:
+        """Return all three live counters from a single graph load.
+
+        Replaces the ``class-stats`` + ``node-count`` + ``edge-count`` trio the
+        designer used to fire on every rule edit: one request, one shared
+        triple load, one concurrency slot.  Returns
+        ``{instance_count, matching_count, total_count, edge_count}`` or a
+        ``too_large`` / ``busy`` guard payload.
+        """
+        class_uri = rule_dict.get("class_uri", "")
+        compatibility = self._compat_of(rule_dict)
+        links = self._links_of(rule_dict)
+        combine = rule_dict.get("links_combine", "any") or "any"
+
+        def compute(b: Any) -> Dict[str, Any]:
+            instance_count = b.count_class_members(class_uri)
+            matching, total = b.count_matching_nodes(class_uri, compatibility)
+            return {
+                "instance_count": instance_count,
+                "matching_count": matching,
+                "total_count": total,
+                "edge_count": b.count_link_edges(class_uri, links, combine),
+            }
+
+        return self._run_preview(store, graph_name, compute)
 
     def path_trace(
         self,
@@ -427,19 +688,14 @@ class CohortService:
         matches what *Preview cohorts* sees.  Returns the structure
         emitted by :meth:`CohortBuilder.trace_paths`.
         """
-        from back.core.graph_analysis import CohortCompat, CohortLink
-
-        blocked = self._preview_blocked(store, graph_name)
-        if blocked is not None:
-            return blocked
         class_uri = rule_dict.get("class_uri", "")
-        links = [CohortLink.from_dict(lk) for lk in rule_dict.get("links", []) or []]
-        compatibility = [
-            CohortCompat.from_dict(cc)
-            for cc in rule_dict.get("compatibility", []) or []
-        ]
-        builder = self._builder(store, graph_name)
-        return builder.trace_paths(class_uri, links, compatibility)
+        links = self._links_of(rule_dict)
+        compatibility = self._compat_of(rule_dict)
+        return self._run_preview(
+            store,
+            graph_name,
+            lambda b: b.trace_paths(class_uri, links, compatibility),
+        )
 
     def sample_values(
         self,
@@ -449,12 +705,16 @@ class CohortService:
         graph_name: str,
         limit: int = 20,
     ) -> Dict[str, Any]:
-        blocked = self._preview_blocked(store, graph_name)
-        if blocked is not None:
-            return {"values": [], **blocked}
-        builder = self._builder(store, graph_name)
-        values = builder.sample_property_values(class_uri, property_uri, limit=limit)
-        return {"values": values}
+        return self._run_preview(
+            store,
+            graph_name,
+            lambda b: {
+                "values": b.sample_property_values(
+                    class_uri, property_uri, limit=limit
+                )
+            },
+            base={"values": []},
+        )
 
     def explain(
         self,
@@ -466,8 +726,11 @@ class CohortService:
         from back.core.graph_analysis import CohortRule
 
         rule = CohortRule.from_dict(rule_dict)
-        builder = self._builder(store, graph_name)
-        return builder.explain_membership(rule, target)
+        return self._run_preview(
+            store,
+            graph_name,
+            lambda b: b.explain_membership(rule, target),
+        )
 
     # ------------------------------------------------------------------
     # UC target helpers

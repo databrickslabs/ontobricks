@@ -1,0 +1,69 @@
+## Knowledge Graph Search: default match type set to "Contains" (#330)
+
+Context: issue #330 — in Knowledge Graph → Find, the default "Starts with" match
+hid results that contain the term in the middle of a label or URI (e.g. "study"),
+while the backend already defaulted to "contains". Aligned the UI default with the
+backend. Class-name, attribute-value and synonym search are tracked separately
+as feature requests.
+
+Changes:
+1. src/front/templates/partials/dtwin/_query_sigmagraph.html — the Match select
+   now preselects "Contains"; "Starts with" stays available as an option.
+2. src/front/static/query/js/query-sigmagraph.js — `_executeGraphSearch` falls
+   back to `'contains'` when no match type is selected (was `'starts'`).
+3. tests/units/front/test_explorer_match_default.py — contract tests updated to
+   assert "Contains" as the default in the HTML and JS fallback.
+
+Modified files:
+- src/front/templates/partials/dtwin/_query_sigmagraph.html
+- src/front/static/query/js/query-sigmagraph.js
+- tests/units/front/test_explorer_match_default.py
+- changelogs/v0.9.5/benoitcayladbx_2026-12-05.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9874 passed, 337 skipped, 8 deselected.
+
+## Cohort Builder: stop live counters from OOM-killing the app (#323)
+
+Context: issue #323 — editing rules in the Cohort Builder fired three live
+counters (`class-stats`, `node-count`, `edge-count`) per edit. Each request built
+its own `CohortBuilder` and loaded a private, uncapped copy of the whole graph, so
+a burst of edits kept many copies alive and the app was OOM-killed (no traceback).
+The #248 size guard only covered graphs above 100k triples and failed open when the
+`COUNT` errored. Lowering `ONTOBRICKS_GRAPH_QUERY_TIMEOUT_S` is not a workaround.
+
+Changes:
+1. src/back/objects/digitaltwin/cohort/CohortService.py — shared, single-flight
+   triple cache for live previews (per-graph lock, 30 s TTL, max 2 graphs retained,
+   negative entry for oversized graphs, dropped after `materialize`).
+2. src/back/objects/digitaltwin/cohort/CohortService.py — process-wide concurrency
+   gate (`ONTOBRICKS_COHORT_PREVIEW_CONCURRENCY`, default 2); saturated requests
+   return `{"busy": true}` after 5 s.
+3. src/back/objects/digitaltwin/cohort/CohortService.py — size guard now fails
+   closed (`too_large` + `size_unknown` when `COUNT` errors); cap configurable via
+   `ONTOBRICKS_COHORT_PREVIEW_MAX_TRIPLES`; post-load cap check for backends
+   without a cheap count; `explain` is now guarded like the other previews; all
+   previews go through one `_run_preview` helper (removes duplicated guard code).
+4. src/back/objects/digitaltwin/cohort/CohortService.py — new `counters()`
+   returning class / matching / edge counts from one graph load.
+5. src/back/objects/digitaltwin/cohort/CohortService.py — `_SharedTripleStore`
+   proxy hands the shared cache to `CohortBuilder` (no engine change needed).
+6. src/api/routers/internal/dtwin.py — new `POST /dtwin/cohorts/preview/counters`
+   endpoint.
+7. src/front/static/query/js/query-cohorts.js — the designer calls the single
+   `counters` endpoint (was 3 requests per edit), aborts the stale in-flight
+   request with `AbortController`, and shows hints for `too_large`, `size_unknown`
+   and `busy` (also in trace, explain and sample-values).
+8. tests/units/dtwin/test_dtwin_cohort.py — tests for single-flight loading, TTL,
+   bounded retention, invalidation, busy/slot release, fail-closed guard, env
+   config, counters and guarded explain.
+9. docs/advanced_features.md — documented the new endpoint, safeguards and env vars.
+
+Modified files:
+- src/back/objects/digitaltwin/cohort/CohortService.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/query/js/query-cohorts.js
+- tests/units/dtwin/test_dtwin_cohort.py
+- docs/advanced_features.md
+- changelogs/v0.9.5/benoitcayladbx_2026-12-05.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9891 passed, 337 skipped, 8 deselected.

@@ -827,6 +827,25 @@ async def cohort_class_stats(
     return {"success": True, **out}
 
 
+@router.post("/cohorts/preview/counters")
+async def cohort_counters(
+    body: dict = Depends(cohort_json_body),
+    ctx: CohortEngineContext = Depends(cohort_engine_context),
+):
+    """Live counters (class / matching / edges) from a single graph load.
+
+    Replaces firing ``class-stats`` + ``node-count`` + ``edge-count`` on
+    every rule edit.  May return a ``too_large`` or ``busy`` guard payload
+    instead of counts.
+    """
+    if not (body.get("class_uri") or "").strip():
+        raise ValidationError("Missing class_uri")
+    out = await run_blocking(
+        ctx.service.counters, body, ctx.store, ctx.graph_name
+    )
+    return {"success": True, **out}
+
+
 @router.post("/cohorts/preview/edge-count")
 async def cohort_edge_count(
     body: dict = Depends(cohort_json_body),
