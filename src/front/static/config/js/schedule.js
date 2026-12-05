@@ -37,10 +37,15 @@ document.addEventListener('DOMContentLoaded', function () {
         build: {
             label: 'Knowledge Graph build',
             badge: () => badge('primary', 'diagram-3', 'Build'),
-            details: (s) => versionBadge(s.version),
+            details: (s) => versionBadge(s.version) +
+                (((s.config || {}).auto_refresh_served)
+                    ? ' ' + badge('secondary', 'broadcast', 'Re-serve') : ''),
             historyColumns: [],
-            readConfig: () => ({ drop_existing: true }),
-            applyConfig: () => {},
+            readConfig: () => ({
+                drop_existing: true,
+                auto_refresh_served: checked('scheduleAutoRefreshServed'),
+            }),
+            applyConfig: (cfg) => setChecked('scheduleAutoRefreshServed', !!cfg.auto_refresh_served),
         },
         cohort: {
             label: 'cohort materialisation',
@@ -132,6 +137,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
                 return '';
             },
+        },
+        serve_refresh: {
+            label: 'serve refresh',
+            badge: () => badge('success', 'broadcast', 'Serve'),
+            details: (s) => versionBadge(s.version),
+            historyColumns: [],
+            readConfig: () => ({}),
+            applyConfig: () => {},
         },
         cache_refresh: {
             label: 'graph cache refresh',

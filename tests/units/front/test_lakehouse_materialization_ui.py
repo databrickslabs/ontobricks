@@ -77,9 +77,12 @@ class TestThePicker:
         assert "d-none" not in _render_picker(graph_backend="databricks")
 
     @pytest.mark.parametrize("backend", ["lakebase", "neo4j"])
-    def test_the_section_is_hidden_for_backends_that_ignore_it(self, backend):
-        """Offering it would promise something the resolver refuses to honour."""
-        assert "d-none" in _render_picker(graph_backend=backend)
+    def test_the_section_is_shown_for_every_backend_with_a_graph(self, backend):
+        """The graph is always built on the Lakehouse, whatever serves it."""
+        assert "d-none" not in _render_picker(graph_backend=backend)
+
+    def test_the_section_is_hidden_for_ontology_only_domains(self):
+        assert "d-none" in _render_picker(graph_backend="none")
 
     def test_a_stored_view_only_choice_is_preselected(self):
         rendered = _render_picker(
@@ -131,11 +134,11 @@ class TestTheToggleIsWired:
             in js
         )
 
-    def test_the_toggle_keys_off_the_lakehouse_backend_value(self):
+    def test_the_toggle_hides_the_section_only_for_ontology_only(self):
         body = _function_body(
             _read(INFO_JS), "function toggleLakehouseMaterializationSection()", span=400
         )
-        assert "'databricks'" in body
+        assert "'none'" in body
         assert "d-none" in body
 
     def test_the_toggle_also_runs_on_init_and_after_rehydration(self):
@@ -158,14 +161,14 @@ class TestBothSavePathsSendTheField:
         )
         assert f"{FIELD}:" in body
 
-    def test_the_payload_resets_the_field_off_lakehouse(self):
-        """Leaving Lakehouse stores the product default so a later switch stays view-only."""
+    def test_the_payload_resets_the_field_for_ontology_only(self):
+        """An ontology-only version stores the product default (and ``build_mode: none``)."""
         body = _function_body(
             _read(NAVBAR_JS), "function buildDomainInfoPayload(", span=2500
         )
         start = body.index(f"{FIELD}:")
         clause = body[start : start + 300]
-        assert "'databricks'" in clause
+        assert "'none'" in clause
         assert "'view'" in clause
 
     def test_the_explicit_save_fallback_includes_the_field(self):
@@ -176,7 +179,7 @@ class TestBothSavePathsSendTheField:
 
     def test_a_successful_save_updates_the_selector_baseline(self):
         """Otherwise a later rehydration re-selects the pre-save value."""
-        body = _function_body(_read(DOMAIN_JS), "async function saveDomainInfo(", span=4000)
+        body = _function_body(_read(DOMAIN_JS), "async function saveDomainInfo(", span=6000)
         assert f"materializationEl.dataset.savedValue = domainInfoPayload.{FIELD}" in body
 
 

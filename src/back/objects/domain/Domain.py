@@ -46,6 +46,10 @@ from back.core.helpers import (
     resolve_warehouse_id,
     run_blocking,
 )
+from back.core.graphdb.serve_config import (
+    apply_backend_update,
+    normalize_domain_backend_info,
+)
 from back.core.logging import get_logger
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from back.core.mcp_tools import (
@@ -468,27 +472,9 @@ class Domain:
                         self._s.info.get("mcp_policy", {}),
                     )
                 ),
-                "graph_backend": self._coerce_graph_backend(
-                    data.get(
-                        "graph_backend",
-                        self._s.info.get("graph_backend"),
-                    )
-                ),
-                "neo4j_connection": str(
-                    data.get(
-                        "neo4j_connection",
-                        self._s.info.get("neo4j_connection", ""),
-                    )
-                    or ""
-                ).strip(),
-                "lakehouse_materialization": self._coerce_lakehouse_materialization(
-                    data.get(
-                        "lakehouse_materialization",
-                        self._s.info.get("lakehouse_materialization"),
-                    )
-                ),
             }
         )
+        apply_backend_update(self._s.info, data)
         self._apply_graph_cache_save(data)
         self._s.info.pop("neo4j_database", None)
 
@@ -501,8 +487,9 @@ class Domain:
                 self._s.info.get("mcp_policy")
             )
 
-        if self._s.info.get("graph_backend") == "neo4j" and not str(
-            self._s.info.get("neo4j_connection") or ""
+        serve_cfg = self._s.info.get("serve_config") or {}
+        if serve_cfg.get("backend") == "neo4j" and not str(
+            (serve_cfg.get("overrides") or {}).get("connection") or ""
         ).strip():
             raise ValidationError(
                 "Select a Neo4j connection (Settings → Neo4j) when Graph Backend is Neo4j."
@@ -549,14 +536,23 @@ class Domain:
 
     def _graph_settings_info(self) -> Dict[str, Any]:
         """Graph backend, cache, and curated Knowledge Pages fields of ``domain.info``."""
+        normalized = normalize_domain_backend_info(self._s.info)
         return {
             "graph_backend": self._coerce_graph_backend(
                 self._s.info.get("graph_backend")
             ),
             "neo4j_connection": str(self._s.info.get("neo4j_connection", "") or "").strip(),
-            "lakehouse_materialization": self._coerce_lakehouse_materialization(
-                self._s.info.get("lakehouse_materialization")
+            # The Lakehouse build happens for every backend: report the
+            # effective build mode (``table`` / ``view``) as the access type.
+            "lakehouse_materialization": (
+                normalized["build_mode"]
+                if normalized["build_mode"] in ("table", "view")
+                else self._coerce_lakehouse_materialization(
+                    self._s.info.get("lakehouse_materialization")
+                )
             ),
+            "build_mode": normalized["build_mode"],
+            "serve_config": normalized["serve_config"],
             "graph_cache_enabled": self._coerce_graph_cache_enabled(
                 self._s.info.get("graph_cache_enabled")
             ),

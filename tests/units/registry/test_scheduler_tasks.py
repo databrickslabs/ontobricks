@@ -34,13 +34,14 @@ pytestmark = pytest.mark.unit
 
 
 class TestRegistry:
-    def test_the_five_shipped_types_are_registered(self):
+    def test_the_six_shipped_types_are_registered(self):
         assert set(TASK_TYPES) == {
             "build",
             "cohort",
             "analytics",
             "reasoning",
             "cache_refresh",
+            "serve_refresh",
         }
 
     def test_an_unknown_type_names_the_ones_that_exist(self):

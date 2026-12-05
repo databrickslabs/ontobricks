@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from back.core.errors import ValidationError
 
-from . import analytics, build, cache_refresh, cohort, reasoning
+from . import analytics, build, cache_refresh, cohort, reasoning, serve_refresh
 from back.objects.registry.schedule.RunOutcome import RunOutcome
 from back.objects.registry.schedule.TaskContext import (
     TaskContext,
@@ -30,6 +30,7 @@ TASK_COHORT = "cohort"
 TASK_ANALYTICS = "analytics"
 TASK_REASONING = "reasoning"
 TASK_CACHE_REFRESH = "cache_refresh"
+TASK_SERVE_REFRESH = "serve_refresh"
 
 
 @dataclass(frozen=True)
@@ -138,6 +139,16 @@ TASK_TYPES: Dict[str, TaskTypeSpec] = {
         normalize_config=cache_refresh.normalize_config,
         run=cache_refresh.run,
     ),
+    TASK_SERVE_REFRESH: TaskTypeSpec(
+        key=TASK_SERVE_REFRESH,
+        label="Serve Refresh",
+        task_tag="scheduled_serve_refresh",
+        steps=[
+            {"name": "serve", "description": "Projecting the Lakehouse graph to the serving backend"},
+        ],
+        normalize_config=serve_refresh.normalize_config,
+        run=serve_refresh.run,
+    ),
 }
 
 
@@ -177,6 +188,7 @@ __all__ = [
     "TASK_CACHE_REFRESH",
     "TASK_COHORT",
     "TASK_REASONING",
+    "TASK_SERVE_REFRESH",
     "TASK_TYPES",
     "TaskContext",
     "TaskTypeSpec",

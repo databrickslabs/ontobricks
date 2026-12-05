@@ -129,3 +129,62 @@ class TestValidateServeConfig:
     def test_none_backend_has_no_overrides(self):
         with pytest.raises(ValidationError):
             validate_serve_config({"backend": "none", "overrides": {"database": "x"}})
+
+
+class TestApplyBackendUpdate:
+    def test_new_keys_win_and_sync_legacy(self):
+        from back.core.graphdb.serve_config import apply_backend_update
+
+        info = {"graph_backend": "lakebase"}
+        apply_backend_update(
+            info,
+            {
+                "build_mode": "view",
+                "serve_config": {
+                    "backend": "neo4j",
+                    "overrides": {"connection": "prod"},
+                },
+            },
+        )
+        assert info["build_mode"] == "view"
+        assert info["serve_config"]["backend"] == "neo4j"
+        assert info["graph_backend"] == "neo4j"
+        assert info["neo4j_connection"] == "prod"
+        assert info["lakehouse_materialization"] == "view"
+
+    def test_build_mode_alone_keeps_the_serve_target(self):
+        from back.core.graphdb.serve_config import apply_backend_update
+
+        info = {"graph_backend": "lakebase"}
+        apply_backend_update(info, {"build_mode": "none"})
+        assert info["serve_config"]["backend"] == "lakebase"
+        assert info["graph_backend"] == "none"
+
+    def test_legacy_payload_overrides_a_stale_explicit_pair(self):
+        from back.core.graphdb.serve_config import apply_backend_update
+
+        info = {"build_mode": "view", "serve_config": {"backend": "lakebase", "overrides": {}}}
+        apply_backend_update(info, {"graph_backend": "databricks"})
+        assert info["build_mode"] == "table"
+        assert info["serve_config"] == {"backend": "lakehouse", "overrides": {}}
+
+    def test_invalid_build_mode_is_rejected(self):
+        from back.core.graphdb.serve_config import apply_backend_update
+
+        with pytest.raises(ValidationError):
+            apply_backend_update({}, {"build_mode": "weird"})
+
+    def test_secret_override_is_rejected(self):
+        from back.core.graphdb.serve_config import apply_backend_update
+
+        with pytest.raises(ValidationError):
+            apply_backend_update(
+                {},
+                {"serve_config": {"backend": "neo4j", "overrides": {"password": "x"}}},
+            )
+
+    def test_independent_precedence_in_the_normalizer(self):
+        info = {"graph_backend": "none", "serve_config": {"backend": "neo4j", "overrides": {}}}
+        out = normalize_domain_backend_info(info)
+        assert out["build_mode"] == "none"
+        assert out["serve_config"]["backend"] == "neo4j"

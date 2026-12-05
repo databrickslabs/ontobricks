@@ -25,7 +25,12 @@ logger = get_logger(__name__)
 
 
 def normalize_config(config: Dict[str, Any]) -> Dict[str, Any]:
-    return {"drop_existing": bool((config or {}).get("drop_existing", True))}
+    cfg = config or {}
+    return {
+        "drop_existing": bool(cfg.get("drop_existing", True)),
+        # Re-serve a PUBLISHED version to Lakebase / Neo4j after a good build.
+        "auto_refresh_served": bool(cfg.get("auto_refresh_served", False)),
+    }
 
 
 def _persist_domain_metadata(svc, domain, version: str, build_ts: str, domain_name: str):
@@ -116,4 +121,32 @@ def run(ctx: TaskContext) -> None:
             version,
             ctx.run_ts or datetime.now(timezone.utc).isoformat(),
             domain_name,
+        )
+        if (ctx.config or {}).get("auto_refresh_served"):
+            _refresh_served_after_build(ctx, domain)
+
+
+def _refresh_served_after_build(ctx: TaskContext, domain) -> None:
+    """Re-serve a PUBLISHED version from the freshly built graph (best effort).
+
+    A refresh failure never fails the build: the previous served data stays
+    online and the error is recorded on the version's serve state.
+    """
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+    from back.objects.registry.ServeRun import ServeRun
+
+    status = str((domain.info or {}).get("status") or "DRAFT").upper()
+    backend, overrides = GraphDBFactory.resolve_serve_target(domain)
+    if status != "PUBLISHED" or backend not in ("lakebase", "neo4j"):
+        return
+    try:
+        ServeRun.execute_exclusive(
+            ctx, backend=backend, overrides=overrides, refresh=True
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Scheduled build [%s]: serve refresh to %s failed: %s",
+            ctx.domain_name,
+            backend,
+            exc,
         )

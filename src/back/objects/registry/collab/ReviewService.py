@@ -47,6 +47,7 @@ from back.objects.registry.PermissionService import (
     permission_service,
     role_level,
 )
+from back.objects.registry.collab.ServePublication import ServePublication
 from back.objects.registry.registry_cache import invalidate_registry_cache
 from back.objects.registry.version_lifecycle import (
     STATUS_DRAFT,
@@ -213,13 +214,16 @@ class ReviewService:
             is_admin = ReviewService._is_admin(user_role, user_domain_role)
             already = email.lower() in {a.lower() for a in summary["approvers"]}
             quorum_met = summary["approvals"] >= quorum
-
+            serve_fields = ServePublication.detail_fields(
+                info, status, folder, version, is_builder
+            )
             return {
                 "success": True,
                 "domain": folder,
                 "version": version,
                 "status": status,
                 "last_build": last_build,
+                **{k: v for k, v in serve_fields.items() if k != "can_serve_refresh"},
                 "quorum": quorum,
                 "approvals": summary["approvals"],
                 "approvers": summary["approvers"],
@@ -260,6 +264,7 @@ class ReviewService:
                         status in (STATUS_IN_REVIEW, STATUS_PUBLISHED)
                         and is_admin
                     ),
+                    "can_serve_refresh": serve_fields["can_serve_refresh"],
                 },
             }
         except OntoBricksError:
@@ -386,9 +391,7 @@ class ReviewService:
                 "ontology (or run a Knowledge Graph build) first."
             )
 
-        ReviewService._set_status(
-            svc, session_mgr, folder, version, STATUS_IN_REVIEW
-        )
+        ReviewService._set_status(svc, session_mgr, folder, version, STATUS_IN_REVIEW)
         svc.record_review_event(
             folder,
             version,
@@ -428,9 +431,7 @@ class ReviewService:
         """
         decision = (decision or "").strip().lower()
         if decision not in (DECISION_APPROVE, DECISION_REQUEST_CHANGES):
-            raise ValidationError(
-                "decision must be 'approve' or 'request_changes'"
-            )
+            raise ValidationError("decision must be 'approve' or 'request_changes'")
         svc, info, _ = ReviewService._load(session_mgr, settings, folder, version)
         status = (info.get("status") or STATUS_DRAFT).upper()
         is_member = (
@@ -494,18 +495,17 @@ class ReviewService:
         comment: str,
         user_role: str,
         user_domain_role: str,
+        serve_config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Publish an IN-REVIEW version once the sign-off quorum is met.
 
-        Admins (app-level or domain-level) may publish regardless of the
-        quorum; the override is recorded in the audit event meta.
+        Admins may publish below the quorum (recorded in the audit meta).
+        *serve_config* picks the serve target; see :class:`ServePublication`.
         """
-        svc, info, _ = ReviewService._load(session_mgr, settings, folder, version)
+        svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
         status = (info.get("status") or STATUS_DRAFT).upper()
         if not ReviewService._is_builder(user_role, user_domain_role):
-            raise AuthorizationError(
-                "Only an administrator or builder can publish"
-            )
+            raise AuthorizationError("Only an administrator or builder can publish")
         if status != STATUS_IN_REVIEW:
             raise ConflictError(f"Version is {status}, expected IN-REVIEW")
 
@@ -519,31 +519,37 @@ class ReviewService:
                 f"required sign-offs collected"
             )
 
-        ReviewService._set_status(
-            svc, session_mgr, folder, version, STATUS_PUBLISHED
-        )
-        svc.record_review_event(
-            folder,
-            version,
-            ReviewService._email(request),
-            ACTION_PUBLISHED,
-            from_status=STATUS_IN_REVIEW,
-            to_status=STATUS_PUBLISHED,
+        return ServePublication.publish(
+            request, session_mgr, settings, svc, data, folder, version,
             comment=comment,
             meta={
                 "approvals": summary["approvals"],
                 "quorum": quorum,
                 "quorum_override": quorum_override,
             },
-        )
-        return ReviewService.review_detail(
-            request,
-            session_mgr,
-            settings,
-            folder,
-            version,
+            serve_config=serve_config,
             user_role=user_role,
             user_domain_role=user_domain_role,
+        )
+
+    test_serve_target = staticmethod(ServePublication.test_target)
+
+    @staticmethod
+    def refresh_serve(
+        request,
+        session_mgr: SessionManager,
+        settings,
+        folder: str,
+        version: str,
+        *,
+        user_role: str,
+        user_domain_role: str,
+    ) -> Dict[str, Any]:
+        """Re-serve a PUBLISHED version from its current Lakehouse graph."""
+        svc, info, _ = ReviewService._load(session_mgr, settings, folder, version)
+        return ServePublication.refresh(
+            request, session_mgr, settings, svc, info, folder, version,
+            user_role=user_role, user_domain_role=user_domain_role,
         )
 
     @staticmethod
@@ -557,6 +563,7 @@ class ReviewService:
         comment: str,
         user_role: str,
         user_domain_role: str,
+        drop_served: bool = False,
     ) -> Dict[str, Any]:
         """Send an IN-REVIEW or PUBLISHED version back to DRAFT (admin only)."""
         svc, info, _ = ReviewService._load(session_mgr, settings, folder, version)
@@ -564,13 +571,10 @@ class ReviewService:
         if not ReviewService._is_admin(user_role, user_domain_role):
             raise AuthorizationError("Only an administrator can reopen")
         if status not in (STATUS_IN_REVIEW, STATUS_PUBLISHED):
-            raise ConflictError(
-                f"Version is {status}, expected IN-REVIEW or PUBLISHED"
-            )
+            raise ConflictError(f"Version is {status}, expected IN-REVIEW or PUBLISHED")
 
-        ReviewService._set_status(
-            svc, session_mgr, folder, version, STATUS_DRAFT
-        )
+        ServePublication.on_reopen(svc, session_mgr, settings, folder, version, info, drop_served)
+        ReviewService._set_status(svc, session_mgr, folder, version, STATUS_DRAFT)
         svc.record_review_event(
             folder,
             version,

@@ -172,11 +172,7 @@ def _export_domain_info(domain: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     info = domain["info"]
-    # Derived from the legacy keys: the session never stores the new shape yet.
-    legacy_only = {
-        k: v for k, v in info.items() if k not in ("build_mode", "serve_config")
-    }
-    backend_info = normalize_domain_backend_info(legacy_only)
+    backend_info = normalize_domain_backend_info(info)
     return {
         "name": info.get("name", "NewDomain"),
         "description": info.get("description", ""),
@@ -236,9 +232,11 @@ def _import_domain_info(domain: Dict[str, Any], info: Dict[str, Any]) -> None:
     target["lakehouse_materialization"] = normalize_lakehouse_materialization(
         info.get("lakehouse_materialization")
     )
-    # ``build_mode`` / ``serve_config`` are derived from the legacy keys on
-    # export for now (the legacy keys stay the source of truth until the
-    # factory and UI migrate), so they are deliberately not stored here.
+    # Explicit ``build_mode`` / ``serve_config`` win over the legacy keys; an
+    # older document without them is derived on read (see the normalizer).
+    for key in ("build_mode", "serve_config"):
+        if info.get(key) is not None:
+            target[key] = info[key]
     # Operational serve state is registry-owned (read-only on import).
     for key in SERVE_STATE_KEYS:
         if key in info:

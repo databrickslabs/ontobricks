@@ -319,8 +319,11 @@ async function saveDomainInfo() {
             graph_backend: graphBackendEl ? graphBackendEl.value : 'lakebase',
             neo4j_connection: (graphBackendEl && graphBackendEl.value === 'neo4j' && neo4jDbEl)
                 ? neo4jDbEl.value : '',
-            lakehouse_materialization: (graphBackendEl && graphBackendEl.value === 'databricks' && materializationEl)
+            lakehouse_materialization: (graphBackendEl && graphBackendEl.value !== 'none' && materializationEl)
                 ? materializationEl.value : 'view',
+            build_mode: (graphBackendEl && graphBackendEl.value === 'none')
+                ? 'none'
+                : ((materializationEl && materializationEl.value === 'view') ? 'view' : 'table'),
             graph_cache_enabled: (graphBackendEl && (graphBackendEl.value === 'databricks' || graphBackendEl.value === 'lakebase'))
                 ? ((document.getElementById('domainGraphCacheEnabled') || {}).checked !== false)
                 : undefined,

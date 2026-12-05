@@ -238,7 +238,7 @@ class TestSessionExport:
         for key in SERVE_STATE_KEYS:
             assert key not in out
 
-    def test_import_keeps_registry_serve_state_only(self):
+    def test_import_keeps_registry_serve_state_and_explicit_backend_keys(self):
         from back.objects.session.DomainSession import (
             _import_domain_info,
             get_empty_domain,
@@ -252,4 +252,5 @@ class TestSessionExport:
         )
 
         assert domain["info"]["serve_status"] == "online"
-        assert "build_mode" not in domain["info"]
+        assert domain["info"]["build_mode"] == "none"
+        assert "serve_config" not in domain["info"]

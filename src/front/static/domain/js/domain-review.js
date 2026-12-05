@@ -168,6 +168,14 @@
         if (life) life.innerHTML = lifecycleDiagram(d);
         if (timeline) timeline.innerHTML = timelineContent(d);
         wireActions(d);
+        if (window.ReviewServe) {
+            ReviewServe.render(d, {
+                folder: state.folder,
+                version: state.version,
+                reload: loadReview,
+                settle: () => window.location.reload(),
+            });
+        }
     }
 
     /* ── Status banner (header: status + actions + notes) ── */
@@ -650,7 +658,8 @@
             publish: {
                 title: 'Publish version', confirmText: 'Publish', icon: 'broadcast',
                 message: 'Publish v' + escapeHtml(state.version) +
-                    '? It becomes the live version on the API/MCP surface.',
+                    '? The graph is served from the target chosen in the Serve card, ' +
+                    'then the version becomes live on the API/MCP surface.',
             },
             reopen: {
                 title: 'Back to Draft', confirmText: 'Back to Draft',
@@ -666,7 +675,12 @@
             confirmText: dlg.confirmText, confirmClass: 'btn-primary', icon: dlg.icon,
         });
         if (!r.confirmed) return;
-        await postAction(action, { comment: r.comment }, true);
+        const payload = { comment: r.comment };
+        if (action === 'publish' && window.ReviewServe) {
+            const cfg = ReviewServe.serveConfig();
+            if (cfg) payload.serve_config = cfg;
+        }
+        await postAction(action, payload, true);
     }
 
     async function postAction(endpoint, payload, statusChanging) {
@@ -686,10 +700,17 @@
                 showNotification(data.message || 'Action failed', 'error');
                 return;
             }
-            showNotification('Done — version is now ' + (data.status || '') + '.', 'success');
             if (typeof fetchCachedInvalidate === 'function') {
                 fetchCachedInvalidate('/navbar/state');
             }
+            if (data.serve_task_id) {
+                // A Lakebase / Neo4j Serve runs in the background: the version
+                // only becomes Published when it succeeds.
+                showNotification('Serving the graph…', 'info');
+                loadReview();
+                return;
+            }
+            showNotification('Done — version is now ' + (data.status || '') + '.', 'success');
             if (statusChanging) {
                 // Status drives the edit-lock body class; reload to re-apply it.
                 setTimeout(() => window.location.reload(), 700);

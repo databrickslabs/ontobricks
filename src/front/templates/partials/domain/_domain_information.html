@@ -166,6 +166,11 @@
                             <legend class="form-label fw-semibold">
                                 <i class="bi bi-hdd-network me-1"></i> Graph Backend <span class="text-danger">*</span>
                             </legend>
+                            <p class="small text-muted mb-2">
+                                The graph is always <strong>built on the Lakehouse</strong> (choose the access type below).
+                                The backend is where a <strong>published</strong> version is served from; you can
+                                confirm or change it, with overrides, when you publish.
+                            </p>
                             <select class="form-select domain-editable d-none" id="domainGraphBackend"
                                     aria-hidden="true" tabindex="-1"
                                     data-saved-value="{{ domain.graph_backend or 'lakebase' }}">
@@ -275,8 +280,8 @@
                             </div>
                         </div>
 
-                        <!-- Access type (shown only when backend = Lakehouse) -->
-                        <div class="mb-4 {% if domain.graph_backend != 'databricks' %}d-none{% endif %}" id="lakehouseMaterializationSection">
+                        <!-- Access type: the Lakehouse build runs for every backend -->
+                        <div class="mb-4 {% if domain.graph_backend == 'none' %}d-none{% endif %}" id="lakehouseMaterializationSection">
                             <label for="domainLakehouseMaterialization" class="form-label fw-semibold">
                                 <i class="bi bi-layers me-1"></i> Access type
                             </label>

@@ -15,7 +15,7 @@ role rules and quorum gate are enforced in :class:`ReviewService`.
 from fastapi import APIRouter, Request, Depends
 
 from shared.config.settings import get_settings, Settings
-from back.core.errors import ValidationError
+from back.core.errors import AuthorizationError, ValidationError
 from back.core.helpers import run_blocking
 from back.core.logging import get_logger
 from back.objects.session import SessionManager, get_session_manager
@@ -142,18 +142,75 @@ async def publish(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Publish an IN-REVIEW version once the sign-off quorum is met."""
-    comment = await _comment(request)
+    """Publish an IN-REVIEW version once the sign-off quorum is met.
+
+    The optional ``serve_config`` (``{backend, overrides}``) selects the
+    backend the graph is served from; a Lakebase / Neo4j target returns
+    immediately with a ``serve_task_id`` while the Serve runs.
+    """
+    data = await _body(request)
+    comment = (data.get("comment") or "").strip()
+    serve_config = data.get("serve_config")
+    if serve_config is not None and not isinstance(serve_config, dict):
+        raise ValidationError("serve_config must be an object")
     user_role, domain_role = _roles(request, folder, settings)
-    return ReviewService.publish(
-        request,
-        session_mgr,
-        settings,
-        folder,
-        version,
-        comment=comment,
-        user_role=user_role,
-        user_domain_role=domain_role,
+    # Persists the target and may start the Serve: blocking registry I/O.
+    return await run_blocking(
+        lambda: ReviewService.publish(
+            request,
+            session_mgr,
+            settings,
+            folder,
+            version,
+            comment=comment,
+            user_role=user_role,
+            user_domain_role=domain_role,
+            serve_config=serve_config,
+        )
+    )
+
+
+@router.post("/{folder}/{version}/test-serve-target")
+async def test_serve_target(
+    folder: str,
+    version: str,
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Check that a serve target and its non-secret overrides are reachable."""
+    data = await _body(request)
+    serve_config = data.get("serve_config")
+    if not isinstance(serve_config, dict):
+        raise ValidationError("serve_config is required")
+    user_role, domain_role = _roles(request, folder, settings)
+    if not ReviewService._is_builder(user_role, domain_role):
+        raise AuthorizationError("Only an administrator or builder can test a serve target")
+    return await run_blocking(
+        ReviewService.test_serve_target, session_mgr, settings, serve_config
+    )
+
+
+@router.post("/{folder}/{version}/serve-refresh")
+async def serve_refresh(
+    folder: str,
+    version: str,
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Re-serve a PUBLISHED version from its current Lakehouse graph."""
+    user_role, domain_role = _roles(request, folder, settings)
+    return await run_blocking(
+        lambda: ReviewService.refresh_serve(
+            request,
+            session_mgr,
+            settings,
+            folder,
+            version,
+            user_role=user_role,
+            user_domain_role=domain_role,
+        )
     )
 
 
@@ -165,8 +222,13 @@ async def reopen(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Send an IN-REVIEW or PUBLISHED version back to Draft (admin only)."""
-    comment = await _comment(request)
+    """Send an IN-REVIEW or PUBLISHED version back to Draft (admin only).
+
+    ``drop_served: true`` also removes the graph from its Lakebase / Neo4j
+    serve store.
+    """
+    data = await _body(request)
+    comment = (data.get("comment") or "").strip()
     user_role, domain_role = _roles(request, folder, settings)
     return ReviewService.reopen(
         request,
@@ -177,6 +239,7 @@ async def reopen(
         comment=comment,
         user_role=user_role,
         user_domain_role=domain_role,
+        drop_served=bool(data.get("drop_served")),
     )
 
 

@@ -49,6 +49,7 @@ class TestListing:
             "analytics",
             "reasoning",
             "cache_refresh",
+            "serve_refresh",
         }
 
 

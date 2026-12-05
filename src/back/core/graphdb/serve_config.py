@@ -101,43 +101,113 @@ def validate_serve_config(serve_config: Mapping[str, Any]) -> Dict[str, Any]:
     return {"backend": backend, "overrides": overrides}
 
 
-def normalize_domain_backend_info(info: Mapping[str, Any]) -> Dict[str, Any]:
-    """Return *info* as a copy carrying ``build_mode`` and ``serve_config``.
-
-    New-shape keys win when present (invalid values fall back to defaults);
-    otherwise the legacy keys are mapped. Unrelated keys are preserved.
-    """
-    out: Dict[str, Any] = dict(info or {})
-
-    if "build_mode" in out or "serve_config" in out:
-        mode = str(out.get("build_mode") or "").strip().lower()
-        out["build_mode"] = mode if mode in BUILD_MODES else DEFAULT_BUILD_MODE
-        cfg = out.get("serve_config") or {}
-        backend = str(cfg.get("backend") or "").strip().lower()
-        if backend not in SERVE_BACKENDS:
-            backend = DEFAULT_SERVE_BACKEND
-        out["serve_config"] = {
-            "backend": backend,
-            "overrides": dict(cfg.get("overrides") or {}),
-        }
-        return out
-
-    legacy = str(out.get("graph_backend") or "").strip().lower()
+def _legacy_backend_info(info: Mapping[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    """``(build_mode, serve_config)`` derived from the legacy keys only."""
+    legacy = str(info.get("graph_backend") or "").strip().lower()
     legacy = legacy if legacy in _LEGACY_BACKEND_MAP else _LEGACY_DEFAULT_BACKEND
     backend = _LEGACY_BACKEND_MAP[legacy]
 
     if legacy == "none":
         build_mode = "none"
     elif legacy == "databricks":
-        mat = str(out.get("lakehouse_materialization") or "").strip().lower()
+        mat = str(info.get("lakehouse_materialization") or "").strip().lower()
         build_mode = mat if mat in ("table", "view") else DEFAULT_BUILD_MODE
     else:
         build_mode = DEFAULT_BUILD_MODE
 
     overrides: Dict[str, Any] = {}
-    if legacy == "neo4j" and not _is_empty(out.get("neo4j_connection")):
-        overrides["connection"] = out["neo4j_connection"]
+    if legacy == "neo4j" and not _is_empty(info.get("neo4j_connection")):
+        overrides["connection"] = info["neo4j_connection"]
+    return build_mode, {"backend": backend, "overrides": overrides}
+
+
+def normalize_domain_backend_info(info: Mapping[str, Any]) -> Dict[str, Any]:
+    """Return *info* as a copy carrying ``build_mode`` and ``serve_config``.
+
+    Each new-shape key wins independently when present (an invalid value falls
+    back to the default); a missing one is derived from the legacy keys.
+    Unrelated keys are preserved.
+    """
+    out: Dict[str, Any] = dict(info or {})
+    build_mode, serve_cfg = _legacy_backend_info(out)
+
+    if out.get("build_mode") is not None:
+        mode = str(out["build_mode"] or "").strip().lower()
+        build_mode = mode if mode in BUILD_MODES else DEFAULT_BUILD_MODE
+
+    if out.get("serve_config") is not None:
+        cfg = out["serve_config"] or {}
+        backend = str(cfg.get("backend") or "").strip().lower()
+        if backend not in SERVE_BACKENDS:
+            backend = DEFAULT_SERVE_BACKEND
+        serve_cfg = {
+            "backend": backend,
+            "overrides": dict(cfg.get("overrides") or {}),
+        }
 
     out["build_mode"] = build_mode
-    out["serve_config"] = {"backend": backend, "overrides": overrides}
+    out["serve_config"] = serve_cfg
     return out
+
+
+def legacy_keys_for(build_mode: str, serve_config: Mapping[str, Any]) -> Dict[str, str]:
+    """Legacy ``graph_backend`` / ``lakehouse_materialization`` / ``neo4j_connection``.
+
+    Kept in sync with the new shape so registry listings and older consumers
+    keep working. ``none`` means *ontology-only* (no graph at all).
+    """
+    backend = str((serve_config or {}).get("backend") or DEFAULT_SERVE_BACKEND)
+    if build_mode == "none":
+        graph_backend = "none"
+    elif backend in ("lakebase", "neo4j"):
+        graph_backend = backend
+    else:
+        graph_backend = "databricks"
+    overrides = (serve_config or {}).get("overrides") or {}
+    return {
+        "graph_backend": graph_backend,
+        "lakehouse_materialization": "view" if build_mode == "view" else "table",
+        "neo4j_connection": (
+            str(overrides.get("connection") or "") if graph_backend == "neo4j" else ""
+        ),
+    }
+
+
+_LEGACY_KEYS = ("graph_backend", "lakehouse_materialization", "neo4j_connection")
+
+
+def apply_backend_update(info: Dict[str, Any], data: Mapping[str, Any]) -> None:
+    """Apply an update payload's backend settings onto ``info`` in place.
+
+    New-shape keys (``build_mode`` / ``serve_config``) are validated and win;
+    a payload that only carries legacy keys is re-derived so a stale explicit
+    pair never masks it. Either way ``info`` ends up with both shapes in sync.
+
+    Raises:
+        ValidationError: invalid ``build_mode`` or ``serve_config``.
+    """
+    current = normalize_domain_backend_info(info)
+    mode, cfg = current["build_mode"], current["serve_config"]
+
+    if any(k in data for k in _LEGACY_KEYS):
+        merged = {k: info.get(k) for k in _LEGACY_KEYS}
+        merged.update({k: data[k] for k in _LEGACY_KEYS if k in data})
+        mode, legacy_cfg = _legacy_backend_info(merged)
+        if legacy_cfg["backend"] == cfg["backend"]:
+            # Same target: keep the overrides chosen at Publish.
+            legacy_cfg["overrides"] = {**cfg["overrides"], **legacy_cfg["overrides"]}
+        cfg = legacy_cfg
+
+    if data.get("build_mode") is not None:
+        raw = str(data["build_mode"]).strip().lower()
+        if raw not in BUILD_MODES:
+            raise ValidationError(
+                f"Unknown build mode {raw!r}; expected one of {BUILD_MODES}"
+            )
+        mode = raw
+    if data.get("serve_config") is not None:
+        cfg = validate_serve_config(data["serve_config"])
+
+    info["build_mode"] = mode
+    info["serve_config"] = cfg
+    info.update(legacy_keys_for(mode, cfg))

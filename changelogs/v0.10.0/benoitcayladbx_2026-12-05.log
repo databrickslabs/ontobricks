@@ -347,3 +347,59 @@ See `git show --stat` of the slice 3b commit.
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"` (excluding the slow
 `tests/units/api/test_routes.py`): 0 failures.
+
+## Lakehouse build + Serve: Publish & Serve, refresh, scheduler, UI (slice 4)
+
+### Context
+Slice 4 of `docs/superpowers/specs/2026-12-05-lakehouse-build-and-serve-design.md`.
+Publishing a version now runs a *Serve*: the Builder picks the backend the graph
+is served from (Lakehouse in place, Lakebase, Neo4j) with non-secret overrides;
+Lakebase / Neo4j run asynchronously and the version only becomes PUBLISHED when
+the Serve succeeds (a failure leaves it IN-REVIEW with sign-offs kept, retry
+from the same button).
+
+### Changes
+1. `src/back/core/graphdb/serve_config.py` — `build_mode` / `serve_config` now win
+   independently over the legacy keys; new `apply_backend_update` (validated update
+   that keeps both shapes in sync, preserves overrides for an unchanged backend)
+   and `legacy_keys_for`.
+2. `src/back/objects/domain/Domain.py`, `session/DomainSession.py` — the session
+   stores/exports explicit `build_mode` and `serve_config`; the Information tab
+   reports the effective build mode as the "access type" for every backend.
+3. `src/back/objects/registry/ServeRun.py` (new) — Serve envelope: `serving` →
+   `online` | `failed` stamps (a failed *refresh* keeps the version online),
+   one-Serve-per-version guard, background thread + TaskManager task.
+4. `src/back/objects/registry/collab/ServePublication.py` (new) — persists the
+   target, publishes now (ontology-only / Lakehouse in place) or after the async
+   Serve, refresh, reopen reset/drop, Test Target, review-detail serve fields.
+5. `src/back/objects/registry/collab/ReviewService.py` — `publish(serve_config=…)`,
+   `refresh_serve`, `test_serve_target`, `reopen(drop_served=…)` delegate to
+   `ServePublication`; review detail exposes `build_mode`, `serve_config`, `serve`,
+   `actions.can_serve_refresh`.
+6. `src/api/routers/internal/review.py` — `publish` accepts `serve_config`;
+   new `POST /review/{folder}/{version}/test-serve-target` and `/serve-refresh`;
+   `reopen` accepts `drop_served`. (The refresh endpoint lives on the review
+   router instead of `/dtwin/serve/refresh` because it is version-scoped.)
+7. `src/back/objects/registry/schedule/serve_refresh.py` (new) + `__init__.py` —
+   `serve_refresh` scheduler task type; `build.py` — `auto_refresh_served` option.
+8. UI — `domain-review-serve.js` + `_domain_review.html` (Serve card: build mode,
+   target, overrides, Test target, state badge, Refresh), `domain-review.js`
+   (publish sends the target, polls the running Serve), Information tab copy and
+   access-type shown for every backend (`domain-information.js`, `domain.js`,
+   `navbar.js`, `_domain_information.html`), scheduler (`schedule.js`,
+   `_settings_schedule.html`).
+9. `scripts/deploy.sh` — critical synced files include the new modules.
+10. Tests: `tests/units/registry/test_serve_publication.py` (31),
+    serve-config/route/UI/scheduler tests updated or added.
+
+### Known limitations
+Explorer reads with a `simulation_id` on an externally served PUBLISHED version
+still use the serve store; the Lakehouse `warehouse_id` serve override is not yet
+wired into the SQL client.
+
+### Modified files
+See `git show --stat` of the slice 4 commit.
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"` (excluding the slow
+`tests/units/api/test_routes.py`): 0 failures.

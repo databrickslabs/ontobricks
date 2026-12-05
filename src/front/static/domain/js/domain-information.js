@@ -67,7 +67,7 @@ function toggleLakehouseMaterializationSection() {
     const backend = (document.getElementById('domainGraphBackend') || {}).value;
     const section = document.getElementById('lakehouseMaterializationSection');
     if (!section) return;
-    section.classList.toggle('d-none', backend !== 'databricks');
+    section.classList.toggle('d-none', backend === 'none');
 }
 
 function toggleSearchCacheSection() {
