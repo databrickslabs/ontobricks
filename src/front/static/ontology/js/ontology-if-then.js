@@ -1101,6 +1101,26 @@ window.IfThenModule = {
         return chain;
     },
 
+    // A virtual entity (mapped in another context) keeps no attributes here, so
+    // it can never be the subject of an attribute condition or set-attribute action.
+    _isVirtualClass(nodeId) {
+        const key = String(nodeId || '').toLowerCase();
+        return (this._rawClasses || []).some(c =>
+            c.reference && String(c.name || c.uri || '').toLowerCase() === key);
+    },
+
+    // IF entities that may carry attribute conditions and set-attribute actions.
+    _attributeSubjects() {
+        return [...this.ifNodes].filter(id => !this._isVirtualClass(id));
+    },
+
+    // Empty-state hint when no IF entity can carry an attribute.
+    _noAttributeSubjectHint(action) {
+        return this.ifNodes.size
+            ? 'Virtual entities have no accessible attributes'
+            : `Select an IF entity to ${action}`;
+    },
+
     _dataPropsForClass(nodeId) {
         const names = new Set();
         const classNames = new Set((this._rawClasses || []).map(c => String(c.name || c.uri || '').toLowerCase()));
@@ -1160,7 +1180,7 @@ window.IfThenModule = {
         if (this._readOnly) return;
         // Default to the first IF entity exposing attributes, but fall back to
         // any IF entity so the row is never left without a subject.
-        const ifIds = [...this.ifNodes];
+        const ifIds = this._attributeSubjects();
         const subject = ifIds.find(id => this._dataPropsForClass(id).length) || ifIds[0] || '';
         this.conditions.push({ subjectNodeId: subject, property: '', op: 'greaterThanOrEqual', value: '' });
         this._updateRulePane();
@@ -1188,13 +1208,13 @@ window.IfThenModule = {
         const ro = this._readOnly;
         // Every IF entity is a legal condition subject, so the dropdown mirrors
         // the graph selection instead of silently dropping entities whose
-        // attributes cannot be resolved.
-        const entIds = [...this.ifNodes];
+        // attributes cannot be resolved. Virtual entities are the only exception.
+        const entIds = this._attributeSubjects();
 
         if (!this.conditions.length) {
             wrap.innerHTML = entIds.length
                 ? '<div class="text-muted small fst-italic">No attribute conditions</div>'
-                : '<div class="text-muted small fst-italic">Select an IF entity to define conditions</div>';
+                : `<div class="text-muted small fst-italic">${this._noAttributeSubjectHint('define conditions')}</div>`;
             return;
         }
 
@@ -1251,8 +1271,8 @@ window.IfThenModule = {
 
     addAssignmentRow() {
         if (this._readOnly) return;
-        // Subject must be bound by the antecedent, so it is an IF entity.
-        const ifIds = [...this.ifNodes];
+        // Subject must be bound by the antecedent, so it is an IF entity that is not virtual.
+        const ifIds = this._attributeSubjects();
         const subject = ifIds.find(id => this._dataPropsForClass(id).length) || ifIds[0] || '';
         this.assignments.push({ subjectNodeId: subject, property: '', value: '' });
         this._updateRulePane();
@@ -1277,12 +1297,12 @@ window.IfThenModule = {
         const wrap = document.getElementById('ifThenAssignments');
         if (!wrap) return;
         const ro = this._readOnly;
-        const entIds = [...this.ifNodes];
+        const entIds = this._attributeSubjects();
 
         if (!this.assignments.length) {
             wrap.innerHTML = entIds.length
                 ? '<div class="text-muted small fst-italic">No attribute actions</div>'
-                : '<div class="text-muted small fst-italic">Select an IF entity to set attributes</div>';
+                : `<div class="text-muted small fst-italic">${this._noAttributeSubjectHint('set attributes')}</div>`;
             return;
         }
 

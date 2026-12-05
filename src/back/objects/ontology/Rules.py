@@ -6,7 +6,7 @@ Fowler Extract Class. ``Ontology`` keeps one-line delegators.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from back.core.w3c.shacl.constants import (
     IF_THEN_ACTION_ASSERT,
@@ -238,6 +238,25 @@ class Rules:
         return True, t
 
     @staticmethod
+    def _sparql_pattern_parts(query: str) -> List[str]:
+        """The triple-pattern blocks of a SPARQL rule: CONSTRUCT head + WHERE, or DELETE template + WHERE."""
+        from back.core.reasoning.constants import (
+            CONSTRUCT_RE,
+            REMOVAL_TEMPLATE_RE,
+            REMOVAL_WHERE_RE,
+        )
+        from back.core.reasoning.rules.rule_kind import RULE_KIND_REMOVAL, sparql_rule_kind
+
+        if sparql_rule_kind(query) == RULE_KIND_REMOVAL:
+            return [
+                m.group(1)
+                for m in (REMOVAL_TEMPLATE_RE.search(query), REMOVAL_WHERE_RE.search(query))
+                if m
+            ]
+        m = CONSTRUCT_RE.search(query)
+        return [m.group(1), m.group(2)] if m else []
+
+    @staticmethod
     def sparql_reference_errors(
         rule: Dict[str, Any], class_names: Set[str], property_names: Set[str]
     ) -> List[str]:
@@ -249,25 +268,10 @@ class Rules:
         in the CONSTRUCT head. A removal rule is checked the same way on its
         DELETE template and its WHERE body.
         """
-        from back.core.reasoning.constants import (
-            CONSTRUCT_RE,
-            REMOVAL_TEMPLATE_RE,
-            REMOVAL_WHERE_RE,
-            TRIPLE_PATTERN_RE,
-        )
-        from back.core.reasoning.rules.rule_kind import RULE_KIND_REMOVAL, sparql_rule_kind
+        from back.core.reasoning.constants import TRIPLE_PATTERN_RE
 
         errors: List[str] = []
-        query = rule.get("query", "") or ""
-        if sparql_rule_kind(query) == RULE_KIND_REMOVAL:
-            parts = [
-                m.group(1)
-                for m in (REMOVAL_TEMPLATE_RE.search(query), REMOVAL_WHERE_RE.search(query))
-                if m
-            ]
-        else:
-            m = CONSTRUCT_RE.search(query)
-            parts = [m.group(1), m.group(2)] if m else []
+        parts = Rules._sparql_pattern_parts(rule.get("query", "") or "")
         if not parts:
             return errors  # structural validator already reports a bad shape
         for part in parts:  # CONSTRUCT head then WHERE, or DELETE template then WHERE
@@ -298,6 +302,107 @@ class Rules:
         if key == "sparql_rules":
             return Rules.sparql_reference_errors(rule, class_names, property_names)
         return []
+
+    @staticmethod
+    def virtual_name_sets(
+        classes: Iterable[Dict[str, Any]], properties: Iterable[Dict[str, Any]]
+    ) -> Tuple[Set[str], Set[str]]:
+        """``(virtual_classes, relationship_names)`` as lowercased local names.
+
+        A virtual class (``reference``) is mapped in another context: its
+        attributes are not stored here. Relationship names are the object
+        properties, which stay usable on a virtual entity.
+        """
+        from back.objects.ontology.ClassModel import ClassModel
+
+        classes = list(classes)
+        virtual = {
+            (c.get("name") or "").lower()
+            for c in classes
+            if c.get("reference") and c.get("name")
+        }
+        relations = {
+            (p.get("name") or p.get("localName") or "").lower()
+            for p in properties
+            if (p.get("name") or p.get("localName")) and ClassModel._is_object_property(p)
+        }
+        return virtual, relations
+
+    @staticmethod
+    def virtual_attribute_errors(
+        key: str,
+        rule: Dict[str, Any],
+        virtual_classes: Set[str],
+        relation_names: Set[str],
+    ) -> List[str]:
+        """Reject reading or setting an attribute of a virtual entity.
+
+        The attributes of a virtual entity live in its source context, so an
+        IF-THEN attribute condition or set-attribute action, or a Complex rule
+        data predicate, on a variable typed by a virtual class could never match
+        here. Only variables explicitly typed in the rule are checked; object
+        properties (relationships) remain allowed.
+        """
+        if key == "if_then_rules":
+            return Rules._if_then_virtual_errors(rule, virtual_classes, relation_names)
+        if key == "sparql_rules":
+            return Rules._sparql_virtual_errors(rule, virtual_classes, relation_names)
+        return []
+
+    @staticmethod
+    def _virtual_attribute_message(attribute: str, virtual_class: str) -> str:
+        return (
+            f"attribute '{attribute}' of '{virtual_class}' cannot be used: "
+            f"'{virtual_class}' is a virtual entity mapped in another context, "
+            "its attributes are not available here"
+        )
+
+    @staticmethod
+    def _if_then_virtual_errors(
+        rule: Dict[str, Any], virtual_classes: Set[str], relation_names: Set[str]
+    ) -> List[str]:
+        typed: Dict[str, str] = {}
+        for name, var in Rules._if_then_class_atoms(rule):
+            if name.lower() in virtual_classes:
+                typed[var] = name
+        errors: List[str] = []
+        for part in ("antecedent", "consequent"):
+            for prefix, name, args in Rules._iter_atoms(rule.get(part, "")):
+                if prefix or len(args) != 2 or name.lower() in relation_names:
+                    continue
+                virtual = typed.get(args[0])
+                if virtual:
+                    errors.append(Rules._virtual_attribute_message(name, virtual))
+        return list(dict.fromkeys(errors))
+
+    @staticmethod
+    def _sparql_virtual_errors(
+        rule: Dict[str, Any], virtual_classes: Set[str], relation_names: Set[str]
+    ) -> List[str]:
+        from back.core.reasoning.constants import TRIPLE_PATTERN_RE
+
+        triples = [
+            triple
+            for part in Rules._sparql_pattern_parts(rule.get("query", "") or "")
+            for triple in TRIPLE_PATTERN_RE.findall(part)
+        ]
+        typed: Dict[str, str] = {}
+        for s, p, o in triples:
+            if p == "a" or p.lower() == "rdf:type":
+                ok, local = Rules._ref_local_name(o)
+                if ok and s.startswith("?") and local.lower() in virtual_classes:
+                    typed[s] = local
+        errors: List[str] = []
+        for s, p, _o in triples:
+            if p == "a" or p.lower() == "rdf:type":
+                continue
+            ok, local = Rules._ref_local_name(p)
+            if not ok or local.lower() in relation_names:
+                continue
+            virtual = typed.get(s)
+            if virtual:
+                errors.append(Rules._virtual_attribute_message(local, virtual))
+        return list(dict.fromkeys(errors))
 
     @staticmethod
     def validate_constraint(constraint: Dict[str, Any]) -> Optional[str]:

@@ -8,7 +8,7 @@ saves the result.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from back.core.errors import ValidationError
 from back.objects.ontology.ImportResult import ImportResult
@@ -95,14 +95,27 @@ def apply_package(
     data: Any,
     existing_if_then: List[Dict[str, Any]],
     existing_sparql: List[Dict[str, Any]],
+    extra_errors: Optional[Callable[[str, Dict[str, Any]], List[str]]] = None,
 ) -> ImportResult:
-    """Upsert the rules of *data* into the existing lists, reporting rejects."""
+    """Upsert the rules of *data* into the existing lists, reporting rejects.
+
+    ``extra_errors(key, rule)`` adds route-level checks (e.g. attribute use on
+    virtual entities) to the engine validators of each rule.
+    """
     _check_header(data)
+
+    def guarded(key: str, check):
+        if extra_errors is None:
+            return check
+        return lambda rule: check(rule) + extra_errors(key, rule)
+
     result = ImportResult(if_then_rules=list(existing_if_then), sparql_rules=list(existing_sparql))
     result.if_then_rules = _apply(
-        _IF_THEN, existing_if_then, data.get(_IF_THEN) or [], _check_if_then, result
+        _IF_THEN, existing_if_then, data.get(_IF_THEN) or [],
+        guarded(_IF_THEN, _check_if_then), result,
     )
     result.sparql_rules = _apply(
-        _SPARQL, existing_sparql, data.get(_SPARQL) or [], _check_sparql, result
+        _SPARQL, existing_sparql, data.get(_SPARQL) or [],
+        guarded(_SPARQL, _check_sparql), result,
     )
     return result

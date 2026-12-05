@@ -994,11 +994,13 @@ async def save_if_then_rule(
         rule = data.get("rule", {})
         index = data.get("index", -1)
 
-        errors = Rules.validate_if_then_rule(rule)
+        domain = get_domain(session_mgr)
+        errors = Rules.validate_if_then_rule(rule) + _virtual_rule_errors(
+            "if_then_rules", rule, _virtual_name_sets(domain)
+        )
         if errors:
             raise ValidationError("; ".join(errors))
 
-        domain = get_domain(session_mgr)
         rules = domain.if_then_rules
 
         is_update = 0 <= index < len(rules)
@@ -1059,10 +1061,15 @@ async def delete_if_then_rule(
 
 
 @router.post("/if-then/validate")
-async def validate_if_then_rule(request: Request):
-    """Validate an IF-THEN rule syntax."""
+async def validate_if_then_rule(
+    request: Request, session_mgr: SessionManager = Depends(get_session_manager)
+):
+    """Validate an IF-THEN rule: syntax and attribute use on virtual entities."""
     data = await request.json()
-    errors = Ontology.validate_if_then_rule(data.get("rule", {}))
+    rule = data.get("rule", {})
+    errors = Ontology.validate_if_then_rule(rule) + _virtual_rule_errors(
+        "if_then_rules", rule, _virtual_name_sets(get_domain(session_mgr))
+    )
     if errors:
         raise ValidationError("IF-THEN rule is invalid", detail="; ".join(str(e) for e in errors))
     return {"success": True, "valid": True, "message": "Rule syntax is valid"}
@@ -1192,7 +1199,13 @@ async def import_rules(
 
         domain = get_domain(session_mgr)
         existing_sparql = list((domain.ontology or {}).get("sparql_rules", []))
-        result = apply_package(data, list(domain.if_then_rules), existing_sparql)
+        virtual_sets = _virtual_name_sets(domain)
+        result = apply_package(
+            data,
+            list(domain.if_then_rules),
+            existing_sparql,
+            extra_errors=lambda key, rule: _virtual_rule_errors(key, rule, virtual_sets),
+        )
 
         domain.if_then_rules = result.if_then_rules
         domain._data["ontology"]["sparql_rules"] = result.sparql_rules
@@ -1235,14 +1248,16 @@ async def save_rule(
             raise ValidationError("Rule name is required")
         # A disabled rule may be saved as-is so a legacy rule that no longer
         # compiles can still be switched off.
+        domain = get_domain(session_mgr)
         if rule.get("enabled", True):
             from back.core.reasoning import SPARQLRuleEngine
 
-            errors = SPARQLRuleEngine.validate_rule(rule)
+            errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
+                key, rule, _virtual_name_sets(domain)
+            )
             if errors:
                 raise ValidationError("; ".join(errors))
 
-        domain = get_domain(session_mgr)
         rules = list((domain.ontology or {}).get(key, []))
 
         is_update = 0 <= index < len(rules)
@@ -1297,7 +1312,11 @@ async def delete_rule(
 
 
 @router.post("/rules/{rule_type}/validate")
-async def validate_rule(rule_type: str, request: Request):
+async def validate_rule(
+    rule_type: str,
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
     """Validate a rule using the corresponding engine validator."""
     key = _RULE_TYPES.get(rule_type)
     if not key:
@@ -1311,7 +1330,9 @@ async def validate_rule(rule_type: str, request: Request):
         if key == "sparql_rules":
             from back.core.reasoning import SPARQLRuleEngine
 
-            errors = SPARQLRuleEngine.validate_rule(rule)
+            errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
+                key, rule, _virtual_name_sets(get_domain(session_mgr))
+            )
 
     if errors:
         raise ValidationError("; ".join(str(e) for e in errors))
@@ -1384,14 +1405,36 @@ def _ontology_name_sets(domain) -> tuple:
     return class_names, property_names
 
 
+def _virtual_name_sets(domain) -> tuple:
+    """``(virtual_classes, relation_names)`` of *domain*, see ``Rules.virtual_name_sets``."""
+    return Ontology.virtual_name_sets(domain.get_classes(), domain.get_properties())
+
+
+def _virtual_rule_errors(key: str, rule: dict, virtual_sets: tuple) -> list:
+    """Attribute reads or writes on a virtual entity in *rule* (empty = allowed).
+
+    A disabled Complex rule is never evaluated, so it may be saved as-is and is
+    not checked.
+    """
+    if key == "sparql_rules" and not rule.get("enabled", True):
+        return []
+    return Ontology.virtual_attribute_errors(key, rule, *virtual_sets)
+
+
 def _validate_business_rule(
-    key: str, rule: dict, class_names: set = None, property_names: set = None
+    key: str,
+    rule: dict,
+    class_names: set = None,
+    property_names: set = None,
+    virtual_sets: tuple = None,
 ) -> list:
     """Return validation errors for *rule* of the given list *key* (empty = valid).
 
     When ``class_names`` / ``property_names`` are supplied, the rule is also
     checked so it only references entities/relationships present in the ontology
     (derived consequent subtypes / result classes / output columns excepted).
+    When ``virtual_sets`` is supplied, the rule may not read or set an attribute
+    of a virtual entity, whose attributes live in another context.
     """
     if key == "if_then_rules":
         errors = Ontology.validate_if_then_rule(rule)
@@ -1406,6 +1449,8 @@ def _validate_business_rule(
         errors = errors + Ontology.rule_reference_errors(
             key, rule, class_names, property_names
         )
+    if virtual_sets is not None:
+        errors = errors + _virtual_rule_errors(key, rule, virtual_sets)
     return errors
 
 
@@ -1547,6 +1592,7 @@ async def accept_business_rules_suggestions(
         duplicates: list = []
         dirty = False
         class_names, property_names = _ontology_name_sets(domain)
+        virtual_sets = _virtual_name_sets(domain)
 
         for key in _RULE_VALIDATORS_KEYS:
             candidates = data.get(key, [])
@@ -1566,7 +1612,7 @@ async def accept_business_rules_suggestions(
                 if not isinstance(rule, dict):
                     continue
                 errors = _validate_business_rule(
-                    key, rule, class_names, property_names
+                    key, rule, class_names, property_names, virtual_sets
                 )
                 if errors:
                     rejected.append(

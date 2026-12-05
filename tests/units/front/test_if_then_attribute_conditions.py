@@ -38,12 +38,31 @@ def _method_body(name: str) -> str:
 
 def test_condition_subjects_are_not_filtered_by_attributes():
     body = _method_body("_renderConditions")
-    assert "const entIds = [...this.ifNodes];" in body, (
-        "every IF entity must be offered as a condition subject"
+    assert "const entIds = this._attributeSubjects();" in body, (
+        "every non-virtual IF entity must be offered as a condition subject"
     )
     assert "_dataPropsForClass(id).length" not in body, (
         "_renderConditions must not filter IF entities on attribute presence"
     )
+
+
+def test_virtual_entities_are_never_attribute_subjects():
+    subjects = _method_body("_attributeSubjects")
+    assert "_isVirtualClass(id)" in subjects, (
+        "attribute subjects must exclude virtual entities"
+    )
+    is_virtual = _method_body("_isVirtualClass")
+    assert "c.reference" in is_virtual, (
+        "a virtual entity is a class flagged reference"
+    )
+
+
+def test_set_attribute_subjects_exclude_virtual_entities():
+    body = _method_body("_renderAssignments")
+    assert "const entIds = this._attributeSubjects();" in body, (
+        "set-attribute actions must use the same non-virtual subjects"
+    )
+    assert "const ifIds = this._attributeSubjects();" in _method_body("addAssignmentRow")
 
 
 def test_new_condition_row_falls_back_to_any_if_entity():

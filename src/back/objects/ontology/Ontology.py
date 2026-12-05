@@ -402,6 +402,16 @@ class Ontology:
         return Rules.rule_reference_errors(key, rule, class_names, property_names)
 
     @staticmethod
+    def virtual_name_sets(classes, properties):
+        return Rules.virtual_name_sets(classes, properties)
+
+    @staticmethod
+    def virtual_attribute_errors(
+        key: str, rule: Dict[str, Any], virtual_classes: Set[str], relation_names: Set[str]
+    ) -> List[str]:
+        return Rules.virtual_attribute_errors(key, rule, virtual_classes, relation_names)
+
+    @staticmethod
     def merge_icon_suggestions(
         entity_names: List[str], icons: Dict[str, str]
     ) -> Dict[str, str]:
