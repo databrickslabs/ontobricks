@@ -835,6 +835,26 @@ class GraphDBFactory:
             for_write=for_write,
         )
 
+    @classmethod
+    def get_build_graphdb(
+        cls,
+        domain: Any,
+        settings: Optional[Any] = None,
+        *,
+        for_write: bool = False,
+    ) -> Optional[Any]:
+        """The Lakehouse build-plane store, whatever the version is served from.
+
+        Simulations and every other compute step read and write the Lakehouse
+        graph, so they must not follow a PUBLISHED version to its serve store.
+        Returns ``None`` for an ontology-only version.
+        """
+        if is_graphless_backend(cls._resolve_graph_backend(domain)):
+            return None
+        return _get_factory_singleton().get_build_store(
+            domain, settings, for_write=for_write
+        )
+
 
 _factory_singleton: Optional[GraphDBFactory] = None
 

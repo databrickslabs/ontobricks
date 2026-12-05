@@ -310,3 +310,40 @@ Modified files:
 Tests: `uv run --frozen pytest -q -m "not scenario"` -> 13596 passed before the
 last three fixes; the three failing tests plus the surrounding suites
 (graphdb, dtwin, api routes, ontology evolution; 2278 tests) pass afterwards.
+
+## Lakehouse build + Serve: unified Delta build, build-plane consumers (slice 3b)
+
+### Context
+Slice 3b of `docs/superpowers/specs/2026-12-05-lakehouse-build-and-serve-design.md`.
+Every build (UI `/sync/start`, API `/build`, scheduled build) now runs the
+Delta `BuildPipeline` into the Lakehouse; Lakebase / Neo4j are only filled by
+the Serve step. Simulations and compute read the Lakehouse build plane.
+
+### Changes
+1. `src/back/objects/registry/schedule/build.py` — scheduled build rewritten to
+   delegate to `run_databricks_triplestore_build` (build_kind="scheduled");
+   Lakebase / Neo4j streaming helpers removed.
+2. `src/back/objects/registry/schedule/__init__.py` — `TASK_BUILD` uses the
+   7-step Delta list and `delegates_task_lifecycle=True`.
+3. `src/back/objects/digitaltwin/build/TwinGraphBuild.py` — deleted; `run_build_task`
+   removed from `TwinBackgroundTasks` / `DigitalTwin`.
+4. `src/api/routers/internal/dtwin.py`, `src/api/routers/digitaltwin.py` —
+   `/sync/start` and `/build` both start the Delta triple-store build
+   (`_validate_api_build` helper keeps `dt_build` under the size budget).
+5. `src/back/core/graphdb/GraphDBFactory.py`, `graphdb/__init__.py` — new
+   `get_build_graphdb`; `src/back/core/helpers/SQLHelpers.py` —
+   `effective_graph_query_table(plane="read"|"build")`.
+6. `src/back/objects/intelligence/{Simulation,Runner,Artifacts}.py` — simulations
+   run on the Lakehouse build plane only; Lakebase/Neo4j branches removed.
+7. `src/back/objects/digitaltwin/build/BuildObjects.py`, `TwinLakehouseBuild.py`,
+   `src/api/routers/internal/evolution.py`, `schedule/cache_refresh.py` —
+   consumers follow `resolve_read_backend` / build mode.
+8. Tests: new `tests/units/graphdb/test_factory_build_serve_routing.py` (19);
+   obsolete Lakebase/Neo4j build tests removed; remaining tests re-pointed.
+
+### Modified files
+See `git show --stat` of the slice 3b commit.
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"` (excluding the slow
+`tests/units/api/test_routes.py`): 0 failures.

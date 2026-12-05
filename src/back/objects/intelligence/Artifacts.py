@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-from back.core.graphdb.GraphDBFactory import normalize_graph_backend
+from back.core.graphdb.GraphDBFactory import GraphDBFactory
 from back.core.helpers import effective_graph_name
 
 _ROLE_SANDBOX = "sandbox"
@@ -20,9 +20,7 @@ class Artifacts:
     @classmethod
     def describe(cls, domain: Any, row: Dict[str, Any]) -> Dict[str, Any]:
         """Catalog for the workbench: planned or created objects plus run counts."""
-        backend = normalize_graph_backend(
-            (getattr(domain, "info", None) or {}).get("graph_backend")
-        )
+        backend = GraphDBFactory._resolve_graph_backend(domain)
         graph_name = effective_graph_name(domain)
         sim_id = str(row.get("id") or "")
         summary = row.get("diff_summary") or {}

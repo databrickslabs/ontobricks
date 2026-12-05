@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 from back.core.errors import InfrastructureError, OntoBricksError
 from back.core.helpers import effective_graph_name, extract_local_name, is_uri
 from back.core.logging import get_logger
-from back.core.graphdb.GraphDBFactory import normalize_graph_backend
+from back.core.graphdb.GraphDBFactory import GraphDBFactory
 from back.objects.intelligence.Artifacts import Artifacts
 from back.objects.intelligence.Diff import Diff
 from back.objects.intelligence.Patch import Patch
@@ -80,9 +80,9 @@ class Runner:
     def _live_store(self) -> Any:
         if self._get_store is not None:
             return self._get_store(self._domain, self._settings)
-        from back.core.graphdb import get_graphdb
+        from back.core.graphdb import get_build_graphdb
 
-        return get_graphdb(self._domain, self._settings)
+        return get_build_graphdb(self._domain, self._settings)
 
     def _hypothesis_uris(self) -> list:
         return list(
@@ -433,11 +433,13 @@ class Runner:
             from back.core.helpers import effective_graph_query_table
 
             live_union = effective_graph_query_table(
-                self._domain, self._settings, include_inferred=True, store=live
+                self._domain,
+                self._settings,
+                include_inferred=True,
+                store=live,
+                plane="build",
             )
             ensure(live_union)
-        backend = normalize_graph_backend(
-            (getattr(self._domain, "info", None) or {}).get("graph_backend")
-        )
+        backend = GraphDBFactory._resolve_graph_backend(self._domain)
         diff["summary"]["artifacts"] = Artifacts.from_sandbox(sandbox, backend)
         return diff

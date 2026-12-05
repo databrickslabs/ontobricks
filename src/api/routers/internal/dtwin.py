@@ -51,7 +51,6 @@ from back.objects.digitaltwin import (
     TwinBackgroundTasks,
     TwinDataQualityRun,
     TwinGraphAccess,
-    TwinGraphBuild,
     TwinGraphStats,
     TwinInferredMaterialize,
     TwinLakehouseBuild,
@@ -201,63 +200,12 @@ async def start_triplestore_sync(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Start async knowledge graph build: CREATE VIEW then populate the graph store.
+    """Start the Knowledge Graph build (kept as an alias of the Lakehouse build).
 
-    Always performs a full rebuild. When the graph engine is ``lakebase`` in
-    ``managed_synced`` mode, the Lakeflow pipeline handles the data-plane
-    refresh automatically.
+    Every version builds on the Lakehouse; serving a PUBLISHED version from
+    Lakebase or Neo4j is a separate step (Publication → Serve).
     """
-    import threading
-    from back.core.task_manager import get_task_manager
-
-    await request.json()  # consume body (drop_existing / build_mode kept for API compat)
-
-    domain = get_domain(session_mgr)
-
-    plan = TwinGraphBuild.prepare_session_sync(
-        domain,
-        settings,
-        view_table_fn=effective_view_table,
-        graph_name_fn=effective_graph_name,
-        get_credentials=get_triplestore_sql_credentials,
-        is_databricks_app_fn=is_databricks_app,
-    )
-
-    tm = get_task_manager()
-    task = tm.create_task(
-        name="Knowledge Graph Build",
-        task_type="triplestore_sync",
-        steps=[
-            {"name": "prepare", "description": "Preparing mappings and generating queries"},
-            {"name": "view", "description": "Creating the Knowledge Graph view"},
-            *plan.graph_steps,
-        ],
-    )
-
-    def run_sync():
-        DigitalTwin.run_build_task(
-            tm,
-            task.id,
-            domain,
-            settings,
-            plan.domain_snap,
-            plan.host,
-            plan.token,
-            plan.warehouse_id,
-            plan.view_table,
-            plan.graph_name,
-            plan.r2rml_content,
-            plan.base_uri,
-            plan.mapping_config,
-            plan.ontology_config,
-            plan.delta_cfg,
-            build_kind="session",
-        )
-
-    thread = threading.Thread(target=run_sync, daemon=True)
-    thread.start()
-
-    return {"success": True, "task_id": task.id, "message": "Sync started"}
+    return await start_databricks_triplestore_build(request, session_mgr, settings)
 
 
 @router.post(

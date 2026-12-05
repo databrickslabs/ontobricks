@@ -210,8 +210,13 @@ class SQLHelpers:
         *,
         include_inferred: bool = True,
         store=None,
+        plane: str = "read",
     ) -> str:
         """Physical table/view for graph read queries (Explorer, filter, stats, …).
+
+        *plane* ``"read"`` follows where the version is currently read from
+        (an online serve store or the Lakehouse); ``"build"`` always names the
+        Lakehouse relation — what simulations and other compute steps overlay.
 
         * **databricks** — the effective-graph VIEW ``…_graph`` (``_data`` plus the
           ``_overrides`` rows, minus the hidden ones) when *include_inferred* is
@@ -225,7 +230,11 @@ class SQLHelpers:
         from back.core.errors import ValidationError
         from back.core.graphdb.GraphDBFactory import GraphDBFactory
 
-        backend = GraphDBFactory.resolve_read_backend(domain)
+        backend = (
+            "databricks"
+            if plane == "build"
+            else GraphDBFactory.resolve_read_backend(domain)
+        )
         if backend == "databricks":
             if include_inferred:
                 from back.core.graphdb.GraphDBFactory import GraphDBFactory

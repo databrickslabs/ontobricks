@@ -253,7 +253,7 @@ class TestCacheRefreshExecutor:
         )
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value="lakebase",
         ), patch.object(cache_refresh, "get_graphdb", return_value=store) as get_store:
             outcome = cache_refresh.run(ctx)
@@ -276,7 +276,7 @@ class TestCacheRefreshExecutor:
         )
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value="databricks",
         ), patch.object(cache_refresh, "get_graphdb", return_value=store) as get_store:
             cache_refresh.run(ctx)
@@ -290,7 +290,7 @@ class TestCacheRefreshExecutor:
         ctx = _ctx(task_type="cache_refresh", domain=object())
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value=backend,
         ), patch.object(cache_refresh, "get_graphdb") as get_store:
             with pytest.raises(ValidationError):
@@ -309,7 +309,7 @@ class TestCacheRefreshExecutor:
         )
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value="lakebase",
         ), patch.object(cache_refresh, "get_graphdb", return_value=None):
             with pytest.raises(InfrastructureError):
@@ -327,7 +327,7 @@ class TestCacheRefreshExecutor:
         )
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value="lakebase",
         ), patch.object(cache_refresh, "get_graphdb", return_value=store):
             with pytest.raises(ValidationError):

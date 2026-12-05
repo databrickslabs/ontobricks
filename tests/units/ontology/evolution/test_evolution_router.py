@@ -65,7 +65,7 @@ async def test_capabilities_report_backend_support(loaded):
     out = await router_module.capabilities(session_mgr=object(), settings=_settings())
     assert out["execution_supported"] is True
     assert out["operations"] == ["add_relationship", "set_relationship_mapping"]
-    loaded.info["graph_backend"] = "neo4j"
+    loaded.info["graph_backend"] = "none"
     out = await router_module.capabilities(session_mgr=object(), settings=_settings())
     assert out["execution_supported"] is False
 

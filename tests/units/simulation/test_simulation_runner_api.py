@@ -104,6 +104,7 @@ def _body(**over):
 
 class TestSimulationFacade:
     def test_backend_support(self):
+        # Every graph version builds on the Lakehouse, whatever it is served from.
         assert Simulation.is_backend_supported(_Domain("lakebase"))
         assert Simulation.is_backend_supported(_Domain("databricks"))
         assert Simulation.is_backend_supported(_Domain("neo4j"))
@@ -264,55 +265,6 @@ class TestSimulationFacade:
         row = sim.create(_body())
         with pytest.raises(ValidationError, match="exploring"):
             sim.sandbox_relation(row["id"])
-        reg.rows[row["id"]]["status"] = "ready"
-        monkeypatch.setattr(sim_mod, "effective_graph_name", lambda d: "G_HR_v1")
-        from back.core.graphdb.lakebase.SimulationStore import (
-            SimulationStore,
-        )
-
-        name = sim.sandbox_relation(row["id"])
-        assert name == SimulationStore.sandbox_table_name("G_HR_v1", row["id"])
-
-    def test_explorer_relation_unions_live_and_sandbox(self, monkeypatch):
-        from back.core.graphdb.lakebase import _companion_ddl
-        from back.core.graphdb.lakebase.SimulationStore import (
-            SimulationStore,
-        )
-
-        reg = _Registry()
-        sim = Simulation(_Domain(), None, registry=reg)
-        row = sim.create(_body())
-        reg.rows[row["id"]]["status"] = "ready"
-        monkeypatch.setattr(sim_mod, "effective_graph_name", lambda d: "G_HR_v1")
-        monkeypatch.setattr(
-            sim_mod, "effective_graph_query_table",
-            lambda d, s, include_inferred=True, store=None: "g_hr_v1" if include_inferred else "g_hr_v1_sync",
-        )
-        from contextlib import contextmanager
-
-        seen = []
-
-        class Store:
-            @contextmanager
-            def _cursor(self):
-                class Cur:
-                    def execute(self, sql, params=None):
-                        seen.append(sql)
-
-                    def fetchone(self):
-                        # Sandbox existence probe (to_regclass) → present.
-                        return ("some_oid",)
-                yield Cur()
-
-        store = Store()
-        view = sim.explorer_relation(row["id"], store=store)
-        expect = _companion_ddl.sim_union_phy("G_HR_v1", row["id"])
-        sandbox = SimulationStore.sandbox_table_name("G_HR_v1", row["id"])
-        assert view == expect
-        create_view_sql = next((s for s in seen if "UNION ALL" in s), "")
-        assert create_view_sql, f"no union view DDL in {seen!r}"
-        assert "FROM g_hr_v1 l" in create_view_sql
-        assert f"FROM {sandbox} s" in create_view_sql
 
     def test_diff_page_reads_sandbox_companions(self, monkeypatch):
         reg = _Registry()
@@ -343,7 +295,7 @@ class TestSimulationFacade:
 
         sandbox_mod = importlib.import_module("back.objects.intelligence.Sandbox")
         monkeypatch.setattr(
-            "back.core.graphdb.get_graphdb", lambda *a, **k: _Store()
+            "back.core.graphdb.get_build_graphdb", lambda *a, **k: _Store()
         )
         monkeypatch.setattr(sandbox_mod, "Sandbox", _Sb)
         page = sim.diff_page(row["id"], "added", 1, 50)
@@ -373,7 +325,7 @@ class TestSimulationFacade:
 
         sandbox_mod = importlib.import_module("back.objects.intelligence.Sandbox")
         monkeypatch.setattr(
-            "back.core.graphdb.get_graphdb", lambda *a, **k: object()
+            "back.core.graphdb.get_build_graphdb", lambda *a, **k: object()
         )
         monkeypatch.setattr(sandbox_mod, "Sandbox", _Sb)
         page = sim.diff_page(row["id"], "added", 1, 50)
@@ -402,7 +354,7 @@ class TestSimulationFacade:
 
         sandbox_mod = importlib.import_module("back.objects.intelligence.Sandbox")
         monkeypatch.setattr(
-            "back.core.graphdb.get_graphdb", lambda *a, **k: object()
+            "back.core.graphdb.get_build_graphdb", lambda *a, **k: object()
         )
         monkeypatch.setattr(sandbox_mod, "Sandbox", _Sb)
         page = sim.diff_page(row["id"], "added", 1, 50)

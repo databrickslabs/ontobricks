@@ -255,12 +255,15 @@ async def capabilities(
     settings: Settings = Depends(get_settings),
 ):
     domain = get_domain(session_mgr)
-    backend = str((getattr(domain, "info", None) or {}).get("graph_backend") or "")
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+    # Every version builds on the Lakehouse; only ontology-only ones cannot run.
+    backend = GraphDBFactory._resolve_graph_backend(domain)
     return {
         "enabled": resolve_evolution_enabled(settings),
         "registry": "lakebase",
         "graph_backend": backend,
-        "execution_supported": backend in ("", "databricks", "delta"),
+        "execution_supported": backend == "databricks",
         "operations": ["add_relationship", "set_relationship_mapping"],
         "filter_ops": ["eq"],
         "max_edges": 3,

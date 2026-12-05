@@ -357,14 +357,3 @@ class TestLayout:
     def test_a_probe_failure_falls_back_to_the_sync_table(self, store):
         with patch.object(store, "_cursor", side_effect=RuntimeError("down")):
             assert store.synced_table_name("G_V1") == "g_v1_sync"
-
-
-class TestBuildPaths:
-    def test_scheduled_builds_load_mapped_data_into_the_sync_table(self):
-        from back.objects.registry.schedule.build import _stream_into_store
-
-        fake_store = MagicMock()
-        fake_store.bulk_load_into_sync.return_value = 5
-        src = MagicMock()
-        assert _stream_into_store(fake_store, src, "G_V1", "SELECT 1") == 5
-        fake_store.bulk_insert_iter.assert_not_called()

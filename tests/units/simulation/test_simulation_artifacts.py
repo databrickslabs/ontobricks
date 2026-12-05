@@ -42,10 +42,11 @@ class TestArtifacts:
 
     def test_describe_draft_has_names_without_counts(self):
         row = {"id": "s1", "status": "draft", "diff_summary": {}}
-        domain = SimpleNamespace(info={"name": "Dom", "graph_backend": "lakebase"}, current_version="1")
+        domain = SimpleNamespace(info={"name": "Dom", "graph_backend": "databricks"}, current_version="1")
         out = Artifacts.describe(domain, row)
         assert out["counts"] == {}
-        assert out["objects"][0]["name"] == _companion_ddl.sim_phy("Dom_V1", "s1")
+        assert out["backend"] == "databricks"
+        assert out["objects"][0]["name"] == Artifacts.expected("databricks", "Dom_V1", "s1")[0]["name"]
 
     def test_describe_ready_uses_run_summary(self):
         objects = [{"kind": "table", "role": "sandbox", "name": "g__sim_s1"}]
