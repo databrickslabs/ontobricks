@@ -378,6 +378,9 @@ class _FakeSandbox:
         self.seeded = None
         _FakeSandbox.instances.append(self)
 
+    def _view_name(self):
+        return self.table.replace("__sim_", "__smu_")
+
     def reset(self):
         self.rows = {}
 

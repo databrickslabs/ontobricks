@@ -217,16 +217,15 @@ class TestGetProvisioner:
 
 
 class TestGetSimulation:
-    def test_each_kind_selects_impl(self):
-        from back.core.graphdb.lakebase.Simulation import Simulation as LakebaseSimulation
+    def test_only_the_lakehouse_vends_a_simulation(self):
         from back.core.graphdb.delta.Simulation import Simulation
-        from back.core.graphdb.neo4j.Simulation import Simulation as Neo4jSimulation
 
-        assert isinstance(GraphDBFactory.get_simulation("lakebase"), LakebaseSimulation)
         assert isinstance(GraphDBFactory.get_simulation("delta"), Simulation)
         # "databricks" is the domain-level alias for the Delta engine.
         assert isinstance(GraphDBFactory.get_simulation("databricks"), Simulation)
-        assert isinstance(GraphDBFactory.get_simulation("neo4j"), Neo4jSimulation)
+        # Simulations run on the Lakehouse build, never on a serve store.
+        assert GraphDBFactory.get_simulation("lakebase") is None
+        assert GraphDBFactory.get_simulation("neo4j") is None
 
     def test_unknown_kind_returns_none(self):
         assert GraphDBFactory.get_simulation("") is None

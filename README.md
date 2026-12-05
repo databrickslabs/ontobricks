@@ -212,13 +212,17 @@ files alongside the JSON sources. REST and MCP also expose OWL as
 [JSON-LD](https://www.w3.org/TR/json-ld11/) when callers ask for it
 ([Settings → GitHub](docs/user-guide.md#configuration--github-repository-mirror)).
 
-### Pluggable graph engine
-Pick a backend **per domain**: **Lakebase (Postgres)** by default,
-**Lakehouse** (governed Delta triple tables, zero extra infra), **Neo4j**, or
-**No Backend** for ontology-only domains that publish their ontology with no
-graph built (Mapping and Graph are disabled and the MCP surface
-serves only ontology information).
-Connection config stays workspace-global. Lakehouse and Lakebase Build also
+### Lakehouse build, pluggable serving
+The graph is **always built in the Lakehouse** (governed Delta triple tables,
+zero extra infra). Per domain you only choose how it is built — **table**
+(materialized), **view** (virtual, no copy) or **none** (ontology-only domains
+that publish their ontology with no graph built; Mapping and Graph are disabled
+and the MCP surface serves only ontology information). At **Publication** the
+Builder picks the **Serve** backend that receives the published graph:
+**Lakehouse** (in place, default), **Lakebase (Postgres)** or **Neo4j**, with
+non-secret overrides. A version becomes PUBLISHED only once serving succeeds,
+and online versions can be refreshed from the Publication card or on a
+schedule. Connection config stays workspace-global. Lakehouse and Lakebase Build also
 materialise Explorer indexes (`_adj_out` / `_adj_in`, `_entity_search`,
 `_entity_search_asserted`, `_props`, and the `_asserted_*` companions that serve
 the Original Graph); Neo4j keeps native traversal. Full reference:

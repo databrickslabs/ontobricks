@@ -403,3 +403,63 @@ See `git show --stat` of the slice 4 commit.
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"` (excluding the slow
 `tests/units/api/test_routes.py`): 0 failures.
+
+## Lakehouse build & Serve — slice 5: remove the legacy build and serve-side authoring code
+
+### Context
+Slices 1-4 made the Lakehouse the only build store and added Publish & Serve.
+Authoring, reasoning and simulations now always route to the Lakehouse build
+store, so the Lakebase/Neo4j-side copy of the old build, simulation and
+override-journal code is unreachable. This slice deletes the provably dead parts
+and documents the new model.
+
+### Changes
+1. `src/back/objects/digitaltwin/build/_build_pipeline.py` — deleted (the legacy
+   multi-engine build orchestrator; Delta `BuildPipeline` is the only build).
+   `collect_domain_stats` moved to the new `build/domain_stats.py`;
+   `delta/BuildPipeline.py` imports it from there. `step_times_from_task` and
+   the other private helpers had no remaining callers and were dropped.
+2. `src/back/core/graphdb/lakebase/{Simulation,SimulationStore,SimulationUnion}.py`
+   and `neo4j/Simulation.py` — deleted. `GraphDBFactory.get_simulation` now vends
+   only the Delta simulation (`delta` / `databricks`); other kinds return `None`.
+   `lakebase/__init__.py` no longer exports the removed classes.
+3. `src/back/core/graphdb/lakebase/_companion_ddl.py` — removed the sandbox
+   naming helpers, `ensure_sim_table`, `drop_sim_table`,
+   `backfill_sim_overlay_keys` and `ensure_sim_union_view` (no callers left).
+4. `src/back/objects/intelligence/Sandbox.py` — removed `_LakebaseSandbox` and
+   `_Neo4jSandbox`; `Sandbox` only builds a Delta sandbox and raises
+   `ValidationError` for any other store (simulations run on the Lakehouse build).
+5. `src/back/objects/intelligence/Artifacts.py` — dropped the Lakebase union-view
+   branch; legacy `lakebase` scenario rows are named like a Delta sandbox.
+6. `src/back/core/graphdb/neo4j/OverrideJournal.py` — deleted. `neo4j/Store.py`
+   loses the journaled `add_triples`/`delete_triples`, `replay_overrides`,
+   `get_override_stats` and `supports_overrides`; `delete_triples` is a plain
+   delegate. `MaterializedGraphBackend.replay_overrides` removed (no callers).
+7. Tests: removed the tests of the deleted classes (`test_build_pipeline_units`,
+   `test_build_pipeline_streaming`, `test_lakebase_sim_union_guard`,
+   `test_neo4j_overrides`, Lakebase `SimulationStore` guards, Neo4j journal
+   cases); added `tests/units/dtwin/test_domain_stats.py`; retargeted the sandbox
+   unit tests to `_StoreSandbox`; pruned the size-budget baseline entries of the
+   deleted `_BuildPipeline`.
+8. Docs: `README.md`, `docs/user-guide.md` (Serve card), `docs/deployment.md`
+   (build mode vs serve backend), `docs/backend.md` (build/serve plane section,
+   factory API), `docs/architecture.md` (planes, simulations on the Lakehouse),
+   `docs/diagrams/class-hierarchy.mmd`.
+
+### Known limitations / deferred
+- The Lakebase `FlatStore` override layer (`OverrideOpsMixin`, companion
+  `__overrides` table, `InferredBreakdownMixin`) is **kept**: the serve store
+  still reads through `synced_table_name`, inferred counts/breakdown and the
+  companion DDL, and `FlatStore` (1143 LOC, size-budget baseline) mixes read and
+  override code. Splitting it into a read-only serve store is a follow-up.
+- Explorer reads with a `simulation_id` on an externally served PUBLISHED version
+  now fail with a clear `ValidationError` (simulations only run on the Lakehouse
+  build store).
+
+### Modified files
+See `git show --stat` of the slice 5 commit.
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"` excluding the slow
+`tests/units/api/test_routes.py`: 13478 passed, 336 skipped, 0 failures.
+`tests/units/api/test_routes.py`: 90 passed.

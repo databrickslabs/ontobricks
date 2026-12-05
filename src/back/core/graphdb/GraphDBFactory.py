@@ -797,21 +797,11 @@ class GraphDBFactory:
     def get_simulation(cls, kind: str) -> Optional[Any]:
         """Vend the :class:`GraphSimulation` for a backend kind (or ``None``).
 
-        Accepts the sandbox dispatch keys (``lakebase`` / ``delta`` / ``neo4j``)
-        and the domain graph-backend key ``databricks`` (≡ Delta).
+        Simulations run on the Lakehouse build only, so the sole supported
+        kinds are ``delta`` and the domain graph-backend key ``databricks``.
         """
-        if kind == "lakebase":
-            from back.core.graphdb.lakebase.Simulation import (
-                Simulation,
-            )
-
-            return Simulation()
         if kind in ("delta", "databricks"):
             from back.core.graphdb.delta.Simulation import Simulation
-
-            return Simulation()
-        if kind == "neo4j":
-            from back.core.graphdb.neo4j.Simulation import Simulation
 
             return Simulation()
         return None

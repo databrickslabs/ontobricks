@@ -105,8 +105,6 @@ classDiagram
     class lProvisioner["lakebase.Provisioner"]
     class nProvisioner["neo4j.Provisioner"]
     class dSimulation["delta.Simulation"]
-    class lSimulation["lakebase.Simulation"]
-    class nSimulation["neo4j.Simulation"]
 
     GraphBuilder     <|-- dBuilder
     GraphBuilder     <|-- lBuilder
@@ -117,8 +115,6 @@ classDiagram
     GraphProvisioner <|-- lProvisioner
     GraphProvisioner <|-- nProvisioner
     GraphSimulation  <|-- dSimulation
-    GraphSimulation  <|-- lSimulation
-    GraphSimulation  <|-- nSimulation
     GraphDBFactory ..> GraphBuilder : vends
     GraphDBFactory ..> GraphHealthProbe : vends
     GraphDBFactory ..> GraphProvisioner : vends

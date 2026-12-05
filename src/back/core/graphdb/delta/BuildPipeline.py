@@ -13,7 +13,7 @@ from back.core.graphdb.delta import _table_naming, materialize
 from back.core.graphdb.inferred_breakdown import legacy_origin_expr
 from back.core.helpers import sql_escape
 from back.core.logging import get_logger
-from back.objects.digitaltwin.build._build_pipeline import collect_domain_stats
+from back.objects.digitaltwin.build.domain_stats import collect_domain_stats
 from back.objects.digitaltwin.models import DomainSnapshot
 
 logger = get_logger(__name__)
@@ -337,10 +337,8 @@ class BuildPipeline:
 
     def _build_data_relation(self) -> bool:
         """Create ``…_data``; on failure, fail the task and return ``False``."""
-        # This pipeline is a separate entry point from _BuildPipeline — the
-        # /dtwin/databricks-build/start endpoint reaches only this one — so the
-        # snapshot has to be taken here too. The two never run in the same
-        # build, so this is not a second materialisation of the same table.
+        # The mapped snapshot is always taken in the Lakehouse build; its
+        # shape (table or pass-through view) follows ``build_mode``.
         try:
             materialize.apply_data_relation(
                 self.source_client,

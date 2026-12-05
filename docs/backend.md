@@ -960,6 +960,36 @@ Neo4j domain's **Neo4j connection** on Context → Configuration → Knowledge G
 
 ---
 
+## Build plane and serve plane
+
+The Lakehouse (Delta) is the only **build** store: authoring, reasoning,
+cohorts, communities and simulations never write to Lakebase or Neo4j.
+`GraphDBFactory` exposes the two planes:
+
+| Method | Purpose |
+|--------|---------|
+| `resolve_build_mode(domain)` | `table` \| `view` \| `none` |
+| `resolve_serve_target(domain)` | `(backend, overrides)` a PUBLISHED version is served from |
+| `serves_from_external_store(domain)` | True when the version is *online* on Lakebase or Neo4j |
+| `get_build_store` / `get_build_graphdb` | Lakehouse store (writes, authoring reads, simulations) |
+| `get_serve_store` | Read-only Lakebase or Neo4j store of a published version |
+
+Config lives in `graphdb/serve_config.py`: `build_mode`, `serve_config`
+(`{backend, overrides}`), a per-backend non-secret override allowlist
+(secret-bearing keys raise `ValidationError`), and `normalize_domain_backend_info`,
+which keeps the legacy `graph_backend` / `lakehouse_materialization` /
+`neo4j_connection` keys in sync.
+
+**Serving.** `ServePipeline` (`graphdb/serve/`) projects the `…_served` pivot
+Delta table into Lakebase (`LakebaseServeTarget`) or Neo4j (`Neo4jServeTarget`);
+the Lakehouse serves in place. `ServeRun` runs it as a background task and stamps
+`serve_status` (`not_served | serving | online | failed`) on the version via
+`stamp_serve_state`. `ServePublication` orchestrates Publish & Serve (publish
+synchronously for Lakehouse / none, asynchronously for Lakebase / Neo4j) and
+`ReviewService` exposes `publish`, `refresh_serve`, `test_serve_target` and
+`reopen(drop_served=...)`. The scheduler has a `serve_refresh` task type and an
+`auto_refresh_served` build option.
+
 ## Engine integration
 
 
@@ -1034,7 +1064,6 @@ get_graphdb(domain, settings)          # engine=None → auto-resolve
 | `src/back/core/graphdb/delta/MaterializedStore.py` | Unity Catalog Delta engine (`table` materialization — copy-owning). |
 | `src/back/core/graphdb/delta/ViewStore.py` | Read-only, no-copy Delta `view` store (health probes, quality SQL). |
 | `src/back/core/graphdb/overrides.py` | Backend-neutral overrides contract: `op` / `origin` vocabularies, validators, `change_id`, triple de-duplication. |
-| `src/back/core/graphdb/neo4j/OverrideJournal.py` | Neo4j journal of user edits (`:__Override` nodes), replayed after Build. |
 | `src/back/core/graphdb/lakebase/OverrideOpsMixin.py` | Lakebase add / delete / modify on the `__overrides` companion (one Postgres transaction). |
 | `src/back/core/graphdb/delta/_table_naming.py` | FQN helpers for the R2RML VIEW, `_data`, `_overrides`, `_graph`, `_asserted`. |
 | `src/back/core/graphdb/delta/materialize.py` | CTAS / companion / union-VIEW SQL and the triple count (`count_triples`, which raises instead of returning 0 on error) used by Build. |
@@ -1576,11 +1605,9 @@ delegate to the bulk iterator paths once the payload crosses
 
 #### Pipeline gating
 
-`_BuildPipeline._stream_triples_into_store` and
-`_stream_triples_out_of_store` call `bulk_insert_iter` /
-`bulk_delete_iter` when the store exposes them (Lakebase) and fall back to
-materializing the iterator into a list for backends without a streaming
-write path. `_start_background_archive` is a no-op for SQL-backed engines:
+The Serve targets call `bulk_insert_iter` / `bulk_delete_iter` when the store
+exposes them (Lakebase) and fall back to materializing the iterator into a
+list for backends without a streaming write path. Archiving is a no-op for SQL-backed engines:
 the Delta view + Postgres tables are the system of record, no archive is
 pushed to the Volume.
 
@@ -1646,8 +1673,9 @@ schema segment once the store is constructed (see build log
 
 #### Build pipeline branch
 
-`_BuildPipeline._apply_via_synced_pipeline(full=...)` replaces the row-level
-ingest in synced mode:
+In synced mode the Serve load replaces the row-level ingest
+(historically `_BuildPipeline._apply_via_synced_pipeline`, removed with the
+Lakehouse-only build):
 
 1. Resolve the synced UC FQN as `<catalog>.<schema>.<base>_sync` where
    *catalog* is: ``graph_engine_config.sync_uc_catalog`` if set; otherwise

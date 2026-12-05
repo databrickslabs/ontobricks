@@ -50,14 +50,9 @@ class Artifacts:
             objects.append(cls._object(kind, _ROLE_ORIGIN, origin))
         if backend == "neo4j":
             return objects
-        graph_name = getattr(sandbox, "_graph_name", "") or ""
-        sim_id = getattr(sandbox, "_sim_id", "") or ""
         view_name = getattr(sandbox, "_view_name", None)
         if callable(view_name):
             objects.append(cls._object("view", _ROLE_INFERRED, view_name()))
-            return objects
-        if graph_name and sim_id:
-            objects.extend(cls._lakebase_views(graph_name, sim_id))
         return objects
 
     @classmethod
@@ -84,27 +79,16 @@ class Artifacts:
             if origin:
                 objects.append(cls._object("graph", _ROLE_ORIGIN, origin))
             return objects
-        if backend == "databricks":
-            name = sandbox_table or cls._tokenised(graph_name, sim_id)
-            objects = [
-                cls._object("table", _ROLE_SANDBOX, name),
-                cls._object("table", _ROLE_BEFORE, before_relation(name)),
-                cls._object("table", _ROLE_ORIGIN, origin_relation(name)),
-                cls._object("view", _ROLE_INFERRED, name.replace("__sim_", "__smu_")),
-            ]
-            return [o for o in objects if o.get("name")]
-        from back.core.graphdb import GraphDBFactory
-
-        sim = GraphDBFactory.get_simulation("lakebase")
-        table = sandbox_table or sim.sim_table_name(graph_name, sim_id)
+        # Lakehouse build: every non-Neo4j scenario (including legacy
+        # ``lakebase`` rows) is named like a Delta sandbox.
+        name = sandbox_table or cls._tokenised(graph_name, sim_id)
         objects = [
-            cls._object("table", _ROLE_SANDBOX, table),
-            cls._object("table", _ROLE_BEFORE, before_relation(table)),
-            cls._object("table", _ROLE_ORIGIN, origin_relation(table)),
+            cls._object("table", _ROLE_SANDBOX, name),
+            cls._object("table", _ROLE_BEFORE, before_relation(name)),
+            cls._object("table", _ROLE_ORIGIN, origin_relation(name)),
+            cls._object("view", _ROLE_INFERRED, name.replace("__sim_", "__smu_")),
         ]
-        objects = [o for o in objects if o.get("name")]
-        objects.extend(cls._lakebase_views(graph_name, sim_id))
-        return objects
+        return [o for o in objects if o.get("name")]
 
     @staticmethod
     def counts(summary: Dict[str, Any]) -> Dict[str, int]:
@@ -120,19 +104,6 @@ class Artifacts:
             "inferred": int(inferred or 0),
             "touched": int(summary.get("touched_entity_count") or 0),
         }
-
-    @staticmethod
-    def _lakebase_views(graph_name: str, sim_id: str) -> List[Dict[str, str]]:
-        from back.core.graphdb import GraphDBFactory
-
-        sim = GraphDBFactory.get_simulation("lakebase")
-        return [
-            Artifacts._object(
-                "view",
-                _ROLE_INFERRED,
-                sim.sim_union_view_name(graph_name, sim_id),
-            ),
-        ]
 
     @staticmethod
     def _tokenised(graph_name: str, sim_id: str) -> str:

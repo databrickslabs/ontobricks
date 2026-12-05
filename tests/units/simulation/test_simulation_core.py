@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
 
 from back.core.errors import ValidationError
 from back.objects.digitaltwin.constants import RDF_TYPE
-from back.core.graphdb.lakebase import _companion_ddl
-from back.core.graphdb.lakebase.SimulationStore import SimulationStore
 from back.objects.intelligence import (
     Diff,
     Patch,
@@ -19,6 +16,7 @@ from back.objects.intelligence import (
     Scope,
     Spec,
 )
+from back.objects.intelligence.Sandbox import _StoreSandbox
 from back.objects.intelligence.overlay import overlay_relation
 
 pytestmark = pytest.mark.unit
@@ -34,204 +32,11 @@ def _t(s, p, o):
 # -- sandbox table naming -------------------------------------------------
 
 
-class TestSimPhy:
-    def test_lowercases_and_appends_marker(self):
-        assert _companion_ddl.sim_phy("MyDomain_V3", "sAbc") == "mydomain_v3__sim_sabc"
-
-    def test_respects_postgres_identifier_limit(self):
-        name = _companion_ddl.sim_phy("x" * 120, "s0123456789")
-        assert len(name) <= 63
-        assert name.endswith("__sim_s0123456789")
-
-    def test_requires_id(self):
-        with pytest.raises(ValueError):
-            _companion_ddl.sim_phy("g", "  ")
-
-    def test_is_sim_phy(self):
-        assert _companion_ddl.is_sim_phy("g_v1__sim_s1")
-        assert _companion_ddl.is_sim_phy('"schema"."g_v1__sim_s1"')
-        assert not _companion_ddl.is_sim_phy("g_v1")
-        assert not _companion_ddl.is_sim_phy("g_v1__app")
-        assert not _companion_ddl.is_sim_phy("g_v1__smu_s1")
-        assert not _companion_ddl.is_sim_phy("g_v1__smp_s1")
-        assert _companion_ddl.is_sim_overlay_phy("g_v1__smp_s1")
-        assert _companion_ddl.sim_overlay_phy("MyDomain_V3", "sAbc") == "mydomain_v3__smp_sabc"
-        assert _companion_ddl.overlay_phy_from("g_v1__sim_s1") == "g_v1__smp_s1"
-        assert _companion_ddl.overlay_phy_from("g_v1__smu_s1") == "g_v1__smp_s1"
-        assert _companion_ddl.before_phy_from("g_v1__sim_s1") == "g_v1__smb_s1"
-        assert _companion_ddl.origin_phy_from("g_v1__sim_s1") == "g_v1__smo_s1"
-        assert _companion_ddl.is_sim_family_phy("g_v1__smb_s1")
-        assert _companion_ddl.is_sim_family_phy("g_v1__smo_s1")
+class TestOverlayRelation:
+    def test_overlay_relation_swaps_the_sandbox_marker(self):
         assert overlay_relation("g_v1__sim_s1") == "g_v1__smp_s1"
         assert overlay_relation("cat.sch.g__smu_s1") == "cat.sch.g__smp_s1"
         assert overlay_relation("live") == ""
-
-    def test_sim_union_phy_marker(self):
-        inferred = _companion_ddl.sim_union_phy("MyDomain_V3", "sAbc")
-        assert inferred == "mydomain_v3__smu_sabc"
-
-    def test_simulation_union_drop_all_drops_overlay_view(self):
-        from back.core.graphdb.lakebase.SimulationUnion import (
-            SimulationUnion,
-        )
-
-        cur = _Cursor()
-
-        class Store:
-            @contextmanager
-            def _cursor(self):
-                yield cur
-
-        SimulationUnion(Store()).drop_all("G_V1", "s1")
-        sqls = [c[0] for c in cur.calls]
-        inferred = _companion_ddl.sim_union_phy("G_V1", "s1")
-        assert any(inferred in s for s in sqls)
-        assert len(sqls) == 1
-
-    def test_sim_union_view_sql_overlays_sandbox_subjects(self):
-        cur = _Cursor()
-        _companion_ddl.ensure_sim_union_view(
-            cur, "g__smu_s1", "g_v1", "g__sim_s1", "g__smp_s1"
-        )
-        sql = cur.calls[0][0]
-        assert "CREATE OR REPLACE VIEW g__smu_s1 AS" in sql
-        assert "FROM g_v1 l" in sql
-        assert (
-            "FROM g__smp_s1 k "
-            "WHERE k.subject = l.subject AND k.predicate = l.predicate"
-        ) in sql
-        assert "UNION ALL" in sql
-        assert "FROM g__sim_s1 s" in sql
-
-    def test_sim_union_view_hides_last_removed_predicate_value(self):
-        import sqlite3
-
-        db = sqlite3.connect(":memory:")
-        db.executescript(
-            """
-            CREATE TABLE live(subject, predicate, object);
-            CREATE TABLE sim(subject, predicate, object);
-            CREATE TABLE smp(subject, predicate, object);
-            INSERT INTO live VALUES
-              ('ex:A','ex:hasContract','ex:X'),
-              ('ex:A','ex:name','A');
-            INSERT INTO sim VALUES ('ex:A','ex:name','A');
-            INSERT INTO smp VALUES
-              ('ex:A','ex:hasContract',''),
-              ('ex:A','ex:name','');
-            CREATE VIEW smu AS
-              SELECT l.subject, l.predicate, l.object FROM live l
-              WHERE NOT EXISTS (
-                SELECT 1 FROM smp k
-                WHERE k.subject = l.subject AND k.predicate = l.predicate
-              )
-              UNION ALL SELECT subject, predicate, object FROM sim;
-            """
-        )
-        assert db.execute(
-            "SELECT * FROM sim WHERE predicate='ex:hasContract'"
-        ).fetchall() == []
-        assert db.execute(
-            "SELECT * FROM smu WHERE predicate='ex:hasContract'"
-        ).fetchall() == []
-        assert db.execute(
-            "SELECT object FROM smu WHERE predicate='ex:name'"
-        ).fetchall() == [("A",)]
-
-    def test_sandbox_name_matches_physical_resolution(self):
-        name = SimulationStore.sandbox_table_name("Dom_V1", "s1")
-        assert SimulationStore.sandbox_table_id(name) == name
-
-
-# -- store write guard ----------------------------------------------------
-
-
-class _Cursor:
-    def __init__(self):
-        self.calls = []
-        self.rowcount = 3
-
-    def execute(self, sql, params=None):
-        self.calls.append((sql, params))
-
-    def fetchone(self):
-        return {"ok": 1}
-
-
-def _sim_store():
-    store = object.__new__(SimulationStore)
-    store._schema = "graphs"
-    cur = _Cursor()
-
-    @contextmanager
-    def _cursor():
-        yield cur
-
-    store._cursor = _cursor
-    return store, cur
-
-
-class TestSimulationStoreGuard:
-    @pytest.mark.parametrize("live", ["Dom_V1", "dom_v1__app", "dom_v1_sync"])
-    def test_rejects_live_tables(self, live):
-        store, _ = _sim_store()
-        for fn in (store._writable_table_id, store._readable_table_id, store._sql_relation):
-            with pytest.raises(ValidationError):
-                fn(live)
-
-    def test_accepts_sandbox_tables(self):
-        store, _ = _sim_store()
-        assert store._writable_table_id("dom_v1__sim_s1") == "dom_v1__sim_s1"
-        assert store.synced_table_name("dom_v1__sim_s1") == "dom_v1__sim_s1"
-        assert store.adjacency_ready("dom_v1__sim_s1") is False
-        assert store.get_inferred_triple_count("dom_v1__sim_s1") == 0
-
-    def test_purge_and_sync_load_are_refused(self):
-        store, _ = _sim_store()
-        with pytest.raises(NotImplementedError):
-            store.purge_materialized_triples("dom_v1__sim_s1")
-        with pytest.raises(ValidationError):
-            store.bulk_load_into_sync("dom_v1__sim_s1", iter([]))
-
-    def test_copy_reads_live_relation_and_writes_sandbox(self):
-        store, cur = _sim_store()
-        copied = store.copy_subjects_from("dom_v1__sim_s1", "dom_v1", ["a", "b"])
-        assert copied == 3
-        sql, params = cur.calls[0]
-        assert sql.startswith("INSERT INTO dom_v1__sim_s1 ")
-        assert "FROM dom_v1 WHERE subject = ANY(%s)" in sql
-        assert params == (["a", "b"],)
-        overlay_sql = cur.calls[1][0]
-        assert "INSERT INTO dom_v1__smp_s1" in overlay_sql
-        assert "FROM dom_v1__sim_s1" in overlay_sql
-
-    @pytest.mark.parametrize("bad", ["dom_v1; DROP TABLE x", "other__sim_s2", ""])
-    def test_copy_rejects_unsafe_or_sandbox_sources(self, bad):
-        store, _ = _sim_store()
-        with pytest.raises(ValidationError):
-            store.copy_subjects_from("dom_v1__sim_s1", bad, ["a"])
-
-    def test_create_table_refuses_live_name(self):
-        store, cur = _sim_store()
-        with pytest.raises(ValidationError):
-            store.create_table("Dom_V1")
-        assert cur.calls == []
-
-    def test_clone_sandbox_table_inserts_from_source(self):
-        store, cur = _sim_store()
-        store.clone_sandbox_table("dom_v1__sim_s1", "dom_v1__smb_s1")
-        sqls = [c[0] for c in cur.calls]
-        assert any("DROP TABLE IF EXISTS dom_v1__smb_s1" in s for s in sqls)
-        assert any(
-            "INSERT INTO dom_v1__smb_s1 (subject, predicate, object, datatype, lang)" in s
-            and "FROM dom_v1__sim_s1" in s
-            for s in sqls
-        )
-
-    def test_clone_sandbox_table_refuses_same_name(self):
-        store, _ = _sim_store()
-        with pytest.raises(ValidationError):
-            store.clone_sandbox_table("dom_v1__sim_s1", "dom_v1__sim_s1")
 
 
 class TestBeforePicture:
@@ -608,6 +413,9 @@ class _SandboxStore:
             self.rows = {r for r in self.rows if (r[0], r[1]) != (pair["subject"], pair["predicate"])}
         return 1
 
+    def create_table(self, table):
+        return None
+
     def query_triples(self, table):
         return [
             {"subject": subject, "predicate": predicate, "object": obj}
@@ -617,7 +425,7 @@ class _SandboxStore:
 
 class TestSandboxApply:
     def test_set_add_remove(self):
-        sandbox = object.__new__(Sandbox)
+        sandbox = object.__new__(_StoreSandbox)
         sandbox.table = "g__sim_s1"
         sandbox.store = _SandboxStore([_t("a", "score", "700"), _t("a", "score", "650"), _t("a", "tag", "x")])
         asserted = sandbox.apply([
@@ -631,62 +439,28 @@ class TestSandboxApply:
         }
         assert asserted == sandbox.store.rows
 
-    def test_sandbox_requires_lakebase_store(self):
+    def test_sandbox_requires_a_lakehouse_build_store(self):
         with pytest.raises(ValidationError):
             Sandbox(object(), "g", "s1")
 
     def test_seed_neighbourhood_copies_related_subjects(self):
-        sandbox = object.__new__(Sandbox)
+        sandbox = object.__new__(_StoreSandbox)
         seeded: list = []
         sandbox.seed = lambda uris: seeded.extend(uris) or len(uris)
-        sandbox._graph_name = "g"
-
-        class Live:
-            def expand_and_fetch_subgraph(self, table, uris, hops, *a):
-                assert hops == 1
-                assert uris == [EX + "c2"]
-                return {
-                    "results": [
-                        {
-                            "subject": EX + "c2",
-                            "predicate": EX + "hasMeter",
-                            "object": EX + "m1",
-                        },
-                        {
-                            "subject": EX + "m1",
-                            "predicate": RDF_TYPE,
-                            "object": EX + "Meter",
-                        },
-                    ]
-                }
-
-        sandbox._live = Live()
+        sandbox.table = "g__sim_s1"
+        sandbox.store = _SandboxStore(
+            [
+                _t("c2", "hasMeter", EX + "m1"),
+                {"subject": EX + "c2", "predicate": RDF_TYPE, "object": EX + "Contract"},
+            ]
+        )
         sandbox.seed_neighbourhood([EX + "c2"], hops=1)
         assert EX + "c2" in seeded
         assert EX + "m1" in seeded
-        assert EX + "Meter" not in seeded
-
-    def test_seed_neighbourhood_skips_inbound_when_disabled(self):
-        sandbox = object.__new__(Sandbox)
-        seeded: list = []
-        sandbox.seed = lambda uris: seeded.extend(uris) or len(uris)
-        sandbox._graph_name = "g"
-        sandbox.uri_objects_of_many = lambda subjects: (
-            [EX + "m1"] if EX + "c2" in subjects else []
-        )
-
-        class Live:
-            def expand_and_fetch_subgraph(self, *a):
-                raise AssertionError("inbound expand must not run")
-
-        sandbox._live = Live()
-        sandbox.seed_neighbourhood([EX + "c2"], hops=1, inbound=False)
-        assert EX + "c2" in seeded
-        assert EX + "m1" in seeded
-        assert EX + "otherCustomer" not in seeded
+        assert EX + "Contract" not in seeded
 
     def test_seed_referrers_copies_subjects_pointing_at_focus(self):
-        sandbox = object.__new__(Sandbox)
+        sandbox = object.__new__(_StoreSandbox)
         seeded: list = []
         sandbox.seed = lambda uris: seeded.extend(uris) or len(uris)
         sandbox._graph_name = "g"
@@ -716,66 +490,31 @@ class TestSandboxApply:
         assert EX + "otherCust" not in seeded
         assert EX + "jacob" not in seeded
 
-    def test_seed_neighbourhood_walks_sandbox_objects_when_expand_empty(self):
-        sandbox = object.__new__(Sandbox)
-        seeded: list = []
-        sandbox.seed = lambda uris: seeded.extend(uris) or len(uris)
-        sandbox._graph_name = "g"
-        sandbox.uri_objects_of_many = lambda subjects: (
-            [EX + "m1"] if EX + "c2" in subjects else []
-        )
-
-        class Live:
-            def expand_and_fetch_subgraph(self, *a):
-                return {"results": []}
-
-        sandbox._live = Live()
-        sandbox.seed_neighbourhood([EX + "c2"], hops=1)
-        assert EX + "c2" in seeded
-        assert EX + "m1" in seeded
-
-    def test_seed_focus_for_if_then_copies_sandbox_objects(self):
-        sandbox = object.__new__(Sandbox)
+    def test_seed_focus_for_if_then_walks_two_hops(self):
+        sandbox = object.__new__(_StoreSandbox)
         calls = []
         sandbox.seed_neighbourhood = (
             lambda uris, hops=1: calls.append((list(uris), hops)) or len(uris)
         )
-        sandbox.uri_objects_of = lambda subject: [EX + "c2", subject]
         sandbox.seed_focus_for_if_then(EX + "cust")
-        assert calls[0] == ([EX + "cust"], 2)
-        assert calls[1] == ([EX + "c2"], 1)
+        assert calls == [([EX + "cust"], 2)]
 
     def test_uri_objects_of_skips_rdf_type(self):
-        sandbox = object.__new__(Sandbox)
+        sandbox = object.__new__(_StoreSandbox)
         sandbox.table = "g__sim_s1"
-
-        class Store:
-            def sql_table_reference(self, table):
-                return table
-
-            def execute_query(self, sql):
-                assert "g__sim_s1" in sql
-                assert "IN (" in sql or "subject =" in sql
-                return [
-                    {"predicate": RDF_TYPE, "object": EX + "Customer"},
-                    {"predicate": EX + "hasContract", "object": EX + "c2"},
-                    {"predicate": EX + "name", "object": "Jacob"},
-                ]
-
-        sandbox.store = Store()
+        sandbox.store = _SandboxStore(
+            [
+                {"subject": EX + "cust", "predicate": RDF_TYPE, "object": EX + "Customer"},
+                {"subject": EX + "cust", "predicate": EX + "hasContract", "object": EX + "c2"},
+                {"subject": EX + "cust", "predicate": EX + "name", "object": "Jacob"},
+            ]
+        )
         assert sandbox.uri_objects_of(EX + "cust") == [EX + "c2"]
 
 
 class TestSandboxLifecycle:
-    def test_reset_drops_explorer_views_before_sandbox(self, monkeypatch):
+    def test_reset_drops_explorer_views_before_sandbox(self):
         events = []
-
-        class Union:
-            def __init__(self, live):
-                pass
-
-            def drop_all(self, graph_name, sim_id):
-                events.append(("views", graph_name, sim_id))
 
         class Store:
             def drop_table(self, table):
@@ -784,25 +523,20 @@ class TestSandboxLifecycle:
             def create_table(self, table):
                 events.append(("create", table))
 
-        import back.core.graphdb.lakebase as lakebase
-        from back.core.graphdb import GraphDBFactory
+        class Box(_StoreSandbox):
+            def _drop_explorer_views(self):
+                events.append(("views",))
 
-        monkeypatch.setattr(lakebase, "SimulationUnion", Union)
-        sandbox = object.__new__(Sandbox)
-        sandbox._sim = GraphDBFactory.get_simulation("lakebase")
-        sandbox._live = object()
-        sandbox._graph_name = "g_v1"
-        sandbox._sim_id = "s1"
+        sandbox = object.__new__(Box)
         sandbox.table = "g_v1__sim_s1"
         sandbox.store = Store()
 
         sandbox.reset()
 
-        assert events == [
-            ("views", "g_v1", "s1"),
-            ("table", "g_v1__sim_s1"),
-            ("create", "g_v1__sim_s1"),
-        ]
+        assert events[0] == ("views",)
+        assert events.index(("table", "g_v1__sim_s1")) < events.index(
+            ("create", "g_v1__sim_s1")
+        )
 
 
 def test_reasoning_service_targets_sandbox():

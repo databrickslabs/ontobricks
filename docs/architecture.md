@@ -1120,10 +1120,35 @@ surface exposes ontology information only.
 
 ### Backend capability and object lifecycle
 
-Build always creates the Unity Catalog triple-store family in the registry
-`catalog.schema`. The Graph DB then either *is* those objects (Lakehouse) or
-*mirrors* them (Lakebase, Neo4j). **Copy** below means a physical snapshot of
-rows; **no copy** means a VIEW that re-reads the source on each query.
+#### Build plane and serve plane
+
+Two planes with distinct responsibilities:
+
+- **Build plane (always the Lakehouse).** Authoring and compute — DRAFT and
+  IN-REVIEW versions, reasoning, cohorts, communities, simulations — always run
+  on the Unity Catalog triple-store family in the registry `catalog.schema`.
+  The Builder only picks the shape: `build_mode` = `table` (materialized),
+  `view` (virtual, no copy) or `none` (ontology only, no graph).
+- **Serve plane (read-only, at Publication).** A PUBLISHED version is served
+  from `serve_config.backend` = `lakehouse` (in place, default), `lakebase`,
+  `neo4j` or `none`, with non-secret per-backend overrides (secret-bearing
+  keys are rejected). Lakebase and Neo4j are projected from a `…_served`
+  pivot Delta table by `ServePipeline`; the Lakehouse backend serves in place.
+
+`GraphDBFactory` routes each call: writes and authoring reads use
+`get_build_store`; only a PUBLISHED version that is *online* on Lakebase or
+Neo4j reads through `get_serve_store`. Governance `status`
+(DRAFT → IN-REVIEW → PUBLISHED) is independent of `serve_status`
+(`not_served | serving | online | failed`). A version becomes PUBLISHED only
+after a successful Serve; on failure it stays IN-REVIEW with its sign-offs and
+the Builder retries. A failed *refresh* of an online version keeps it `online`
+and records the error. The legacy `graph_backend`, `lakehouse_materialization`
+and `neo4j_connection` keys are normalized into `build_mode` / `serve_config`
+and kept in sync.
+
+**Copy** below means a physical snapshot of rows; **no copy** means a VIEW that
+re-reads the source on each query. The Lakebase / Neo4j columns describe the
+serve-side projection of a published version.
 
 | Capability | Lakehouse · Materialized Graph | Lakehouse · Virtual Graph (no copy) | Lakebase · `app_managed` | Lakebase · `managed_synced` | Neo4j |
 |------------|--------------------------|-----------------------------------------|--------------------------|-----------------------------|-------|
@@ -1146,7 +1171,7 @@ rows; **no copy** means a VIEW that re-reads the source on each query.
    rows. Lakehouse `table`, Lakebase, and Neo4j all freeze mapped triples
    (Lakebase and Neo4j freeze them twice: UC `_data` plus the engine store).
 2. **Overrides** — always stored (Delta `_overrides`, Lakebase
-   `__overrides`, Neo4j journal). User edits and derived triples have no live
+   `__overrides`). User edits and derived triples have no live
    source to view over.
 3. **Graph indexes** — always stored tables when the backend supports them,
    even in Lakehouse views-only. Traversal and Preview never re-walk the
@@ -1481,13 +1506,12 @@ over the mapped `…_data` snapshot. Graphless domains redirect to Context.
 
 ### Isolation guarantees
 
-`SimulationStore` (a `FlatStore` subclass) resolves every
-table name to the sandbox itself — no `_sync` / `__overrides` / union-view trio — and
-raises `ValidationError` for any name without the `__sim_` marker, on reads,
-writes, DDL and generated SQL (`_sql_relation`). Purge, synced bulk load and
-adjacency rebuilds are refused. The live store is only used for the scope read
-and as the read-only source of the seed copy. Deleting a simulation drops its
-sandbox table.
+Simulations always run on the **Lakehouse build store** (Delta), never on a
+Lakebase or Neo4j serve store: `Sandbox` only accepts a Delta store and raises
+`ValidationError` otherwise. The sandbox store only ever writes the
+`__sim_` table and its companions.
+The live graph is only used for the scope read and as the read-only source of
+the seed copy. Deleting a simulation drops its sandbox table.
 
 ### Persistence and API
 
@@ -1543,7 +1567,7 @@ and projects it into a capped `{nodes, edges, summary}` payload.
 | `src/back/objects/intelligence/CompareGraph.py` | Sandbox-vs-live triple diff projected as a capped node/edge graph |
 | `src/back/objects/intelligence/Runner.py` | Background run: scope → seed → patch → reason → diff → persist |
 | `src/back/objects/intelligence/Sandbox.py` | Sandbox lifecycle and patch semantics |
-| `src/back/core/graphdb/lakebase/SimulationStore.py` | Sandbox-pinned Lakebase store with the write-target guard |
+| `src/back/core/graphdb/delta/Simulation.py` | Vends the sandbox-pinned `MaterializedStore` (Delta) |
 | `src/back/objects/registry/store/lakebase/Simulations.py` | `simulations` / `simulation_runs` registry mixin |
 | `src/api/routers/internal/simulation.py` | Internal JSON API |
 | `src/api/routers/simulation.py` | Public `/api/v1/simulations` CRUD + run |
@@ -2870,7 +2894,7 @@ storage.
 | **Query → SPARQL playground** | `query-execute.js` | `POST /dtwin/execute` | **SPARQL** | `SparqlTranslator` → **Spark SQL** on the SQL Warehouse (Delta view); read-only safety gate blocks update verbs |
 | **GraphQL** | `query-graphql.js` | `GET /graphql/{domain}/schema`, `POST /graphql/{domain}`, `GET /graphql/settings/depth` | **GraphQL** | Schema generated from OWL; resolvers call `DomainQueryService` → SPARQL → **Spark SQL** |
 | **Graph Chat** | `query-chat.js`, agent `agent_dtwin_chat` | `POST /dtwin/assistant/chat`, `GET/DELETE /dtwin/assistant/history` | REST → LLM tool-calling | LLM calls REST + GraphQL + SPARQL tools (see §6) |
-| **Build** (materialize triple store) | `query-sync.js` | `POST /dtwin/sync/start`, `POST /dtwin/sync/load` | REST | `_BuildPipeline` runs the R2RML SQL on the Warehouse (Delta `CREATE OR REPLACE VIEW`) and streams the rows into the active Graph DB engine via `bulk_insert_iter` (`COPY FROM STDIN` on Lakebase) |
+| **Build** (materialize triple store) | `query-sync.js` | `POST /dtwin/sync/start`, `POST /dtwin/sync/load` | REST | `BuildPipeline` (Delta) runs the R2RML SQL on the Warehouse (`CREATE OR REPLACE VIEW`) and materializes the Lakehouse graph (`table`) or leaves it as a pass-through view (`view`); a later **Serve** step projects the published graph to Lakebase or Neo4j |
 | **Data Quality** (SHACL execution) | `query-dataquality.js` | `POST /dtwin/dataquality/start`, `POST /dtwin/dataquality/execute` | REST | `SHACLService` translates shapes to **SQL** SELECTs that find violations |
 | **Inference (Reasoning)** | `query-reasoning.js`, `query-purge-inferences.js` | `POST /dtwin/reasoning/start`, `POST /dtwin/reasoning/materialize`, `GET/DELETE /dtwin/reasoning/inferred` | REST | `ReasoningService`: OWL-RL closure (rdflib) **+** IF-THEN rules compiled to **SQL** (Spark SQL on Delta, Postgres SQL on Lakebase) **or** `SPARQLRuleEngine`; GET counts the generated companion shared by reasoning and cohorts, while DELETE truncates only that companion. On [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), companion DDL/DML (CREATE, INSERT, TRUNCATE, OPTIMIZE, graph-index rebuild) uses INLINE Statement Execution — the same path as graph reads — because Apps cannot open a Thrift SQL session. |
 | **Cockpit → Knowledge Graph** | `domain-validation.js` | `GET /validate/detailed`, `GET /dtwin/reasoning/inferred` | REST | Displays mapped graph health plus the live combined materialized reasoning-and-cohort count; unsupported source-indistinguishable backends return the count as unavailable |
