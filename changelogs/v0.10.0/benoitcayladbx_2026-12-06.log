@@ -124,3 +124,68 @@ See `git status` of the commit.
 
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13566 passed, 335 skipped, 8 deselected, 1 xfailed, 0 failures.
+
+## Virtual attributes in the effective graph (business rules see real and virtual attributes)
+
+### Context
+Business rules (IF-THEN and SPARQL CONSTRUCT) read `…_graph`, which did not
+contain the attributes of virtual entities, so rules could not use them. The
+`…_virtual` view is now part of `…_graph` and `…_asserted`, and stays live
+(no materialization). Chosen with the user: virtual triples in both `_graph` and
+`_asserted`, live views.
+
+### Changes
+1. `src/back/core/graphdb/delta/materialize.py` — `build_union_view_sql` and
+   `build_asserted_view_sql` take a `virtual_fqn` and union `…_data`, `…_virtual`
+   and the overrides; `_virtual_branch` reads each source's `…_data` and
+   `…_overrides` directly (not its `…_graph`, to avoid view cycles between
+   contexts), matches the source class URI and the local one, excludes
+   `rdf:type`/`rdfs:label` and relationships, and validates relation names
+   (`SAFE_SQL_IDENT`); empty placeholder view (`build_virtual_placeholder_sql`,
+   `ensure_virtual_placeholder`); `ensure_graph_view` and `ensure_asserted_view`
+   take the virtual view.
+2. `src/back/core/graphdb/delta/BuildPipeline.py` — step order is now
+   `prepare, view, materialize, inferred, virtual, graph_view`; the link step
+   always creates `…_virtual` (placeholder when there is nothing to link) before
+   `…_graph` and `…_asserted` are created.
+3. `src/back/core/graphdb/delta/MaterializedStore.py` — lazily created companion
+   views pass the virtual view too.
+4. `src/back/objects/digitaltwin/node/VirtualEntityService.py` — `resolve_sources`
+   returns `data_fqn`, `overrides_fqn` and `class_uris` (source class URI first,
+   then the local one), built through `GraphDBFactory.get_builder` (no direct
+   import of the delta package outside `graphdb`).
+5. Tests: `tests/units/graphdb/delta/test_virtual_view_sql.py` (rewritten),
+   `test_delta_build_pipeline.py`, `test_delta_overrides.py`,
+   `test_delta_package.py`, `test_delta_flat_store.py`,
+   `tests/units/dtwin/test_virtual_entity_service.py`.
+6. Docs: `docs/backend.md` (`_graph`, `_asserted`, `_virtual` rows),
+   `docs/user-guide.md` (virtual entities), `docs/architecture.md` (virtual
+   entities section), `help_modal.html` (Explorer and troubleshooting text).
+
+### Consequences to be aware of
+- Triple counts, analytics and data-quality scoring over `…_asserted` now include
+  virtual attributes.
+- The Lakebase/Neo4j serve pivot (`…_served`) includes them as asserted triples.
+- The build principal needs read grants on the source's `…_data` and
+  `…_overrides`; without them the link step warns and the attributes are absent.
+- Chaining is not supported: a source's own virtual attributes are not propagated.
+- The view is pinned to the source versions resolved at Prepare; a version change
+  of the source requires a re-Prepare.
+
+### Modified files
+- `src/back/core/graphdb/delta/materialize.py`
+- `src/back/core/graphdb/delta/BuildPipeline.py`
+- `src/back/core/graphdb/delta/MaterializedStore.py`
+- `src/back/objects/digitaltwin/node/VirtualEntityService.py`
+- `tests/units/graphdb/delta/test_virtual_view_sql.py`
+- `tests/units/graphdb/delta/test_delta_build_pipeline.py`
+- `tests/units/graphdb/delta/test_delta_overrides.py`
+- `tests/units/graphdb/delta/test_delta_package.py`
+- `tests/units/graphdb/delta/test_delta_flat_store.py`
+- `tests/units/dtwin/test_virtual_entity_service.py`
+- `docs/backend.md`, `docs/user-guide.md`, `docs/architecture.md`
+- `src/front/templates/partials/layout/help_modal.html`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13576 passed,
+335 skipped, 8 deselected, 1 xfailed, 0 failures.

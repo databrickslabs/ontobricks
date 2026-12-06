@@ -783,7 +783,19 @@ suppresses it. `class_bridge_entries` (UI `/dtwin/classes`) and
 `bridges_for_entity` (node context) append it; `follow_bridges` seeds the
 target traversal on `subject = instance_iri` instead of a substring match.
 `VirtualEntityService` (`GET /dtwin/nodes/virtual-entity-attributes`) reads a
-virtual entity's literal attributes from the source graph on demand.
+virtual entity's literal attributes on demand: from the context's `…_virtual`
+view when it exists, else from the source context.
+
+**Virtual attributes in the effective graph.** Prepare builds
+`…_virtual` (`materialize.build_virtual_view_sql`): for each source context, the
+literal triples of the instances typed with a referenced class, read from the
+source's `…_data` and `…_overrides` (not its `…_graph`, which would make mutually
+referencing contexts a view cycle). `…_graph` and `…_asserted` are unions over
+`…_data`, `…_virtual` and the overrides, so business rules, analytics and
+counts see the virtual attributes. Consequences: a source's own virtual
+attributes are not chained into another context; the build principal needs
+read grants on the source's `…_data` and `…_overrides`; and the view is pinned
+to the source versions resolved at Prepare.
 
 **Mapping guards** (`src/back/objects/ontology/ReferenceClass.py`):
 `ReferenceClass.refuse_entity_mapping` rejects an entity mapping on a

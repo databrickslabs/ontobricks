@@ -60,20 +60,30 @@ class VirtualEntityService:
     ) -> List[Dict[str, Any]]:
         """Group the context's virtual classes by source and resolve each graph view.
 
-        Returns ``[{"source", "graph_fqn", "class_uris"}]`` for ``…_virtual``.
+        Returns ``[{"source", "data_fqn", "overrides_fqn", "class_uris"}]`` for
+        ``…_virtual``: the source's physical relations, not its ``…_graph`` (which
+        itself includes its virtual branch).
         *load_source* loads a source context read-only (the caller owns the
         registry access); *authorize* may refuse a source. A source that cannot
         be read or has no graph is skipped with a warning: it must not fail the
         Prepare run of this context.
         """
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
         groups: Dict[str, List[str]] = {}
         for cls in domain.get_classes() or []:
             if not cls.get("reference") or cls.get("excluded"):
                 continue
-            source = (cls.get("importedFrom") or {}).get("domain")
-            uri = cls.get("uri")
-            if source and uri:
-                groups.setdefault(source, []).append(uri)
+            origin = cls.get("importedFrom") or {}
+            source = origin.get("domain")
+            if not source:
+                continue
+            # The source's instances are typed with the class URI of the source
+            # ontology; this context's own URI is kept too.
+            uris = groups.setdefault(source, [])
+            for uri in (origin.get("uri"), cls.get("uri")):
+                if uri and uri not in uris:
+                    uris.append(uri)
 
         sources: List[Dict[str, Any]] = []
         for source, uris in groups.items():
@@ -81,14 +91,22 @@ class VirtualEntityService:
                 if authorize is not None:
                     authorize(source)
                 target = load_source(source)
-                table = effective_graph_query_table(target, settings, plane="build")
+                builder = GraphDBFactory.get_builder(target, settings, engine="delta")
+                data, overrides = builder.data_table_fqn(), builder.overrides_fqn()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("virtual sources: context '%s' skipped: %s", source, exc)
                 continue
-            if not table or not SAFE_SQL_IDENT.match(table):
+            if not data or not overrides:
                 logger.warning("virtual sources: context '%s' has no graph", source)
                 continue
-            sources.append({"source": source, "graph_fqn": table, "class_uris": uris})
+            sources.append(
+                {
+                    "source": source,
+                    "data_fqn": data,
+                    "overrides_fqn": overrides,
+                    "class_uris": uris,
+                }
+            )
         return sources
 
     @staticmethod

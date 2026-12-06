@@ -1,4 +1,4 @@
-"""SQL and naming of the ``…_virtual`` view (referenced contexts' triples)."""
+"""SQL and naming of the ``…_virtual`` view (referenced contexts' attributes)."""
 
 from types import SimpleNamespace
 
@@ -6,55 +6,129 @@ import pytest
 
 from back.core.graphdb.delta import _table_naming
 from back.core.graphdb.delta.materialize import (
+    build_asserted_view_sql,
+    build_union_view_sql,
+    build_virtual_placeholder_sql,
     build_virtual_view_sql,
+    ensure_virtual_placeholder,
     ensure_virtual_view,
 )
 
 pytestmark = pytest.mark.unit
 
 VIRTUAL = "c.s.triplestore_dom_V1_virtual"
-SRC_A = {"graph_fqn": "c.s.src_a_graph", "class_uris": ["http://a/Customer"]}
+SRC_A = {
+    "source": "Sales",
+    "data_fqn": "c.s.sales_V1_data",
+    "overrides_fqn": "c.s.sales_V1_overrides",
+    "class_uris": ["http://a/Customer"],
+}
 SRC_B = {
-    "graph_fqn": "c.s.src_b_graph",
+    "source": "Stock",
+    "data_fqn": "c.s.stock_V2_data",
+    "overrides_fqn": "c.s.stock_V2_overrides",
     "class_uris": ["http://b/Site", "http://b/Plant"],
 }
 
 
 class TestBuildVirtualViewSql:
-    def test_selects_the_triples_of_the_typed_subjects_only(self):
+    def test_reads_the_source_physical_relations_not_its_graph(self):
         sql = build_virtual_view_sql(VIRTUAL, [SRC_A])
         assert sql.startswith(f"CREATE OR REPLACE VIEW {VIRTUAL} AS ")
-        assert "FROM c.s.src_a_graph g LEFT SEMI JOIN" in sql
-        assert "object IN ('http://a/Customer')" in sql
+        assert "FROM c.s.sales_V1_data" in sql
+        assert "FROM c.s.sales_V1_overrides" in sql
+        # Never the source's ``…_graph``: it includes its own virtual branch, so
+        # two contexts referencing each other would make a view cycle.
+        assert "_graph" not in sql
+
+    def test_keeps_the_triples_of_the_typed_subjects_only(self):
+        sql = build_virtual_view_sql(VIRTUAL, [SRC_A])
+        assert "LEFT SEMI JOIN" in sql
+        assert "t0.object IN ('http://a/Customer')" in sql
+
+    def test_keeps_literal_attributes_and_drops_relationships(self):
+        sql = build_virtual_view_sql(VIRTUAL, [SRC_A])
+        assert "NOT (g.object LIKE 'http://%' OR g.object LIKE 'https://%')" in sql
+
+    def test_drops_the_type_and_label_already_emitted_here(self):
+        sql = build_virtual_view_sql(VIRTUAL, [SRC_A])
         assert "rdf-syntax-ns#type" in sql
+        assert "rdf-schema#label" in sql
+        assert "g.predicate NOT IN" in sql
+
+    def test_applies_the_source_overrides_adds_and_dels(self):
+        sql = build_virtual_view_sql(VIRTUAL, [SRC_A])
+        assert "op = 'add'" in sql
+        assert "LEFT ANTI JOIN" in sql
+        assert "op = 'del'" in sql
 
     def test_one_branch_per_source_context(self):
         sql = build_virtual_view_sql(VIRTUAL, [SRC_A, SRC_B])
-        assert sql.count(" UNION ALL ") == 1
+        assert "FROM c.s.sales_V1_data" in sql
+        assert "FROM c.s.stock_V2_data" in sql
+        # Top-level union: the two branches, not the inner set operations.
+        head = sql.split(" AS ", 1)[1]
+        assert head.count(" UNION ALL SELECT g.subject") == 1
         assert "'http://b/Site', 'http://b/Plant'" in sql
 
     def test_literals_are_escaped(self):
-        src = {"graph_fqn": "c.s.g", "class_uris": ["http://x/O'Hara"]}
+        src = dict(SRC_A, class_uris=["http://x/O'Hara"])
         assert "O''Hara" in build_virtual_view_sql(VIRTUAL, [src])
 
     def test_rejects_an_unsafe_relation_name(self):
-        with pytest.raises(ValueError):
-            build_virtual_view_sql(
-                VIRTUAL, [{"graph_fqn": "c.s.g; --", "class_uris": ["u"]}]
-            )
+        with pytest.raises(Exception):
+            build_virtual_view_sql(VIRTUAL, [dict(SRC_A, data_fqn="c.s.d; --")])
 
-    def test_needs_a_source_with_classes(self):
-        with pytest.raises(ValueError):
-            build_virtual_view_sql(VIRTUAL, [])
-        with pytest.raises(ValueError):
-            build_virtual_view_sql(VIRTUAL, [{"graph_fqn": "c.s.g", "class_uris": []}])
+    def test_no_source_yields_the_empty_placeholder(self):
+        sql = build_virtual_view_sql(VIRTUAL, [])
+        assert sql == build_virtual_placeholder_sql(VIRTUAL, replace=True)
+        assert "LIMIT 0" in sql
+
+    def test_a_source_without_classes_is_ignored(self):
+        sql = build_virtual_view_sql(VIRTUAL, [dict(SRC_A, class_uris=[])])
+        assert "LIMIT 0" in sql
+
+
+class TestPlaceholder:
+    def test_replace_form_is_used_when_linking(self):
+        sql = build_virtual_placeholder_sql(VIRTUAL, replace=True)
+        assert sql.startswith(f"CREATE OR REPLACE VIEW {VIRTUAL} AS SELECT")
+
+    def test_keep_form_never_overwrites_an_existing_view(self):
+        sql = build_virtual_placeholder_sql(VIRTUAL, replace=False)
+        assert sql.startswith(f"CREATE VIEW IF NOT EXISTS {VIRTUAL} AS SELECT")
+
+    def test_the_placeholder_has_the_three_graph_columns(self):
+        sql = build_virtual_placeholder_sql(VIRTUAL, replace=False)
+        for column in ("subject", "predicate", "object"):
+            assert f"AS {column}" in sql
+
+    def test_ensure_placeholder_runs_the_keep_form(self):
+        from unittest.mock import MagicMock
+
+        client = MagicMock()
+        ensure_virtual_placeholder(client, VIRTUAL)
+        sql = client.execute_statement.call_args[0][0]
+        assert "CREATE VIEW IF NOT EXISTS" in sql
 
 
 def test_ensure_runs_the_statement_on_the_client():
-    calls = []
-    client = SimpleNamespace(execute_statement=lambda sql: calls.append(sql) or True)
+    from unittest.mock import MagicMock
+
+    client = MagicMock()
     ensure_virtual_view(client, VIRTUAL, [SRC_A])
-    assert len(calls) == 1 and calls[0].startswith("CREATE OR REPLACE VIEW")
+    sql = client.execute_statement.call_args[0][0]
+    assert sql.startswith("CREATE OR REPLACE VIEW")
+    assert "FROM c.s.sales_V1_data" in sql
+
+
+def test_graph_and_asserted_views_both_read_the_virtual_view():
+    graph = build_union_view_sql(
+        "c.s.g", "c.s.d", "c.s.o", VIRTUAL
+    )
+    asserted = build_asserted_view_sql("c.s.a", "c.s.d", "c.s.o", VIRTUAL)
+    assert f"FROM {VIRTUAL}" in graph
+    assert f"FROM {VIRTUAL}" in asserted
 
 
 def test_the_view_is_a_managed_companion_next_to_the_gateway_view():

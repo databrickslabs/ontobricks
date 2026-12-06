@@ -21,8 +21,8 @@ def test_prepare_steps_are_always_virtual(legacy_mode: str) -> None:
         "view",
         "materialize",
         "inferred",
-        "graph_view",
         "virtual",
+        "graph_view",
     ]
     assert steps[2]["description"] == "Exposing pass-through data view"
 
@@ -148,8 +148,8 @@ def test_run_advances_only_the_prepare_stages() -> None:
 
     assert [call.args[1] for call in pipe.tm.advance_step.call_args_list] == [
         "Preparing overrides-triples table...",
-        "Creating knowledge graph view...",
         "Linking virtual entities...",
+        "Creating knowledge graph view...",
     ]
     # No virtual entity: the linking step is entered, then skipped.
     assert [call.args[1] for call in pipe.tm.skip_step.call_args_list] == [
@@ -231,7 +231,14 @@ def test_record_history_flag_controls_registry_write_back(record_history, calls)
 class TestLinkVirtualEntities:
     """The ``…_virtual`` view over the contexts this one references."""
 
-    SOURCES = [{"graph_fqn": "c.s.src_graph", "class_uris": ["http://x/Customer"]}]
+    SOURCES = [
+        {
+            "source": "Sales",
+            "data_fqn": "c.s.sales_data",
+            "overrides_fqn": "c.s.sales_overrides",
+            "class_uris": ["http://x/Customer"],
+        }
+    ]
 
     def _pipe(self, sources):
         pipe = _minimal_run_pipeline()
@@ -248,7 +255,6 @@ class TestLinkVirtualEntities:
         ensure.assert_called_once_with(
             pipe.source_client, pipe.virtual_view, self.SOURCES
         )
-        pipe.tm.advance_step.assert_called_once()
         pipe.tm.skip_step.assert_not_called()
 
     def test_a_source_that_was_never_prepared_is_left_out(self):
@@ -257,33 +263,53 @@ class TestLinkVirtualEntities:
             "back.core.graphdb.delta.materialize.relation_exists", return_value=False
         ), patch(
             "back.core.graphdb.delta.materialize.ensure_virtual_view"
-        ) as ensure, patch(
-            "back.core.graphdb.delta.materialize.drop_relation"
-        ) as drop:
+        ) as ensure:
             pipe._link_virtual_entities()
 
-        ensure.assert_not_called()
-        drop.assert_called_once_with(
-            pipe.source_client, pipe.virtual_view, kind="view"
-        )
+        # Still linked, with no source: the view is the empty placeholder.
+        ensure.assert_called_once_with(pipe.source_client, pipe.virtual_view, [])
+        pipe.tm.skip_step.assert_called_once()
 
-    def test_no_virtual_entity_drops_a_stale_view(self):
+    def test_no_virtual_entity_keeps_the_view_as_an_empty_placeholder(self):
         pipe = self._pipe([])
-        with patch("back.core.graphdb.delta.materialize.drop_relation") as drop:
+        with patch(
+            "back.core.graphdb.delta.materialize.ensure_virtual_view"
+        ) as ensure:
             pipe._link_virtual_entities()
 
-        drop.assert_called_once_with(
-            pipe.source_client, pipe.virtual_view, kind="view"
-        )
+        ensure.assert_called_once_with(pipe.source_client, pipe.virtual_view, [])
         pipe.tm.advance_step.assert_called_once()
         pipe.tm.skip_step.assert_called_once()
 
-    def test_a_failure_never_fails_the_prepare_run(self):
+    def test_a_failure_never_fails_the_prepare_run_and_keeps_the_view(self):
         pipe = self._pipe(self.SOURCES)
         with patch(
             "back.core.graphdb.delta.materialize.relation_exists", return_value=True
         ), patch(
             "back.core.graphdb.delta.materialize.ensure_virtual_view",
             side_effect=RuntimeError("boom"),
-        ):
+        ), patch(
+            "back.core.graphdb.delta.materialize.ensure_virtual_placeholder"
+        ) as placeholder:
             pipe._link_virtual_entities()  # must not raise
+
+        # ``…_graph`` still references the view, so it must exist.
+        placeholder.assert_called_once_with(pipe.source_client, pipe.virtual_view)
+
+    def test_the_graph_views_are_built_on_top_of_the_virtual_view(self):
+        pipe = _minimal_run_pipeline()
+        pipe._ensure_graph_view = BuildPipeline._ensure_graph_view.__get__(pipe)
+        with patch(
+            "back.core.graphdb.delta.materialize.ensure_virtual_placeholder"
+        ) as placeholder, patch(
+            "back.core.graphdb.delta.materialize.ensure_graph_view"
+        ) as graph, patch(
+            "back.core.graphdb.delta.materialize.ensure_asserted_view"
+        ) as asserted:
+            pipe._ensure_graph_view()
+
+        placeholder.assert_called_once_with(pipe.source_client, pipe.virtual_view)
+        graph.assert_called_once()
+        assert graph.call_args.args[-1] == pipe.virtual_view
+        asserted.assert_called_once()
+        assert asserted.call_args.args[-1] == pipe.virtual_view

@@ -173,17 +173,20 @@ def _overrides_rows(overrides_fqn: str, where: str) -> str:
     return f"SELECT subject, predicate, object FROM {overrides_fqn} WHERE {where}"
 
 
-def build_union_view_sql(graph_fqn: str, data_fqn: str, overrides_fqn: str) -> str:
-    """Effective graph: mapped triples plus ``add`` rows, minus ``del`` rows."""
-    validate_table_name(graph_fqn)
-    validate_table_name(data_fqn)
-    validate_table_name(overrides_fqn)
+def _merged_select(base_fqns: list, add_where: str, overrides_fqn: str) -> str:
+    """Base relations plus the ``add`` rows selected by *add_where*, minus ``del`` rows.
+
+    The one shape every graph relation shares: a bag union of the base relations
+    and the chosen override rows, with the hidden triples anti-joined away.
+    """
+    base = " UNION ALL ".join(
+        f"SELECT subject, predicate, object FROM {fqn}" for fqn in base_fqns
+    )
     return (
-        f"CREATE OR REPLACE VIEW {graph_fqn} AS "
         "SELECT u.subject, u.predicate, u.object FROM ("
-        f"SELECT subject, predicate, object FROM {data_fqn} "
+        f"{base} "
         "UNION ALL "
-        f"{_overrides_rows(overrides_fqn, f'op = {_lit(OP_ADD)}')}"
+        f"{_overrides_rows(overrides_fqn, add_where)}"
         ") u "
         "LEFT ANTI JOIN ("
         f"{_overrides_rows(overrides_fqn, f'op = {_lit(OP_DEL)}')}"
@@ -192,39 +195,109 @@ def build_union_view_sql(graph_fqn: str, data_fqn: str, overrides_fqn: str) -> s
     )
 
 
+def build_union_view_sql(
+    graph_fqn: str, data_fqn: str, overrides_fqn: str, virtual_fqn: str
+) -> str:
+    """Effective graph: mapped triples and virtual entities' attributes, plus
+    ``add`` rows, minus ``del`` rows. Rules and Explorer read this relation."""
+    for fqn in (graph_fqn, data_fqn, overrides_fqn, virtual_fqn):
+        validate_table_name(fqn)
+    select = _merged_select(
+        [data_fqn, virtual_fqn], f"op = {_lit(OP_ADD)}", overrides_fqn
+    )
+    return f"CREATE OR REPLACE VIEW {graph_fqn} AS {select}"
+
+
+def build_asserted_view_sql(
+    asserted_fqn: str, data_fqn: str, overrides_fqn: str, virtual_fqn: str
+) -> str:
+    """Asserted graph: mapped and virtual triples plus *user* ``add`` rows, minus ``del``.
+
+    Virtual attributes are facts of their source context, so they are asserted
+    here. Derived triples (reasoning, cohorts, communities) are left out: this is
+    the scope Graph Analytics and Data Quality score, and the Original Graph.
+    """
+    for fqn in (asserted_fqn, data_fqn, overrides_fqn, virtual_fqn):
+        validate_table_name(fqn)
+    select = _merged_select(
+        [data_fqn, virtual_fqn],
+        f"op = {_lit(OP_ADD)} AND origin = {_lit(ORIGIN_USER)}",
+        overrides_fqn,
+    )
+    return f"CREATE OR REPLACE VIEW {asserted_fqn} AS {select}"
+
+
 _RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+_RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
+
+
+def _empty_virtual_select() -> str:
+    """Zero-row relation with the graph's three STRING columns."""
+    return (
+        "SELECT CAST(NULL AS STRING) AS subject, "
+        "CAST(NULL AS STRING) AS predicate, "
+        "CAST(NULL AS STRING) AS object LIMIT 0"
+    )
+
+
+def build_virtual_placeholder_sql(virtual_fqn: str, *, replace: bool) -> str:
+    """The ``…_virtual`` VIEW with no rows (no virtual entity, or not linked yet).
+
+    ``…_graph`` and ``…_asserted`` reference ``…_virtual`` unconditionally, so it
+    must always exist. ``replace=False`` only creates it when missing.
+    """
+    validate_table_name(virtual_fqn)
+    head = "CREATE OR REPLACE VIEW" if replace else "CREATE VIEW IF NOT EXISTS"
+    return f"{head} {virtual_fqn} AS {_empty_virtual_select()}"
+
+
+def _virtual_branch(source: dict) -> str:
+    """Virtual attributes of one source context, read from its physical relations.
+
+    The source's ``…_data`` and ``…_overrides`` are read directly, never its
+    ``…_graph``: that one now includes its own virtual branch, so chaining would
+    create view cycles between two contexts that reference each other.
+
+    Keeps the source's literal attributes of the instances typed with a referenced
+    class. Relationships are left out (this context maps them itself), as are
+    ``rdf:type`` and ``rdfs:label`` (already emitted here for the reference class).
+    """
+    data = source["data_fqn"]
+    overrides = source["overrides_fqn"]
+    for fqn in (data, overrides):
+        validate_table_name(fqn)
+        if not SAFE_SQL_IDENT.match(fqn):
+            raise ValueError(f"Unsafe relation name: {fqn!r}")
+    local = _merged_select([data], f"op = {_lit(OP_ADD)}", overrides)
+    classes = ", ".join(_lit(uri) for uri in source["class_uris"])
+    return (
+        "SELECT g.subject, g.predicate, g.object FROM ("
+        f"{local}) g "
+        "LEFT SEMI JOIN ("
+        f"SELECT DISTINCT subject FROM ({local}) t0 "
+        f"WHERE t0.predicate = {_lit(_RDF_TYPE)} AND t0.object IN ({classes})"
+        ") t ON g.subject = t.subject "
+        f"WHERE g.predicate NOT IN ({_lit(_RDF_TYPE)}, {_lit(_RDFS_LABEL)}) "
+        "AND NOT (g.object LIKE 'http://%' OR g.object LIKE 'https://%')"
+    )
 
 
 def build_virtual_view_sql(virtual_fqn: str, sources: list) -> str:
-    """Triples of the referenced entities, read from their source contexts' graphs.
+    """``…_virtual``: the literal attributes of the referenced entities.
 
-    *sources* is a list of ``{"graph_fqn": str, "class_uris": [str, …]}``. For
-    each, every triple whose subject is typed with one of the referenced classes
-    in the source graph. A view, so values stay live; nothing is copied.
+    *sources* is ``[{"source", "data_fqn", "overrides_fqn", "class_uris"}]``, one
+    per source context. An empty list yields the placeholder. A view, so values
+    stay live; nothing is copied.
     """
     validate_table_name(virtual_fqn)
-    selects = []
-    for source in sources:
-        graph = source["graph_fqn"]
-        validate_table_name(graph)
-        if not SAFE_SQL_IDENT.match(graph):
-            raise ValueError(f"Unsafe relation name: {graph!r}")
-        classes = ", ".join(_lit(uri) for uri in source["class_uris"])
-        if not classes:
-            continue
-        selects.append(
-            f"SELECT g.subject, g.predicate, g.object FROM {graph} g "
-            f"LEFT SEMI JOIN (SELECT DISTINCT subject FROM {graph} "
-            f"WHERE predicate = {_lit(_RDF_TYPE)} AND object IN ({classes})) t "
-            "ON g.subject = t.subject"
-        )
-    if not selects:
-        raise ValueError("A virtual view needs at least one source with classes")
-    return f"CREATE OR REPLACE VIEW {virtual_fqn} AS " + " UNION ALL ".join(selects)
+    branches = [_virtual_branch(src) for src in sources if src.get("class_uris")]
+    if not branches:
+        return build_virtual_placeholder_sql(virtual_fqn, replace=True)
+    return f"CREATE OR REPLACE VIEW {virtual_fqn} AS " + " UNION ALL ".join(branches)
 
 
 def ensure_virtual_view(client: Any, virtual_fqn: str, sources: list) -> None:
-    """Create or refresh the virtual-entities VIEW."""
+    """Create or refresh ``…_virtual`` over *sources* (the placeholder if none)."""
     sql = build_virtual_view_sql(virtual_fqn, sources)
     logger.info(
         "Ensuring Delta virtual-entities view: %s (%d source context(s))",
@@ -234,32 +307,9 @@ def ensure_virtual_view(client: Any, virtual_fqn: str, sources: list) -> None:
     run_sql(client, sql)
 
 
-def build_asserted_view_sql(
-    asserted_fqn: str, data_fqn: str, overrides_fqn: str
-) -> str:
-    """Asserted graph: mapped triples plus *user* ``add`` rows, minus ``del`` rows.
-
-    Derived triples (reasoning, cohorts, communities) are left out, which is the
-    scope Graph Analytics and Data Quality score.
-    """
-    validate_table_name(asserted_fqn)
-    validate_table_name(data_fqn)
-    validate_table_name(overrides_fqn)
-    user_adds = _overrides_rows(
-        overrides_fqn, f"op = {_lit(OP_ADD)} AND origin = {_lit(ORIGIN_USER)}"
-    )
-    return (
-        f"CREATE OR REPLACE VIEW {asserted_fqn} AS "
-        "SELECT u.subject, u.predicate, u.object FROM ("
-        f"SELECT subject, predicate, object FROM {data_fqn} "
-        "UNION ALL "
-        f"{user_adds}"
-        ") u "
-        "LEFT ANTI JOIN ("
-        f"{_overrides_rows(overrides_fqn, f'op = {_lit(OP_DEL)}')}"
-        ") d ON "
-        f"{_row_key_match('u', 'd')}"
-    )
+def ensure_virtual_placeholder(client: Any, virtual_fqn: str) -> None:
+    """Create ``…_virtual`` empty when it does not exist yet; keep it otherwise."""
+    run_sql(client, build_virtual_placeholder_sql(virtual_fqn, replace=False))
 
 
 def build_served_ctas_sql(
@@ -551,15 +601,16 @@ def ensure_overrides_table(client: Any, table_fqn: str) -> bool:
 
 
 def ensure_graph_view(
-    client: Any, graph_fqn: str, data_fqn: str, overrides_fqn: str
+    client: Any, graph_fqn: str, data_fqn: str, overrides_fqn: str, virtual_fqn: str
 ) -> None:
     """Create or refresh the effective-graph VIEW used for graph read queries."""
-    sql = build_union_view_sql(graph_fqn, data_fqn, overrides_fqn)
+    sql = build_union_view_sql(graph_fqn, data_fqn, overrides_fqn, virtual_fqn)
     logger.info(
-        "Ensuring Delta effective graph view: %s (data=%s, overrides=%s)",
+        "Ensuring Delta effective graph view: %s (data=%s, overrides=%s, virtual=%s)",
         graph_fqn,
         data_fqn,
         overrides_fqn,
+        virtual_fqn,
     )
     run_sql(client, sql)
 
@@ -579,15 +630,16 @@ def materialize_served(
 
 
 def ensure_asserted_view(
-    client: Any, asserted_fqn: str, data_fqn: str, overrides_fqn: str
+    client: Any, asserted_fqn: str, data_fqn: str, overrides_fqn: str, virtual_fqn: str
 ) -> None:
-    """Create or refresh the asserted VIEW (mapped + user overrides, no derived)."""
-    sql = build_asserted_view_sql(asserted_fqn, data_fqn, overrides_fqn)
+    """Create or refresh the asserted VIEW (mapped + virtual + user overrides, no derived)."""
+    sql = build_asserted_view_sql(asserted_fqn, data_fqn, overrides_fqn, virtual_fqn)
     logger.info(
-        "Ensuring Delta asserted view: %s (data=%s, overrides=%s)",
+        "Ensuring Delta asserted view: %s (data=%s, overrides=%s, virtual=%s)",
         asserted_fqn,
         data_fqn,
         overrides_fqn,
+        virtual_fqn,
     )
     run_sql(client, sql)
 

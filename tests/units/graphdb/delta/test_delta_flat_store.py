@@ -73,12 +73,14 @@ class TestDeltaMaterializedStoreInferredRouting:
             "cat.sch.triplestore_mydomain_V1_graph",
             "cat.sch.triplestore_mydomain_V1_data",
             "cat.sch.triplestore_mydomain_V1_overrides",
+            "cat.sch.triplestore_mydomain_V1_virtual",
         )
         mock_ensure_asserted.assert_called_once_with(
             client,
             "cat.sch.triplestore_mydomain_V1_asserted",
             "cat.sch.triplestore_mydomain_V1_data",
             "cat.sch.triplestore_mydomain_V1_overrides",
+            "cat.sch.triplestore_mydomain_V1_virtual",
         )
         mock_insert.assert_called_once_with(
             "cat.sch.triplestore_mydomain_V1_overrides",

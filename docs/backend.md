@@ -1090,8 +1090,8 @@ Regardless of which Graph DB engine the domain uses, **Knowledge Graph → Build
 | *(no suffix)* `triplestore_<domain>_V<n>` | VIEW | Build — `CREATE OR REPLACE VIEW` from the R2RML SQL | Source for `_data`; governance / lineage of the mapping |
 | `_data` | Delta TABLE *or* VIEW | **table** mode: `CREATE OR REPLACE TABLE … AS SELECT … FROM <view>`, `CLUSTER BY (predicate, subject)`. **view** mode: pass-through `CREATE OR REPLACE VIEW` (no row copy). Lakebase and Neo4j domains always get the TABLE. | Graph Analytics (Lakeflow job); bulk half of `_graph`; Lakehouse engine reads |
 | `_overrides` | Delta TABLE | Build — `CREATE TABLE IF NOT EXISTS` (`subject, predicate, object, op, origin, change_id, author, created_at`); a full rebuild clears only `origin <> 'user'` | User edits (add / modify / delete), reasoning, cohort, community |
-| `_graph` | VIEW | Build — (`_data` ∪ `add` rows) minus `del` rows | Explorer, filters, stats, GraphQL when derived triples are included |
-| `_asserted` | VIEW | Build — same as `_graph`, user rows only | Asserted reads; Graph Analytics when user overrides exist |
+| `_graph` | VIEW | Build — (`_data` ∪ `_virtual` ∪ `add` rows) minus `del` rows | Explorer, filters, stats, business rules (IF-THEN and SPARQL CONSTRUCT), GraphQL when derived triples are included |
+| `_asserted` | VIEW | Build — (`_data` ∪ `_virtual`) plus user `add` rows, minus `del` rows | Asserted reads; Graph Analytics when user overrides exist; business rules |
 
 Which objects are copies vs views, and how Lakebase / Neo4j add a second
 store, is tabulated in
@@ -1125,7 +1125,7 @@ four-object triple-store family above:
 | `triplestore_<domain>_V<n>_entity_search_asserted` | Delta TABLE | same | same, from `_data` | Explorer Preview (Inferred off) |
 | `triplestore_<domain>_V<n>_props` | Delta TABLE | `CLUSTER BY (subject)` | same | Explorer expansion payload — all outgoing triples of typed subjects |
 | `triplestore_<domain>_V<n>_asserted_adj_out` / `_asserted_adj_in` | Delta TABLE | same as `_adj_out` / `_adj_in` | same, from the `_asserted` view | Explorer hops with Inferred off (Original Graph) |
-| `triplestore_<domain>_V<n>_virtual` | Delta VIEW | — | Prepare (*Linking virtual entities*), only when the context has virtual entities; dropped otherwise | Explorer attributes of virtual entities: triples of the instances typed with a referenced class, read live from each source context's `…_graph` view (nothing copied) |
+| `triplestore_<domain>_V<n>_virtual` | Delta VIEW | — | Prepare (*Linking virtual entities*); an empty placeholder when the context has no virtual entities | Attributes of virtual entities: literal triples of the instances typed with a referenced class, read live from each source context's `_data` and `_overrides` (nothing copied). Part of `_graph` and `_asserted` |
 | `triplestore_<domain>_V<n>_asserted_props` | Delta TABLE | `CLUSTER BY (subject)` | same, from the `_asserted` view | Explorer expansion payload with Inferred off (Original Graph) |
 
 **Lakebase graph-index tables** use `_adj_out`, `_adj_in`,

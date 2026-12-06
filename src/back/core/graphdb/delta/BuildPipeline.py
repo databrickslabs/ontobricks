@@ -24,8 +24,8 @@ def lakehouse_build_steps(materialization: str = "view") -> list[dict[str, str]]
         {"name": "view", "description": "Creating the R2RML SQL view"},
         {"name": "materialize", "description": "Exposing pass-through data view"},
         {"name": "inferred", "description": "Preparing overrides-triples table"},
-        {"name": "graph_view", "description": "Creating knowledge graph view"},
         {"name": "virtual", "description": "Linking virtual entities"},
+        {"name": "graph_view", "description": "Creating knowledge graph view"},
     ]
 
 
@@ -149,13 +149,13 @@ class BuildPipeline:
             self._log_phase("clear_derived_overrides", t_phase)
 
             t_phase = time.time()
+            self._link_virtual_entities()
+            self._log_phase("link_virtual", t_phase)
+
+            t_phase = time.time()
             self.tm.advance_step(self.task_id, "Creating knowledge graph view...")
             self._ensure_graph_view()
             self._log_phase("ensure_graph_view", t_phase)
-
-            t_phase = time.time()
-            self._link_virtual_entities()
-            self._log_phase("link_virtual", t_phase)
 
             self._complete_task()
         except OperationCancelledError as exc:
@@ -345,46 +345,44 @@ class BuildPipeline:
         materialize.clear_derived(self.source_client, self.overrides_table)
 
     def _link_virtual_entities(self) -> None:
-        """Create ``…_virtual`` over the referenced contexts, or drop a stale one.
+        """Create ``…_virtual`` over the referenced contexts (empty when none).
 
-        A failure here never fails the Prepare run: the Explorer falls back to
-        reading the source context directly.
+        ``…_graph`` and ``…_asserted`` read this view, so it always exists. A
+        source that was never prepared is left out. A failure here never fails
+        the Prepare run: the view stays empty and the attributes are simply absent.
         """
         if not self.virtual_view:
             return
         self.tm.advance_step(self.task_id, "Linking virtual entities...")
-        if not self.virtual_sources:
-            self.tm.skip_step(self.task_id, "No virtual entities to link")
-            materialize.drop_relation(self.source_client, self.virtual_view, kind="view")
-            return
         try:
-            # A source context that was never prepared has no graph view yet.
-            sources = [
-                s
-                for s in self.virtual_sources
-                if materialize.relation_exists(self.source_client, s["graph_fqn"])
-            ]
+            sources = [s for s in self.virtual_sources if self._source_ready(s)]
             if not sources:
-                materialize.drop_relation(
-                    self.source_client, self.virtual_view, kind="view"
-                )
-                return
+                self.tm.skip_step(self.task_id, "No virtual entities to link")
             materialize.ensure_virtual_view(
                 self.source_client, self.virtual_view, sources
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning(
-                "[DT-DELTA-BUILD %s] virtual view not created: %s", self.task_id, exc
+                "[DT-DELTA-BUILD %s] virtual view not linked: %s", self.task_id, exc
             )
+            materialize.ensure_virtual_placeholder(self.source_client, self.virtual_view)
+
+    def _source_ready(self, source: dict) -> bool:
+        """True when both physical relations of a referenced context exist."""
+        return materialize.relation_exists(
+            self.source_client, source["data_fqn"]
+        ) and materialize.relation_exists(self.source_client, source["overrides_fqn"])
 
     def _ensure_graph_view(self) -> None:
         if not self.graph_view or not self.data_table or not self.overrides_table:
             return
+        materialize.ensure_virtual_placeholder(self.source_client, self.virtual_view)
         materialize.ensure_graph_view(
             self.source_client,
             self.graph_view,
             self.data_table,
             self.overrides_table,
+            self.virtual_view,
         )
         if self.asserted_view:
             materialize.ensure_asserted_view(
@@ -392,6 +390,7 @@ class BuildPipeline:
                 self.asserted_view,
                 self.data_table,
                 self.overrides_table,
+                self.virtual_view,
             )
 
     def _complete_task(self) -> None:

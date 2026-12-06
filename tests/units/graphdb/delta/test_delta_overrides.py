@@ -23,6 +23,7 @@ pytestmark = pytest.mark.unit
 OVR = "cat.sch.triplestore_dom_V1_overrides"
 DATA = "cat.sch.triplestore_dom_V1_data"
 GRAPH = "cat.sch.triplestore_dom_V1_graph"
+VIRTUAL = "cat.sch.triplestore_dom_V1_virtual"
 ASSERTED = "cat.sch.triplestore_dom_V1_asserted"
 
 T1 = {"subject": "http://ex/s", "predicate": "http://ex/p", "object": "http://ex/o"}
@@ -119,15 +120,18 @@ class TestSqlBuilders:
         assert "CLUSTER BY (predicate, subject)" in sql
 
     def test_graph_view_is_mapped_plus_adds_minus_dels(self):
-        sql = materialize.build_union_view_sql(GRAPH, DATA, OVR)
+        sql = materialize.build_union_view_sql(GRAPH, DATA, OVR, VIRTUAL)
         assert f"FROM {DATA}" in sql
+        assert f"FROM {VIRTUAL}" in sql
         assert "op = 'add'" in sql
         assert "LEFT ANTI JOIN" in sql
         assert "op = 'del'" in sql
 
     def test_asserted_view_leaves_derived_rows_out(self):
-        sql = materialize.build_asserted_view_sql(ASSERTED, DATA, OVR)
+        sql = materialize.build_asserted_view_sql(ASSERTED, DATA, OVR, VIRTUAL)
         assert "op = 'add' AND origin = 'user'" in sql
+        # Virtual attributes are source facts: asserted, like the mapped triples.
+        assert f"FROM {VIRTUAL}" in sql
         assert "LEFT ANTI JOIN" in sql
 
     def test_clear_derived_never_touches_user_rows(self):

@@ -205,20 +205,32 @@ class TestLinkedView:
 
 
 class TestResolveSources:
-    def _loader(self, graphs):
+    """Each referenced context contributes its physical relations, not its graph."""
+
+    @pytest.fixture
+    def builders(self, monkeypatch):
+        """``get_builder`` returns a builder named after the loaded context."""
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        def get_builder(target, *_a, **_k):
+            builder = MagicMock()
+            builder.data_table_fqn.return_value = f"cat.sch.{target}_V1_data"
+            builder.overrides_fqn.return_value = f"cat.sch.{target}_V1_overrides"
+            return builder
+
+        monkeypatch.setattr(
+            GraphDBFactory, "get_builder", staticmethod(get_builder)
+        )
+
+    def _loader(self, names):
         def load(name):
-            if name not in graphs:
+            if name not in names:
                 raise NotFoundError(f"no context {name}")
             return name
 
         return load
 
-    def test_groups_virtual_classes_by_source_context(self, monkeypatch):
-        monkeypatch.setattr(
-            service_module,
-            "effective_graph_query_table",
-            lambda target, *_a, **_k: f"cat.sch.{target}_graph",
-        )
+    def test_groups_virtual_classes_by_source_context(self, builders):
         classes = [
             _reference(uri="http://a/Client"),
             _reference(name="Site", uri="http://a/Site"),
@@ -240,20 +252,23 @@ class TestResolveSources:
         assert sources == [
             {
                 "source": "Sales",
-                "graph_fqn": "cat.sch.Sales_graph",
-                "class_uris": ["http://a/Client", "http://a/Site"],
+                "data_fqn": "cat.sch.Sales_V1_data",
+                "overrides_fqn": "cat.sch.Sales_V1_overrides",
+                "class_uris": [
+                    "http://src.org/onto#Client",
+                    "http://a/Client",
+                    "http://a/Site",
+                ],
             },
             {
                 "source": "Stock",
-                "graph_fqn": "cat.sch.Stock_graph",
+                "data_fqn": "cat.sch.Stock_V1_data",
+                "overrides_fqn": "cat.sch.Stock_V1_overrides",
                 "class_uris": ["http://b/Part"],
             },
         ]
 
-    def test_an_unreadable_source_is_skipped_not_fatal(self, monkeypatch):
-        monkeypatch.setattr(
-            service_module, "effective_graph_query_table", lambda *_a, **_k: "cat.sch.g"
-        )
+    def test_an_unreadable_source_is_skipped_not_fatal(self, builders):
         classes = [
             _reference(uri="http://a/Client"),
             _reference(name="Part", uri="http://b/Part", importedFrom={"domain": "Stock"}),
@@ -265,22 +280,7 @@ class TestResolveSources:
 
         assert [s["source"] for s in sources] == ["Stock"]
 
-    def test_a_source_without_a_safe_graph_name_is_skipped(self, monkeypatch):
-        monkeypatch.setattr(
-            service_module, "effective_graph_query_table", lambda *_a, **_k: "bad; name"
-        )
-        sources = VirtualEntityService.resolve_sources(
-            _domain([_reference(uri="http://a/Client")]),
-            MagicMock(),
-            load_source=lambda name: name,
-        )
-        assert sources == []
-
-    def test_an_unauthorized_source_is_skipped(self, monkeypatch):
-        monkeypatch.setattr(
-            service_module, "effective_graph_query_table", lambda *_a, **_k: "cat.sch.g"
-        )
-
+    def test_an_unauthorized_source_is_skipped(self, builders):
         def refuse(_source):
             raise PermissionError("no role")
 
@@ -292,7 +292,7 @@ class TestResolveSources:
         )
         assert sources == []
 
-    def test_no_virtual_class_means_no_source(self):
+    def test_no_virtual_class_means_no_source(self, builders):
         assert (
             VirtualEntityService.resolve_sources(
                 _domain([{"name": "Local", "uri": "u"}]),

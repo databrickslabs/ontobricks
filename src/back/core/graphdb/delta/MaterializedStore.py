@@ -218,11 +218,16 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
             data = _table_naming.data_table_fqn(self._domain, self._settings)
             graph = _table_naming.graph_view_fqn(self._domain, self._settings)
             asserted = _table_naming.asserted_view_fqn(self._domain, self._settings)
-            if data and graph:
-                materialize.ensure_graph_view(self._client, graph, data, overrides)
-            if data and asserted:
+            virtual = _table_naming.virtual_view_fqn(self._domain, self._settings)
+            if data and graph and virtual:
+                # Both views read ``…_virtual``: it must exist first (kept if built).
+                materialize.ensure_virtual_placeholder(self._client, virtual)
+                materialize.ensure_graph_view(
+                    self._client, graph, data, overrides, virtual
+                )
+            if data and asserted and virtual:
                 materialize.ensure_asserted_view(
-                    self._client, asserted, data, overrides
+                    self._client, asserted, data, overrides, virtual
                 )
         self._companions_ready.add(overrides)
         return overrides
