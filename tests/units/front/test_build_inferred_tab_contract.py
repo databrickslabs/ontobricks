@@ -125,7 +125,6 @@ def test_cache_updated_falls_back_to_last_build_not_never():
     assert "'Never'" not in body
     assert '"Never"' not in body
     assert "last_built" in body
-    assert "Cache updated" in BUILD_HTML
 
 
 def test_header_actions_stay_visible_on_every_build_tab():

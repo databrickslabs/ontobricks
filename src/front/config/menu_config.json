@@ -85,7 +85,7 @@
                             "icon": "bi-sliders",
                             "default": false,
                             "requires": null,
-                            "description": "Name, backend, LLM endpoint and the settings that define this workspace.",
+                            "description": "Name, LLM endpoint, instance IRI scope and the settings that define this workspace.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         }
@@ -96,6 +96,16 @@
                     "title": "Governance",
                     "icon": "bi-gear",
                     "items": [
+                        {
+                            "id": "serve",
+                            "label": "Serve",
+                            "icon": "bi-broadcast-pin",
+                            "default": false,
+                            "requires": null,
+                            "description": "Choose where the published graph is served from: Lakehouse, Lakebase or Neo4j.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
+                        },
                         {
                             "id": "review",
                             "label": "Publication",
@@ -571,7 +581,7 @@
         {
             "id": "digitaltwin",
             "label": "Graph",
-            "description": "Map, build, explore, and query the knowledge graph",
+            "description": "Map, prepare, explore, and query the knowledge graph",
             "icon": "bi-radar",
             "route": "/dtwin/",
             "requires_domain_saved": true,
@@ -600,11 +610,11 @@
                     "items": [
                         {
                             "id": "sync",
-                            "label": "Build",
+                            "label": "Prepare",
                             "icon": "bi-hammer",
                             "default": false,
                             "requires": null,
-                            "description": "Materialize the graph from the current mapping.",
+                            "description": "Prepare the virtual graph on the Lakehouse from the current mapping.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         },

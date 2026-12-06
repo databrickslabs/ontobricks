@@ -795,7 +795,7 @@ function renderTripleStoreStatus(data) {
         const reason = data.reason || '';
         let msg;
         if (reason.toLowerCase().includes('does not exist')) {
-            msg = 'Knowledge Graph not built yet. Click <strong>Build</strong> to create the VIEW and graph.';
+            msg = 'Knowledge Graph not prepared yet. Click <strong>Prepare</strong> to create the VIEW and graph.';
         } else if (reason.toLowerCase().includes('not configured')) {
             msg = 'Knowledge Graph is not configured. Set it in <a href="/domain/#information">Context Settings</a>.';
         } else {
@@ -963,7 +963,7 @@ function updateKgReadyIndicators() {
             + '<span class="badge bg-secondary-subtle text-secondary-emphasis border fw-medium">'
             + '<i class="bi bi-slash-circle me-1"></i>Graph not built</span>'
             + '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 kg-go-build-btn">'
-            + '<i class="bi bi-hammer me-1"></i>Go to Build</button>'
+            + '<i class="bi bi-hammer me-1"></i>Go to Prepare</button>'
             + '</span>';
     }
 
@@ -1008,11 +1008,11 @@ function _kgGateBodyHtml() {
         +   '<i class="bi bi-exclamation-triangle text-warning kg-gate-icon d-block mb-3" aria-hidden="true"></i>'
         +   '<h5 class="fw-semibold mb-2">Knowledge Graph not ready</h5>'
         +   '<p class="text-muted mb-3 kg-gate-copy">'
-        +     'This page needs a built Knowledge Graph. Run <strong>Build</strong> to '
-        +     'materialise mapped triples, then return here.'
+        +     'This page needs a prepared Knowledge Graph. Run <strong>Prepare</strong> to '
+        +     'expose mapped triples, then return here.'
         +   '</p>'
         +   '<button type="button" class="btn btn-sm btn-primary kg-go-build-btn">'
-        +     '<i class="bi bi-hammer me-1"></i>Go to Build'
+        +     '<i class="bi bi-hammer me-1"></i>Go to Prepare'
         +   '</button>'
         + '</div>';
 }

@@ -267,13 +267,30 @@ class TestPipeline:
         builder = self._builder()
         result = self._run("lakehouse", builder, store=store)
         builder.materialize_served.assert_not_called()
+        builder.shape_data_relation.assert_called_once_with("view")
         store.rebuild_adjacency.assert_called_once()
-        assert result == {"backend": "lakehouse", "companions_rebuilt": True}
+        assert result == {
+            "backend": "lakehouse",
+            "materialization": "view",
+            "companions_rebuilt": True,
+        }
+
+    def test_lakehouse_table_override_materializes_a_delta_copy(self):
+        store = MagicMock()
+        store.table_exists.return_value = True
+        store.supports_adjacency = False
+        builder = self._builder()
+        result = self._run(
+            "lakehouse", builder, store=store,
+            overrides={"materialization": "table"},
+        )
+        builder.shape_data_relation.assert_called_once_with("table")
+        assert result["materialization"] == "table"
 
     def test_lakehouse_requires_a_built_graph(self):
         store = MagicMock()
         store.table_exists.return_value = False
-        with pytest.raises(ValidationError, match="Build"):
+        with pytest.raises(ValidationError, match="Prepare"):
             self._run("lakehouse", self._builder(), store=store)
 
     def test_progress_and_cancel_are_threaded_through(self):

@@ -29,6 +29,7 @@ and the query optimizations shared by all engines.
   - [5. OntoBricks assumes it owns the connected database](#5-ontobricks-assumes-it-owns-the-connected-database)
   - [6. Migration note (pre-release flat graphs)](#6-migration-note-pre-release-flat-graphs)
   - [7. Operational notes](#7-operational-notes)
+- [Build plane and serve plane](#build-plane-and-serve-plane)
 - [Engine integration](#engine-integration)
   - [1. Architecture Overview](#1-architecture-overview-1)
   - [2. The Contract](#2-the-contract)
@@ -968,7 +969,8 @@ cohorts, communities and simulations never write to Lakebase or Neo4j.
 
 | Method | Purpose |
 |--------|---------|
-| `resolve_build_mode(domain)` | `table` \| `view` \| `none` |
+| `resolve_build_mode(domain)` | `view` \| `none` (Prepare is always virtual) |
+| `resolve_serve_materialization(domain)` | `view` \| `table` — Lakehouse serving shape |
 | `resolve_serve_target(domain)` | `(backend, overrides)` a PUBLISHED version is served from |
 | `serves_from_external_store(domain)` | True when the version is *online* on Lakebase or Neo4j |
 | `get_build_store` / `get_build_graphdb` | Lakehouse store (writes, authoring reads, simulations) |
@@ -979,6 +981,15 @@ Config lives in `graphdb/serve_config.py`: `build_mode`, `serve_config`
 (secret-bearing keys raise `ValidationError`), and `normalize_domain_backend_info`,
 which keeps the legacy `graph_backend` / `lakehouse_materialization` /
 `neo4j_connection` keys in sync.
+
+**Prepare vs Serve.** *Prepare* (Knowledge Graph → Prepare, formerly Build)
+never copies triples: `…_data` is a pass-through VIEW over the gateway view, and
+reads use the live virtual graph. The Lakehouse materialization (a Delta copy of
+`…_data`) and the search-cache companions are **Serve** concerns: they are built
+when a version is published or refreshed (**Context → Serve**), and the cache is
+only read once the version is PUBLISHED. Lakehouse serving is virtual by
+default; ``serve_config.overrides.materialization = "table"`` adds the Delta
+copy.
 
 **Serving.** `ServePipeline` (`graphdb/serve/`) projects the `…_served` pivot
 Delta table into Lakebase (`LakebaseServeTarget`) or Neo4j (`Neo4jServeTarget`);
@@ -1128,9 +1139,14 @@ union view and asserted Preview from `_sync`.
 **Neo4j** has none of these companion tables. Native Bolt graph traversal and
 search remain unchanged; no adjacency refresh action is available.
 
+> **Prepare / Serve split.** The adjacency and search companions described
+> below are produced by **Serve** (publish or *Refresh serve*), no longer by
+> Prepare, and the *Refresh cache* button was removed from the Prepare page.
+> The notes below describe the shape of the companions and their refresh semantics.
+
 ##### Graph-cache refresh
 
-Beyond the full **Build**, a **Refresh cache** action (builder / admin
+Beyond a full serve, a **Refresh cache** operation (builder / admin
 only) rebuilds `_adj_out`, `_adj_in`, `_entity_search`, and `_props` without
 rematerializing `_data` or touching inferred triples. The entity-search
 snapshot powers Preview when **Inferred** is enabled; asserted-only searches
@@ -1787,7 +1803,7 @@ rebuild — this is a full snapshot replacement, **not** an incremental refresh.
 Build and **Refresh cache** both trigger the same `rebuild_adjacency` backend
 operation; Refresh cache is a lightweight alternative when the underlying source
 data has not changed and only the indexes need to be brought up to date.
-**Context → Configuration → Backend → Search cache** skips that rebuild when
+**Context → Serve → Search cache** skips that rebuild when
 off; turning the switch back on leaves the domain in `pending_refresh` until
 the next successful rebuild (live SPO until then). `cache=true` on a read
 requires the companions and returns 400 if they are missing.

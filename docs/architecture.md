@@ -1206,14 +1206,14 @@ source tables
 
 **Why both a VIEW and `_data`?** The R2RML view is the definition of “what the mapping says.” Analytics and heavy jobs need a fixed Delta table they can scan reliably (and identically across Lakehouse, Lakebase, and Neo4j backends). `_data` is that freeze. `_graph` then layers the overrides on top for interactive reads without copying them into the mapped snapshot.
 
-**Materialization modes** are a per-domain Lakehouse setting (`info['lakehouse_materialization']`, resolved by `GraphDBFactory.resolve_lakehouse_materialization`, applied by `materialize.apply_data_relation`):
+**Prepare vs Serve.** Preparing the graph (**Knowledge Graph → Prepare**, formerly *Build*) is always virtual: `_data` is a pass-through view over the gateway, so every read re-executes the mapping SQL against the source tables and always sees live data, and the Lakehouse//RT query warehouse is used when configured. The only place a Delta copy of `_data` is made is **Lakehouse serving** (**Context → Serve**), through the `materialization` serve override (`GraphDBFactory.resolve_serve_materialization`, applied by `Builder.shape_data_relation` → `materialize.apply_data_relation`):
 
-- `view` (new-domain default, **Context → Configuration → Backend → Access type**) — no copy at all. `_data` is a view over the gateway, so every read re-executes the mapping SQL against the source tables and always sees live data. Builds only run DDL, and `OPTIMIZE` is skipped since there is nothing to compact.
-- `table` — CTAS + `OPTIMIZE`. One copy of the triples; reads are a single clustered Delta scan. A missing or unrecognised value still normalises to `table` so Lakehouse domains created before the option existed keep their copy.
+- `view` (default) — no copy at all; a published version keeps reading the live mapping.
+- `table` — CTAS + `OPTIMIZE` at publish / *Refresh serve*. One copy of the triples; reads are a single clustered Delta scan. The Lakehouse is served from the copy only once the version is PUBLISHED and online (`resolve_lakehouse_materialization` returns the *effective* shape).
 
-Lakebase and Neo4j domains always get the table: the resolver returns `table` for any backend other than `databricks`, because their own graph is not what the analytics job reads.
+Lakebase and Neo4j serving never copy `_data`: the resolver returns `view` for any backend other than `databricks`, and the analytics job reads the prepared virtual graph.
 
-Switching a domain between modes needs the stale relation of the other kind dropped first — Databricks refuses to replace a TABLE with a VIEW and vice versa — so `apply_data_relation` issues that cross-drop before creating either.
+Switching a published version between the two shapes needs the stale relation of the other kind dropped first — Databricks refuses to replace a TABLE with a VIEW and vice versa — so `apply_data_relation` issues that cross-drop before creating either.
 
 **Analytics outputs** (node metrics, `_summary`, `_type_profiles`, …) are a separate family written by the Lakeflow analytics job. They *read* `_data`; they are not part of the graph store. For a view-only domain the job cannot scan `_data` directly — its iterative BFS would re-derive the mapping on every pass — so `JobMetrics.analytics_snapshot` materialises a disposable `…_analytics` table for the run and drops it in a `finally`. A leftover from a run that died is grouped with its domain in Settings → Lakehouse for purging.
 

@@ -24,7 +24,10 @@ from back.core.graphdb.engine_config import (
     apply_serve_overrides,
     resolve_lakebase_branch_path,
 )
-from back.core.graphdb.serve_config import normalize_domain_backend_info
+from back.core.graphdb.serve_config import (
+    normalize_domain_backend_info,
+    serve_materialization,
+)
 from back.core.logging import get_logger
 from back.core.graphdb.serve_state import (
     SERVE_ONLINE,
@@ -46,14 +49,15 @@ GRAPHLESS_BACKEND = "none"
 GRAPH_BACKENDS: Tuple[str, ...] = ("lakebase", "databricks", "neo4j", GRAPHLESS_BACKEND)
 DEFAULT_GRAPH_BACKEND = "lakebase"
 
-# How the Lakehouse backend shapes the ``…_data`` relation, stored per domain in
-# ``DomainSession.info['lakehouse_materialization']``:
-#   ``table`` -> CTAS the gateway VIEW into a clustered Delta TABLE (a copy)
+# How the ``…_data`` relation is shaped:
 #   ``view``  -> a pass-through VIEW over the gateway VIEW (no copy)
-# Only ever ``view`` for the ``databricks`` backend: Lakebase and Neo4j domains
-# need the materialized snapshot for Graph Analytics.
+#   ``table`` -> CTAS the gateway VIEW into a clustered Delta TABLE (a copy)
+# The Prepare (build) phase is always ``view``; ``table`` only appears when the
+# Lakehouse *serve* backend materializes a PUBLISHED version
+# (``serve_config.overrides.materialization``). The legacy
+# ``info['lakehouse_materialization']`` key mirrors that serve choice.
 LAKEHOUSE_MATERIALIZATIONS: Tuple[str, ...] = ("table", "view")
-DEFAULT_LAKEHOUSE_MATERIALIZATION = "table"
+DEFAULT_LAKEHOUSE_MATERIALIZATION = "view"
 
 
 def normalize_graph_backend(value: Optional[str]) -> str:
@@ -68,7 +72,7 @@ def is_graphless_backend(value: Optional[str]) -> bool:
 
 
 def normalize_lakehouse_materialization(value: Optional[str]) -> str:
-    """Return a valid Lakehouse materialization mode, defaulting to ``table``."""
+    """Return a valid Lakehouse materialization mode, defaulting to ``view``."""
     v = (value or "").strip().lower()
     return v if v in LAKEHOUSE_MATERIALIZATIONS else DEFAULT_LAKEHOUSE_MATERIALIZATION
 
@@ -399,21 +403,32 @@ class GraphDBFactory:
         """Triple-store backend of the build plane (always ``databricks``)."""
         return "databricks"
 
-    @staticmethod
+    @classmethod
     def resolve_lakehouse_materialization(
-        domain: Any, settings: Optional[Any] = None
+        cls, domain: Any, settings: Optional[Any] = None
     ) -> str:
-        """Return how this domain's ``…_data`` relation must be built.
+        """Effective shape of ``…_data``: ``view`` unless served as a Delta table.
 
-        ``view`` or ``table`` per the version's build mode (an ontology-only
-        version is never built; ``table`` is the neutral default).
+        Prepare always leaves the graph virtual. ``table`` only once a PUBLISHED
+        version has been served online by the Lakehouse backend with the
+        ``table`` materialization (see :meth:`resolve_serve_materialization`).
         """
-        try:
-            mode = GraphDBFactory.resolve_build_mode(domain)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Could not read build mode: %s", exc)
-            return DEFAULT_LAKEHOUSE_MATERIALIZATION
-        return mode if mode in LAKEHOUSE_MATERIALIZATIONS else DEFAULT_LAKEHOUSE_MATERIALIZATION
+        info = cls._domain_info(domain)
+        status = str(info.get("status") or "DRAFT")
+        if (
+            status == "PUBLISHED"
+            and serve_state_from_row(info, status)["serve_status"] == SERVE_ONLINE
+            and cls.resolve_serve_target(domain)[0] == "lakehouse"
+            and cls.resolve_serve_materialization(domain) == "table"
+        ):
+            return "table"
+        return DEFAULT_LAKEHOUSE_MATERIALIZATION
+
+    @classmethod
+    def resolve_serve_materialization(cls, domain: Any) -> str:
+        """``view`` | ``table`` — shape the Lakehouse serve gives a published graph."""
+        cfg = normalize_domain_backend_info(cls._domain_info(domain))["serve_config"]
+        return serve_materialization(cfg)
 
     @staticmethod
     def _resolve_graph_engine_config(

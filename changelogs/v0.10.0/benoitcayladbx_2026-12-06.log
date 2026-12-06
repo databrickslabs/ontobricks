@@ -1,0 +1,70 @@
+## Prepare / Serve redesign — Serve page, virtual Prepare, Build renamed Prepare (2026-12-06)
+
+### Context
+Follow-up to the Lakehouse build / pluggable serve work ("I see no difference in
+the UI"). The graph is always prepared virtually in the Lakehouse; everything that
+copies or caches data (Delta materialization, search-cache companions) now belongs
+to Serve. A new **Context → Serve** page holds the backend configuration that used
+to live under Configuration → Backend, and **Build** is renamed **Prepare**.
+
+### Changes
+1. `src/back/core/graphdb/serve_config.py` — `BUILD_MODES = ("view", "none")` (the
+   `table` build mode is gone, legacy `table` is coerced to `view`); new
+   `SERVE_MATERIALIZATIONS` + `serve_materialization()`; the Lakehouse serve
+   override `materialization` (`view` | `table`, Lakehouse only) is validated;
+   `apply_backend_update` now drops a stale `table` override when the legacy
+   `lakehouse_materialization` goes back to `view` (the user could not untick
+   "materialize" before).
+2. `src/back/core/graphdb/GraphDBFactory.py`, `src/back/objects/domain/Domain.py`,
+   `src/back/objects/session/DomainSession.py` — `resolve_lakehouse_materialization`
+   returns the effective shape (table only when PUBLISHED + online + Lakehouse +
+   serve materialization `table`); new `resolve_serve_materialization`; legacy keys
+   are exported from the serve config.
+3. `src/back/core/graphdb/delta/BuildPipeline.py`, `delta/Builder.py` — Prepare is
+   always virtual (`…_data` is a pass-through VIEW); 5-step pipeline, no adjacency /
+   OPTIMIZE; new `Builder.shape_data_relation(mode)` used at Serve.
+4. `src/back/core/graphdb/serve/ServePipeline.py` — Lakehouse serve applies the
+   materialization (view or Delta table) then rebuilds the search companions.
+5. `src/back/core/graphdb/SearchCachePolicy.py` — the cache is only read once the
+   version is PUBLISHED (non-PUBLISHED reads use the live virtual graph).
+6. `src/back/objects/registry/collab/ServePublication.py` — `needs_serve_run`:
+   Lakehouse publishes run an async ServeRun when materialization is `table` or
+   the cache is enabled.
+7. `src/back/core/graph_analysis/preflight.py`, `metrics/JobMetrics.py` — messages
+   point to Knowledge Graph → Prepare.
+8. New `src/front/templates/partials/domain/_domain_serve.html` and
+   `src/front/static/domain/js/domain-serve.js`; `domain.html`, `menu_config.json`,
+   `_domain_information.html`, `domain-information.js`, `domain-review-serve.js`,
+   `_domain_review.html` — Context → Serve page (backend cards, Neo4j connection,
+   Lakehouse serving with optional Delta copy, search cache, serve state and
+   Refresh serve); the backend panel moved out of Configuration → Identity.
+9. `src/front/static/domain/js/domain.js`, `src/front/static/global/js/navbar.js` —
+   save payload: `lakehouse_materialization` only for the Lakehouse backend,
+   `build_mode` is `none` or `view`.
+10. `src/front/templates/partials/dtwin/_query_build.html`, `_build_more_actions.html`,
+    `_query_databricks_build.html`, `_query_insights.html`, `dtwin.html`,
+    `query-databricks-build.js`, `query-sync.js`, `query-analytics.js`,
+    `domain-runs.js`, `help_modal.html` — Build renamed Prepare; cache tab/buttons
+    removed from Prepare; `query-build-cache.js` removed.
+11. Tests: new `test_serve_page_contract.py`, `test_builder_shape_data_relation.py`,
+    cache-gating tests in `test_graph_access_search_cache_policy.py`, toggle-back
+    test in `test_serve_config.py`; obsolete table-build / adjacency /
+    cache-tab tests rewritten or removed; front contract tests pointed at the new
+    Serve partial and Prepare wording.
+12. Docs: `README.md`, `docs/user-guide.md`, `docs/architecture.md`,
+    `docs/backend.md`, `docs/advanced_features.md` (Prepare vs Serve model, new
+    menu locations).
+
+### Notes
+- New domains still default to the Lakebase serve backend (unchanged).
+- Serve → Lakehouse is virtual by default; the optional Delta copy replaces the
+  former build-time "Materialized Graph" mode.
+
+### Modified files
+See `git status` of the commit (back: graphdb, registry, objects; front: domain /
+dtwin templates and JS; tests; docs; changelog).
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13547 passed, 335 skipped,
+8 deselected, 1 xfailed, 0 failures (includes `tests/units/api/test_routes.py`,
+90 passed).

@@ -14,6 +14,7 @@ from back.core.errors import InfrastructureError, ValidationError
 from back.core.graphdb.serve.LakebaseServeTarget import LakebaseServeTarget
 from back.core.graphdb.serve.Neo4jServeTarget import Neo4jServeTarget
 from back.core.graphdb.serve.ServeContext import ServeContext
+from back.core.graphdb.serve_config import serve_materialization
 from back.core.graphdb.serve._companions import rebuild_companions
 from back.core.logging import get_logger
 
@@ -110,9 +111,24 @@ class ServePipeline:
             raise InfrastructureError("The Lakehouse graph store is not available")
         graph_view = builder.graph_view_fqn()
         if not graph_view or not store.table_exists(graph_view):
-            raise ValidationError("The Lakehouse graph has not been built yet — run Build first")
+            raise ValidationError("The Lakehouse graph has not been built yet — run Prepare first")
         ctx.store = store
-        ctx.report(60, "Refreshing search companions…")
+
+        materialization = serve_materialization({"overrides": self._overrides})
+        ctx.report(
+            30,
+            "Materializing the graph into a Delta table…"
+            if materialization == "table"
+            else "Keeping the graph virtual (no copy)…",
+        )
+        builder.shape_data_relation(materialization)
+        ctx.check_cancelled()
+
+        ctx.report(70, "Refreshing search companions…")
         rebuilt = rebuild_companions(ctx)
         ctx.report(100, "Serve complete")
-        return {"backend": "lakehouse", "companions_rebuilt": rebuilt}
+        return {
+            "backend": "lakehouse",
+            "materialization": materialization,
+            "companions_rebuilt": rebuilt,
+        }

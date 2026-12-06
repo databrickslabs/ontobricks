@@ -1,11 +1,14 @@
-"""Build-mode / serve-config model for the *Lakehouse build + Serve* design.
+"""Build-mode / serve-config model for the *Lakehouse prepare + Serve* design.
 
-Two orthogonal per-domain settings replace the legacy ``graph_backend``:
+Two per-domain settings replace the legacy ``graph_backend``:
 
-* ``info.build_mode`` — how the Lakehouse (Unity Catalog) graph is built:
-  ``table`` (materialized), ``view`` (virtual) or ``none`` (ontology-only).
+* ``info.build_mode`` — how the Lakehouse (Unity Catalog) graph is *prepared*:
+  always ``view`` (virtual, never materialized) or ``none`` (ontology-only).
+  ``none`` is derived from — and kept in sync with — the ``none`` serve backend.
 * ``info.serve_config`` — where PUBLISHED reads are served from:
-  ``{"backend": lakehouse|lakebase|neo4j|none, "overrides": {...}}``.
+  ``{"backend": lakehouse|lakebase|neo4j|none, "overrides": {...}}``. The
+  ``lakehouse`` backend stays virtual unless its ``materialization`` override
+  asks for a Delta table.
 
 ``overrides`` only ever holds **non-secret** keys from a strict per-backend
 allowlist; empty values inherit the global ``Settings → Back end`` config.
@@ -21,15 +24,22 @@ from typing import Any, Dict, Mapping, Tuple
 
 from back.core.errors import ValidationError
 
-BUILD_MODES: Tuple[str, ...] = ("table", "view", "none")
-DEFAULT_BUILD_MODE = "table"
+BUILD_MODES: Tuple[str, ...] = ("view", "none")
+DEFAULT_BUILD_MODE = "view"
+# ``table`` was a build mode before the Lakehouse build became always virtual;
+# it is still accepted on input and coerced to ``view``.
+_LEGACY_BUILD_MODES: Tuple[str, ...] = ("table", "view", "none")
+
+# Shape of ``…_data`` when the Lakehouse backend serves a PUBLISHED version.
+SERVE_MATERIALIZATIONS: Tuple[str, ...] = ("view", "table")
+DEFAULT_SERVE_MATERIALIZATION = "view"
 
 SERVE_BACKENDS: Tuple[str, ...] = ("lakehouse", "lakebase", "neo4j", "none")
 DEFAULT_SERVE_BACKEND = "lakehouse"
 
 # Strict allowlist of non-secret override keys per serving backend.
 SERVE_OVERRIDE_KEYS: Dict[str, Tuple[str, ...]] = {
-    "lakehouse": ("warehouse_id", "use_sea", "search_cache"),
+    "lakehouse": ("warehouse_id", "use_sea", "search_cache", "materialization"),
     "lakebase": (
         "lakebase_branch",
         "database",
@@ -98,7 +108,36 @@ def validate_serve_config(serve_config: Mapping[str, Any]) -> Dict[str, Any]:
     if backend == "neo4j" and "connection" not in overrides:
         raise ValidationError("Neo4j serving requires a named 'connection' override")
 
+    if "materialization" in overrides:
+        mat = str(overrides["materialization"]).strip().lower()
+        if mat not in SERVE_MATERIALIZATIONS:
+            raise ValidationError(
+                f"Unknown materialization {mat!r}; expected one of "
+                f"{SERVE_MATERIALIZATIONS}"
+            )
+        overrides["materialization"] = mat
+
     return {"backend": backend, "overrides": overrides}
+
+
+def serve_materialization(serve_config: Mapping[str, Any]) -> str:
+    """``view`` | ``table`` — how the Lakehouse backend shapes ``…_data`` when serving."""
+    overrides = (serve_config or {}).get("overrides") or {}
+    mat = str(overrides.get("materialization") or "").strip().lower()
+    return mat if mat in SERVE_MATERIALIZATIONS else DEFAULT_SERVE_MATERIALIZATION
+
+
+def _coerce_build_mode(raw: Any) -> str:
+    """``view`` | ``none``; the removed ``table`` mode and junk become ``view``."""
+    mode = str(raw or "").strip().lower()
+    return "none" if mode == "none" else DEFAULT_BUILD_MODE
+
+
+def _reconcile(mode: str, cfg: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    """Keep ``build_mode`` and the serve backend consistent about *ontology-only*."""
+    if mode == "none" or cfg.get("backend") == "none":
+        return "none", {"backend": "none", "overrides": {}}
+    return DEFAULT_BUILD_MODE, cfg
 
 
 def _legacy_backend_info(info: Mapping[str, Any]) -> Tuple[str, Dict[str, Any]]:
@@ -107,17 +146,17 @@ def _legacy_backend_info(info: Mapping[str, Any]) -> Tuple[str, Dict[str, Any]]:
     legacy = legacy if legacy in _LEGACY_BACKEND_MAP else _LEGACY_DEFAULT_BACKEND
     backend = _LEGACY_BACKEND_MAP[legacy]
 
-    if legacy == "none":
-        build_mode = "none"
-    elif legacy == "databricks":
-        mat = str(info.get("lakehouse_materialization") or "").strip().lower()
-        build_mode = mat if mat in ("table", "view") else DEFAULT_BUILD_MODE
-    else:
-        build_mode = DEFAULT_BUILD_MODE
-
     overrides: Dict[str, Any] = {}
     if legacy == "neo4j" and not _is_empty(info.get("neo4j_connection")):
         overrides["connection"] = info["neo4j_connection"]
+    if legacy == "databricks":
+        # A Lakehouse domain that opted into a materialized graph keeps it, now
+        # as the Serve materialization.
+        mat = str(info.get("lakehouse_materialization") or "").strip().lower()
+        if mat == "table":
+            overrides["materialization"] = "table"
+
+    build_mode = "none" if legacy == "none" else DEFAULT_BUILD_MODE
     return build_mode, {"backend": backend, "overrides": overrides}
 
 
@@ -132,8 +171,7 @@ def normalize_domain_backend_info(info: Mapping[str, Any]) -> Dict[str, Any]:
     build_mode, serve_cfg = _legacy_backend_info(out)
 
     if out.get("build_mode") is not None:
-        mode = str(out["build_mode"] or "").strip().lower()
-        build_mode = mode if mode in BUILD_MODES else DEFAULT_BUILD_MODE
+        build_mode = _coerce_build_mode(out["build_mode"])
 
     if out.get("serve_config") is not None:
         cfg = out["serve_config"] or {}
@@ -145,6 +183,7 @@ def normalize_domain_backend_info(info: Mapping[str, Any]) -> Dict[str, Any]:
             "overrides": dict(cfg.get("overrides") or {}),
         }
 
+    build_mode, serve_cfg = _reconcile(build_mode, serve_cfg)
     out["build_mode"] = build_mode
     out["serve_config"] = serve_cfg
     return out
@@ -166,7 +205,11 @@ def legacy_keys_for(build_mode: str, serve_config: Mapping[str, Any]) -> Dict[st
     overrides = (serve_config or {}).get("overrides") or {}
     return {
         "graph_backend": graph_backend,
-        "lakehouse_materialization": "view" if build_mode == "view" else "table",
+        "lakehouse_materialization": (
+            serve_materialization(serve_config)
+            if graph_backend == "databricks"
+            else DEFAULT_SERVE_MATERIALIZATION
+        ),
         "neo4j_connection": (
             str(overrides.get("connection") or "") if graph_backend == "neo4j" else ""
         ),
@@ -194,20 +237,29 @@ def apply_backend_update(info: Dict[str, Any], data: Mapping[str, Any]) -> None:
         merged.update({k: data[k] for k in _LEGACY_KEYS if k in data})
         mode, legacy_cfg = _legacy_backend_info(merged)
         if legacy_cfg["backend"] == cfg["backend"]:
-            # Same target: keep the overrides chosen at Publish.
-            legacy_cfg["overrides"] = {**cfg["overrides"], **legacy_cfg["overrides"]}
+            # Same target: keep the overrides chosen at Publish — except the
+            # Lakehouse materialization, which the legacy key owns (an absent
+            # ``table`` means the user went back to the virtual graph).
+            kept = {**cfg["overrides"], **legacy_cfg["overrides"]}
+            if (
+                legacy_cfg["backend"] == "lakehouse"
+                and "materialization" not in legacy_cfg["overrides"]
+            ):
+                kept.pop("materialization", None)
+            legacy_cfg["overrides"] = kept
         cfg = legacy_cfg
 
     if data.get("build_mode") is not None:
         raw = str(data["build_mode"]).strip().lower()
-        if raw not in BUILD_MODES:
+        if raw not in _LEGACY_BUILD_MODES:
             raise ValidationError(
                 f"Unknown build mode {raw!r}; expected one of {BUILD_MODES}"
             )
-        mode = raw
+        mode = _coerce_build_mode(raw)
     if data.get("serve_config") is not None:
         cfg = validate_serve_config(data["serve_config"])
 
+    mode, cfg = _reconcile(mode, cfg)
     info["build_mode"] = mode
     info["serve_config"] = cfg
     info.update(legacy_keys_for(mode, cfg))

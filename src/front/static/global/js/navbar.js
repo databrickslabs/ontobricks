@@ -862,17 +862,14 @@ function buildDomainInfoPayload() {
         neo4j_connection: graphBackendEl
             ? (graphBackendEl.value === 'neo4j' && neo4jConnEl ? neo4jConnEl.value : '')
             : undefined,
-        // The Lakehouse build runs for every backend (the backend only decides
-        // where a PUBLISHED version is served from), so the access type applies
-        // whenever the version has a graph at all.
+        // Preparing is always virtual; the Lakehouse serving mode (virtual or
+        // Delta copy) only applies when the Lakehouse is the serve backend.
         lakehouse_materialization: graphBackendEl
-            ? (graphBackendEl.value !== 'none' && materializationEl
+            ? (graphBackendEl.value === 'databricks' && materializationEl
                 ? materializationEl.value : 'view')
             : undefined,
         build_mode: graphBackendEl
-            ? (graphBackendEl.value === 'none'
-                ? 'none'
-                : (materializationEl && materializationEl.value === 'view' ? 'view' : 'table'))
+            ? (graphBackendEl.value === 'none' ? 'none' : 'view')
             : undefined,
         graph_cache_enabled: (function () {
             const backend = graphBackendEl ? graphBackendEl.value : '';

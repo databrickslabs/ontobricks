@@ -27,6 +27,7 @@ SECTION_INVENTORY = {
     "domain.html": {
         "home",
         "information",
+        "serve",
         "metadata",
         "validation",
         "review",
@@ -98,6 +99,7 @@ SECTION_INVENTORY = {
 # flow rather than inheriting the direct-child card stretch/overflow contract.
 STRETCH_PARTIALS = (
     "partials/domain/_domain_information.html",
+    "partials/domain/_domain_serve.html",
     "partials/domain/_domain_metadata.html",
     "partials/domain/_domain_validation.html",
     "partials/domain/_domain_review.html",

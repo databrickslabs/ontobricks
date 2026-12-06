@@ -15,8 +15,10 @@ RUNS_JS = (ROOT / "src/front/static/domain/js/domain-runs.js").read_text(encodin
 
 
 def test_objects_tab_and_pane_follow_cache():
-    assert BUILD_HTML.index('id="buildTabObjectsBtn"') > BUILD_HTML.index('id="buildTabCacheBtn"')
-    assert BUILD_HTML.index('id="buildPaneObjects"') > BUILD_HTML.index('id="buildPaneCache"')
+    assert 'id="buildTabCacheBtn"' not in BUILD_HTML
+    assert 'id="buildPaneCache"' not in BUILD_HTML
+    assert BUILD_HTML.index('id="buildTabObjectsBtn"') > BUILD_HTML.index('id="buildTabRunsBtn"')
+    assert BUILD_HTML.index('id="buildPaneObjects"') > BUILD_HTML.index('id="buildPaneRuns"')
     assert "partials/dtwin/_build_objects.html" in BUILD_HTML
 
 

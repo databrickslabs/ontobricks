@@ -23,7 +23,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_information.html"
+INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_serve.html"
 INFO_JS = REPO_ROOT / "src/front/static/domain/js/domain-information.js"
 DOMAIN_JS = REPO_ROOT / "src/front/static/domain/js/domain.js"
 NAVBAR_JS = REPO_ROOT / "src/front/static/global/js/navbar.js"
@@ -77,9 +77,9 @@ class TestThePicker:
         assert "d-none" not in _render_picker(graph_backend="databricks")
 
     @pytest.mark.parametrize("backend", ["lakebase", "neo4j"])
-    def test_the_section_is_shown_for_every_backend_with_a_graph(self, backend):
-        """The graph is always built on the Lakehouse, whatever serves it."""
-        assert "d-none" not in _render_picker(graph_backend=backend)
+    def test_the_section_is_hidden_for_the_external_serve_backends(self, backend):
+        """Preparing is always virtual; only Lakehouse serving can copy to Delta."""
+        assert "d-none" in _render_picker(graph_backend=backend)
 
     def test_the_section_is_hidden_for_ontology_only_domains(self):
         assert "d-none" in _render_picker(graph_backend="none")
@@ -91,12 +91,12 @@ class TestThePicker:
         assert '<option value="view" selected' in rendered
         assert '<option value="table" selected' not in rendered
 
-    def test_the_section_is_labelled_access_type(self):
+    def test_the_section_is_labelled_lakehouse_serving(self):
         html = _read(INFO_HTML)
         block_start = html.index(f'id="{SECTION_ID}"')
-        block = html[block_start : block_start + 1600]
-        assert "Access type" in block
-        assert "Materialized Graph" in block
+        block = html[block_start : block_start + 1800]
+        assert "Lakehouse serving" in block
+        assert "Materialize into a Delta table" in block
         assert "Virtual Graph (no copy)" in block
 
     def test_the_default_selection_is_views_only(self):
@@ -134,11 +134,11 @@ class TestTheToggleIsWired:
             in js
         )
 
-    def test_the_toggle_hides_the_section_only_for_ontology_only(self):
+    def test_the_toggle_shows_the_section_only_for_lakehouse_serving(self):
         body = _function_body(
             _read(INFO_JS), "function toggleLakehouseMaterializationSection()", span=400
         )
-        assert "'none'" in body
+        assert "'databricks'" in body
         assert "d-none" in body
 
     def test_the_toggle_also_runs_on_init_and_after_rehydration(self):
@@ -195,7 +195,7 @@ class TestThePagesNameTheObjectCorrectly:
         # The label must be addressable for the JS to rewrite it.
         assert 'id="dbxBuildDataTableLabel"' in html
         assert "'Target view'" in js
-        assert "'Target Delta table'" in js
+        assert "'Served Delta table'" in js
 
     def test_the_build_page_status_card_adapts_to_the_mode(self):
         js = _read(BUILD_JS)
@@ -205,7 +205,7 @@ class TestThePagesNameTheObjectCorrectly:
 
 
 class TestTheBuildPageNamesTheStorageKind:
-    """Knowledge Graph → Build must say which of the two objects it builds.
+    """Knowledge Graph → Prepare must say which of the two objects it shows.
 
     Same FQN, very different cost and freshness: a materialized copy is a
     point-in-time snapshot refreshed only by a build, a view is always live.
@@ -238,16 +238,16 @@ class TestTheBuildPageNamesTheStorageKind:
         body = _function_body(
             _read(BUILD_JS), "function _applyDbxStorageKind(", span=2600
         )
-        assert "Expose mapped triples through a governed Unity Catalog view" in body
-        assert "Materialize mapped triples into a governed Delta table" in body
+        assert "mapped triples exposed through a governed Unity Catalog view" in body
+        assert "mapped triples copied into a governed Delta table" in body
 
     def test_the_note_explains_what_a_build_actually_does(self):
         body = _function_body(
             _read(BUILD_JS), "function _applyDbxStorageKind(", span=2600
         )
-        assert "Build refreshes the gateway definition" in body
+        assert "Prepare refreshes the gateway definition" in body
         assert "Inferred triples keep their own Delta table" in body
-        assert "point-in-time snapshot" in body
+        assert "point-in-time copy" in body
 
     def test_the_badge_uses_a_stylesheet_class_not_an_inline_size(self):
         """`.cursor/11-frontend-design` forbids inline style on templates."""

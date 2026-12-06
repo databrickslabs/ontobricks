@@ -230,7 +230,7 @@ class TestSessionExport:
 
         out = _export_domain_info(domain)
 
-        assert out["build_mode"] == "table"
+        assert out["build_mode"] == "view"
         assert out["serve_config"] == {
             "backend": "neo4j",
             "overrides": {"connection": "prod"},

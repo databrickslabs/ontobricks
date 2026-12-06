@@ -60,16 +60,23 @@ def test_a_view_only_domain_is_reported_as_such(api_client, domain_session):
     assert payload["materialization"] == "view"
 
 
-def test_a_materialized_domain_is_reported_as_such(api_client, domain_session):
+def test_a_draft_is_virtual_even_when_a_table_is_requested(api_client, domain_session):
+    """Prepare never copies: the table is only built when the version is served."""
     payload = _info(api_client, _configure(domain_session, "table"))
-    assert payload["materialization"] == "table"
+    assert payload["materialization"] == "view"
 
 
-def test_the_field_defaults_to_table_when_missing(api_client, domain_session):
-    """A domain saved before the option existed must not look view-only."""
+def test_a_served_table_domain_is_reported_as_materialized(api_client, domain_session):
+    session = _configure(domain_session, "table")
+    session.info["status"] = "PUBLISHED"
+    session.info["serve_status"] = "online"
+    assert _info(api_client, session)["materialization"] == "table"
+
+
+def test_the_field_defaults_to_view_when_missing(api_client, domain_session):
     session = _configure(domain_session)
     session.info.pop("lakehouse_materialization", None)
-    assert _info(api_client, session)["materialization"] == "table"
+    assert _info(api_client, session)["materialization"] == "view"
 
 
 def test_a_new_domain_defaults_to_view(api_client, domain_session):
@@ -77,11 +84,11 @@ def test_a_new_domain_defaults_to_view(api_client, domain_session):
     assert _info(api_client, _configure(domain_session))["materialization"] == "view"
 
 
-def test_a_non_lakehouse_domain_is_never_view_only(api_client, domain_session):
-    """Its ..._data is still materialized, whatever lingers in ``info``."""
+def test_a_non_lakehouse_domain_keeps_a_virtual_build(api_client, domain_session):
+    """The Prepare phase is virtual whatever the serve backend is."""
     payload = _info(
-        api_client, _configure(domain_session, "view", backend="lakebase")
+        api_client, _configure(domain_session, "table", backend="lakebase")
     )
     # The build always runs on the Lakehouse; Lakebase is only a serve target.
     assert payload["triple_store_backend"] == "databricks"
-    assert payload["materialization"] == "table"
+    assert payload["materialization"] == "view"

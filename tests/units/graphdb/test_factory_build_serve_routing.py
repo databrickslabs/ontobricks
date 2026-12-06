@@ -26,7 +26,7 @@ class TestBuildMode:
     @pytest.mark.parametrize(
         "info,expected",
         [
-            ({"graph_backend": "lakebase"}, "table"),
+            ({"graph_backend": "lakebase"}, "view"),
             ({"graph_backend": "databricks", "lakehouse_materialization": "view"}, "view"),
             ({"graph_backend": "none"}, "none"),
             ({"build_mode": "view"}, "view"),

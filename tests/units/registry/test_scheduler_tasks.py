@@ -194,13 +194,13 @@ class TestAnalyticsExecutor:
 
         with patch(
             "back.core.graph_analysis.analytics_job_status",
-            return_value=(False, "Run Knowledge Graph → Build to materialise it"),
+            return_value=(False, "Run Knowledge Graph → Prepare to expose it"),
         ), patch.object(DigitalTwin, "run_metrics_task") as run_metrics:
             with pytest.raises(ValidationError) as exc:
                 analytics.run(_ctx())
 
         run_metrics.assert_not_called()
-        assert "Build" in str(exc.value)
+        assert "Prepare" in str(exc.value)
 
 
 class TestReasoningExecutor:

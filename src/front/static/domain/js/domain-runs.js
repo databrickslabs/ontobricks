@@ -229,13 +229,11 @@ function showAnalyticsRunDetails(idx) {
 
 window.showAnalyticsRunDetails = showAnalyticsRunDetails;
 
-// ---- Build page tabs (Build | Runs | Inferred | Cache | Objects) -----------------
-// Header actions (Refresh / Purge / Build) stay visible on every tab.
-// Refresh cache lives inside the Cache tab.
+// ---- Prepare page tabs (Prepare | Runs | Overrides | Objects) --------------------
+// Header actions (Refresh / Purge / Prepare) stay visible on every tab.
 
 function _normalizeBuildPageTab(tab) {
-    if (tab === 'runs' || tab === 'inferred' || tab === 'cache'
-        || tab === 'objects') return tab;
+    if (tab === 'runs' || tab === 'inferred' || tab === 'objects') return tab;
     return 'build';
 }
 
@@ -263,7 +261,6 @@ function _showBuildPageTab(name) {
     const btnId = ({
         runs: 'buildTabRunsBtn',
         inferred: 'buildTabInferredBtn',
-        cache: 'buildTabCacheBtn',
         objects: 'buildTabObjectsBtn',
         build: 'buildTabBuildBtn',
     })[tab];
@@ -284,9 +281,6 @@ function _initBuildPageTabs() {
     );
     document.getElementById('buildTabInferredBtn')?.addEventListener(
         'shown.bs.tab', () => _syncBuildPageTab('inferred'),
-    );
-    document.getElementById('buildTabCacheBtn')?.addEventListener(
-        'shown.bs.tab', () => _syncBuildPageTab('cache'),
     );
     document.getElementById('buildTabObjectsBtn')?.addEventListener(
         'shown.bs.tab', () => _syncBuildPageTab('objects'),

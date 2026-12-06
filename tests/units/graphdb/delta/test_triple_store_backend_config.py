@@ -58,39 +58,49 @@ class TestPerDomainResolution:
 
 
 class TestLakehouseMaterialization:
-    """``…_data`` is a copy unless a Lakehouse domain asked otherwise."""
+    """Prepare is virtual; only a served Lakehouse *table* makes ``…_data`` a copy."""
 
     def test_allowed_modes(self):
         assert set(LAKEHOUSE_MATERIALIZATIONS) == {"table", "view"}
 
-    def test_normalize_defaults_to_table(self):
-        assert normalize_lakehouse_materialization(None) == "table"
-        assert normalize_lakehouse_materialization("") == "table"
-        assert normalize_lakehouse_materialization("materialized") == "table"
+    def test_normalize_defaults_to_view(self):
+        assert normalize_lakehouse_materialization(None) == "view"
+        assert normalize_lakehouse_materialization("") == "view"
+        assert normalize_lakehouse_materialization("materialized") == "view"
 
     def test_normalize_case_insensitive(self):
-        assert normalize_lakehouse_materialization(" VIEW ") == "view"
+        assert normalize_lakehouse_materialization(" TABLE ") == "table"
 
-    def _domain(self, backend, materialization=None):
+    def _domain(self, backend, materialization=None, **extra):
         d = MagicMock()
-        d.info = {"graph_backend": backend}
+        d.info = {"graph_backend": backend, **extra}
         if materialization is not None:
             d.info["lakehouse_materialization"] = materialization
         return d
 
-    def test_lakehouse_honours_view_only(self):
-        d = self._domain("databricks", "view")
+    def test_draft_lakehouse_is_always_virtual(self):
+        d = self._domain("databricks", "table")
         assert GraphDBFactory.resolve_lakehouse_materialization(d) == "view"
 
-    def test_lakehouse_defaults_to_table(self):
-        d = self._domain("databricks")
+    def test_served_lakehouse_table_is_a_copy(self):
+        d = self._domain(
+            "databricks", "table", status="PUBLISHED", serve_status="online"
+        )
         assert GraphDBFactory.resolve_lakehouse_materialization(d) == "table"
+        assert GraphDBFactory.resolve_serve_materialization(d) == "table"
 
-    def test_other_backends_ignore_the_setting(self):
-        """Their graph is not what analytics reads, so the snapshot is mandatory."""
+    def test_served_lakehouse_view_stays_virtual(self):
+        d = self._domain(
+            "databricks", "view", status="PUBLISHED", serve_status="online"
+        )
+        assert GraphDBFactory.resolve_lakehouse_materialization(d) == "view"
+
+    def test_other_backends_keep_the_data_virtual(self):
         for backend in ("lakebase", "neo4j"):
-            d = self._domain(backend, "view")
-            assert GraphDBFactory.resolve_lakehouse_materialization(d) == "table"
+            d = self._domain(
+                backend, "table", status="PUBLISHED", serve_status="online"
+            )
+            assert GraphDBFactory.resolve_lakehouse_materialization(d) == "view"
 
 
 class TestEffectiveGraphQueryTable:

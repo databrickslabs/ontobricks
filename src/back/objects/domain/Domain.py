@@ -49,6 +49,7 @@ from back.core.helpers import (
 from back.core.graphdb.serve_config import (
     apply_backend_update,
     normalize_domain_backend_info,
+    serve_materialization,
 )
 from back.core.logging import get_logger
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
@@ -542,14 +543,12 @@ class Domain:
                 self._s.info.get("graph_backend")
             ),
             "neo4j_connection": str(self._s.info.get("neo4j_connection", "") or "").strip(),
-            # The Lakehouse build happens for every backend: report the
-            # effective build mode (``table`` / ``view``) as the access type.
+            # Prepare is always virtual; the legacy key mirrors the Lakehouse
+            # *serve* materialization (``view`` unless a table was requested).
             "lakehouse_materialization": (
-                normalized["build_mode"]
-                if normalized["build_mode"] in ("table", "view")
-                else self._coerce_lakehouse_materialization(
-                    self._s.info.get("lakehouse_materialization")
-                )
+                serve_materialization(normalized["serve_config"])
+                if normalized["serve_config"]["backend"] == "lakehouse"
+                else "view"
             ),
             "build_mode": normalized["build_mode"],
             "serve_config": normalized["serve_config"],
@@ -583,17 +582,6 @@ class Domain:
         from back.core.graphdb.GraphDBFactory import normalize_graph_backend
 
         return normalize_graph_backend(raw if isinstance(raw, str) else None)
-
-    @staticmethod
-    def _coerce_lakehouse_materialization(raw: Any) -> str:
-        """Normalise the Lakehouse materialization mode (default ``table``)."""
-        from back.core.graphdb.GraphDBFactory import (
-            normalize_lakehouse_materialization,
-        )
-
-        return normalize_lakehouse_materialization(
-            raw if isinstance(raw, str) else None
-        )
 
     def get_knowledge_pages_selection(self) -> list:
         """Return the curated Knowledge Pages selection for this domain."""

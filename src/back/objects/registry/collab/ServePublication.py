@@ -27,6 +27,7 @@ from back.core.errors import (
 from back.core.graphdb.serve_config import (
     apply_backend_update,
     normalize_domain_backend_info,
+    serve_materialization,
     validate_serve_config,
 )
 from back.core.graphdb.serve_state import (
@@ -35,6 +36,7 @@ from back.core.graphdb.serve_state import (
     SERVE_SERVING,
     serve_state_from_row,
 )
+from back.core.graphdb.SearchCachePolicy import SearchCachePolicy
 from back.core.logging import get_logger
 from back.objects.registry.RegistryService import RegistryService
 from back.objects.registry.registry_cache import invalidate_registry_cache
@@ -117,6 +119,7 @@ class ServePublication:
         build_mode, backend, overrides = ServePublication.persist_target(
             svc, session_mgr, folder, version, data, serve_config
         )
+        info_cfg = data.get("info") or {}
         meta = {**meta, "serve_backend": backend}
         email = ReviewService._email(request)
 
@@ -135,7 +138,7 @@ class ServePublication:
                 user_role=user_role, user_domain_role=user_domain_role,
             )
 
-        if build_mode == "none" or backend in ("none", "lakehouse"):
+        if not ServePublication.needs_serve_run(info_cfg, build_mode, backend, overrides):
             _finish()
             return _detail()
 
@@ -150,6 +153,28 @@ class ServePublication:
         detail = _detail()
         detail["serve_task_id"] = task_id
         return detail
+
+    @staticmethod
+    def needs_serve_run(
+        info: Dict[str, Any], build_mode: str, backend: str, overrides: Dict[str, Any]
+    ) -> bool:
+        """Whether publishing must run an asynchronous Serve first.
+
+        Lakebase / Neo4j always project the graph. The in-place Lakehouse
+        backend only needs a run to copy the graph into a Delta table or to
+        build the search-cache companions; a virtual, cache-less Lakehouse
+        serve is just a status flip.
+        """
+        if build_mode == "none" or backend == "none":
+            return False
+        if backend != "lakehouse":
+            return True
+        if serve_materialization({"overrides": overrides}) == "table":
+            return True
+        raw = (overrides or {}).get("search_cache")
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            raw = info.get("graph_cache_enabled")
+        return SearchCachePolicy.normalize_graph_cache_enabled(raw)
 
     @staticmethod
     def refresh(

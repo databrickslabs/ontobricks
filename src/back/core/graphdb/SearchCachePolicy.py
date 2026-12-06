@@ -1,7 +1,7 @@
 """Per-domain search-cache policy for Lakehouse and Lakebase companions.
 
-Companions (adjacency, entity-search, props) are snapshots rebuilt on
-Knowledge Graph build / Refresh cache. This class decides whether a read
+Companions (adjacency, entity-search, props) are snapshots rebuilt at Serve
+(and on Refresh cache once a version is served). This class decides whether a read
 may use them (``auto``), must use them (``force_on``), or must hit live SPO
 (``force_off``). Request ``cache`` always wins over the domain switch.
 """
@@ -122,6 +122,11 @@ class SearchCachePolicy:
             return "force_off"
 
         info = SearchCachePolicy._domain_info(domain)
+        # The cache is a Serve concern: until a version is served (PUBLISHED),
+        # reads hit the live virtual graph.
+        status = str(info.get("status") or "").upper()
+        if status and status != "PUBLISHED":
+            return "force_off"
         enabled = SearchCachePolicy.normalize_graph_cache_enabled(
             info.get("graph_cache_enabled")
         )

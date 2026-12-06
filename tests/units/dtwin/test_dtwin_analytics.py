@@ -89,7 +89,7 @@ def test_an_unresolvable_source_fails_before_any_job_is_launched(domain, monkeyp
             )
 
     # The remedy has to be the one action the user can actually take.
-    assert "Build" in str(excinfo.value.detail)
+    assert "Prepare" in str(excinfo.value.detail)
     build.assert_not_called()
 
 
@@ -118,13 +118,13 @@ def test_compute_raises_when_the_source_is_missing(monkeypatch):
     """Hard fail — a thinner KPI set is what this work removed."""
     monkeypatch.setattr(
         "back.core.graph_analysis.resolve_analytics_source",
-        lambda d, s: ("", "Run Knowledge Graph → Build first"),
+        lambda d, s: ("", "Run Knowledge Graph → Prepare first"),
     )
     with pytest.raises(InfrastructureError) as exc:
         DigitalTwin(_fake_domain()).compute_graph_metrics(
             "cat.sch.graph", settings=_fake_settings()
         )
-    assert "Build" in str(exc.value.detail)
+    assert "Prepare" in str(exc.value.detail)
 
 
 def test_failed_job_run_raises_not_degrades(monkeypatch):

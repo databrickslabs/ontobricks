@@ -37,6 +37,11 @@
                 {% include "partials/domain/_domain_information.html" %}
             </div>
             
+            <!-- Serve Section: graph backend, search cache, serve state -->
+            <div id="serve-section" class="sidebar-section">
+                {% include "partials/domain/_domain_serve.html" %}
+            </div>
+
             <!-- Data Sources Section -->
             <div id="metadata-section" class="sidebar-section">
                 {% include "partials/domain/_domain_metadata.html" %}
@@ -131,6 +136,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-validation.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-review-serve.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-serve.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-review.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-actions.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-versions.js') }}?v={{ asset_version }}"></script>

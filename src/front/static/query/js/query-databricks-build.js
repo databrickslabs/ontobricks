@@ -1,6 +1,7 @@
 /**
- * Databricks triple-store build page — R2RML VIEW into a Delta TABLE, or into
- * a pass-through VIEW when the domain uses view-only materialization.
+ * Lakehouse "Prepare" page — R2RML VIEW exposed through a pass-through VIEW
+ * (the prepared graph is always virtual). A Delta copy and the search cache
+ * are created later, by the Serve step (Context → Serve).
  */
 
 const DBX_BUILD_TASK_KEY = 'ontobricks_databricks_build_task';
@@ -20,8 +21,8 @@ const _dbxTimedBuildLog = TimedTaskLog.create({
     totalId: "dbxBuildLogTotal",
     badgeId: "dbxBuildLogBadge",
     exportButtonId: "dbxBuildLogExport",
-    title: "OntoBricks — Lakehouse Graph Build Log",
-    filenamePrefix: "lakehouse-graph-build",
+    title: "OntoBricks — Lakehouse Graph Prepare Log",
+    filenamePrefix: "lakehouse-graph-prepare",
 });
 
 function showDbxBuildLog() {
@@ -178,7 +179,7 @@ function _updateDbxAdjacencyButton() {
 function _applyDbxStorageKind(isViewMode) {
     const label = document.getElementById('dbxBuildDataTableLabel');
     if (label) {
-        label.textContent = isViewMode ? 'Target view' : 'Target Delta table';
+        label.textContent = isViewMode ? 'Target view' : 'Served Delta table';
     }
 
     const badge = document.getElementById('dbxBuildStorageBadge');
@@ -195,25 +196,26 @@ function _applyDbxStorageKind(isViewMode) {
         badge.title = isViewMode
             ? 'Virtual Graph (no copy): ..._data is a SELECT over the gateway view, so it '
               + 'always reflects the current source data.'
-            : 'Materialized: ..._data is a Delta copy of the gateway view, '
-              + 'refreshed only by a build.';
+            : 'Served as a Delta table: ..._data is a Delta copy of the gateway view '
+              + 'made by Serve; Prepare turns it back into a virtual view.';
     }
 
     const note = document.getElementById('dbxBuildStorageNote');
     if (note) {
         note.textContent = isViewMode
-            ? 'Virtual Graph (no copy) — Build refreshes the gateway definition; no triples '
-              + 'are copied. Inferred triples keep their own Delta table.'
-            : 'Materialized — Build copies the gateway output into this Delta '
-              + 'table, so it is a point-in-time snapshot of the source.';
+            ? 'Virtual graph — Prepare refreshes the gateway definition; no triples are copied. '
+              + 'A Delta copy, if requested, is made when the version is served (Context → Serve). '
+              + 'Inferred triples keep their own Delta table.'
+            : 'Served as a Delta table — a point-in-time copy of the source made by Serve. '
+              + 'Run Prepare to go back to a virtual view.';
         note.classList.remove('d-none');
     }
 
     const subtitle = document.getElementById('dbxBuildSubtitle');
     if (subtitle) {
         subtitle.textContent = isViewMode
-            ? 'Expose mapped triples through a governed Unity Catalog view — no data copy'
-            : 'Materialize mapped triples into a governed Delta table in Unity Catalog';
+            ? 'Prepare the virtual graph: mapped triples exposed through a governed Unity Catalog view — no data copy'
+            : 'Served graph: mapped triples copied into a governed Delta table in Unity Catalog';
     }
 }
 
@@ -277,13 +279,13 @@ async function loadDatabricksBuildInfo() {
                 : '<div class="alert alert-warning small mb-0 mt-2">'
                     + '<div class="d-flex align-items-start gap-2">'
                     + '<i class="bi bi-exclamation-triangle mt-1 flex-shrink-0"></i>'
-                    + '<div><strong>Mapping must be ready before you can build.</strong>'
+                    + '<div><strong>Mapping must be ready before you can prepare the graph.</strong>'
                     + '<ol class="mb-0 ps-3 mt-1">'
                     + '<li>Run <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" data-automap-run onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.runFromPage();">Auto-Map</button> (or map manually in'
                     + ' <a href="/dtwin/?section=design">Mapping</a>)'
                     + ' so Mapping shows Ready.</li>'
                     + '<li>View <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" onclick="if (typeof MappingDiagnostics !== \'undefined\') MappingDiagnostics.open();">Diagnostics</button> to inspect mapping issues or schema drift.</li>'
-                    + '<li>Click <strong>Build</strong> to materialize the graph.</li>'
+                    + '<li>Click <strong>Prepare</strong> to expose the graph.</li>'
                     + '</ol></div></div></div>';
             readinessCard.innerHTML =
                 '<h6 class="fw-semibold mb-2"><i class="bi bi-clipboard-check me-1"></i>Readiness Status</h6>'
@@ -310,13 +312,13 @@ async function loadDatabricksBuildInfo() {
             const icon = isViewMode ? 'bi-eye' : 'bi-table';
             const title = isViewMode ? 'View status' : 'Delta table status';
             const triples = countUnavailable
-                ? '<span class="text-warning">count not available — refresh the search cache</span>'
+                ? '<span class="text-muted">count not available</span>'
                 : '<strong>' + count + '</strong>';
             statusCard.innerHTML =
                 '<h6 class="fw-semibold mb-2"><i class="bi ' + icon + ' me-1"></i>' + title + '</h6>' +
                 '<div class="small">Exists: ' + exists + ' · Triples: ' + triples + '</div>' +
                 (isViewMode
-                    ? '<div class="small text-muted mt-1">No triples are copied — the count is read from the search cache.</div>'
+                    ? '<div class="small text-muted mt-1">No triples are copied — nothing is stored until the graph is served.</div>'
                     : '');
         }
 
@@ -368,7 +370,7 @@ async function startDatabricksBuild() {
         });
         const data = await resp.json();
         if (!resp.ok || !data.success || !data.task_id) {
-            throw new Error(_apiErrorMessage(data, 'Build could not start'));
+            throw new Error(_apiErrorMessage(data, 'Prepare could not start'));
         }
         sessionStorage.setItem(DBX_BUILD_TASK_KEY, data.task_id);
         pollDatabricksBuildTask(data.task_id);
@@ -378,7 +380,7 @@ async function startDatabricksBuild() {
         _updateDbxAdjacencyButton();
         const msg = e.message || String(e);
         _showDbxBuildResult('error', '<strong>Build could not start.</strong> ' + _dbxEscape(msg));
-        _dbxNotify('Build failed to start: ' + msg, 'error');
+        _dbxNotify('Prepare failed to start: ' + msg, 'error');
     }
 }
 
@@ -499,30 +501,30 @@ function _finishDbxBuild(task) {
         const err = task.error || task.message || 'Unknown error';
         _showDbxBuildResult(
             'error',
-            '<strong>Build failed.</strong><div class="mt-1">' + _dbxEscape(err) + '</div>'
+            '<strong>Prepare failed.</strong><div class="mt-1">' + _dbxEscape(err) + '</div>'
         );
-        _dbxNotify('Delta build failed: ' + err, 'error');
+        _dbxNotify('Prepare failed: ' + err, 'error');
         return;
     }
 
     if (task.status === 'cancelled') {
         _showDbxBuildResult('warning', '<strong>Build cancelled.</strong>');
-        _dbxNotify('Build cancelled', 'warning');
+        _dbxNotify('Prepare cancelled', 'warning');
         return;
     }
 
     const triples = task.result && task.result.triple_count;
-    const msg = task.message || 'Build completed';
+    const msg = task.message || 'Prepare completed';
     if (triples === 0) {
         _showDbxBuildResult(
             'warning',
-            '<strong>Build finished with warnings.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
+            '<strong>Prepare finished with warnings.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
         );
         _dbxNotify(msg, 'warning');
     } else {
         _showDbxBuildResult(
             'success',
-            '<strong>Build succeeded.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
+            '<strong>Prepare succeeded.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
         );
         _dbxNotify(msg, 'success');
     }
@@ -569,9 +571,9 @@ function pollDatabricksBuildTask(taskId) {
             const msg = e.message || String(e);
             _showDbxBuildResult(
                 'error',
-                '<strong>Could not monitor build.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
+                '<strong>Could not monitor the run.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
             );
-            _dbxNotify('Build monitoring failed: ' + msg, 'error');
+            _dbxNotify('Prepare monitoring failed: ' + msg, 'error');
             console.warn('[DatabricksBuild] poll error', e);
         }
     }

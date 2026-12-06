@@ -115,7 +115,7 @@ def test_graph_management_order_is_build_overview_runs():
         group for group in digitaltwin["groups"] if group["id"] == "digitaltwin-management"
     )
     assert [(i["id"], i["label"]) for i in management["items"]] == [
-        ("sync", "Build"),
+        ("sync", "Prepare"),
         ("design", "Mapping"),
         ("insight", "Overview"),
     ]
@@ -136,8 +136,8 @@ def test_build_uses_hammer_icon_consistently():
     assert build["icon"] == "bi-hammer"
     template = _BUILD_SHELL.read_text(encoding="utf-8")
     assert '<i class="bi bi-hammer me-2"></i>' in template
-    assert '<i class="bi bi-hammer me-1"></i>Build' in template
-    assert '<i class="bi bi-hammer me-1"></i>Go to Build' in _SYNC_JS.read_text(
+    assert '<i class="bi bi-hammer me-1"></i>Prepare' in template
+    assert '<i class="bi bi-hammer me-1"></i>Go to Prepare' in _SYNC_JS.read_text(
         encoding="utf-8"
     )
 

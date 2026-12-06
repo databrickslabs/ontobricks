@@ -62,6 +62,27 @@ class TestPublishTarget:
         assert events[-1]["action"] == ACTION_PUBLISHED
         assert events[-1]["meta"]["serve_backend"] == "lakehouse"
 
+    def test_lakehouse_table_materialization_runs_an_async_serve(self, svc_pair):
+        svc, info, _ = svc_pair
+        cfg = {"backend": "lakehouse", "overrides": {"materialization": "table"}}
+        with patch.object(ServeRun, "start_async", return_value="task-2") as start, patch(
+            "back.core.helpers.get_databricks_host_and_token", return_value=("h", "t")
+        ):
+            out = _publish(svc, serve_config=cfg)
+        assert out["serve_task_id"] == "task-2"
+        assert info["status"] == "IN-REVIEW"
+        assert start.call_args.kwargs["overrides"] == {"materialization": "table"}
+
+    def test_lakehouse_with_search_cache_runs_an_async_serve(self, svc_pair):
+        svc, info, _ = svc_pair
+        info["graph_cache_enabled"] = True
+        with patch.object(ServeRun, "start_async", return_value="task-3"), patch(
+            "back.core.helpers.get_databricks_host_and_token", return_value=("h", "t")
+        ):
+            out = _publish(svc, serve_config={"backend": "lakehouse"})
+        assert out["serve_task_id"] == "task-3"
+        assert info["status"] == "IN-REVIEW"
+
     def test_ontology_only_publishes_without_stamping(self, svc_pair):
         svc, info, _ = svc_pair
         info["graph_backend"] = "none"

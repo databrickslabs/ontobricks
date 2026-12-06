@@ -99,6 +99,26 @@ class TestResolveMode:
         d = _domain(graph_cache_enabled=True, graph_cache_state="ready")
         assert P.resolve_search_cache_mode(d, False) == "force_off"
 
+    @pytest.mark.parametrize("status", ["DRAFT", "IN-REVIEW"])
+    def test_cache_is_not_read_before_the_version_is_served(self, status):
+        """The cache is a Serve concern: unpublished versions read the live graph."""
+        d = _domain(
+            backend="databricks",
+            graph_cache_enabled=True,
+            graph_cache_state="ready",
+            status=status,
+        )
+        assert P.resolve_search_cache_mode(d, None) == "force_off"
+
+    def test_cache_is_read_once_the_version_is_published(self):
+        d = _domain(
+            backend="databricks",
+            graph_cache_enabled=True,
+            graph_cache_state="ready",
+            status="PUBLISHED",
+        )
+        assert P.resolve_search_cache_mode(d, None) != "force_off"
+
     def test_ontology_only_is_always_force_off_without_override(self):
         d = _domain(backend="none", graph_cache_enabled=True)
         assert P.resolve_search_cache_mode(d, None) == "force_off"

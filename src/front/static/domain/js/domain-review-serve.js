@@ -1,13 +1,15 @@
 /**
  * Context → Publication: the Serve card.
  *
- * Shows how the version is built (Lakehouse table / view / none) and lets the
- * Builder pick where the published graph is served from (Lakehouse in place,
- * Lakebase, Neo4j) with the non-secret overrides each backend accepts. Secrets
+ * Shows how the version is prepared (always a virtual Lakehouse graph, or none
+ * for ontology-only) and lets the Builder confirm where the published graph is
+ * served from (Lakehouse, Lakebase, Neo4j) with the non-secret overrides each
+ * backend accepts. The backend itself is configured on Context → Serve. Secrets
  * and endpoints stay in Settings → Back end. Also shows the operational serve
  * state (serving / online / failed) and the Refresh action.
  *
- * Exposes window.ReviewServe: render(detail, ctx), serveConfig(), watch(ctx).
+ * Exposes window.ReviewServe: render(detail, ctx), serveConfig(), watch(ctx),
+ * stateBadge(serve).
  */
 (function () {
     'use strict';
@@ -22,6 +24,7 @@
     const FIELDS = {
         lakehouse: [
             { key: 'warehouse_id', label: 'SQL warehouse id', hint: 'Empty = Settings default' },
+            { key: 'materialization', label: 'Lakehouse serving', choices: ['', 'view', 'table'] },
             { key: 'search_cache', label: 'Search cache', type: 'bool' },
         ],
         lakebase: [
@@ -46,8 +49,7 @@
     }
 
     const BUILD_LABELS = {
-        table: 'Materialized table on the Lakehouse',
-        view: 'Virtual view on the Lakehouse (no copy)',
+        view: 'Virtual graph on the Lakehouse (no copy)',
         none: 'No graph (ontology only)',
     };
 
@@ -79,7 +81,7 @@
         } else if (f.choices) {
             input = '<select class="form-select form-select-sm" id="' + id + '" data-serve-ov="' + f.key + '">' +
                 f.choices.map((c) => '<option value="' + esc(c) + '"' + (String(value || '') === c ? ' selected' : '') + '>' +
-                    esc(c || 'Inherit') + '</option>').join('') + '</select>';
+                    esc(({ view: 'Virtual (no copy)', table: 'Delta table' })[c] || c || 'Inherit') + '</option>').join('') + '</select>';
         } else if (f.type === 'neo4j-connection') {
             input = '<select class="form-select form-select-sm" id="' + id + '" data-serve-ov="' + f.key +
                 '" data-saved="' + esc(value || '') + '"><option value="">Loading…</option></select>';
@@ -104,15 +106,15 @@
         current.ctx = ctx;
         const slot = document.getElementById('reviewServeSlot');
         if (!slot) return;
-        const mode = detail.build_mode || 'table';
+        const mode = detail.build_mode || 'view';
         const cfg = detail.serve_config || { backend: 'lakehouse', overrides: {} };
         const serve = detail.serve || {};
         const editable = detail.status === 'IN-REVIEW' && (detail.actions || {}).can_publish;
         const a = detail.actions || {};
 
         let body = '<div class="d-flex justify-content-between align-items-center mb-2">' +
-            '<div><span class="small text-muted">Build</span><div class="fw-medium">' +
-            '<i class="bi bi-hammer me-1"></i>' + esc(BUILD_LABELS[mode] || mode) + '</div></div>' +
+            '<div><span class="small text-muted">Prepare</span><div class="fw-medium">' +
+            '<i class="bi bi-diagram-3 me-1"></i>' + esc(BUILD_LABELS[mode] || mode) + '</div></div>' +
             (mode === 'none' ? '' : '<div class="text-end">' + stateBadge(serve) + '</div>') + '</div>';
 
         if (mode === 'none') {
@@ -277,5 +279,5 @@
         }
     }
 
-    window.ReviewServe = { render, serveConfig, watch };
+    window.ReviewServe = { render, serveConfig, watch, stateBadge };
 })();

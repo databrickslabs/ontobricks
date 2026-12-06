@@ -18,7 +18,8 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_information.html"
+INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_serve.html"
+CONFIG_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_information.html"
 DOMAIN_HTML = REPO_ROOT / "src/front/templates/domain.html"
 INFO_CSS = REPO_ROOT / "src/front/static/domain/css/domain-information.css"
 BASE_HTML = REPO_ROOT / "src/front/templates/base.html"
@@ -120,7 +121,7 @@ class TestTheGraphBackendCards:
         assert 'tabindex="-1"' in select
 
     def test_the_tabs_use_the_data_quality_card_surface(self):
-        html = _read(INFO_HTML)
+        html = _read(CONFIG_HTML)
         form_anchor = html.index('id="domainForm"')
         form_tag = html[
             html.rindex("<form", 0, form_anchor) : html.index(">", form_anchor)
@@ -135,7 +136,7 @@ class TestTheGraphBackendCards:
         assert "ob-tab-content" not in content_tag
 
     def test_the_tab_header_matches_the_data_quality_nav_fill_contract(self):
-        html = _read(INFO_HTML)
+        html = _read(CONFIG_HTML)
         anchor = html.index('id="domainInfoTabs"')
         tab_header = html[html.rindex("<ul", 0, anchor) : anchor]
         assert "nav nav-tabs ob-tabs nav-fill" in tab_header
@@ -158,7 +159,7 @@ class TestTheGraphBackendCards:
 
 class TestTheMcpToolsCarryTheGraphMarker:
     def test_each_tool_checkbox_declares_whether_it_needs_a_graph(self):
-        html = _read(INFO_HTML)
+        html = _read(CONFIG_HTML)
         assert "data-requires-graph=" in html
         assert "tool.requires_graph" in html
 

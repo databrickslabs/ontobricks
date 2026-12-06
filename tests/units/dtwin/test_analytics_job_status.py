@@ -98,7 +98,7 @@ class TestEachCauseIsNamed:
         """A snapshot that exists but is empty should say 'Build first'."""
         available, reason = _status(has_rows=False)
         assert available is False
-        assert "Build" in reason
+        assert "Prepare" in reason
 
     def test_an_unreachable_warehouse_does_not_blame_the_build(self):
         """Rebuilding a domain does not wake a sleeping warehouse."""

@@ -90,10 +90,9 @@ def get_empty_domain() -> Dict[str, Any]:
                 # Named Neo4j connection from Settings → Neo4j (required when
                 # graph_backend == "neo4j"). Value is the connection ``name``.
                 "neo4j_connection": "",
-                # How the Lakehouse backend builds ``…_data``: table | view.
-                # Only honoured when graph_backend == "databricks".
-                # New domains default to view; missing values on import still
-                # normalise to table so legacy Lakehouse domains keep a copy.
+                # Legacy mirror of the Lakehouse *serve* materialization
+                # (view | table). Prepare is always virtual; the source of
+                # truth is ``serve_config.overrides.materialization``.
                 "lakehouse_materialization": "view",
                 # Search companions (adj / entity-search / props). New domains
                 # start with the cache OFF (live reads); the operator opts in
@@ -160,11 +159,11 @@ def get_empty_domain() -> Dict[str, Any]:
 def _export_domain_info(domain: Dict[str, Any]) -> Dict[str, Any]:
     """Build the ``domain.info`` block of an export payload (version excluded)."""
     from back.core.databricks.knowledge_pages import normalize_knowledge_pages
-    from back.core.graphdb.GraphDBFactory import (
-        normalize_graph_backend,
-        normalize_lakehouse_materialization,
+    from back.core.graphdb.GraphDBFactory import normalize_graph_backend
+    from back.core.graphdb.serve_config import (
+        normalize_domain_backend_info,
+        serve_materialization,
     )
-    from back.core.graphdb.serve_config import normalize_domain_backend_info
     from back.core.graphdb.search_cache import (
         GRAPH_CACHE_STATE_READY,
         normalize_graph_cache_enabled,
@@ -185,8 +184,10 @@ def _export_domain_info(domain: Dict[str, Any]) -> Dict[str, Any]:
         "mcp_policy": coerce_mcp_policy(info.get("mcp_policy")),
         "graph_backend": normalize_graph_backend(info.get("graph_backend")),
         "neo4j_connection": str(info.get("neo4j_connection", "") or "").strip(),
-        "lakehouse_materialization": normalize_lakehouse_materialization(
-            info.get("lakehouse_materialization")
+        "lakehouse_materialization": (
+            serve_materialization(backend_info["serve_config"])
+            if backend_info["serve_config"]["backend"] == "lakehouse"
+            else "view"
         ),
         "build_mode": backend_info["build_mode"],
         "serve_config": backend_info["serve_config"],

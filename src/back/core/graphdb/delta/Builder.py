@@ -165,6 +165,21 @@ class Builder(GraphBuilder):
             self._get_client(), view_fqn, table_fqn, mode=mode
         )
 
+    def shape_data_relation(self, mode: str) -> None:
+        """Serve-time shape of ``…_data``: virtual view, or a Delta table copy.
+
+        Re-derives the relation from the gateway VIEW; a table is compacted
+        (``OPTIMIZE``) once copied.
+        """
+        from back.core.graphdb.delta import _table_naming, materialize
+
+        data_fqn = self.data_table_fqn()
+        self.apply_data_relation(
+            _table_naming.view_fqn(self._domain, self._settings), data_fqn, mode=mode
+        )
+        if mode == "table":
+            materialize.optimize_table(self._get_client(), data_fqn)
+
     def drop_relation(
         self, fqn: str, *, kind: str = "table", strict: bool = False
     ) -> None:

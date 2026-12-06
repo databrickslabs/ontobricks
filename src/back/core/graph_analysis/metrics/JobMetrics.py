@@ -85,7 +85,7 @@ def resolve_analytics_source(domain: Any, settings: Any) -> Tuple[str, str]:
     if not table:
         return "", (
             "No mapped-triples table could be resolved for this domain. Run "
-            "Knowledge Graph → Build to materialise it."
+            "Knowledge Graph → Prepare to expose it."
         )
     if table.count(".") != 2:
         return "", (

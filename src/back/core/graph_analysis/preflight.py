@@ -162,7 +162,7 @@ def analytics_job_status(
     if not has_rows:
         return False, (
             f"The mapped-triples table {source} is missing or empty. Run "
-            f"Knowledge Graph → Build to materialise it, then retry."
+            f"Knowledge Graph → Prepare to expose it, then retry."
         )
 
     return True, ""
@@ -216,7 +216,7 @@ def pattern_job_status(domain: Any, settings: Any) -> Tuple[bool, str]:
     if not has_rows:
         return False, (
             f"The mapped-triples table {source} is missing or empty. Run "
-            f"Knowledge Graph → Build to materialise it, then retry."
+            f"Knowledge Graph → Prepare to expose it, then retry."
         )
 
     return True, ""

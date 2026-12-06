@@ -28,7 +28,7 @@ def test_server_markup_starts_with_spinner_only() -> None:
     assert 'role="status"' in loading
     assert 'aria-live="polite"' in loading
     assert "ob-loading-spinner" in loading
-    assert "Loading triple store information..." in loading
+    assert "Loading graph information..." in loading
     assert "d-none" not in loading
     content_line = next(
         line for line in html.splitlines() if 'id="dbxBuildContent"' in line

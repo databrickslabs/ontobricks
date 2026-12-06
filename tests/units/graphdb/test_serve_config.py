@@ -6,7 +6,9 @@ from back.core.errors import ValidationError
 from back.core.graphdb.serve_config import (
     BUILD_MODES,
     SERVE_BACKENDS,
+    SERVE_MATERIALIZATIONS,
     normalize_domain_backend_info,
+    serve_materialization,
     validate_serve_config,
 )
 
@@ -27,28 +29,39 @@ class TestNormalizer:
         assert out["build_mode"] == "none"
         assert out["serve_config"]["backend"] == "none"
 
-    @pytest.mark.parametrize("mat", ["table", "view"])
-    def test_legacy_databricks(self, mat):
+    def test_legacy_databricks_view_is_virtual(self):
         out = normalize_domain_backend_info(
-            {"graph_backend": "databricks", "lakehouse_materialization": mat}
+            {"graph_backend": "databricks", "lakehouse_materialization": "view"}
         )
-        assert out["build_mode"] == mat
-        assert out["serve_config"]["backend"] == "lakehouse"
+        assert out["build_mode"] == "view"
+        assert out["serve_config"] == {"backend": "lakehouse", "overrides": {}}
 
-    def test_legacy_databricks_defaults_to_table(self):
+    def test_legacy_databricks_table_moves_to_the_serve_override(self):
+        out = normalize_domain_backend_info(
+            {"graph_backend": "databricks", "lakehouse_materialization": "table"}
+        )
+        assert out["build_mode"] == "view"
+        assert out["serve_config"] == {
+            "backend": "lakehouse",
+            "overrides": {"materialization": "table"},
+        }
+        assert serve_materialization(out["serve_config"]) == "table"
+
+    def test_legacy_databricks_defaults_to_virtual(self):
         out = normalize_domain_backend_info({"graph_backend": "databricks"})
-        assert out["build_mode"] == "table"
+        assert out["build_mode"] == "view"
+        assert serve_materialization(out["serve_config"]) == "view"
 
     def test_legacy_lakebase(self):
         out = normalize_domain_backend_info({"graph_backend": "lakebase"})
-        assert out["build_mode"] == "table"
+        assert out["build_mode"] == "view"
         assert out["serve_config"]["backend"] == "lakebase"
 
     def test_legacy_neo4j_carries_connection(self):
         out = normalize_domain_backend_info(
             {"graph_backend": "neo4j", "neo4j_connection": "prod"}
         )
-        assert out["build_mode"] == "table"
+        assert out["build_mode"] == "view"
         assert out["serve_config"] == {
             "backend": "neo4j",
             "overrides": {"connection": "prod"},
@@ -56,7 +69,7 @@ class TestNormalizer:
 
     def test_missing_everything_defaults_to_legacy_lakebase(self):
         out = normalize_domain_backend_info({})
-        assert out["build_mode"] == "table"
+        assert out["build_mode"] == "view"
         assert out["serve_config"]["backend"] == "lakebase"
 
     def test_input_not_mutated(self):
@@ -68,7 +81,7 @@ class TestNormalizer:
         out = normalize_domain_backend_info(
             {"build_mode": "bogus", "serve_config": {"backend": "bogus"}}
         )
-        assert out["build_mode"] == "table"
+        assert out["build_mode"] == "view"
         assert out["serve_config"]["backend"] == "lakehouse"
 
     def test_graph_cache_enabled_preserved(self):
@@ -80,8 +93,25 @@ class TestNormalizer:
 
 class TestValidateServeConfig:
     def test_vocab(self):
-        assert BUILD_MODES == ("table", "view", "none")
+        assert BUILD_MODES == ("view", "none")
+        assert SERVE_MATERIALIZATIONS == ("view", "table")
         assert SERVE_BACKENDS == ("lakehouse", "lakebase", "neo4j", "none")
+
+    def test_materialization_override_is_validated(self):
+        cfg = validate_serve_config(
+            {"backend": "lakehouse", "overrides": {"materialization": "TABLE"}}
+        )
+        assert cfg["overrides"] == {"materialization": "table"}
+        with pytest.raises(ValidationError):
+            validate_serve_config(
+                {"backend": "lakehouse", "overrides": {"materialization": "copy"}}
+            )
+
+    def test_materialization_is_lakehouse_only(self):
+        with pytest.raises(ValidationError):
+            validate_serve_config(
+                {"backend": "lakebase", "overrides": {"materialization": "table"}}
+            )
 
     def test_lakehouse_ok(self):
         cfg = validate_serve_config(
@@ -157,7 +187,9 @@ class TestApplyBackendUpdate:
 
         info = {"graph_backend": "lakebase"}
         apply_backend_update(info, {"build_mode": "none"})
-        assert info["serve_config"]["backend"] == "lakebase"
+        # Ontology-only means nothing to serve: the two stay in lockstep.
+        assert info["build_mode"] == "none"
+        assert info["serve_config"] == {"backend": "none", "overrides": {}}
         assert info["graph_backend"] == "none"
 
     def test_legacy_payload_overrides_a_stale_explicit_pair(self):
@@ -165,8 +197,48 @@ class TestApplyBackendUpdate:
 
         info = {"build_mode": "view", "serve_config": {"backend": "lakebase", "overrides": {}}}
         apply_backend_update(info, {"graph_backend": "databricks"})
-        assert info["build_mode"] == "table"
+        assert info["build_mode"] == "view"
         assert info["serve_config"] == {"backend": "lakehouse", "overrides": {}}
+
+    def test_serve_materialization_syncs_the_legacy_key(self):
+        from back.core.graphdb.serve_config import apply_backend_update
+
+        info = {}
+        apply_backend_update(
+            info,
+            {
+                "serve_config": {
+                    "backend": "lakehouse",
+                    "overrides": {"materialization": "table"},
+                }
+            },
+        )
+        assert info["lakehouse_materialization"] == "table"
+        assert info["build_mode"] == "view"
+
+    def test_switching_back_to_a_virtual_lakehouse_drops_the_table_override(self):
+        """Untick "materialize" on the Serve page: the stale override must go."""
+        from back.core.graphdb.serve_config import apply_backend_update
+
+        info = {}
+        apply_backend_update(
+            info,
+            {
+                "serve_config": {
+                    "backend": "lakehouse",
+                    "overrides": {
+                        "materialization": "table",
+                        "warehouse_id": "wh-1",
+                    },
+                }
+            },
+        )
+        apply_backend_update(
+            info, {"graph_backend": "databricks", "lakehouse_materialization": "view"}
+        )
+        assert info["lakehouse_materialization"] == "view"
+        assert serve_materialization(info["serve_config"]) == "view"
+        assert info["serve_config"]["overrides"] == {"warehouse_id": "wh-1"}
 
     def test_invalid_build_mode_is_rejected(self):
         from back.core.graphdb.serve_config import apply_backend_update
@@ -186,5 +258,6 @@ class TestApplyBackendUpdate:
     def test_independent_precedence_in_the_normalizer(self):
         info = {"graph_backend": "none", "serve_config": {"backend": "neo4j", "overrides": {}}}
         out = normalize_domain_backend_info(info)
+        # An ontology-only build mode drags the serve target to ``none``.
         assert out["build_mode"] == "none"
-        assert out["serve_config"]["backend"] == "neo4j"
+        assert out["serve_config"]["backend"] == "none"

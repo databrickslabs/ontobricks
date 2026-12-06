@@ -13,27 +13,17 @@ from back.core.task_manager.TaskManager import TaskManager
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    ("mode", "materialize_description"),
-    [
-        ("table", "Materializing Delta table in Unity Catalog"),
-        ("view", "Exposing pass-through data view"),
-    ],
-)
-def test_lakehouse_build_steps_name_materialization_mode(
-    mode: str, materialize_description: str
-) -> None:
-    steps = lakehouse_build_steps(mode)
+@pytest.mark.parametrize("legacy_mode", ["view", "table"])
+def test_prepare_steps_are_always_virtual(legacy_mode: str) -> None:
+    steps = lakehouse_build_steps(legacy_mode)
     assert [step["name"] for step in steps] == [
         "prepare",
         "view",
         "materialize",
         "inferred",
         "graph_view",
-        "optimize",
-        "adjacency",
     ]
-    assert steps[2]["description"] == materialize_description
+    assert steps[2]["description"] == "Exposing pass-through data view"
 
 
 @pytest.mark.unit
@@ -84,7 +74,7 @@ def test_prepare_translation_uses_configured_build_transport() -> None:
     )
 
 
-def _minimal_run_pipeline(*, materialization: str = "table"):
+def _minimal_run_pipeline(*, materialization: str = "view"):
     pipe = BuildPipeline.__new__(BuildPipeline)
     pipe.tm = MagicMock()
     pipe.task_id = "task-run"
@@ -133,124 +123,41 @@ def _minimal_run_pipeline(*, materialization: str = "table"):
 
 
 @pytest.mark.unit
-def test_run_builds_adjacency_index_after_graph_view() -> None:
-    pipe = _minimal_run_pipeline(materialization="table")
-
-    order = []
-
-    def _mark_graph_view():
-        order.append("graph_view")
-
-    pipe._ensure_graph_view = MagicMock(side_effect=_mark_graph_view)
+def test_run_builds_no_search_cache_companions() -> None:
+    """Prepare never builds adjacency indexes: the cache is a Serve concern."""
+    pipe = _minimal_run_pipeline()
 
     with patch(
-        "back.core.graphdb.delta.BuildPipeline.MaterializedStore"
-    ) as store_cls, patch("back.core.graphdb.delta.materialize.optimize_table"):
-        store = store_cls.return_value
-        store.rebuild_adjacency.side_effect = lambda _table: order.append("adjacency")
+        "back.core.graphdb.search_cache.rebuild_graph_cache_if_enabled"
+    ) as rebuild, patch("back.core.graphdb.delta.materialize.optimize_table") as opt:
         pipe.run()
 
-    store_cls.assert_called_once_with(
-        pipe.source_client, domain=pipe.domain, settings=pipe.settings
-    )
-    store.rebuild_adjacency.assert_called_once_with(pipe.graph_view)
-    assert order == ["graph_view", "adjacency"]
+    rebuild.assert_not_called()
+    opt.assert_not_called()
+    pipe._complete_task.assert_called_once()
 
 
 @pytest.mark.unit
-def test_run_fails_when_adjacency_ctas_fails() -> None:
-    pipe = _minimal_run_pipeline(materialization="view")
+def test_run_advances_only_the_prepare_stages() -> None:
+    pipe = _minimal_run_pipeline()
 
-    with patch(
-        "back.core.graphdb.delta.BuildPipeline.MaterializedStore"
-    ) as store_cls:
-        store_cls.return_value.rebuild_adjacency.side_effect = RuntimeError(
-            "adjacency failure"
-        )
-        pipe.run()
-
-    pipe.tm.fail_task.assert_called_once()
-    fail_msg = pipe.tm.fail_task.call_args.args[1]
-    assert "adjacency failure" in fail_msg
-
-
-@pytest.mark.unit
-def test_run_in_table_mode_optimizes_data_before_adjacency() -> None:
-    pipe = _minimal_run_pipeline(materialization="table")
-    order = []
-
-    with patch(
-        "back.core.graphdb.delta.BuildPipeline.MaterializedStore"
-    ) as store_cls, patch(
-        "back.core.graphdb.delta.materialize.optimize_table",
-        side_effect=lambda *_args, **_kwargs: order.append("data_optimize"),
-    ):
-        store = store_cls.return_value
-        store.rebuild_adjacency.side_effect = lambda _table: order.append("adjacency")
-        pipe.run()
-
-    assert order == ["data_optimize", "adjacency"]
-
-
-@pytest.mark.unit
-def test_run_in_table_mode_advances_all_post_materialization_stages() -> None:
-    pipe = _minimal_run_pipeline(materialization="table")
-
-    with (
-        patch("back.core.graphdb.delta.BuildPipeline.MaterializedStore"),
-        patch("back.core.graphdb.delta.materialize.optimize_table"),
-    ):
-        pipe.run()
+    pipe.run()
 
     assert [call.args[1] for call in pipe.tm.advance_step.call_args_list] == [
         "Preparing inferred-triples table...",
         "Creating knowledge graph view...",
-        "Optimizing Delta table...",
-        "Building adjacency indexes...",
     ]
+    pipe.tm.skip_step.assert_not_called()
 
 
 @pytest.mark.unit
-def test_view_build_skips_optimize_stage() -> None:
-    pipe = _minimal_run_pipeline(materialization="view")
-
-    with (
-        patch("back.core.graphdb.delta.BuildPipeline.MaterializedStore"),
-        patch(
-            "back.core.graphdb.delta.BuildPipeline."
-            "materialize.optimize_table"
-        ) as optimize,
-    ):
-        pipe.run()
-
-    pipe.tm.skip_step.assert_called_once_with(
-        pipe.task_id, "Optimization not needed for pass-through view"
-    )
-    optimize.assert_not_called()
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    ("materialization", "expected_statuses"),
-    [
-        (
-            "view",
-            {"graph_view": "completed", "optimize": "skipped", "adjacency": "completed"},
-        ),
-        ("table", {"optimize": "completed", "adjacency": "completed"}),
-    ],
-)
-def test_run_sets_terminal_step_statuses_with_real_task_manager(
-    materialization: str, expected_statuses: dict[str, str]
-) -> None:
+def test_run_sets_terminal_step_statuses_with_real_task_manager() -> None:
     tm = TaskManager()
     task = tm.create_task(
-        f"lakehouse-{materialization}",
-        "lakehouse_build",
-        steps=lakehouse_build_steps(materialization),
+        "lakehouse-prepare", "lakehouse_build", steps=lakehouse_build_steps()
     )
     tm.start_task(task.id, "Preparing mappings...")
-    pipe = _minimal_run_pipeline(materialization=materialization)
+    pipe = _minimal_run_pipeline()
     pipe.tm = tm
     pipe.task_id = task.id
     pipe._create_view = lambda: tm.advance_step(  # noqa: E731
@@ -258,12 +165,7 @@ def test_run_sets_terminal_step_statuses_with_real_task_manager(
     )
 
     def _materialize_data_table() -> bool:
-        step = (
-            f"Creating pass-through VIEW {pipe.data_table}..."
-            if materialization == "view"
-            else f"Materializing Delta table {pipe.data_table}..."
-        )
-        tm.advance_step(pipe.task_id, step)
+        tm.advance_step(pipe.task_id, f"Creating pass-through VIEW {pipe.data_table}...")
         return True
 
     pipe._materialize_data_table = _materialize_data_table
@@ -274,17 +176,13 @@ def test_run_sets_terminal_step_statuses_with_real_task_manager(
 
     pipe._complete_task = _complete_task
     try:
-        with (
-            patch("back.core.graphdb.delta.BuildPipeline.MaterializedStore"),
-            patch("back.core.graphdb.delta.materialize.optimize_table"),
-        ):
-            pipe.run()
+        pipe.run()
 
         task_after = tm.get_task(pipe.task_id)
         assert task_after is not None
         step_statuses = {step.name: step.status for step in task_after.steps}
-        for step_name, expected_status in expected_statuses.items():
-            assert step_statuses[step_name] == expected_status
+        assert step_statuses["graph_view"] == "completed"
+        assert "optimize" not in step_statuses and "adjacency" not in step_statuses
     finally:
         tm.delete_task(task.id)
 
