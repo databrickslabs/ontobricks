@@ -1,10 +1,10 @@
-"""Business rules may read a virtual entity's attributes, never write to it.
+"""Business rules may read a virtual entity's attributes, never write its type or attributes.
 
 A virtual entity is mapped in another context. Its attributes are read by the
 rules (a condition on them is fine), but a rule must never assert or retract
-anything about it: no membership, attribute, relationship or retraction, as
-subject or as object. The checks here cover the written part only (IF-THEN
-THEN part, SPARQL CONSTRUCT / DELETE template).
+its membership or an attribute. A relationship is stored in this context, so a
+rule may link or unlink a virtual entity. The checks here cover the written part
+only (IF-THEN THEN part, SPARQL CONSTRUCT / DELETE template).
 """
 
 import pytest
@@ -16,14 +16,17 @@ PFX = "PREFIX : <http://ex.org/onto#>\n"
 VIRTUAL = {"customer"}
 
 
-def _errors_if_then(antecedent, consequent="Flagged(?o)"):
+RELATIONSHIPS = {"owns", "placedorder"}
+
+
+def _errors_if_then(antecedent, consequent="Flagged(?o)", relationships=()):
     rule = {"name": "R", "antecedent": antecedent, "consequent": consequent}
-    return Rules.virtual_write_errors("if_then_rules", rule, VIRTUAL)
+    return Rules.virtual_write_errors("if_then_rules", rule, VIRTUAL, relationships)
 
 
-def _errors_sparql(query):
+def _errors_sparql(query, relationships=()):
     return Rules.virtual_write_errors(
-        "sparql_rules", {"name": "S", "query": PFX + query}, VIRTUAL
+        "sparql_rules", {"name": "S", "query": PFX + query}, VIRTUAL, relationships
     )
 
 
@@ -55,9 +58,49 @@ class TestIfThenWrites:
         errors = _errors_if_then("Order(?o)", consequent="Customer(?o)")
         assert errors and "Customer" in errors[0]
 
-    def test_relationship_from_virtual_subject_in_consequent_is_refused(self):
+    def test_unknown_property_on_virtual_subject_is_refused_as_an_attribute(self):
         errors = _errors_if_then("Customer(?c) ^ Order(?o)", consequent="placedOrder(?c, ?o)")
         assert errors and "placedOrder" in errors[0]
+
+
+class TestRelationshipsAreLocal:
+    def test_relationship_from_virtual_subject_is_allowed(self):
+        assert _errors_if_then(
+            "Customer(?x) ^ Account(?z)", consequent="owns(?x, ?z)", relationships=RELATIONSHIPS
+        ) == []
+
+    def test_relationship_to_virtual_object_is_allowed(self):
+        assert _errors_if_then(
+            "Account(?z) ^ Customer(?x)", consequent="owns(?x, ?z)", relationships=RELATIONSHIPS
+        ) == []
+
+    def test_relationship_name_is_matched_case_insensitively(self):
+        assert _errors_if_then(
+            "Customer(?x) ^ Order(?o)", consequent="placedOrder(?x, ?o)", relationships=RELATIONSHIPS
+        ) == []
+
+    def test_attribute_is_still_refused_next_to_a_relationship(self):
+        errors = _errors_if_then(
+            "Customer(?x) ^ Account(?z)",
+            consequent='owns(?x, ?z) ^ priority(?x, "high")',
+            relationships=RELATIONSHIPS,
+        )
+        assert len(errors) == 1 and "priority" in errors[0]
+
+    def test_membership_is_still_refused_with_relationships_known(self):
+        errors = _errors_if_then("Order(?o)", consequent="Customer(?o)", relationships=RELATIONSHIPS)
+        assert errors and "Customer" in errors[0]
+
+    def test_sparql_construct_of_a_relationship_is_allowed(self):
+        query = (
+            "CONSTRUCT { ?c :owns ?a } WHERE { ?c a :Customer . ?a a :Account }"
+        )
+        assert _errors_sparql(query, RELATIONSHIPS) == []
+        assert _errors_sparql(query) != []
+
+    def test_sparql_construct_of_an_attribute_is_still_refused(self):
+        query = 'CONSTRUCT { ?c :tier "gold" } WHERE { ?c a :Customer }'
+        assert _errors_sparql(query, RELATIONSHIPS) != []
 
     def test_relationship_to_virtual_object_in_consequent_is_refused(self):
         errors = _errors_if_then("Customer(?c) ^ Order(?o)", consequent="placedOrder(?o, ?c)")

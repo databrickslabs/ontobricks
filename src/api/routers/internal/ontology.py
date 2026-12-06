@@ -24,6 +24,7 @@ from back.objects.ontology import DesignAutofix, DesignChecks, Ontology, Rules
 from back.objects.ontology.generate import GenerateWorkflow
 from back.objects.session import get_domain
 from back.core.graphdb import get_graphdb
+from back.core.reasoning.virtual_guard import relationship_names
 from back.core.task_manager import get_task_manager
 from back.core.helpers import (
     get_databricks_host_and_token,
@@ -1000,7 +1001,7 @@ async def save_if_then_rule(
 
         domain = get_domain(session_mgr)
         errors = Rules.validate_if_then_rule(rule) + _virtual_rule_errors(
-            "if_then_rules", rule, _virtual_class_names(domain)
+            "if_then_rules", rule, _virtual_class_names(domain), _relationship_names(domain)
         )
         if errors:
             raise ValidationError("; ".join(errors))
@@ -1072,7 +1073,8 @@ async def validate_if_then_rule(
     data = await request.json()
     rule = data.get("rule", {})
     errors = Ontology.validate_if_then_rule(rule) + _virtual_rule_errors(
-        "if_then_rules", rule, _virtual_class_names(get_domain(session_mgr))
+        "if_then_rules", rule, _virtual_class_names(get_domain(session_mgr)),
+        _relationship_names(get_domain(session_mgr)),
     )
     if errors:
         raise ValidationError("IF-THEN rule is invalid", detail="; ".join(str(e) for e in errors))
@@ -1204,11 +1206,14 @@ async def import_rules(
         domain = get_domain(session_mgr)
         existing_sparql = list((domain.ontology or {}).get("sparql_rules", []))
         virtual_classes = _virtual_class_names(domain)
+        relationships = _relationship_names(domain)
         result = apply_package(
             data,
             list(domain.if_then_rules),
             existing_sparql,
-            extra_errors=lambda key, rule: _virtual_rule_errors(key, rule, virtual_classes),
+            extra_errors=lambda key, rule: _virtual_rule_errors(
+                key, rule, virtual_classes, relationships
+            ),
         )
 
         domain.if_then_rules = result.if_then_rules
@@ -1257,7 +1262,7 @@ async def save_rule(
             from back.core.reasoning import SPARQLRuleEngine
 
             errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
-                key, rule, _virtual_class_names(domain)
+                key, rule, _virtual_class_names(domain), _relationship_names(domain)
             )
             if errors:
                 raise ValidationError("; ".join(errors))
@@ -1335,7 +1340,8 @@ async def validate_rule(
             from back.core.reasoning import SPARQLRuleEngine
 
             errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
-                key, rule, _virtual_class_names(get_domain(session_mgr))
+                key, rule, _virtual_class_names(get_domain(session_mgr)),
+                _relationship_names(get_domain(session_mgr)),
             )
 
     if errors:
@@ -1420,16 +1426,24 @@ def _virtual_class_names(domain) -> set:
     return Ontology.virtual_class_names(domain.get_classes())
 
 
-def _virtual_rule_errors(key: str, rule: dict, virtual_classes: set) -> list:
+def _relationship_names(domain) -> set:
+    """Lowercased names of the relationships of *domain* (rules may link virtual entities)."""
+    return relationship_names({"properties": domain.get_properties()})
+
+
+def _virtual_rule_errors(
+    key: str, rule: dict, virtual_classes: set, relationships: frozenset = frozenset()
+) -> list:
     """Writes to a virtual entity in *rule* (empty = allowed).
 
-    Reading a virtual entity's attributes is allowed; writing to it is not. A
+    Reading a virtual entity's attributes is allowed; writing its type or
+    attributes is not, but a relationship may link or unlink it. A
     disabled Complex rule is never evaluated, so it may be saved as-is and is
     not checked.
     """
     if key == "sparql_rules" and not rule.get("enabled", True):
         return []
-    return Ontology.virtual_write_errors(key, rule, virtual_classes)
+    return Ontology.virtual_write_errors(key, rule, virtual_classes, relationships)
 
 
 def _validate_business_rule(
@@ -1438,6 +1452,7 @@ def _validate_business_rule(
     class_names: set = None,
     property_names: set = None,
     virtual_classes: set = None,
+    relationships: frozenset = frozenset(),
 ) -> list:
     """Return validation errors for *rule* of the given list *key* (empty = valid).
 
@@ -1461,7 +1476,7 @@ def _validate_business_rule(
             key, rule, class_names, property_names
         )
     if virtual_classes is not None:
-        errors = errors + _virtual_rule_errors(key, rule, virtual_classes)
+        errors = errors + _virtual_rule_errors(key, rule, virtual_classes, relationships)
     return errors
 
 
@@ -1606,6 +1621,7 @@ async def accept_business_rules_suggestions(
         dirty = False
         class_names, property_names = _ontology_name_sets(domain, settings)
         virtual_classes = _virtual_class_names(domain)
+        relationships = _relationship_names(domain)
 
         for key in _RULE_VALIDATORS_KEYS:
             candidates = data.get(key, [])
@@ -1625,7 +1641,7 @@ async def accept_business_rules_suggestions(
                 if not isinstance(rule, dict):
                     continue
                 errors = _validate_business_rule(
-                    key, rule, class_names, property_names, virtual_classes
+                    key, rule, class_names, property_names, virtual_classes, relationships
                 )
                 if errors:
                     rejected.append(

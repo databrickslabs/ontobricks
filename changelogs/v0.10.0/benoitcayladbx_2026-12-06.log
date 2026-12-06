@@ -288,3 +288,47 @@ The `…_virtual` view also links relations whose two ends are virtual entities
 `uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13607 passed,
 335 skipped, 8 deselected, 1 xfailed, 0 failures. Architecture size budget and
 import-boundary tests green.
+
+## Business rules may link or unlink a virtual entity through a relationship (2026-12-06)
+
+### Context
+Saving a rule whose THEN part was `owns(?x, ?z)` (with `?x` a virtual `Customer`)
+failed with "would change the virtual entity 'Customer'". A relationship is
+mapped and stored in this context, so it does not change the virtual entity in
+its source. Only its type and attributes are protected.
+
+### Changes
+1. `src/back/core/reasoning/virtual_guard.py` — `relationship_names(ontology)`
+   (object properties, lowercased), `is_relationship_iri`; `drop_virtual_rows`
+   keeps rows whose predicate is a relationship.
+2. `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py` —
+   `_virtual_guard_filters` ignores the arguments of relationship atoms
+   (`params["relationship_names"]`).
+3. `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py`,
+   `src/back/core/reasoning/ReasoningService.py` — pass the relationship names to
+   the SQL guard and to `_guard_result`.
+4. `src/back/objects/ontology/Rules.py`, `Ontology.py` — `virtual_write_errors`
+   takes `relationships`; IF-THEN and SPARQL write checks skip relationship
+   atoms. Membership and attribute writes stay refused.
+5. `src/api/routers/internal/ontology.py` — `_relationship_names(domain)` is
+   passed to every validation call site (save, import, accept, validate).
+6. Docs: `docs/user-guide.md`, `docs/architecture.md`, `docs/backend.md`,
+   `help_modal.html`.
+
+### Modified files
+- `src/back/core/reasoning/virtual_guard.py`
+- `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`
+- `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py`
+- `src/back/core/reasoning/ReasoningService.py`
+- `src/back/objects/ontology/Rules.py`, `src/back/objects/ontology/Ontology.py`
+- `src/api/routers/internal/ontology.py`
+- `docs/user-guide.md`, `docs/architecture.md`, `docs/backend.md`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/ontology/test_rules_virtual_attributes.py`
+- `tests/units/reasoning/test_virtual_guard.py`
+- `tests/units/api/test_rules_virtual_routes.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13621 passed,
+335 skipped, 8 deselected, 1 xfailed, 0 failures. Size budget and import-boundary
+tests green.

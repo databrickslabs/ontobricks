@@ -9,7 +9,7 @@ one-line delegators so ``Ontology.parse_owl`` / ``Ontology.add_class`` stay.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from shared.config.constants import DEFAULT_BASE_URI
 from back.objects.ontology.ClassModel import ClassModel
@@ -407,9 +407,12 @@ class Ontology:
 
     @staticmethod
     def virtual_write_errors(
-        key: str, rule: Dict[str, Any], virtual_classes: Set[str]
+        key: str,
+        rule: Dict[str, Any],
+        virtual_classes: Set[str],
+        relationships: Iterable[str] = (),
     ) -> List[str]:
-        return Rules.virtual_write_errors(key, rule, virtual_classes)
+        return Rules.virtual_write_errors(key, rule, virtual_classes, relationships)
 
     @staticmethod
     def merge_icon_suggestions(

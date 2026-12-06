@@ -797,7 +797,7 @@ entities of the same source context are part of `…_virtual` too (one branch
 per source, anti-joined on the target's own `…_data` so a relation mapped
 there is not duplicated); relations spanning two source contexts are not.
 
-**Business rules are read-only on virtual data.** The rule engine works on a
+**Business rules are read-only on virtual data (type and attributes).** The rule engine works on a
 live-augmented ontology (`VirtualEntityService.rule_ontology`, served to the
 UI by `get-loaded-ontology?rules=true`), so conditions can test virtual
 attributes. Writes are refused twice: authoring validation
@@ -806,9 +806,11 @@ virtual class or attribute, and at run time the flat-SQL backend adds a
 `NOT` guard on every bound consequent variable
 (`virtual_guard.not_virtual_sql`, `ShaclFlatSqlBackend._virtual_guard_filters`)
 while `ReasoningService._guard_result` drops any collected triple whose
-subject is virtual. The prefixes come from the snapshot stored in
-`importedFrom` (instance base and segment), so the guard never reads a
-registry at run time. Consequences: a source's own virtual
+subject is virtual. Relationships are exempt, in the validation and in
+both guards (`virtual_guard.relationship_names`, object properties only): a
+relationship triple is stored in this context, so a rule may link or unlink a
+virtual entity. The prefixes come from the snapshot stored in `importedFrom`
+(instance base and segment), so the guard never reads a registry at run time. Consequences: a source's own virtual
 attributes are not chained into another context; the build principal needs
 read grants on the source's `…_data` and `…_overrides`; and the view is pinned
 to the source versions resolved at Prepare.

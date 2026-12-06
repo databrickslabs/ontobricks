@@ -7,6 +7,7 @@ from back.core.reasoning.virtual_guard import (
     drop_virtual_rows,
     is_virtual_iri,
     not_virtual_sql,
+    relationship_names,
     virtual_prefixes,
 )
 
@@ -54,6 +55,22 @@ class TestIsVirtualIri:
         assert not is_virtual_iri("42", [f"{BASE}{SEG}/"])
 
 
+class TestRelationshipNames:
+    def test_only_object_properties_are_relationships(self):
+        ontology = {
+            "properties": [
+                {"name": "Owns", "type": "ObjectProperty"},
+                {"name": "owl", "type": "owl:ObjectProperty"},
+                {"name": "age", "type": "DatatypeProperty"},
+                {"name": "link", "domain": "A", "range": "B"},
+            ]
+        }
+        assert relationship_names(ontology) == {"owns", "owl", "link"}
+
+    def test_missing_ontology_has_none(self):
+        assert relationship_names(None) == set()
+
+
 class TestNotVirtualSql:
     def test_compares_the_exact_prefix_not_a_like_pattern(self):
         sql = not_virtual_sql("u.subject", [f"{BASE}{SEG}/"])
@@ -83,6 +100,13 @@ class TestDropVirtualRows:
         rows = [Row("local/1", f"{BASE}{SEG}/2"), Row("local/1", "x")]
         assert [r.object for r in drop_virtual_rows(rows, [f"{BASE}{SEG}/"])] == ["x"]
 
+    def test_relationship_rows_are_kept_even_on_a_virtual_entity(self):
+        rows = [
+            {"subject": f"{BASE}{SEG}/1", "predicate": "http://t.org/onto/owns", "object": "acc/1"},
+            {"subject": f"{BASE}{SEG}/1", "predicate": "http://t.org/onto/tier", "object": "v"},
+        ]
+        assert drop_virtual_rows(rows, [f"{BASE}{SEG}/"], {"owns"}) == [rows[0]]
+
     def test_without_prefix_rows_are_kept(self):
         rows = [{"subject": "a", "object": "b"}]
         assert drop_virtual_rows(rows, []) == rows
@@ -95,6 +119,22 @@ class TestConsequentGuardFilters:
         params = {"virtual_prefixes": [f"{BASE}{SEG}/"]}
         filters = _virtual_guard_filters(cons, bindings, lambda v: f"t.{v[1:]}", params)
         assert filters == [not_virtual_sql("t.c", [f"{BASE}{SEG}/"])]
+
+    def test_relationship_atoms_are_not_guarded(self):
+        cons = [
+            {"name": "owns", "arity": 2, "args": ["?c", "?a"]},
+            {"name": "tier", "arity": 2, "args": ["?c", '"gold"']},
+        ]
+        bindings = {"?c": ("t", "subject"), "?a": ("t", "object")}
+        params = {"virtual_prefixes": [f"{BASE}{SEG}/"], "relationship_names": {"owns"}}
+        filters = _virtual_guard_filters(cons, bindings, lambda v: f"t.{v[1:]}", params)
+        assert filters == [not_virtual_sql("t.c", [f"{BASE}{SEG}/"])]
+
+    def test_a_relationship_only_consequent_adds_no_filter(self):
+        cons = [{"name": "owns", "arity": 2, "args": ["?c", "?a"]}]
+        bindings = {"?c": ("t", "subject"), "?a": ("t", "object")}
+        params = {"virtual_prefixes": [f"{BASE}{SEG}/"], "relationship_names": {"owns"}}
+        assert _virtual_guard_filters(cons, bindings, lambda v: v, params) == []
 
     def test_unbound_variables_and_literals_are_not_guarded(self):
         cons = [{"name": "tier", "arity": 2, "args": ["?c", '"gold"']}]

@@ -94,6 +94,24 @@ def test_disabled_complex_rule_is_not_checked(ctx):
     assert ctx._virtual_rule_errors("sparql_rules", rule, {"customer"}) == []
 
 
+# Links the virtual Customer to a local Order through a relationship: allowed,
+# the relationship is stored in this context.
+LINK_RULE = {
+    "name": "LinkOrder",
+    "antecedent": "Customer(?x) ^ Order(?z)",
+    "consequent": "placedOrder(?x, ?z)",
+}
+
+
+def test_save_if_then_accepts_a_relationship_on_a_virtual_entity(ctx, domain_session):
+    asyncio.run(ctx.save_if_then_rule(_Request({"rule": LINK_RULE, "index": -1}), session_mgr=None))
+    assert [r["name"] for r in domain_session.if_then_rules] == ["LinkOrder"]
+
+
+def test_relationship_names_come_from_the_object_properties(ctx, domain_session):
+    assert ctx._relationship_names(domain_session) == {"placedorder"}
+
+
 def test_validate_business_rule_reports_write_to_virtual(ctx):
     errors = ctx._validate_business_rule(
         "if_then_rules", WRITE_RULE, set(), set(), {"customer"}

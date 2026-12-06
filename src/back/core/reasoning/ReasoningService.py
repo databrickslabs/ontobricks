@@ -9,7 +9,11 @@ from back.core.graphdb.overrides import ORIGIN_REASONING, unique_triples
 from back.core.logging import get_logger
 from back.core.reasoning.results.InferredTriple import InferredTriple
 from back.core.reasoning.results.ReasoningResult import ReasoningResult
-from back.core.reasoning.virtual_guard import drop_virtual_rows, virtual_prefixes
+from back.core.reasoning.virtual_guard import (
+    drop_virtual_rows,
+    relationship_names,
+    virtual_prefixes,
+)
 from shared.config.constants import DEFAULT_GRAPH_NAME
 
 logger = get_logger(__name__)
@@ -447,16 +451,18 @@ class ReasoningService:
         return self._guard_result(engine.execute_rules(rules, self._store, table_name, ontology))
 
     def _guard_result(self, result: ReasoningResult) -> ReasoningResult:
-        """Drop the derived and removed triples that touch a virtual entity.
+        """Drop the derived and removed triples that write a virtual entity.
 
-        A rule may read a virtual entity's attributes but never write to it; the
+        A rule may read a virtual entity's attributes but never write its type
+        or attributes (relationships are local, so they are kept); the
         SQL guard already filters the consequent statements, this covers the rows
         a rule collects on its way (see ``back.core.reasoning.virtual_guard``).
         """
-        prefixes = virtual_prefixes(self._get_ontology_dict())
+        ontology = self._get_ontology_dict()
+        prefixes, links = virtual_prefixes(ontology), relationship_names(ontology)
         if prefixes:
-            result.inferred_triples = drop_virtual_rows(result.inferred_triples, prefixes)
-            result.removed_triples = drop_virtual_rows(result.removed_triples, prefixes)
+            result.inferred_triples = drop_virtual_rows(result.inferred_triples, prefixes, links)
+            result.removed_triples = drop_virtual_rows(result.removed_triples, prefixes, links)
         return result
 
     def count_sparql_removal(self, rule: Dict) -> int:

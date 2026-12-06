@@ -309,8 +309,9 @@ class Rules:
 
         A virtual class is mapped in another context. Its attributes are read
         by the rules (see ``VirtualAttributes``), but the rules never write to
-        it: no membership, attribute, relationship or retraction on a virtual
-        entity, as subject or as object.
+        it: no membership, attribute or retraction of either on a virtual entity.
+        Relationships are the exception: they are stored in this context, so a
+        rule may link or unlink a virtual entity like any other.
         """
         return {
             (c.get("name") or "").lower()
@@ -320,21 +321,25 @@ class Rules:
 
     @staticmethod
     def virtual_write_errors(
-        key: str, rule: Dict[str, Any], virtual_classes: Set[str]
+        key: str,
+        rule: Dict[str, Any],
+        virtual_classes: Set[str],
+        relationships: Iterable[str] = (),
     ) -> List[str]:
         """Reject a rule that would write to a virtual entity (empty = allowed).
 
         Only the written part is checked: the IF-THEN THEN part and the SPARQL
         CONSTRUCT / DELETE template. The IF conditions and the WHERE clause may
-        read virtual attributes freely. Variables are matched by their explicit
-        class in the rule; ``virtual_write_guard`` blocks the untyped cases at run time.
+        read virtual attributes freely, and a *relationships* atom (lowercased
+        names) is never a write to the entity. Variables are matched by their
+        explicit class in the rule; the run-time guard blocks the untyped cases.
         """
         if not virtual_classes:
             return []
         if key == "if_then_rules":
-            return Rules._if_then_write_errors(rule, virtual_classes)
+            return Rules._if_then_write_errors(rule, virtual_classes, set(relationships))
         if key == "sparql_rules":
-            return Rules._sparql_write_errors(rule, virtual_classes)
+            return Rules._sparql_write_errors(rule, virtual_classes, set(relationships))
         return []
 
     @staticmethod
@@ -345,7 +350,9 @@ class Rules:
         )
 
     @staticmethod
-    def _if_then_write_errors(rule: Dict[str, Any], virtual_classes: Set[str]) -> List[str]:
+    def _if_then_write_errors(
+        rule: Dict[str, Any], virtual_classes: Set[str], relationships: Set[str]
+    ) -> List[str]:
         typed: Dict[str, str] = {}
         for name, var in Rules._if_then_class_atoms(rule):
             if name.lower() in virtual_classes:
@@ -355,6 +362,8 @@ class Rules:
             if len(args) == 1 and name.lower() in virtual_classes:
                 errors.append(Rules._write_message(f"{name}({args[0]})", name))
                 continue
+            if len(args) == 2 and name.lower() in relationships:
+                continue
             for arg in args:
                 if arg in typed:
                     errors.append(Rules._write_message(f"{name}({', '.join(args)})", typed[arg]))
@@ -362,7 +371,9 @@ class Rules:
         return list(dict.fromkeys(errors))
 
     @staticmethod
-    def _sparql_write_errors(rule: Dict[str, Any], virtual_classes: Set[str]) -> List[str]:
+    def _sparql_write_errors(
+        rule: Dict[str, Any], virtual_classes: Set[str], relationships: Set[str]
+    ) -> List[str]:
         from back.core.reasoning.constants import TRIPLE_PATTERN_RE
 
         parts = Rules._sparql_pattern_parts(rule.get("query", "") or "")
@@ -383,6 +394,8 @@ class Rules:
                 if ok and local.lower() in virtual_classes:
                     errors.append(Rules._write_message(f"{s} a {local}", local))
                     continue
+            if Rules._ref_local_name(p)[1].lower() in relationships:
+                continue
             for term in (s, o):
                 if term in typed:
                     errors.append(Rules._write_message(f"{s} {p} {o}", typed[term]))

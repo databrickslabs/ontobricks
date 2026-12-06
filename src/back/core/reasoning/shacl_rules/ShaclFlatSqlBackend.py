@@ -126,17 +126,25 @@ def _consequent_inference_selects(
 
 
 def _virtual_guard_filters(cons_atoms, var_bindings, ref, params) -> List[str]:
-    """A consequent never binds a virtual entity: drop rows where a bound variable is one.
+    """A consequent never writes a virtual entity: drop rows where a bound variable is one.
 
     Covers the variables the rule does not type (the authoring check cannot see
-    them). Literal arguments are not bound variables and are skipped. The IRI
-    prefixes come from ``params["virtual_prefixes"]``.
+    them). Literal arguments are not bound variables and are skipped, and so are
+    the arguments of a relationship atom, which is stored in this context. The IRI
+    prefixes and relationship names come from ``params``.
     """
     prefixes = params.get("virtual_prefixes") or []
     if not prefixes:
         return []
+    links = params.get("relationship_names") or ()
     variables = sorted(
-        {arg for atom in cons_atoms for arg in atom["args"] if arg in var_bindings}
+        {
+            arg
+            for atom in cons_atoms
+            if not (atom["arity"] == 2 and atom["name"].lower() in links)
+            for arg in atom["args"]
+            if arg in var_bindings
+        }
     )
     return [not_virtual_sql(ref(var), prefixes) for var in variables]
 
