@@ -50,6 +50,7 @@ from back.objects.digitaltwin import (
     NodeContextService,
     NodeShaclResponse,
     NodeShaclService,
+    VirtualEntityService,
 )
 from back.objects.digitaltwin.TwinGraphAccess import TwinGraphAccess
 
@@ -769,6 +770,14 @@ async def dt_build(
         _validate_api_build(domain, settings)
     )
     snap = DomainSnapshot(domain)
+    virtual_sources = await run_blocking(
+        VirtualEntityService.resolve_sources,
+        domain,
+        settings,
+        load_source=lambda name: DigitalTwin.load_detached_domain(
+            name, session_mgr, settings
+        ),
+    )
 
     builder = GraphDBFactory.get_builder(domain, settings, engine="delta")
     tm = get_task_manager()
@@ -797,6 +806,7 @@ async def dt_build(
             domain.ontology,
             base_uri,
             build_kind="api",
+            virtual_sources=virtual_sources,
         )
 
     threading.Thread(target=_run, daemon=True).start()

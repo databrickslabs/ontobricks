@@ -1,9 +1,10 @@
 """Attributes of a virtual (reference) entity, read from the context that maps it.
 
 A virtual entity is mapped in its source context, so this context's graph holds
-no triples for it and the Explorer shows it without attributes. On demand, this
-service opens the source context's graph read-only and returns the literal
-properties of the entity's exact IRI. Nothing is copied or stored here.
+no triples for it. Prepare links them in the ``…_virtual`` view (a live view over
+the source contexts' graphs); the Explorer reads the entity's literal properties
+from it, or, when that view does not exist yet, from the source context's graph
+directly. Nothing is copied or stored here.
 """
 
 from __future__ import annotations
@@ -50,6 +51,64 @@ class VirtualEntityService:
         return attributes
 
     @staticmethod
+    def resolve_sources(
+        domain: Any,
+        settings: Any,
+        *,
+        load_source: Callable[[str], Any],
+        authorize: Optional[Callable[[str], None]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Group the context's virtual classes by source and resolve each graph view.
+
+        Returns ``[{"source", "graph_fqn", "class_uris"}]`` for ``…_virtual``.
+        *load_source* loads a source context read-only (the caller owns the
+        registry access); *authorize* may refuse a source. A source that cannot
+        be read or has no graph is skipped with a warning: it must not fail the
+        Prepare run of this context.
+        """
+        groups: Dict[str, List[str]] = {}
+        for cls in domain.get_classes() or []:
+            if not cls.get("reference") or cls.get("excluded"):
+                continue
+            source = (cls.get("importedFrom") or {}).get("domain")
+            uri = cls.get("uri")
+            if source and uri:
+                groups.setdefault(source, []).append(uri)
+
+        sources: List[Dict[str, Any]] = []
+        for source, uris in groups.items():
+            try:
+                if authorize is not None:
+                    authorize(source)
+                target = load_source(source)
+                table = effective_graph_query_table(target, settings, plane="build")
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("virtual sources: context '%s' skipped: %s", source, exc)
+                continue
+            if not table or not SAFE_SQL_IDENT.match(table):
+                logger.warning("virtual sources: context '%s' has no graph", source)
+                continue
+            sources.append({"source": source, "graph_fqn": table, "class_uris": uris})
+        return sources
+
+    @staticmethod
+    def _read_linked(domain: Any, settings: Any, entity_uri: str) -> List[Dict[str, Any]]:
+        """Triples of *entity_uri* from this context's ``…_virtual`` view (may be empty)."""
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        try:
+            view = GraphDBFactory.get_builder(
+                domain, settings, engine="delta"
+            ).virtual_view_fqn()
+            store = GraphDBFactory.get_build_graphdb(domain, settings)
+            if not view or store is None or not SAFE_SQL_IDENT.match(view):
+                return []
+            return store.get_triples_for_subjects(view, [entity_uri]) or []
+        except Exception as exc:  # noqa: BLE001 — view not built yet: read the source
+            logger.info("virtual-entity: linked view unavailable (%s)", exc)
+            return []
+
+    @staticmethod
     async def fetch_attributes(
         domain: Any,
         settings: Any,
@@ -75,6 +134,12 @@ class VirtualEntityService:
         if authorize is not None:
             authorize(source)
 
+        linked = await run_blocking(
+            VirtualEntityService._read_linked, domain, settings, entity_uri
+        )
+        if linked:
+            return VirtualEntityService._payload(entity_uri, source, cls, linked)
+
         # Detached: reading the source must not switch the user's loaded context.
         target = await run_blocking(
             DigitalTwin.load_detached_domain,
@@ -92,6 +157,12 @@ class VirtualEntityService:
             )
 
         triples = await run_blocking(store.get_triples_for_subjects, table, [entity_uri])
+        return VirtualEntityService._payload(entity_uri, source, cls, triples)
+
+    @staticmethod
+    def _payload(
+        entity_uri: str, source: str, cls: Dict[str, Any], triples: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
         attributes = VirtualEntityService.literal_attributes(triples)
         logger.info(
             "nodes/virtual-entity-attributes: entity=%s source=%s triples=%d attributes=%d",

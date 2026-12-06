@@ -141,6 +141,8 @@ def _bare_delta_pipeline(
     pipe._ensure_graph_view = MagicMock()
     pipe._rebuild_adjacency_index = MagicMock()
     pipe._log_phase = MagicMock()
+    pipe.virtual_view = ""
+    pipe.virtual_sources = []
 
     if not real_reporting:
         pipe._record_build_run = MagicMock()

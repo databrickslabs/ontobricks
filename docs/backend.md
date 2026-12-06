@@ -1125,6 +1125,7 @@ four-object triple-store family above:
 | `triplestore_<domain>_V<n>_entity_search_asserted` | Delta TABLE | same | same, from `_data` | Explorer Preview (Inferred off) |
 | `triplestore_<domain>_V<n>_props` | Delta TABLE | `CLUSTER BY (subject)` | same | Explorer expansion payload — all outgoing triples of typed subjects |
 | `triplestore_<domain>_V<n>_asserted_adj_out` / `_asserted_adj_in` | Delta TABLE | same as `_adj_out` / `_adj_in` | same, from the `_asserted` view | Explorer hops with Inferred off (Original Graph) |
+| `triplestore_<domain>_V<n>_virtual` | Delta VIEW | — | Prepare (*Linking virtual entities*), only when the context has virtual entities; dropped otherwise | Explorer attributes of virtual entities: triples of the instances typed with a referenced class, read live from each source context's `…_graph` view (nothing copied) |
 | `triplestore_<domain>_V<n>_asserted_props` | Delta TABLE | `CLUSTER BY (subject)` | same, from the `_asserted` view | Explorer expansion payload with Inferred off (Original Graph) |
 
 **Lakebase graph-index tables** use `_adj_out`, `_adj_in`,

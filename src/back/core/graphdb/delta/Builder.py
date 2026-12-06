@@ -73,6 +73,12 @@ class Builder(GraphBuilder):
 
         return _table_naming.asserted_view_fqn(self._domain, self._settings)
 
+    def virtual_view_fqn(self) -> str:
+        """``…_virtual``: triples of the entities referenced from other contexts."""
+        from back.core.graphdb.delta import _table_naming
+
+        return _table_naming.virtual_view_fqn(self._domain, self._settings)
+
     def served_table_fqn(self) -> str:
         """The ``…_served`` pivot a PUBLISHED version projects to its target."""
         from back.core.graphdb.delta import _table_naming
@@ -227,6 +233,7 @@ class Builder(GraphBuilder):
         base_uri: str,
         build_kind: str = "ui",
         record_history: bool = True,
+        virtual_sources: Any = None,
     ) -> None:
         from back.core.graphdb.delta.BuildPipeline import (
             BuildPipeline,
@@ -249,4 +256,5 @@ class Builder(GraphBuilder):
             base_uri=base_uri,
             build_kind=build_kind,
             record_history=record_history,
+            virtual_sources=virtual_sources,
         ).run()

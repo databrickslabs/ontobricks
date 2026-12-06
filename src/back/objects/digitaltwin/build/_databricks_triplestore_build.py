@@ -24,6 +24,7 @@ def run_databricks_triplestore_build(
     base_uri: str,
     *,
     build_kind: str = "ui",
+    virtual_sources: Any = None,
 ) -> None:
     """Entry point for ``POST /dtwin/databricks-build/start`` worker threads."""
     from back.core.graphdb.GraphDBFactory import GraphDBFactory
@@ -44,4 +45,5 @@ def run_databricks_triplestore_build(
         ontology_config=ontology_config,
         base_uri=base_uri,
         build_kind=build_kind,
+        virtual_sources=virtual_sources,
     )

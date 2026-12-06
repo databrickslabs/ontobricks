@@ -193,6 +193,24 @@ class TwinResolve:
         return detached
 
     @staticmethod
+    def detach_from_service(svc, domain_name):
+        """Load another context read-only through an existing ``RegistryService``.
+
+        For callers with no request session (scheduled tasks): same selection as
+        :meth:`load_detached_domain` (highest PUBLISHED version, else latest draft).
+        """
+        from back.objects.registry.read_version_selection import load_read_domain_data
+        from back.objects.session.DomainSession import DomainSession
+
+        ok, data, version, err = load_read_domain_data(svc, domain_name)
+        if not ok:
+            raise NotFoundError(err)
+        detached = DomainSession(_DetachedSession())
+        detached.import_from_file(data, version=version)
+        detached.domain_folder = domain_name
+        return detached
+
+    @staticmethod
     def resolve_domain(
         domain_name,
         session_mgr,

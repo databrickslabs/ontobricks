@@ -33,7 +33,7 @@ from back.core.graphdb.overrides import (
     validate_hide_origin,
 )
 from back.core.graphdb.props import props_select
-from back.core.helpers import sql_escape, validate_table_name
+from back.core.helpers import SAFE_SQL_IDENT, sql_escape, validate_table_name
 from back.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -190,6 +190,48 @@ def build_union_view_sql(graph_fqn: str, data_fqn: str, overrides_fqn: str) -> s
         ") d ON "
         f"{_row_key_match('u', 'd')}"
     )
+
+
+_RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+
+
+def build_virtual_view_sql(virtual_fqn: str, sources: list) -> str:
+    """Triples of the referenced entities, read from their source contexts' graphs.
+
+    *sources* is a list of ``{"graph_fqn": str, "class_uris": [str, …]}``. For
+    each, every triple whose subject is typed with one of the referenced classes
+    in the source graph. A view, so values stay live; nothing is copied.
+    """
+    validate_table_name(virtual_fqn)
+    selects = []
+    for source in sources:
+        graph = source["graph_fqn"]
+        validate_table_name(graph)
+        if not SAFE_SQL_IDENT.match(graph):
+            raise ValueError(f"Unsafe relation name: {graph!r}")
+        classes = ", ".join(_lit(uri) for uri in source["class_uris"])
+        if not classes:
+            continue
+        selects.append(
+            f"SELECT g.subject, g.predicate, g.object FROM {graph} g "
+            f"LEFT SEMI JOIN (SELECT DISTINCT subject FROM {graph} "
+            f"WHERE predicate = {_lit(_RDF_TYPE)} AND object IN ({classes})) t "
+            "ON g.subject = t.subject"
+        )
+    if not selects:
+        raise ValueError("A virtual view needs at least one source with classes")
+    return f"CREATE OR REPLACE VIEW {virtual_fqn} AS " + " UNION ALL ".join(selects)
+
+
+def ensure_virtual_view(client: Any, virtual_fqn: str, sources: list) -> None:
+    """Create or refresh the virtual-entities VIEW."""
+    sql = build_virtual_view_sql(virtual_fqn, sources)
+    logger.info(
+        "Ensuring Delta virtual-entities view: %s (%d source context(s))",
+        virtual_fqn,
+        len(sources),
+    )
+    run_sql(client, sql)
 
 
 def build_asserted_view_sql(

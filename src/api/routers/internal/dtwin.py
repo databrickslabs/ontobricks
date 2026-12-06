@@ -1804,6 +1804,17 @@ async def start_databricks_triplestore_build(
         is_databricks_app_fn=is_databricks_app,
     )
 
+    # Referenced (virtual) contexts are resolved here, where the registry is
+    # reachable; the build thread only receives the resolved graph views.
+    virtual_sources = await run_blocking(
+        VirtualEntityService.resolve_sources,
+        domain,
+        settings,
+        load_source=lambda name: DigitalTwin.load_detached_domain(
+            name, session_mgr, settings
+        ),
+    )
+
     builder = GraphDBFactory.get_builder(domain, settings, engine="delta")
     tm = get_task_manager()
     task = tm.create_task(
@@ -1829,6 +1840,7 @@ async def start_databricks_triplestore_build(
             plan.ontology_config,
             plan.base_uri,
             build_kind="session",
+            virtual_sources=virtual_sources,
         )
 
     threading.Thread(target=run_build, daemon=True).start()

@@ -25,6 +25,7 @@ def lakehouse_build_steps(materialization: str = "view") -> list[dict[str, str]]
         {"name": "materialize", "description": "Exposing pass-through data view"},
         {"name": "inferred", "description": "Preparing overrides-triples table"},
         {"name": "graph_view", "description": "Creating knowledge graph view"},
+        {"name": "virtual", "description": "Linking virtual entities"},
     ]
 
 
@@ -55,6 +56,7 @@ class BuildPipeline:
         base_uri: str,
         build_kind: str = "ui",
         record_history: bool = True,
+        virtual_sources: Any = None,
     ) -> None:
         self.tm = tm
         self.task_id = task_id
@@ -75,6 +77,9 @@ class BuildPipeline:
         # names are not the domain's own, so no build history is recorded
         # against the registry version they were derived from.
         self.record_history = record_history
+        # ``[{"graph_fqn", "class_uris"}]`` resolved by the caller (it has the
+        # registry and the user's roles); empty when the context references none.
+        self.virtual_sources = list(virtual_sources or [])
         self.is_api = build_kind == "api"
         self.start_time = time.time()
         self.phase_times: Dict[str, float] = {}
@@ -90,6 +95,7 @@ class BuildPipeline:
         self.legacy_inferred_table = _table_naming.inferred_table_fqn(domain, settings)
         self.graph_view = _table_naming.graph_view_fqn(domain, settings)
         self.asserted_view = _table_naming.asserted_view_fqn(domain, settings)
+        self.virtual_view = _table_naming.virtual_view_fqn(domain, settings)
         # Prepare is always virtual (see class docstring).
         self.materialization = "view"
 
@@ -146,6 +152,10 @@ class BuildPipeline:
             self.tm.advance_step(self.task_id, "Creating knowledge graph view...")
             self._ensure_graph_view()
             self._log_phase("ensure_graph_view", t_phase)
+
+            t_phase = time.time()
+            self._link_virtual_entities()
+            self._log_phase("link_virtual", t_phase)
 
             self._complete_task()
         except OperationCancelledError as exc:
@@ -333,6 +343,39 @@ class BuildPipeline:
         if not self.overrides_table:
             return
         materialize.clear_derived(self.source_client, self.overrides_table)
+
+    def _link_virtual_entities(self) -> None:
+        """Create ``…_virtual`` over the referenced contexts, or drop a stale one.
+
+        A failure here never fails the Prepare run: the Explorer falls back to
+        reading the source context directly.
+        """
+        if not self.virtual_view:
+            return
+        self.tm.advance_step(self.task_id, "Linking virtual entities...")
+        if not self.virtual_sources:
+            self.tm.skip_step(self.task_id, "No virtual entities to link")
+            materialize.drop_relation(self.source_client, self.virtual_view, kind="view")
+            return
+        try:
+            # A source context that was never prepared has no graph view yet.
+            sources = [
+                s
+                for s in self.virtual_sources
+                if materialize.relation_exists(self.source_client, s["graph_fqn"])
+            ]
+            if not sources:
+                materialize.drop_relation(
+                    self.source_client, self.virtual_view, kind="view"
+                )
+                return
+            materialize.ensure_virtual_view(
+                self.source_client, self.virtual_view, sources
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "[DT-DELTA-BUILD %s] virtual view not created: %s", self.task_id, exc
+            )
 
     def _ensure_graph_view(self) -> None:
         if not self.graph_view or not self.data_table or not self.overrides_table:

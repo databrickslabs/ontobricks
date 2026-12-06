@@ -22,6 +22,7 @@ def test_prepare_steps_are_always_virtual(legacy_mode: str) -> None:
         "materialize",
         "inferred",
         "graph_view",
+        "virtual",
     ]
     assert steps[2]["description"] == "Exposing pass-through data view"
 
@@ -108,6 +109,8 @@ def _minimal_run_pipeline(*, materialization: str = "view"):
     pipe.overrides_table = "cat.sch.triplestore_dom_V3_overrides"
     pipe.asserted_view = "cat.sch.triplestore_dom_V3_asserted"
     pipe.graph_view = "cat.sch.triplestore_dom_V3_graph"
+    pipe.virtual_view = "cat.sch.triplestore_dom_V3_virtual"
+    pipe.virtual_sources = []
 
     pipe._prepare_translation = MagicMock(return_value=True)
     pipe._create_view = MagicMock(return_value=True)
@@ -146,8 +149,12 @@ def test_run_advances_only_the_prepare_stages() -> None:
     assert [call.args[1] for call in pipe.tm.advance_step.call_args_list] == [
         "Preparing overrides-triples table...",
         "Creating knowledge graph view...",
+        "Linking virtual entities...",
     ]
-    pipe.tm.skip_step.assert_not_called()
+    # No virtual entity: the linking step is entered, then skipped.
+    assert [call.args[1] for call in pipe.tm.skip_step.call_args_list] == [
+        "No virtual entities to link"
+    ]
 
 
 @pytest.mark.unit
@@ -182,6 +189,7 @@ def test_run_sets_terminal_step_statuses_with_real_task_manager() -> None:
         assert task_after is not None
         step_statuses = {step.name: step.status for step in task_after.steps}
         assert step_statuses["graph_view"] == "completed"
+        assert step_statuses["virtual"] == "skipped"
         assert "optimize" not in step_statuses and "adjacency" not in step_statuses
     finally:
         tm.delete_task(task.id)
@@ -217,3 +225,65 @@ def test_record_history_flag_controls_registry_write_back(record_history, calls)
         pipe._record_build_run("success")
     assert svc.record_build_run.call_count == calls
     assert pipe._build_recorded is True
+
+
+@pytest.mark.unit
+class TestLinkVirtualEntities:
+    """The ``…_virtual`` view over the contexts this one references."""
+
+    SOURCES = [{"graph_fqn": "c.s.src_graph", "class_uris": ["http://x/Customer"]}]
+
+    def _pipe(self, sources):
+        pipe = _minimal_run_pipeline()
+        pipe.virtual_sources = sources
+        return pipe
+
+    def test_creates_the_view_over_the_resolved_sources(self):
+        pipe = self._pipe(self.SOURCES)
+        with patch(
+            "back.core.graphdb.delta.materialize.relation_exists", return_value=True
+        ), patch("back.core.graphdb.delta.materialize.ensure_virtual_view") as ensure:
+            pipe._link_virtual_entities()
+
+        ensure.assert_called_once_with(
+            pipe.source_client, pipe.virtual_view, self.SOURCES
+        )
+        pipe.tm.advance_step.assert_called_once()
+        pipe.tm.skip_step.assert_not_called()
+
+    def test_a_source_that_was_never_prepared_is_left_out(self):
+        pipe = self._pipe(self.SOURCES)
+        with patch(
+            "back.core.graphdb.delta.materialize.relation_exists", return_value=False
+        ), patch(
+            "back.core.graphdb.delta.materialize.ensure_virtual_view"
+        ) as ensure, patch(
+            "back.core.graphdb.delta.materialize.drop_relation"
+        ) as drop:
+            pipe._link_virtual_entities()
+
+        ensure.assert_not_called()
+        drop.assert_called_once_with(
+            pipe.source_client, pipe.virtual_view, kind="view"
+        )
+
+    def test_no_virtual_entity_drops_a_stale_view(self):
+        pipe = self._pipe([])
+        with patch("back.core.graphdb.delta.materialize.drop_relation") as drop:
+            pipe._link_virtual_entities()
+
+        drop.assert_called_once_with(
+            pipe.source_client, pipe.virtual_view, kind="view"
+        )
+        pipe.tm.advance_step.assert_called_once()
+        pipe.tm.skip_step.assert_called_once()
+
+    def test_a_failure_never_fails_the_prepare_run(self):
+        pipe = self._pipe(self.SOURCES)
+        with patch(
+            "back.core.graphdb.delta.materialize.relation_exists", return_value=True
+        ), patch(
+            "back.core.graphdb.delta.materialize.ensure_virtual_view",
+            side_effect=RuntimeError("boom"),
+        ):
+            pipe._link_virtual_entities()  # must not raise

@@ -1,4 +1,4 @@
-"""Contracts for the Explorer's "Retrieve attributes" button on virtual entities."""
+"""Contracts for the Explorer's automatic attribute retrieval on virtual entities."""
 
 from pathlib import Path
 
@@ -12,14 +12,25 @@ def test_script_is_loaded_by_the_explorer_page():
     assert "query/js/query-virtual-entity.js" in DTWIN_HTML.read_text(encoding="utf-8")
 
 
-def test_attributes_are_read_on_demand_from_the_endpoint():
+def test_attributes_are_read_from_the_endpoint():
     js = VE_JS.read_text(encoding="utf-8")
     assert "/dtwin/nodes/virtual-entity-attributes?entity_uri=" in js
     assert "retrieveVirtualEntityAttributes(" in js
     assert "'Retrieve from '" in js
-    # Nothing is fetched while rendering: only the button click does it.
+    # Rendering only schedules the retrieval; it never fetches synchronously.
     render = js[js.index("function renderVirtualEntityAttributes") : js.index("function _veBodyHtml")]
     assert "fetch(" not in render
+    assert "setTimeout(" in render
+
+
+def test_selecting_a_node_retrieves_once_and_never_loops_on_failure():
+    js = VE_JS.read_text(encoding="utf-8")
+    render = js[js.index("function renderVirtualEntityAttributes") : js.index("function _veBodyHtml")]
+    assert "!_veCache[entityUri]" in render
+    assert "!_veInFlight.has(entityUri)" in render
+    assert "!_veFailed.has(entityUri)" in render
+    assert "_veFailed.add(entityUri)" in js
+    assert "_veInFlight.delete(entityUri)" in js
 
 
 def test_values_are_cached_per_entity_and_can_be_refreshed():

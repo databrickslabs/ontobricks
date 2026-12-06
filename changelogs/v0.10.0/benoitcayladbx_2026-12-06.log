@@ -85,3 +85,42 @@ derived triples) was still labelled "Preparing inferred-triples table".
 
 ### Test result
 `pytest tests/units/graphdb tests/units/front`: all passed.
+
+## Explorer: automatic attributes of virtual entities + `…_virtual` view at Prepare (2026-12-06)
+
+### Context
+In the Explorer, the attributes of a virtual entity (an entity referenced from
+another context) had to be fetched with a button. They are now retrieved when the
+node is selected, and Prepare links the referenced entities of every source
+context in a read-only view that the Explorer reads first.
+
+### Changes
+1. `src/front/static/query/js/query-virtual-entity.js` — selecting a virtual node
+   retrieves its attributes automatically (once per page, never retried in a loop
+   after a failure); the button stays as Refresh / retry.
+2. `src/back/core/graphdb/delta/_table_naming.py`, `delta/materialize.py`,
+   `delta/Builder.py` — new `…_virtual` view: `virtual_view_fqn`,
+   `build_virtual_view_sql` (triples of the instances typed with a referenced class,
+   per source context, live over its `…_graph` view), `ensure_virtual_view`.
+3. `src/back/core/graphdb/delta/BuildPipeline.py` — new Prepare step *Linking
+   virtual entities* (skipped and stale view dropped when there is none; a failure
+   or a never-prepared source never fails Prepare).
+4. `src/back/objects/digitaltwin/node/VirtualEntityService.py` — `resolve_sources`
+   (groups virtual classes by source context, skips unreadable ones); attribute
+   reads use `…_virtual` first (the caller's role on the source is still checked)
+   and fall back to the source context.
+5. `src/back/objects/digitaltwin/TwinResolve.py`,
+   `src/api/routers/internal/dtwin.py`, `src/api/routers/digitaltwin.py`,
+   `src/back/objects/registry/schedule/build.py`,
+   `src/back/objects/digitaltwin/build/_databricks_triplestore_build.py` — the three
+   Prepare entry points (UI, API, schedule) resolve the sources and pass them to the
+   pipeline (`TwinResolve.detach_from_service` for scheduled runs).
+6. Tests: new `test_virtual_view_sql.py`; link-step, resolver and linked-read tests;
+   updated step list and Explorer UI contract.
+7. Docs: `docs/user-guide.md`, `docs/backend.md`, `help_modal.html`.
+
+### Modified files
+See `git status` of the commit.
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13566 passed, 335 skipped, 8 deselected, 1 xfailed, 0 failures.

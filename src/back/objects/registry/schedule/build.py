@@ -93,6 +93,17 @@ def run(ctx: TaskContext) -> None:
     if not warehouse_id:
         raise InfrastructureError("No SQL warehouse configured")
 
+    from back.objects.digitaltwin import VirtualEntityService
+    from back.objects.digitaltwin.TwinResolve import TwinResolve
+
+    virtual_sources = VirtualEntityService.resolve_sources(
+        domain,
+        ctx.settings,
+        load_source=lambda name: TwinResolve.detach_from_service(
+            ctx.registry_service, name
+        ),
+    )
+
     run_databricks_triplestore_build(
         ctx.tm,
         ctx.task_id,
@@ -109,6 +120,7 @@ def run(ctx: TaskContext) -> None:
         domain.ontology,
         domain.ontology.get("base_uri", DEFAULT_BASE_URI),
         build_kind="scheduled",
+        virtual_sources=virtual_sources,
     )
 
     from back.core.task_manager import TaskStatus
