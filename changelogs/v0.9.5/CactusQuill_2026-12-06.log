@@ -1,0 +1,16 @@
+## Escape quotes in SWRL rule literals when compiling SQL and Cypher
+
+Context: A SWRL rule literal containing an apostrophe — e.g. `contains(?x, "O'Brien")` — was compiled straight into the inference/materialization WHERE fragment as `'O'Brien'`, because `SWRLBuiltinRegistry.literal_sql` / `literal_cypher` interpolated the value into the target dialect's string syntax without escaping it. The statement then failed to parse (whole rule silently inferred nothing), and a quote-crafted literal could reshape the WHERE clause. Found by a multi-agent audit of the 0.9.4 codebase; each candidate finding was adversarially verified before fixing.
+
+Changes:
+
+1. src/back/core/reasoning/swrl/SWRLBuiltinRegistry.py
+   Double single quotes in `literal_sql` (`'` -> `''`); re-emit `literal_cypher` as one double-quoted string with `"` and `\` escaped; shared quote-stripping extracted to `_strip_literal_quotes` (Fowler: Extract Method).
+2. tests/units/ontology/test_swrl_literal_escaping.py
+   Regression tests: apostrophe/injection-shaped literals stay one inert string in both dialects, happy paths (`18`, `"hello"`, `Gold`) unchanged, and the `SWRLSQLBuiltinFilters` compilation path emits the escaped fragment.
+
+Modified files:
+- src/back/core/reasoning/swrl/SWRLBuiltinRegistry.py
+- tests/units/ontology/test_swrl_literal_escaping.py
+
+Tests: full suite not executed in the authoring environment (dependency install restricted); the changed literal helpers were executed standalone against the edited source (13/13 assertions) and both files pass `py_compile`. CI to validate the suite.

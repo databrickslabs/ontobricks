@@ -292,30 +292,49 @@ class SWRLBuiltinRegistry:
         return not token.startswith("?")
 
     @staticmethod
-    def literal_sql(token: str) -> str:
-        """Convert a SWRL literal token to a SQL literal expression."""
+    def _strip_literal_quotes(token: str) -> Optional[str]:
+        """Return the value inside *token*'s SWRL string quotes, or None."""
         if token.startswith('"') and token.endswith('"'):
-            return f"'{token[1:-1]}'"
+            return token[1:-1]
         if token.startswith("'") and token.endswith("'"):
-            return token
-        try:
-            float(token)
-            return token
-        except ValueError:
-            return f"'{token}'"
+            return token[1:-1]
+        return None
+
+    @staticmethod
+    def literal_sql(token: str) -> str:
+        """Convert a SWRL literal token to a SQL literal expression.
+
+        Single quotes in the value are doubled (``'`` -> ``''``) so a rule
+        literal such as ``"O'Brien"`` compiles to one SQL string instead of
+        a syntactically broken — or injectable — WHERE fragment.
+        """
+        inner = SWRLBuiltinRegistry._strip_literal_quotes(token)
+        if inner is None:
+            try:
+                float(token)
+                return token
+            except ValueError:
+                inner = token
+        escaped = inner.replace("'", "''")
+        return f"'{escaped}'"
 
     @staticmethod
     def literal_cypher(token: str) -> str:
-        """Convert a SWRL literal token to a Cypher literal expression."""
-        if token.startswith('"') and token.endswith('"'):
-            return token
-        if token.startswith("'") and token.endswith("'"):
-            return f'"{token[1:-1]}"'
-        try:
-            float(token)
-            return token
-        except ValueError:
-            return f'"{token}"'
+        """Convert a SWRL literal token to a Cypher literal expression.
+
+        The value is re-emitted as one double-quoted Cypher string with
+        ``"`` and ``\\`` escaped, so quotes inside the value cannot
+        terminate the literal early.
+        """
+        inner = SWRLBuiltinRegistry._strip_literal_quotes(token)
+        if inner is None:
+            try:
+                float(token)
+                return token
+            except ValueError:
+                inner = token
+        escaped = inner.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
 
 
 # Populate the registry once at import time
