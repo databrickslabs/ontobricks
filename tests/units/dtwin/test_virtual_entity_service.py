@@ -261,6 +261,8 @@ class TestResolveSources:
                     "http://a/Client",
                     "http://a/Site",
                 ],
+                # Client and Site share the snapshot of the fixture: one prefix.
+                "instance_prefixes": ["http://src.org/onto/Client/"],
                 "data_ns": "http://tgt.org/onto/",
             },
             {
@@ -268,6 +270,8 @@ class TestResolveSources:
                 "data_fqn": "cat.sch.Stock_V1_data",
                 "overrides_fqn": "cat.sch.Stock_V1_overrides",
                 "class_uris": ["http://b/Part"],
+                # No snapshot: the view falls back to the typed join.
+                "instance_prefixes": [],
                 "data_ns": "http://tgt.org/onto/",
             },
         ]

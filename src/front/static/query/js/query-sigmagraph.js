@@ -371,10 +371,7 @@ var SigmaGraph = (function () {
                     (g.memberUris || []).forEach(function (uri) { _groupMemberMap[uri] = g.name; });
                     (g.members || []).forEach(function (m) { _groupMemberMap[m] = g.name; });
                 });
-                if (!_groupsLoaded) {
-                    _groupsDefs.forEach(function (g) { _collapsedGroups.add(g.name); });
-                    _groupsLoaded = true;
-                }
+                _groupsLoaded = true;
                 _populateGroupsPanel();
             })
             .catch(function (err) { console.warn('[SigmaGraph] groups load error:', err); });

@@ -794,8 +794,13 @@ referencing contexts a view cycle). `…_graph` and `…_asserted` are unions ov
 `…_data`, `…_virtual` and the overrides, so business rules, analytics and
 counts see the virtual attributes. Relations whose two ends are virtual
 entities of the same source context are part of `…_virtual` too (one branch
-per source, anti-joined on the target's own `…_data` so a relation mapped
-there is not duplicated); relations spanning two source contexts are not.
+per source); relations spanning two source contexts are not. Every Explorer
+hop and rule scan re-reads the view, so each source is read **once**: the
+referenced instances are recognised by their IRI prefix (`instance_prefixes`,
+`{instance_base}{segment}/` from the `importedFrom` snapshot, compared with
+`SUBSTRING`), not by joining their `rdf:type`. A snapshot without instance base
+or segment falls back to the typed join. A relation that this context also
+maps between the same two virtual entities appears twice in the union.
 
 **Business rules are read-only on virtual data (type and attributes).** The rule engine works on a
 live-augmented ontology (`VirtualEntityService.rule_ontology`, served to the

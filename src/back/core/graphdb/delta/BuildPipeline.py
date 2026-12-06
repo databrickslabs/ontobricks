@@ -358,9 +358,7 @@ class BuildPipeline:
             sources = [s for s in self.virtual_sources if self._source_ready(s)]
             if not sources:
                 self.tm.skip_step(self.task_id, "No virtual entities to link")
-            materialize.ensure_virtual_view(
-                self.source_client, self.virtual_view, sources, self.data_table
-            )
+            materialize.ensure_virtual_view(self.source_client, self.virtual_view, sources)
         except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "[DT-DELTA-BUILD %s] virtual view not linked: %s", self.task_id, exc

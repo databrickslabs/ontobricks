@@ -60,9 +60,11 @@ class VirtualEntityService:
     ) -> List[Dict[str, Any]]:
         """Group the context's virtual classes by source and resolve each graph view.
 
-        Returns ``[{"source", "data_fqn", "overrides_fqn", "class_uris", "data_ns"}]``
-        for ``…_virtual``: the source's physical relations, not its ``…_graph``
-        (which itself includes its virtual branch). ``data_ns`` is this context's
+        Returns ``[{"source", "data_fqn", "overrides_fqn", "class_uris",
+        "instance_prefixes", "data_ns"}]`` for ``…_virtual``: the source's physical
+        relations, not its ``…_graph`` (which itself includes its virtual branch).
+        ``instance_prefixes`` are the IRI prefixes of the referenced instances,
+        from the ``importedFrom`` snapshot. ``data_ns`` is this context's
         data namespace: the predicates of the source are rewritten into it, so a
         business rule reads a virtual attribute under the same predicate as its own.
         *load_source* loads a source context read-only (the caller owns the
@@ -77,6 +79,7 @@ class VirtualEntityService:
             ((getattr(domain, "ontology", None) or {}).get("base_uri")) or ""
         )
         groups: Dict[str, List[str]] = {}
+        prefixes: Dict[str, List[str]] = {}
         for cls in domain.get_classes() or []:
             if not cls.get("reference") or cls.get("excluded"):
                 continue
@@ -90,6 +93,10 @@ class VirtualEntityService:
             for uri in (origin.get("uri"), cls.get("uri")):
                 if uri and uri not in uris:
                     uris.append(uri)
+            base, segment = origin.get("instance_base"), origin.get("segment")
+            source_prefixes = prefixes.setdefault(source, [])
+            if base and segment and f"{base}{segment}/" not in source_prefixes:
+                source_prefixes.append(f"{base}{segment}/")
 
         sources: List[Dict[str, Any]] = []
         for source, uris in groups.items():
@@ -111,6 +118,7 @@ class VirtualEntityService:
                     "data_fqn": data,
                     "overrides_fqn": overrides,
                     "class_uris": uris,
+                    "instance_prefixes": prefixes[source],
                     "data_ns": data_ns,
                 }
             )

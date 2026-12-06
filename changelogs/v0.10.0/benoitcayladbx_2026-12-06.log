@@ -332,3 +332,56 @@ its source. Only its type and attributes are protected.
 `uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13621 passed,
 335 skipped, 8 deselected, 1 xfailed, 0 failures. Size budget and import-boundary
 tests green.
+
+## Explorer: groups start expanded; `…_virtual` reads each source once (Graph expansion timeouts) (2026-12-06)
+
+### Context
+1. Explorer opened with every ontology group collapsed; groups now start expanded.
+2. Explorer search then expansion failed ("Graph expansion failed", 502 after a
+   60 s statement timeout). Without the search cache, the seeded BFS references
+   `…_graph` three times per level, and every reference re-evaluated
+   `…_virtual`, which scanned the source graph five times and the whole local
+   `…_data` once (anti-join). Measured on the `finance` context (depth 2): 44 s
+   through `…_graph` versus 6.9 s without `…_virtual`.
+
+### Changes
+1. `src/front/static/query/js/query-sigmagraph.js` — `_loadGroups` no longer
+   collapses every group on first load.
+2. `src/back/core/graphdb/delta/materialize.py` — `_virtual_branch` reads the
+   source once when `instance_prefixes` are known: subjects (and relation
+   objects) are matched by IRI prefix with an exact `SUBSTRING` compare
+   (`_prefix_match`) instead of joining their `rdf:type`; the typed join stays as
+   the fallback for snapshots without instance base or segment. The anti-join on
+   the local `…_data` is removed (`own_data_fqn` dropped from
+   `build_virtual_view_sql` and `ensure_virtual_view`).
+3. `src/back/core/graphdb/delta/BuildPipeline.py` — `_link_virtual_entities`
+   calls `ensure_virtual_view` without the local data table.
+4. `src/back/objects/digitaltwin/node/VirtualEntityService.py` —
+   `resolve_sources` emits `instance_prefixes` per source
+   (`{instance_base}{segment}/` from `importedFrom`).
+5. Docs: `docs/user-guide.md` (Explorer groups start expanded),
+   `docs/architecture.md` (single-read `…_virtual`, fallback, duplicate caveat).
+
+### Measurements (warehouse, `finance` context, seed `CUST0000132`, depth 2)
+- New `…_virtual` SELECT: same 4152 rows as the current view (`EXCEPT ALL` = 0).
+- BFS expansion: 35.8 s with the current view, 10.1 s with the new one.
+
+### Known limitation
+A relation that this context also maps between the same two virtual entities
+appears twice in `…_graph` (the anti-join was the cost driver).
+
+### Modified files
+- `src/front/static/query/js/query-sigmagraph.js`
+- `src/back/core/graphdb/delta/materialize.py`
+- `src/back/core/graphdb/delta/BuildPipeline.py`
+- `src/back/objects/digitaltwin/node/VirtualEntityService.py` (`resolve_sources` only)
+- `docs/user-guide.md`, `docs/architecture.md`
+- `tests/units/front/test_explorer_groups_default.py` (new)
+- `tests/units/graphdb/delta/test_virtual_view_sql.py`
+- `tests/units/graphdb/delta/test_delta_build_pipeline.py`
+- `tests/units/dtwin/test_virtual_entity_service.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13638 passed,
+335 skipped, 8 deselected, 1 xfailed, 0 failures (run on the worktree, which also
+holds unrelated uncommitted work).

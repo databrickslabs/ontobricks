@@ -15,7 +15,7 @@ triples have no source to be derived from.
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from back.core.errors import InfrastructureError, OntoBricksError
 from back.core.graphdb.adjacency import typed_in_select, typed_out_select
@@ -262,19 +262,28 @@ def _virtual_predicate(alias: str, ns: str) -> str:
     return f"CONCAT({_lit(ns)}, REGEXP_EXTRACT({alias}.predicate, '[^/#]+$', 0))"
 
 
-def _virtual_branch(source: dict, own_data_fqn: Optional[str] = None) -> str:
+def _prefix_match(expr: str, prefixes: list) -> str:
+    """SQL condition true when *expr* starts with one of *prefixes* (exact, no LIKE wildcard)."""
+    tests = [f"SUBSTRING({expr}, 1, {len(p)}) = {_lit(p)}" for p in prefixes]
+    return "(" + " OR ".join(tests) + ")"
+
+
+def _virtual_branch(source: dict) -> str:
     """Virtual attributes and relations of one source context, from its physical relations.
 
     The source's ``…_data`` and ``…_overrides`` are read directly, never its
     ``…_graph``: that one now includes its own virtual branch, so chaining would
     create view cycles between two contexts that reference each other.
 
-    Kept: the literal attributes of the instances typed with a referenced class,
-    and the relationships whose subject and object are both such instances (no
-    dangling node). A relationship already present in this context's own
-    ``…_data`` (*own_data_fqn*, when this context maps it) is left out, so the
-    union does not duplicate it. ``rdf:type`` and ``rdfs:label`` are never kept:
-    they are emitted here for the reference class.
+    Kept: the literal attributes of the referenced instances, and the
+    relationships whose subject and object are both such instances (no dangling
+    node). ``rdf:type`` and ``rdfs:label`` are never kept: they are emitted here
+    for the reference class.
+
+    Every Explorer hop and rule scan re-reads this view, so the source is read
+    once: the referenced instances are recognised by their IRI prefix
+    (``instance_prefixes``, ``{instance_base}{segment}/``). Without prefixes
+    (an import with no snapshot), the ``rdf:type`` of ``class_uris`` is joined.
     """
     data = source["data_fqn"]
     overrides = source["overrides_fqn"]
@@ -283,19 +292,27 @@ def _virtual_branch(source: dict, own_data_fqn: Optional[str] = None) -> str:
         if not SAFE_SQL_IDENT.match(fqn):
             raise ValueError(f"Unsafe relation name: {fqn!r}")
     local = _merged_select([data], f"op = {_lit(OP_ADD)}", overrides)
-    classes = ", ".join(_lit(uri) for uri in source["class_uris"])
     ns = source.get("data_ns") or ""
+    structural = f"NOT IN ({_lit(_RDF_TYPE)}, {_lit(_RDFS_LABEL)})"
+    literal = "NOT (g.object LIKE 'http://%' OR g.object LIKE 'https://%')"
+    prefixes = source.get("instance_prefixes") or []
+    if prefixes:
+        return (
+            f"SELECT g.subject, {_virtual_predicate('g', ns)} AS predicate, g.object FROM ("
+            f"{local}) g WHERE {_prefix_match('g.subject', prefixes)} "
+            f"AND g.predicate {structural} "
+            f"AND ({literal} OR {_prefix_match('g.object', prefixes)})"
+        )
+    classes = ", ".join(_lit(uri) for uri in source["class_uris"])
     typed = (
         f"SELECT DISTINCT subject FROM ({local}) t0 "
         f"WHERE t0.predicate = {_lit(_RDF_TYPE)} AND t0.object IN ({classes})"
     )
-    structural = f"NOT IN ({_lit(_RDF_TYPE)}, {_lit(_RDFS_LABEL)})"
     literals = (
         f"SELECT g.subject, {_virtual_predicate('g', ns)} AS predicate, g.object FROM ("
         f"{local}) g "
         f"LEFT SEMI JOIN ({typed}) t ON g.subject = t.subject "
-        f"WHERE g.predicate {structural} "
-        "AND NOT (g.object LIKE 'http://%' OR g.object LIKE 'https://%')"
+        f"WHERE g.predicate {structural} AND {literal}"
     )
     relations = (
         f"SELECT r.subject, {_virtual_predicate('r', ns)} AS predicate, r.object FROM ("
@@ -304,43 +321,26 @@ def _virtual_branch(source: dict, own_data_fqn: Optional[str] = None) -> str:
         f"LEFT SEMI JOIN ({typed}) tob ON r.object = tob.subject "
         f"WHERE r.predicate {structural}"
     )
-    if own_data_fqn:
-        validate_table_name(own_data_fqn)
-        if not SAFE_SQL_IDENT.match(own_data_fqn):
-            raise ValueError(f"Unsafe relation name: {own_data_fqn!r}")
-        relations = (
-            "SELECT k.subject, k.predicate, k.object FROM ("
-            f"{relations}) k LEFT ANTI JOIN (SELECT subject, predicate, object "
-            f"FROM {own_data_fqn}) o ON k.subject = o.subject "
-            "AND k.predicate = o.predicate AND k.object = o.object"
-        )
     return f"{literals} UNION ALL {relations}"
 
 
-def build_virtual_view_sql(
-    virtual_fqn: str, sources: list, own_data_fqn: Optional[str] = None
-) -> str:
+def build_virtual_view_sql(virtual_fqn: str, sources: list) -> str:
     """``…_virtual``: the attributes and relations of the referenced entities.
 
-    *sources* is ``[{"source", "data_fqn", "overrides_fqn", "class_uris", "data_ns"}]``,
-    one per source context. *own_data_fqn* is this context's ``…_data``, used to
-    leave out the relations it already maps. An empty list yields the placeholder.
-    A view, so values stay live; nothing is copied.
+    *sources* is ``[{"source", "data_fqn", "overrides_fqn", "class_uris",
+    "instance_prefixes", "data_ns"}]``, one per source context. An empty list
+    yields the placeholder. A view, so values stay live; nothing is copied.
     """
     validate_table_name(virtual_fqn)
-    branches = [
-        _virtual_branch(src, own_data_fqn) for src in sources if src.get("class_uris")
-    ]
+    branches = [_virtual_branch(src) for src in sources if src.get("class_uris")]
     if not branches:
         return build_virtual_placeholder_sql(virtual_fqn, replace=True)
     return f"CREATE OR REPLACE VIEW {virtual_fqn} AS " + " UNION ALL ".join(branches)
 
 
-def ensure_virtual_view(
-    client: Any, virtual_fqn: str, sources: list, own_data_fqn: Optional[str] = None
-) -> None:
+def ensure_virtual_view(client: Any, virtual_fqn: str, sources: list) -> None:
     """Create or refresh ``…_virtual`` over *sources* (the placeholder if none)."""
-    sql = build_virtual_view_sql(virtual_fqn, sources, own_data_fqn)
+    sql = build_virtual_view_sql(virtual_fqn, sources)
     logger.info(
         "Ensuring Delta virtual-entities view: %s (%d source context(s))",
         virtual_fqn,
