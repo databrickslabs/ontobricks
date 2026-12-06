@@ -243,8 +243,10 @@ class TestResolveSources:
             _reference(name="Gone", uri="http://a/Gone", excluded=True),
         ]
 
+        domain = _domain(classes)
+        domain.ontology = {"base_uri": "http://tgt.org/onto#"}
         sources = VirtualEntityService.resolve_sources(
-            _domain(classes),
+            domain,
             MagicMock(),
             load_source=self._loader({"Sales", "Stock"}),
         )
@@ -259,12 +261,14 @@ class TestResolveSources:
                     "http://a/Client",
                     "http://a/Site",
                 ],
+                "data_ns": "http://tgt.org/onto/",
             },
             {
                 "source": "Stock",
                 "data_fqn": "cat.sch.Stock_V1_data",
                 "overrides_fqn": "cat.sch.Stock_V1_overrides",
                 "class_uris": ["http://b/Part"],
+                "data_ns": "http://tgt.org/onto/",
             },
         ]
 

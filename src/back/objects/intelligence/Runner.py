@@ -347,6 +347,12 @@ class Runner:
             )
             tm.fail_task(task_id, message)
 
+    def _rule_ontology(self) -> Dict[str, Any]:
+        """Ontology the simulation's rules read, with the attributes of virtual entities."""
+        from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+        return VirtualEntityService.rule_ontology(self._domain, self._settings)
+
     def _execute(self) -> Dict[str, Any]:
         from back.objects.digitaltwin import CohortService
 
@@ -381,7 +387,9 @@ class Runner:
         self._relink_hypothesis(sandbox)
 
         self._progress(50, "Running reasoning in the sandbox")
-        svc = Reasoning(self._domain, sandbox.store, sandbox.table)
+        svc = Reasoning(
+            self._domain, sandbox.store, sandbox.table, rule_ontology=self._rule_ontology()
+        )
 
         def _if_then_progress(idx: int, total: int, rule_name: str) -> None:
             self._progress(50 + int((idx / max(total, 1)) * 30), f"IF-THEN {idx + 1}/{total}: {rule_name}")

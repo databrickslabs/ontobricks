@@ -9,6 +9,7 @@ from back.core.graphdb.overrides import ORIGIN_REASONING, unique_triples
 from back.core.logging import get_logger
 from back.core.reasoning.results.InferredTriple import InferredTriple
 from back.core.reasoning.results.ReasoningResult import ReasoningResult
+from back.core.reasoning.virtual_guard import drop_virtual_rows, virtual_prefixes
 from shared.config.constants import DEFAULT_GRAPH_NAME
 
 logger = get_logger(__name__)
@@ -42,9 +43,14 @@ class ReasoningService:
         self,
         domain_session: Any,
         triplestore_backend: Any = None,
+        *,
+        rule_ontology: Optional[Dict] = None,
     ) -> None:
         self._domain = domain_session
         self._store = triplestore_backend
+        # Ontology the rule engines read: the domain's, plus the live attributes
+        # of its virtual entities (see VirtualEntityService.rule_ontology).
+        self._rule_ontology = rule_ontology
 
     # -- Static helpers -------------------------------------------------------
 
@@ -259,14 +265,16 @@ class ReasoningService:
         ontology = self._get_ontology_dict()
         engine = ShaclRuleEngine(ontology=ontology)
         table_name = self._get_graph_name()
-        return engine.execute_rules(
-            rules,
-            self._store,
-            table_name,
-            materialize=materialize,
-            inference_limit=inference_limit,
-            progress_callback=progress_callback,
-            focus=focus,
+        return self._guard_result(
+            engine.execute_rules(
+                rules,
+                self._store,
+                table_name,
+                materialize=materialize,
+                inference_limit=inference_limit,
+                progress_callback=progress_callback,
+                focus=focus,
+            )
         )
 
     def run_graph_reasoning(self, options: Optional[Dict] = None) -> ReasoningResult:
@@ -436,7 +444,20 @@ class ReasoningService:
 
         engine = SPARQLRuleEngine()
         table_name = self._get_graph_name()
-        return engine.execute_rules(rules, self._store, table_name, ontology)
+        return self._guard_result(engine.execute_rules(rules, self._store, table_name, ontology))
+
+    def _guard_result(self, result: ReasoningResult) -> ReasoningResult:
+        """Drop the derived and removed triples that touch a virtual entity.
+
+        A rule may read a virtual entity's attributes but never write to it; the
+        SQL guard already filters the consequent statements, this covers the rows
+        a rule collects on its way (see ``back.core.reasoning.virtual_guard``).
+        """
+        prefixes = virtual_prefixes(self._get_ontology_dict())
+        if prefixes:
+            result.inferred_triples = drop_virtual_rows(result.inferred_triples, prefixes)
+            result.removed_triples = drop_virtual_rows(result.removed_triples, prefixes)
+        return result
 
     def count_sparql_removal(self, rule: Dict) -> int:
         """Number of triples *rule* would hide; 0 when no store is available."""
@@ -560,6 +581,8 @@ class ReasoningService:
         return list(ontology.get("if_then_rules") or [])
 
     def _get_ontology_dict(self) -> Dict:
+        if self._rule_ontology is not None:
+            return self._rule_ontology
         ontology = getattr(self._domain, "ontology", None)
         if isinstance(ontology, dict):
             return ontology

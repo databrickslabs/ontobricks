@@ -253,7 +253,7 @@ class TestLinkVirtualEntities:
             pipe._link_virtual_entities()
 
         ensure.assert_called_once_with(
-            pipe.source_client, pipe.virtual_view, self.SOURCES
+            pipe.source_client, pipe.virtual_view, self.SOURCES, pipe.data_table
         )
         pipe.tm.skip_step.assert_not_called()
 
@@ -267,7 +267,9 @@ class TestLinkVirtualEntities:
             pipe._link_virtual_entities()
 
         # Still linked, with no source: the view is the empty placeholder.
-        ensure.assert_called_once_with(pipe.source_client, pipe.virtual_view, [])
+        ensure.assert_called_once_with(
+            pipe.source_client, pipe.virtual_view, [], pipe.data_table
+        )
         pipe.tm.skip_step.assert_called_once()
 
     def test_no_virtual_entity_keeps_the_view_as_an_empty_placeholder(self):
@@ -277,7 +279,9 @@ class TestLinkVirtualEntities:
         ) as ensure:
             pipe._link_virtual_entities()
 
-        ensure.assert_called_once_with(pipe.source_client, pipe.virtual_view, [])
+        ensure.assert_called_once_with(
+            pipe.source_client, pipe.virtual_view, [], pipe.data_table
+        )
         pipe.tm.advance_step.assert_called_once()
         pipe.tm.skip_step.assert_called_once()
 

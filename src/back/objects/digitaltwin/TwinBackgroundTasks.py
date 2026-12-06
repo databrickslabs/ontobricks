@@ -16,6 +16,15 @@ from back.objects.digitaltwin.models import DomainSnapshot
 logger = get_logger(__name__)
 
 
+def _reasoning_service(domain: Any, store: Any, settings: Any):
+    """ReasoningService over *domain*, whose rules also read its virtual entities' attributes."""
+    from back.core.reasoning import ReasoningService
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+    rule_ontology = VirtualEntityService.rule_ontology(domain, settings)
+    return ReasoningService(domain, store, rule_ontology=rule_ontology)
+
+
 def _error_text(exc: Exception) -> str:
     """Task failure text: the error message plus its detail, when any."""
     detail = getattr(exc, "detail", None)
@@ -568,7 +577,7 @@ class TwinBackgroundTasks:
                 type(store).__name__ if store else "None",
             )
 
-            svc = ReasoningService(domain_snap, store)
+            svc = _reasoning_service(domain_snap, store, settings)
             tm.update_progress(task_id, 30, "Running inference phases")
 
             logger.info(

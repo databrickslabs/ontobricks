@@ -359,7 +359,7 @@ class BuildPipeline:
             if not sources:
                 self.tm.skip_step(self.task_id, "No virtual entities to link")
             materialize.ensure_virtual_view(
-                self.source_client, self.virtual_view, sources
+                self.source_client, self.virtual_view, sources, self.data_table
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning(

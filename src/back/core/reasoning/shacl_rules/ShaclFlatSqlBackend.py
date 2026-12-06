@@ -15,6 +15,7 @@ from back.core.reasoning.constants import RDF_TYPE
 from back.core.reasoning.shacl_rules.RuleAtomPartition import RuleAtomPartition
 from back.core.reasoning.shacl_rules.RuleBuiltinRegistry import RuleBuiltinRegistry
 from back.core.reasoning.shacl_rules.RuleExpressionParser import RuleExpressionParser
+from back.core.reasoning.virtual_guard import not_virtual_sql
 
 logger = get_logger(__name__)
 
@@ -122,6 +123,22 @@ def _consequent_inference_selects(
                 f"WHERE {where}\n  AND {not_exists}"
             )
     return selects
+
+
+def _virtual_guard_filters(cons_atoms, var_bindings, ref, params) -> List[str]:
+    """A consequent never binds a virtual entity: drop rows where a bound variable is one.
+
+    Covers the variables the rule does not type (the authoring check cannot see
+    them). Literal arguments are not bound variables and are skipped. The IRI
+    prefixes come from ``params["virtual_prefixes"]``.
+    """
+    prefixes = params.get("virtual_prefixes") or []
+    if not prefixes:
+        return []
+    variables = sorted(
+        {arg for atom in cons_atoms for arg in atom["args"] if arg in var_bindings}
+    )
+    return [not_virtual_sql(ref(var), prefixes) for var in variables]
 
 
 def _consequent_materialize_stmts(
@@ -759,6 +776,7 @@ class ShaclFlatSqlBackend:
 
         where_parts.extend(self._rule_filters(part, table, var_bindings, base_uri, uri_map, _next))
 
+        where_parts.extend(_virtual_guard_filters(cons_atoms, var_bindings, _ref, params))
         stmts = _consequent_materialize_stmts(
             self._escape, table, cons_atoms, var_bindings, from_part,
             join_parts, where_parts, _ref, _next, base_uri, uri_map,
@@ -870,9 +888,9 @@ class ShaclFlatSqlBackend:
         focus_filter = self._build_focus_filter(params.get("focus"), var_bindings)
         if focus_filter is False:
             return None
-        if focus_filter:
-            where_parts.append(focus_filter)
+        where_parts.extend([focus_filter] if focus_filter else [])
 
+        where_parts.extend(_virtual_guard_filters(cons_atoms, var_bindings, _ref, params))
         selects = _consequent_inference_selects(
             self._escape, table, cons_atoms, var_bindings, from_part,
             join_parts, where_parts, _ref, _next, base_uri, uri_map, bool(params.get("retract")),

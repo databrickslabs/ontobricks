@@ -792,7 +792,23 @@ literal triples of the instances typed with a referenced class, read from the
 source's `…_data` and `…_overrides` (not its `…_graph`, which would make mutually
 referencing contexts a view cycle). `…_graph` and `…_asserted` are unions over
 `…_data`, `…_virtual` and the overrides, so business rules, analytics and
-counts see the virtual attributes. Consequences: a source's own virtual
+counts see the virtual attributes. Relations whose two ends are virtual
+entities of the same source context are part of `…_virtual` too (one branch
+per source, anti-joined on the target's own `…_data` so a relation mapped
+there is not duplicated); relations spanning two source contexts are not.
+
+**Business rules are read-only on virtual data.** The rule engine works on a
+live-augmented ontology (`VirtualEntityService.rule_ontology`, served to the
+UI by `get-loaded-ontology?rules=true`), so conditions can test virtual
+attributes. Writes are refused twice: authoring validation
+(`Rules.virtual_write_errors`) rejects a rule whose consequent targets a
+virtual class or attribute, and at run time the flat-SQL backend adds a
+`NOT` guard on every bound consequent variable
+(`virtual_guard.not_virtual_sql`, `ShaclFlatSqlBackend._virtual_guard_filters`)
+while `ReasoningService._guard_result` drops any collected triple whose
+subject is virtual. The prefixes come from the snapshot stored in
+`importedFrom` (instance base and segment), so the guard never reads a
+registry at run time. Consequences: a source's own virtual
 attributes are not chained into another context; the build principal needs
 read grants on the source's `…_data` and `…_overrides`; and the view is pinned
 to the source versions resolved at Prepare.

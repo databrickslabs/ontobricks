@@ -439,7 +439,7 @@ class _FakeSandbox:
 
 
 class _FakeReasoning:
-    def __init__(self, domain, store, table):
+    def __init__(self, domain, store, table, *, rule_ontology=None):
         self.table = table
         self.sandbox = _FakeSandbox.instances[-1]
 

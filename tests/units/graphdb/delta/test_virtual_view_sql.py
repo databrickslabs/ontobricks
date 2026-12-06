@@ -141,3 +141,35 @@ def test_the_view_is_a_managed_companion_next_to_the_gateway_view():
     assert name.endswith("_virtual")
     assert name.lower() in _table_naming.managed_relation_fqns(domain)
     assert _table_naming.strip_graph_leaf_suffix(name.split(".")[-1]).endswith("V1")
+
+
+class TestVirtualRelations:
+    """Relationships between two virtual entities are part of the prepared view."""
+
+    OWN = "c.s.triplestore_dom_V1_data"
+
+    def _source(self, **extra):
+        return {**SRC_A, "data_ns": "http://tgt.org/onto/", **extra}
+
+    def test_relation_between_two_virtual_entities_is_kept(self):
+        sql = build_virtual_view_sql(VIRTUAL, [self._source()])
+        # The relation branch joins the object on the typed virtual subjects too.
+        assert sql.count("LEFT SEMI JOIN") == 3
+        assert "tob ON r.object = tob.subject" in sql
+
+    def test_relation_already_mapped_here_is_anti_joined_out(self):
+        sql = build_virtual_view_sql(VIRTUAL, [self._source()], self.OWN)
+        assert f"LEFT ANTI JOIN (SELECT subject, predicate, object FROM {self.OWN})" in sql
+        assert "k.object = o.object" in sql
+
+    def test_without_own_data_no_anti_join_is_emitted(self):
+        assert "o.object" not in build_virtual_view_sql(VIRTUAL, [self._source()])
+
+    def test_predicates_of_relations_are_rewritten_into_the_local_namespace(self):
+        sql = build_virtual_view_sql(VIRTUAL, [self._source()])
+        assert sql.count("CONCAT('http://tgt.org/onto/', REGEXP_EXTRACT(r.predicate") == 1
+        assert sql.count("CONCAT('http://tgt.org/onto/', REGEXP_EXTRACT(g.predicate") == 1
+
+    def test_own_data_name_is_validated(self):
+        with pytest.raises(ValueError):
+            build_virtual_view_sql(VIRTUAL, [self._source()], "c.s.bad name; DROP")

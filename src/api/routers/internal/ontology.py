@@ -349,6 +349,7 @@ async def export_owl(
 
 @router.get("/get-loaded-ontology")
 async def get_loaded_ontology(
+    rules: bool = False,
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
@@ -356,9 +357,17 @@ async def get_loaded_ontology(
 
     Classes inheriting from a virtual entity also carry its source attributes
     (read from the source context, never stored), so Mapping and Auto-Map see them.
+    With ``rules=true`` (the business rule editor) every virtual entity lists its
+    own source attributes too, flagged ``virtual``: rules may read them, not write.
     """
     domain = get_domain(session_mgr)
     if domain.get_classes():
+        if rules:
+            from back.core.helpers import run_blocking
+            from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+            ontology = await run_blocking(VirtualEntityService.rule_ontology, domain, settings)
+            return {"success": True, "ontology": ontology}
         ontology = await _with_virtual_inheritance(domain, settings)
         return {"success": True, "ontology": ontology}
     raise NotFoundError("No ontology loaded")
@@ -370,21 +379,16 @@ async def _with_virtual_inheritance(domain, settings) -> dict:
     A source context that cannot be read is skipped: its descendants keep their
     stored attributes and the page still loads.
     """
-    from back.objects.ontology import EntityImport
-    from back.objects.registry import RegistryService
     from back.core.helpers import run_blocking
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+    from back.objects.ontology import EntityImport
 
     names = EntityImport.virtual_parent_domains(domain.ontology)
     if not names:
         return domain.ontology
-    svc = RegistryService.from_context(domain, settings)
-    sources: dict = {}
-    for name in sorted(names):
-        ok, data, _version, msg = await run_blocking(svc.load_latest_domain_data, name)
-        if ok:
-            sources[name] = svc._extract_latest_ontology(data)
-        else:
-            logger.warning("Virtual inheritance: source context '%s' unreadable: %s", name, msg)
+    sources = await run_blocking(
+        VirtualEntityService.load_source_ontologies, domain, settings, names
+    )
     return EntityImport.with_virtual_inheritance(domain.ontology, sources)
 
 
@@ -996,7 +1000,7 @@ async def save_if_then_rule(
 
         domain = get_domain(session_mgr)
         errors = Rules.validate_if_then_rule(rule) + _virtual_rule_errors(
-            "if_then_rules", rule, _virtual_name_sets(domain)
+            "if_then_rules", rule, _virtual_class_names(domain)
         )
         if errors:
             raise ValidationError("; ".join(errors))
@@ -1068,7 +1072,7 @@ async def validate_if_then_rule(
     data = await request.json()
     rule = data.get("rule", {})
     errors = Ontology.validate_if_then_rule(rule) + _virtual_rule_errors(
-        "if_then_rules", rule, _virtual_name_sets(get_domain(session_mgr))
+        "if_then_rules", rule, _virtual_class_names(get_domain(session_mgr))
     )
     if errors:
         raise ValidationError("IF-THEN rule is invalid", detail="; ".join(str(e) for e in errors))
@@ -1199,12 +1203,12 @@ async def import_rules(
 
         domain = get_domain(session_mgr)
         existing_sparql = list((domain.ontology or {}).get("sparql_rules", []))
-        virtual_sets = _virtual_name_sets(domain)
+        virtual_classes = _virtual_class_names(domain)
         result = apply_package(
             data,
             list(domain.if_then_rules),
             existing_sparql,
-            extra_errors=lambda key, rule: _virtual_rule_errors(key, rule, virtual_sets),
+            extra_errors=lambda key, rule: _virtual_rule_errors(key, rule, virtual_classes),
         )
 
         domain.if_then_rules = result.if_then_rules
@@ -1253,7 +1257,7 @@ async def save_rule(
             from back.core.reasoning import SPARQLRuleEngine
 
             errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
-                key, rule, _virtual_name_sets(domain)
+                key, rule, _virtual_class_names(domain)
             )
             if errors:
                 raise ValidationError("; ".join(errors))
@@ -1331,7 +1335,7 @@ async def validate_rule(
             from back.core.reasoning import SPARQLRuleEngine
 
             errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
-                key, rule, _virtual_name_sets(get_domain(session_mgr))
+                key, rule, _virtual_class_names(get_domain(session_mgr))
             )
 
     if errors:
@@ -1348,6 +1352,7 @@ async def sparql_removal_preview(
     """Count the triples a removal rule would hide, without writing anything."""
     from back.core.reasoning import ReasoningService, SPARQLRuleEngine
     from back.core.reasoning.rules.rule_kind import RULE_KIND_REMOVAL, sparql_rule_kind
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
 
     data = await request.json()
     rule = dict(data.get("rule") or {})
@@ -1364,7 +1369,8 @@ async def sparql_removal_preview(
 
     domain = get_domain(session_mgr)
     store = get_graphdb(domain, settings, for_write=False)
-    count = ReasoningService(domain, store).count_sparql_removal(rule)
+    rule_ontology = VirtualEntityService.rule_ontology(domain, settings)
+    count = ReasoningService(domain, store, rule_ontology=rule_ontology).count_sparql_removal(rule)
     return {
         "success": True,
         "count": count,
@@ -1381,16 +1387,20 @@ async def sparql_removal_preview(
 _RULE_VALIDATORS_KEYS = ("if_then_rules", "sparql_rules")
 
 
-def _ontology_name_sets(domain) -> tuple:
+def _ontology_name_sets(domain, settings) -> tuple:
     """Return (class_names, property_names) as lowercased local-name sets.
 
     Used to verify that generated rules only reference entities/relationships
     that actually exist in the ontology. Property names include both object
-    properties (relationships) and datatype properties (class attributes).
+    properties (relationships), datatype properties (class attributes) and the
+    attributes a virtual entity reads from its source context.
     """
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+    ontology = VirtualEntityService.rule_ontology(domain, settings)
     class_names: set = set()
     property_names: set = set()
-    for cls in domain.get_classes():
+    for cls in ontology.get("classes") or []:
         name = cls.get("name") or cls.get("localName")
         if name:
             class_names.add(name.lower())
@@ -1398,27 +1408,28 @@ def _ontology_name_sets(domain) -> tuple:
             dp_name = dp.get("name") or dp.get("localName")
             if dp_name:
                 property_names.add(dp_name.lower())
-    for prop in domain.get_properties():
+    for prop in ontology.get("properties") or []:
         name = prop.get("name") or prop.get("localName")
         if name:
             property_names.add(name.lower())
     return class_names, property_names
 
 
-def _virtual_name_sets(domain) -> tuple:
-    """``(virtual_classes, relation_names)`` of *domain*, see ``Rules.virtual_name_sets``."""
-    return Ontology.virtual_name_sets(domain.get_classes(), domain.get_properties())
+def _virtual_class_names(domain) -> set:
+    """Lowercased names of the virtual classes of *domain*, see ``Rules.virtual_class_names``."""
+    return Ontology.virtual_class_names(domain.get_classes())
 
 
-def _virtual_rule_errors(key: str, rule: dict, virtual_sets: tuple) -> list:
-    """Attribute reads or writes on a virtual entity in *rule* (empty = allowed).
+def _virtual_rule_errors(key: str, rule: dict, virtual_classes: set) -> list:
+    """Writes to a virtual entity in *rule* (empty = allowed).
 
-    A disabled Complex rule is never evaluated, so it may be saved as-is and is
+    Reading a virtual entity's attributes is allowed; writing to it is not. A
+    disabled Complex rule is never evaluated, so it may be saved as-is and is
     not checked.
     """
     if key == "sparql_rules" and not rule.get("enabled", True):
         return []
-    return Ontology.virtual_attribute_errors(key, rule, *virtual_sets)
+    return Ontology.virtual_write_errors(key, rule, virtual_classes)
 
 
 def _validate_business_rule(
@@ -1426,15 +1437,15 @@ def _validate_business_rule(
     rule: dict,
     class_names: set = None,
     property_names: set = None,
-    virtual_sets: tuple = None,
+    virtual_classes: set = None,
 ) -> list:
     """Return validation errors for *rule* of the given list *key* (empty = valid).
 
     When ``class_names`` / ``property_names`` are supplied, the rule is also
     checked so it only references entities/relationships present in the ontology
     (derived consequent subtypes / result classes / output columns excepted).
-    When ``virtual_sets`` is supplied, the rule may not read or set an attribute
-    of a virtual entity, whose attributes live in another context.
+    When ``virtual_classes`` is supplied, the rule may not write to a virtual
+    entity (reading its attributes stays allowed).
     """
     if key == "if_then_rules":
         errors = Ontology.validate_if_then_rule(rule)
@@ -1449,8 +1460,8 @@ def _validate_business_rule(
         errors = errors + Ontology.rule_reference_errors(
             key, rule, class_names, property_names
         )
-    if virtual_sets is not None:
-        errors = errors + _virtual_rule_errors(key, rule, virtual_sets)
+    if virtual_classes is not None:
+        errors = errors + _virtual_rule_errors(key, rule, virtual_classes)
     return errors
 
 
@@ -1574,7 +1585,9 @@ async def generate_business_rules_async(
 
 @router.post("/business-rules/accept-suggestions")
 async def accept_business_rules_suggestions(
-    request: Request, session_mgr: SessionManager = Depends(get_session_manager)
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
 ):
     """Validate and persist the rules the user selected from the suggestions.
 
@@ -1591,8 +1604,8 @@ async def accept_business_rules_suggestions(
         rejected: list = []
         duplicates: list = []
         dirty = False
-        class_names, property_names = _ontology_name_sets(domain)
-        virtual_sets = _virtual_name_sets(domain)
+        class_names, property_names = _ontology_name_sets(domain, settings)
+        virtual_classes = _virtual_class_names(domain)
 
         for key in _RULE_VALIDATORS_KEYS:
             candidates = data.get(key, [])
@@ -1612,7 +1625,7 @@ async def accept_business_rules_suggestions(
                 if not isinstance(rule, dict):
                     continue
                 errors = _validate_business_rule(
-                    key, rule, class_names, property_names, virtual_sets
+                    key, rule, class_names, property_names, virtual_classes
                 )
                 if errors:
                     rejected.append(

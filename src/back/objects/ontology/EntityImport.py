@@ -298,6 +298,60 @@ class EntityImport:
         return {**ontology, "classes": out_classes}
 
     @staticmethod
+    def reference_source_domains(ontology: Dict[str, Any]) -> set:
+        """Source contexts that the ontology's virtual entities are mapped in."""
+        return {
+            (cls.get("importedFrom") or {}).get("domain") or ""
+            for cls in (ontology or {}).get("classes") or []
+            if cls.get("reference") and not cls.get("excluded")
+        } - {""}
+
+    @staticmethod
+    def with_virtual_attributes(
+        ontology: Dict[str, Any], sources: Dict[str, Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """Copy of *ontology* where each virtual entity lists its source attributes.
+
+        Business rules read a virtual entity's attributes, so the rule engines
+        and the rule editor see them as its ``dataProperties``, flagged
+        ``virtual`` with their ``fromContext``. Nothing is stored: the attributes
+        come from the source context read at call time. A source that cannot be
+        read contributes nothing. *ontology* is not mutated.
+        """
+        classes = (ontology or {}).get("classes") or []
+        normalized = {name: _normalized(src) for name, src in sources.items()}
+        out_classes: List[Dict[str, Any]] = []
+        for cls in classes:
+            extra = (
+                EntityImport._reference_attributes(cls, normalized)
+                if cls.get("reference") and not cls.get("excluded")
+                else []
+            )
+            if extra:
+                cls = {**cls, "dataProperties": [*(cls.get("dataProperties") or []), *extra]}
+            out_classes.append(cls)
+        return {**ontology, "classes": out_classes}
+
+    @staticmethod
+    def _reference_attributes(
+        reference: Dict[str, Any], sources: Dict[str, Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """Source attributes of a virtual entity that its stored class does not carry."""
+        origin = reference.get("importedFrom") or {}
+        domain_name = origin.get("domain") or ""
+        source = sources.get(domain_name)
+        src_cls = _source_class(source, reference) if source else None
+        seen = {p.get("name") for p in reference.get("dataProperties") or []}
+        added: List[Dict[str, Any]] = []
+        for prop in (src_cls or {}).get("dataProperties") or []:
+            name = prop.get("name")
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            added.append({**copy.deepcopy(prop), "virtual": True, "fromContext": domain_name})
+        return added
+
+    @staticmethod
     def _source_attributes(
         classes: List[Dict[str, Any]],
         cls: Dict[str, Any],

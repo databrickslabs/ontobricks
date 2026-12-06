@@ -60,16 +60,22 @@ class VirtualEntityService:
     ) -> List[Dict[str, Any]]:
         """Group the context's virtual classes by source and resolve each graph view.
 
-        Returns ``[{"source", "data_fqn", "overrides_fqn", "class_uris"}]`` for
-        ``…_virtual``: the source's physical relations, not its ``…_graph`` (which
-        itself includes its virtual branch).
+        Returns ``[{"source", "data_fqn", "overrides_fqn", "class_uris", "data_ns"}]``
+        for ``…_virtual``: the source's physical relations, not its ``…_graph``
+        (which itself includes its virtual branch). ``data_ns`` is this context's
+        data namespace: the predicates of the source are rewritten into it, so a
+        business rule reads a virtual attribute under the same predicate as its own.
         *load_source* loads a source context read-only (the caller owns the
         registry access); *authorize* may refuse a source. A source that cannot
         be read or has no graph is skipped with a warning: it must not fail the
         Prepare run of this context.
         """
         from back.core.graphdb.GraphDBFactory import GraphDBFactory
+        from back.core.reasoning.ReasoningService import ReasoningService
 
+        data_ns, _sep = ReasoningService._namespace_parts(
+            ((getattr(domain, "ontology", None) or {}).get("base_uri")) or ""
+        )
         groups: Dict[str, List[str]] = {}
         for cls in domain.get_classes() or []:
             if not cls.get("reference") or cls.get("excluded"):
@@ -105,9 +111,46 @@ class VirtualEntityService:
                     "data_fqn": data,
                     "overrides_fqn": overrides,
                     "class_uris": uris,
+                    "data_ns": data_ns,
                 }
             )
         return sources
+
+    @staticmethod
+    def load_source_ontologies(
+        domain: Any, settings: Any, names: Any
+    ) -> Dict[str, Dict[str, Any]]:
+        """Latest ontology of each source context in *names*, read at call time.
+
+        A source that cannot be read is logged and left out: its attributes are
+        then simply absent, and the caller carries on.
+        """
+        from back.objects.registry import RegistryService
+
+        svc = RegistryService.from_context(domain, settings)
+        sources: Dict[str, Dict[str, Any]] = {}
+        for name in sorted(names):
+            ok, data, _version, msg = svc.load_latest_domain_data(name)
+            if ok:
+                sources[name] = svc._extract_latest_ontology(data)
+            else:
+                logger.warning("Virtual entities: source context '%s' unreadable: %s", name, msg)
+        return sources
+
+    @staticmethod
+    def rule_ontology(domain: Any, settings: Any) -> Dict[str, Any]:
+        """The ontology the business rules read: the domain's, plus the live attributes
+        of its virtual entities (read from their source contexts, never stored)."""
+        ontology = getattr(domain, "ontology", None)
+        if not isinstance(ontology, dict):
+            ontology = (getattr(domain, "_data", None) or {}).get("ontology", {})
+        from back.objects.ontology.EntityImport import EntityImport
+
+        names = EntityImport.reference_source_domains(ontology)
+        if not names:
+            return ontology
+        sources = VirtualEntityService.load_source_ontologies(domain, settings, names)
+        return EntityImport.with_virtual_attributes(ontology, sources)
 
     @staticmethod
     def _read_linked(domain: Any, settings: Any, entity_uri: str) -> List[Dict[str, Any]]:

@@ -189,3 +189,102 @@ contain the attributes of virtual entities, so rules could not use them. The
 ### Test result
 `uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13576 passed,
 335 skipped, 8 deselected, 1 xfailed, 0 failures.
+
+## Business rules read virtual attributes live and never write them; virtual-to-virtual relations in `…_virtual` (2026-12-06)
+
+### Context
+Business rules must see the attributes of every entity they involve, including
+virtual (reference) entities, but must never modify them. Attributes are read
+live from the source context at each edit, validation and run, nothing stored.
+The `…_virtual` view also links relations whose two ends are virtual entities
+(`both_virtual` choice), so the prepared view holds the full picture.
+
+### Changes
+1. `src/back/objects/ontology/EntityImport.py` — `reference_source_domains`,
+   `with_virtual_attributes` and `_reference_attributes` copy the source
+   attributes of each reference class into the rule ontology (flagged
+   `virtual: True`, `fromContext`), keeping the source URI.
+2. `src/back/objects/digitaltwin/node/VirtualEntityService.py` — `resolve_sources`
+   emits `data_ns` (namespace of the local data, used to align predicates);
+   new `load_source_ontologies` and `rule_ontology` build the live augmented
+   ontology the rules read.
+3. `src/api/routers/internal/ontology.py` — `get-loaded-ontology?rules=true`
+   returns the augmented ontology; `_virtual_class_names`, `_virtual_rule_errors`
+   and `_validate_business_rule(..., virtual_classes)` reject rules that write to
+   a virtual class or attribute; `count_sparql_removal` and the rule suggestion
+   acceptance use the rule ontology.
+4. `src/back/objects/ontology/Rules.py` — write-only validation:
+   `virtual_class_names`, `virtual_write_errors`, `_if_then_write_errors`,
+   `_sparql_write_errors` (replaces the former read rejection).
+5. `src/back/objects/ontology/Ontology.py` — facade `virtual_class_names` and
+   `virtual_write_errors`.
+6. `src/back/core/reasoning/virtual_guard.py` (new) — `virtual_prefixes`,
+   `is_virtual_iri`, `not_virtual_sql`, `drop_virtual_rows`.
+7. `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py` —
+   `_virtual_guard_filters` adds a `NOT` guard on every bound consequent variable
+   in materialization and inference SQL (prefixes from `params["virtual_prefixes"]`);
+   the focus filter is appended in one statement to stay within the size budget.
+8. `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py` — rule context carries
+   `virtual_prefixes`.
+9. `src/back/core/reasoning/ReasoningService.py` — `rule_ontology` keyword;
+   `_guard_result` drops virtual rows from inferred and removed triples in both
+   phases.
+10. `src/back/objects/intelligence/Reasoning.py`, `src/back/objects/intelligence/Runner.py`
+    (`Runner._rule_ontology`), `src/back/objects/digitaltwin/TwinBackgroundTasks.py`
+    (`_reasoning_service`), `src/back/objects/digitaltwin/node/NodeBusinessRuleService.py`
+    — pass the rule ontology to live and sandbox reasoning.
+11. `src/back/core/graphdb/delta/materialize.py` — `_virtual_branch` adds a relation
+    branch for relations whose subject and object are both virtual in the source
+    (anti-joined on the target's own `…_data`); `build_virtual_view_sql` and
+    `ensure_virtual_view` take `own_data_fqn`.
+12. `src/back/core/graphdb/delta/BuildPipeline.py` — `_link_virtual_entities`
+    passes the local data table to `ensure_virtual_view`.
+13. `src/front/static/ontology/js/ontology-if-then.js` — rule editor fetches the
+    augmented ontology (`_fetchRuleOntology`); virtual entities are readable in
+    conditions, `_assignmentSubjects()` excludes them as assignment targets.
+14. Docs: `docs/user-guide.md` (virtual entities, read-only rules, relations),
+    `docs/architecture.md` (live augmentation, two-layer write guard, relation
+    branch), `docs/backend.md` (`…_virtual` row), `help_modal.html` (Explorer text).
+
+### Known limitations
+- Relations between virtual entities of two different source contexts are not
+  linked into `…_virtual`.
+- The DQ path (`SqlQualityChecks`) does not see virtual attributes.
+- A rule's in-run removal subquery can still hide virtual triples from later rules
+  of the same run; persisted writes are guarded.
+- The build principal needs read grants on each source's `…_data` and `…_overrides`.
+
+### Modified files
+- `src/api/routers/internal/ontology.py`
+- `src/back/core/graphdb/delta/BuildPipeline.py`
+- `src/back/core/graphdb/delta/materialize.py`
+- `src/back/core/reasoning/ReasoningService.py`
+- `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`
+- `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py`
+- `src/back/core/reasoning/virtual_guard.py` (new)
+- `src/back/objects/digitaltwin/TwinBackgroundTasks.py`
+- `src/back/objects/digitaltwin/node/NodeBusinessRuleService.py`
+- `src/back/objects/digitaltwin/node/VirtualEntityService.py`
+- `src/back/objects/intelligence/Reasoning.py`
+- `src/back/objects/intelligence/Runner.py`
+- `src/back/objects/ontology/EntityImport.py`
+- `src/back/objects/ontology/Ontology.py`
+- `src/back/objects/ontology/Rules.py`
+- `src/front/static/ontology/js/ontology-if-then.js`
+- `src/front/templates/partials/layout/help_modal.html`
+- `docs/architecture.md`, `docs/backend.md`, `docs/user-guide.md`
+- `tests/units/api/test_rules_virtual_routes.py`
+- `tests/units/dtwin/test_entity_business_rules.py`
+- `tests/units/dtwin/test_virtual_entity_service.py`
+- `tests/units/front/test_if_then_attribute_conditions.py`
+- `tests/units/graphdb/delta/test_delta_build_pipeline.py`
+- `tests/units/graphdb/delta/test_virtual_view_sql.py`
+- `tests/units/ontology/test_rules_virtual_attributes.py`
+- `tests/units/ontology/test_virtual_attributes_for_rules.py` (new)
+- `tests/units/reasoning/test_virtual_guard.py` (new)
+- `tests/units/simulation/test_simulation_runner_api.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13607 passed,
+335 skipped, 8 deselected, 1 xfailed, 0 failures. Architecture size budget and
+import-boundary tests green.
