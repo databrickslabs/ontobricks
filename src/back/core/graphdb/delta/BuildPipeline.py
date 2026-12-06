@@ -23,7 +23,7 @@ def lakehouse_build_steps(materialization: str = "view") -> list[dict[str, str]]
         {"name": "prepare", "description": "Preparing mappings and generating queries"},
         {"name": "view", "description": "Creating the R2RML SQL view"},
         {"name": "materialize", "description": "Exposing pass-through data view"},
-        {"name": "inferred", "description": "Preparing inferred-triples table"},
+        {"name": "inferred", "description": "Preparing overrides-triples table"},
         {"name": "graph_view", "description": "Creating knowledge graph view"},
     ]
 
@@ -134,7 +134,7 @@ class BuildPipeline:
             self._log_phase("materialize", t_phase)
 
             t_phase = time.time()
-            self.tm.advance_step(self.task_id, "Preparing inferred-triples table...")
+            self.tm.advance_step(self.task_id, "Preparing overrides-triples table...")
             self._ensure_overrides_companion()
             self._log_phase("ensure_overrides", t_phase)
 

@@ -68,3 +68,20 @@ dtwin templates and JS; tests; docs; changelog).
 `uv run --frozen pytest -q -m "not scenario"`: 13547 passed, 335 skipped,
 8 deselected, 1 xfailed, 0 failures (includes `tests/units/api/test_routes.py`,
 90 passed).
+
+## Prepare step label: "inferred-triples" → "overrides-triples" (2026-12-06)
+
+### Context
+The Prepare step that creates the `…_overrides` companion (user add/del rows plus
+derived triples) was still labelled "Preparing inferred-triples table".
+
+### Changes
+1. `src/back/core/graphdb/delta/BuildPipeline.py` — step description and progress
+   message now read "Preparing overrides-triples table" (step id unchanged).
+2. `tests/units/graphdb/delta/test_delta_build_pipeline.py` — expectation updated.
+
+### Modified files
+`BuildPipeline.py`, `test_delta_build_pipeline.py`.
+
+### Test result
+`pytest tests/units/graphdb tests/units/front`: all passed.

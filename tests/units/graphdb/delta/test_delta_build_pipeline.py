@@ -144,7 +144,7 @@ def test_run_advances_only_the_prepare_stages() -> None:
     pipe.run()
 
     assert [call.args[1] for call in pipe.tm.advance_step.call_args_list] == [
-        "Preparing inferred-triples table...",
+        "Preparing overrides-triples table...",
         "Creating knowledge graph view...",
     ]
     pipe.tm.skip_step.assert_not_called()
