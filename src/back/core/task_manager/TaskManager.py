@@ -369,7 +369,7 @@ class TaskManager:
                 x[1].created_at,
             ),
         )
-        while len(self._tasks) > self._max_tasks:
+        while sorted_tasks and len(self._tasks) > self._max_tasks:
             task_id, task = sorted_tasks.pop(0)
             if task.status not in (TaskStatus.PENDING, TaskStatus.RUNNING):
                 del self._tasks[task_id]

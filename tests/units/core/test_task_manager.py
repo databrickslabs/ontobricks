@@ -378,6 +378,22 @@ class TestQueryAndCleanup:
         mgr.create_task("T6", "t")
         assert len(mgr.get_all_tasks()) <= 5
 
+    def test_cleanup_with_cap_of_active_tasks_does_not_raise(self, mgr):
+        # All tasks still PENDING: nothing is evictable, the cleanup loop
+        # used to pop from an exhausted list and raise IndexError.
+        mgr._max_tasks = 5
+        for i in range(8):
+            mgr.create_task(f"T{i}", "t")
+        assert len(mgr.get_all_tasks()) == 8
+
+    def test_cleanup_evicts_again_once_active_tasks_finish(self, mgr):
+        mgr._max_tasks = 5
+        tasks = [mgr.create_task(f"T{i}", "t") for i in range(8)]
+        for t in tasks:
+            mgr.complete_task(t.id)
+        mgr.create_task("T8", "t")
+        assert len(mgr.get_all_tasks()) <= 5
+
 
 class TestDuration:
     def test_format_duration_buckets(self):
