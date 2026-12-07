@@ -24,6 +24,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 from .EvolutionStoreDefaults import EvolutionStoreDefaults
+from .VersionPublishing import VersionPublishing
 
 
 _SCHEDULE_KEY_SEP = "::"
@@ -303,7 +304,7 @@ class DocumentRow(TypedDict, total=False):
     parsed_at: str           # ISO timestamp ('' until terminal)
 
 
-class RegistryStore(EvolutionStoreDefaults, ABC):
+class RegistryStore(VersionPublishing, EvolutionStoreDefaults, ABC):
     """Single seam in front of all registry-shaped JSON storage."""
 
     # ------------------------------------------------------------------

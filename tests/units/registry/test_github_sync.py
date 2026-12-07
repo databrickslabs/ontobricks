@@ -370,6 +370,9 @@ class TestStoreHooks:
             def update_version_status(self, folder, version, status):
                 return True, ""
 
+            def publish_exclusive(self, folder, version):
+                return True, "", ["1"]
+
             def delete_version(self, folder, version):
                 return True, ""
 
@@ -404,6 +407,13 @@ class TestStoreHooks:
             ("notify_write", "Sales", "1"),
             ("notify_delete_version", "Sales", "1"),
         ]
+
+    def test_exclusive_publish_mirrors_the_published_and_the_demoted_versions(
+        self, monkeypatch
+    ):
+        calls = self._record(monkeypatch)
+        assert self._store().publish_exclusive("Sales", "2") == (True, "", ["1"])
+        assert calls == [("notify_write", "Sales", "2"), ("notify_write", "Sales", "1")]
 
     def test_failed_write_does_not_notify(self, monkeypatch):
         calls = self._record(monkeypatch)

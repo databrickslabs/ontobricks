@@ -44,6 +44,7 @@ from .base import (
     ScheduleHistoryEntry,
     StoreError,
 )
+from .VersionPublishing import VersionPublishing
 from .factory import RegistryFactory
 
 __all__ = [
@@ -62,6 +63,7 @@ __all__ = [
     "ReviewEvent",
     "ScheduleHistoryEntry",
     "StoreError",
+    "VersionPublishing",
 ]
 
 

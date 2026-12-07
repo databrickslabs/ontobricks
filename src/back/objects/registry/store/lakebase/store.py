@@ -74,6 +74,7 @@ from .Simulations import Simulations
 from .EvolutionRuns import EvolutionRuns
 from .GlobalConfig import GlobalConfig
 from .Catalog import Catalog
+from .VersionPublish import VersionPublish
 from .Schedules import Schedules
 from .ChangeEvents import ChangeEvents
 from .ReviewEvents import ReviewEvents
@@ -339,6 +340,7 @@ class LakebaseRegistryStore(
     Simulations,
     EvolutionRuns,
     Catalog,
+    VersionPublish,
     Schedules,
     Bootstrap,
     GlobalConfig,

@@ -400,6 +400,69 @@ def test_update_version_status_missing_version_and_error():
     assert store.update_version_status("acme", "2", "X") == (False, "e")
 
 
+def test_publish_exclusive_demotes_others_then_publishes_in_one_transaction():
+    db = FakeDB()
+    db.on("FOR UPDATE", rows=[("dom-1",)])
+    db.on("RETURNING v.version", rows=[("1",), ("3",)])
+    db.on("UPDATE", rowcount=1)
+
+    ok, msg, demoted = make_store(db).publish_exclusive("acme", "2")
+
+    assert (ok, msg, demoted) == (True, "", ["1", "3"])
+    assert db.transactions == 1
+    lock = db.one("FOR UPDATE")
+    assert lock.params == (REGISTRY_ID, "acme")
+    demote = db.one("RETURNING v.version")
+    assert "v.status = 'PUBLISHED'" in demote.sql and "v.version <> %s" in demote.sql
+    assert demote.params == ("DRAFT", "DRAFT", "dom-1", "2")
+    assert "jsonb_set(v.info, '{status}'" in demote.sql
+    writes = db.sql_with(f"UPDATE {QSCHEMA}.domain_versions")
+    publish = [c for c in writes if "RETURNING" not in c.sql]
+    assert [c.params for c in publish] == [("PUBLISHED", "PUBLISHED", "dom-1", "2")]
+    # The lock is taken before any write.
+    sqls = [c.sql for c in db.calls]
+    assert next(i for i, s in enumerate(sqls) if "FOR UPDATE" in s) < next(
+        i for i, s in enumerate(sqls) if "RETURNING" in s
+    )
+
+
+def test_publish_exclusive_without_other_published_version():
+    db = FakeDB()
+    db.on("FOR UPDATE", rows=[("dom-1",)])
+    db.on("RETURNING v.version", rows=[])
+    db.on("UPDATE", rowcount=1)
+
+    assert make_store(db).publish_exclusive("acme", "2") == (True, "", [])
+
+
+def test_publish_exclusive_unknown_context_writes_nothing():
+    db = FakeDB().on("FOR UPDATE", rows=[])
+
+    ok, msg, demoted = make_store(db).publish_exclusive("ghost", "1")
+
+    assert (ok, demoted) == (False, [])
+    assert "ghost" in msg
+    assert not db.sql_with(f"UPDATE {QSCHEMA}.domain_versions")
+
+
+def test_publish_exclusive_unknown_version_aborts_the_transaction():
+    db = FakeDB()
+    db.on("FOR UPDATE", rows=[("dom-1",)])
+    db.on("RETURNING v.version", rows=[("1",)])
+    db.on("UPDATE", rowcount=0)
+
+    ok, msg, demoted = make_store(db).publish_exclusive("acme", "9")
+
+    assert (ok, demoted) == (False, [])
+    assert msg == "Version 9 not found for domain acme"
+
+
+def test_publish_exclusive_reports_database_errors():
+    db = FakeDB().on("FOR UPDATE", raises=RuntimeError("down"))
+
+    assert make_store(db).publish_exclusive("acme", "2") == (False, "down", [])
+
+
 def test_get_version_status_found_missing_and_error():
     db = FakeDB().on("SELECT v.status", rows=[("PUBLISHED",)])
     store = make_store(db)
