@@ -274,6 +274,11 @@
     margin-bottom: 0.75rem;
 }
 
+/* Serve card: thin build-progress bar of the served graph */
+.review-serve-progress {
+    --bs-progress-height: 0.35rem;
+}
+
 .review-check span {
     color: var(--db-text);
 }

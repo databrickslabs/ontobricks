@@ -2025,16 +2025,17 @@ review workflow that collects reviewer sign-offs and keeps a durable audit trail
     (see [Configuration → GitHub](#configuration--github-repository-mirror)). Entries
     appear after the domain is saved to the registry. The Generate wizard still records one
     summary line rather than a per-element diff.
-- **Serve (Publish & Serve)** — the graph is always *built* in the Lakehouse; the
-  **Serve** card of the Publication page chooses the backend that receives the
-  graph of the version you publish:
+- **Serve (Publish & Serve)** — the graph is always *built* in the Lakehouse. The target
+  that receives the graph is chosen on **Context → Serve** (backend, non-secret overrides,
+  search cache). The **Serve** card of the Publication page shows that target (read-only,
+  with its icon), the state of the served graph, and a progress bar while the Serve runs:
   - **Backend** — *Lakehouse (in place)* (default; nothing is copied), *Lakebase* or
     *Neo4j*. Each backend exposes a few **non-secret overrides** (for example the Lakebase
     schema or the Neo4j database name). Credentials are never entered here: they stay in
     **Settings** / Databricks secrets, and a secret-bearing override is rejected.
-  - **Test target** — checks that the chosen backend is reachable before you publish.
   - **Publish & Serve** — Lakehouse and *No Backend* publish immediately. Lakebase and
-    Neo4j start a background Serve (a progress bar polls the task). The version only
+    Neo4j start a background Serve (the Serve card shows its progress bar, and the Activity
+    Center lists the task). The version only
     becomes **PUBLISHED** after the Serve succeeds; on failure it stays **IN-REVIEW** with
     its sign-offs, the error is shown, and you can retry.
   - **Refresh** — once a version is *online*, **Refresh** re-projects the Lakehouse graph

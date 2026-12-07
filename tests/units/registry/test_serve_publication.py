@@ -301,6 +301,15 @@ class TestServeRunGuard:
             ServeRun._release("g", "1")
         assert not ServeRun.is_active("g", "1")
 
+    def test_active_task_id_exposes_the_running_serve_task(self):
+        assert ServeRun.active_task_id("g", "1") == ""
+        ServeRun._claim("g", "1", "task-9")
+        try:
+            assert ServeRun.active_task_id("g", "1") == "task-9"
+        finally:
+            ServeRun._release("g", "1")
+        assert ServeRun.active_task_id("g", "1") == ""
+
     def test_execute_exclusive_releases_on_failure(self):
         ctx = _ctx()
         with patch.object(ServeRun, "execute", side_effect=RuntimeError("x")):

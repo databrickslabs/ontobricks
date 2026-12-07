@@ -1,0 +1,180 @@
+## Skip the graph-index refresh after Materialize on an unserved version
+
+### Context
+Materializing business-rule results (Graph menu) on a DRAFT version took about
+66 s for 494 inferred triples. Most of it (36 s) was a full CTAS + OPTIMIZE
+rebuild of the 8 graph-index companions (adjacency, entity search, props and
+their asserted variants). Reads of an unserved version never use these
+companions (search cache mode is forced off until the version is PUBLISHED),
+and Serve rebuilds them anyway, so the rebuild was pure overhead. Because the
+cache state of a DRAFT is never "ready", every Materialize took the full
+rebuild path instead of the scoped one.
+
+### Changes
+1. `src/back/core/graphdb/SearchCachePolicy.py` - new
+   `SearchCachePolicy.graph_cache_served(domain)`: True when the loaded version
+   is PUBLISHED (or has no status). `resolve_search_cache_mode` now uses it
+   instead of its inline status check.
+2. `src/back/core/graphdb/SearchCachePolicy.py` -
+   `refresh_graph_cache_for_triples` skips the scoped refresh / full rebuild on
+   an unserved version and only marks the cache pending; Serve rebuilds the
+   companions. Served versions keep the scoped or full refresh.
+3. `tests/units/graphdb/test_scoped_cache_refresh.py` - an unserved (DRAFT)
+   version neither refreshes nor rebuilds and leaves the cache pending; a
+   PUBLISHED version still takes the scoped refresh.
+4. `docs/architecture.md` - "Updates after a write" documents that an
+   unserved version is not refreshed.
+
+### Modified files
+- src/back/core/graphdb/SearchCachePolicy.py
+- tests/units/graphdb/test_scoped_cache_refresh.py
+- docs/architecture.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13648 passed, 335 skipped,
+8 deselected, 1 xfailed.
+
+## Cut the fixed per-Materialize overhead on the Lakehouse engine
+
+### Context
+With the companion rebuild gone, a Materialize of a few hundred inferred
+triples still cost about 30 s of fixed work: five DDL statements re-ensuring
+the overrides table and the `_virtual` / `_graph` / `_asserted` views (the
+"ensured" memo lived on the store instance, which is new for every request),
+a fresh Thrift connection opened for the INSERT instead of the pooled one,
+and an `OPTIMIZE` of the overrides table after every insert.
+
+### Changes
+1. `src/back/core/reasoning/ReasoningService.py` - new
+   `OVERRIDES_OPTIMIZE_MIN_TRIPLES` (10 000): `_insert_inferred` only runs
+   `optimize_inferred_companion` after an insert of at least that many rows.
+2. `src/back/core/graphdb/delta/MaterializedStore.py` - the memo of ensured
+   companions is process-wide (`_ENSURED_COMPANIONS`,
+   `forget_ensured_companions()`), replacing the per-instance
+   `_companions_ready`. New `_companion_writes` context manager, used by
+   `insert_triples`, `insert_triples_from_select`, `add_triples` and
+   `delete_triples`: a failed write forgets the table so the next write
+   ensures its objects again.
+3. `src/back/core/graphdb/delta/MaterializedStore.py` -
+   `_execute_insert_triples` always batches through `client.execute_statement`
+   (pooled connections, transient-error retry, Kernel fallback). Removed the
+   dedicated `sql.connect` path, `_uses_inline_sql` and
+   `_execute_insert_triples_inline`.
+4. `src/back/core/databricks/StatementExecutionWarehouse.py` - removed the
+   now unread `uses_inline_statements` flag (also from the SQLite test double
+   in `tests/fixtures/sqlite_graph_backends.py`).
+5. `tests/conftest.py` - autouse fixture resetting the companion memo.
+6. Tests: `tests/units/ontology/test_reasoning_service.py` (large insert
+   optimizes, small insert does not), `tests/units/graphdb/delta/
+   test_delta_overrides.py` (companions ensured once across store instances;
+   a failed write ensures them again), `tests/units/graphdb/delta/
+   test_delta_flat_store.py` (inserts never open their own session).
+7. Docs: `docs/backend.md` (post-write maintenance), `docs/architecture.md`
+   (reasoning row of the feature table).
+
+### Modified files
+- src/back/core/reasoning/ReasoningService.py
+- src/back/core/graphdb/delta/MaterializedStore.py
+- src/back/core/databricks/StatementExecutionWarehouse.py
+- tests/conftest.py
+- tests/fixtures/sqlite_graph_backends.py
+- tests/units/ontology/test_reasoning_service.py
+- tests/units/graphdb/delta/test_delta_overrides.py
+- tests/units/graphdb/delta/test_delta_flat_store.py
+- docs/backend.md
+- docs/architecture.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13650 passed, 335 skipped,
+8 deselected, 1 xfailed.
+
+## Publication page: Serve card shows the served graph's build status
+
+### Context
+The Serve card of Context → Publication mixed configuration (backend select,
+non-secret overrides, Test target, Refresh) with status. The build progress of
+a running Serve was only visible in the Activity Center. The card now shows
+the target as read-only (backend + icon) and the live build status of the
+served graph. Target and overrides are configured on Context → Serve, and
+Publish no longer sends a `serve_config`.
+
+### Changes
+1. `src/back/objects/registry/ServeRun.py` - new
+   `ServeRun.active_task_id(folder, version)`: TaskManager id of the running
+   Serve ("" when none).
+2. `src/back/objects/registry/collab/ServePublication.py` - the `serve` block of
+   the review detail carries `task_id` while a Serve runs, so the page can read
+   its progress from `/tasks/{id}`.
+3. `src/front/static/domain/js/domain-review-serve.js` - the card renders the
+   target (read-only, icon + label), the state badge, a progress bar and the
+   current step while serving, the last served time or the error, and Refresh.
+   Removed the backend select, overrides, Test target, `serveConfig()` and
+   their helpers. `watch()` repaints the progress on every tick.
+4. `src/front/static/domain/js/domain-review.js` - Publish no longer sends
+   `serve_config`; the stored target is used.
+5. `src/front/templates/partials/domain/_domain_review.html` - Serve card
+   description shortened; points to Context → Serve for the target.
+6. `src/front/static/domain/css/domain-review.css` - `.review-serve-progress`
+   (thin progress bar, Bootstrap token).
+7. `tests/units/registry/test_serve_publication.py` - test for
+   `ServeRun.active_task_id`.
+8. `docs/user-guide.md` - Serve (Publish & Serve) section: target chosen on
+   Context → Serve; the card shows target and progress; Test target removed
+   from the Publication page.
+
+### Notes
+- `POST /review/{folder}/{version}/test-serve-target` has no caller in the UI
+  anymore. It is kept for now (proposed follow-up: remove the route and
+  `ReviewService.test_serve_target` if nothing else uses them).
+- Progress is read from `/tasks/{id}`, which is owner-scoped: a Serve started
+  by another user is not visible to a non-admin reader, and the bar then keeps
+  its default message (status and badge stay correct).
+
+### Modified files
+- src/back/objects/registry/ServeRun.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/css/domain-review.css
+- src/front/templates/partials/domain/_domain_review.html
+- tests/units/registry/test_serve_publication.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13651 passed, 335 skipped,
+8 deselected, 1 xfailed. `node --check` passes on the two modified JS files.
+Browser rendering was not checked in a running app.
+
+## Fix the internal error when purging the overrides on a Lakehouse/RT read warehouse
+
+### Context
+`DELETE /dtwin/reasoning/inferred` (purge the generated overrides) returned a
+500. The route took the read store, which runs on the read SQL warehouse; when
+that warehouse is Lakehouse/RT it rejects every write (`DELETE FROM`,
+`DROP VIEW`, `CREATE OR REPLACE TABLE`), so the derived rows were not cleared
+(the failure was swallowed by `clear_derived`) and the graph-index rebuild then
+raised. Materialize already used the write store (build warehouse).
+
+### Changes
+1. `src/back/objects/digitaltwin/TwinGraphAccess.py` - `require_graph_store`
+   takes `for_write` and forwards it to the store lookup.
+2. `src/api/routers/internal/dtwin.py` - `_require_graph_store` forwards
+   `for_write`; `purge_materialized_inferences` asks for the write store.
+3. `tests/units/dtwin/test_purge_materialized_inferences.py` - the purge
+   requests the store with `for_write=True`.
+4. `tests/units/graphdb/test_graph_access_twin_helpers.py` - store lookups
+   accept the `for_write` keyword.
+
+### Modified files
+- src/back/objects/digitaltwin/TwinGraphAccess.py
+- src/api/routers/internal/dtwin.py
+- tests/units/dtwin/test_purge_materialized_inferences.py
+- tests/units/graphdb/test_graph_access_twin_helpers.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13652 passed, 335 skipped,
+8 deselected, 1 xfailed.

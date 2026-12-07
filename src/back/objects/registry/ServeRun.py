@@ -53,6 +53,12 @@ class ServeRun:
             return (folder, version) in cls._active
 
     @classmethod
+    def active_task_id(cls, folder: str, version: str) -> str:
+        """TaskManager id of the running Serve of ``(folder, version)`` ("" if none)."""
+        with cls._lock:
+            return cls._active.get((folder, version), "")
+
+    @classmethod
     def _claim(cls, folder: str, version: str, task_id: str = "") -> None:
         with cls._lock:
             if (folder, version) in cls._active:

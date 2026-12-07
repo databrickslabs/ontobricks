@@ -676,10 +676,6 @@
         });
         if (!r.confirmed) return;
         const payload = { comment: r.comment };
-        if (action === 'publish' && window.ReviewServe) {
-            const cfg = ReviewServe.serveConfig();
-            if (cfg) payload.serve_config = cfg;
-        }
         await postAction(action, payload, true);
     }
 

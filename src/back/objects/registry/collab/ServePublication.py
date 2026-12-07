@@ -73,6 +73,8 @@ class ServePublication:
             "last_served": state["last_served"],
             "error": state["serve_error"],
             "active": active,
+            # TaskManager id of the running Serve: the page reads its progress.
+            "task_id": ServeRun.active_task_id(folder, version) if active else "",
             # ``serving`` with no worker means the app restarted mid-Serve.
             "stale": state["serve_status"] == SERVE_SERVING and not active,
         }
