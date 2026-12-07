@@ -77,10 +77,17 @@ class TestTwinGraphAccess:
 
     def test_require_graph_store_raises_when_unconfigured(self):
         with pytest.raises(InfrastructureError, match="not configured"):
-            TwinGraphAccess.require_graph_store(None, None, get_store=lambda d, s: None)
+            TwinGraphAccess.require_graph_store(
+                None, None, get_store=lambda d, s, **_: None
+            )
 
     def test_require_graph_store_returns_store(self):
-        assert TwinGraphAccess.require_graph_store(None, None, get_store=lambda d, s: "S") == "S"
+        assert (
+            TwinGraphAccess.require_graph_store(
+                None, None, get_store=lambda d, s, **_: "S"
+            )
+            == "S"
+        )
 
     @pytest.mark.parametrize(
         "folder,version", [("", "1"), ("dom", ""), (None, None)]

@@ -562,9 +562,7 @@ class TestDeltaSingleStatementExpansion:
             )
 
 
-class _InlineSql:
-    uses_inline_statements = True
-
+class _Client:
     def __init__(self):
         self.statements = []
 
@@ -572,21 +570,13 @@ class _InlineSql:
         self.statements.append(sql)
         return True
 
-
-class _AppsClient:
-    def __init__(self):
-        self.sql = _InlineSql()
-
-    def execute_statement(self, sql):
-        return self.sql.execute_statement(sql)
-
     def get_sql_connection_params(self):
-        raise AssertionError("Apps inserts must not open a Thrift session")
+        raise AssertionError("inserts must reuse the client's connections")
 
 
-class TestDeltaMaterializedStoreAppsInsert:
-    def test_insert_uses_statement_execution_not_thrift(self):
-        client = _AppsClient()
+class TestDeltaMaterializedStoreInsert:
+    def test_insert_runs_on_the_client_connections(self):
+        client = _Client()
         store = MaterializedStore(client)
         triples = [
             {
@@ -597,5 +587,4 @@ class TestDeltaMaterializedStoreAppsInsert:
         ]
         count = store._execute_insert_triples("cat.sch.g_inferred", triples, 2000, None)
         assert count == 1
-        assert client.sql.statements
-        assert "INSERT INTO cat.sch.g_inferred" in client.sql.statements[0]
+        assert "INSERT INTO cat.sch.g_inferred" in client.statements[0]

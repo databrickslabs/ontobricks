@@ -1298,6 +1298,10 @@ subject whose `rdf:type` changed; the result is identical to a full rebuild. A
 full rebuild still runs when the cache was not `ready` before the write, when a
 companion table is missing, when more than `SCOPED_CACHE_REFRESH_MAX_TRIPLES`
 (50 000) triples changed, and on the Lakehouse engine (no scoped path yet).
+On a version that is not served (any status other than `PUBLISHED`) nothing is
+refreshed: reads bypass the companions until Serve, which rebuilds them, so the
+write only marks the cache `pending_refresh`
+(`SearchCachePolicy.graph_cache_served`).
 Build, scheduled builds, Purge inferences, cohorts and communities rebuild fully.
 
 > Lakehouse `_adj_out`, `_adj_in`, `_entity_search`, and `_props` are replaced
@@ -2931,7 +2935,7 @@ storage.
 | **Graph Chat** | `query-chat.js`, agent `agent_dtwin_chat` | `POST /dtwin/assistant/chat`, `GET/DELETE /dtwin/assistant/history` | REST → LLM tool-calling | LLM calls REST + GraphQL + SPARQL tools (see §6) |
 | **Build** (materialize triple store) | `query-sync.js` | `POST /dtwin/sync/start`, `POST /dtwin/sync/load` | REST | `BuildPipeline` (Delta) runs the R2RML SQL on the Warehouse (`CREATE OR REPLACE VIEW`) and materializes the Lakehouse graph (`table`) or leaves it as a pass-through view (`view`); a later **Serve** step projects the published graph to Lakebase or Neo4j |
 | **Data Quality** (SHACL execution) | `query-dataquality.js` | `POST /dtwin/dataquality/start`, `POST /dtwin/dataquality/execute` | REST | `SHACLService` translates shapes to **SQL** SELECTs that find violations |
-| **Inference (Reasoning)** | `query-reasoning.js`, `query-purge-inferences.js` | `POST /dtwin/reasoning/start`, `POST /dtwin/reasoning/materialize`, `GET/DELETE /dtwin/reasoning/inferred` | REST | `ReasoningService`: OWL-RL closure (rdflib) **+** IF-THEN rules compiled to **SQL** (Spark SQL on Delta, Postgres SQL on Lakebase) **or** `SPARQLRuleEngine`; GET counts the generated companion shared by reasoning and cohorts, while DELETE truncates only that companion. On [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), companion DDL/DML (CREATE, INSERT, TRUNCATE, OPTIMIZE, graph-index rebuild) uses INLINE Statement Execution — the same path as graph reads — because Apps cannot open a Thrift SQL session. |
+| **Inference (Reasoning)** | `query-reasoning.js`, `query-purge-inferences.js` | `POST /dtwin/reasoning/start`, `POST /dtwin/reasoning/materialize`, `GET/DELETE /dtwin/reasoning/inferred` | REST | `ReasoningService`: OWL-RL closure (rdflib) **+** IF-THEN rules compiled to **SQL** (Spark SQL on Delta, Postgres SQL on Lakebase) **or** `SPARQLRuleEngine`; GET counts the generated companion shared by reasoning and cohorts, while DELETE truncates only that companion. On [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), companion DDL/DML (CREATE, INSERT, TRUNCATE, OPTIMIZE, graph-index rebuild) uses INLINE Statement Execution — the same path as graph reads — because Apps cannot open a Thrift SQL session. Inserts always reuse the client's pooled connections (no dedicated session). |
 | **Cockpit → Knowledge Graph** | `domain-validation.js` | `GET /validate/detailed`, `GET /dtwin/reasoning/inferred` | REST | Displays mapped graph health plus the live combined materialized reasoning-and-cohort count; unsupported source-indistinguishable backends return the count as unavailable |
 
 `GET /dtwin/reasoning/inferred` is a lightweight status call: it returns

@@ -2074,7 +2074,12 @@ Freshness differs by mode:
 
 Post-write maintenance also preserves read performance:
 
-- Delta applies best-effort `OPTIMIZE` to the inferred and graph-index tables.
+- Delta applies best-effort `OPTIMIZE` to the graph-index tables, and to the
+  overrides table after a reasoning Materialize of at least
+  `OVERRIDES_OPTIMIZE_MIN_TRIPLES` (10 000) rows; smaller inserts skip it.
+- Delta writes ensure the overrides table and the `_graph` / `_asserted` views
+  once per process and table (`MaterializedStore._companion_writes`); a failed
+  write forgets the table so the next write ensures them again.
 - Lakebase runs `VACUUM ANALYZE` on app-managed bulk data and writable
   companions (only the writable companion in managed-synced mode).
 - Large Lakebase mutations use `COPY FROM STDIN` staging plus set-based

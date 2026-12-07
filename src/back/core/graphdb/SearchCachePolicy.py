@@ -108,6 +108,17 @@ class SearchCachePolicy:
         return None
 
     @staticmethod
+    def graph_cache_served(domain: Any) -> bool:
+        """Whether the loaded version is served, so its reads may use the companions.
+
+        The cache is a Serve concern: until a version is served (PUBLISHED),
+        reads hit the live virtual graph and Serve rebuilds the companions.
+        """
+        info = SearchCachePolicy._domain_info(domain)
+        status = str(info.get("status") or "").upper()
+        return not status or status == "PUBLISHED"
+
+    @staticmethod
     def resolve_search_cache_mode(
         domain: Any, request_cache: Optional[bool]
     ) -> SearchCacheMode:
@@ -120,13 +131,10 @@ class SearchCachePolicy:
         backend = GraphDBFactory.resolve_read_backend(domain)
         if backend not in SEARCH_CACHE_SQL_BACKENDS:
             return "force_off"
+        if not SearchCachePolicy.graph_cache_served(domain):
+            return "force_off"
 
         info = SearchCachePolicy._domain_info(domain)
-        # The cache is a Serve concern: until a version is served (PUBLISHED),
-        # reads hit the live virtual graph.
-        status = str(info.get("status") or "").upper()
-        if status and status != "PUBLISHED":
-            return "force_off"
         enabled = SearchCachePolicy.normalize_graph_cache_enabled(
             info.get("graph_cache_enabled")
         )
@@ -284,7 +292,9 @@ class SearchCachePolicy:
         Only the rows of the entities the triples touch are recomputed when the
         cache matched the graph before the write (*was_ready*, read before the
         write marks it pending) and the change is small; otherwise a full
-        rebuild runs. Returns True when the cache was updated.
+        rebuild runs. An unserved version is only marked pending: its reads
+        never use the companions and Serve rebuilds them. Returns True when the
+        cache was updated.
         """
         if store is None or not getattr(store, "supports_adjacency", False):
             return False
@@ -293,6 +303,13 @@ class SearchCachePolicy:
                 "Skipping graph-index refresh for %s (search cache disabled)",
                 table_name,
             )
+            return False
+        if not SearchCachePolicy.graph_cache_served(domain):
+            logger.info(
+                "Skipping graph-index refresh for %s (version not served)",
+                table_name,
+            )
+            SearchCachePolicy.mark_graph_cache_pending(domain)
             return False
         scoped = was_ready and 0 < len(triples) <= SCOPED_CACHE_REFRESH_MAX_TRIPLES
         try:

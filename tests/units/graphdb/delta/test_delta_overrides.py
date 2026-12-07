@@ -211,9 +211,7 @@ class TestMigration:
             store._ensure_companion_objects("dom_V1")
         mig.assert_not_called()
 
-    def test_companions_are_ensured_once_per_store(self):
-        client = MagicMock()
-        store = MaterializedStore(client, domain=_domain())
+    def test_companions_are_ensured_once_per_process(self):
         with (
             patch.object(
                 materialize, "ensure_overrides_table", return_value=False
@@ -221,9 +219,24 @@ class TestMigration:
             patch.object(materialize, "ensure_graph_view"),
             patch.object(materialize, "ensure_asserted_view"),
         ):
-            store._ensure_companion_objects("dom_V1")
-            store._ensure_companion_objects("dom_V1")
+            MaterializedStore(MagicMock(), domain=_domain())._ensure_companion_objects("dom_V1")
+            MaterializedStore(MagicMock(), domain=_domain())._ensure_companion_objects("dom_V1")
         ensure.assert_called_once()
+
+    def test_a_failed_write_ensures_the_companions_again(self):
+        failing = MagicMock()
+        failing.execute_statement.side_effect = RuntimeError("TABLE_OR_VIEW_NOT_FOUND")
+        with (
+            patch.object(
+                materialize, "ensure_overrides_table", return_value=False
+            ) as ensure,
+            patch.object(materialize, "ensure_graph_view"),
+            patch.object(materialize, "ensure_asserted_view"),
+        ):
+            with pytest.raises(RuntimeError):
+                MaterializedStore(failing, domain=_domain()).insert_triples("dom_V1", [T1])
+            MaterializedStore(MagicMock(), domain=_domain()).insert_triples("dom_V1", [T1])
+        assert ensure.call_count == 2
 
 
 # ---------------------------------------------------------------------------

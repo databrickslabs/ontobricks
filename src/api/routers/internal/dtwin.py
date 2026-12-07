@@ -1236,9 +1236,9 @@ async def cohort_json_body(request: Request) -> dict:
     return data
 
 
-def _require_graph_store(domain, settings):
+def _require_graph_store(domain, settings, *, for_write: bool = False):
     return TwinGraphAccess.require_graph_store(
-        domain, settings, get_store=get_graphdb
+        domain, settings, get_store=get_graphdb, for_write=for_write
     )
 
 
@@ -2193,7 +2193,7 @@ async def purge_materialized_inferences(
 ):
     """Purge generated graph triples without modifying mapped source data."""
     domain = get_domain(session_mgr)
-    store = _require_graph_store(domain, settings)
+    store = _require_graph_store(domain, settings, for_write=True)
     graph_name = effective_graph_name(domain)
     try:
         purged_count = await run_blocking(

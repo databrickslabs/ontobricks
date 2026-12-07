@@ -13,7 +13,10 @@ from unittest.mock import MagicMock, PropertyMock, patch
 from back.core.reasoning.results.InferredTriple import InferredTriple
 from back.core.reasoning.results.ReasoningResult import ReasoningResult
 from back.core.reasoning.results.RuleViolation import RuleViolation
-from back.core.reasoning.ReasoningService import ReasoningService
+from back.core.reasoning.ReasoningService import (
+    OVERRIDES_OPTIMIZE_MIN_TRIPLES,
+    ReasoningService,
+)
 
 _local_name = ReasoningService._local_name
 _namespace_parts = ReasoningService._namespace_parts
@@ -779,9 +782,9 @@ class TestMaterializeInferred:
         assert count == 2
         store.insert_triples.assert_called_once()
 
-    def test_calls_optimize_inferred_companion_when_available(self):
+    def test_calls_optimize_inferred_companion_after_a_large_insert(self):
         store = MagicMock()
-        store.insert_triples.return_value = 1
+        store.insert_triples.return_value = OVERRIDES_OPTIMIZE_MIN_TRIPLES
         svc = ReasoningService(_domain_session(), triplestore_backend=store)
         result = ReasoningResult(
             inferred_triples=[
@@ -794,6 +797,20 @@ class TestMaterializeInferred:
         store.optimize_inferred_companion.assert_called_once_with(
             store.insert_triples.call_args[0][0]
         )
+
+    def test_small_insert_does_not_optimize(self):
+        store = MagicMock()
+        store.insert_triples.return_value = OVERRIDES_OPTIMIZE_MIN_TRIPLES - 1
+        svc = ReasoningService(_domain_session(), triplestore_backend=store)
+        result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple(
+                    "http://ex.org/a", "http://ex.org/p", "http://ex.org/b", "test"
+                ),
+            ]
+        )
+        svc.materialize_inferred(result)
+        store.optimize_inferred_companion.assert_not_called()
 
     def test_refreshes_the_cache_for_the_inferred_triples_only(self):
         store = MagicMock()
@@ -816,7 +833,7 @@ class TestMaterializeInferred:
 
     def test_optimizes_before_cache_refresh(self):
         store = MagicMock()
-        store.insert_triples.return_value = 1
+        store.insert_triples.return_value = OVERRIDES_OPTIMIZE_MIN_TRIPLES
         store.supports_adjacency = True
         svc = ReasoningService(_domain_session(), triplestore_backend=store)
         result = ReasoningResult(

@@ -18,6 +18,10 @@ from shared.config.constants import DEFAULT_GRAPH_NAME
 
 logger = get_logger(__name__)
 
+# Below this many inserted rows an OPTIMIZE of the overrides table costs more
+# than the few small files it would compact.
+OVERRIDES_OPTIMIZE_MIN_TRIPLES = 10_000
+
 
 class ReasoningService:
     """Orchestrate all reasoning phases over a domain's ontology and data.
@@ -520,7 +524,7 @@ class ReasoningService:
             return 0
 
         count = self._store.insert_triples(table_name, triples)
-        if count > 0:
+        if count >= OVERRIDES_OPTIMIZE_MIN_TRIPLES:
             optimize_fn = getattr(self._store, "optimize_inferred_companion", None)
             if callable(optimize_fn):
                 optimize_fn(table_name)

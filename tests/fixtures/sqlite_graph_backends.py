@@ -138,10 +138,6 @@ def spark_to_sqlite(sql: str) -> list[str]:
 class SqliteDeltaWarehouse:
     """Warehouse client double (``execute_statement`` / ``execute_query``)."""
 
-    # ``MaterializedStore._uses_inline_sql`` reads this off the client's type:
-    # inserts then go through ``execute_statement`` instead of a Thrift session.
-    uses_inline_statements = True
-
     def __init__(self) -> None:
         # The search-cache rebuild runs one CTAS per worker thread.
         self.conn = sqlite3.connect(":memory:", isolation_level=None, check_same_thread=False)

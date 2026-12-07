@@ -93,10 +93,16 @@ class TwinGraphAccess:
         return table
 
     @staticmethod
-    def require_graph_store(domain, settings, *, get_store=None) -> Any:
-        """Return the graph-backend triple store or raise InfrastructureError."""
+    def require_graph_store(
+        domain, settings, *, get_store=None, for_write: bool = False
+    ) -> Any:
+        """Return the graph-backend triple store or raise InfrastructureError.
+
+        *for_write* selects the build warehouse: the read warehouse may be a
+        Lakehouse/RT one, which rejects DML and DDL.
+        """
         lookup = get_store or get_graphdb
-        store = lookup(domain, settings)
+        store = lookup(domain, settings, for_write=for_write)
         if not store:
             raise InfrastructureError("Graph backend is not configured")
         return store
