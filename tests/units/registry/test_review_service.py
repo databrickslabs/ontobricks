@@ -198,6 +198,57 @@ def test_review_detail_no_backend_without_ontology_is_blocked():
 
 
 # ----------------------------------------------------------------------
+# Applied-but-unsaved backend (session overlay on the review detail)
+# ----------------------------------------------------------------------
+
+
+def _detail_with_session(svc, *, folder="acme", version="2", session_info=None):
+    domain = MagicMock()
+    domain.domain_folder = folder
+    domain.current_version = version
+    domain.info = session_info or {}
+    with patch.multiple(
+        _mod,
+        get_domain=MagicMock(return_value=domain),
+        invalidate_registry_cache=MagicMock(),
+    ), patch.object(_mod.RegistryService, "from_context", return_value=svc):
+        return ReviewService.review_detail(
+            _request(), MagicMock(), MagicMock(), "acme", "2",
+            user_role="", user_domain_role=ROLE_BUILDER,
+        )
+
+
+_APPLIED_NEO4J = {
+    "graph_backend": "neo4j",
+    "neo4j_connection": "prod",
+    "build_mode": "view",
+    "serve_config": {"backend": "neo4j", "overrides": {"connection": "prod"}},
+}
+
+
+def test_review_detail_shows_applied_session_backend_for_draft():
+    """Apply only touches the session: the review page must still show it."""
+    svc, _, _ = _make_svc(status="DRAFT")
+    detail = _detail_with_session(svc, session_info=_APPLIED_NEO4J)
+    assert detail["serve_config"]["backend"] == "neo4j"
+    assert detail["serve_config"]["overrides"] == {"connection": "prod"}
+
+
+def test_review_detail_ignores_session_backend_of_another_version():
+    svc, _, _ = _make_svc(status="DRAFT")
+    detail = _detail_with_session(
+        svc, version="9", session_info=_APPLIED_NEO4J
+    )
+    assert detail["serve_config"]["backend"] == "lakehouse"
+
+
+def test_review_detail_keeps_registry_backend_when_not_draft():
+    svc, _, _ = _make_svc(status="IN-REVIEW")
+    detail = _detail_with_session(svc, session_info=_APPLIED_NEO4J)
+    assert detail["serve_config"]["backend"] == "lakehouse"
+
+
+# ----------------------------------------------------------------------
 # Sign-off
 # ----------------------------------------------------------------------
 

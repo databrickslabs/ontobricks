@@ -1267,3 +1267,28 @@ context right away.
 
 ### Tests
 `uv run --frozen pytest -q -m "not scenario"`: 13789 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Review workflow shows the applied (unsaved) backend
+
+### Context
+After Apply on the Context Backend page, the Publication Workflow
+(`/domain/?section=review&tab=workflow`) still showed the previously saved
+backend: Apply updates the session only, while the review detail is built from
+the registry copy of the version (refreshed at the next Save).
+
+### Changes
+1. `src/back/objects/registry/collab/ReviewService.py` - new
+   `_with_session_backend()`; `review_detail()` overlays the backend keys
+   (`graph_backend`, `build_mode`, `serve_config`, `neo4j_connection`,
+   `lakehouse_materialization`) of the loaded session onto the registry info
+   when the session holds the same context + version and the version is DRAFT.
+   IN-REVIEW / PUBLISHED versions keep the registry as source of truth.
+2. `tests/units/registry/test_review_service.py` - tests for the overlay
+   (applied backend shown, other version ignored, non-DRAFT unchanged).
+
+### Modified files
+- src/back/objects/registry/collab/ReviewService.py
+- tests/units/registry/test_review_service.py
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario" tests/units/registry tests/units/front tests/units/api`: 4750 passed, 1 skipped.

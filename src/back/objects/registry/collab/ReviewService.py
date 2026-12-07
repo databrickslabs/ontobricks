@@ -58,6 +58,15 @@ from back.objects.session import SessionManager, get_domain
 
 logger = get_logger(__name__)
 
+# ``domain.info`` keys that describe where the graph is built / served from.
+_BACKEND_INFO_KEYS = (
+    "graph_backend",
+    "build_mode",
+    "serve_config",
+    "neo4j_connection",
+    "lakehouse_materialization",
+)
+
 # Workflow event/action tags (mirror the schema CHECK constraint).
 ACTION_SUBMITTED = "submitted"
 ACTION_APPROVED = "approved"
@@ -193,6 +202,9 @@ class ReviewService:
         try:
             svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
             status = (info.get("status") or STATUS_DRAFT).upper()
+            info = ReviewService._with_session_backend(
+                session_mgr, folder, version, status, info
+            )
             last_build = info.get("last_build", "") or ""
             # A "No Backend" (ontology-only) domain never builds a graph, so it
             # may be submitted / published on the strength of its ontology
@@ -617,6 +629,39 @@ class ReviewService:
                 "Failed to read registry version", detail=msg
             )
         return svc, (data.get("info", {}) or {}), (data or {})
+
+    @staticmethod
+    def _with_session_backend(
+        session_mgr: SessionManager,
+        folder: str,
+        version: str,
+        status: str,
+        info: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Overlay the loaded session's backend settings on a DRAFT *info*.
+
+        The Context Backend page's **Apply** updates the session only; the
+        registry copy changes at the next Save. Without this overlay the
+        review page would keep showing the previously saved backend. Only the
+        loaded DRAFT version is overlaid — IN-REVIEW / PUBLISHED versions are
+        not editable, so the registry stays the source of truth for them.
+        """
+        if status != STATUS_DRAFT:
+            return info
+        try:
+            domain = get_domain(session_mgr)
+            if domain.domain_folder != folder or domain.current_version != version:
+                return info
+            session_info = domain.info or {}
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("session backend overlay skipped: %s", exc)
+            return info
+        overlay = {
+            key: session_info[key]
+            for key in _BACKEND_INFO_KEYS
+            if key in session_info
+        }
+        return {**info, **overlay}
 
     @staticmethod
     def _has_ontology(
