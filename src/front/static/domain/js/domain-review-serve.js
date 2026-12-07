@@ -3,7 +3,7 @@
  *
  * Shows where the published version is served from (read-only: the target is
  * configured on Context → Serve) and the build status of the served graph:
- * the progress of the running Serve, then the last served time or the error.
+ * the progress of the running Serve (bar + its steps), then the last served time or the error.
  * Lists the objects the Serve creates (GET /dtwin/serve/plan) under the target.
  * Also hosts the Refresh serve action.
  *
@@ -93,15 +93,24 @@
         }
     }
 
-    /** Paint the build progress of the running Serve (bar + current step). */
+    // Same per-step log (icons, durations, details) as the former Build page.
+    let stepLog = null;
+
+    /** Paint the progress of the running Serve: the bar, then its steps beneath. */
     function paintProgress(task) {
         const bar = document.getElementById('reviewServeBar');
-        const msg = document.getElementById('reviewServeMsg');
-        if (!bar || !msg) return;
+        const list = document.getElementById('reviewServeSteps');
+        if (!bar || !list) return;
         const pct = Math.max(0, Math.min(100, Number(task && task.progress) || 0));
         bar.style.width = pct + '%';
         bar.setAttribute('aria-valuenow', String(pct));
-        msg.textContent = (task && task.message) || 'Building the served graph…';
+        if (task && Array.isArray(task.steps) && task.steps.length && typeof TimedTaskLog !== 'undefined') {
+            stepLog = stepLog || TimedTaskLog.create({ listId: 'reviewServeSteps' });
+            stepLog.render(task);
+        } else {
+            list.innerHTML = '<div class="text-muted small py-1"><i class="bi bi-hourglass-split me-1"></i>' +
+                esc((task && task.message) || 'Building the served graph…') + '</div>';
+        }
     }
 
     /** Read the serve task on the TaskManager and repaint the progress bar. */
@@ -139,7 +148,7 @@
             body += '<div class="progress review-serve-progress mt-3" role="progressbar" aria-label="Serve progress" ' +
                 'aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">' +
                 '<div class="progress-bar progress-bar-striped progress-bar-animated" id="reviewServeBar"></div></div>' +
-                '<small class="text-muted d-block mt-1" id="reviewServeMsg"></small>';
+                '<div class="timed-task-log-card mt-2"><div class="sync-build-log" id="reviewServeSteps"></div></div>';
         } else if (serve.last_served) {
             body += '<div class="small text-muted mt-2">Last served ' + esc(serve.last_served) + '</div>';
         } else if (!serve.error && !serve.stale) {

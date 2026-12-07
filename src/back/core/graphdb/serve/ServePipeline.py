@@ -14,6 +14,12 @@ from back.core.errors import InfrastructureError, ValidationError
 from back.core.graphdb.serve.LakebaseServeTarget import LakebaseServeTarget
 from back.core.graphdb.serve.Neo4jServeTarget import Neo4jServeTarget
 from back.core.graphdb.serve.ServeContext import ServeContext
+from back.core.graphdb.serve.serve_steps import (
+    STEP_CHECK,
+    STEP_COMPANIONS,
+    STEP_PIVOT,
+    STEP_SHAPE,
+)
 from back.core.graphdb.serve_config import serve_materialization
 from back.core.graphdb.serve._companions import rebuild_companions
 from back.core.logging import get_logger
@@ -83,7 +89,7 @@ class ServePipeline:
         if self._backend == "lakehouse":
             return self._serve_in_place(ctx, builder)
 
-        ctx.report(5, "Preparing the served pivot on the Lakehouse…")
+        ctx.report(5, "Preparing the served pivot on the Lakehouse…", step=STEP_PIVOT)
         ctx.served_fqn = builder.materialize_served()
         ctx.check_cancelled()
 
@@ -103,7 +109,7 @@ class ServePipeline:
         """The Lakehouse graph is already the served graph: verify and refresh."""
         from back.core.graphdb.GraphDBFactory import GraphDBFactory
 
-        ctx.report(20, "Checking the Lakehouse graph…")
+        ctx.report(20, "Checking the Lakehouse graph…", step=STEP_CHECK)
         store = self._store or GraphDBFactory().get_build_store(
             self._domain, self._settings, for_write=True
         )
@@ -120,11 +126,12 @@ class ServePipeline:
             "Materializing the graph into a Delta table…"
             if materialization == "table"
             else "Keeping the graph virtual (no copy)…",
+            step=STEP_SHAPE,
         )
         builder.shape_data_relation(materialization)
         ctx.check_cancelled()
 
-        ctx.report(70, "Refreshing search companions…")
+        ctx.report(70, "Refreshing search companions…", step=STEP_COMPANIONS)
         rebuilt = rebuild_companions(ctx)
         ctx.report(100, "Serve complete")
         return {

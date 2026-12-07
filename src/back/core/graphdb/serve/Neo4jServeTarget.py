@@ -7,6 +7,7 @@ from typing import Any, Dict, Iterator, List
 from back.core.errors import InfrastructureError
 from back.core.graphdb.overrides import SERVED_ORIGIN_ASSERTED, SERVED_ORIGIN_DERIVED
 from back.core.graphdb.serve.ServeContext import ServeContext
+from back.core.graphdb.serve.serve_steps import STEP_PROJECT
 from back.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -22,7 +23,7 @@ class Neo4jServeTarget:
         if store is None:
             raise InfrastructureError("Neo4j serve store is not available")
         total = self._count_rows(ctx)
-        ctx.report(30, f"Loading {total} triples into Neo4j…")
+        ctx.report(30, f"Loading {total} triples into Neo4j…", step=STEP_PROJECT)
         ctx.check_cancelled()
         store.reset_for_rebuild(ctx.graph_name)
 

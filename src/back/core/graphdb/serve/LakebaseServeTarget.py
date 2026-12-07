@@ -7,6 +7,11 @@ from typing import Any, Dict, Iterator
 from back.core.errors import InfrastructureError
 from back.core.graphdb.serve._companions import rebuild_companions
 from back.core.graphdb.serve.ServeContext import ServeContext
+from back.core.graphdb.serve.serve_steps import (
+    STEP_COMPANIONS,
+    STEP_PROJECT,
+    STEP_VIEWS,
+)
 from back.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -33,7 +38,13 @@ class LakebaseServeTarget:
             self._serve_managed(ctx)
         else:
             self._serve_app_managed(ctx)
-        ctx.report(92, "Rebuilding search companions…")
+        ctx.report(
+            92,
+            "Rebuilding search companions…"
+            if ctx.search_cache_enabled()
+            else "Search cache is off — no companions to rebuild",
+            step=STEP_COMPANIONS,
+        )
         rebuilt = rebuild_companions(ctx)
         return {"mode": store.sync_mode, "companions_rebuilt": rebuilt}
 
@@ -51,7 +62,7 @@ class LakebaseServeTarget:
         )
         synced_uc = store.synced_uc_name(ctx.graph_name, fallback_catalog=fallback)
 
-        ctx.report(30, f"Ensuring UC schema for {synced_uc}…")
+        ctx.report(30, f"Ensuring UC schema for {synced_uc}…", step=STEP_PROJECT)
         builder.ensure_uc_schema_for_synced(ctx.client, synced_uc)
         ctx.check_cancelled()
 
@@ -90,14 +101,14 @@ class LakebaseServeTarget:
             on_state_change=_on_state,
         )
 
-        ctx.report(85, "Creating the graph reader views…")
+        ctx.report(85, "Creating the graph reader views…", step=STEP_VIEWS)
         override = actual_uc.split(".")[-1] if actual_uc != synced_uc else ""
         store.ensure_served_views(ctx.graph_name, synced_phy_override=override)
 
     # -- app_managed -------------------------------------------------------
     def _serve_app_managed(self, ctx: ServeContext) -> None:
         total = self._count_rows(ctx)
-        ctx.report(30, f"Loading {total} triples into Lakebase…")
+        ctx.report(30, f"Loading {total} triples into Lakebase…", step=STEP_PROJECT)
 
         def _on_progress(written: int, _total: int) -> None:
             ctx.check_cancelled()
@@ -109,6 +120,8 @@ class LakebaseServeTarget:
             ctx.graph_name, rows, on_progress=_on_progress
         )
         ctx.stats["triple_count"] = written
+        # The swap above already recreated the reader views.
+        ctx.report(90, "Graph reader views are in place", step=STEP_VIEWS)
 
     @staticmethod
     def _iter_rows(ctx: ServeContext) -> Iterator[Dict[str, Any]]:

@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from back.core.errors import ConflictError, OperationCancelledError
+from back.core.graphdb.serve.serve_steps import serve_steps
 from back.core.graphdb.serve_state import (
     SERVE_FAILED,
     SERVE_ONLINE,
@@ -31,9 +32,6 @@ from back.objects.registry.schedule.TaskContext import TaskContext
 logger = get_logger(__name__)
 
 SERVE_TASK_TYPE = "serve"
-SERVE_STEPS = [
-    {"name": "serve", "description": "Projecting the Lakehouse graph to the serving backend"},
-]
 _MAX_ERROR_LEN = 500
 
 
@@ -216,7 +214,7 @@ class ServeRun:
             task = tm.create_task(
                 name=f"Serve — {folder} v{version} → {backend}",
                 task_type=SERVE_TASK_TYPE,
-                steps=list(SERVE_STEPS),
+                steps=serve_steps(backend),
             )
             tm.start_task(task.id, f"Serving {folder} v{version} to {backend}…")
             with cls._lock:

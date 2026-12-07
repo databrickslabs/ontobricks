@@ -176,8 +176,11 @@ class TaskContext:
     # Progress helpers (no-ops when the run has no task tracker)
     # ------------------------------------------------------------------
 
-    def progress(self, percent: int, message: str) -> None:
+    def progress(self, percent: int, message: str, step: str = "") -> None:
+        """Report progress; *step* (a step name) also enters that phase."""
         if self.tm and self.task_id:
+            if step:
+                self.tm.begin_step(self.task_id, step)
             self.tm.update_progress(self.task_id, percent, message)
 
     def advance(self, message: str) -> None:

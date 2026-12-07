@@ -152,6 +152,29 @@ class TestLakebaseAppManaged:
         store.rebuild_adjacency.assert_not_called()
         assert result["companions_rebuilt"] is False
 
+    def test_phases_are_reported_in_order(self):
+        steps = []
+        ctx = _ctx(
+            "lakebase",
+            self._store(),
+            client=_Client(ROWS),
+            progress=lambda p, m, step="": steps.append(step),
+        )
+        LakebaseServeTarget().serve(ctx)
+        assert [s for s in steps if s] == ["project", "views", "companions"]
+
+    def test_search_cache_off_says_so_in_the_companions_step(self):
+        seen = []
+        ctx = _ctx(
+            "lakebase",
+            self._store(),
+            client=_Client(ROWS),
+            overrides={"search_cache": False},
+            progress=lambda p, m, step="": seen.append((step, m)),
+        )
+        LakebaseServeTarget().serve(ctx)
+        assert ("companions", "Search cache is off — no companions to rebuild") in seen
+
     def test_companion_failure_marks_cache_pending_and_raises(self):
         store = self._store()
         store.rebuild_adjacency.side_effect = RuntimeError("boom")

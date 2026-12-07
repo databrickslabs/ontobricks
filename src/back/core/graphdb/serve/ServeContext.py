@@ -21,12 +21,17 @@ class ServeContext:
     served_fqn: str
     client: Any = None
     store: Any = None
-    progress: Optional[Callable[[int, str], None]] = None
+    progress: Optional[Callable[..., None]] = None
     cancel_check: Optional[Callable[[], bool]] = None
     stats: Dict[str, Any] = field(default_factory=dict)
 
-    def report(self, pct: int, message: str) -> None:
-        if self.progress:
+    def report(self, pct: int, message: str, step: str = "") -> None:
+        """Report progress; *step* names the phase entered (see ``serve_steps``)."""
+        if not self.progress:
+            return
+        if step:
+            self.progress(pct, message, step)
+        else:
             self.progress(pct, message)
 
     def check_cancelled(self) -> None:
