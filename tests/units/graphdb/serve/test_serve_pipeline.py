@@ -303,3 +303,35 @@ class TestPipeline:
                 progress=lambda p, m: seen.append(p),
                 cancel_check=lambda: True,
             )
+
+
+class TestPipelineResolvesTheStoreOnAnInstance:
+    """Regression: ``get_serve_store`` / ``get_build_store`` are instance methods.
+
+    Calling them on the class bound the domain snapshot as ``self`` and failed
+    with ``'DomainSnapshot' object has no attribute 'resolve_serve_target'``.
+    """
+
+    def test_lakebase_serve_gets_its_store_from_a_factory_instance(self):
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        domain = _domain(serve_config={"backend": "lakebase", "overrides": {}})
+        builder = MagicMock()
+        builder.has_client.return_value = True
+        builder._get_client.return_value = _Client()
+        builder.materialize_served.return_value = SERVED
+        store = MagicMock(name="lakebase_store")
+        seen = {}
+
+        def fake_serve(self, ctx):
+            seen["store"] = ctx.store
+            return {"mode": "app"}
+
+        with patch.object(GraphDBFactory, "get_builder", return_value=builder), patch.object(
+            GraphDBFactory, "_resolve_graph_engine_config", return_value={}
+        ), patch.object(GraphDBFactory, "_create_lakebase", return_value=store), patch.object(
+            LakebaseServeTarget, "serve", fake_serve
+        ):
+            ServePipeline(domain, None, backend="lakebase").run()
+
+        assert seen["store"] is store

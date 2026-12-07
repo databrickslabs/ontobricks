@@ -87,7 +87,7 @@ class ServePipeline:
         ctx.served_fqn = builder.materialize_served()
         ctx.check_cancelled()
 
-        ctx.store = self._store or GraphDBFactory.get_serve_store(
+        ctx.store = self._store or GraphDBFactory().get_serve_store(
             self._domain, self._settings
         )
         if ctx.store is None:
@@ -104,7 +104,7 @@ class ServePipeline:
         from back.core.graphdb.GraphDBFactory import GraphDBFactory
 
         ctx.report(20, "Checking the Lakehouse graph…")
-        store = self._store or GraphDBFactory.get_build_store(
+        store = self._store or GraphDBFactory().get_build_store(
             self._domain, self._settings, for_write=True
         )
         if store is None:
