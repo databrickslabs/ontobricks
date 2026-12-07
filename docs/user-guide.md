@@ -2004,10 +2004,11 @@ so viewers know exactly who to ask to close the domain.
 For a guided, business-user-oriented review on top of the raw lifecycle, OntoBricks adds a
 review workflow that collects reviewer sign-offs and keeps a durable audit trail.
 
-The **Context → Publication Workflow** page has two tabs: **Workflow** (lifecycle, checks,
-access, Serve card and audit trail, described below) and **Objects** (the physical objects the
-version built in its graph backend, moved here from the Prepare page). The tab is kept in the
-URL (`?section=review&tab=objects`).
+The **Context → Publication Workflow** page has three tabs: **Workflow** (lifecycle, then the
+Serve card on the left two thirds and the consistency checks and context access on the right
+third), **Objects** (the physical objects the version built in its graph backend, moved here
+from the Prepare page) and **Audit** (the audit trail of every decision). The tab is kept in
+the URL (`?section=review&tab=objects`, `tab=audit`).
 
 - **Home → My Tasks** — a cross-domain worklist of the versions that need *you* (shown on
   the home page when you have pending items). Each row shows the domain, version, status,
@@ -2038,8 +2039,8 @@ URL (`?section=review&tab=objects`).
   that receives the graph is chosen on **Context → Serve** (backend, non-secret overrides,
   search cache). The **Serve** card of the Publication page shows that target (read-only,
   with its brand icon), the state of the served graph, a progress bar while the Serve runs,
-  and the list of the **objects the Serve creates** (before the first Serve: *Objects to be
-  created*; afterwards: *Objects created by this Serve*), grouped by source with their
+  and the list of the **objects the Serve creates** (collapsed by default; before the first Serve:
+  *Objects to be created*; afterwards: *Objects created by this Serve*), grouped by source with their
   kind (table, view, synced table, graph). The list is a preview derived from the Serve
   target and the search-cache switch; it never connects to the backend:
   - **Backend** — *Lakehouse (in place)* (default; nothing is copied), *Lakebase* or
@@ -2047,8 +2048,9 @@ URL (`?section=review&tab=objects`).
     schema or the Neo4j database name). Credentials are never entered here: they stay in
     **Settings** / Databricks secrets, and a secret-bearing override is rejected.
   - **Publish & Serve** — Lakehouse and *No Backend* publish immediately. Lakebase and
-    Neo4j start a background Serve (the Serve card shows its progress bar, and the Activity
-    Center lists the task). The version only
+    Neo4j start a background Serve (the Serve card shows its progress bar with the Serve
+    steps beneath it — same per-step log as the former Build page: status icon, duration and
+    the live detail of the running step — and the Activity Center lists the task). The version only
     becomes **PUBLISHED** after the Serve succeeds; on failure it stays **IN-REVIEW** with
     its sign-offs, the error is shown, and you can retry.
   - **Refresh** — once a version is *online*, **Refresh** re-projects the Lakehouse graph

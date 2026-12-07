@@ -534,3 +534,223 @@ under Context access; Serve is alone in the right column.
 
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` → 13701 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publication Workflow: lifecycle actions stay on the title row (2026-12-07)
+
+### Context
+In the IN-REVIEW state the header carries six controls (Refresh, Discussion,
+Back to Draft, Request changes, Approve, Publish). The global rule
+`.section-header.d-flex { flex-wrap: wrap }` wrapped the action cluster under
+the title, left-aligned. The cluster must stay on the title's row, right-aligned,
+as in DRAFT.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_review.html` — header carries
+   `review-page-header`; the title block is `review-page-title`; Refresh,
+   Discussion and the lifecycle slot (`review-page-action-slot`) form one
+   right-aligned wrapping cluster (`ms-auto`).
+2. `src/front/static/domain/css/domain-review.css` — the header stays single-row
+   above 768 px (`.section-header.d-flex.review-page-header`, higher specificity
+   than the global rule); the title keeps a 16rem minimum and the cluster
+   compresses and wraps its own buttons; the action slot is `display: contents`.
+   Phones keep the global wrap.
+3. `tests/units/front/test_review_objects_tab_contract.py` — header layout contract.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/static/domain/css/domain-review.css
+- tests/units/front/test_review_objects_tab_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Visual check
+Playwright (Chromium) against the local server, finance v1 (IN-REVIEW), at
+1400, 1000, 800 and 420 px: one row at 1400 px with the cluster right-aligned;
+the cluster wraps right-aligned at narrower widths; phones use the wrap.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13702 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publish: Serve fails with "'DomainSnapshot' object has no attribute 'resolve_serve_target'" (2026-12-07)
+
+### Context
+Publishing a version whose serve target is Lakebase or Neo4j (or any Lakehouse
+Serve) started a background Serve that crashed at once. `ServePipeline` called the
+instance methods `GraphDBFactory.get_serve_store` and `GraphDBFactory.get_build_store`
+on the class. Python then bound the domain snapshot to `self`, and the lookup of
+`resolve_serve_target` failed on the `DomainSnapshot`.
+
+### Changes
+1. `src/back/core/graphdb/serve/ServePipeline.py` — call both methods on a factory
+   instance (`GraphDBFactory().get_serve_store(...)`, `GraphDBFactory().get_build_store(...)`),
+   the same pattern `ServePublication` already uses.
+2. `tests/units/graphdb/serve/test_serve_pipeline.py` — regression test: the Lakebase
+   serve gets its store through a factory instance. It fails without the fix.
+
+### Modified files
+- src/back/core/graphdb/serve/ServePipeline.py
+- tests/units/graphdb/serve/test_serve_pipeline.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13703 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publish: Serve steps under the progress bar + Lakeflow "Pipeline update … ended with FAILED" (2026-12-07)
+
+### Context
+Two issues on the Serve card of the Publication Workflow:
+1. A running Serve only showed a bar and one message. The former Build page listed
+   its stages (status icon, duration, live detail); the Serve must do the same.
+2. A Lakebase (managed_synced) Serve failed with "Pipeline update <id> for <pipeline>
+   ended with FAILED". Root cause: `SyncedTableManager.ensure()` reuses an existing
+   synced table whenever its state is not a terminal failure, without checking what it
+   points at. A synced table registered against an older source (a build view without
+   `object_hash`, from before the `…_served` pivot) was reused, and Lakeflow rejected it
+   with `SYNCED_TABLE_USER_ERROR.MIS_CONFIGURED_PRIMARY_KEY`. The error carried no cause.
+
+### Changes
+1. `src/back/core/graphdb/lakebase/_sync_registration.py` (new) — `registration_is_stale`
+   (existing synced table bound to another source or primary key) and `drop_registration`
+   (delete + confirm; False means "use a fallback name").
+2. `src/back/core/graphdb/lakebase/_sync_diagnostics.py` (new) — `pipeline_failure_reason`
+   reads the pipeline's ERROR events (best effort, never masks the failure).
+3. `src/back/core/graphdb/lakebase/SyncedTableManager.py` — `ensure()` replaces a stale
+   registration instead of reusing it (the delete block moved to `drop_registration`);
+   a failed pipeline update now ends with the pipeline's error message. The class and
+   `ensure` shrink (no oversized growth).
+4. `src/back/core/task_manager/TaskManager.py` — `begin_step(task_id, name)`: enter a named
+   phase; the running step before it is completed, never-started ones are skipped.
+5. `src/back/core/graphdb/serve/serve_steps.py` (new) — the Serve phases per backend
+   (lakehouse: check/shape/companions; lakebase: pivot/project/views/companions;
+   neo4j: pivot/project).
+6. `src/back/core/graphdb/serve/ServeContext.py`, `ServePipeline.py`,
+   `LakebaseServeTarget.py`, `Neo4jServeTarget.py`, `src/back/objects/registry/ServeRun.py`,
+   `src/back/objects/registry/schedule/TaskContext.py` — `report(pct, message, step=…)`
+   enters the phase; the Serve task is created with the backend's steps (replaces the
+   single generic step).
+7. `src/front/static/domain/js/domain-review-serve.js` — the progress bar is followed by the
+   steps (shared `TimedTaskLog`, same look as the former Build page).
+8. `docs/user-guide.md` — Serve card description.
+9. `tests/units/architecture/baseline.json` — size ratchet shrunk (`SyncedTableManager`
+   class under budget, `ensure` 299 → 283).
+10. Tests: `tests/units/core/test_synced_table_manager.py` (stale source replaced, matching
+    source reused, pipeline error surfaced, unreadable events tolerated),
+    `tests/units/core/test_task_manager.py` (`begin_step`),
+    `tests/units/graphdb/serve/test_serve_steps.py` (new),
+    `tests/units/graphdb/serve/test_serve_pipeline.py` (phase order, cache-off message).
+
+### Modified files
+- src/back/core/graphdb/lakebase/_sync_registration.py (new)
+- src/back/core/graphdb/lakebase/_sync_diagnostics.py (new)
+- src/back/core/graphdb/lakebase/SyncedTableManager.py
+- src/back/core/graphdb/serve/serve_steps.py (new)
+- src/back/core/graphdb/serve/ServeContext.py
+- src/back/core/graphdb/serve/ServePipeline.py
+- src/back/core/graphdb/serve/LakebaseServeTarget.py
+- src/back/core/graphdb/serve/Neo4jServeTarget.py
+- src/back/core/task_manager/TaskManager.py
+- src/back/objects/registry/ServeRun.py
+- src/back/objects/registry/schedule/TaskContext.py
+- src/front/static/domain/js/domain-review-serve.js
+- docs/user-guide.md
+- tests/units/architecture/baseline.json
+- tests/units/core/test_synced_table_manager.py
+- tests/units/core/test_task_manager.py
+- tests/units/graphdb/serve/test_serve_steps.py (new)
+- tests/units/graphdb/serve/test_serve_pipeline.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Visual check
+Playwright (Chromium), finance v1: the Serve card with a simulated running Lakebase
+task shows the bar, then the four steps (completed / running with live detail / pending).
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13718 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publication Workflow: Audit tab, wider Serve card, collapsed object list; stale synced table fix (2026-12-07)
+
+### Context
+1. The "Objects to be created" list of the Serve card must be collapsed by default.
+2. The audit trail moves to its own **Audit** tab.
+3. The Serve card takes the left two thirds of the Workflow tab; checks and access sit
+   in the right third.
+4. Re-testing the previous fix showed `ensure()` still reused the stale synced table:
+   the manager can hold a plain REST dict, and `registration_is_stale` only read
+   attributes (`getattr(dict, "spec")` is None). It now reads dicts, SDK objects and
+   attribute wrappers alike (checked on the real synced table JSON).
+
+### Changes
+1. `src/front/static/domain/js/domain-review-serve.js` — plan `<details>` no longer `open`.
+2. `src/front/templates/partials/domain/_domain_review.html` — new **Audit** tab
+   (`reviewTabAuditBtn` / `reviewPaneAudit`) hosting `#reviewTimelineSlot`; Workflow row is
+   `col-lg-8` (Serve) + `col-lg-4` (consistency checks, context access).
+3. `src/front/static/domain/js/domain-review.js` — tab registry (`workflow`/`objects`/`audit`),
+   URL sync for `?tab=audit`.
+4. `src/front/static/global/js/sidebar-nav.js` — `review` owns the `workflow|objects|audit` tabs.
+5. `src/back/core/graphdb/lakebase/_sync_registration.py` — `_spec_fields` handles dict /
+   SDK / wrapper responses.
+6. `docs/user-guide.md` — page tabs, Serve card layout, collapsed list.
+7. Tests: `tests/units/front/test_review_objects_tab_contract.py` (Audit tab, 2/3 + 1/3
+   layout, collapsed list), `tests/units/core/test_synced_table_manager.py` (dict-shaped
+   stale table replaced).
+
+### Modified files
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/static/domain/js/domain-review.js
+- src/front/static/global/js/sidebar-nav.js
+- src/back/core/graphdb/lakebase/_sync_registration.py
+- docs/user-guide.md
+- tests/units/front/test_review_objects_tab_contract.py
+- tests/units/core/test_synced_table_manager.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Visual check
+Playwright (Chromium), finance v1: Serve 808 px (left) beside a 383 px column; plan
+collapsed; the Audit tab shows the timeline and sets `?tab=audit`.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13721 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Lakebase Serve: stale synced table still reused — REST response shape (2026-12-07)
+
+### Context
+After the previous fix the Serve still failed with `MIS_CONFIGURED_PRIMARY_KEY`:
+`ensure()` logged "already exists — reusing". Probing the real object showed that the
+manager's REST path (`_DictNamespace`) reports `source_table_full_name` and
+`primary_key_columns` flat under `status` (and `data_synchronization_status`), not under
+`spec` as the SDK dataclass does — so the stale check saw no source and never fired.
+
+### Changes
+1. `src/back/core/graphdb/lakebase/_sync_registration.py` — `_spec_fields` reads `spec`,
+   then `status`, then `data_synchronization_status`. Verified on the real synced table:
+   stale against `…_served`, not stale against its own source.
+2. `tests/units/core/test_synced_table_manager.py` — stale table in the REST shape is replaced.
+
+### Modified files
+- src/back/core/graphdb/lakebase/_sync_registration.py
+- tests/units/core/test_synced_table_manager.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13722 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publish: the publisher's comment is lost when the Serve fails (2026-12-07)
+
+### Context
+The comment typed on Publish was only recorded with the PUBLISHED audit event. When the
+Serve fails the version stays IN-REVIEW and no PUBLISHED event exists, so the comment
+never reached the audit trail — only "Serve to <backend> failed: …" did.
+
+### Changes
+1. `src/back/objects/registry/collab/ServePublication.py` — on a Serve failure, record the
+   publisher's comment verbatim as a COMMENTED event (if any), then the failure event.
+2. `tests/units/registry/test_serve_publication.py` — comment kept before the failure
+   event; no extra event when the comment is empty.
+
+### Modified files
+- src/back/objects/registry/collab/ServePublication.py
+- tests/units/registry/test_serve_publication.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13724 passed, 335 skipped, 8 deselected, 1 xfailed.
