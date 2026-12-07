@@ -194,3 +194,99 @@ def test_deterministic_fails_on_wrong_gold_answer():
 )
 def test_evolution_live_scenario_passed(result, evaluated, expected):
     assert evolution_live.scenario_passed(result, evaluated=evaluated) is expected
+
+
+def test_evolution_live_scenario_passed_matches_target_by_id_and_falls_back():
+    reordered = {
+        "target": "orders_by_supplier",
+        "proposal": {"passed": True},
+        "evaluation": {
+            "decision": "PASS",
+            "questions": [
+                {"id": "customers_in_nation", "outcome": "unchanged"},
+                {"id": "orders_by_supplier", "outcome": "fixed"},
+            ],
+        },
+    }
+    assert evolution_live.scenario_passed(reordered, evaluated=True) is True
+    # Explicit target id missing from questions must fail (never silently fall back).
+    missing_target = {
+        "target": "unmatched_id",
+        "proposal": {"passed": True},
+        "evaluation": {
+            "decision": "PASS",
+            "questions": [
+                {"id": "q0", "outcome": "fixed"},
+                {"id": "q1", "outcome": "unchanged"},
+            ],
+        },
+    }
+    assert evolution_live.scenario_passed(missing_target, evaluated=True) is False
+    # When target is omitted, falls back to questions[0].
+    omitted_pass = {
+        "proposal": {"passed": True},
+        "evaluation": {
+            "decision": "PASS",
+            "questions": [
+                {"id": "q0", "outcome": "fixed"},
+                {"id": "q1", "outcome": "unchanged"},
+            ],
+        },
+    }
+    omitted_fail = {
+        "proposal": {"passed": True},
+        "evaluation": {
+            "decision": "PASS",
+            "questions": [
+                {"id": "q0", "outcome": "unchanged"},
+                {"id": "q1", "outcome": "fixed"},
+            ],
+        },
+    }
+    assert evolution_live.scenario_passed(omitted_pass, evaluated=True) is True
+    assert evolution_live.scenario_passed(omitted_fail, evaluated=True) is False
+
+
+def test_world_refresh_auth_updates_llm_and_client(monkeypatch):
+    from tests.eval import evolution_agent_live as live_mod
+
+    tokens = iter([("https://h", "tok-1"), ("https://h", "tok-2")])
+    clients = iter(["client-1", "client-2"])
+    monkeypatch.setattr(
+        live_mod.DatabricksHelpers,
+        "get_databricks_host_and_token",
+        staticmethod(lambda sess, settings: next(tokens)),
+    )
+    monkeypatch.setattr(
+        live_mod, "get_databricks_client", lambda sess, settings: next(clients)
+    )
+    world = object.__new__(live_mod.World)
+    world.settings = object()
+    world.sess = object()
+    world.endpoint = "databricks-claude-sonnet-5-5"
+    world.refresh_auth()
+    assert world.llm == ("https://h", "tok-1", "databricks-claude-sonnet-5-5", "")
+    assert world.client == "client-1"
+    world.refresh_auth()
+    assert world.llm == ("https://h", "tok-2", "databricks-claude-sonnet-5-5", "")
+    assert world.client == "client-2"
+
+
+def test_live_run_refreshes_auth_between_repeats(monkeypatch):
+    from tests.eval import evolution_agent_live as live_mod
+
+    refreshed = []
+
+    class _FakeWorld:
+        def __init__(self, endpoint):
+            self.endpoint = endpoint
+
+        def refresh_auth(self):
+            refreshed.append(self.endpoint)
+
+    monkeypatch.setattr(live_mod, "World", _FakeWorld)
+    monkeypatch.setattr(live_mod, "intent_records", lambda w, s, j: [])
+    monkeypatch.setattr(live_mod, "proposal_records", lambda w, s: [])
+    live_mod.run("ep", "holdout", 3, lambda *a: 1.0)
+    # 3 repeats: refreshed before proposal_records in each repeat (3) + between repeats (2) = 5.
+    assert refreshed == ["ep"] * 5
