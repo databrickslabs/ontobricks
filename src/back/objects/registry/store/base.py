@@ -21,7 +21,7 @@ Contracts:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Tuple, TypedDict
+from typing import Any, Dict, List, Optional, Sequence, Tuple, TypedDict
 
 from .EvolutionStoreDefaults import EvolutionStoreDefaults
 from .VersionPublishing import VersionPublishing
@@ -350,12 +350,15 @@ class RegistryStore(VersionPublishing, EvolutionStoreDefaults, ABC):
         """
 
     @abstractmethod
-    def list_latest_ontologies(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+    def list_latest_ontologies(
+        self, folders: Optional[Sequence[str]] = None
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
         """``{name, graph_backend, ontology: {base_uri, classes}}`` of every
         domain's latest PUBLISHED version, in one read (Home "Context
         ecosystem", cross-context bridges). A domain that was never published
         falls back to its numeric-latest version. Domains without versions
-        are omitted.
+        are omitted. *folders* restricts the read to those domains (callers
+        that only need a few must not pull every ontology of the registry).
         """
 
     @abstractmethod

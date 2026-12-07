@@ -6,7 +6,7 @@ Extracted from :class:`LakebaseRegistryStore` (Fowler Extract Class / mixin).
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from back.core.errors import ConflictError, InfrastructureError
 from back.core.mcp_tools import coerce_mcp_policy
@@ -133,7 +133,10 @@ class Catalog:
             logger.exception("list_domains_with_metadata failed")
             return False, [], str(exc)
 
-    def list_latest_ontologies(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+    def list_latest_ontologies(
+        self, folders: Optional[Sequence[str]] = None
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        only = list(folders) if folders is not None else None
         try:
             psycopg, dict_row = _require_psycopg()
             with self._connect() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -147,12 +150,12 @@ class Catalog:
                            v.info AS info
                     FROM {self._q(self._schema)}.domain_versions v
                     JOIN {self._q(self._schema)}.domains d ON d.id = v.domain_id
-                    WHERE d.registry_id = %s
+                    WHERE d.registry_id = %s{"" if only is None else " AND d.folder = ANY(%s)"}
                     ORDER BY d.folder,
                              (v.status = 'PUBLISHED') DESC,
                              string_to_array(v.version, '.')::int[] DESC
                     """,
-                    (self._registry(),),
+                    (self._registry(),) if only is None else (self._registry(), only),
                 )
                 rows = cur.fetchall()
             from back.core.graphdb.GraphDBFactory import normalize_graph_backend

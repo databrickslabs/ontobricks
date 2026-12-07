@@ -45,6 +45,12 @@ _CACHE_TTL = 300  # seconds — admin-only settings rarely change
 # request hangs across every endpoint that resolves the graph engine.
 _STALE_CACHE_TTL = 30 * 60  # 30 minutes
 
+# A store read that yields nothing (the Lakebase store swallows connection
+# errors and returns ``{}``) is retried after this short window rather than
+# pinning the empty template for ``_CACHE_TTL``: an empty ``graph_engine_config``
+# makes every consumer resolve the wrong Lakebase graph schema.
+_EMPTY_RETRY_S = 15
+
 
 def _parse_bool(raw: Any) -> Optional[bool]:
     """Parse a stored toggle: ``None`` when absent or not recognisable.
@@ -73,6 +79,7 @@ class GlobalConfigService:
     def __init__(self):
         self._cache: Optional[Dict[str, Any]] = None
         self._cache_ts: float = 0.0
+        self._retry_after: float = 0.0
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -114,6 +121,8 @@ class GlobalConfigService:
             and (now - self._cache_ts) < _CACHE_TTL
         ):
             return self._cache
+        if not force and now < self._retry_after:
+            return self._fallback(now)
 
         if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
             return self._empty()
@@ -124,6 +133,7 @@ class GlobalConfigService:
             if data:
                 self._cache = data
                 self._cache_ts = now
+                self._retry_after = 0.0
                 if "registry_cache_ttl" in data:
                     set_registry_cache_ttl(int(data["registry_cache_ttl"]))
                 # Apply the persisted graph-read bounds so admin overrides
@@ -137,30 +147,22 @@ class GlobalConfigService:
                     set_graph_chat_result_cap_override(
                         int(data["graph_chat_result_cap"] or 0) or None
                     )
-                logger.info(
-                    "Loaded global config (backend=%s)", store.backend
-                )
+                logger.info("Loaded global config (backend=%s)", store.backend)
                 return data
         except Exception as e:
             logger.warning("Error loading global config: %s", e)
-            # Stale-while-revalidate: if we held a non-empty cache that's
-            # still within the stale window, keep serving it rather than
-            # falling back to ``_empty()`` and forcing every downstream
-            # endpoint to re-hit the backend on the next request.
-            if (
-                self._cache
-                and (now - self._cache_ts) < _STALE_CACHE_TTL
-            ):
-                logger.info(
-                    "Serving stale global config (age=%.1fs)",
-                    now - self._cache_ts,
-                )
-                return self._cache
 
-        empty = self._empty()
-        self._cache = empty
-        self._cache_ts = now
-        return empty
+        # The read failed or came back empty: retry soon, never cache the
+        # empty template.
+        self._retry_after = now + _EMPTY_RETRY_S
+        logger.warning("Global config unavailable, retrying in %ss", _EMPTY_RETRY_S)
+        return self._fallback(now)
+
+    def _fallback(self, now: float) -> Dict[str, Any]:
+        """Stale-while-revalidate: the last good config while fresh enough, else defaults."""
+        if self._cache and (now - self._cache_ts) < _STALE_CACHE_TTL:
+            return self._cache
+        return self._empty()
 
     def get(
         self,

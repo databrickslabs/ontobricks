@@ -73,10 +73,10 @@ class NodeBridgeRegistry:
             )
             if svc is None:
                 return {}
-            ok, domains, _ = svc.list_all_bridges()
+            ok, domains, _ = svc.list_all_bridges(sorted(sources))
             if not ok:
                 return {}
-            return {d["name"]: d.get("bridges") or [] for d in domains if d["name"] in sources}
+            return {d["name"]: d.get("bridges") or [] for d in domains}
         except Exception as exc:  # noqa: BLE001 — soft-fail is the contract
             logger.debug("source_index: registry lookup failed — %s", exc)
             return {}

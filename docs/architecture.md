@@ -786,8 +786,9 @@ target traversal on `subject = instance_iri` instead of a substring match.
 **Inherited bridges.** A reference class also shows the bridges its source
 context declared on the same class (the entity is the same real-world thing),
 at read time and never stored. `NodeBridgeRegistry` reads them from the
-registry (`RegistryService.list_all_bridges`, which uses each context's latest
-**PUBLISHED** version, falling back to its latest version) and merges them
+registry (`RegistryService.list_all_bridges(domains)`, which reads only the
+source contexts the reference classes name, each at its latest **PUBLISHED**
+version, falling back to its latest version) and merges them
 through `class_bridge_entries` / `bridges_for_entity`; an authored bridge to the
 same (domain, class) wins. A bridge pointing back at the current context is
 skipped. The Explorer loads them from `GET /ontology/bridges/inherited`. The

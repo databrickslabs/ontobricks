@@ -1563,3 +1563,59 @@ Test result
 -----------
 uv run --frozen pytest -q -m "not scenario": 13816 passed, 338 skipped,
 8 deselected, 1 xfailed. tests/units/architecture: green.
+
+================================================================================
+Fix "Graph <name> does not exist" (empty global config cached) + targeted bridge read
+================================================================================
+
+Context
+-------
+Explorer search failed with "Graph Finance_V1 does not exist. Run Build first."
+The server log showed "Lakebase graph schema=ontobricks_dev_repository ...
+(graph_engine_config.schema was not set)". Root cause: the Lakebase
+global_config read swallowed a connection error ("Operation timed out") and
+returned {}; GlobalConfigService.load then cached the empty template for the
+full 300 s TTL, so every consumer saw an empty graph_engine_config and resolved
+the registry Volume schema instead of the configured Lakebase schema.
+Second part (review plan item): resolving inherited bridges read the latest
+ontology of every context in the registry on each call.
+
+Changes
+-------
+1. src/back/objects/session/GlobalConfigService.py - a read that fails or comes
+   back empty is no longer cached: it is retried after _EMPTY_RETRY_S (15 s),
+   serving the last good config while it is within the stale window (30 min)
+   and defaults otherwise. force=True bypasses the retry window. New
+   _fallback helper replaces the duplicated stale logic.
+2. src/back/objects/registry/store/lakebase/GlobalConfig.py - a failed read is
+   logged at WARNING instead of DEBUG (it was invisible in the logs).
+3. src/back/objects/registry/store/base.py, store/lakebase/Catalog.py,
+   RegistryService.py - list_latest_ontologies(folders=None) and
+   list_all_bridges(domains=None) can be limited to some contexts
+   (WHERE d.folder = ANY(...)).
+4. src/back/objects/digitaltwin/node/NodeBridgeRegistry.py - source_index asks
+   the registry only for the source contexts named by the reference classes.
+5. docs/architecture.md - describes the targeted read.
+6. tests - new tests/units/settings/test_global_config_cache.py; filter tests in
+   test_lakebase_catalog.py, test_registry.py, test_reference_bridge.py; the
+   in-memory store stub honours folders.
+
+Modified files
+--------------
+- src/back/objects/session/GlobalConfigService.py
+- src/back/objects/registry/store/lakebase/GlobalConfig.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/back/objects/registry/RegistryService.py
+- src/back/objects/digitaltwin/node/NodeBridgeRegistry.py
+- docs/architecture.md
+- tests/units/settings/test_global_config_cache.py
+- tests/units/registry/test_lakebase_catalog.py
+- tests/units/registry/test_registry.py
+- tests/units/registry/test_registry_store.py
+- tests/units/dtwin/test_reference_bridge.py
+
+Test result
+-----------
+uv run --frozen pytest -q -m "not scenario": 13822 passed, 338 skipped,
+8 deselected, 1 xfailed. tests/units/architecture: green.

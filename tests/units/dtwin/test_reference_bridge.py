@@ -176,12 +176,12 @@ class TestSourceBridgeIndex:
                 settings=object(),
             )
 
-    def test_only_the_referenced_source_domains_are_indexed(self):
-        svc = self._svc([
-            {"name": "Sales", "bridges": [_source_bridge()]},
-            {"name": "Other", "bridges": [_source_bridge()]},
-        ])
+    def test_only_the_referenced_source_domains_are_requested(self):
+        svc = self._svc([{"name": "Sales", "bridges": [_source_bridge()]}])
+
         assert list(self._index(svc)) == ["Sales"]
+        # Never the whole registry: just the contexts the reference classes name.
+        svc.list_all_bridges.assert_called_once_with(["Sales"])
 
     def test_no_registry_read_without_reference_classes(self):
         svc = self._svc([])

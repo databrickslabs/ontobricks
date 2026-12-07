@@ -557,9 +557,17 @@ class TestListAllBridges:
         assert [d["name"] for d in result] == ["proj_a", "proj_b"]
         assert [d["base_uri"] for d in result] == ["http://x/proj_a", "http://x/proj_b"]
         assert all(d["bridges"] for d in result)
-        store.list_latest_ontologies.assert_called_once_with()
+        store.list_latest_ontologies.assert_called_once_with(folders=None)
         store.list_versions.assert_not_called()
         store.read_version.assert_not_called()
+
+    def test_domains_filter_is_forwarded_to_the_store(self):
+        store = MagicMock()
+        store.list_latest_ontologies.return_value = (True, [], "")
+
+        _make_svc(store=store).list_all_bridges(["proj_a"])
+
+        store.list_latest_ontologies.assert_called_once_with(folders=["proj_a"])
 
     def test_store_failure_is_reported(self):
         store = MagicMock()

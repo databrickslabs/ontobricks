@@ -17,7 +17,7 @@ in the gated ``tests/integration/`` suite.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from unittest.mock import MagicMock
 
 import pytest
@@ -102,7 +102,9 @@ class _InMemoryStore(RegistryStore):
             )
         return ok, result, msg
 
-    def list_latest_ontologies(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+    def list_latest_ontologies(
+        self, folders: Optional[Sequence[str]] = None
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
         latest: Dict[str, Tuple[List[int], Dict[str, Any]]] = {}
         for (f, v), data in self._versions.items():
             key = [int(p) for p in v.split(".")]
@@ -110,6 +112,8 @@ class _InMemoryStore(RegistryStore):
                 latest[f] = (key, data)
         rows = []
         for f in sorted(latest):
+            if folders is not None and f not in folders:
+                continue
             ontology = latest[f][1].get("ontology", {}) or {}
             rows.append({"name": f, "ontology": {
                 "base_uri": ontology.get("base_uri", ""),

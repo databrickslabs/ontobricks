@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from back.core.errors import InfrastructureError
 from back.core.logging import get_logger
@@ -981,8 +981,12 @@ class RegistryService:
 
     # -- bridge aggregation ---------------------------------------------
 
-    def list_all_bridges(self) -> Tuple[bool, List[Dict[str, Any]], str]:
-        """Collect the bridges and virtual links of every domain in the registry.
+    def list_all_bridges(
+        self, domains: Optional[Sequence[str]] = None
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """Collect the bridges and virtual links of the domains in the registry.
+
+        *domains* limits the read to those folders (default: every domain).
 
         Reads the latest PUBLISHED ontology of every domain (numeric-latest
         for a never-published one) in one store call
@@ -999,7 +1003,7 @@ class RegistryService:
         ``source_class_uri``). Every domain with a version is listed, links
         or not.
         """
-        ok, rows, msg = self._store.list_latest_ontologies()
+        ok, rows, msg = self._store.list_latest_ontologies(folders=domains)
         if not ok:
             return False, [], msg
 

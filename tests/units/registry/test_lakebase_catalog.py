@@ -583,3 +583,17 @@ def test_column_self_heal_runs_ddl_when_missing_and_fails_soft(method, flag, ddl
     )
     assert getattr(broken, method)() is False
     assert getattr(broken, flag) is False
+
+
+def test_list_latest_ontologies_can_be_limited_to_some_domains(fake_psycopg):
+    db = FakeDB().on(
+        "SELECT DISTINCT ON (d.folder)",
+        rows=[{"folder": "acme", "base_uri": "", "classes": [], "info": None}],
+    )
+
+    ok, rows, _ = make_store(db).list_latest_ontologies(folders=["acme"])
+
+    assert ok and [r["name"] for r in rows] == ["acme"]
+    call = db.calls[0]
+    assert "AND d.folder = ANY(%s)" in call.sql
+    assert call.params == (REGISTRY_ID, ["acme"])
