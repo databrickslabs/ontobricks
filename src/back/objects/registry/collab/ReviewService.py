@@ -403,6 +403,9 @@ class ReviewService:
                 "ontology (or run a Knowledge Graph build) first."
             )
 
+        ReviewService._persist_session_backend(
+            svc, session_mgr, folder, version, data
+        )
         ReviewService._set_status(svc, session_mgr, folder, version, STATUS_IN_REVIEW)
         svc.record_review_event(
             folder,
@@ -648,20 +651,55 @@ class ReviewService:
         """
         if status != STATUS_DRAFT:
             return info
+        return {
+            **info,
+            **ReviewService._session_backend(session_mgr, folder, version),
+        }
+
+    @staticmethod
+    def _session_backend(
+        session_mgr: SessionManager, folder: str, version: str
+    ) -> Dict[str, Any]:
+        """Backend keys of the loaded session when it holds *folder*/*version*."""
         try:
             domain = get_domain(session_mgr)
             if domain.domain_folder != folder or domain.current_version != version:
-                return info
+                return {}
             session_info = domain.info or {}
         except Exception as exc:  # noqa: BLE001
-            logger.debug("session backend overlay skipped: %s", exc)
-            return info
-        overlay = {
+            logger.debug("session backend read skipped: %s", exc)
+            return {}
+        return {
             key: session_info[key]
             for key in _BACKEND_INFO_KEYS
             if key in session_info
         }
-        return {**info, **overlay}
+
+    @staticmethod
+    def _persist_session_backend(
+        svc: RegistryService,
+        session_mgr: SessionManager,
+        folder: str,
+        version: str,
+        data: Dict[str, Any],
+    ) -> None:
+        """Write the applied-but-unsaved backend of a DRAFT into the registry.
+
+        Submitting freezes the version, so the backend the author configured
+        (and the review page showed) must be what the registry stores, never
+        the older saved one. Only the backend keys are written; the rest of
+        the version document is left as read.
+        """
+        overlay = ReviewService._session_backend(session_mgr, folder, version)
+        info = data.setdefault("info", {})
+        if not overlay or all(info.get(k) == v for k, v in overlay.items()):
+            return
+        info.update(overlay)
+        ok, msg = svc.write_version(folder, version, data)
+        if not ok:
+            raise InfrastructureError(
+                "Failed to persist the context backend", detail=msg
+            )
 
     @staticmethod
     def _has_ontology(

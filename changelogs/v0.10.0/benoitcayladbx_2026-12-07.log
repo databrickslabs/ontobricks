@@ -1292,3 +1292,31 @@ the registry copy of the version (refreshed at the next Save).
 
 ### Tests
 `uv run --frozen pytest -q -m "not scenario" tests/units/registry tests/units/front tests/units/api`: 4750 passed, 1 skipped.
+
+## Submit for review keeps the backend shown in DRAFT
+
+### Context
+On MasterOntology the review page showed Lakebase while the version was DRAFT,
+then showed Lakehouse right after "Submit for review". Apply only updates the
+session; the DRAFT review page showed that value through the session overlay
+added earlier today, but submit only flipped the status in the registry, which
+still held the older saved backend. Once IN-REVIEW the overlay is off, so the
+saved Lakehouse value appeared: the backend silently reverted at submit.
+
+### Changes
+1. `src/back/objects/registry/collab/ReviewService.py` - `submit()` now calls
+   the new `_persist_session_backend()`: when the loaded session holds the same
+   context + version and its backend keys differ from the registry copy, they
+   are written to the registry (only those keys) before the status flip. A
+   write failure aborts the submit and the version stays DRAFT. The session
+   read is shared with the review overlay via `_session_backend()`.
+2. `tests/units/registry/test_review_service.py` - submit persists the applied
+   backend, skips the write when equal, ignores another version's session,
+   and fails without flipping the status when the write fails.
+
+### Modified files
+- src/back/objects/registry/collab/ReviewService.py
+- tests/units/registry/test_review_service.py
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario" tests/units/registry tests/units/front tests/units/api`: 4754 passed, 1 skipped.

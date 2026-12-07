@@ -248,6 +248,56 @@ def test_review_detail_keeps_registry_backend_when_not_draft():
     assert detail["serve_config"]["backend"] == "lakehouse"
 
 
+def _submit_with_session(svc, *, version="2", session_info=None):
+    domain = MagicMock()
+    domain.domain_folder = "acme"
+    domain.current_version = version
+    domain.info = dict(session_info or {})
+    with patch.multiple(
+        _mod,
+        get_domain=MagicMock(return_value=domain),
+        invalidate_registry_cache=MagicMock(),
+    ), patch.object(_mod.RegistryService, "from_context", return_value=svc):
+        return ReviewService.submit(
+            _request(), MagicMock(), MagicMock(), "acme", "2",
+            comment="", user_role="", user_domain_role=ROLE_BUILDER,
+        )
+
+
+def test_submit_persists_the_applied_backend_to_the_registry():
+    """The backend shown in DRAFT must survive the submit (no silent revert)."""
+    svc, _, _ = _make_svc(status="DRAFT")
+    svc.write_version.return_value = (True, "")
+    result = _submit_with_session(svc, session_info=_APPLIED_NEO4J)
+    assert result["status"] == "IN-REVIEW"
+    written = svc.write_version.call_args.args[2]["info"]
+    assert written["serve_config"]["backend"] == "neo4j"
+    assert written["graph_backend"] == "neo4j"
+    # In review the registry now agrees with what the author configured.
+    assert result["serve_config"]["backend"] == "neo4j"
+
+
+def test_submit_skips_the_write_when_the_registry_already_matches():
+    svc, info, _ = _make_svc(status="DRAFT")
+    svc.write_version.return_value = (True, "")
+    _submit_with_session(svc, session_info={"graph_backend": info["graph_backend"]})
+    svc.write_version.assert_not_called()
+
+
+def test_submit_ignores_the_session_of_another_version():
+    svc, _, _ = _make_svc(status="DRAFT")
+    _submit_with_session(svc, version="9", session_info=_APPLIED_NEO4J)
+    svc.write_version.assert_not_called()
+
+
+def test_submit_fails_when_the_backend_cannot_be_persisted():
+    svc, info, _ = _make_svc(status="DRAFT")
+    svc.write_version.return_value = (False, "boom")
+    with pytest.raises(InfrastructureError):
+        _submit_with_session(svc, session_info=_APPLIED_NEO4J)
+    assert info["status"] == "DRAFT"
+
+
 # ----------------------------------------------------------------------
 # Sign-off
 # ----------------------------------------------------------------------
