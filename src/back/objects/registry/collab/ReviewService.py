@@ -664,6 +664,13 @@ class ReviewService:
         except Exception as exc:  # noqa: BLE001
             logger.debug("clear_version_status_cache failed: %s", exc)
 
+        ReviewService._sync_session_status(session_mgr, folder, version, new_status)
+
+    @staticmethod
+    def _sync_session_status(
+        session_mgr: SessionManager, folder: str, version: str, new_status: str
+    ) -> None:
+        """Mirror a status change onto the loaded domain (best-effort)."""
         try:
             domain = get_domain(session_mgr)
             if (

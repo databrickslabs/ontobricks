@@ -2045,6 +2045,13 @@ review workflow that collects reviewer sign-offs and keeps a durable audit trail
   - **Reopen** — PUBLISHED → DRAFT resets the serve state and can optionally drop the
     served graph. A running Serve blocks reopen. Simulations always run on the Lakehouse
     build, never on the served backend.
+  - **One published version per context** — publishing a version automatically sends the
+    previously **PUBLISHED** version of the same context back to **DRAFT** (its serve state
+    is reset to *not served*, and the audit trail records "Superseded by version N"). The
+    switch is atomic, so a context never shows zero or two published versions. A Serve
+    running on the currently published version blocks the new publish until it finishes. The
+    superseded version's graph stays in the Lakebase / Neo4j store until the version is
+    served again.
 - **Roles & quorum** — Submit and Publish stay builder/admin. **Publish** unlocks for a
   builder only once the **sign-off quorum** is reached; an **admin** (app-level or domain-level)
   may **publish at any time, overriding the quorum** (the override is flagged in the audit

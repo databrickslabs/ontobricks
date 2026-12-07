@@ -1005,6 +1005,21 @@ synchronously for Lakehouse / none, asynchronously for Lakebase / Neo4j) and
 `reopen(drop_served=...)`. The scheduler has a `serve_refresh` task type and an
 `auto_refresh_served` build option.
 
+**One PUBLISHED version per context.** `RegistryService.set_version_status(…,
+"PUBLISHED")` (via `PublishExclusivity`) goes through the store's
+`publish_exclusive(folder, version)` (`VersionPublish` mixin on Lakebase): in
+one transaction (context row locked with `FOR UPDATE`, so concurrent publishes
+queue up) every other PUBLISHED version of the context goes back to DRAFT, then
+the requested one is published. Both routes into PUBLISHED use it (the Publish
+workflow and the direct lifecycle transition), and the GitHub mirror hook
+mirrors every version it changed. For each demoted version the registry resets
+the serve state (`not_served`) and writes a `reopened` audit event
+(`meta.source = "superseded"`); the served graph itself is left in place.
+`ServePublication.publish` refuses to start while a Serve runs on the version
+about to be replaced. `find_published_version` still picks the highest
+PUBLISHED version, which only matters for legacy contexts that held several
+(the next publish heals them).
+
 ## Engine integration
 
 

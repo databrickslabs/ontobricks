@@ -49,6 +49,7 @@ from back.objects.registry.registry_cache import (
     invalidate_registry_cache,
 )
 from back.objects.registry.ontology_links import extract_domain_links
+from back.objects.registry.PublishExclusivity import PublishExclusivity
 from back.objects.registry.RegistryCfg import RegistryCfg
 
 logger = get_logger(__name__)
@@ -784,8 +785,8 @@ class RegistryService:
         """Find the numeric-latest ``PUBLISHED`` version for *folder*.
 
         The API/MCP surface serves the highest-numbered version whose
-        lifecycle ``status`` is ``PUBLISHED``. Multiple PUBLISHED versions
-        may coexist; this returns the most recent one.
+        lifecycle ``status`` is ``PUBLISHED`` (at most one per context, see
+        :class:`PublishExclusivity`; legacy data holding several: latest wins).
 
         Returns ``(version_str, data_dict)`` or ``(None, {})`` when no
         version is PUBLISHED.
@@ -847,8 +848,8 @@ class RegistryService:
     def set_version_status(
         self, folder: str, version: str, status: str
     ) -> Tuple[bool, str]:
-        """Set the lifecycle ``status`` of a single (domain, version)."""
-        ok, msg = self._store.update_version_status(folder, version, status)
+        """Set a version's lifecycle ``status`` (PUBLISHED is exclusive per context)."""
+        ok, msg = PublishExclusivity.set_status(self, folder, version, status)
         if ok:
             invalidate_registry_cache(self.cache_key)
         return ok, msg

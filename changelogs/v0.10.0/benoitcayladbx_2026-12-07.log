@@ -281,3 +281,75 @@ in the task tracker.
 `uv run --frozen pytest -q -m "not scenario"`: 13655 passed, 335 skipped,
 8 deselected, 1 xfailed.
 
+## One PUBLISHED version per context (automatic demotion to DRAFT)
+
+### Context
+A context could hold several PUBLISHED versions at once
+(`find_published_version` even documented it). Publishing a version now
+atomically sends the previously published one back to DRAFT, whichever route
+leads to PUBLISHED (Publish workflow or direct lifecycle transition).
+
+### Changes
+1. `src/back/objects/registry/store/VersionPublishing.py` (new, mixed into
+   `RegistryStore`) - default sequential `publish_exclusive(folder, version)
+   -> (ok, message, demoted)`.
+2. `src/back/objects/registry/store/lakebase/VersionPublish.py` (new, mixed
+   into `LakebaseRegistryStore`) - atomic `publish_exclusive`: one
+   `conn.transaction()`, the `domains` row locked with `FOR UPDATE` (concurrent
+   publishes of a context queue up), other PUBLISHED versions set to DRAFT
+   (`RETURNING version`, `info.status` mirrored), then the version is
+   published; an unknown version rolls the demotions back.
+3. `src/back/objects/registry/PublishExclusivity.py` (new) - `set_status`
+   (PUBLISHED goes through `publish_exclusive`), `others`, and best-effort
+   `_record_superseded`: serve state reset to `not_served` plus a `reopened`
+   audit event ("Superseded by version N", `meta.source = "superseded"`) for
+   each demoted version.
+4. `src/back/objects/registry/RegistryService.py` - `set_version_status`
+   delegates to `PublishExclusivity.set_status`; `find_published_version`
+   docstring no longer says versions may coexist.
+5. `src/back/objects/registry/gitsync/GitHubMirrorHooks.py` - mirrors the
+   published and every demoted version.
+6. `src/back/objects/registry/collab/ServePublication.py` - `publish` refuses
+   (409) while a Serve runs on the currently published version;
+   `complete_publish` records `meta.superseded` in the publish audit event and
+   syncs the loaded session domain of a superseded version back to DRAFT.
+7. `src/back/objects/registry/collab/ReviewService.py` - session status sync
+   extracted into `_sync_session_status`.
+8. `src/back/objects/domain/settings/RegistryDomainSettings.py` - the direct
+   lifecycle transition (IN-REVIEW -> PUBLISHED) syncs a loaded superseded
+   version back to DRAFT too (`_superseded_by`, `_sync_loaded_status`).
+9. Package re-exports: `registry/__init__.py`, `registry/store/__init__.py`,
+   `registry/store/lakebase/__init__.py` (+ module docstring).
+10. Tests: `test_registry_published.py` (demotion, legacy multi-PUBLISHED heal,
+   other contexts untouched, audit + serve-state reset, best-effort failures),
+   `test_lakebase_catalog.py` (SQL: lock, demotion, publish, rollback, errors),
+   `test_serve_publication.py` (refused during a Serve, audit meta, session
+   sync), `test_settings_version_status.py`, `test_github_sync.py`.
+11. Docs: `docs/user-guide.md` (Publication Workflow), `docs/backend.md`.
+
+### Modified files
+- src/back/objects/registry/PublishExclusivity.py
+- src/back/objects/registry/RegistryService.py
+- src/back/objects/registry/__init__.py
+- src/back/objects/registry/store/VersionPublishing.py
+- src/back/objects/registry/store/__init__.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/VersionPublish.py
+- src/back/objects/registry/store/lakebase/__init__.py
+- src/back/objects/registry/store/lakebase/store.py
+- src/back/objects/registry/gitsync/GitHubMirrorHooks.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/registry/collab/ReviewService.py
+- src/back/objects/domain/settings/RegistryDomainSettings.py
+- tests/units/registry/test_registry_published.py
+- tests/units/registry/test_lakebase_catalog.py
+- tests/units/registry/test_serve_publication.py
+- tests/units/registry/test_github_sync.py
+- tests/units/settings/test_settings_version_status.py
+- docs/user-guide.md
+- docs/backend.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13677 passed, 335 skipped,
+8 deselected, 1 xfailed.

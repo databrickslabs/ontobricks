@@ -15,6 +15,7 @@ from back.core.databricks.request_identity import get_request_identity
 from back.core.errors import InfrastructureError, NotFoundError, OntoBricksError, ValidationError
 from shared.config.settings import Settings
 from back.core.logging import get_logger
+from back.objects.registry.PublishExclusivity import PublishExclusivity
 from back.objects.registry.gitsync.GitHubConfig import GitHubConfig
 from back.objects.registry.gitsync.GitHubMirror import github_mirror
 from back.objects.session import SessionManager
@@ -358,6 +359,28 @@ class RegistryDomainSettings:
             return ""
 
     @staticmethod
+    def _superseded_by(svc, domain_name: str, version: str, new_status: str) -> list:
+        """Versions sent back to DRAFT when *version* becomes PUBLISHED (exclusive publish)."""
+        if new_status != _ss.STATUS_PUBLISHED:
+            return []
+        return PublishExclusivity.others(svc, domain_name, version)
+
+    @staticmethod
+    def _sync_loaded_status(
+        domain, domain_name: str, version: str, new_status: str, superseded: list
+    ) -> None:
+        """Mirror the change on the loaded domain: the new status, or DRAFT if superseded."""
+        if domain.domain_folder != domain_name:
+            return
+        if domain.current_version == version:
+            domain.info["status"] = new_status
+        elif domain.current_version in superseded:
+            domain.info["status"] = "DRAFT"
+        else:
+            return
+        domain.save()
+
+    @staticmethod
     def set_registry_version_status_result(
         domain_name: str,
         version: str,
@@ -412,6 +435,9 @@ class RegistryDomainSettings:
                 has_ontology=has_ontology,
             )
 
+            superseded = RegistryDomainSettings._superseded_by(
+                svc, domain_name, version, new_status
+            )
             ok, set_msg = svc.set_version_status(domain_name, version, new_status)
             if not ok:
                 raise InfrastructureError(
@@ -447,12 +473,9 @@ class RegistryDomainSettings:
             _ss.invalidate_registry_cache()
             _ss.clear_version_status_cache()
 
-            if (
-                domain.domain_folder == domain_name
-                and domain.current_version == version
-            ):
-                domain.info["status"] = new_status
-                domain.save()
+            RegistryDomainSettings._sync_loaded_status(
+                domain, domain_name, version, new_status, superseded
+            )
 
             return {
                 "success": True,

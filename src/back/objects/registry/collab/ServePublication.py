@@ -8,7 +8,9 @@ this class owns what happens once a version is allowed to go live:
 * ontology-only versions and the in-place Lakehouse backend publish at once;
 * Lakebase / Neo4j start an asynchronous Serve and the version only becomes
   PUBLISHED when it succeeds (a failure leaves it IN-REVIEW, sign-offs kept);
-* a PUBLISHED version can be re-served from its current Lakehouse graph.
+* a PUBLISHED version can be re-served from its current Lakehouse graph;
+* a context has at most one PUBLISHED version: publishing a new one sends the
+  previous one back to DRAFT (done atomically by the registry store).
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ from back.core.graphdb.serve_state import (
 )
 from back.core.graphdb.SearchCachePolicy import SearchCachePolicy
 from back.core.logging import get_logger
+from back.objects.registry.PublishExclusivity import PublishExclusivity
 from back.objects.registry.RegistryService import RegistryService
 from back.objects.registry.registry_cache import invalidate_registry_cache
 from back.objects.registry.version_lifecycle import (
@@ -112,11 +115,23 @@ class ServePublication:
         user_role: str,
         user_domain_role: str,
     ) -> Dict[str, Any]:
-        """Persist the target, then publish now or after an asynchronous Serve."""
+        """Persist the target, then publish now or after an asynchronous Serve.
+
+        Publishing replaces the context's current PUBLISHED version (it goes
+        back to DRAFT), so it is refused while that version is being served.
+        """
+        from back.objects.registry.ServeRun import ServeRun
         from back.objects.registry.collab.ReviewService import (
             ACTION_COMMENTED,
             ReviewService,
         )
+
+        for other in PublishExclusivity.others(svc, folder, version):
+            if ServeRun.is_active(folder, other):
+                raise ConflictError(
+                    f"A Serve is running for the published version {other}; "
+                    "wait for it to finish before publishing this one"
+                )
 
         build_mode, backend, overrides = ServePublication.persist_target(
             svc, session_mgr, folder, version, data, serve_config
@@ -274,7 +289,12 @@ class ServePublication:
                 svc, folder, version, SERVE_ONLINE, backend=backend,
                 last_served=datetime.now(timezone.utc).isoformat(), error="",
             )
+        # Publishing is exclusive: the registry demotes the previous PUBLISHED
+        # version(s) to DRAFT; mirror that on the loaded session domain.
+        superseded = PublishExclusivity.others(svc, folder, version)
         ReviewService._set_status(svc, session_mgr, folder, version, STATUS_PUBLISHED)
+        for old in superseded:
+            ReviewService._sync_session_status(session_mgr, folder, old, STATUS_DRAFT)
         svc.record_review_event(
             folder,
             version,
@@ -283,7 +303,7 @@ class ServePublication:
             from_status=STATUS_IN_REVIEW,
             to_status=STATUS_PUBLISHED,
             comment=comment,
-            meta=meta,
+            meta={**meta, "superseded": superseded} if superseded else meta,
         )
 
     @staticmethod

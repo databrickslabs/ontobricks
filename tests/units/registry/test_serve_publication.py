@@ -47,7 +47,51 @@ def svc_pair():
     svc._store.write_version.return_value = (True, "")
     svc._store.stamp_serve_state.return_value = (True, "")
     svc.cfg.as_dict.return_value = {"catalog": "c", "schema": "s"}
+    svc.get_version_status.return_value = "DRAFT"
     return svc, info, events
+
+
+def _published(svc, *versions):
+    """Make *versions* read as PUBLISHED (everything else DRAFT)."""
+    svc.get_version_status.side_effect = lambda _f, v: (
+        "PUBLISHED" if v in versions else "DRAFT"
+    )
+
+
+class TestExclusivePublish:
+    """A context has at most one PUBLISHED version."""
+
+    def test_publish_is_refused_while_the_published_version_is_being_served(self, svc_pair):
+        svc, info, _ = svc_pair
+        _published(svc, "1")
+        with patch.object(ServeRun, "is_active", side_effect=lambda f, v: v == "1"):
+            with pytest.raises(ConflictError, match="published version 1"):
+                _publish(svc, serve_config={"backend": "lakehouse"})
+        svc._store.write_version.assert_not_called()
+        assert info["status"] == "IN-REVIEW"
+
+    def test_audit_lists_the_superseded_versions(self, svc_pair):
+        svc, _, events = svc_pair
+        _published(svc, "1")
+        with patch.object(ServeRun, "is_active", return_value=False):
+            out = _publish(svc, serve_config={"backend": "lakehouse"})
+        assert out["status"] == "PUBLISHED"
+        assert events[-1]["action"] == ACTION_PUBLISHED
+        assert events[-1]["meta"]["superseded"] == ["1"]
+
+    def test_audit_has_no_superseded_key_for_a_first_publish(self, svc_pair):
+        svc, _, events = svc_pair
+        _publish(svc, serve_config={"backend": "lakehouse"})
+        assert "superseded" not in events[-1]["meta"]
+
+    def test_loaded_superseded_version_is_synced_back_to_draft(self, svc_pair):
+        svc, _, _ = svc_pair
+        _published(svc, "1")
+        with patch.object(ServeRun, "is_active", return_value=False), patch.object(
+            _rs.ReviewService, "_sync_session_status"
+        ) as sync:
+            _publish(svc, serve_config={"backend": "lakehouse"})
+        assert any(c.args[1:] == ("acme", "1", "DRAFT") for c in sync.call_args_list)
 
 
 class TestPublishTarget:
