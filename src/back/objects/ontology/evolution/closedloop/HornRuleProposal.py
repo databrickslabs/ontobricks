@@ -123,6 +123,22 @@ class HornRuleProposal:
             },
         }
 
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> "HornRuleProposal":
+        """Reconstruct a validated ``HornRuleProposal`` from a persisted ``ontology['horn_rules']`` dict."""
+        atoms = tuple(
+            BodyAtom(str(a["predicate"]), str(a["op"]), a["value"])
+            for a in (raw.get("body") or [])
+        )
+        return cls(
+            rule_id=str(raw.get("rule_id") or ""),
+            target_class=str(raw.get("target_class") or ""),
+            head_predicate=str(raw.get("head_predicate") or ""),
+            head_value=str(raw.get("head_value") or ""),
+            body=atoms,
+            patch_id=str(raw.get("patch_id") or ""),
+        ).validate()
+
     def to_retract_op(self, reason: str = "") -> Dict[str, Any]:
         return {
             "op": "retract_horn_rule",

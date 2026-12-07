@@ -35,10 +35,8 @@ CLOSED_LOOP_OPS = EVOLVE_OPS | frozenset(
     {
         "add_horn_rule",
         "retract_horn_rule",
-        "add_quality_shape",
         "tighten_action_precondition",
         "relax_action_precondition",
-        "update_read_tool_manifest",
     }
 )
 

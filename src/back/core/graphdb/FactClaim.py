@@ -1,4 +1,9 @@
-"""Backend-agnostic bitemporal assertion claim record."""
+"""Backend-agnostic bitemporal assertion claim record for ``_overrides_history``.
+
+Naming note: a ``FactClaim`` is a versioned, authority-ranked RDF assertion
+projected into ``_overrides`` (distinct from OAuth/JWT identity claims in
+``back/core/auth``).
+"""
 
 from __future__ import annotations
 

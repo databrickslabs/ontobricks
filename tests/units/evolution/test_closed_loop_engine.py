@@ -59,7 +59,12 @@ class _PgOnSqliteCursor:
 
     def execute(self, sql: str, params: Tuple[Any, ...] = ()) -> None:
         norm = sql.strip()
-        if norm.upper().startswith("SET TRANSACTION ISOLATION"):
+        upper = norm.upper()
+        if upper.startswith("SET TRANSACTION ISOLATION") or upper.startswith("DO $$"):
+            return
+        if "FROM PG_PROC" in upper and "DIGEST" in upper:
+            self._cur.execute("SELECT 1")
+            self.rowcount = 1
             return
         sql_s = (
             sql.replace("%s", "?")

@@ -1,4 +1,4 @@
-"""Cryptographically bound paired-gate verdict required before DRAFT allocation."""
+"""Integrity-hashed paired-gate verdict required before DRAFT allocation."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 
 @dataclass(frozen=True)
 class VerificationCertificate:
-    """Cryptographically bound paired-gate verdict required before DRAFT allocation."""
+    """Integrity-hashed paired-gate verdict (unsigned SHA-256 over manifest, patch, and probes)."""
 
     verdict: str  # PASS | FAIL | INCONCLUSIVE
     manifest_hash: str

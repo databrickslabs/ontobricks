@@ -41,6 +41,57 @@ logger = get_logger(__name__)
 _RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
 
 
+async def _dispatch_action(
+    domain: Any,
+    settings: Any,
+    *,
+    entity_uri: str,
+    local_id: str,
+    class_name: str,
+    dname: str,
+    requested: str,
+    matched_cls: Dict[str, Any],
+    action: Dict[str, Any],
+    guard_service: Any = None,
+    guard_conn: Any = None,
+    action_spec: Any = None,
+    action_request: Any = None,
+    extra_pre_shapes: Sequence[Dict[str, Any]] = (),
+    entity_triples: Optional[List[Dict[str, str]]] = None,
+) -> Dict[str, Any]:
+    """Run optional SHACL/transactional guard then dispatch UC Function or Job."""
+    from back.core.databricks.jobs import JOB_KIND
+    from back.objects.digitaltwin.node.GuardedActionService import GuardedActionService
+    from back.objects.digitaltwin.node.JobActionService import JobActionService
+
+    guard_receipt = await run_blocking(
+        GuardedActionService.enforce_node_action_guard,
+        domain, settings, entity_uri=entity_uri, matched_cls=matched_cls,
+        action=action, guard_service=guard_service, guard_conn=guard_conn,
+        action_spec=action_spec, action_request=action_request,
+        extra_pre_shapes=extra_pre_shapes, entity_triples=entity_triples,
+    )
+    if guard_receipt is not None and guard_receipt.get("idempotent_replay") is True:
+        return {
+            "status": "idempotent_replay",
+            "action": requested,
+            "entity": entity_uri,
+            "guard_receipt": guard_receipt,
+        }
+    if action.get("kind") == JOB_KIND:
+        res = await JobActionService.invoke(
+            domain, settings, entity_uri=entity_uri, action=action, matched_cls=matched_cls
+        )
+    else:
+        res = await _invoke_uc_function(
+            domain, settings, entity_uri=entity_uri, local_id=local_id,
+            class_name=class_name, dname=dname, action=action,
+        )
+    if guard_receipt is not None and isinstance(res, dict):
+        res["guard_receipt"] = guard_receipt
+    return res
+
+
 async def _invoke_uc_function(
     domain: Any,
     settings: Any,
@@ -581,7 +632,21 @@ class NodeContextService:
         extra_pre_shapes: Sequence[Dict[str, Any]] = (),
         entity_triples: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
-        """Invoke a class-declared UC function or Job after zero-LLM SHACL/guard checks."""
+        """Invoke a class-declared UC function or Databricks Job for *entity_uri*.
+
+        A domain that disabled the ``actions`` context element refuses every
+        invocation, independently of whether the ``invoke_entity_action`` MCP
+        tool is still exposed: hiding the actions must also stop them being
+        run by a caller that already knows their names.
+
+        Raises:
+            NotFoundError: no ontology class matches the entity.
+            ValidationError: actions disabled for the domain, action not on
+                the class allow-list, or SHACL precondition / guard failed.
+            AuthorizationError: transactional action guard denied actor or
+                confirmation token.
+            InfrastructureError: Databricks client missing or SQL execution failed.
+        """
         if NodeContextService.context_feature_disabled(context_policy, "actions"):
             raise ValidationError(
                 "Actions are disabled for this context by its MCP policy"
@@ -589,52 +654,40 @@ class NodeContextService:
 
         local_id = DigitalTwin.extract_local_id(entity_uri)
         dname = domain.domain_folder or (domain.info or {}).get("name", "")
-        matched_cls = NodeContextService.match_ontology_class(
-            entity_uri, domain.get_classes() or []
-        )
+
+        raw_classes = domain.get_classes() or []
+        matched_cls = NodeContextService.match_ontology_class(entity_uri, raw_classes)
         if matched_cls is None:
             raise NotFoundError("No ontology class matches this entity URI")
 
         class_name = matched_cls.get("name", "")
         requested = (action_full_name or "").strip()
         action = next(
-            (a for a in NodeContextService.class_action_entries(matched_cls) if a["fullName"] == requested),
+            (
+                a
+                for a in NodeContextService.class_action_entries(matched_cls)
+                if a["fullName"] == requested
+            ),
             None,
         )
         if action is None:
-            logger.warning("nodes/action: %r is not declared on class %s — rejected", requested, class_name)
-            raise ValidationError(f"Action {requested!r} is not configured on class {class_name!r}")
+            logger.warning(
+                "nodes/action: %r is not declared on class %s — rejected",
+                requested,
+                class_name,
+            )
+            raise ValidationError(
+                f"Action {requested!r} is not configured on class {class_name!r}"
+            )
 
-        from back.core.databricks.jobs import JOB_KIND
-        from back.objects.digitaltwin.node.GuardedActionService import GuardedActionService
-        from back.objects.digitaltwin.node.JobActionService import JobActionService
-
-        guard_receipt = await run_blocking(
-            GuardedActionService.enforce_node_action_guard,
-            domain, settings, entity_uri=entity_uri, matched_cls=matched_cls,
-            action=action, guard_service=guard_service, guard_conn=guard_conn,
-            action_spec=action_spec, action_request=action_request,
-            extra_pre_shapes=extra_pre_shapes, entity_triples=entity_triples,
+        return await _dispatch_action(
+            domain, settings, entity_uri=entity_uri, local_id=local_id,
+            class_name=class_name, dname=dname, requested=requested,
+            matched_cls=matched_cls, action=action, guard_service=guard_service,
+            guard_conn=guard_conn, action_spec=action_spec,
+            action_request=action_request, extra_pre_shapes=extra_pre_shapes,
+            entity_triples=entity_triples,
         )
-        if guard_receipt is not None and guard_receipt.get("idempotent_replay") is True:
-            return {
-                "status": "idempotent_replay",
-                "action": requested,
-                "entity": entity_uri,
-                "guard_receipt": guard_receipt,
-            }
-        if action.get("kind") == JOB_KIND:
-            res = await JobActionService.invoke(
-                domain, settings, entity_uri=entity_uri, action=action, matched_cls=matched_cls
-            )
-        else:
-            res = await _invoke_uc_function(
-                domain, settings, entity_uri=entity_uri, local_id=local_id,
-                class_name=class_name, dname=dname, action=action,
-            )
-        if guard_receipt is not None and isinstance(res, dict):
-            res["guard_receipt"] = guard_receipt
-        return res
 
     @staticmethod
     def resolve_business_rule(

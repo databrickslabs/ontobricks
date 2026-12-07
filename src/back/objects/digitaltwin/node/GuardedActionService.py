@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import re
-import secrets
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 from back.core.errors import AuthorizationError, ConflictError, ValidationError
 from back.core.graphdb import FactClaim, TemporalOverrideStore
 from back.core.graphdb.constants import RDF_TYPE
+from back.core.helpers import SAFE_SQL_IDENT, effective_graph_query_table, sql_escape
 from back.core.w3c.shacl import ShapeConditions
 from back.core.w3c.shacl.SHACLService import (
     IN_MEMORY_PARAMS,
@@ -105,17 +106,29 @@ class GuardedActionService:
         signing_secret: str = "",
         confirmation_ttl_seconds: int = 120,
     ) -> None:
-        self._prefix = prefix
+        clean_prefix = (prefix or "").strip()
+        if not clean_prefix or not SAFE_SQL_IDENT.match(clean_prefix):
+            raise ValidationError(f"Invalid SQL identifier for GuardedActionService prefix: {prefix!r}")
+        self._prefix = clean_prefix
         self._temporal = temporal
         self._state_loader = state_loader
         self._triple_builder = triple_builder
-        self._signing_secret = (signing_secret or secrets.token_hex(32)).encode("utf-8")
+        resolved_secret = (signing_secret or os.getenv("ONTOBRICKS_ACTION_SIGNING_SECRET", "")).strip()
+        self._signing_secret = resolved_secret.encode("utf-8") if resolved_secret else b""
         self._confirmation_ttl_seconds = confirmation_ttl_seconds
-        self.lock_table = f"{prefix}__entity_locks"
-        self.runs_table = f"{prefix}__action_runs"
-        self.outbox_table = f"{prefix}__action_outbox"
-        self.confirm_table = f"{prefix}__used_confirmations"
+        self.lock_table = f"{clean_prefix}__entity_locks"
+        self.runs_table = f"{clean_prefix}__action_runs"
+        self.outbox_table = f"{clean_prefix}__action_outbox"
+        self.confirm_table = f"{clean_prefix}__used_confirmations"
         self.llm_calls = 0  # Invariant: always 0.
+
+    def _require_signing_secret(self) -> bytes:
+        if not self._signing_secret:
+            raise ValidationError(
+                "Confirmation signing secret is not configured; pass signing_secret or set "
+                "ONTOBRICKS_ACTION_SIGNING_SECRET (e.g. from a Databricks secret scope)"
+            )
+        return self._signing_secret
 
     def _sign_payload(
         self,
@@ -127,11 +140,12 @@ class GuardedActionService:
         exp_ts: int,
         tok_nonce: str,
     ) -> str:
+        secret = self._require_signing_secret()
         msg = json.dumps(
             ["v1", domain, entity_id, actor, action_name, args_hash, exp_ts, tok_nonce],
             separators=(",", ":"),
         )
-        return hmac.new(self._signing_secret, msg.encode("utf-8"), hashlib.sha256).hexdigest()
+        return hmac.new(secret, msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
     def issue_confirmation_token(
         self,
@@ -160,45 +174,27 @@ class GuardedActionService:
         self._temporal.ensure_tables(cur)
         cur.execute(
             f"CREATE TABLE IF NOT EXISTS {self.lock_table} ("
-            "  domain TEXT NOT NULL,"
-            "  entity_id TEXT NOT NULL,"
-            "  head_rev BIGINT NOT NULL DEFAULT 0,"
-            "  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),"
-            "  PRIMARY KEY (domain, entity_id)"
-            ")"
+            "domain TEXT NOT NULL, entity_id TEXT NOT NULL, head_rev BIGINT NOT NULL DEFAULT 0, "
+            "updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (domain, entity_id))"
         )
         cur.execute(
             f"CREATE TABLE IF NOT EXISTS {self.runs_table} ("
-            "  action_id TEXT PRIMARY KEY,"
-            "  domain TEXT NOT NULL,"
-            "  action_name TEXT NOT NULL,"
-            "  entity_id TEXT NOT NULL,"
-            "  actor TEXT NOT NULL,"
-            "  args_hash TEXT NOT NULL,"
-            "  status TEXT NOT NULL,"
-            "  reason TEXT NOT NULL DEFAULT '',"
-            "  write_set_json TEXT NOT NULL DEFAULT '[]',"
-            "  recorded_rev BIGINT NOT NULL DEFAULT 0,"
-            "  latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0,"
-            "  created_at TIMESTAMPTZ NOT NULL DEFAULT now()"
-            ")"
+            "action_id TEXT PRIMARY KEY, domain TEXT NOT NULL, action_name TEXT NOT NULL, "
+            "entity_id TEXT NOT NULL, actor TEXT NOT NULL, args_hash TEXT NOT NULL, "
+            "status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', write_set_json TEXT NOT NULL DEFAULT '[]', "
+            "recorded_rev BIGINT NOT NULL DEFAULT 0, latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0, "
+            "created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
         )
         cur.execute(
             f"CREATE TABLE IF NOT EXISTS {self.outbox_table} ("
-            "  outbox_id TEXT PRIMARY KEY,"
-            "  action_id TEXT NOT NULL,"
-            "  domain TEXT NOT NULL,"
-            "  payload_json TEXT NOT NULL,"
-            "  delivered BOOLEAN NOT NULL DEFAULT FALSE,"
-            "  created_at TIMESTAMPTZ NOT NULL DEFAULT now()"
-            ")"
+            "outbox_id TEXT PRIMARY KEY, action_id TEXT NOT NULL, domain TEXT NOT NULL, "
+            "payload_json TEXT NOT NULL, delivered BOOLEAN NOT NULL DEFAULT FALSE, "
+            "created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
         )
         cur.execute(
             f"CREATE TABLE IF NOT EXISTS {self.confirm_table} ("
-            "  token_hash TEXT PRIMARY KEY,"
-            "  action_id TEXT NOT NULL,"
-            "  used_at TIMESTAMPTZ NOT NULL DEFAULT now()"
-            ")"
+            "token_hash TEXT PRIMARY KEY, action_id TEXT NOT NULL, "
+            "used_at TIMESTAMPTZ NOT NULL DEFAULT now())"
         )
 
     def execute(
@@ -210,7 +206,14 @@ class GuardedActionService:
         extra_pre_shapes: Sequence[Dict[str, Any]] = (),
         now: Optional[datetime] = None,
     ) -> Dict[str, Any]:
-        """Run one guarded action in a ``SERIALIZABLE`` transaction with 40001/23505 handling."""
+        """Run one guarded action in a ``SERIALIZABLE`` transaction with 40001/23505 handling.
+
+        Denial receipts are persisted under ``req.action_id`` (sticky denials): callers
+        must mint a fresh ``action_id`` for each new attempt after fixing preconditions.
+        Committed overrides and the outbox row are written atomically prior to external
+        dispatch; downstream workers should consume ``outbox_table`` with ``action_id``
+        as an idempotency key for exactly-once external delivery.
+        """
         t0 = time.perf_counter()
         last_err: Optional[Exception] = None
         for attempt in range(MAX_SERIALIZATION_RETRIES):
@@ -780,12 +783,23 @@ class GuardedActionService:
     def _load_entity_triples(
         domain: Any, settings: Any, entity_uri: str
     ) -> List[Dict[str, str]]:
+        """Load triples for *entity_uri* through the standard ``GraphBackend`` contract."""
         from back.core.graphdb import get_graphdb
 
         store = get_graphdb(domain, settings)
-        if store is None or not hasattr(store, "get_entity_triples"):
+        if store is None:
             return []
-        rows = store.get_entity_triples(entity_uri) or []
+        table = effective_graph_query_table(domain, settings, store=store)
+        if not table or not SAFE_SQL_IDENT.match(table):
+            return []
+        rel = store.sql_table_reference(table)
+        escaped = sql_escape(entity_uri)
+        rows = (
+            store.execute_query(
+                f"SELECT subject, predicate, object FROM {rel} WHERE subject = '{escaped}'"
+            )
+            or []
+        )
         return [
             {
                 "subject": str(r.get("subject", "")),

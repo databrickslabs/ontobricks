@@ -1,4 +1,10 @@
-"""Typed Kinetic transition specification with Pre/Post SHACL invariants."""
+"""Typed Kinetic transition specification with Pre/Post SHACL invariants.
+
+Naming note: ``ActionSpec`` / ``ActionRequest`` / ``GuardedActionService`` add
+an opt-in SHACL + transactional commit guard around OntoBricks' existing
+class-declared UC Function and Databricks Job ``actions`` (``NodeContextService``
+/ ``JobActionService``); they do not replace the action registry schema.
+"""
 
 from __future__ import annotations
 

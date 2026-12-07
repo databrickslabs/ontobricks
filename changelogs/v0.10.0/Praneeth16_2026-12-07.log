@@ -85,3 +85,36 @@ Tests:
   0 reg), M4 1.0 PCA on blind Cohort C vs Arm 1 0.0, M5 1.0 (75/75 frozen
   truth table vs Arm 0 0.96, 8/8 exploits blocked, 0 guard LLM calls, 4/4
   live Retail E2E verified, 0 leaked schemas).
+
+## PR #338 Review Fixups
+
+Context: Addresses all blocking bugs, design notes, and process items from
+review on PR #338.
+
+Changes:
+1. src/back/objects/digitaltwin/node/GuardedActionService.py
+   - Replaced nonexistent `store.get_entity_triples` with real `GraphBackend`
+     read path (`effective_graph_query_table`, `sql_table_reference`,
+     `execute_query`) so `pre_shapes` work in production.
+   - Removed ephemeral `secrets.token_hex(32)` fallback; requires explicit
+     `signing_secret` or `ONTOBRICKS_ACTION_SIGNING_SECRET` and fails closed.
+   - Validated `prefix` via `SAFE_SQL_IDENT`; documented sticky denial
+     receipts and commit-before-dispatch outbox contract.
+2. src/back/core/graphdb/lakebase/TemporalOverrides.py
+   - Validated `prefix`, `overrides_table`, and `base_table` via
+     `SAFE_SQL_IDENT`; called `ensure_pgcrypto(cur)` in `ensure_tables`.
+3. src/back/objects/ontology/autofix_ops.py, HornRuleProposal.py, RuleInducer.py
+   - Removed unhandled `add_quality_shape` and `update_read_tool_manifest`
+     from `CLOSED_LOOP_OPS`.
+   - Added `HornRuleProposal.from_dict` and
+     `RuleInducer.materialize_document_rules` consumer for `ontology['horn_rules']`.
+4. src/back/objects/digitaltwin/node/NodeContextService.py, VerificationCertificate.py, FactClaim.py, ActionSpec.py
+   - Restored `invoke_action` docstring (including `Raises:`) and original
+     formatting; extracted `_dispatch_action`.
+   - Clarified `VerificationCertificate` as an unsigned SHA-256 integrity hash
+     and added naming notes on `FactClaim` and `ActionSpec`.
+5. docs/closed-loop-evolution.md, tests/eval/README.md, tests/units/evolution/test_closed_loop_adversarial.py
+   - Added design spec (confirming `.cursor/12-ai-feature-lifecycle.mdc`
+     applicability and opt-in router boundary), eval README, and integration
+     tests for real `GraphBackend` triple loading, `ontology['horn_rules']`
+     consumption, identifier validation, and missing signing secret.

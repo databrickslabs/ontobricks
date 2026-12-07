@@ -216,6 +216,22 @@ class RuleInducer:
                 )
         return out
 
+    def materialize_document_rules(
+        self,
+        ontology: Mapping[str, Any],
+        entities: Dict[str, Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """Consume persisted ``ontology['horn_rules']``, validate batch acyclicity, and materialize triples."""
+        raw_rules = ontology.get("horn_rules") or []
+        if not raw_rules:
+            return []
+        rules = [HornRuleProposal.from_dict(r) for r in raw_rules]
+        HornRuleProposal.validate_batch(rules)
+        out: List[Dict[str, Any]] = []
+        for rule in rules:
+            out.extend(self.materialize_with_provenance(rule, entities))
+        return out
+
     def mine_precondition_tightening(
         self,
         *,

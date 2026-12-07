@@ -514,10 +514,15 @@ def test_closed_loop_ops_apply_and_reverse_atomically_via_candidate_factory() ->
     with pytest.raises(ValidationError):
         CandidateFactory.build(parent_doc, "1", [rule.to_op()])
 
-    # Dynamic Horn rule apply -> retract restores exact design_hash
+    # Dynamic Horn rule apply -> materialize via RuleInducer -> retract restores exact design_hash
     c_rule = CandidateFactory.build_closed_loop(parent_doc, "1", [rule.to_op()])
     assert c_rule["design_hash"] != base_hash
     assert len(c_rule["ontology"]["horn_rules"]) == 1
+    derived = RuleInducer().materialize_document_rules(
+        c_rule["ontology"],
+        {"ord:1": {"total": 600}, "ord:2": {"total": 100}},
+    )
+    assert len(derived) == 1 and derived[0]["subject"] == "ord:1" and derived[0]["object"] == "hv"
     c_rule_rev = CandidateFactory.build_closed_loop(
         {"info": {"name": "retail"}, "ontology": c_rule["ontology"], "assignment": c_rule["assignment"]},
         "2",
@@ -542,3 +547,94 @@ def test_closed_loop_ops_apply_and_reverse_atomically_via_candidate_factory() ->
     )
     assert c_pre_rev["design_hash"] == base_hash
 
+
+@pytest.mark.asyncio
+async def test_node_context_pre_shapes_loads_triples_via_real_graph_backend_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise _load_entity_triples through GraphBackend.sql_table_reference + execute_query."""
+    import sys
+
+    ncs_mod = sys.modules["back.objects.digitaltwin.node.NodeContextService"]
+    gas_mod = sys.modules["back.objects.digitaltwin.node.GuardedActionService"]
+    uc_mock = AsyncMock(return_value={"success": True, "rows": []})
+    monkeypatch.setattr(ncs_mod, "_invoke_uc_function", uc_mock)
+
+    class _FakeGraphBackend:
+        """Implements ONLY real GraphBackend methods (no nonexistent get_entity_triples)."""
+
+        def __init__(self, rows):
+            self._rows = rows
+            self.queries = []
+
+        def sql_table_reference(self, graph_name: str) -> str:
+            return f'"{graph_name}"'
+
+        def execute_query(self, query: str):
+            self.queries.append(query)
+            return list(self._rows)
+
+    entity_uri = "http://ex#Order/O42"
+    pre_pending = SHACLService.create_shape(
+        category="conformance", target_class="Order", target_class_uri="http://ex#Order",
+        property_path="status", property_uri="http://ex#status",
+        shacl_type="sh:pattern", parameters={"sh:pattern": "^pending$"}, shape_id="pre_pending",
+    )
+    domain = MagicMock()
+    domain.domain_folder = "retail"
+    domain.info = {"name": "retail"}
+    domain.get_classes.return_value = [
+        {
+            "name": "Order",
+            "uri": "http://ex#Order",
+            "actions": [
+                {"fullName": "cat.sch.cancel", "function": "cancel", "pre_shapes": [pre_pending]}
+            ],
+        }
+    ]
+
+    # 1. Passing entity loaded via real GraphBackend.execute_query -> allowed & dispatched!
+    store_ok = _FakeGraphBackend([
+        {"subject": entity_uri, "predicate": RDF_TYPE, "object": "http://ex#Order"},
+        {"subject": entity_uri, "predicate": "http://ex#status", "object": "pending"},
+    ])
+    monkeypatch.setattr("back.core.graphdb.get_graphdb", lambda d, s: store_ok)
+    monkeypatch.setattr(gas_mod, "effective_graph_query_table", lambda d, s, store=None: "g_retail_v1")
+
+    res = await NodeContextService.invoke_action(
+        domain, MagicMock(), entity_uri=entity_uri, action_full_name="cat.sch.cancel"
+    )
+    assert res["success"] is True
+    assert res["guard_receipt"]["status"] == "pre_verified"
+    assert uc_mock.call_count == 1
+    assert any("WHERE subject = 'http://ex#Order/O42'" in q for q in store_ok.queries)
+
+    # 2. Failing entity loaded via real GraphBackend.execute_query -> blocked before dispatch!
+    store_bad = _FakeGraphBackend([
+        {"subject": entity_uri, "predicate": RDF_TYPE, "object": "http://ex#Order"},
+        {"subject": entity_uri, "predicate": "http://ex#status", "object": "delivered"},
+    ])
+    monkeypatch.setattr("back.core.graphdb.get_graphdb", lambda d, s: store_bad)
+    with pytest.raises(ValidationError, match="pre_shacl_violation"):
+        await NodeContextService.invoke_action(
+            domain, MagicMock(), entity_uri=entity_uri, action_full_name="cat.sch.cancel"
+        )
+    assert uc_mock.call_count == 1
+
+
+def test_identifier_validation_and_missing_signing_secret_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValidationError, match="Invalid SQL identifier"):
+        TemporalOverrides("bad; DROP TABLE users;--")
+
+    temp = TemporalOverrides("safe_pref")
+    with pytest.raises(ValidationError, match="Invalid SQL identifier"):
+        GuardedActionService("bad; --", temp, state_loader=lambda *a: {}, triple_builder=lambda *a: [])
+
+    monkeypatch.delenv("ONTOBRICKS_ACTION_SIGNING_SECRET", raising=False)
+    svc = GuardedActionService("safe_pref", temp, state_loader=lambda *a: {}, triple_builder=lambda *a: [])
+    with pytest.raises(ValidationError, match="signing secret is not configured"):
+        svc.issue_confirmation_token(
+            domain="d", entity_id="e", actor="a", action_name="act", args={}
+        )

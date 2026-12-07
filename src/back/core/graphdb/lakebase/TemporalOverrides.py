@@ -13,12 +13,14 @@ from back.core.graphdb.FactClaim import (
     FactClaim,
 )
 from back.core.graphdb.interfaces.TemporalOverrideStore import TemporalOverrideStore
+from back.core.graphdb.lakebase._companion_ddl import ensure_pgcrypto
 from back.core.graphdb.overrides import (
     DURABLE_ORIGINS,
     OP_ADD,
     OP_DEL,
     validate_origin,
 )
+from back.core.helpers import SAFE_SQL_IDENT
 
 FAR_FUTURE = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc)
 MAX_REV = 2**62
@@ -78,6 +80,13 @@ def _subtract_intervals(
     return [(s, e) for s, e in remaining if s < e]
 
 
+def _validate_ident(name: str, label: str) -> str:
+    val = (name or "").strip()
+    if not val or not SAFE_SQL_IDENT.match(val):
+        raise ValidationError(f"Invalid SQL identifier for {label}: {name!r}")
+    return val
+
+
 class TemporalOverrides(TemporalOverrideStore):
     """Manage bitemporal assertion history and project current state into ``_overrides``.
 
@@ -93,41 +102,31 @@ class TemporalOverrides(TemporalOverrideStore):
         overrides_table: str = "",
         base_table: str = "",
     ) -> None:
-        self._prefix = prefix
-        self.history_table = f"{prefix}__overrides_history"
-        self.conflicts_table = f"{prefix}__fact_conflicts"
-        self.rev_table = f"{prefix}__rev_counter"
-        self.overrides_table = overrides_table or f"{prefix}__overrides"
-        self.base_table = base_table
+        self._prefix = _validate_ident(prefix, "prefix")
+        self.history_table = f"{self._prefix}__overrides_history"
+        self.conflicts_table = f"{self._prefix}__fact_conflicts"
+        self.rev_table = f"{self._prefix}__rev_counter"
+        self.overrides_table = (
+            _validate_ident(overrides_table, "overrides_table")
+            if overrides_table
+            else f"{self._prefix}__overrides"
+        )
+        self.base_table = _validate_ident(base_table, "base_table") if base_table else ""
 
     def ensure_tables(self, cur: Any) -> None:
         """Create bitemporal history, conflict, revision counter, and canonical overrides tables."""
-        cur.execute(
-            f"CREATE TABLE IF NOT EXISTS {self.rev_table} ("
-            "  domain TEXT PRIMARY KEY,"
-            "  rev BIGINT NOT NULL DEFAULT 0"
-            ")"
-        )
+        ensure_pgcrypto(cur)
+        cur.execute(f"CREATE TABLE IF NOT EXISTS {self.rev_table} (domain TEXT PRIMARY KEY, rev BIGINT NOT NULL DEFAULT 0)")
         cur.execute(
             f"CREATE TABLE IF NOT EXISTS {self.history_table} ("
-            "  version_id TEXT PRIMARY KEY,"
-            "  domain TEXT NOT NULL,"
-            "  subject TEXT NOT NULL,"
-            "  predicate TEXT NOT NULL,"
-            "  object TEXT NOT NULL,"
-            "  datatype TEXT NOT NULL DEFAULT '',"
-            "  origin TEXT NOT NULL,"
-            "  author TEXT NOT NULL DEFAULT '',"
-            "  evidence_id TEXT NOT NULL,"
-            "  authority TEXT NOT NULL,"
-            "  is_functional BOOLEAN NOT NULL DEFAULT TRUE,"
-            "  retracted BOOLEAN NOT NULL DEFAULT FALSE,"
-            "  valid_from TIMESTAMPTZ NOT NULL,"
-            "  valid_to TIMESTAMPTZ NOT NULL,"
-            "  recorded_rev BIGINT NOT NULL,"
-            "  closed_rev BIGINT NOT NULL DEFAULT 4611686018427387904,"
-            "  recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()"
-            ")"
+            "version_id TEXT PRIMARY KEY, domain TEXT NOT NULL, subject TEXT NOT NULL, "
+            "predicate TEXT NOT NULL, object TEXT NOT NULL, datatype TEXT NOT NULL DEFAULT '', "
+            "origin TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', evidence_id TEXT NOT NULL, "
+            "authority TEXT NOT NULL, is_functional BOOLEAN NOT NULL DEFAULT TRUE, "
+            "retracted BOOLEAN NOT NULL DEFAULT FALSE, valid_from TIMESTAMPTZ NOT NULL, "
+            "valid_to TIMESTAMPTZ NOT NULL, recorded_rev BIGINT NOT NULL, "
+            "closed_rev BIGINT NOT NULL DEFAULT 4611686018427387904, "
+            "recorded_at TIMESTAMPTZ NOT NULL DEFAULT now())"
         )
         cur.execute(
             f"CREATE INDEX IF NOT EXISTS idx_{self._safe_idx()}_hist_dsp "
@@ -135,37 +134,22 @@ class TemporalOverrides(TemporalOverrideStore):
         )
         cur.execute(
             f"CREATE TABLE IF NOT EXISTS {self.conflicts_table} ("
-            "  conflict_id TEXT PRIMARY KEY,"
-            "  domain TEXT NOT NULL,"
-            "  subject TEXT NOT NULL,"
-            "  predicate TEXT NOT NULL,"
-            "  claim_a_version_id TEXT NOT NULL,"
-            "  claim_b_version_id TEXT NOT NULL,"
-            "  overlap_start TIMESTAMPTZ NOT NULL,"
-            "  overlap_end TIMESTAMPTZ NOT NULL,"
-            "  disposition TEXT NOT NULL DEFAULT 'open',"
-            "  recorded_rev BIGINT NOT NULL,"
-            "  resolved_rev BIGINT NOT NULL DEFAULT 0,"
-            "  created_at TIMESTAMPTZ NOT NULL DEFAULT now()"
-            ")"
+            "conflict_id TEXT PRIMARY KEY, domain TEXT NOT NULL, subject TEXT NOT NULL, "
+            "predicate TEXT NOT NULL, claim_a_version_id TEXT NOT NULL, "
+            "claim_b_version_id TEXT NOT NULL, overlap_start TIMESTAMPTZ NOT NULL, "
+            "overlap_end TIMESTAMPTZ NOT NULL, disposition TEXT NOT NULL DEFAULT 'open', "
+            "recorded_rev BIGINT NOT NULL, resolved_rev BIGINT NOT NULL DEFAULT 0, "
+            "created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
         )
         cur.execute(
             f"CREATE TABLE IF NOT EXISTS {self.overrides_table} ("
-            "  subject TEXT NOT NULL,"
-            "  predicate TEXT NOT NULL,"
-            "  object TEXT NOT NULL,"
+            "subject TEXT NOT NULL, predicate TEXT NOT NULL, object TEXT NOT NULL, "
             "  object_hash BYTEA GENERATED ALWAYS AS ("
             "    digest(coalesce(object, ''), 'sha256')"
             "  ) STORED,"
-            "  datatype TEXT,"
-            "  lang TEXT,"
-            "  op TEXT NOT NULL,"
-            "  origin TEXT NOT NULL,"
-            "  change_id TEXT,"
-            "  author TEXT,"
-            "  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),"
-            "  PRIMARY KEY (subject, predicate, object_hash, op)"
-            ")"
+            "datatype TEXT, lang TEXT, op TEXT NOT NULL, origin TEXT NOT NULL, "
+            "change_id TEXT, author TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+            "PRIMARY KEY (subject, predicate, object_hash, op))"
         )
 
     def _safe_idx(self) -> str:
