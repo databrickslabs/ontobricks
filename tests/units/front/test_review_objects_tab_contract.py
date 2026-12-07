@@ -14,6 +14,7 @@ OBJECTS_HTML = (ROOT / "src/front/templates/partials/domain/_domain_review_objec
 DOMAIN_HTML = (ROOT / "src/front/templates/domain.html").read_text(encoding="utf-8")
 DTWIN_HTML = (ROOT / "src/front/templates/dtwin.html").read_text(encoding="utf-8")
 OBJECTS_JS = (ROOT / "src/front/static/domain/js/domain-review-objects.js").read_text(encoding="utf-8")
+REVIEW_CSS = (ROOT / "src/front/static/domain/css/domain-review.css").read_text(encoding="utf-8")
 REVIEW_JS = (ROOT / "src/front/static/domain/js/domain-review.js").read_text(encoding="utf-8")
 RUNS_JS = (ROOT / "src/front/static/domain/js/domain-runs.js").read_text(encoding="utf-8")
 
@@ -184,3 +185,17 @@ def test_audit_trail_sits_bottom_left_under_context_access():
     assert left.index('id="reviewTeam"') < left.index('id="reviewTimelineSlot"')
     assert 'id="reviewServeSlot"' in right
     assert 'id="reviewTimelineSlot"' not in right
+
+
+def test_header_keeps_the_action_cluster_on_the_title_row():
+    """`.section-header.d-flex` wraps globally; the review header must stay single-row
+    so the lifecycle actions sit right of the title, not under it."""
+    header = REVIEW_HTML.split('<div class="card h-100">', 1)[0]
+    assert 'class="section-header review-page-header d-flex' in header
+    assert 'class="review-page-title"' in header
+    assert "review-page-action-slot" in header and 'id="reviewActions"' in header
+    assert "ms-auto" in header
+    css = REVIEW_CSS
+    assert ".section-header.d-flex.review-page-header {\n    flex-wrap: nowrap;" in css
+    assert ".review-page-title {\n    flex: 1 1 0;\n    min-width: 16rem;" in css
+    assert ".review-page-action-slot {\n    display: contents;" in css

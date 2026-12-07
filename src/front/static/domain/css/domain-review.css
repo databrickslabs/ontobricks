@@ -1,5 +1,31 @@
 /* Context → Validation (review workflow) */
 
+/* Page header: title on the left, lifecycle actions on the right, on the
+   title's row. `.section-header.d-flex` wraps globally; here the row stays
+   single-line down to tablet width so the actions never drop under the title.
+   The title keeps a minimum width and the action cluster compresses (its own
+   buttons wrap), staying right-aligned. Phones fall back to the global wrap. */
+.section-header.d-flex.review-page-header {
+    flex-wrap: nowrap;
+}
+
+.review-page-title {
+    flex: 1 1 0;
+    min-width: 16rem;
+}
+
+/* The action slot is transparent: its buttons join the header cluster so the
+   whole cluster wraps and right-aligns as one group. */
+.review-page-action-slot {
+    display: contents;
+}
+
+@media (max-width: 767.98px) {
+    .section-header.d-flex.review-page-header {
+        flex-wrap: wrap;
+    }
+}
+
 .review-progress {
     max-width: 420px;
 }
