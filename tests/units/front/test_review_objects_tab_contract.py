@@ -19,19 +19,22 @@ REVIEW_JS = (ROOT / "src/front/static/domain/js/domain-review.js").read_text(enc
 RUNS_JS = (ROOT / "src/front/static/domain/js/domain-runs.js").read_text(encoding="utf-8")
 
 
-def test_review_page_has_workflow_and_objects_tabs():
+def test_review_page_has_workflow_objects_and_audit_tabs():
     assert 'class="nav nav-tabs ob-tabs nav-fill" id="reviewPageTabs"' in REVIEW_HTML
     assert 'id="reviewTabWorkflowBtn"' in REVIEW_HTML
     assert 'id="reviewTabObjectsBtn"' in REVIEW_HTML
     assert REVIEW_HTML.index('id="reviewTabObjectsBtn"') > REVIEW_HTML.index('id="reviewTabWorkflowBtn"')
     assert REVIEW_HTML.index('id="reviewPaneObjects"') > REVIEW_HTML.index('id="reviewPaneWorkflow"')
+    assert REVIEW_HTML.index('id="reviewTabAuditBtn"') > REVIEW_HTML.index('id="reviewTabObjectsBtn"')
+    assert REVIEW_HTML.index('id="reviewPaneAudit"') > REVIEW_HTML.index('id="reviewPaneObjects"')
     assert 'partials/domain/_domain_review_objects.html' in REVIEW_HTML
     # Every tab carries an icon and aria wiring (frontend design contract).
-    for pane in ("reviewPaneWorkflow", "reviewPaneObjects"):
+    for pane in ("reviewPaneWorkflow", "reviewPaneObjects", "reviewPaneAudit"):
         assert f'data-bs-target="#{pane}"' in REVIEW_HTML
         assert f'aria-controls="{pane}"' in REVIEW_HTML
     assert '<i class="bi bi-patch-check me-1"></i>Workflow' in REVIEW_HTML
     assert '<i class="bi bi-table me-1"></i>Objects' in REVIEW_HTML
+    assert '<i class="bi bi-clock-history me-1"></i>Audit' in REVIEW_HTML
 
 
 def test_workflow_tab_holds_the_whole_review_content():
@@ -42,7 +45,6 @@ def test_workflow_tab_holds_the_whole_review_content():
         "reviewReadiness",
         "reviewTeam",
         "reviewServeSlot",
-        "reviewTimelineSlot",
     ):
         assert f'id="{hook}"' in workflow, hook
         assert f'id="{hook}"' not in objects, hook
@@ -177,14 +179,28 @@ def test_submit_and_publish_are_primary_buttons_rendered_in_the_header():
     assert REVIEW_JS.index("btn('approve'") < REVIEW_JS.index("btn('publish'")
 
 
-def test_audit_trail_sits_bottom_left_under_context_access():
+def test_serve_takes_two_thirds_on_the_left():
     workflow = REVIEW_HTML.split('id="reviewPaneObjects"', 1)[0]
-    left, right = workflow.split('<div class="col-lg-6">')[1:3]
-    assert 'id="reviewTeam"' in left
-    assert 'id="reviewTimelineSlot"' in left
-    assert left.index('id="reviewTeam"') < left.index('id="reviewTimelineSlot"')
-    assert 'id="reviewServeSlot"' in right
-    assert 'id="reviewTimelineSlot"' not in right
+    serve_col, side_col = workflow.split('<div class="col-lg-')[1:3]
+    assert serve_col.startswith("8")
+    assert 'id="reviewServeSlot"' in serve_col
+    assert side_col.startswith("4")
+    assert 'id="reviewReadiness"' in side_col
+    assert 'id="reviewTeam"' in side_col
+
+
+def test_audit_trail_has_its_own_tab():
+    workflow, rest = REVIEW_HTML.split('id="reviewPaneObjects"', 1)
+    audit = rest.split('id="reviewPaneAudit"', 1)[1]
+    assert 'id="reviewTimelineSlot"' in audit
+    assert 'id="reviewTimelineSlot"' not in workflow
+    assert "audit" in REVIEW_JS and "reviewTabAuditBtn" in REVIEW_JS
+
+
+def test_objects_to_be_created_is_collapsed_by_default():
+    serve_js = (ROOT / "src/front/static/domain/js/domain-review-serve.js").read_text(encoding="utf-8")
+    assert '<details class="review-serve-plan mt-3">' in serve_js
+    assert 'review-serve-plan mt-3" open' not in serve_js
 
 
 def test_header_keeps_the_action_cluster_on_the_title_row():

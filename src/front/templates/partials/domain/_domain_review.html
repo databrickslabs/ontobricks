@@ -42,6 +42,13 @@
                         <i class="bi bi-table me-1"></i>Objects
                     </button>
                 </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="reviewTabAuditBtn" data-bs-toggle="tab"
+                            data-bs-target="#reviewPaneAudit" type="button" role="tab"
+                            aria-controls="reviewPaneAudit" aria-selected="false">
+                        <i class="bi bi-clock-history me-1"></i>Audit
+                    </button>
+                </li>
             </ul>
 
             <div class="tab-content p-3" id="reviewPageTabContent">
@@ -62,7 +69,23 @@
                         </div>
 
                         <div class="row g-3">
-                            <div class="col-lg-6">
+                            <div class="col-lg-8">
+                                <!-- Serve — serve target (read-only) + build status of the served graph -->
+                                <div class="card review-card mb-3">
+                                    <div class="card-body">
+                                        <h6 class="card-title"><i class="bi bi-broadcast-pin me-2"></i>Serve</h6>
+                                        <p class="text-muted small mb-3">Where the <strong>published</strong> version is served from.
+                                            The target is set on the <a href="/domain/?section=serve">Serve</a> page.</p>
+                                        <div id="reviewServeSlot">
+                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                                <span>Loading serve target…</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-4">
                                 <!-- Consistency checks — fills via /validate/detailed?parts=overview -->
                                 <div class="card review-card mb-3">
                                     <div class="card-body">
@@ -98,36 +121,6 @@
                                         </div>
                                     </div>
                                 </div>
-
-                                <!-- Audit trail — paints with review detail -->
-                                <div class="card review-card mb-3">
-                                    <div class="card-body">
-                                        <h6 class="card-title"><i class="bi bi-clock-history me-2"></i>Audit trail</h6>
-                                        <div id="reviewTimelineSlot">
-                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
-                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-                                                <span>Loading audit trail…</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="col-lg-6">
-                                <!-- Serve — serve target (read-only) + build status of the served graph -->
-                                <div class="card review-card mb-3">
-                                    <div class="card-body">
-                                        <h6 class="card-title"><i class="bi bi-broadcast-pin me-2"></i>Serve</h6>
-                                        <p class="text-muted small mb-3">Where the <strong>published</strong> version is served from.
-                                            The target is set on the <a href="/domain/?section=serve">Serve</a> page.</p>
-                                        <div id="reviewServeSlot">
-                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
-                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-                                                <span>Loading serve target…</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
                             </div>
                         </div>
                     </div>
@@ -136,6 +129,18 @@
                 <div class="tab-pane fade" id="reviewPaneObjects" role="tabpanel"
                      aria-labelledby="reviewTabObjectsBtn">
                     {% include "partials/domain/_domain_review_objects.html" %}
+                </div>
+
+                <div class="tab-pane fade" id="reviewPaneAudit" role="tabpanel"
+                     aria-labelledby="reviewTabAuditBtn">
+                    <!-- Audit trail — paints with review detail -->
+                    <h6 class="card-title"><i class="bi bi-clock-history me-2"></i>Audit trail</h6>
+                    <div id="reviewTimelineSlot">
+                        <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                            <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                            <span>Loading audit trail…</span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

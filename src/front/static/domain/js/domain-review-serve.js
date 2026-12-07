@@ -75,7 +75,7 @@
             (g.location ? ' <span class="text-muted fw-normal font-monospace">' + esc(g.location) + '</span>' : '') +
             '</div><ul class="list-unstyled small mb-0">' + g.items.map(planItemHtml).join('') + '</ul></div>'
         ).join('');
-        return '<details class="review-serve-plan mt-3" open>' +
+        return '<details class="review-serve-plan mt-3">' +
             '<summary class="small fw-medium"><i class="bi bi-box-seam me-1"></i>' + esc(title) +
             ' <span class="badge text-bg-light border">' + count + '</span></summary>' + body + '</details>';
     }

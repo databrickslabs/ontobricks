@@ -22,12 +22,18 @@
 
     window.loadDomainReview = loadReview;
 
-    // ---- Page tabs (Workflow | Objects) --------------------------------
+    // ---- Page tabs (Workflow | Objects | Audit) -------------------------
     // The Objects tab loads itself (domain-review-objects.js). The header
-    // Refresh reloads the review status, so it only shows on Workflow.
+    // Refresh reloads the review status, so it is hidden on Objects.
+
+    const REVIEW_TABS = {
+        workflow: 'reviewTabWorkflowBtn',
+        objects: 'reviewTabObjectsBtn',
+        audit: 'reviewTabAuditBtn',
+    };
 
     function normalizeReviewTab(tab) {
-        return tab === 'objects' ? 'objects' : 'workflow';
+        return Object.prototype.hasOwnProperty.call(REVIEW_TABS, tab) ? tab : 'workflow';
     }
 
     function syncReviewTab(tab) {
@@ -42,9 +48,7 @@
 
     function showReviewTab(tab) {
         const name = normalizeReviewTab(tab);
-        const btn = document.getElementById(
-            name === 'objects' ? 'reviewTabObjectsBtn' : 'reviewTabWorkflowBtn'
-        );
+        const btn = document.getElementById(REVIEW_TABS[name]);
         if (btn && typeof bootstrap !== 'undefined' && bootstrap.Tab) {
             try { bootstrap.Tab.getOrCreateInstance(btn).show(); } catch (_) { /* noop */ }
         }
@@ -53,12 +57,11 @@
 
     function initReviewTabs() {
         if (!document.getElementById('reviewPageTabs')) return;
-        document.getElementById('reviewTabWorkflowBtn')?.addEventListener(
-            'shown.bs.tab', () => syncReviewTab('workflow')
-        );
-        document.getElementById('reviewTabObjectsBtn')?.addEventListener(
-            'shown.bs.tab', () => syncReviewTab('objects')
-        );
+        Object.entries(REVIEW_TABS).forEach(([name, id]) => {
+            document.getElementById(id)?.addEventListener(
+                'shown.bs.tab', () => syncReviewTab(name)
+            );
+        });
     }
 
     document.addEventListener('sidebarSectionChanged', (e) => {

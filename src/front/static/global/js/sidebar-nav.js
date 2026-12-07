@@ -135,7 +135,8 @@ const SidebarNav = {
         graphql: ['graphql', 'sparql'],
         analytics: ['analytics', 'runs'],
         cohorts: ['design', 'runs'],
-        design: ['informations', 'visual', 'list']
+        design: ['informations', 'visual', 'list'],
+        review: ['workflow', 'objects', 'audit']
     },
 
     /**
