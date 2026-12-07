@@ -984,7 +984,8 @@ class RegistryService:
     def list_all_bridges(self) -> Tuple[bool, List[Dict[str, Any]], str]:
         """Collect the bridges and virtual links of every domain in the registry.
 
-        Reads the latest ontology of every domain in one store call
+        Reads the latest PUBLISHED ontology of every domain (numeric-latest
+        for a never-published one) in one store call
         (:meth:`RegistryStore.list_latest_ontologies`) and extracts
         bridges from ``ontology.classes[].bridges`` and virtual links from
         the reference classes (``reference`` + ``importedFrom.domain``).

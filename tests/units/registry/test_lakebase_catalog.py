@@ -161,7 +161,13 @@ def test_list_latest_ontologies_reads_every_domain_in_one_statement(fake_psycopg
     call = db.calls[0]
     assert call.params == (REGISTRY_ID,)
     assert call.row_factory is DICT_ROW
-    assert "ORDER BY d.folder, string_to_array(v.version, '.')::int[] DESC" in call.sql
+    # The PUBLISHED version wins; a never-published domain falls back to its
+    # numeric-latest version.
+    order = " ".join(call.sql.split("ORDER BY", 1)[1].split())
+    assert order == (
+        "d.folder, (v.status = 'PUBLISHED') DESC, "
+        "string_to_array(v.version, '.')::int[] DESC"
+    )
     assert "COALESCE(NULLIF(v.ontology->>'base_uri', ''), d.base_uri, '')" in call.sql
     assert "v.info AS info" in call.sql
     for heavy in ("assignment", "design_layout", "metadata", "simulation"):

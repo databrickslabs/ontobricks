@@ -1395,3 +1395,32 @@ into the ontology), so the Explorer fetches them separately.
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13810 passed, 338 skipped,
 1 xfailed.
+
+## Registry bridge listing reads the latest PUBLISHED version of each context
+
+### Context
+`RegistryStore.list_latest_ontologies` (behind `RegistryService.list_all_bridges`:
+Home "Context ecosystem", Settings bridges, bridge inheritance of reference
+entities) picked each context's numeric-latest version whatever its status. A
+context consuming another one should see what that context published, not an
+in-progress draft. The latest PUBLISHED version now wins; a context that was
+never published still falls back to its numeric-latest version so it stays
+listed.
+
+### Changes
+1. `src/back/objects/registry/store/lakebase/Catalog.py` -
+   `list_latest_ontologies` orders by `(v.status = 'PUBLISHED') DESC` before the
+   numeric version.
+2. `src/back/objects/registry/store/base.py`,
+   `src/back/objects/registry/RegistryService.py` - docstrings updated.
+3. `tests/units/registry/test_lakebase_catalog.py` - asserts the new ordering.
+
+### Modified files
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/RegistryService.py
+- tests/units/registry/test_lakebase_catalog.py
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13810 passed, 338 skipped,
+1 xfailed.

@@ -352,8 +352,10 @@ class RegistryStore(VersionPublishing, EvolutionStoreDefaults, ABC):
     @abstractmethod
     def list_latest_ontologies(self) -> Tuple[bool, List[Dict[str, Any]], str]:
         """``{name, graph_backend, ontology: {base_uri, classes}}`` of every
-        domain's numeric-latest version, in one read (Home "Context ecosystem").
-        Domains without versions are omitted.
+        domain's latest PUBLISHED version, in one read (Home "Context
+        ecosystem", cross-context bridges). A domain that was never published
+        falls back to its numeric-latest version. Domains without versions
+        are omitted.
         """
 
     @abstractmethod

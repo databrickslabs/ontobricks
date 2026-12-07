@@ -148,7 +148,9 @@ class Catalog:
                     FROM {self._q(self._schema)}.domain_versions v
                     JOIN {self._q(self._schema)}.domains d ON d.id = v.domain_id
                     WHERE d.registry_id = %s
-                    ORDER BY d.folder, string_to_array(v.version, '.')::int[] DESC
+                    ORDER BY d.folder,
+                             (v.status = 'PUBLISHED') DESC,
+                             string_to_array(v.version, '.')::int[] DESC
                     """,
                     (self._registry(),),
                 )
