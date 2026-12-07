@@ -8,7 +8,7 @@ the success payload as ``message``.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from back.core.errors import InfrastructureError, NotFoundError, ValidationError
 from back.core.graphdb import get_graphdb
@@ -40,6 +40,82 @@ from back.objects.ontology.ClassModel import ClassModel
 logger = get_logger(__name__)
 
 _RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+
+
+async def _dispatch_action(
+    domain: Any,
+    settings: Any,
+    *,
+    entity_uri: str,
+    local_id: str,
+    class_name: str,
+    dname: str,
+    requested: str,
+    matched_cls: Dict[str, Any],
+    action: Dict[str, Any],
+    guard_service: Any = None,
+    guard_conn: Any = None,
+    action_spec: Any = None,
+    action_request: Any = None,
+    extra_pre_shapes: Sequence[Dict[str, Any]] = (),
+    entity_triples: Optional[List[Dict[str, str]]] = None,
+) -> Dict[str, Any]:
+    """Run optional SHACL/transactional guard then dispatch UC Function or Job."""
+    from back.core.databricks.jobs import JOB_KIND
+    from back.objects.digitaltwin.node.GuardedActionService import GuardedActionService
+    from back.objects.digitaltwin.node.JobActionService import JobActionService
+
+    guard_receipt = await run_blocking(
+        GuardedActionService.enforce_node_action_guard,
+        domain, settings, entity_uri=entity_uri, matched_cls=matched_cls,
+        action=action, guard_service=guard_service, guard_conn=guard_conn,
+        action_spec=action_spec, action_request=action_request,
+        extra_pre_shapes=extra_pre_shapes, entity_triples=entity_triples,
+    )
+    if (
+        guard_receipt is not None
+        and guard_receipt.get("idempotent_replay") is True
+        and guard_service is not None
+        and action_request is not None
+        and await run_blocking(
+            guard_service.is_outbox_delivered, guard_conn, action_request.action_id
+        )
+    ):
+        return {
+            "status": "idempotent_replay",
+            "action": requested,
+            "entity": entity_uri,
+            "guard_receipt": guard_receipt,
+        }
+    if action.get("kind") == JOB_KIND:
+        res = await JobActionService.invoke(
+            domain, settings, entity_uri=entity_uri, action=action, matched_cls=matched_cls
+        )
+    else:
+        res = await _invoke_uc_function(
+            domain, settings, entity_uri=entity_uri, local_id=local_id,
+            class_name=class_name, dname=dname, action=action,
+        )
+    outbox_mark_warning: Optional[str] = None
+    if guard_service is not None and action_request is not None:
+        try:
+            await run_blocking(
+                guard_service.mark_outbox_delivered, guard_conn, action_request.action_id
+            )
+        except Exception as exc:  # noqa: BLE001
+            outbox_mark_warning = str(exc)
+            logger.warning(
+                "External action %s succeeded for %s, but mark_outbox_delivered failed (%s); "
+                "do not blind-retry without verifying downstream idempotency",
+                action_request.action_id,
+                entity_uri,
+                exc,
+            )
+    if guard_receipt is not None and isinstance(res, dict):
+        res["guard_receipt"] = guard_receipt
+    if outbox_mark_warning and isinstance(res, dict):
+        res["outbox_mark_warning"] = outbox_mark_warning
+    return res
 
 
 async def _invoke_uc_function(
@@ -177,25 +253,30 @@ class NodeContextService:
                 continue
             job = class_job_entry(action)
             if job is not None:
+                if action.get("pre_shapes") is not None:
+                    raw_ps = action["pre_shapes"]
+                    job["pre_shapes"] = list(raw_ps) if isinstance(raw_ps, list) else raw_ps
                 entries.append(job)
                 continue
             full_name = str(action.get("fullName") or "").strip()
             if not full_name or not _SAFE_SQL_IDENT.match(full_name):
                 logger.warning("Skipping action with invalid fullName: %r", full_name)
                 continue
-            entries.append(
-                {
-                    "kind": "uc_function",
-                    "fullName": full_name,
-                    "function": str(
-                        action.get("function") or extract_local_name(full_name) or ""
-                    ),
-                    "description": (
-                        str(action.get("description") or "").strip() or None
-                    ),
-                    "returns_table": bool(action.get("returns_table")),
-                }
-            )
+            entry = {
+                "kind": "uc_function",
+                "fullName": full_name,
+                "function": str(
+                    action.get("function") or extract_local_name(full_name) or ""
+                ),
+                "description": (
+                    str(action.get("description") or "").strip() or None
+                ),
+                "returns_table": bool(action.get("returns_table")),
+            }
+            if action.get("pre_shapes") is not None:
+                raw_ps = action["pre_shapes"]
+                entry["pre_shapes"] = list(raw_ps) if isinstance(raw_ps, list) else raw_ps
+            entries.append(entry)
         return entries
 
     @staticmethod
@@ -605,6 +686,12 @@ class NodeContextService:
         entity_uri: str,
         action_full_name: str,
         context_policy: Optional[Dict[str, str]] = None,
+        guard_service: Any = None,
+        guard_conn: Any = None,
+        action_spec: Any = None,
+        action_request: Any = None,
+        extra_pre_shapes: Sequence[Dict[str, Any]] = (),
+        entity_triples: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
         """Invoke a class-declared UC function or Databricks Job for *entity_uri*.
 
@@ -615,8 +702,10 @@ class NodeContextService:
 
         Raises:
             NotFoundError: no ontology class matches the entity.
-            ValidationError: actions disabled for the domain, or action not on
-                the class allow-list.
+            ValidationError: actions disabled for the domain, action not on
+                the class allow-list, or SHACL precondition / guard failed.
+            AuthorizationError: transactional action guard denied actor or
+                confirmation token.
             InfrastructureError: Databricks client missing or SQL execution failed.
         """
         if NodeContextService.context_feature_disabled(context_policy, "actions"):
@@ -652,25 +741,13 @@ class NodeContextService:
                 f"Action {requested!r} is not configured on class {class_name!r}"
             )
 
-        from back.core.databricks.jobs import JOB_KIND
-        from back.objects.digitaltwin.node.JobActionService import JobActionService
-
-        if action.get("kind") == JOB_KIND:
-            return await JobActionService.invoke(
-                domain,
-                settings,
-                entity_uri=entity_uri,
-                action=action,
-                matched_cls=matched_cls,
-            )
-        return await _invoke_uc_function(
-            domain,
-            settings,
-            entity_uri=entity_uri,
-            local_id=local_id,
-            class_name=class_name,
-            dname=dname,
-            action=action,
+        return await _dispatch_action(
+            domain, settings, entity_uri=entity_uri, local_id=local_id,
+            class_name=class_name, dname=dname, requested=requested,
+            matched_cls=matched_cls, action=action, guard_service=guard_service,
+            guard_conn=guard_conn, action_spec=action_spec,
+            action_request=action_request, extra_pre_shapes=extra_pre_shapes,
+            entity_triples=entity_triples,
         )
 
     @staticmethod
