@@ -13,7 +13,6 @@ JS = REPO_ROOT / "src/front/static/domain/js/domain-review.js"
 def test_review_page_exposes_per_section_slots_with_spinners():
     html = HTML.read_text(encoding="utf-8")
     for slot_id in (
-        "reviewBannerSlot",
         "reviewLifecycleSlot",
         "reviewReadiness",
         "reviewTeam",
@@ -27,13 +26,14 @@ def test_review_page_exposes_per_section_slots_with_spinners():
 
 def test_review_js_fills_sections_progressively_in_parallel():
     js = JS.read_text(encoding="utf-8")
-    assert "paintReviewSkeleton" in js or "reviewBannerSlot" in js
+    assert "paintReviewSkeleton" in js
     assert "fetchOnce('/domain/version-status')" in js or 'fetchOnce("/domain/version-status")' in js
     assert "Promise.all" in js
     assert "loadReadiness()" in js
     assert "loadTeam()" in js
     # Must not wipe the whole body with one spinner before anything paints
-    assert "Loading review status..." not in js or "reviewBannerSlot" in js
+    assert "Loading review status..." not in js
+    assert "reviewBannerSlot" not in js
     assert "reviewLifecycleSlot" in js
     assert "reviewTimelineSlot" in js
 

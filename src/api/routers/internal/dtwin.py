@@ -1875,6 +1875,24 @@ async def build_objects(
     return data
 
 
+@router.get("/serve/plan")
+async def serve_plan(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Preview the objects the next Serve creates (Publication → Serve card).
+
+    Derived from the persisted serve target; no connection to the backend is
+    opened, so it is safe to call before the version is ever served.
+    """
+    from api.routers.internal._helpers import map_route_errors
+    from back.core.graphdb.serve import ServePlan
+
+    domain = get_domain(session_mgr)
+    with map_route_errors("serve plan", logger):
+        return await run_blocking(ServePlan.for_domain, domain, settings)
+
+
 # ===========================================
 # Knowledge Graph Existence Checks
 # ===========================================

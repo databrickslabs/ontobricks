@@ -383,3 +383,154 @@ Same fix as on 0.9.5 (PR #337), ported to this branch.
 - `uv run --frozen pytest -q tests/units/core/test_task_manager.py` → 61 passed.
 - `uv run --frozen pytest -q -m "not scenario"` → 13646 passed, 336 skipped,
   8 deselected, 1 xfailed.
+
+## Publication Workflow: Workflow / Objects tabs (Objects moved out of Prepare) (2026-12-07)
+
+### Context
+The Objects inventory (physical objects built by the version in its graph
+backend) lived in Graph → Prepare → Objects. It belongs with publication, so
+Context → Publication Workflow now has page tabs: **Workflow** (the previous
+page content) and **Objects** (the moved content). Prepare keeps Prepare | Runs |
+Overrides.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_review.html` — card-integrated
+   `ob-tabs` navigation (`reviewPageTabs`): Workflow tab wraps the previous
+   content (`#reviewBody`), Objects tab includes the moved partial.
+2. `src/front/templates/partials/domain/_domain_review_objects.html` — moved
+   from `partials/dtwin/_build_objects.html`; ids renamed `buildObjects*` →
+   `reviewObjects*`.
+3. `src/front/static/domain/js/domain-review-objects.js` — moved from
+   `static/query/js/query-build-objects.js`; module `ReviewObjectsModule`
+   loads on the Objects tab `shown.bs.tab`.
+4. `src/front/static/domain/js/domain-review.js` — tab logic (`?tab=` URL sync,
+   open from URL on section change, header Refresh hidden on Objects).
+5. `src/front/templates/domain.html` — load `domain-review-objects.js` before
+   `domain-review.js`.
+6. `src/front/templates/partials/dtwin/_query_build.html`,
+   `src/front/templates/dtwin.html`, `src/front/static/domain/js/domain-runs.js`
+   — removed the Objects tab/pane, script tag and tab handling from Prepare.
+7. `tests/units/front/test_review_objects_tab_contract.py` (renamed from
+   `test_build_objects_tab_contract.py`) — contract tests for the new tabs, the
+   moved partial/script, script order and Objects removal from Prepare.
+8. `src/front/templates/partials/layout/help_modal.html`, `docs/user-guide.md`
+   — help and documentation updated.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/templates/partials/domain/_domain_review_objects.html (moved)
+- src/front/static/domain/js/domain-review-objects.js (moved)
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/js/domain-runs.js
+- src/front/templates/domain.html
+- src/front/templates/dtwin.html
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/layout/help_modal.html
+- tests/units/front/test_review_objects_tab_contract.py (renamed)
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario" tests/units/front tests/units/architecture` → 2953 passed, 1 skipped.
+- `uv run --frozen pytest -q -m "not scenario"` → 13682 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publication Workflow: lifecycle actions and discussion in the page header (2026-12-07)
+
+### Context
+The status banner (`reviewBannerSlot`) carried the lifecycle buttons and a
+labelled Discussion button inside the Workflow tab. The actions now live in the
+page header above the tabs, with Submit for review / Publish as the filled
+primary button (right-most) and the discussion as an icon-only button next to
+it. The banner is removed.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_review.html` — header now holds
+   Refresh, the icon-only discussion button (`onto-discuss-btn`,
+   `openDomainDiscussion()`) and the `#reviewActions` slot; removed
+   `#reviewBannerSlot`.
+2. `src/front/static/domain/js/domain-review.js` — removed the status banner and
+   `statusBadge`; `renderReviewActions` fills the header slot; Submit and
+   Publish use `btn-primary` (secondary actions first so the primary stays
+   right-most); action notes (blocked submit, quorum override, sign-off hint)
+   render under the Lifecycle diagram; errors/not-saved states render in the
+   Lifecycle slot and clear the actions.
+3. `src/front/static/domain/css/domain-review.css` — removed the unused
+   `.review-banner*` rules.
+4. `tests/units/front/test_review_progressive_load.py`,
+   `tests/units/front/test_review_objects_tab_contract.py` — updated for the
+   removed slot; new contract tests for the header actions/discussion.
+5. `docs/user-guide.md` — "Your actions" description updated.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/css/domain-review.css
+- tests/units/front/test_review_progressive_load.py
+- tests/units/front/test_review_objects_tab_contract.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13684 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Serve card: backend brand icon and objects the Serve creates (2026-12-07)
+
+### Context
+The Serve card of Context → Publication Workflow showed the target with a
+generic Bootstrap icon and no hint of what a Serve produces. It now shows the
+backend brand mark (the same as the Context → Serve backend cards) and lists the
+objects the next Serve will create, per backend.
+
+### Changes
+1. `src/back/core/graphdb/serve/ServePlan.py` (new) — read-only preview of the
+   objects a Serve creates, derived from the persisted serve target and
+   overrides without opening any backend connection: Lakehouse (in place; Delta
+   `_data` table when materialized; search companions), Lakebase (`_served`
+   pivot, Lakeflow synced table or app-managed served table, reader views,
+   Postgres companions), Neo4j (`_served` pivot, graph in the chosen database).
+   Search-cache switch follows the Serve override, then the domain setting.
+   Re-exported from `back/core/graphdb/serve/__init__.py`.
+2. `src/api/routers/internal/dtwin.py` — `GET /dtwin/serve/plan`.
+3. `src/front/static/domain/js/domain-review-serve.js` — brand icon
+   (`ob-brand-icon`) for the target; "Objects to be created" / "Objects created
+   by this Serve" list (grouped, icon per kind). A failed fetch only hides the list.
+4. `src/front/static/domain/css/domain-review.css` — styles for the list.
+5. Tests: `tests/units/graphdb/serve/test_serve_plan.py`,
+   `tests/units/api/test_serve_plan_endpoint.py`,
+   `tests/units/front/test_review_serve_card_contract.py`.
+6. `docs/user-guide.md` — Serve card description.
+
+### Modified files
+- src/back/core/graphdb/serve/ServePlan.py (new)
+- src/back/core/graphdb/serve/__init__.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/css/domain-review.css
+- tests/units/graphdb/serve/test_serve_plan.py (new)
+- tests/units/api/test_serve_plan_endpoint.py (new)
+- tests/units/front/test_review_serve_card_contract.py (new)
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13700 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publication Workflow: Audit trail moved to the left column (2026-12-07)
+
+### Context
+The Serve card grew with its list of objects, pushing the Audit trail far down
+the right column. The Audit trail now sits at the bottom of the left column,
+under Context access; Serve is alone in the right column.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_review.html` — moved the Audit
+   trail card from the right column to the left column (after Context access).
+2. `tests/units/front/test_review_objects_tab_contract.py` — layout contract test.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_review.html
+- tests/units/front/test_review_objects_tab_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13701 passed, 335 skipped, 8 deselected, 1 xfailed.

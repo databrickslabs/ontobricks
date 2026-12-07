@@ -1,0 +1,51 @@
+{# Context → Publication Workflow → Objects tab: physical objects of the current
+   context version. Work-list template (.ob-filter-bar + .ob-runs-table), like
+   Prepare → Runs. Read-only for everyone; the Drop buttons are rendered by
+   domain-review-objects.js only when GET /dtwin/build/objects reports can_drop
+   (app admins). #}
+<div class="ob-filter-bar">
+    <div class="ob-filter-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="search" class="form-control form-control-sm" id="reviewObjectsFilter"
+               placeholder="Filter objects" aria-label="Filter objects">
+    </div>
+    <span class="ob-runs-count" id="reviewObjectsCount" aria-live="polite"></span>
+    <div class="d-flex align-items-center gap-2 ms-auto">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Group objects by">
+            <input type="radio" class="btn-check" name="reviewObjectsGroupBy" id="reviewObjectsGroupByUsage"
+                   value="usage" autocomplete="off" checked>
+            <label class="btn btn-outline-secondary" for="reviewObjectsGroupByUsage">By usage</label>
+            <input type="radio" class="btn-check" name="reviewObjectsGroupBy" id="reviewObjectsGroupBySource"
+                   value="source" autocomplete="off">
+            <label class="btn btn-outline-secondary" for="reviewObjectsGroupBySource">By source</label>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-danger d-none"
+                id="reviewObjectsDeleteAllBtn"
+                title="Drop every object listed below (admins only)">
+            <i class="bi bi-trash3 me-1"></i>Delete all
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary"
+                id="reviewObjectsReloadBtn" title="Reload the object list">
+            <i class="bi bi-arrow-counterclockwise me-1"></i>Refresh
+        </button>
+    </div>
+</div>
+
+<div id="reviewObjectsLoading" class="text-center py-5 d-none">
+    <div class="spinner-border text-primary" role="status">
+        <span class="visually-hidden">Loading...</span>
+    </div>
+    <p class="text-muted mt-2 small">Loading objects&hellip;</p>
+</div>
+
+<div id="reviewObjectsNotice" class="alert alert-secondary m-3 d-none" role="status">
+    <i class="bi bi-info-circle me-1"></i>
+    <span id="reviewObjectsNoticeMessage">Nothing built yet.</span>
+</div>
+
+<div id="reviewObjectsError" class="alert alert-warning m-3 d-none" role="alert">
+    <i class="bi bi-exclamation-triangle me-1"></i>
+    <span id="reviewObjectsErrorMessage"></span>
+</div>
+
+<div id="reviewObjectsContent" class="d-none"></div>

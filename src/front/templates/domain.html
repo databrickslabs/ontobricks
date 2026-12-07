@@ -137,6 +137,8 @@
 <script src="{{ url_for('static', filename='domain/js/domain-validation.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-review-serve.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-serve.js') }}?v={{ asset_version }}"></script>
+<!-- Objects tab of the Publication Workflow; before domain-review.js so its tab listener exists first -->
+<script src="{{ url_for('static', filename='domain/js/domain-review-objects.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-review.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-actions.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-versions.js') }}?v={{ asset_version }}"></script>

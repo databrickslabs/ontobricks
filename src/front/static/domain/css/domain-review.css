@@ -1,25 +1,5 @@
 /* Context → Validation (review workflow) */
 
-.review-banner {
-    border: 1px solid var(--db-border);
-    border-left-width: 4px;
-    border-radius: var(--db-radius-card);
-    padding: 1rem 1.25rem;
-    background: #fff;
-}
-
-.review-banner-draft {
-    border-left-color: var(--db-text-muted);
-}
-
-.review-banner-inreview {
-    border-left-color: #f0ad4e;
-}
-
-.review-banner-published {
-    border-left-color: var(--db-success);
-}
-
 .review-progress {
     max-width: 420px;
 }
@@ -351,4 +331,13 @@
     border-radius: 6px;
     font-size: 0.85rem;
     color: var(--db-text);
+}
+
+/* Serve card: objects the Serve creates */
+.review-serve-plan > summary {
+    cursor: pointer;
+}
+
+.review-serve-plan-item {
+    padding: 0.1rem 0;
 }

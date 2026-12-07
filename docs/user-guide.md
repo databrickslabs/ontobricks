@@ -1122,7 +1122,7 @@ In both modes `…_overrides` stays a Delta table, so edits, reasoning and cohor
 
 **Cache tab.** The Build page has a **Cache** tab (after Overrides) for Search cache. It shows whether the cache is **On** or **Off**, the state (**Ready** or **Refresh required**), **Cache updated** (last companion rebuild, or the Build that first created them), a strip with the triple count of the **Certified Graph** (mapped data + user edits + derived triples), of the **Original Graph** (mapped data + user edits only, the graph the Explorer shows as *Original Graph*) and of the derived triples (split into Reasoning, Cohorts and Communities). Below it, one row per companion family (adjacency out/in, properties, entity search) with its table, status and row count in a **Certified Graph** column group and an **Original Graph** column group. Use **Activate / deactivate** to open Context Settings → Search cache, and **Refresh cache** (also in the Build page ⋮ menu) to rebuild the companions. Neo4j domains show a notice instead.
 
-**Objects tab.** The Build page has an **Objects** tab (after Cache) listing the physical objects the current context version built in its graph backend: Postgres tables and views plus Unity Catalog sync registrations for Lakebase, Unity Catalog views and tables for the Lakehouse (Delta), the graph and its node/edge counts for Neo4j, and the analytics job output for the version. Everyone with access to the context can read the list. Only app **admins** see the **Drop** buttons and **Delete all** (the drop endpoints are admin-only on the server too). The list is grouped **by usage** by default (Graph data, Inferred, Search cache, Simulations, Analytics, with the same names as the Cache tab) or **by source** with the toggle at the top right (Lakebase (Postgres), Unity Catalog or Neo4j; the analytics output tables are Unity Catalog tables, so they are listed in the Unity Catalog group, last). Within a group, views come before tables and Lakeflow registrations before their source. The workspace-wide lists stay available in Settings → Lakebase / Lakehouse / Neo4j → Objects.
+**Objects tab.** The **Objects** tab of **Context → Publication Workflow** (next to **Workflow**) lists the physical objects the current context version built in its graph backend: Postgres tables and views plus Unity Catalog sync registrations for Lakebase, Unity Catalog views and tables for the Lakehouse (Delta), the graph and its node/edge counts for Neo4j, and the analytics job output for the version. Everyone with access to the context can read the list. Only app **admins** see the **Drop** buttons and **Delete all** (the drop endpoints are admin-only on the server too). The list is grouped **by usage** by default (Graph data, Inferred, Search cache, Simulations, Analytics, with the same names as the Cache tab) or **by source** with the toggle at the top right (Lakebase (Postgres), Unity Catalog or Neo4j; the analytics output tables are Unity Catalog tables, so they are listed in the Unity Catalog group, last). Within a group, views come before tables and Lakeflow registrations before their source. The workspace-wide lists stay available in Settings → Lakebase / Lakehouse / Neo4j → Objects.
 
 **Overrides tab.** The Build page has an **Overrides** tab next to Build and Runs. It breaks down the derived override rows (materialized inferred triples) by origin:
 
@@ -2004,6 +2004,11 @@ so viewers know exactly who to ask to close the domain.
 For a guided, business-user-oriented review on top of the raw lifecycle, OntoBricks adds a
 review workflow that collects reviewer sign-offs and keeps a durable audit trail.
 
+The **Context → Publication Workflow** page has two tabs: **Workflow** (lifecycle, checks,
+access, Serve card and audit trail, described below) and **Objects** (the physical objects the
+version built in its graph backend, moved here from the Prepare page). The tab is kept in the
+URL (`?section=review&tab=objects`).
+
 - **Home → My Tasks** — a cross-domain worklist of the versions that need *you* (shown on
   the home page when you have pending items). Each row shows the domain, version, status,
   sign-off progress, and the action available to you: **Submit for review** (builders/admins,
@@ -2014,8 +2019,12 @@ review workflow that collects reviewer sign-offs and keeps a durable audit trail
   - **Consistency checks** — a soft readiness summary (ontology valid, mapping complete,
     warehouse configured, Knowledge Graph built) with a shortcut to the Cockpit.
     These checks are advisory and never block publishing.
-  - **Your actions** — context-aware buttons: Submit for review, **Approve** / **Request
-    changes** (with an optional comment for the audit trail), Publish, or Reopen.
+  - **Your actions** — context-aware buttons in the page header, above the tabs: Submit for
+    review, **Approve** / **Request changes** (with an optional comment for the audit trail),
+    Publish, or Back to Draft. **Submit for review** and **Publish** are the filled primary
+    button, always right-most; the chat-bubble icon next to them opens the context
+    discussion. Notes that explain a missing action (for example why Submit is blocked, or
+    the admin quorum override) appear under the Lifecycle diagram.
   - **Audit trail** — Context → Governance → Audit trail **Status** tab lists every decision (submitted, approved, changes requested,
     published, reopened) with the actor, timestamp, comment, and the `from → to` status
     snapshot for lifecycle transitions. Ontology and mapping edits live on their own tabs
@@ -2028,7 +2037,11 @@ review workflow that collects reviewer sign-offs and keeps a durable audit trail
 - **Serve (Publish & Serve)** — the graph is always *built* in the Lakehouse. The target
   that receives the graph is chosen on **Context → Serve** (backend, non-secret overrides,
   search cache). The **Serve** card of the Publication page shows that target (read-only,
-  with its icon), the state of the served graph, and a progress bar while the Serve runs:
+  with its brand icon), the state of the served graph, a progress bar while the Serve runs,
+  and the list of the **objects the Serve creates** (before the first Serve: *Objects to be
+  created*; afterwards: *Objects created by this Serve*), grouped by source with their
+  kind (table, view, synced table, graph). The list is a preview derived from the Serve
+  target and the search-cache switch; it never connects to the backend:
   - **Backend** — *Lakehouse (in place)* (default; nothing is copied), *Lakebase* or
     *Neo4j*. Each backend exposes a few **non-secret overrides** (for example the Lakebase
     schema or the Neo4j database name). Credentials are never entered here: they stay in

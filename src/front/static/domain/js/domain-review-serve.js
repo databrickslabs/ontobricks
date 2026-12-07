@@ -4,6 +4,7 @@
  * Shows where the published version is served from (read-only: the target is
  * configured on Context → Serve) and the build status of the served graph:
  * the progress of the running Serve, then the last served time or the error.
+ * Lists the objects the Serve creates (GET /dtwin/serve/plan) under the target.
  * Also hosts the Refresh serve action.
  *
  * Exposes window.ReviewServe: render(detail, ctx), watch(ctx), stateBadge(serve).
@@ -11,12 +12,15 @@
 (function () {
     'use strict';
 
-    // Serve targets, shown read-only in the card (icons: Bootstrap Icons).
+    // Serve targets, shown read-only in the card with their brand icon (same marks as Context → Serve).
     const TARGETS = {
-        lakehouse: { label: 'Lakehouse', icon: 'bricks' },
-        lakebase: { label: 'Lakebase', icon: 'database' },
-        neo4j: { label: 'Neo4j', icon: 'diagram-3' },
+        lakehouse: { label: 'Lakehouse', brand: 'lakehouse' },
+        lakebase: { label: 'Lakebase', brand: 'postgresql' },
+        neo4j: { label: 'Neo4j', brand: 'neo4j' },
     };
+    // Bootstrap icon per kind of object the Serve creates.
+    const KIND_ICONS = { table: 'table', view: 'eye', sync: 'arrow-repeat', graph: 'diagram-3' };
+    const PLAN_ENDPOINT = '/dtwin/serve/plan';
 
     const POLL_MS = 3000;
     const POLL_MAX = 600; // ~30 minutes
@@ -43,7 +47,50 @@
     function targetHtml(backend) {
         const t = TARGETS[backend];
         if (!t) return '<span class="fw-medium">' + esc(backend || 'Not configured') + '</span>';
-        return '<span class="fw-medium"><i class="bi bi-' + t.icon + ' me-1"></i>' + esc(t.label) + '</span>';
+        return '<span class="fw-medium"><span class="ob-brand-icon ob-icon-' + t.brand +
+            ' me-1" aria-hidden="true"></span>' + esc(t.label) + '</span>';
+    }
+
+    function planItemHtml(item) {
+        const icon = KIND_ICONS[item.kind] || 'dot';
+        return '<li class="review-serve-plan-item d-flex align-items-baseline gap-2">' +
+            '<i class="bi bi-' + icon + ' text-muted" title="' + esc(item.kind) + '"></i>' +
+            '<span class="font-monospace text-break">' + esc(item.name) + '</span>' +
+            (item.detail ? '<span class="text-muted">' + esc(item.detail) + '</span>' : '') +
+            '</li>';
+    }
+
+    /** Objects the Serve creates, grouped by source (Unity Catalog, Postgres, Neo4j…). */
+    function planHtml(plan, online) {
+        const groups = (plan && plan.groups) || [];
+        const count = groups.reduce((n, g) => n + g.items.length, 0);
+        if (!count) {
+            return plan && plan.message
+                ? '<div class="small text-muted mt-3">' + esc(plan.message) + '</div>' : '';
+        }
+        const title = online ? 'Objects created by this Serve' : 'Objects to be created';
+        const body = groups.map((g) =>
+            '<div class="review-serve-plan-group mt-2">' +
+            '<div class="small fw-medium">' + esc(g.title) +
+            (g.location ? ' <span class="text-muted fw-normal font-monospace">' + esc(g.location) + '</span>' : '') +
+            '</div><ul class="list-unstyled small mb-0">' + g.items.map(planItemHtml).join('') + '</ul></div>'
+        ).join('');
+        return '<details class="review-serve-plan mt-3" open>' +
+            '<summary class="small fw-medium"><i class="bi bi-box-seam me-1"></i>' + esc(title) +
+            ' <span class="badge text-bg-light border">' + count + '</span></summary>' + body + '</details>';
+    }
+
+    /** Fill the plan slot; a failure only hides the list, never the card. */
+    async function loadPlan(online) {
+        const slot = document.getElementById('reviewServePlanSlot');
+        if (!slot) return;
+        try {
+            const r = await fetch(PLAN_ENDPOINT, { credentials: 'same-origin' });
+            const d = await r.json();
+            slot.innerHTML = d.success ? planHtml(d, online) : '';
+        } catch (e) {
+            slot.innerHTML = '';
+        }
     }
 
     /** Paint the build progress of the running Serve (bar + current step). */
@@ -106,12 +153,14 @@
             body += '<div class="alert alert-warning small mt-2 py-2 mb-0">The serve was interrupted (the app restarted). ' +
                 (detail.status === 'IN-REVIEW' ? 'Publish again to retry.' : 'Refresh the serve to retry.') + '</div>';
         }
+        body += '<div id="reviewServePlanSlot"></div>';
         if (a.can_serve_refresh) {
-            body += '<div class="mt-2"><button type="button" class="btn btn-sm btn-outline-primary" id="btnServeRefresh">' +
+            body += '<div class="mt-3"><button type="button" class="btn btn-sm btn-outline-primary" id="btnServeRefresh">' +
                 '<i class="bi bi-arrow-repeat me-1"></i>Refresh serve</button></div>';
         }
         slot.innerHTML = body;
         document.getElementById('btnServeRefresh')?.addEventListener('click', refresh);
+        loadPlan(serve.status === 'online');
 
         if (running) {
             paintProgress(null);

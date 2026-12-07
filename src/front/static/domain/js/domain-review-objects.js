@@ -1,5 +1,6 @@
 /**
- * Build page → Objects tab: physical objects of the current context version.
+ * Context → Publication Workflow → Objects tab: physical objects of the
+ * current context version.
  *
  * Loads `/dtwin/build/objects` (already scoped to the current version and to
  * the backend it uses) and renders one table per group. Every item carries a
@@ -7,13 +8,13 @@
  * module has no per-backend logic. Drop buttons only appear when the server
  * reports `can_drop` (app admins); the drop endpoints are admin-only anyway.
  */
-const BuildObjectsModule = (() => {
+const ReviewObjectsModule = (() => {
     const ENDPOINT = '/dtwin/build/objects';
     const STATE_IDS = [
-        'buildObjectsLoading',
-        'buildObjectsNotice',
-        'buildObjectsError',
-        'buildObjectsContent',
+        'reviewObjectsLoading',
+        'reviewObjectsNotice',
+        'reviewObjectsError',
+        'reviewObjectsContent',
     ];
     const DROP_ENDPOINTS = {
         uc: '/settings/graph-engine/drop-uc-object',
@@ -40,11 +41,11 @@ const BuildObjectsModule = (() => {
 
     function setBusy(isBusy) {
         busy = isBusy;
-        ['buildObjectsReloadBtn', 'buildObjectsDeleteAllBtn'].forEach((id) => {
+        ['reviewObjectsReloadBtn', 'reviewObjectsDeleteAllBtn'].forEach((id) => {
             const btn = el(id);
             if (btn) btn.disabled = isBusy;
         });
-        document.querySelectorAll('.js-build-object-drop').forEach((btn) => {
+        document.querySelectorAll('.js-review-object-drop').forEach((btn) => {
             btn.disabled = isBusy;
         });
     }
@@ -70,7 +71,7 @@ const BuildObjectsModule = (() => {
     }
 
     function dropButton(item) {
-        const btn = node('button', 'btn btn-outline-danger btn-sm py-0 px-2 js-build-object-drop');
+        const btn = node('button', 'btn btn-outline-danger btn-sm py-0 px-2 js-review-object-drop');
         btn.type = 'button';
         btn.title = `Drop ${item.kind} ${item.name}`;
         btn.innerHTML = '<i class="bi bi-trash3"></i>';
@@ -195,7 +196,7 @@ const BuildObjectsModule = (() => {
     }
 
     function clearContent() {
-        el('buildObjectsContent').textContent = '';
+        el('reviewObjectsContent').textContent = '';
         applyFilter();
     }
 
@@ -208,29 +209,29 @@ const BuildObjectsModule = (() => {
         };
         const count = allItems().length;
         const hasProblem = current.groups.some((group) => group.error);
-        const deleteAll = el('buildObjectsDeleteAllBtn');
+        const deleteAll = el('reviewObjectsDeleteAllBtn');
         if (deleteAll) deleteAll.classList.toggle('d-none', !(current.can_drop && count));
 
         if (data.message || (!count && !hasProblem)) {
-            el('buildObjectsNoticeMessage').textContent = data.message
-                || 'Nothing built yet. Run Build to create the graph objects.';
+            el('reviewObjectsNoticeMessage').textContent = data.message
+                || 'Nothing built yet. Run Prepare to create the graph objects.';
             clearContent();
-            showOnly('buildObjectsNotice');
+            showOnly('reviewObjectsNotice');
             return;
         }
-        const content = el('buildObjectsContent');
+        const content = el('reviewObjectsContent');
         content.textContent = '';
         content.appendChild(groupBy === 'usage'
             ? renderByUsage(current.can_drop)
             : renderBySource(current.can_drop));
         applyFilter();
-        showOnly('buildObjectsContent');
+        showOnly('reviewObjectsContent');
     }
 
     async function load() {
         if (busy) return;
         setBusy(true);
-        showOnly('buildObjectsLoading');
+        showOnly('reviewObjectsLoading');
         try {
             const response = await fetch(ENDPOINT, { method: 'GET', credentials: 'include' });
             const data = await response.json();
@@ -239,9 +240,9 @@ const BuildObjectsModule = (() => {
             }
             render(data);
         } catch (error) {
-            el('buildObjectsErrorMessage').textContent = error.message || 'Could not load objects';
+            el('reviewObjectsErrorMessage').textContent = error.message || 'Could not load objects';
             clearContent();
-            showOnly('buildObjectsError');
+            showOnly('reviewObjectsError');
         } finally {
             setBusy(false);
         }
@@ -307,17 +308,17 @@ const BuildObjectsModule = (() => {
         // The content wrapper holds one table per group/bucket; the filter
         // matches every row across them.
         listFilter = window.ObListFilter.bind(
-            el('buildObjectsFilter'), el('buildObjectsContent'), el('buildObjectsCount'), 'object'
+            el('reviewObjectsFilter'), el('reviewObjectsContent'), el('reviewObjectsCount'), 'object'
         );
-        const tabBtn = el('buildTabObjectsBtn');
+        const tabBtn = el('reviewTabObjectsBtn');
         if (tabBtn) tabBtn.addEventListener('shown.bs.tab', load);
-        const reloadBtn = el('buildObjectsReloadBtn');
+        const reloadBtn = el('reviewObjectsReloadBtn');
         if (reloadBtn) reloadBtn.addEventListener('click', load);
-        const deleteAll = el('buildObjectsDeleteAllBtn');
+        const deleteAll = el('reviewObjectsDeleteAllBtn');
         if (deleteAll) {
             deleteAll.addEventListener('click', () => confirmAndDrop(allItems(), 'this context version'));
         }
-        document.querySelectorAll('input[name="buildObjectsGroupBy"]').forEach((input) => {
+        document.querySelectorAll('input[name="reviewObjectsGroupBy"]').forEach((input) => {
             input.addEventListener('change', () => {
                 if (!input.checked) return;
                 groupBy = input.value;
@@ -329,5 +330,5 @@ const BuildObjectsModule = (() => {
     return { init, load, render };
 })();
 
-window.BuildObjectsModule = BuildObjectsModule;
-document.addEventListener('DOMContentLoaded', () => BuildObjectsModule.init());
+window.ReviewObjectsModule = ReviewObjectsModule;
+document.addEventListener('DOMContentLoaded', () => ReviewObjectsModule.init());

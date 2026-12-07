@@ -229,11 +229,11 @@ function showAnalyticsRunDetails(idx) {
 
 window.showAnalyticsRunDetails = showAnalyticsRunDetails;
 
-// ---- Prepare page tabs (Prepare | Runs | Overrides | Objects) --------------------
+// ---- Prepare page tabs (Prepare | Runs | Overrides) -------------------------------
 // Header actions (Refresh / Purge / Prepare) stay visible on every tab.
 
 function _normalizeBuildPageTab(tab) {
-    if (tab === 'runs' || tab === 'inferred' || tab === 'objects') return tab;
+    if (tab === 'runs' || tab === 'inferred') return tab;
     return 'build';
 }
 
@@ -261,7 +261,6 @@ function _showBuildPageTab(name) {
     const btnId = ({
         runs: 'buildTabRunsBtn',
         inferred: 'buildTabInferredBtn',
-        objects: 'buildTabObjectsBtn',
         build: 'buildTabBuildBtn',
     })[tab];
     const btn = document.getElementById(btnId);
@@ -281,9 +280,6 @@ function _initBuildPageTabs() {
     );
     document.getElementById('buildTabInferredBtn')?.addEventListener(
         'shown.bs.tab', () => _syncBuildPageTab('inferred'),
-    );
-    document.getElementById('buildTabObjectsBtn')?.addEventListener(
-        'shown.bs.tab', () => _syncBuildPageTab('objects'),
     );
 }
 
