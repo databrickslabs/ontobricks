@@ -3338,25 +3338,36 @@ var SigmaGraph = (function () {
             var matchType = isFullUri ? 'exact' : 'contains';
             var field = isFullUri ? 'id' : 'any';
             var filterInput = document.getElementById('sgFilterValue');
-            if (filterInput) filterInput.value = searchValue;
             var matchSel = document.getElementById('sgFilterMatchType');
-            if (matchSel) matchSel.value = matchType;
             _showGraphLoading('Searching…');
 
-            try {
-                var previewResp = await _fetchWithTimeout('/dtwin/sync/filter', {
+            async function _previewSeeds(field, matchType, value, entityType) {
+                if (filterInput) filterInput.value = value;
+                if (matchSel) matchSel.value = matchType;
+                var resp = await _fetchWithTimeout('/dtwin/sync/filter', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(_withGraphSource({
                         phase: 'preview',
-                        entity_type: '',
+                        entity_type: entityType || '',
                         field: field,
                         match_type: matchType,
-                        value: searchValue,
+                        value: value,
                     })),
                     credentials: 'same-origin'
                 }, 45000, 'Search request timed out');
-                var previewData = await _parseJsonResponse(previewResp, 'Search request failed');
+                return _parseJsonResponse(resp, 'Search request failed');
+            }
+
+            try {
+                var previewData = await _previewSeeds(field, matchType, searchValue, '');
+                if (isFullUri && previewData.success && !(previewData.seeds || []).length) {
+                    // A bridge jump builds "<class URI>#<id>", which is not the
+                    // instance IRI minted in the target graph ({base}{Class}/{id}):
+                    // fall back to the id, narrowed to the class when the URI names it.
+                    var viaClass = /#([^#/]+)#[^#]+$/.exec(uri);
+                    previewData = await _previewSeeds('any', 'contains', localName, viaClass ? viaClass[1] : '');
+                }
 
                 if (!previewData.success || !(previewData.seeds || []).length) {
                     _hideGraphLoading();
@@ -3379,7 +3390,9 @@ var SigmaGraph = (function () {
                             var nodeUri = (attrs._data && attrs._data.uri) ? attrs._data.uri : '';
                             if (nodeUri === uri) { found = nodeId; return; }
                             var label = (attrs._data && attrs._data.label) ? attrs._data.label : (attrs.label || '');
-                            if (label.toLowerCase() === localName.toLowerCase() || nodeId.toLowerCase() === localName.toLowerCase()) {
+                            var lowId = nodeId.toLowerCase();
+                            var lowName = localName.toLowerCase();
+                            if (label.toLowerCase() === lowName || lowId === lowName || lowId.endsWith('/' + lowName)) {
                                 found = nodeId;
                             }
                         });

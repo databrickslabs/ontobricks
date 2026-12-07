@@ -1478,3 +1478,25 @@ only carries the label its author gave it, so both places read
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
 1 xfailed.
+
+## Bridge jump finds the target entity (id fallback)
+
+### Context
+Following a bridge (Finance Customer to contactcenter Customer) opened the
+target Graph Explorer with the search field filled with
+`<target class URI>#<id>` (e.g. `.../ContactCenter#Customer#CUST0000102`) and
+no result: that is an exact search on an IRI that does not exist, since
+instances are minted as `{base}{Class}/{id}`.
+
+### Changes
+1. `src/front/static/query/js/query-sigmagraph.js` - `focusEntityByUri`: when
+   the exact IRI search returns nothing, it retries with a "contains" search on
+   the id, narrowed to the class named in the `<class URI>#<id>` form, and
+   selects the node whose IRI ends with `/<id>`.
+
+### Modified files
+- src/front/static/query/js/query-sigmagraph.js
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
+1 xfailed.
