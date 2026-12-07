@@ -46,13 +46,16 @@ const InferencePurgeModule = {
                 credentials: 'include',
             });
             const data = await response.json();
-            if (!response.ok || !data.success) {
+            if (!response.ok || !data.success || !data.task_id) {
                 throw new Error(data.message || 'Purge failed');
             }
+            if (typeof refreshTasks === 'function') refreshTasks();
+            const task = await waitForTask(data.task_id);
+            const purged = (task.result && task.result.purged_count) || 0;
             this._clearReasoningResult();
             this._publishCount(0);
             showNotification(
-                `Purged ${data.purged_count || 0} derived overrides.`,
+                `Purged ${Number(purged).toLocaleString()} derived overrides.`,
                 'success'
             );
             if (typeof checkTripleStoreStatus === 'function') {

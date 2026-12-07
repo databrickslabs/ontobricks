@@ -2874,6 +2874,16 @@ GET /dtwin/reasoning/inferred
 }
 ```
 
+#### Purge Overrides
+
+```http
+DELETE /dtwin/reasoning/inferred
+```
+
+Starts a background task that deletes the derived overrides (reasoning, cohorts,
+communities); mapped source triples and user overrides are kept. Returns a
+`task_id`; the completed task's `result` is `{"graph_name", "purged_count"}`.
+
 ---
 
 ### GraphQL Endpoints

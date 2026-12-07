@@ -95,3 +95,9 @@ def test_confirmation_loads_and_names_combined_materialized_count():
 def test_dtwin_loads_shared_purge_script_once():
     html = _read("src/front/templates/dtwin.html")
     assert html.count("query/js/query-purge-inferences.js") == 1
+
+
+def test_purge_waits_for_its_background_task():
+    js = _read("src/front/static/query/js/query-purge-inferences.js")
+    assert "waitForTask(data.task_id)" in js
+    assert "task.result" in js

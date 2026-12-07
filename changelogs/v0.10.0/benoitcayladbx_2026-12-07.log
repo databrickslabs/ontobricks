@@ -230,3 +230,54 @@ raised. Materialize already used the write store (build warehouse).
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13652 passed, 335 skipped,
 8 deselected, 1 xfailed.
+
+## Run the overrides purge as a background task
+
+### Context
+Purge overrides cleared the derived rows and rebuilt the graph-index
+companions inside the HTTP request, which could take tens of seconds. Like
+Materialize and Refresh cache, it now runs as a TaskManager task that shows up
+in the task tracker.
+
+### Changes
+1. `src/back/objects/digitaltwin/TwinBackgroundTasks.py` - new
+   `run_purge_overrides_task`: opens the write store (`for_write=True`), purges
+   the derived overrides and completes with
+   `result = {graph_name, purged_count}`; an unsafe backend, a missing backend
+   or a warehouse error fails the task with its message.
+2. `src/back/objects/digitaltwin/DigitalTwin.py` - one-line delegator.
+3. `src/api/routers/internal/dtwin.py` - `DELETE /dtwin/reasoning/inferred`
+   creates a `purge_overrides` task, starts it on a thread over a
+   `DomainSnapshot` and returns its `task_id`. `_require_graph_store` loses the
+   `for_write` keyword added earlier today (no caller left).
+4. `src/back/objects/digitaltwin/TwinGraphAccess.py` - `require_graph_store`
+   back to its read-only signature.
+5. `src/front/static/query/js/query-purge-inferences.js` - refreshes the task
+   tracker, waits for the task (`waitForTask`) and reports
+   `task.result.purged_count`.
+6. Tests: `tests/units/dtwin/test_purge_materialized_inferences.py` (route
+   starts the task; runner uses the write store, reports the count, fails on
+   unsafe / missing backend and warehouse errors),
+   `tests/units/front/test_purge_inferences_ui.py` (the UI waits for the task),
+   `tests/units/graphdb/test_graph_access_twin_helpers.py` (lookups back to
+   two arguments).
+7. Docs: `docs/api.md` (Purge Overrides endpoint), `docs/architecture.md`
+   (DELETE contract).
+
+### Modified files
+- src/back/objects/digitaltwin/TwinBackgroundTasks.py
+- src/back/objects/digitaltwin/DigitalTwin.py
+- src/back/objects/digitaltwin/TwinGraphAccess.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/query/js/query-purge-inferences.js
+- tests/units/dtwin/test_purge_materialized_inferences.py
+- tests/units/front/test_purge_inferences_ui.py
+- tests/units/graphdb/test_graph_access_twin_helpers.py
+- docs/api.md
+- docs/architecture.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13655 passed, 335 skipped,
+8 deselected, 1 xfailed.
+

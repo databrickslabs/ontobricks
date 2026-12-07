@@ -1236,9 +1236,9 @@ async def cohort_json_body(request: Request) -> dict:
     return data
 
 
-def _require_graph_store(domain, settings, *, for_write: bool = False):
+def _require_graph_store(domain, settings):
     return TwinGraphAccess.require_graph_store(
-        domain, settings, get_store=get_graphdb, for_write=for_write
+        domain, settings, get_store=get_graphdb
     )
 
 
@@ -2191,25 +2191,27 @@ async def purge_materialized_inferences(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Purge generated graph triples without modifying mapped source data."""
-    domain = get_domain(session_mgr)
-    store = _require_graph_store(domain, settings, for_write=True)
-    graph_name = effective_graph_name(domain)
-    try:
-        purged_count = await run_blocking(
-            store.purge_materialized_triples,
-            graph_name,
-        )
-    except NotImplementedError as exc:
-        raise InfrastructureError(
-            "The active graph backend cannot safely purge overrides",
-            detail=str(exc),
-        ) from exc
-    return {
-        "success": True,
-        "graph_name": graph_name,
-        "purged_count": purged_count,
-    }
+    """Start a task purging the derived overrides; mapped source data is kept."""
+    import threading
+
+    from back.core.task_manager import get_task_manager
+
+    domain_snap = DomainSnapshot(get_domain(session_mgr))
+    tm = get_task_manager()
+    task = tm.create_task(
+        name="Purge Overrides",
+        task_type="purge_overrides",
+        steps=[
+            {"name": "open", "description": "Opening graph backend"},
+            {"name": "purge", "description": "Purging derived overrides"},
+        ],
+    )
+
+    def run_purge():
+        DigitalTwin.run_purge_overrides_task(tm, task.id, settings, domain_snap)
+
+    threading.Thread(target=run_purge, daemon=True).start()
+    return {"success": True, "task_id": task.id, "message": "Overrides purge started"}
 
 
 @router.get("/reasoning/inferred")

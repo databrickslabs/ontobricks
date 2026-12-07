@@ -2943,6 +2943,11 @@ storage.
 serializing inferred triples. The nested `reasoning.inferred_count` and empty
 `reasoning.inferred_triples` fields remain for compatibility.
 
+`DELETE /dtwin/reasoning/inferred` (Purge overrides) starts a `purge_overrides`
+background task and returns its `task_id`; the task runs on the write store
+(build warehouse — a Lakehouse/RT read warehouse rejects DML) and completes with
+`result = {graph_name, purged_count}`.
+
 #### 4.5 Settings / Teams / Help
 
 | UI Feature | Endpoint(s) | Wrapper | Engine |

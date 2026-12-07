@@ -300,6 +300,14 @@ class DigitalTwin:
         )
 
     @staticmethod
+    def run_purge_overrides_task(
+        tm, task_id: str, settings, domain_snap: DomainSnapshot
+    ) -> None:
+        return TwinBackgroundTasks.run_purge_overrides_task(
+            tm, task_id, settings, domain_snap
+        )
+
+    @staticmethod
     def run_data_quality_task(
         tm,
         task_id: str,
