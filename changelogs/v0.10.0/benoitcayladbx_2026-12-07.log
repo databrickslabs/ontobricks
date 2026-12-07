@@ -1455,3 +1455,26 @@ session with the registry copy, silently dropping the edits.
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
 1 xfailed.
+
+## Inherited bridges no longer get a "Via <source>" label
+
+### Context
+In the Graph Explorer, the right-click menu listed an inherited bridge as
+"Via MasterOntology" (a label invented by the inheritance), while the side panel
+showed the clearer "<target class> - <target context>". An inherited bridge now
+only carries the label its author gave it, so both places read
+"Customer - contactcenter" by default.
+
+### Changes
+1. `src/back/objects/digitaltwin/node/NodeBridgeRegistry.py` - `inherited` keeps
+   the authored label (empty when none) instead of falling back to
+   `Via <source>`.
+2. `tests/units/dtwin/test_reference_bridge.py` - expects the empty label.
+
+### Modified files
+- src/back/objects/digitaltwin/node/NodeBridgeRegistry.py
+- tests/units/dtwin/test_reference_bridge.py
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
+1 xfailed.

@@ -115,7 +115,7 @@ class NodeBridgeRegistry:
                     "target_domain": target,
                     "target_class_name": b.get("target_class_name", ""),
                     "target_class_uri": b.get("target_class_uri", ""),
-                    "label": b.get("label") or f"Via {source}",
+                    "label": b.get("label", ""),
                     "inherited": True,
                     "inherited_from": source,
                 }

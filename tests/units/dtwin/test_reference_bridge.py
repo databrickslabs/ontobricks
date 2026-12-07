@@ -120,7 +120,8 @@ class TestInheritedBridges:
         assert bridge["target_class_name"] == "Customer"
         assert bridge["inherited"] is True
         assert bridge["inherited_from"] == "Sales"
-        assert bridge["label"] == "Via Sales"
+        # No invented label: the UIs then show "<class> — <context>".
+        assert bridge["label"] == ""
 
     def test_authored_label_is_kept(self):
         [bridge] = self._inherit([_source_bridge(label="Support profile")])
