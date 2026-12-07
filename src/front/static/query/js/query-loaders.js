@@ -139,6 +139,7 @@ async function loadOntologyClasses() {
                     if (localPart) ontologyClasses[localPart.toLowerCase()] = classInfo;
                 }
             }
+            if (allClasses.some(c => c.reference)) await mergeInheritedBridges();
             console.log('Loaded ontology classes:', Object.keys(ontologyClasses).length, 'keys for', (data.config.classes || []).length, 'classes');
 
             // Load properties (for label lookup in the graph viewer)
@@ -158,6 +159,25 @@ async function loadOntologyClasses() {
         }
     } catch (error) {
         console.log('No ontology classes loaded:', error.message);
+    }
+}
+
+// Reference classes also carry the bridges their source context declared on
+// the entity. They are derived server-side and never part of the ontology.
+async function mergeInheritedBridges() {
+    try {
+        const resp = await fetch('/ontology/bridges/inherited', { credentials: 'same-origin' });
+        const data = await resp.json();
+        if (!data || !data.success) return;
+        for (const [name, extra] of Object.entries(data.classes || {})) {
+            const classInfo = ontologyClasses[name.toLowerCase()];
+            if (!classInfo || !extra.length) continue;
+            const key = b => `${b.target_domain || b.target_project || ''}|${b.target_class_name || ''}`;
+            const seen = new Set(classInfo.bridges.map(key));
+            classInfo.bridges = classInfo.bridges.concat(extra.filter(b => !seen.has(key(b))));
+        }
+    } catch (error) {
+        console.log('No inherited bridges loaded:', error.message);
     }
 }
 

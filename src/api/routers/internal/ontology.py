@@ -1973,6 +1973,27 @@ async def list_bridge_domains(
         return {"success": True, "domains": domains, "projects": domains}
 
 
+@router.get("/bridges/inherited")
+async def list_inherited_bridges(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """``{class_name: bridges}`` the reference classes inherit from their source context."""
+    with map_route_errors("Listing inherited bridges failed", logger):
+        from back.objects.digitaltwin import NodeBridgeRegistry
+        from back.core.helpers import run_blocking
+
+        domain = get_domain(session_mgr)
+        inherited = await run_blocking(
+            NodeBridgeRegistry.for_classes,
+            domain.get_classes() or [],
+            domain.domain_folder or "",
+            session_mgr=session_mgr,
+            settings=settings,
+        )
+        return {"success": True, "classes": inherited}
+
+
 @router.get("/bridges/domains/{domain_name}/classes")
 async def list_bridge_domain_classes(
     domain_name: str,

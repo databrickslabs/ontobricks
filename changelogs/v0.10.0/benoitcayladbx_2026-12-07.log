@@ -1369,3 +1369,29 @@ overlay helpers moved from `ReviewService` to `ServePublication`.
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13810 passed, 338 skipped, 1 xfailed (incl.
 architecture size budgets).
+
+## Graph Explorer shows the inherited bridges of reference entities
+
+### Context
+The Graph Explorer (dtwin page) builds its entity bridge list from the raw
+`/ontology/load` classes, so the bridges a reference class inherits from its
+source context (previous section) never reached it. Inherited bridges are
+derived and must not enter the authoring payload (they would be saved back
+into the ontology), so the Explorer fetches them separately.
+
+### Changes
+1. `src/api/routers/internal/ontology.py` - new `GET /ontology/bridges/inherited`
+   returning `{class_name: bridges}` for the loaded context's reference classes
+   (`NodeBridgeRegistry.for_classes`).
+2. `src/front/static/query/js/query-loaders.js` - `mergeInheritedBridges()`
+   merges them into the class info (deduped by target context + class) when
+   the ontology has reference classes; the node panel and context menu then
+   list them with the authored bridges.
+
+### Modified files
+- src/api/routers/internal/ontology.py
+- src/front/static/query/js/query-loaders.js
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13810 passed, 338 skipped,
+1 xfailed.
