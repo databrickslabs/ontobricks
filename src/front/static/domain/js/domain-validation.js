@@ -249,7 +249,7 @@ function updateHealthBanner(data) {
     if (!hasWarehouse) issues.push('SQL Warehouse not configured');
     if (!data.ontology_valid) issues.push('Ontology invalid');
     if (!data.mapping_valid) issues.push('Mapping incomplete');
-    if (dtwin.indicator === 'red') issues.push('Knowledge Graph not built');
+    if (dtwin.indicator === 'red') issues.push('Knowledge Graph not prepared');
     else if (dtwin.indicator === 'orange') issues.push('Knowledge Graph partially ready');
 
     if (!data.ontology_valid || !data.mapping_valid || !hasWarehouse) {
@@ -315,7 +315,7 @@ function updateDtwinTile(data) {
     } else if (dt.indicator === 'orange') {
         setTile('dtwinTile', 'warning', 'Partially ready');
     } else {
-        setTile('dtwinTile', 'danger', 'Not built');
+        setTile('dtwinTile', 'danger', 'Not prepared');
     }
 }
 
@@ -572,7 +572,7 @@ function updateDtwinCard(data) {
     } else {
         card.className = 'card validation-detail-card mb-4 validation-card-invalid';
         badge.className = 'badge bg-danger';
-        badge.textContent = 'Not Built';
+        badge.textContent = 'Not Prepared';
     }
 
     // Rebuild warning

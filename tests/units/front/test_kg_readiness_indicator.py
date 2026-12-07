@@ -44,7 +44,7 @@ def test_update_kg_ready_indicators_covers_three_states():
     assert "function updateKgReadyIndicators()" in js
     assert "Building…" in js
     assert "Graph ready" in js
-    assert "Graph not built" in js
+    assert "Graph not prepared" in js
     assert "kg-go-build-btn" in js
     # Badge updater also drives the blocking page gate.
     assert "updateKgGates()" in js
@@ -143,7 +143,7 @@ def test_ready_badge_has_high_contrast_classes_and_visible_icon():
 class TestAnUnreachableEngineIsNotAMissingGraph:
     """`has_data` is tri-state; null means "we could not check".
 
-    Reporting that as "Graph not built" is what showed the badge on Analytics
+    Reporting that as "Graph not prepared" is what showed the badge on Analytics
     while the Build page listed the graph as present.
     """
 
@@ -163,7 +163,7 @@ class TestAnUnreachableEngineIsNotAMissingGraph:
         body = body[: body.index("\n}")]
         branch = "} else if (tripleStoreStatusUnknown) {"
         assert branch in body
-        assert body.index(branch) < body.index("Graph not built")
+        assert body.index(branch) < body.index("Graph not prepared")
 
     def test_the_unknown_state_does_not_offer_a_rebuild(self):
         """A connection blip must not invite a needless rebuild."""

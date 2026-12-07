@@ -634,17 +634,21 @@ window.AutoAssignModule = {
         let totalAttributes = 0;
         let mappedAttributes = 0;
         let excludedAttrCount = 0;
+        // Attributes of excluded entities count as excluded too.
+        for (const cls of allClasses) {
+            if (!cls.excluded) continue;
+            excludedAttrCount += (cls.dataProperties || []).filter(dp => dp.name || dp.localName).length;
+        }
         for (const cls of classes) {
             const dataProps = cls.dataProperties || [];
             if (dataProps.length === 0) continue;
             const em = mappingByClass[cls.uri] || {};
             const attrMap = em.attribute_mappings || {};
             const exclAttrs = new Set(em.excluded_attributes || []);
-            excludedAttrCount += exclAttrs.size;
             for (const dp of dataProps) {
                 const name = dp.name || dp.localName || '';
                 if (!name) continue;
-                if (exclAttrs.has(name)) continue;  // excluded — don't count in total
+                if (exclAttrs.has(name)) { excludedAttrCount++; continue; }  // excluded — don't count in total
                 totalAttributes++;
                 if (attrMap[name]) mappedAttributes++;
             }

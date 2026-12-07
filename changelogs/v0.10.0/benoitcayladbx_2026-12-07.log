@@ -1134,3 +1134,81 @@ On the Prepare → Informations tab, the Lakehouse variant of the loading state 
 ### Tests
 - Browser check (Playwright): forcing the loading state shows the spinner above "Loading graph information..."; no page errors.
 - `uv run --frozen pytest -q -m "not scenario"` → 13783 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Attributes Mapped tile: report excluded attributes
+
+### Context
+On Digital Twin > Build > Informations, the "Attributes Mapped" tile showed a
+percentage without any "· N excl." badge, unlike Entities and Relationships,
+even when attributes were excluded (attributes of excluded entities were
+silently dropped from the count).
+
+### Changes
+1. `src/front/static/global/js/mapping-information.js` - the excluded-attribute
+   count now includes all attributes of excluded entities, plus the
+   `excluded_attributes` of active entities (counted per matching ontology
+   attribute), and is rendered as "· N excl." like the other tiles.
+2. `src/front/static/mapping/js/mapping-autoassign.js` - same counting in the
+   Auto-Map modal tiles.
+
+### Modified files
+- src/front/static/global/js/mapping-information.js
+- src/front/static/mapping/js/mapping-autoassign.js
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: 13786 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Graph status wording: "not built" -> "not prepared"
+
+### Context
+The Build tab is now called Prepare, but the Knowledge Graph status badges
+still read "Graph not built" (and the matching button said "Go to Prepare").
+The user-facing graph state labels are aligned on "prepared".
+
+### Changes
+1. `src/front/static/query/js/query-sync.js` - KG sub-page badge (Overview,
+   Explorer, Chat, ...) now reads "Graph not prepared"; Neo4j "Exists" badge
+   reads "Not prepared"; button label and comment aligned on "Prepare".
+2. `src/front/static/domain/js/domain-validation.js` - validation issue
+   "Knowledge Graph not prepared", Digital Twin tile "Not prepared", and
+   validation card "Not Prepared".
+3. `src/front/templates/partials/dtwin/_kg_status_indicator.html` - template
+   comment aligned.
+4. `tests/units/front/test_kg_readiness_indicator.py` and
+   `tests/units/dtwin/test_graph_status_probe_failure.py` - assertions and
+   docstring updated to the new wording.
+5. `docs/user-guide.md`, `docs/intelligence.md` - badge wording and
+   "Go to Prepare" shortcut.
+
+### Modified files
+- src/front/static/query/js/query-sync.js
+- src/front/static/domain/js/domain-validation.js
+- src/front/templates/partials/dtwin/_kg_status_indicator.html
+- tests/units/front/test_kg_readiness_indicator.py
+- tests/units/dtwin/test_graph_status_probe_failure.py
+- docs/user-guide.md
+- docs/intelligence.md
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: all passing (13786 passed, 338 skipped, 8 deselected, 1 xfailed).
+
+## Informations tab: "Mapping in progress" while all mappings are green
+
+### Context
+The Informations tab reported "Mapping in progress. Still need: N attributes"
+while the graph showed every entity as mapped. The JS completeness count
+included reference (virtual) entities, whose attributes are mapped in their
+source context. The backend completeness check (`Mapping.py`, unmapped
+attributes) and the Auto-Map modal already skip them.
+
+### Changes
+1. `src/front/static/global/js/mapping-information.js` - the active entity
+   set used for the entity/attribute/status counts now excludes reference
+   classes (`!c.excluded && !c.reference`), aligning the Informations tab with
+   the backend and the Auto-Map modal.
+
+### Modified files
+- src/front/static/global/js/mapping-information.js
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: 13786 passed, 338 skipped, 8 deselected, 1 xfailed.

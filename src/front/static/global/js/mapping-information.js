@@ -205,7 +205,9 @@ function updateMappingCompletionStatus() {
     
     // Filter out excluded classes and properties
     const allClasses = MappingState.loadedOntology.classes || [];
-    const activeClasses = allClasses.filter(c => !c.excluded);
+    // Reference (virtual) classes are mapped in their source context: they are
+    // not counted here, same as the backend completeness check and Auto-Map.
+    const activeClasses = allClasses.filter(c => !c.excluded && !c.reference);
     const excludedClassUris = new Set(allClasses.filter(c => c.excluded).map(c => c.uri));
     const excludedClassNames = new Set(
         allClasses.filter(c => c.excluded).map(c => c.name || c.localName)
@@ -246,21 +248,25 @@ function updateMappingCompletionStatus() {
     const mappedProperties = activeProperties.filter(p => assignedRelUris.has(p.uri)).length;
     
     // Count attribute mappings across all mapped non-excluded entities.
-    // Excluded attributes (excluded_attributes in the mapping) are not counted.
+    // Excluded attributes (excluded_attributes in the mapping) are not counted,
+    // nor are the attributes of excluded entities: both feed the "N excl." badge.
     let totalAttributes = 0;
     let mappedAttributes = 0;
     let excludedAttrCount = 0;
+    for (const cls of allClasses) {
+        if (!cls.excluded) continue;
+        excludedAttrCount += (cls.dataProperties || []).filter(dp => dp.name || dp.localName).length;
+    }
     for (const cls of activeClasses) {
         const dataProps = cls.dataProperties || [];
         if (dataProps.length === 0) continue;
         const em = mappingByClass[cls.uri];
         const exclAttrs = new Set((em && em.excluded_attributes) || []);
-        excludedAttrCount += exclAttrs.size;
         const attrMap = (em && em.attribute_mappings) || {};
         for (const dp of dataProps) {
             const attrName = dp.name || dp.localName || '';
             if (!attrName) continue;
-            if (exclAttrs.has(attrName)) continue;   // excluded — skip
+            if (exclAttrs.has(attrName)) { excludedAttrCount++; continue; }   // excluded — skip
             totalAttributes++;
             if (attrMap[attrName]) mappedAttributes++;
         }

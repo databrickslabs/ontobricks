@@ -50,8 +50,8 @@ always lands on **Home**.
   contracts, meters, sites), followed by a collapsed **Technical details**
   section with the exact algorithm.
 - **Graph ready.** Most Intelligence page titles include the same badge as
-  Graph: *Building…*, *Graph ready · \<backend\>*, or *Graph not built* with
-  **Go to Build**.
+  Graph: *Building…*, *Graph ready · \<backend\>*, or *Graph not prepared* with
+  **Go to Prepare**.
 - **Ontology discussion.** The chat-bubble button in the page header opens the
   domain discussion so you can comment on a finding with your team, optionally
   tagging an entity.

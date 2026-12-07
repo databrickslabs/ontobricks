@@ -1,10 +1,10 @@
-"""A failed graph probe must not be cached as a confirmed "Graph not built".
+"""A failed graph probe must not be cached as a confirmed "Graph not prepared".
 
 The KG sub-pages (Analytics, Explorer, Chat, …) render their readiness badge
 from ``/dtwin/sync/info`` → ``triplestore_status.has_data``, which ``sync_info``
 serves cache-first through :meth:`DigitalTwin.get_or_fetch_graph_status`.
 
-Two defects combined to show "Graph not built" on Analytics while the Build page
+Two defects combined to show "Graph not prepared" on Analytics while the Build page
 — which force-refreshes its own live probe — correctly reported the graph as
 present:
 
