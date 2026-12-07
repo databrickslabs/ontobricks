@@ -37,6 +37,13 @@ GRAPH_TOOLS = frozenset(
     }
 )
 
+# Tools a PUBLISHED context cannot run: data quality and business rules compute
+# on the prepared Lakehouse graph, which a published version no longer exposes
+# (its reads go to the serve backend). Mirrors ``TwinGraphAccess.assert_not_published``.
+PUBLISHED_BLOCKED_TOOLS = frozenset(
+    {"run_entity_business_rule", "check_entity_shacl_facets"}
+)
+
 _USER_AGENT = "ontobricks"
 
 # REST paths — keep in sync with ``api.external_app`` / ``api.routers.*``

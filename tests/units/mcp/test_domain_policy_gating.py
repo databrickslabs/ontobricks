@@ -143,7 +143,12 @@ def mcp_env(monkeypatch):
         state["get_calls"].append(path)
         state["get_params"].append((path, params or {}))
         if path == mcp_app.API_V1_DOMAINS:
-            return {"success": True, "domains": state["domains"]}
+            # Mirror the backend: every listed context has a PUBLISHED version
+            # unless the test says otherwise, and ``published_only`` filters.
+            listed = [{"published_version": "1", **d} for d in state["domains"]]
+            if (params or {}).get("published_only") == "true":
+                listed = [d for d in listed if d.get("published_version")]
+            return {"success": True, "domains": listed}
         if path == mcp_app.API_V1_DT_STATUS:
             return state["status"]
         if path == mcp_app.API_V1_DOMAIN_CLASSES:
@@ -176,6 +181,17 @@ def mcp_env(monkeypatch):
     )
     tools = {t.name: t.fn for t in listed}
     return tools, state
+
+
+def _prepared_graph_tools() -> set[str]:
+    """Tools a published context hides: they run on the prepared graph."""
+    from server.constants import PUBLISHED_BLOCKED_TOOLS  # type: ignore[import-not-found]
+
+    return set(PUBLISHED_BLOCKED_TOOLS)
+
+
+def _disabled_names(ctx: FakeContext) -> set[str]:
+    return set().union(*(c[1] for c in ctx.calls if c[0] == "disable"), set())
 
 
 async def _select(tools, domain: str, ctx: FakeContext | None = None) -> str:
@@ -241,7 +257,7 @@ async def test_select_domain_hides_the_disabled_tool(mcp_env) -> None:
 
     disables = [c for c in ctx.calls if c[0] == "disable"]
     assert len(disables) == 1
-    assert disables[0][1] == {"query_graphql"}
+    assert disables[0][1] == {"query_graphql"} | _prepared_graph_tools()
     assert disables[0][2] == {"tool"}
 
 
@@ -255,12 +271,14 @@ async def test_visibility_is_reset_before_being_narrowed(mcp_env) -> None:
     assert kinds.index("reset") < kinds.index("disable")
 
 
-async def test_domain_without_a_policy_only_resets(mcp_env) -> None:
+async def test_domain_without_a_policy_only_hides_the_prepared_graph_tools(mcp_env) -> None:
+    """A published context with no policy still hides the prepared-graph tools."""
     tools, _ = mcp_env
     ctx = FakeContext()
     await _select(tools, "finance", ctx)
 
-    assert [c[0] for c in ctx.calls] == ["reset"]
+    assert [c[0] for c in ctx.calls] == ["reset", "disable"]
+    assert _disabled_names(ctx) == _prepared_graph_tools()
 
 
 async def test_switching_domains_restores_a_previously_hidden_tool(mcp_env) -> None:
@@ -276,7 +294,8 @@ async def test_switching_domains_restores_a_previously_hidden_tool(mcp_env) -> N
 async def test_select_domain_reports_the_unavailable_tools(mcp_env) -> None:
     tools, _ = mcp_env
     text = await _select(tools, "customer360")
-    assert "Not available for this domain: query_graphql" in text
+    assert "Not available for this domain: " in text
+    assert "query_graphql" in text
 
 
 async def test_selection_survives_a_visibility_transport_failure(mcp_env) -> None:
@@ -309,7 +328,7 @@ async def test_registry_tools_cannot_be_hidden(mcp_env) -> None:
     await _select(tools, "hostile", ctx)
 
     disables = [c for c in ctx.calls if c[0] == "disable"]
-    assert disables[0][1] == {"get_status"}
+    assert disables[0][1] == {"get_status"} | _prepared_graph_tools()
 
 
 async def test_get_design_status_stays_callable_under_a_hostile_policy(
@@ -440,7 +459,7 @@ async def test_actions_disabled_refuses_invocation_though_tool_is_exposed(
     await _select(tools, "d", ctx)
 
     # The tool itself was never hidden ...
-    assert not [c for c in ctx.calls if c[0] == "disable"]
+    assert "invoke_entity_action" not in _disabled_names(ctx)
     # ... but the element being off still refuses the call.
     message = await tools["invoke_entity_action"](
         entity_uri="https://example.com/Customer/CUST001",
@@ -666,7 +685,7 @@ async def test_graph_domain_keeps_its_graph_tools(mcp_env) -> None:
     ctx = FakeContext()
     await _select(tools, "built", ctx)
 
-    assert not [c for c in ctx.calls if c[0] == "disable"]
+    assert _disabled_names(ctx) == _prepared_graph_tools()
     # And a graph tool actually reaches the backend.
     state["get_calls"].clear()
     await tools["list_entity_types"]()
@@ -679,7 +698,8 @@ async def test_graph_domain_keeps_its_graph_tools(mcp_env) -> None:
 _SHACL_OFF = {"disabled_tools": ["check_entity_shacl_facets"]}
 
 
-async def test_check_entity_shacl_facets_reaches_the_backend(mcp_env) -> None:
+async def test_check_entity_shacl_facets_is_refused_when_published(mcp_env) -> None:
+    """Data quality runs on the prepared graph, which a published context does not expose."""
     tools, state = mcp_env
     await _select(tools, "finance")
     state["get_calls"].clear()
@@ -687,10 +707,10 @@ async def test_check_entity_shacl_facets_reaches_the_backend(mcp_env) -> None:
     message = await tools["check_entity_shacl_facets"](
         entity_uri="https://example.com/Customer/CUST001"
     )
-    from server.app import API_V1_DT_NODE_SHACL  # type: ignore[import-not-found]
 
-    assert state["get_calls"] == [API_V1_DT_NODE_SHACL]
-    assert "Customer.email must not be empty" in message
+    assert "not available" in message
+    assert "published" in message
+    assert state["get_calls"] == []
 
 
 async def test_disabled_shacl_tool_is_hidden_on_select(mcp_env) -> None:
@@ -700,7 +720,7 @@ async def test_disabled_shacl_tool_is_hidden_on_select(mcp_env) -> None:
     await _select(tools, "d", ctx)
 
     disables = [c for c in ctx.calls if c[0] == "disable"]
-    assert disables[0][1] == {"check_entity_shacl_facets"}
+    assert "check_entity_shacl_facets" in disables[0][1]
 
 
 async def test_disabled_shacl_tool_refuses_at_call_time(mcp_env) -> None:
@@ -717,7 +737,8 @@ async def test_disabled_shacl_tool_refuses_at_call_time(mcp_env) -> None:
     assert state["get_calls"] == []
 
 
-async def test_entity_context_hints_at_the_shacl_tool(mcp_env) -> None:
+async def test_entity_context_omits_the_shacl_hint_when_published(mcp_env) -> None:
+    """The SHACL tool is refused on a published context, so no hint points at it."""
     tools, state = mcp_env
     state["node_context"] = {**state["node_context"], "shacl_shape_count": 3}
     await _select(tools, "finance")
@@ -725,8 +746,8 @@ async def test_entity_context_hints_at_the_shacl_tool(mcp_env) -> None:
     text = await tools["get_entity_context"](
         entity_uri="https://example.com/Customer/CUST001"
     )
-    assert "SHACL shapes (3)" in text
-    assert "check_entity_shacl_facets(entity_uri)" in text
+    assert "SHACL shapes" not in text
+    assert "check_entity_shacl_facets" not in text
 
 
 async def test_entity_context_omits_the_hint_when_the_tool_is_disabled(mcp_env) -> None:

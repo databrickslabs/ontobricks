@@ -78,6 +78,9 @@ class DomainInfo(BaseModel):
     # Per-domain MCP surface policy. Empty means "every tool exposed, every
     # ontology attachment surfaced normally".
     mcp_policy: Dict[str, Any] = Field(default_factory=dict)
+    # Highest PUBLISHED version (None when the context has none). The MCP
+    # surface reads only this version, pinned on every call.
+    published_version: Optional[str] = None
     # False when the numeric-latest version has never been built:
     # the domain is ontology-only, so the MCP surface exposes describe_ontology
     # (plus the registry tools) and hides every graph tool. Defaults True so a
@@ -174,6 +177,11 @@ class ClassActionsResponse(BaseModel):
     description="Return all contexts stored in the registry with their name and description.",
 )
 async def list_registry_domains(
+    published_only: bool = Query(
+        False,
+        description="Only contexts with a PUBLISHED version (the MCP surface); "
+        "graph availability then describes that published version",
+    ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
     ),
@@ -199,7 +207,7 @@ async def list_registry_domains(
         raise ValidationError("Registry not configured")
 
     svc = RegistryService(cfg, DigitalTwin.uc_from_domain(domain, settings))
-    ok, items, msg = svc.list_mcp_domains()
+    ok, items, msg = svc.list_mcp_domains(published_only=published_only)
     if not ok:
         raise InfrastructureError(msg or "Failed to list contexts")
     return DomainsResponse(
@@ -211,6 +219,7 @@ async def list_registry_domains(
                 graph_backend=p.get("graph_backend", "lakebase"),
                 mcp_policy=p.get("mcp_policy") or {},
                 has_graph=p.get("has_graph", True),
+                published_version=p.get("published_version"),
             )
             for p in items
         ],

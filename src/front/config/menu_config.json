@@ -614,17 +614,7 @@
                             "icon": "bi-hammer",
                             "default": false,
                             "requires": null,
-                            "description": "Prepare the virtual graph on the Lakehouse from the current mapping.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
-                            "id": "design",
-                            "label": "Mapping",
-                            "icon": "bi-pencil",
-                            "default": false,
-                            "requires": null,
-                            "description": "Map ontology entities onto Unity Catalog tables.",
+                            "description": "Map ontology entities onto Unity Catalog tables, then prepare the virtual graph on the Lakehouse.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         },

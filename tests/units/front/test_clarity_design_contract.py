@@ -367,16 +367,22 @@ def test_ontology_import_uses_the_card_integrated_tab_pattern():
 
 def test_build_page_uses_the_card_integrated_tab_pattern():
     template = _read(DOMAIN_RUNS_TEMPLATE)
-    assert '<div class="card h-100">' in template
-    assert '<div class="card-body p-0 ob-tabs-wrap">' in template
+    assert '<div class="card h-100 flex-grow-1 min-h-0">' in template
     assert (
-        'class="nav nav-tabs ob-tabs nav-fill" id="buildPageTabs"'
+        '<div class="card-body p-0 ob-tabs-wrap h-100 d-flex flex-column min-h-0">'
+        in template
+    )
+    assert (
+        'class="nav nav-tabs ob-tabs nav-fill flex-shrink-0" id="buildPageTabs"'
         in template
     )
     anchor = template.index('id="buildPageTabContent"')
     content_tag = template[template.rindex("<div", 0, anchor) : anchor]
-    assert "tab-content p-3" in content_tag
+    assert 'class="tab-content"' in content_tag
     assert "ob-tab-content" not in content_tag
+    # Padding lives on the scrolling panes (Visual / List fill their pane edge to edge).
+    prepare_pane = template[template.rindex("<div", 0, template.index('id="buildPaneBuild"')) :]
+    assert "p-3" in prepare_pane[: prepare_pane.index(">")]
 
 
 def test_home_registry_uses_launch_tiles_and_eighty_percent_modal():

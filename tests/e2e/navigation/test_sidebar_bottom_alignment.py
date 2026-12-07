@@ -29,7 +29,7 @@ SIDEBAR_PRIMARY_PANES = [
         True,
         id="ontology-data-quality",
     ),
-    pytest.param("/mapping", "design", "#design-section", True, id="mapping-designer"),
+    pytest.param("/mapping", "sync", "#sync-section", True, id="prepare-mapping"),
     pytest.param("/dtwin/", "sigmagraph", "#sigmagraph-section", True, id="kg-explorer"),
     pytest.param(
         "/dtwin/",

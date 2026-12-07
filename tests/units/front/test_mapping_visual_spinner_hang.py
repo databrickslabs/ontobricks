@@ -2,10 +2,12 @@
 
 Three failure modes seen in 0.10.0:
 1. Overlay CSS defaulted to display:flex, so a skipped init left it visible.
-2. Mapping section change armed the spinner even for Informations/List, then
+2. Mapping section change armed the spinner even for Prepare/List, then
    returned early when Visual was not active — overlay never cleared.
 3. MappingStudioTabs._onShown('visual') only called init when MappingState was
    already initialized; opening Visual a moment too early left the spinner forever.
+
+Visual is now a Prepare tab: only the tab ``shown`` handler arms the spinner.
 """
 
 from pathlib import Path
@@ -18,12 +20,12 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DESIGN_JS = REPO_ROOT / "src/front/static/mapping/js/mapping-design.js"
 INIT_JS = REPO_ROOT / "src/front/static/mapping/js/mapping-init.js"
-DESIGN_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_design.html"
+VISUAL_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_visual.html"
 MAPPING_CSS = REPO_ROOT / "src/front/static/global/css/mapping.css"
 
 
 def test_overlay_starts_hidden_in_markup():
-    html = DESIGN_HTML.read_text(encoding="utf-8")
+    html = VISUAL_HTML.read_text(encoding="utf-8")
     idx = html.index('id="mappingDesignerLoading"')
     tag = html[idx : idx + 160]
     assert "display:none" in tag.replace(" ", "")
@@ -39,23 +41,23 @@ def test_overlay_css_defaults_to_none():
     assert "display: flex" not in block
 
 
-def test_section_change_does_not_arm_spinner_for_informations():
+def test_section_change_never_arms_the_spinner():
     js = INIT_JS.read_text(encoding="utf-8")
     body = js[js.index("onSectionChange:") :]
     body = body[: body.index("window.MappingPageHooks")]
-    # Informations / List exit before showMappingDesignerLoading(true).
-    assert "MappingStudioTabs.current() !== 'visual'" in body
-    show_true = body.index("showMappingDesignerLoading(true)")
-    early_return = body.index("MappingStudioTabs.current() !== 'visual'")
-    assert early_return < show_true
+    # Arming belongs to the Visual tab's shown handler, never to a section switch.
+    assert "showMappingDesignerLoading" not in body
+    assert "MappingStudioTabs" not in js[js.index("_bootstrapMappingPage") :]
 
 
 def test_visual_tab_show_owns_init_without_duplicate_spinner_arm():
     js = INIT_JS.read_text(encoding="utf-8")
-    # ?tab=visual path must not fall through to the legacy spinner+tryInit path.
-    assert "MappingStudioTabs.show('visual')" in js
-    visual_branch = js[js.index("if (tab === 'visual')") : js.index("Informations / List")]
-    assert "return;" in visual_branch
+    # No legacy spinner + tryInit path: the tab bar (domain-runs.js) drives the tab,
+    # MappingStudioTabs._onShown('visual') is the single owner of init.
+    assert "showMappingDesignerLoading(true)" not in js
+    design = DESIGN_JS.read_text(encoding="utf-8")
+    assert design.count("showMappingDesignerLoading(true)") >= 1
+    assert design.count("initMappingDesigner();") >= 1
 
 
 def test_visual_tab_shown_always_inits_even_before_mapping_state():

@@ -99,8 +99,8 @@ months-long integration project.
 |------|--------|--------------|------------|
 | **1** | **Import Metadata** — Context &gt; Data Assets | Fetches table &amp; column metadata from Unity Catalog | Unity Catalog |
 | **2** | **Generate Ontology** — Ontology &gt; Generate | The LLM designs entities, relationships &amp; attributes from your metadata | AI Gateway / Model Serving |
-| **3** | **Auto-Map** — Graph &gt; Mapping &gt; Auto-Map | The LLM generates SQL mappings for every entity and relationship | AI Gateway / Model Serving |
-| **4** | **Synchronize** — Graph &gt; Build | Executes the mappings and populates the triple store | SQL Warehouse |
+| **3** | **Auto-Map** — Graph &gt; Prepare &gt; Mapping / Status &gt; Auto-Map | The LLM generates SQL mappings for every entity and relationship | AI Gateway / Model Serving |
+| **4** | **Synchronize** — Graph &gt; Prepare | Executes the mappings and populates the triple store | SQL Warehouse |
 
 After **Build**, open **Intelligence** (app switcher → Home) to score the
 graph (**Analytics**), find clusters (**Communities**) and look-alikes

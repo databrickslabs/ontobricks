@@ -312,13 +312,13 @@ Load [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-ca
 Editors and Builders can do this with `CAN_USE`;
 they do not need `CAN_MANAGE`. Viewers cannot import or remove sources.
 
-Then map those tables under **Graph → Management → Mapping**:
+Then map those tables under **Graph → Management → Prepare** (**Mapping** and **Status** tabs):
 
-1. Open **Graph** in the navbar, then **Mapping** in the **Management** sidebar group (right after **Build**)
+1. Open **Graph** in the navbar, then **Prepare** in the **Management** sidebar group, and pick the **Mapping** or **Status** tab
 2. Your ontology must be loaded (indicated by green checkmark)
 
-#### Visual Mapping
-1. Open the **Visual** tab of the Mapping page
+#### Mapping tab
+1. Open the **Mapping** tab of the Mapping page
 2. Click on entities to open the mapping panel:
    - Enter a SQL query that returns entity data (e.g., `SELECT * FROM main.default.person`) in the **SQL** tab, or generate it in the **Wizard** tab
    - Preview the results in the **Mapping** tab
@@ -333,11 +333,11 @@ Then map those tables under **Graph → Management → Mapping**:
 
 An entity imported as **Virtual** from another context is green with a ↗ badge: it is mapped in that context, so you only map its relationships here.
 
-#### List mapping
-1. Open the **List** tab of the Mapping page for a tree of entities/relationships by mapping status
+#### Status tab
+1. Open the **Status** tab of the Mapping page for a tree of entities/relationships by mapping status
 
 #### R2RML Output
-1. Open **Graph → Management → Mapping** and click **Export** (top right) to download the generated R2RML
+1. Open **Graph → Management → Prepare → Mapping** (or **Status**) and click **Export** in the toolbar to download the generated R2RML
 2. To load an existing R2RML file instead, use **Import** in the same toolbar
 
 The **Mapping** indicator in the navbar turns green when all mappings are complete; the **Informations** tab of the Mapping page shows what is still missing.
@@ -504,7 +504,7 @@ scripts/setup.sh
 ### Sync or Graph Viewer Fails
 
 - Ensure both Ontology and Mapping have green checkmarks in the navbar
-- Check that the R2RML mapping is generated (download it from Graph → Management → Mapping → Export)
+- Check that the R2RML mapping is generated (download it from Graph → Management → Prepare → Mapping → Export)
 - Verify the SQL Warehouse is running and accessible
 - Check browser console for any errors
 

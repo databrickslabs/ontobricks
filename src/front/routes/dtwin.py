@@ -8,6 +8,7 @@ from front.fastapi.dependencies import (
     templates,
     triplestore_page_context,
 )
+from front.routes.mapping import legacy_prepare_url
 from back.objects.session import SessionManager, get_session_manager, get_domain
 from back.core.graphdb.GraphDBFactory import GraphDBFactory, is_graphless_backend
 from back.core.helpers import effective_view_table
@@ -54,9 +55,11 @@ async def query_page(
     # Runs moved under Build as a tab (build history only).
     if request.query_params.get("section") == "runs":
         return RedirectResponse("/dtwin/?section=sync&tab=runs", status_code=303)
-    # Mapping → General was removed; its Informations tab now lives in Studio.
-    if request.query_params.get("section") == "information":
-        return RedirectResponse("/dtwin/?section=design&tab=informations", status_code=303)
+    # The Mapping page was merged into Prepare (Visual / List tabs; the former
+    # Informations content is the Prepare tab): legacy deep-links land there.
+    legacy_target = legacy_prepare_url(request.query_params)
+    if legacy_target:
+        return RedirectResponse(legacy_target, status_code=303)
 
     ont = domain_session.ontology or {}
     props = ont.get("properties", [])

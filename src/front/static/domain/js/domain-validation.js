@@ -784,13 +784,13 @@ function updateMissingItems(data) {
 
     entitiesList.innerHTML = unmappedEntities.length > 0
         ? unmappedEntities.map(function(e) {
-            return '<li class="list-group-item d-flex justify-content-between align-items-center py-1"><span><i class="bi bi-box text-muted me-1"></i> ' + (e.label || e.name) + '</span><a href="/dtwin/?section=design" class="btn btn-outline-primary btn-sm py-0">Assign</a></li>';
+            return '<li class="list-group-item d-flex justify-content-between align-items-center py-1"><span><i class="bi bi-box text-muted me-1"></i> ' + (e.label || e.name) + '</span><a href="/dtwin/?section=sync&tab=visual" class="btn btn-outline-primary btn-sm py-0">Assign</a></li>';
         }).join('')
         : '<li class="list-group-item text-success py-1"><i class="bi bi-check me-1"></i> All entities assigned</li>';
 
     relationshipsList.innerHTML = unmappedRelationships.length > 0
         ? unmappedRelationships.map(function(r) {
-            return '<li class="list-group-item d-flex justify-content-between align-items-center py-1"><span><i class="bi bi-arrow-left-right text-muted me-1"></i> ' + (r.label || r.name) + '</span><a href="/dtwin/?section=design" class="btn btn-outline-primary btn-sm py-0">Assign</a></li>';
+            return '<li class="list-group-item d-flex justify-content-between align-items-center py-1"><span><i class="bi bi-arrow-left-right text-muted me-1"></i> ' + (r.label || r.name) + '</span><a href="/dtwin/?section=sync&tab=visual" class="btn btn-outline-primary btn-sm py-0">Assign</a></li>';
         }).join('')
         : '<li class="list-group-item text-success py-1"><i class="bi bi-check me-1"></i> All relationships assigned</li>';
 }

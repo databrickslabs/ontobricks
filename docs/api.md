@@ -2381,9 +2381,10 @@ GET /ontology/axioms/get-by-type/<axiom_type>
 GET /mapping/
 ```
 
-Legacy HTML entry point. Redirects (303) into **Graph → Management → Mapping**
-(`/dtwin/?section=design&tab=informations` by default, preserving query string such as
-`?open=automap`). Mapping JSON APIs remain under
+Legacy HTML entry point. Redirects (303) into **Graph → Management → Prepare**
+(`/dtwin/?section=sync&tab=build` by default; `section=design&tab=visual|list` and
+`section=manual` map to the matching Prepare tab; the rest of the query string, such as
+`?open=automap`, is preserved). Mapping JSON APIs remain under
 `/mapping/*` (see below).
 
 #### Get Tables

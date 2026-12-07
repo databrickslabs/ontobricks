@@ -255,14 +255,17 @@ function autoSelectMappingItem(itemName, itemType) {
     setTimeout(() => trySelect(0), 600);
 }
 
-// Common SidebarNav configuration for Mapping (also used when hosted under Graph)
+// Common SidebarNav configuration for Mapping (also used when hosted under Graph).
+// The mapping editor lives in Graph → Management → Prepare (section "sync"): Visual and List are
+// tabs of its tab bar. Tab selection (deep-links, ?tab=) and Visual / List initialisation are owned
+// by that tab bar (domain-runs.js → MappingStudioTabs in mapping-design.js), not by this module.
 const mappingSidebarConfig = {
     onBeforeSectionChange: async function(section) {
-        // While Auto-Map runs, Mapping Studio (Visual / List) must stay
-        // reachable so operators can watch live green/yellow results.
+        // While Auto-Map runs, Prepare (Visual / List) must stay reachable so
+        // operators can watch live green/yellow results.
         // Other Graph sections stay blocked until the run ends.
         if (typeof AutoAssignModule !== 'undefined' && AutoAssignModule.isRunning) {
-            if (section !== 'design' && section !== 'manual') {
+            if (section !== 'sync') {
                 showNotification(
                     'Please wait until Auto-Map finishes before switching sections.',
                     'warning'
@@ -270,72 +273,14 @@ const mappingSidebarConfig = {
                 return false;
             }
         }
-        // Auto-save to registry when leaving the design section (mirrors ontology designer)
+        // Auto-save to registry when leaving the Prepare section (mirrors ontology designer)
         const currentSection = typeof SidebarNav !== 'undefined' ? SidebarNav.getActiveSection() : null;
-        if (currentSection === 'design' && typeof autoSaveToRegistry === 'function') {
+        if (currentSection === 'sync' && typeof autoSaveToRegistry === 'function') {
             await autoSaveToRegistry();
         }
         return true; // Allow switch
     },
     onSectionChange: function(section, targetSection) {
-        // Legacy Manual sidebar → Studio List tab
-        if (section === 'manual') {
-            if (typeof SidebarNav !== 'undefined' && SidebarNav.switchTo) {
-                window.__OB_MAPPING_STUDIO_TAB = 'list';
-                SidebarNav.switchTo('design');
-                return;
-            }
-            section = 'design';
-            window.__OB_MAPPING_STUDIO_TAB = 'list';
-        }
-        if (section === 'design') {
-            if (typeof MappingStudioTabs !== 'undefined') {
-                MappingStudioTabs.init();
-                const tab = window.__OB_MAPPING_STUDIO_TAB
-                    || new URLSearchParams(window.location.search).get('tab');
-                window.__OB_MAPPING_STUDIO_TAB = null;
-                if (tab === 'list' || tab === 'manual') {
-                    MappingStudioTabs.show('list');
-                    document.dispatchEvent(new CustomEvent('sectionChange', { detail: { section: 'design' } }));
-                    return;
-                }
-                if (tab === 'visual') {
-                    MappingStudioTabs.show('visual');
-                    // show() → _onShown('visual') owns the spinner + init. Do not
-                    // also show the spinner here: MappingStudioTabs.current() can
-                    // still read "informations" until Bootstrap flips .active, and
-                    // the early-return below used to leave the overlay stuck on.
-                    document.dispatchEvent(new CustomEvent('sectionChange', { detail: { section: 'design' } }));
-                    return;
-                }
-            }
-            // Informations / List do not own the canvas — never arm the Visual
-            // spinner for those tabs. Visual init is owned by MappingStudioTabs.
-            if (typeof MappingStudioTabs !== 'undefined'
-                    && MappingStudioTabs.current() !== 'visual') {
-                document.dispatchEvent(new CustomEvent('sectionChange', { detail: { section } }));
-                return;
-            }
-            // Legacy host without Studio tabs: keep the previous Visual init path.
-            if (typeof showMappingDesignerLoading === 'function') {
-                showMappingDesignerLoading(true);
-            }
-            const tryInitDesigner = (retries = 0) => {
-                const container = document.getElementById('mapping-map-container');
-                const isVisible = container && container.offsetParent !== null;
-
-                if (isVisible && MappingState.initialized) {
-                    initMappingDesigner();
-                } else if (retries < 10) {
-                    setTimeout(() => tryInitDesigner(retries + 1), 100);
-                } else {
-                    console.warn('Mapping Page: Force initializing designer after timeout');
-                    initMappingDesigner();
-                }
-            };
-
-            setTimeout(() => tryInitDesigner(0), 50);
-        }
         // Dispatch event for other modules
         document.dispatchEvent(new CustomEvent('sectionChange', { detail: { section } }));
     }
@@ -349,61 +294,13 @@ window.MappingPageHooks = {
 
 function _isMappingHostedOnGraph() {
     return !!(document.getElementById('sigmagraph-section')
-        && document.getElementById('design-section'));
-}
-
-// Initialize the default section after page data is loaded
-async function initializeDefaultSection() {
-    // Wait for MappingState to be initialized
-    let attempts = 0;
-    while (!MappingState.initialized && attempts < 50) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-        attempts++;
-    }
-    
-    // Check which section is currently active (default)
-    const activeSection = document.querySelector('.sidebar-section.active');
-    if (activeSection) {
-        const sectionId = activeSection.id.replace('-section', '');
-        console.log('Mapping Page: Initializing default section:', sectionId);
-        
-        // Trigger the section initialization
-        if (sectionId === 'design') {
-            const tab = window.__OB_MAPPING_STUDIO_TAB
-                || new URLSearchParams(window.location.search).get('tab');
-            if ((tab === 'list' || tab === 'manual') && typeof MappingStudioTabs !== 'undefined') {
-                MappingStudioTabs.show('list');
-            } else if (tab === 'visual' && typeof MappingStudioTabs !== 'undefined') {
-                // show() → _onShown('visual') initialises the canvas once data is ready.
-                MappingStudioTabs.show('visual');
-            } else if (typeof MappingStudioTabs !== 'undefined'
-                    && MappingStudioTabs.current() === 'list'
-                    && typeof ManualModule !== 'undefined') {
-                ManualModule.init();
-            } else if (typeof MappingStudioTabs !== 'undefined'
-                    && MappingStudioTabs.current() === 'visual') {
-                // Visual owns the canvas; _onShown also covers tab clicks.
-                MappingStudioTabs._onShown('visual');
-            }
-            // Informations / List: do not arm the Visual spinner.
-        }
-    }
+        && document.getElementById('sync-section'));
 }
 
 // Run initialization when DOM is ready
 function _bootstrapMappingPage() {
     const urlParams = new URLSearchParams(window.location.search);
-    let initialSection = urlParams.get('section');
-    if (initialSection === 'information' || initialSection === 'import') {
-        initialSection = 'design';
-        window.__OB_MAPPING_STUDIO_TAB = 'informations';
-    }
-    if (initialSection === 'autoassign') initialSection = urlParams.get('fallback') || 'design';
-    if (initialSection === 'diagnostics') initialSection = urlParams.get('fallback') || 'design';
-    if (initialSection === 'manual') {
-        initialSection = 'design';
-        window.__OB_MAPPING_STUDIO_TAB = 'list';
-    }
+    const initialSection = urlParams.get('section');
     const selectItem = urlParams.get('select');
     const selectType = urlParams.get('type') || 'entity';
     const hostedOnGraph = _isMappingHostedOnGraph();
@@ -427,16 +324,10 @@ function _bootstrapMappingPage() {
                 if (tempStyle) tempStyle.remove();
             }, 350);
         }
-        // When deep-linking into a mapping section, init that section after load
-        if (initialSection === 'design') {
-            setTimeout(initializeDefaultSection, 400);
-        }
     } else {
         SidebarNav.init(mappingSidebarConfig);
         if (initialSection) {
             navigateToInitialSection(initialSection);
-        } else {
-            setTimeout(initializeDefaultSection, 200);
         }
     }
 

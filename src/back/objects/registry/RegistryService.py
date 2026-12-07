@@ -37,7 +37,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from back.core.errors import InfrastructureError
 from back.core.logging import get_logger
-from back.core.mcp_tools import coerce_mcp_policy
 from back.core.databricks import VolumeFileService
 from back.objects.registry.registry_cache import (
     get_cached_registry_details,
@@ -50,6 +49,7 @@ from back.objects.registry.registry_cache import (
 )
 from back.objects.registry.ontology_links import extract_domain_links
 from back.objects.registry.PublishExclusivity import PublishExclusivity
+from back.objects.registry.mcp_domains import list_mcp_domain_entries
 from back.objects.registry.RegistryCfg import RegistryCfg
 
 logger = get_logger(__name__)
@@ -405,62 +405,26 @@ class RegistryService:
         return doc.get("ontology", {})
 
     def list_mcp_domains(
-        self, require_ontology: bool = False
+        self, require_ontology: bool = False, published_only: bool = False
     ) -> Tuple[bool, List[Dict[str, Any]], str]:
         """List domains that have at least one registry version.
 
-        Returns ``(ok, domains, message)`` where each domain includes its name,
-        description, MCP policy, configured graph backend, and graph
-        availability. When *require_ontology* is ``True`` only domains whose
-        numeric-latest version has a non-empty ``classes`` list are included.
+        Returns ``(ok, domains, message)``; each domain carries its name,
+        description, MCP policy, graph backend, graph availability and
+        ``published_version``. *published_only* keeps the PUBLISHED contexts
+        only (the MCP surface); *require_ontology* keeps those whose served
+        version declares a class. See :mod:`back.objects.registry.mcp_domains`.
         """
-        # Fast path: the cached two-query metadata listing already carries
-        # per-version ``status`` + description, so membership can be decided
-        # without the O(domains × versions) full-document scan.
         ok, details, msg = self.list_domain_details_cached()
         if not ok:
             return False, [], msg
-
-        result: List[Dict[str, Any]] = []
-        for d in details:
-            name = d.get("name", "")
-            versions = list(d.get("versions") or [])
-            if not versions:
-                continue
-            # ``has_graph`` reflects the numeric-latest version (any
-            # lifecycle status) — the one the external API/MCP serves
-            # when ``domain_version`` is omitted.
-            latest = max(versions, key=RegistryService._version_sort_key)
-            from back.core.graphdb.GraphDBFactory import normalize_graph_backend
-
-            graph_backend = normalize_graph_backend(
-                latest.get("graph_backend")
-            )
-            has_graph = bool(latest.get("last_build"))
-            if require_ontology:
-                try:
-                    ok_latest, mcp_data, mcp_ver, _err = self.load_latest_domain_data(
-                        name
-                    )
-                    if not ok_latest:
-                        continue
-                    ver_data = mcp_data.get("versions", {}).get(mcp_ver, {})
-                    ont = ver_data.get("ontology", mcp_data.get("ontology", {}))
-                    if not ont.get("classes"):
-                        continue
-                except Exception:
-                    logger.debug("Could not inspect ontology for domain %s", name)
-                    continue
-            result.append(
-                {
-                    "name": name,
-                    "description": d.get("description", ""),
-                    "mcp_policy": coerce_mcp_policy(d.get("mcp_policy")),
-                    "graph_backend": graph_backend,
-                    "has_graph": has_graph,
-                }
-            )
-        return True, result, ""
+        entries = list_mcp_domain_entries(
+            self,
+            details,
+            published_only=published_only,
+            require_ontology=require_ontology,
+        )
+        return True, entries, ""
 
     def delete_domain(self, folder: str) -> List[str]:
         """Delete a domain (rows + binary directory) and return any errors."""

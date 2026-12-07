@@ -66,8 +66,36 @@ class TestAnUnloadedSessionNeverRendersAWorkspace:
         assert response.status_code == 303
         assert response.headers["location"].startswith("/dtwin/")
 
-    def test_legacy_mapping_preserves_section_query(self, client):
+    def test_legacy_mapping_lands_on_the_prepare_tab(self, client):
         ensure_loaded_domain(client)
-        response = client.get("/mapping/?section=design", follow_redirects=False)
+        response = client.get("/mapping/", follow_redirects=False)
+        assert response.headers["location"] == "/dtwin/?section=sync&tab=build"
+
+    @pytest.mark.parametrize(
+        "legacy,target",
+        [
+            ("/mapping/?section=design", "/dtwin/?section=sync&tab=build"),
+            ("/mapping/?section=design&tab=informations", "/dtwin/?section=sync&tab=build"),
+            ("/mapping/?section=design&tab=visual", "/dtwin/?section=sync&tab=visual"),
+            ("/mapping/?section=design&tab=list", "/dtwin/?section=sync&tab=list"),
+            ("/mapping/?section=manual", "/dtwin/?section=sync&tab=list"),
+            (
+                "/mapping/?section=design&select=Customer&type=entity",
+                "/dtwin/?section=sync&tab=visual&select=Customer&type=entity",
+            ),
+            ("/dtwin/?section=design", "/dtwin/?section=sync&tab=build"),
+            ("/dtwin/?section=design&tab=list", "/dtwin/?section=sync&tab=list"),
+            ("/dtwin/?section=manual", "/dtwin/?section=sync&tab=list"),
+            ("/dtwin/?section=information", "/dtwin/?section=sync&tab=build"),
+        ],
+    )
+    def test_legacy_mapping_deep_links_land_on_prepare(self, client, legacy, target):
+        ensure_loaded_domain(client)
+        response = client.get(legacy, follow_redirects=False)
         assert response.status_code == 303
-        assert response.headers["location"] == "/dtwin/?section=design"
+        assert response.headers["location"] == target
+
+    def test_a_current_prepare_url_is_not_redirected(self, client):
+        ensure_loaded_domain(client)
+        response = client.get("/dtwin/?section=sync&tab=visual", follow_redirects=False)
+        assert response.status_code == 200

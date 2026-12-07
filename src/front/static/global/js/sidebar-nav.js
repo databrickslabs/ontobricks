@@ -128,14 +128,13 @@ const SidebarNav = {
     /**
      * ``?tab=`` is owned by a specific section (Build/Runs on sync, GraphQL/SPARQL
      * on graphql, …). Drop it when navigating away so URLs do not stick as
-     * ``?section=design&tab=build`` after leaving Build.
+     * ``?section=sync&tab=visual`` after leaving Prepare.
      */
     _TAB_OWNERS: {
-        sync: ['build', 'runs'],
+        sync: ['build', 'visual', 'list', 'runs', 'inferred'],
         graphql: ['graphql', 'sparql'],
         analytics: ['analytics', 'runs'],
         cohorts: ['design', 'runs'],
-        design: ['informations', 'visual', 'list'],
         review: ['workflow', 'objects', 'audit']
     },
 

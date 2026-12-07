@@ -152,8 +152,8 @@ class TestFullDomainLifecycle:
         assert len(mapping["relationships"]) >= 1
 
         # ── 6. Generate R2RML through the real "Export" button ───────────────
-        # Graph → Management → Mapping, Informations tab (the default tab).
-        page.goto(f"{live_server}/dtwin/?section=design&tab=informations")
+        # Graph → Management → Prepare, Visual tab (hosts the mapping toolbar).
+        page.goto(f"{live_server}/dtwin/?section=sync&tab=visual")
         page.wait_for_load_state("domcontentloaded")
         page.locator("#mappingExportR2RMLBtn").wait_for(state="visible", timeout=10_000)
         with page.expect_download(timeout=15_000) as download_info:

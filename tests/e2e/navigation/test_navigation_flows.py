@@ -26,7 +26,7 @@ class TestNavigation:
         [
             ("/settings", "Settings"),
             ("/ontology", "Ontology"),
-            # Legacy /mapping redirects into Graph → Management → Mapping.
+            # Legacy /mapping redirects into Graph → Management → Prepare.
             ("/mapping", "Graph"),
             ("/domain", "Configuration"),
             ("/dtwin/", "Graph"),

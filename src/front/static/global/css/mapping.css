@@ -3,18 +3,18 @@
    ========================================================================== */
 
 /* ==========================================================================
-   Design Section - Full Height Canvas (for Mapping Visual Designer)
+   Prepare Section - Full Height Canvas (hosts the Mapping Visual / List editor)
    ========================================================================== */
 
-/* Make design section content fill available height */
-.sidebar-content:has(#design-section.active) {
+/* Make the Prepare section (graph status + mapping editor tabs) fill the available height */
+.sidebar-content:has(#sync-section.active) {
     overflow: hidden;
     padding: 0;
     display: flex;
     flex-direction: column;
 }
 
-#design-section.active {
+#sync-section.active {
     display: flex !important;
     flex-direction: column !important;
     flex: 1 1 0 !important;
@@ -23,7 +23,7 @@
     padding: var(--ob-page-padding);
 }
 
-#design-section .content-section {
+#sync-section > .content-section {
     display: flex;
     flex-direction: column;
     flex: 1;
@@ -31,7 +31,7 @@
     height: 100%;
 }
 
-#design-section .section-header {
+#sync-section > .content-section > .section-header {
     flex-shrink: 0;
     margin-bottom: 0.5rem;
 }
@@ -536,16 +536,16 @@
 }
 
 @media (max-width: 768px) {
-    .sidebar-content:has(#design-section.active) {
+    .sidebar-content:has(#sync-section.active) {
         overflow: visible;
     }
 
-    #design-section.active {
+    #sync-section.active {
         flex: none !important;
         overflow: visible !important;
     }
 
-    #design-section .content-section {
+    #sync-section > .content-section {
         flex: none;
         height: auto !important;
     }

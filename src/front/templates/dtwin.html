@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='global/css/query.css') }}">
 <!-- Ontology map styles for read-only viewer modal -->
 <link rel="stylesheet" href="{{ url_for('static', filename='ontology/css/ontology-map.css') }}?v={{ asset_version }}">
-<!-- Mapping section styles (Studio lives under Graph → Management) -->
+<!-- Mapping editor styles (Mapping / Status tabs live under Graph → Management → Prepare) -->
 <link rel="stylesheet" href="{{ url_for('static', filename='ontology/css/ontology-shared-panels.css') }}?v={{ asset_version }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='global/css/mapping.css') }}?v={{ asset_version }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='mapping/css/mapping-design.css') }}?v={{ asset_version }}">
@@ -32,9 +32,11 @@
 {% endblock %}
 
 {% block content %}
-<!-- Pre-render section switcher (avoids flash; also remaps legacy Mapping deep-links) -->
+<!-- Pre-render section switcher (avoids flash; also remaps legacy Mapping deep-links to Prepare) -->
 <script src="{{ url_for('static', filename='mapping/js/mapping-init-section.js') }}?v={{ asset_version }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<!-- D3: the Prepare → Mapping canvas draws with it from its first paint -->
+<script src="https://d3js.org/d3.v7.min.js"></script>
 <!-- Published version: reads come from the serve backend (never the prepared graph),
      and Data Quality / Business rules are disabled. Set before any deferred script runs. -->
 <script>
@@ -59,12 +61,7 @@
                 {% include "partials/layout/_workspace_home.html" %}
             </div>
 
-            <!-- Management → Mapping (Informations | Visual | List tabs; List embeds former Manual) -->
-            <div id="design-section" class="sidebar-section">
-                {% include "partials/mapping/_mapping_design.html" %}
-            </div>
-
-            <!-- Prepare Section (Prepare | Runs | Overrides tabs) -->
+            <!-- Prepare Section (Informations | Mapping | Status | Runs | Overrides tabs; Mapping / Status are the mapping editor) -->
             <div id="sync-section" class="sidebar-section">
                 {% include "partials/dtwin/_query_build.html" %}
             </div>
@@ -175,7 +172,7 @@
 <script defer src="{{ url_for('static', filename='query/js/query-api.js') }}?v={{ asset_version }}"></script>
 <!-- Read-only ontology model viewer modal (D3.js) -->
 <script defer src="{{ url_for('static', filename='query/js/query-ontology-viewer.js') }}?v={{ asset_version }}"></script>
-<!-- Mapping modules (Studio: Informations / Visual / List + Auto-Map / Diagnostics modals) -->
+<!-- Mapping modules (Prepare → Mapping / Status + Auto-Map / Diagnostics modals) -->
 <script defer src="{{ url_for('static', filename='global/js/mapping-core.js') }}?v={{ asset_version }}"></script>
 <script defer src="{{ url_for('static', filename='global/js/ontology-inheritance.js') }}?v={{ asset_version }}"></script>
 <script defer src="{{ url_for('static', filename='global/js/mapping-information.js') }}?v={{ asset_version }}"></script>

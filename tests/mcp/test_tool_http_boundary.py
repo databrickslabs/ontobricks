@@ -66,6 +66,10 @@ class _Harness:
         self.session = MCPServerSession("standalone")
         self.session.registry.update(catalog="cat", schema="sch", _loaded=True)
         self.session.selected_domain_name = _DOMAIN
+        # The MCP surface serves published contexts only: the harness domains are.
+        self.session.ingest_domains(
+            [{"name": _DOMAIN, "published_version": "3"}, {"name": "d", "published_version": "1"}]
+        )
         self.mcp = FastMCP("test")
         register_tools(self.mcp, self.session)
         register_resources(self.mcp, self.session)

@@ -10,7 +10,7 @@
 - [Pages](#pages)
 - [Application Workflow](#application-workflow)
 - [Step 1: Design Ontology](#step-1-design-ontology)
-- [Step 2: Map Data Assets (Graph → Management → Mapping)](#step-2-map-data-assets-graph--management--mapping)
+- [Step 2: Map Data Assets (Graph → Management → Prepare)](#step-2-map-data-assets-graph--management--prepare)
 - [Step 3: Graph (Sync & Explore)](#step-3-graph-sync--explore)
 - [Step 4: Intelligence (Cohorts, Discovery & Simulation)](#step-4-intelligence-cohorts-discovery--simulation)
 - [Context Management & Version Control](#context-management--version-control)
@@ -168,7 +168,7 @@ Domain chrome inside it is mutually exclusive:
   admin-only in the switcher.
 - Hitting a workspace URL (`/domain/`, `/ontology/`, `/dtwin/`) with no
   domain in session immediately redirects to Home. Legacy `/mapping/` URLs
-  redirect into Graph → Management → Mapping when a domain is loaded, or Home when not.
+  redirect into Graph → Management → Prepare when a domain is loaded, or Home when not.
   Settings, About, and Home stay reachable without a domain.
 
 Clicking **Back to context** opens the same Workspace Map modal used by the
@@ -881,12 +881,15 @@ Open **Ontology → General** and switch to the **OWL** tab to preview the gener
 
 ---
 
-## Step 2: Map Data Assets (Graph → Management → Mapping)
+## Step 2: Map Data Assets (Graph → Management → Prepare)
 
-Open **Graph** in the navigation bar, then open **Mapping** in the **Management**
-sidebar group (right after **Build**). The Mapping page has three tabs:
-**Informations** (overview), **Visual** (canvas) and **List** (tree). Legacy
-`/mapping/`, `section=information` and Manual URLs redirect here.
+Open **Graph** in the navigation bar, then open **Prepare** in the **Management**
+sidebar group. Mapping is part of the Prepare page, whose tabs are
+**Informations** | **Mapping** (canvas) | **Status** (tree) | **Runs** | **Overrides**.
+The mapping summary (the former *Mapping → Informations* page) is appended to the
+**Informations** tab, and the Data Assets / Ontology prerequisites are small lines under
+**Mapping** in its *Readiness Status* card. Legacy `/mapping/`, `section=design`, `section=information` and
+Manual URLs redirect to the matching Prepare tab.
 
 > **Note**: You must have an ontology loaded before creating mappings. The "Ontology" indicator in the navbar should show a green checkmark.
 
@@ -896,13 +899,13 @@ required for shared application configuration such as [SQL Warehouse](https://do
 
 ### Mapping Studio
 
-Click **Mapping** in the sidebar to access the mapping workspace. It provides three tabs:
+The mapping workspace lives on the **Prepare** page:
 
-- **Informations**: Overview metrics, prerequisite checks (Data Assets and Ontology), completion gauges for Entities, Attributes, and Relationships, mapping status, and detailed entity / relationship breakdown.
-- **Visual**: Interactive force-directed graph of your ontology with color-coded mapping status.
-- **List**: Category-grouped tree view of entities and relationships with Expand All / Collapse All.
+- **Informations**: the graph status panels (Readiness Status lists the Data Assets and Ontology loaded), followed by the mapping summary: overview metrics, completion gauges for Entities, Attributes, and Relationships, mapping status, and detailed entity / relationship breakdown.
+- **Mapping**: Interactive force-directed graph of your ontology with color-coded mapping status.
+- **Status**: Category-grouped tree view of entities and relationships with Expand All / Collapse All.
 
-Visual and List share the same bottom mapping panel, which sticks to the bottom of the card. Above the tabs, toolbar actions include **Unmap all**, **Auto-Map**, **Import** (import an R2RML `.ttl` / `.rdf` file), **Export** (export R2RML mapping), and **Discuss**.
+Mapping and Status share the same bottom mapping panel, which sticks to the bottom of the card. The page keeps a fixed height and each pane scrolls inside it (on phones the panes flow normally). On the **Mapping** and **Status** tabs only, a toolbar above the tabs content offers **Unmap all**, **Auto-Map**, **Import** (import an R2RML `.ttl` / `.rdf` file), **Export** (export R2RML mapping), and **Discuss**.
 
 - **Green nodes**: Fully assigned entities (all attributes mapped)
 - **Orange nodes**: Partially assigned entities (some attributes missing)
@@ -962,9 +965,9 @@ SELECT person1_id as source_id, person2_id as target_id
 FROM main.default.person_collaboration
 ```
 
-### Mapping → List tab
+### Status tab
 
-Open the **List** tab of **Graph → Management → Mapping** for a tree-based view of all entities and relationships organized by mapping status. Visual and List share the same bottom mapping pane — clicking an item opens the Wizard / SQL / Mapping tabs there.
+Open the **Status** tab of **Graph → Management → Prepare** for a tree-based view of all entities and relationships organized by mapping status. Mapping and Status share the same bottom mapping pane — clicking an item opens the Wizard / SQL / Mapping tabs there.
 
 #### Excluding and Including Attributes
 
@@ -1001,9 +1004,9 @@ A **virtual entity** is a reference to an entity of another context, created wit
 - **Model → Bridges** shows an automatic, read-only bridge row *Mapped in \<context\>* (badge *auto*) with an **Unlink** button. This bridge is derived from the entity when it is read and is never stored. If you add a manual bridge to the same entity of the same context, the manual one wins: the derived row is then hidden in the panel, and the Explorer, MCP and the classes API use the manual bridge only.
 - **Unlink** turns the entity back into a local class, which you can then map and edit here. Its origin (`importedFrom`) is kept.
 
-**In Graph → Management → Mapping**
+**In Graph → Management → Prepare → Mapping / Status**
 
-- It is shown **green** with a **↗** badge, and listed under **Mapped** in the List tab with a *Virtual* badge.
+- It is shown **green** with a **↗** badge, and listed under **Mapped** in the Status tab with a *Virtual* badge.
 - Clicking it opens a panel that reads *Virtual entity: mapped in \<context\>. Nothing to map here.* Right-click offers no Auto-Map, Unmap or Exclude. **Unlink to map it here** turns it into a local entity, which you can then map like any other. Saving an entity mapping for a virtual entity is refused.
 - Its **relationships are mapped here**, as usual: when the virtual entity is the source or target of a relationship, the relationship panel marks that end *Virtual: no table here, \<context\> holds the entities.* Only the relationship SQL and its two ID columns are needed. The ID of the virtual end is read as-is from a column of the local table (usually a foreign key such as `customer_id`), and the IRI is minted in the source context's namespace (`{source instance base}{segment}/{id}`).
 - **Auto-Map** never maps the virtual entity itself, but it does map relationships that touch it, from the local table's foreign key. When no column of the local table can hold the virtual entity's ID, the agent skips that relationship; map it by hand.
@@ -1026,7 +1029,7 @@ A **virtual entity** is a reference to an entity of another context, created wit
 
 ### Auto-Map (Modal)
 
-Open **Auto-Map** from the Studio toolbar (or from Graph → Prepare when mappings are not ready) to batch-assign all unmapped entities and relationships:
+Open **Auto-Map** from the Mapping / Status toolbar (or from the Informations tab when mappings are not ready) to batch-assign all unmapped entities and relationships:
 
 1. The dialog shows counts of unassigned entities and relationships, including how many are excluded (`· N excl.`).
 2. If tables or columns are missing `COMMENT` descriptions, a **metadata quality warning** is displayed with a collapsible list and a link to the Context → Metadata → Unity Catalog editor. Poor descriptions reduce LLM mapping accuracy.
@@ -1036,7 +1039,7 @@ Open **Auto-Map** from the Studio toolbar (or from Graph → Prepare when mappin
 
 **Live agent activity**: while the run is in progress, expand **Agent activity log** in the progress overlay to watch the agent work item by item — which tool it called, what it got back, and how long each step took. The log refreshes roughly every 1.5 seconds and keeps growing until the run ends, so a long auto-map is no longer a silent progress bar.
 
-**Live results in Visual and List**: click **Run in background** to close the dialog, then open **Graph → Mapping** (Visual / List) while the run continues — other Graph sections stay locked until Auto-Map finishes. Each entity or relationship turns green (fully mapped) or yellow/orange (mapped, some attributes have no column — shown as **Partial** in List) as soon as the agent submits it, and briefly pulses so you can follow progress step by step. Zoom, pan and collapsed List groups are kept. Items from a chunk that fails go back to *Not mapped*, and the final server state is reloaded when the run ends. Mapping edits are not saved while Auto-Map runs, because the run's final save would overwrite them.
+**Live results in Mapping and Status**: click **Run in background** to close the dialog, then open **Graph → Prepare** (Mapping / Status tabs) while the run continues — other Graph sections stay locked until Auto-Map finishes. Each entity or relationship turns green (fully mapped) or yellow/orange (mapped, some attributes have no column — shown as **Partial** in Status) as soon as the agent submits it, and briefly pulses so you can follow progress step by step. Zoom, pan and collapsed Status groups are kept. Items from a chunk that fails go back to *Not mapped*, and the final server state is reloaded when the run ends. Mapping edits are not saved while Auto-Map runs, because the run's final save would overwrite them.
 
 **Cancelling a run**: **Cancel** stops the agent at the next item boundary instead of at the end of the batch. Everything already mapped is kept, and the run is recorded as cancelled.
 
@@ -1089,7 +1092,7 @@ covers those.
 
 ### R2RML Output
 
-Open **Graph → Management → Mapping** and click **Export** (top right) to download the generated R2RML in Turtle format. **Import** (same toolbar) loads an R2RML `.ttl` / `.rdf` file back into the mappings.
+Open **Graph → Management → Prepare → Mapping** (or **Status**) and click **Export** in the toolbar to download the generated R2RML in Turtle format. **Import** (same toolbar) loads an R2RML `.ttl` / `.rdf` file back into the mappings.
 
 ---
 
@@ -2314,7 +2317,7 @@ OntoBricks includes an MCP server that exposes knowledge-graph tools to LLM clie
 
 | Tool | Description |
 |------|-------------|
-| `list_domains` | List all domains with ≥1 version in the registry |
+| `list_domains` | List the domains with a PUBLISHED version (the MCP serves published contexts only) |
 | `select_domain` | Activate a domain for subsequent queries |
 | `list_domain_versions` | List registry versions for a domain |
 | `get_design_status` | Ontology / metadata / assignment readiness for a domain |
@@ -2387,7 +2390,7 @@ See the [MCP tab](#mcp-tab) for the full description of each control, and the
 
 ### Step 2: Create Mappings (Mapping)
 
-1. Open **Graph → Management → Mapping**
+1. Open **Graph → Management → Prepare → Mapping**
 2. Click on each entity to configure its mapping:
 
 **Entity Mappings:**
@@ -2680,7 +2683,7 @@ import. The repository must already be configured and claimed in Settings.
 **Problem**: Error when validating mappings
 
 **Solutions**:
-- Ensure all ontology classes are mapped (via Graph → Management → Mapping)
+- Ensure all ontology classes are mapped (via Graph → Management → Prepare → Mapping / Status)
 - Check all object properties have relationship mappings
 - Verify all entity attributes are assigned to SQL columns (check for orange indicators in Studio view)
 - Use Auto-Map → Re-Assign Missing Attributes to fix incomplete attribute mappings
@@ -2945,7 +2948,7 @@ links.
 
 ### Step 5: Auto-Map Data Mappings
 
-Open **Graph → Management → Mapping** and click **Auto-Map** in the toolbar, or use the Auto-Map button on Graph → Prepare when mappings are not ready.
+Open **Graph → Management → Prepare → Mapping** (or **Status**) and click **Auto-Map** in the toolbar, or use the Auto-Map button on the Informations tab when mappings are not ready.
 
 Auto-Map uses the LLM to automatically generate SQL queries that map each ontology entity and relationship to your Databricks tables.
 
@@ -3451,11 +3454,11 @@ After import you can:
 - **Column Names with Spaces / Special Characters**: The auto-mapping agent is instructed to backtick-quote unsafe column names and alias them to safe `snake_case` names. The R2RML generator double-quotes column names (per R2RML spec §7.4) in `rr:column` values and `rr:template` column references whenever a name is not a plain SQL identifier.
 - **Unity Catalog table names**: Mapping SQL must use `catalog.schema.table` or separately quoted segments (`` `catalog`.`schema`.`table` ``). A single pair of backticks around the full three-level name is rewritten on save/submit and flagged by Graph → Prepare → Diagnostics (`uc_fqn_quoting`).
 - **Preview Limit**: Control the number of preview rows displayed in the Mapping grid; SQL is stored without LIMIT clause.
-- **Unified Panel UI**: Studio Visual and List share the same bottom mapping pane (tabs, forms, tables).
+- **Unified Panel UI**: Studio Mapping and Status share the same bottom mapping pane (tabs, forms, tables).
 - **SQL Query Testing**: Test and validate SQL queries directly in the mapping interface before saving.
 - **Relationship Direction**: Control forward, reverse, or bidirectional relationships with visual indicators.
 - **R2RML Generation**: Automatic generation of W3C-compliant R2RML mappings from visual configuration. Excluded attributes are never emitted as `rr:predicateObjectMap` triples.
-- **Unmap all**: Clear every entity and relationship mapping from **Graph → Management → Mapping** via a shared confirmation dialog (`Unmap all`). Hidden (excluded) entities and relationships and excluded attributes are **kept**: only the mappings are deleted, so hidden items stay grey instead of turning red ("not mapped"). The same holds when you unmap a single entity or relationship — an excluded item stays excluded.
+- **Unmap all**: Clear every entity and relationship mapping from **Graph → Management → Prepare → Mapping / Status** via a shared confirmation dialog (`Unmap all`). Hidden (excluded) entities and relationships and excluded attributes are **kept**: only the mappings are deleted, so hidden items stay grey instead of turning red ("not mapped"). The same holds when you unmap a single entity or relationship — an excluded item stays excluded.
 - **Mapping Diagnostics**: **Graph → Prepare → Diagnostics** lists only warnings and errors. Queries that return rows are informational (row count badge), not failures. Excluded attributes and relationship ID columns are not reported as missing, including Spark implicit aliases (`obj_id s` → `s`).
 
 ### Intelligence

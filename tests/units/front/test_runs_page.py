@@ -190,8 +190,8 @@ class TestRunsScript:
 
     def test_tab_chrome_wires_build_and_analytics_pages(self):
         src = _js()
-        assert "buildTabRunsBtn" in src
-        assert "buildTabInferredBtn" in src
+        assert "#buildPageTabs [data-build-tab" in src
+        assert "'runs'" in src and "'inferred'" in src
         assert "analyticsPageTabRunsBtn" in src
         assert "_showBuildPageTab" in src
         assert "_showAnalyticsPageTab" in src

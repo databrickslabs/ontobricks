@@ -1,6 +1,9 @@
-<!-- Graph → Management → Prepare: Prepare panel + run history tabs. The graph is always virtual here; Serve (Context) owns the backend, Delta copy and search cache. -->
-<div class="content-section">
-    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+<!-- Graph → Management → Prepare — Informations | Mapping | Status | Runs | Overrides tabs.
+     Informations: graph status + mapping summary (former Mapping → Informations). Mapping / Status: the mapping
+     editor (former Mapping Studio) with its shared bottom panel. The graph is always virtual here;
+     Context Backend owns the backend, Delta copy and search cache. -->
+<div class="content-section h-100 d-flex flex-column">
+    <div class="section-header flex-shrink-0 d-flex justify-content-between align-items-center mb-4">
         <div class="d-flex align-items-center gap-3">
             <span class="build-backend-logo" id="buildBackendLogo" aria-hidden="true">
                 <span id="buildBackendIcon" class="ob-brand-icon ob-icon-postgresql"></span>
@@ -32,25 +35,39 @@
         </div>
     </div>
 
-    <div class="card h-100">
-        <div class="card-body p-0 ob-tabs-wrap">
-            <ul class="nav nav-tabs ob-tabs nav-fill" id="buildPageTabs" role="tablist">
+    <div class="card h-100 flex-grow-1 min-h-0">
+        <div class="card-body p-0 ob-tabs-wrap h-100 d-flex flex-column min-h-0">
+            <ul class="nav nav-tabs ob-tabs nav-fill flex-shrink-0" id="buildPageTabs" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link active" id="buildTabBuildBtn" data-bs-toggle="tab"
+                    <button class="nav-link active" id="buildTabBuildBtn" data-bs-toggle="tab" data-build-tab="build"
                             data-bs-target="#buildPaneBuild" type="button" role="tab"
                             aria-controls="buildPaneBuild" aria-selected="true">
-                        <i class="bi bi-hammer me-1"></i>Prepare
+                        <i class="bi bi-info-circle me-1"></i>Informations
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="buildTabRunsBtn" data-bs-toggle="tab"
+                    <button class="nav-link" id="buildTabVisualBtn" data-bs-toggle="tab" data-build-tab="visual"
+                            data-bs-target="#buildPaneVisual" type="button" role="tab"
+                            aria-controls="buildPaneVisual" aria-selected="false">
+                        <i class="bi bi-share me-1"></i>Mapping
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="buildTabListBtn" data-bs-toggle="tab" data-build-tab="list"
+                            data-bs-target="#buildPaneList" type="button" role="tab"
+                            aria-controls="buildPaneList" aria-selected="false">
+                        <i class="bi bi-list-nested me-1"></i>Status
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="buildTabRunsBtn" data-bs-toggle="tab" data-build-tab="runs"
                             data-bs-target="#buildPaneRuns" type="button" role="tab"
                             aria-controls="buildPaneRuns" aria-selected="false">
                         <i class="bi bi-list-check me-1"></i>Runs
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="buildTabInferredBtn" data-bs-toggle="tab"
+                    <button class="nav-link" id="buildTabInferredBtn" data-bs-toggle="tab" data-build-tab="inferred"
                             data-bs-target="#buildPaneInferred" type="button" role="tab"
                             aria-controls="buildPaneInferred" aria-selected="false">
                         <i class="bi bi-diagram-3 me-1"></i>Overrides
@@ -58,82 +75,105 @@
                 </li>
             </ul>
 
-            <div class="tab-content p-3" id="buildPageTabContent">
-                <div class="tab-pane fade show active" id="buildPaneBuild" role="tabpanel"
-                     aria-labelledby="buildTabBuildBtn">
-                    <div id="sync-lakebase-panel">
-                        {% include "partials/dtwin/_query_sync.html" %}
-                    </div>
-                    <div id="sync-databricks-panel" class="d-none">
-                        {% include "partials/dtwin/_query_databricks_build.html" %}
+            {% include "partials/mapping/_mapping_toolbar.html" %}
+
+            <div class="mapping-designer-container ob-split-shell ob-split-shell--column flex-grow-1 min-h-0" id="mappingDesignerContainer">
+                <div class="ob-split-pane" id="mappingStudioMainPane">
+                    <div class="tab-content" id="buildPageTabContent">
+                        <div class="tab-pane fade show active p-3 h-100 overflow-auto" id="buildPaneBuild" role="tabpanel"
+                             aria-labelledby="buildTabBuildBtn">
+                            <div id="sync-lakebase-panel">
+                                {% include "partials/dtwin/_query_sync.html" %}
+                            </div>
+                            <div id="sync-databricks-panel" class="d-none">
+                                {% include "partials/dtwin/_query_databricks_build.html" %}
+                            </div>
+
+                            <!-- Mapping summary (former Mapping → Informations), appended below the graph status -->
+                            <hr class="my-4">
+                            <h6 class="mb-3 fw-semibold" id="mappingSummaryHeading"><i class="bi bi-pencil me-1"></i>Mapping</h6>
+                            {% include "partials/mapping/_mapping_information_content.html" %}
+                        </div>
+
+                        <div class="tab-pane fade h-100" id="buildPaneVisual" role="tabpanel"
+                             aria-labelledby="buildTabVisualBtn">
+                            {% include "partials/mapping/_mapping_visual.html" %}
+                        </div>
+
+                        <div class="tab-pane fade h-100" id="buildPaneList" role="tabpanel"
+                             aria-labelledby="buildTabListBtn">
+                            {% include "partials/mapping/_mapping_manual.html" %}
+                        </div>
+
+                        <div class="tab-pane fade p-3 h-100 overflow-auto" id="buildPaneRuns" role="tabpanel"
+                             aria-labelledby="buildTabRunsBtn">
+                            {% include "partials/domain/_domain_build_runs.html" %}
+                        </div>
+
+                        <div class="tab-pane fade p-3 h-100 overflow-auto" id="buildPaneInferred" role="tabpanel"
+                             aria-labelledby="buildTabInferredBtn">
+                            <div class="ob-filter-bar">
+                                <div class="ob-filter-search">
+                                    <i class="bi bi-search" aria-hidden="true"></i>
+                                    <input type="search" class="form-control form-control-sm" id="buildInferredFilter"
+                                           placeholder="Filter categories" aria-label="Filter inferred breakdown">
+                                </div>
+                                <span class="ob-runs-count" id="buildInferredCount" aria-live="polite"></span>
+                                <button type="button" class="btn btn-sm btn-outline-secondary ms-auto"
+                                        id="buildInferredRefreshBtn"
+                                        title="Reload the breakdown from the triple store">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Refresh
+                                </button>
+                            </div>
+
+                            <div id="buildInferredLoading" class="text-center py-5 d-none">
+                                <div class="spinner-border text-primary" role="status">
+                                    <span class="visually-hidden">Loading...</span>
+                                </div>
+                                <p class="text-muted mt-2 small">Loading inferred breakdown&hellip;</p>
+                            </div>
+
+                            <div id="buildInferredEmpty" class="text-center py-5 d-none">
+                                <i class="bi bi-diagram-3 text-muted fs-1"></i>
+                                <p class="text-muted mt-2 mb-1">No materialized inferred triples yet</p>
+                                <p class="text-muted small">Run reasoning, cohorts or communities, then Prepare.</p>
+                            </div>
+
+                            <div id="buildInferredNotice" class="alert alert-secondary m-3 d-none" role="status">
+                                <i class="bi bi-info-circle me-1"></i>
+                                The inferred breakdown is not available for this graph backend yet.
+                            </div>
+
+                            <div id="buildInferredError" class="alert alert-warning m-3 d-none" role="alert">
+                                <i class="bi bi-exclamation-triangle me-1"></i>
+                                <span id="buildInferredErrorMessage"></span>
+                            </div>
+
+                            <div id="buildInferredTableWrapper" class="d-none">
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                                        <thead>
+                                            <tr>
+                                                <th>Category</th>
+                                                <th class="text-end">Triples</th>
+                                                <th class="text-end">Entities</th>
+                                                <th class="text-end">Groups</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="buildInferredBody">
+                                            <!-- Populated by JS -->
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="text-end text-muted small mt-2 mb-0">
+                                    Total: <strong id="buildInferredTotal"></strong> inferred triples
+                                </p>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <div class="tab-pane fade" id="buildPaneRuns" role="tabpanel"
-                     aria-labelledby="buildTabRunsBtn">
-                    {% include "partials/domain/_domain_build_runs.html" %}
-                </div>
-
-                <div class="tab-pane fade" id="buildPaneInferred" role="tabpanel"
-                     aria-labelledby="buildTabInferredBtn">
-                    <div class="ob-filter-bar">
-                        <div class="ob-filter-search">
-                            <i class="bi bi-search" aria-hidden="true"></i>
-                            <input type="search" class="form-control form-control-sm" id="buildInferredFilter"
-                                   placeholder="Filter categories" aria-label="Filter inferred breakdown">
-                        </div>
-                        <span class="ob-runs-count" id="buildInferredCount" aria-live="polite"></span>
-                        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto"
-                                id="buildInferredRefreshBtn"
-                                title="Reload the breakdown from the triple store">
-                            <i class="bi bi-arrow-counterclockwise me-1"></i>Refresh
-                        </button>
-                    </div>
-
-                    <div id="buildInferredLoading" class="text-center py-5 d-none">
-                        <div class="spinner-border text-primary" role="status">
-                            <span class="visually-hidden">Loading...</span>
-                        </div>
-                        <p class="text-muted mt-2 small">Loading inferred breakdown&hellip;</p>
-                    </div>
-
-                    <div id="buildInferredEmpty" class="text-center py-5 d-none">
-                        <i class="bi bi-diagram-3 text-muted fs-1"></i>
-                        <p class="text-muted mt-2 mb-1">No materialized inferred triples yet</p>
-                        <p class="text-muted small">Run reasoning, cohorts or communities, then Prepare.</p>
-                    </div>
-
-                    <div id="buildInferredNotice" class="alert alert-secondary m-3 d-none" role="status">
-                        <i class="bi bi-info-circle me-1"></i>
-                        The inferred breakdown is not available for this graph backend yet.
-                    </div>
-
-                    <div id="buildInferredError" class="alert alert-warning m-3 d-none" role="alert">
-                        <i class="bi bi-exclamation-triangle me-1"></i>
-                        <span id="buildInferredErrorMessage"></span>
-                    </div>
-
-                    <div id="buildInferredTableWrapper" class="d-none">
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
-                                <thead>
-                                    <tr>
-                                        <th>Category</th>
-                                        <th class="text-end">Triples</th>
-                                        <th class="text-end">Entities</th>
-                                        <th class="text-end">Groups</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="buildInferredBody">
-                                    <!-- Populated by JS -->
-                                </tbody>
-                            </table>
-                        </div>
-                        <p class="text-end text-muted small mt-2 mb-0">
-                            Total: <strong id="buildInferredTotal"></strong> inferred triples
-                        </p>
-                    </div>
-                </div>
+                {% include "partials/mapping/_mapping_right_panel.html" %}
             </div>
         </div>
     </div>

@@ -221,9 +221,10 @@ class TestBaseTemplate:
         assert "/ontology/" in html
 
     def test_navbar_has_graph_mapping_links(self, client):
-        """Mapping sections live under Graph (/dtwin/) sidebar, not a top-level menu."""
+        """Mapping lives in Graph → Prepare (/dtwin/), not a top-level menu or sidebar item."""
         html = _html(client, "/dtwin/")
-        assert 'data-section="design"' in html or "/dtwin/?section=design" in html
+        assert 'data-section="sync"' in html
+        assert 'data-section="design"' not in html
         assert 'id="subnavMappingDropdown"' not in html
         home = _html(client, "/")
         assert 'id="subnavMappingDropdown"' not in home
@@ -524,7 +525,7 @@ class TestOntologyPage:
 
 
 class TestMappingUnderGraph:
-    """Mapping Studio (Informations / Visual / List) lives on the Graph page; /mapping/ redirects."""
+    """Mapping (Visual / List tabs + summary) lives on Graph → Prepare; /mapping/ redirects there."""
 
     def test_legacy_mapping_url_lands_on_graph(self, client):
         html = _html(client, "/mapping")
@@ -534,21 +535,19 @@ class TestMappingUnderGraph:
         html = _html(client, "/dtwin/")
         assert _find(_tags(html), class_="sidebar-nav") is not None
 
-    @pytest.mark.parametrize(
-        "section",
-        ["design"],
-    )
-    def test_sidebar_has_mapping_section_link(self, client, section):
+    def test_sidebar_has_prepare_but_no_mapping_link(self, client):
         html = _html(client, "/dtwin/")
         tags = _tags(html)
-        found = any(t == "a" and a.get("data-section") == section for t, a in tags)
-        assert found, f"Sidebar link for section '{section}' not found"
+        sections = {a.get("data-section") for t, a in tags if t == "a"}
+        assert "sync" in sections
+        assert "design" not in sections
+        assert _find(tags, id_="design-section") is None
 
-    def test_studio_has_visual_and_list_tabs(self, client):
+    def test_prepare_has_visual_and_list_tabs(self, client):
         html = _html(client, "/dtwin/")
         tags = _tags(html)
-        assert _find(tags, id_="mappingStudioTabVisual") is not None
-        assert _find(tags, id_="mappingStudioTabList") is not None
+        assert _find(tags, id_="buildTabVisualBtn") is not None
+        assert _find(tags, id_="buildTabListBtn") is not None
         assert _find(tags, id_="manualAssignmentTree") is not None
         assert not any(t == "a" and a.get("data-section") == "manual" for t, a in tags)
 
@@ -563,7 +562,7 @@ class TestMappingUnderGraph:
         assert _find(tags, id_="diagnostics-section") is None
         assert _find(tags, id_="mappingImportR2RMLBtn") is not None
         assert _find(tags, id_="information-section") is None
-        assert _find(tags, id_="mappingStudioPaneInformations") is not None
+        assert _find(tags, id_="gaugeMapEntities") is not None  # mapping summary, on the Prepare tab
         assert _find(tags, id_="autoAssignModal") is not None
         assert _find(tags, id_="openAutoAssignModalBtn") is not None
         assert _find(tags, id_="mappingDiagnosticsModal") is not None

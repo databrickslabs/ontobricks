@@ -100,9 +100,11 @@ def test_every_domain_llm_trigger_has_declarative_marker():
             "startAutoAssignBtn",
             "reassignAttrsBtn",
         ],
-        "src/front/templates/partials/mapping/_mapping_design.html": [
-            "autoMapPanelBtn",
+        "src/front/templates/partials/mapping/_mapping_toolbar.html": [
             "openAutoAssignModalBtn",
+        ],
+        "src/front/templates/partials/mapping/_mapping_right_panel.html": [
+            "autoMapPanelBtn",
         ],
         "src/front/templates/partials/dtwin/_query_chat.html": [
             "chatSendBtn",

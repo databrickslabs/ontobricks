@@ -55,7 +55,6 @@ SECTION_INVENTORY = {
     },
     "dtwin.html": {
         "home",
-        "design",
         "sync",
         "insight",
         "dataquality",
@@ -119,7 +118,6 @@ STRETCH_PARTIALS = (
     "partials/ontology/_ontology_business_rules.html",
     "partials/ontology/_ontology_cohorts.html",
     "partials/ontology/_ontology_axioms.html",
-    "partials/mapping/_mapping_design.html",
     "partials/dtwin/_query_build.html",
     "partials/dtwin/_query_sync.html",
     "partials/dtwin/_query_insights.html",

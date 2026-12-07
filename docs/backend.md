@@ -986,7 +986,7 @@ which keeps the legacy `graph_backend` / `lakehouse_materialization` /
 never copies triples: `…_data` is a pass-through VIEW over the gateway view, and
 reads use the live virtual graph. The Lakehouse materialization (a Delta copy of
 `…_data`) and the search-cache companions are **Serve** concerns: they are built
-when a version is published or refreshed (**Context → Serve**), and the cache is
+when a version is published or refreshed (**Context Backend**), and the cache is
 only read once the version is PUBLISHED. Lakehouse serving is virtual by
 default; ``serve_config.overrides.materialization = "table"`` adds the Delta
 copy.
@@ -1823,7 +1823,7 @@ rebuild — this is a full snapshot replacement, **not** an incremental refresh.
 Build and **Refresh cache** both trigger the same `rebuild_adjacency` backend
 operation; Refresh cache is a lightweight alternative when the underlying source
 data has not changed and only the indexes need to be brought up to date.
-**Context → Serve → Search cache** skips that rebuild when
+**Context Backend → Search cache** skips that rebuild when
 off; turning the switch back on leaves the domain in `pending_refresh` until
 the next successful rebuild (live SPO until then). `cache=true` on a read
 requires the companions and returns 400 if they are missing.

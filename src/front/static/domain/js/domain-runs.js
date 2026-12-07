@@ -229,11 +229,14 @@ function showAnalyticsRunDetails(idx) {
 
 window.showAnalyticsRunDetails = showAnalyticsRunDetails;
 
-// ---- Prepare page tabs (Prepare | Runs | Overrides) -------------------------------
-// Header actions (Refresh / Purge / Prepare) stay visible on every tab.
+// ---- Prepare page tabs (Prepare | Visual | List | Runs | Overrides) ---------------
+// Header actions (Refresh / Purge / Prepare) stay visible on every tab. Visual and List are the
+// mapping editor (initialised by MappingStudioTabs in mapping-design.js, which listens to
+// shown.bs.tab and to ``buildPageTabReentered``).
 
 function _normalizeBuildPageTab(tab) {
-    if (tab === 'runs' || tab === 'inferred') return tab;
+    if (tab === 'runs' || tab === 'inferred' || tab === 'visual' || tab === 'list') return tab;
+    if (tab === 'manual') return 'list';  // legacy Mapping → Manual deep-link
     return 'build';
 }
 
@@ -256,15 +259,19 @@ function _syncBuildPageTab(tab) {
     }
 }
 
+function _activeBuildPageTab() {
+    const active = document.querySelector('#buildPageTabs .nav-link.active[data-build-tab]');
+    return active ? active.dataset.buildTab : 'build';
+}
+
 function _showBuildPageTab(name) {
     const tab = _normalizeBuildPageTab(name);
-    const btnId = ({
-        runs: 'buildTabRunsBtn',
-        inferred: 'buildTabInferredBtn',
-        build: 'buildTabBuildBtn',
-    })[tab];
-    const btn = document.getElementById(btnId);
-    if (btn && typeof bootstrap !== 'undefined' && bootstrap.Tab) {
+    const btn = document.querySelector('#buildPageTabs [data-build-tab="' + tab + '"]');
+    if (btn && btn.classList.contains('active')) {
+        // Bootstrap fires no event for an already-active tab (e.g. coming back to the section
+        // on Visual): let listeners refresh instead.
+        document.dispatchEvent(new CustomEvent('buildPageTabReentered', { detail: { tab } }));
+    } else if (btn && typeof bootstrap !== 'undefined' && bootstrap.Tab) {
         try { bootstrap.Tab.getOrCreateInstance(btn).show(); } catch (_) { /* noop */ }
     }
     _syncBuildPageTab(tab);
@@ -272,15 +279,9 @@ function _showBuildPageTab(name) {
 
 function _initBuildPageTabs() {
     if (!document.getElementById('buildPageTabs')) return;
-    document.getElementById('buildTabBuildBtn')?.addEventListener(
-        'shown.bs.tab', () => _syncBuildPageTab('build'),
-    );
-    document.getElementById('buildTabRunsBtn')?.addEventListener(
-        'shown.bs.tab', () => _syncBuildPageTab('runs'),
-    );
-    document.getElementById('buildTabInferredBtn')?.addEventListener(
-        'shown.bs.tab', () => _syncBuildPageTab('inferred'),
-    );
+    document.querySelectorAll('#buildPageTabs [data-build-tab]').forEach(function (btn) {
+        btn.addEventListener('shown.bs.tab', () => _syncBuildPageTab(btn.dataset.buildTab));
+    });
 }
 
 // ---- Analytics page tabs (Analytics | Runs) ----------------------------
@@ -328,8 +329,9 @@ function _initAnalyticsPageTabs() {
 document.addEventListener('sidebarSectionChanged', function (e) {
     const section = e.detail && e.detail.section;
     if (section === 'sync') {
+        // No ?tab= (it is dropped when leaving the section): stay on the tab the user left.
         const tab = new URLSearchParams(window.location.search).get('tab');
-        _showBuildPageTab(tab);
+        _showBuildPageTab(tab || _activeBuildPageTab());
     }
     if (section === 'analytics') {
         const tab = new URLSearchParams(window.location.search).get('tab');

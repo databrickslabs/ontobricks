@@ -44,7 +44,7 @@ function _renderAssignmentLink(containerId, type, name) {
             );
         }
         if (hasAssignment) {
-            const params = new URLSearchParams({ section: 'design', select: name, type: type });
+            const params = new URLSearchParams({ section: 'sync', tab: 'visual', select: name, type: type });
             container.innerHTML = `
                 <div class="mb-2 small">
                     <a href="/dtwin/?${params.toString()}" title="View mapping for ${escapeHtml(name)}">

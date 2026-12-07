@@ -885,7 +885,7 @@ Long-running operations use the **TaskManager** pattern (`src/back/core/task_man
 |-----------|-------------|-------------|
 | `triplestore_sync` | Knowledge Graph → Build | Generates and writes triples to Delta and the domain's configured Graph DB engine ([Lakebase](https://docs.databricks.com/aws/en/oltp/), Delta, or Neo4j) |
 | `quality_checks` | Knowledge Graph → Quality | Runs all quality checks sequentially with per-check progress |
-| `auto_assign` | Graph → Management → Mapping → Auto-Map (modal) | Batch-maps entities and relationships via LLM; splits large jobs into chunks of `AUTO_ASSIGN_CHUNK_SIZE` with cooldown between chunks to avoid rate limits |
+| `auto_assign` | Graph → Management → Prepare → Mapping / Status → Auto-Map (modal) | Batch-maps entities and relationships via LLM; splits large jobs into chunks of `AUTO_ASSIGN_CHUNK_SIZE` with cooldown between chunks to avoid rate limits |
 **How it works:**
 1. Frontend sends a `POST` to start the task; backend creates a `TaskManager` task and spawns a `threading.Thread`
 2. Frontend stores the `task_id` in `sessionStorage` and polls `/tasks/{task_id}` for progress
@@ -2189,7 +2189,7 @@ OntoBricks provides a stateless REST API at `/api/v1/` for external applications
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/v1/domains` | GET | List registry domains with ≥1 version, configured backend, and graph availability |
+| `/api/v1/domains` | GET | List registry domains with ≥1 version, configured backend, and graph availability. `?published_only=true` keeps only the domains with a PUBLISHED version (the MCP surface) and reports its `published_version` |
 | `/api/v1/domain/versions` | GET | List versions for a named domain |
 | `/api/v1/domain/design-status` | GET | Design status (ontology, metadata, mapping readiness) |
 | `/api/v1/domain/ontology` | GET | Get domain OWL ontology (Turtle) |
@@ -2911,7 +2911,7 @@ and the engine that ultimately runs (column **Engine**).
 
 | UI Feature | JS file | Endpoint(s) | Wrapper | Engine |
 |---|---|---|---|---|
-| Mapping designer / manual mapping | `mapping-design.js`, `mapping-manual.js` (hosted on `/dtwin/?section=design|manual`) | `/mapping/...` | REST | `R2RMLGenerator` |
+| Mapping designer / manual mapping | `mapping-design.js`, `mapping-manual.js` (hosted on `/dtwin/?section=sync&tab=visual|list`) | `/mapping/...` | REST | `R2RMLGenerator` |
 | Auto-Map (LLM) | `mapping-autoassign.js`, agent `AutoAssignment` | `/mapping/auto-assign/...` | REST → LLM | Databricks AI Gateway or FM API; agent samples UC tables via Spark SQL and preloads the same ready parsed-document corpus as Generate |
 | Diagnostics | `mapping-diagnostics.js` | `/mapping/diagnostics/*` | REST | Python validator |
 | Source schema drift | `mapping-design.js`, `mapping-diagnostics.js` | `GET /mapping/schema-drift` | REST | One `DESCRIBE` per distinct source table via `UnityCatalog.get_table_columns` |

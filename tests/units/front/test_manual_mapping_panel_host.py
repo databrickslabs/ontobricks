@@ -15,7 +15,8 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DESIGN_JS = REPO_ROOT / "src/front/static/mapping/js/mapping-design.js"
 MANUAL_JS = REPO_ROOT / "src/front/static/mapping/js/mapping-manual.js"
-DESIGN_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_design.html"
+BUILD_HTML = REPO_ROOT / "src/front/templates/partials/dtwin/_query_build.html"
+RIGHT_PANEL_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_right_panel.html"
 MANUAL_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_manual.html"
 
 
@@ -164,10 +165,11 @@ class TestListUsesSharedPane:
         assert "manualPanelBody" not in html
 
     def test_studio_bottom_pane_is_outside_the_visual_tab(self):
-        html = DESIGN_HTML.read_text(encoding="utf-8")
-        visual = html[html.index("mappingStudioPaneVisual") : html.index("mappingStudioPaneList")]
+        html = BUILD_HTML.read_text(encoding="utf-8")
+        visual = html[html.index('id="buildPaneVisual"') : html.index('id="buildPaneList"')]
         assert "mappingRightPanel" not in visual
-        assert "id=\"mappingRightPanel\"" in html
+        assert "_mapping_right_panel.html" in html
+        assert 'id="mappingRightPanel"' in RIGHT_PANEL_HTML.read_text(encoding="utf-8")
 
     def test_entity_apply_uses_state_instead_of_removed_summary_elements(self):
         body = _method_body(_manual(), "saveMapping")

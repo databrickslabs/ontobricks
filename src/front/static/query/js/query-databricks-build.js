@@ -281,8 +281,8 @@ async function loadDatabricksBuildInfo() {
                     + '<i class="bi bi-exclamation-triangle mt-1 flex-shrink-0"></i>'
                     + '<div><strong>Mapping must be ready before you can prepare the graph.</strong>'
                     + '<ol class="mb-0 ps-3 mt-1">'
-                    + '<li>Run <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" data-automap-run onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.runFromPage();">Auto-Map</button> (or map manually in'
-                    + ' <a href="/dtwin/?section=design">Mapping</a>)'
+                    + '<li>Run <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" data-automap-run onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.runFromPage();">Auto-Map</button> (or map manually in the'
+                    + ' <a href="/dtwin/?section=sync&amp;tab=visual">Mapping</a> tab)'
                     + ' so Mapping shows Ready.</li>'
                     + '<li>View <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" onclick="if (typeof MappingDiagnostics !== \'undefined\') MappingDiagnostics.open();">Diagnostics</button> to inspect mapping issues or schema drift.</li>'
                     + '<li>Click <strong>Prepare</strong> to expose the graph.</li>'
@@ -295,7 +295,9 @@ async function loadDatabricksBuildInfo() {
                 + autoMapBtn
                 + diagBtn
                 + '</div>'
+                + '<div class="mapping-prereq-lines mt-1" data-mapping-prereq></div>'
                 + notReadyAlert;
+            if (typeof renderMappingPrereqLines === 'function') renderMappingPrereqLines();
             // A one-click Auto-Map may still be running: keep its triggers busy.
             if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.syncPageTriggers();
         }

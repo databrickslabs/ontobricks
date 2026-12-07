@@ -903,3 +903,234 @@ unchanged.
   Failures are outside this change: `test_size_budget.py` (RegistryService.py and mcp-server `register_tools` grew)
   and MCP tests (`tests/mcp/...`, `tests/units/mcp/test_domain_policy_gating.py`) on files with uncommitted work from another session.
   The count varied between runs (51 then 6), so the other session's in-progress edits are the likely cause.
+
+## MCP serves published contexts only
+
+### Context
+The MCP server must only read contexts that have a PUBLISHED version. Before this change, `list_domains`
+listed every API/MCP-enabled context, and every MCP read fell back to the numeric-latest version, so a
+DRAFT (or IN-REVIEW) version could be queried through MCP. Business rules and SHACL checks (data quality)
+also ran on the prepared graph, which a published version no longer exposes.
+
+### Changes
+1. `src/back/objects/registry/mcp_domains.py` (new) — `list_mcp_domain_entries`: builds the MCP domain
+   records. Each record carries `published_version` (highest PUBLISHED). With `published_only`, contexts
+   without a PUBLISHED version are dropped and `has_graph` / `graph_backend` describe the published version.
+   Without it, the listing is unchanged for the UI GraphQL picker.
+2. `src/back/objects/registry/RegistryService.py` — `list_mcp_domains(published_only=...)` delegates to the
+   helper above.
+3. `src/api/routers/domains.py` — `GET /api/v1/domains?published_only=true`; `DomainInfo.published_version`.
+4. `src/mcp-server/server/constants.py` — `PUBLISHED_BLOCKED_TOOLS` (`run_entity_business_rule`,
+   `check_entity_shacl_facets`).
+5. `src/mcp-server/server/session.py` — the published listing is the only source of truth: `ingest_domains`,
+   `refresh_domains` (fails closed), `published_version_of` (re-read after 30 s), `pin_version` (adds
+   `domain_version` to every query or body). `require_domain` refuses a context without a PUBLISHED version;
+   `ensure_tool_allowed` / `hidden_for` hide and refuse the prepared-graph tools on a published context.
+6. `src/mcp-server/server/tools.py` — `list_domains` requests published contexts only (`_format_domain_listing`);
+   `select_domain`, `get_design_status`, `list_domain_versions` refuse unpublished contexts; every read is
+   pinned to the published version (`describe_ontology`, `query_graphql`, node action, business rule).
+7. `src/mcp-server/server/resources.py` — `ontobricks://domains` lists published contexts; `status`, `stats`
+   and `graphql-schema` go through the same guard and pin.
+8. `src/mcp-server/server/factory.py` — server instructions say only published domains are served.
+9. `docs/mcp.md` — new section "Published contexts only"; workflow and tool table updated.
+   `docs/user-guide.md`, `docs/architecture.md` — `list_domains` and `published_only` updated.
+
+### Modified files
+- src/back/objects/registry/mcp_domains.py (new)
+- src/back/objects/registry/RegistryService.py
+- src/api/routers/domains.py
+- src/mcp-server/server/constants.py
+- src/mcp-server/server/session.py
+- src/mcp-server/server/tools.py
+- src/mcp-server/server/resources.py
+- src/mcp-server/server/factory.py
+- docs/mcp.md
+- docs/user-guide.md (the `list_domains` row only)
+- docs/architecture.md (the `/api/v1/domains` row only)
+- tests/units/mcp/test_published_only.py (new)
+- tests/units/registry/test_list_mcp_domains_published.py (new)
+- tests/units/mcp/test_domain_policy_gating.py
+- tests/units/mcp/test_business_rule_tool.py
+- tests/mcp/test_tool_http_boundary.py
+- tests/mcp/integration/test_smoke_tools.py
+- tests/mcp/integration/test_more_smoke_tools.py
+- tests/mcp/integration/test_dataset_context_tools.py
+
+### Tests
+- `tests/units/mcp`, `tests/mcp`, `tests/units/registry`, `tests/units/api`, `tests/units/architecture` → pass.
+- `uv run --frozen pytest -q -m "not scenario"` → 13762 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Merge Graph → Mapping into Graph → Prepare (Visual / List tabs)
+
+### Context
+The Graph sidebar had a separate **Mapping** page (Informations / Visual / List tabs) next to **Prepare**.
+Mapping is now part of Prepare: the former Mapping → Informations content is appended to the **Prepare** tab and
+**Visual** and **List** become Prepare tabs, placed before **Runs**. The Prepare tabs are now
+Prepare | Visual | List | Runs | Overrides. The mapping toolbar (Unmap all, Auto-Map, Import / Export R2RML,
+Discuss) and the shared bottom mapping panel are shown on Visual / List only. Legacy URLs keep working through redirects.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — Prepare page rebuilt as a fixed-height card with five tabs
+   (`buildTabBuildBtn`, `buildTabVisualBtn`, `buildTabListBtn`, `buildTabRunsBtn`, `buildTabInferredBtn`); the Prepare pane
+   keeps the graph status panels and appends the mapping summary (`_mapping_information_content.html`); Visual / List panes
+   host the canvas / tree; one split shell shares the toolbar and the bottom panel.
+2. `src/front/templates/partials/mapping/_mapping_toolbar.html`, `_mapping_visual.html`, `_mapping_right_panel.html` (new) —
+   pieces extracted from the former `_mapping_design.html` (deleted).
+3. `src/front/templates/dtwin.html` — `design-section` removed; d3 loaded for the Visual canvas.
+4. `src/front/config/menu_config.json` — Mapping (`design`) sidebar item removed; Prepare description updated.
+5. `src/front/static/domain/js/domain-runs.js` — Prepare tab helpers handle `visual` / `list` (`manual` → `list`), keep the
+   active tab on section return and dispatch `buildPageTabReentered` when the tab is already active.
+6. `src/front/static/mapping/js/mapping-design.js` — `MappingStudioTabs` now only reacts to the Prepare tab bar (toolbar and
+   panel visibility, Visual init, List init, Prepare summary refresh); URL sync is owned by `domain-runs.js`.
+7. `src/front/static/global/js/sidebar-nav.js` — `_TAB_OWNERS.sync` owns `build|visual|list|runs|inferred`; `design` removed.
+8. `src/front/static/mapping/js/mapping-init-section.js`, `mapping-init.js`, `mapping-manual.js`, `query-databricks-build.js`,
+   `ontology-shared-panels.js`, `domain-validation.js` — legacy sections remapped, navigation/autosave bound to `sync`,
+   deep links updated to `/dtwin/?section=sync&tab=visual`.
+9. `src/front/routes/mapping.py`, `src/front/routes/dtwin.py` — `legacy_prepare_url()`: `/mapping/` and
+   `section=design|information|import|manual` (+ `tab`) redirect (303) to `section=sync&tab=build|visual|list`.
+10. `src/front/static/global/css/mapping.css`, `src/front/static/mapping/css/mapping-design.css` — selectors retargeted to
+    `#sync-section`; inner-scroll panes on desktop, flowing layout and a taller canvas on phones.
+11. Help center (`help_modal.html`), `README.md`, `docs/user-guide.md`, `docs/getting-started.md`, `docs/examples.md`,
+    `docs/api.md`, `docs/architecture.md`, `docs/development.md` — Mapping instructions now point to Graph → Prepare → Visual / List.
+12. Tests — `tests/units/front/test_mapping_studio_tabs.py` rewritten for the merged structure; 17 other front/API contract
+    tests retargeted; redirect matrix added to `test_unloaded_workspace_redirect.py`; e2e `test_mapping_flows.py` and
+    navigation / scenario tests updated, `tests/e2e/README.md` refreshed.
+
+### Modified files
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/mapping/_mapping_toolbar.html (new)
+- src/front/templates/partials/mapping/_mapping_visual.html (new)
+- src/front/templates/partials/mapping/_mapping_right_panel.html (new)
+- src/front/templates/partials/mapping/_mapping_design.html (deleted)
+- src/front/templates/partials/mapping/_mapping_information_content.html
+- src/front/templates/partials/mapping/_mapping_manual.html
+- src/front/templates/partials/mapping/_mapping_autoassign_modal.html
+- src/front/templates/partials/mapping/_mapping_diagnostics_modal.html
+- src/front/templates/partials/dtwin/_query_sync.html
+- src/front/templates/partials/layout/help_modal.html
+- src/front/templates/dtwin.html
+- src/front/config/menu_config.json
+- src/front/routes/mapping.py
+- src/front/routes/dtwin.py
+- src/front/static/domain/js/domain-runs.js
+- src/front/static/domain/js/domain-validation.js
+- src/front/static/global/js/sidebar-nav.js
+- src/front/static/global/js/mapping-information.js
+- src/front/static/global/css/mapping.css
+- src/front/static/mapping/css/mapping-design.css
+- src/front/static/mapping/js/mapping-design.js
+- src/front/static/mapping/js/mapping-init.js
+- src/front/static/mapping/js/mapping-init-section.js
+- src/front/static/mapping/js/mapping-manual.js
+- src/front/static/mapping/js/mapping-import.js
+- src/front/static/mapping/js/mapping-r2rml.js
+- src/front/static/ontology/js/ontology-shared-panels.js
+- src/front/static/query/js/query-databricks-build.js
+- README.md, docs/user-guide.md, docs/getting-started.md, docs/examples.md, docs/api.md, docs/architecture.md, docs/development.md
+- tests/units/front/ (test_mapping_studio_tabs, test_mapping_designer_split_layout, test_mapping_visual_spinner_hang,
+  test_manual_mapping_panel_host, test_help_center_menu_sync, test_sidebar_content_stretch_contract,
+  test_unloaded_workspace_redirect, test_build_automap_cta, test_build_inferred_tab_contract, test_clarity_design_contract,
+  test_databricks_page_panel_contract, test_mapping_automap_modal, test_mapping_diagnostics_modal,
+  test_mapping_r2rml_import_tab, test_no_llm_ui_gate, test_runs_page, test_unmap_all_ui, test_view_mode_write_gates,
+  test_workspace_map_modal)
+- tests/units/api/test_ui_rendering.py
+- tests/e2e/ (mapping/test_mapping_flows.py, navigation/*, scenarios/test_full_lifecycle.py, scenarios/test_scenario_01_generate_live.py, README.md)
+
+### Tests
+- Browser check (Playwright, desktop + 390 px mobile): tab switching, toolbar/panel visibility, Visual canvas init (26 nodes),
+  List panel selection, section round trip, legacy redirects.
+- `uv run --frozen pytest -q -m "not scenario"` → 13779 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Prepare page: first tab renamed to Informations, prerequisites folded into Readiness Status
+
+### Context
+After the Mapping → Prepare merge, the first tab of the Prepare page is renamed **Informations** (icon `bi-info-circle`
+instead of `bi-hammer`). The two Data Assets / Ontology prerequisite alert boxes (`#metadataPrerequisite`,
+`#ontologyPrerequisite`) are removed; the same information is shown as two small lines below the **Mapping** row of the
+Readiness Status card. The `?tab=build` URL value and the `Prepare` action button are unchanged.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — first tab label "Informations" + `bi-info-circle` icon.
+2. `src/front/templates/partials/mapping/_mapping_information_content.html` — prerequisite alert boxes removed.
+3. `src/front/static/global/js/mapping-information.js` — `updateMetadataStatus()` / `updateTaxonomyStatus()` now store the
+   state and call the new `renderMappingPrereqLines()`, which fills every `[data-mapping-prereq]` container with
+   "Data Assets: N table(s) loaded" and "Ontology: label (n classes, m relationships)" (icon colored by state, linked to the
+   Data Assets / Ontology pages); the state is replayed after each card re-render.
+4. `src/front/templates/partials/dtwin/_query_sync.html`, `src/front/static/query/js/query-databricks-build.js` —
+   `data-mapping-prereq` placeholder right below the Mapping row (both Readiness Status flavours).
+5. `src/front/templates/partials/layout/help_modal.html`, `docs/user-guide.md` — wording updated.
+6. Tests — `test_mapping_studio_tabs.py` (tab label/icon, no prerequisite boxes, placeholder placement),
+   `tests/e2e/mapping/test_mapping_flows.py`, `tests/e2e/README.md`.
+
+### Modified files
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/dtwin/_query_sync.html
+- src/front/templates/partials/mapping/_mapping_information_content.html
+- src/front/templates/partials/layout/help_modal.html
+- src/front/static/global/js/mapping-information.js
+- src/front/static/query/js/query-databricks-build.js
+- docs/user-guide.md
+- tests/units/front/test_mapping_studio_tabs.py
+- tests/e2e/mapping/test_mapping_flows.py
+- tests/e2e/README.md
+
+### Tests
+- Browser check (Playwright): tab shows "Informations" with the info icon; no prerequisite boxes; Readiness Status shows
+  "Data Assets: 14 table(s) loaded" and "Ontology: Loaded (9 classes, 7 relationships)" under Mapping; no page errors.
+- `uv run --frozen pytest -q -m "not scenario"` → 13781 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Prepare tabs renamed: Visual → Mapping, List → Status
+
+### Context
+On the Graph → Management → Prepare page the two mapping tabs are renamed for clarity: **Visual** becomes **Mapping**
+(the canvas) and **List** becomes **Status** (the tree by mapping status). Tab order: Informations | Mapping | Status | Runs |
+Overrides. Only the visible labels change; the tab ids (`buildTabVisualBtn`, `buildTabListBtn`, `data-build-tab="visual|list"`)
+and the URL values `?tab=visual` / `?tab=list` are kept, so existing links, redirects and deep links keep working.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — tab labels "Mapping" (`bi-share`) and "Status" (`bi-list-nested`).
+2. `src/front/templates/partials/dtwin/_query_sync.html`, `src/front/static/query/js/query-databricks-build.js` — Readiness Status
+   link text "Mapping tab" (href unchanged).
+3. `src/front/templates/partials/layout/help_modal.html` — tab names in the Graph walkthrough.
+4. `src/front/templates/dtwin.html` — section comments.
+5. `README.md`, `docs/user-guide.md`, `docs/getting-started.md`, `docs/examples.md`, `docs/development.md`,
+   `docs/architecture.md` — tab names and paths (`Prepare → Mapping / Status`).
+6. Tests — `tests/units/front/test_mapping_studio_tabs.py` (labels and the unchanged id/URL contract),
+   `test_help_center_menu_sync.py`, `test_build_automap_cta.py`.
+
+### Modified files
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/dtwin/_query_sync.html
+- src/front/templates/partials/layout/help_modal.html
+- src/front/templates/dtwin.html
+- src/front/static/query/js/query-databricks-build.js
+- README.md, docs/user-guide.md, docs/getting-started.md, docs/examples.md, docs/development.md, docs/architecture.md
+- tests/units/front/test_mapping_studio_tabs.py
+- tests/units/front/test_help_center_menu_sync.py
+- tests/units/front/test_build_automap_cta.py
+
+### Tests
+- Browser check (Playwright): tab bar reads Informations | Mapping | Status | Runs | Overrides; `?tab=visual` selects Mapping
+  with the toolbar shown; clicking Status switches to `?tab=list`; no page errors.
+- `uv run --frozen pytest -q tests/units/front tests/units/api -m "not scenario"` → 3772 passed, 1 skipped.
+- `uv run --frozen pytest -q -m "not scenario"` → 13782 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Informations tab: branded spinner on "Loading graph information..."
+
+### Context
+On the Prepare → Informations tab, the Lakehouse variant of the loading state showed only the text
+"Loading graph information...". It now shows the same OntoBricks branded spinner as the Lakebase variant.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_databricks_build.html` — the `#dbxBuildLoadingState` block gets the
+   `ob-spinner-svg` markup (same as `_query_sync.html`) above the existing label. The show/hide logic
+   (`_setDbxBuildInitialState`) is unchanged.
+2. `tests/units/front/test_mapping_studio_tabs.py` — contract test for the spinner in the loading block.
+
+### Modified files
+- src/front/templates/partials/dtwin/_query_databricks_build.html
+- tests/units/front/test_mapping_studio_tabs.py
+
+### Tests
+- Browser check (Playwright): forcing the loading state shows the spinner above "Loading graph information..."; no page errors.
+- `uv run --frozen pytest -q -m "not scenario"` → 13783 passed, 338 skipped, 8 deselected, 1 xfailed.

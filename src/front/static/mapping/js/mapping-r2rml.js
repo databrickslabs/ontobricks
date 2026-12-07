@@ -1,6 +1,6 @@
 /**
  * OntoBricks - mapping-r2rml.js
- * R2RML export for Mapping Studio (toolbar "Export" button).
+ * R2RML export for the Prepare mapping toolbar (Visual / List tabs; "Export" button).
  * The former Mapping → General → R2RML preview tab was removed; import lives
  * in mapping-import.js.
  */

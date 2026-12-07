@@ -134,5 +134,6 @@ def test_header_actions_stay_visible_on_every_build_tab():
     assert "buildHeaderActions" in sync_fn
     assert "classList.toggle('d-none'" not in sync_fn
     assert "actions.classList.remove('d-none')" in sync_fn
-    assert "buildTabInferredBtn" in runs_js
+    assert "data-build-tab" in runs_js
+    assert "'inferred'" in runs_js
     assert "_normalizeBuildPageTab" in runs_js

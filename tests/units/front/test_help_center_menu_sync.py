@@ -25,7 +25,9 @@ _SIGMA_JS = Path("src/front/static/query/js/query-sigmagraph.js")
 _BUILD_SHELL = Path("src/front/templates/partials/dtwin/_query_build.html")
 _SYNC_JS = Path("src/front/static/query/js/query-sync.js")
 _ONTOLOGY_DESIGNER = Path("src/front/templates/partials/ontology/_ontology_map.html")
-_MAPPING_DESIGNER = Path("src/front/templates/partials/mapping/_mapping_design.html")
+_BUILD_SHELL = Path("src/front/templates/partials/dtwin/_query_build.html")
+_BUILD_SHELL = Path("src/front/templates/partials/dtwin/_query_build.html")
+_MAPPING_TOOLBAR = Path("src/front/templates/partials/mapping/_mapping_toolbar.html")
 _ONTOLOGY_ENTITIES = Path("src/front/templates/partials/ontology/_ontology_entities.html")
 
 
@@ -116,7 +118,6 @@ def test_graph_management_order_is_build_overview_runs():
     )
     assert [(i["id"], i["label"]) for i in management["items"]] == [
         ("sync", "Prepare"),
-        ("design", "Mapping"),
         ("insight", "Overview"),
     ]
     assert not any(g["id"] == "digitaltwin-insight" for g in digitaltwin["groups"])
@@ -142,7 +143,7 @@ def test_build_uses_hammer_icon_consistently():
     )
 
 
-def test_ontology_and_mapping_designers_use_pencil_icon():
+def test_ontology_designer_uses_pencil_icon_and_mapping_is_merged_into_prepare():
     menus = _menus()
     ontology_designer = next(
         item
@@ -150,24 +151,21 @@ def test_ontology_and_mapping_designers_use_pencil_icon():
         for item in group["items"]
         if item["id"] == "map"
     )
-    mapping_designer = next(
-        item
-        for group in menus["digitaltwin"]["groups"]
-        for item in group["items"]
-        if item["id"] == "design"
-    )
+    graph_ids = {
+        item["id"] for group in menus["digitaltwin"]["groups"] for item in group["items"]
+    }
 
     assert ontology_designer["label"] == "Studio"
-    assert mapping_designer["label"] == "Mapping"
     assert ontology_designer["icon"] == "bi-pencil"
-    assert mapping_designer["icon"] == "bi-pencil"
     assert '<i class="bi bi-pencil me-2"></i>Ontology Studio' in _ONTOLOGY_DESIGNER.read_text(
         encoding="utf-8"
     )
-    assert (
-        '<i class="bi bi-pencil me-2"></i>Mapping Studio'
-        in _MAPPING_DESIGNER.read_text(encoding="utf-8")
-    )
+    # Mapping is no longer a Graph page: Visual / List are Prepare tabs.
+    assert "design" not in graph_ids
+    build = _BUILD_SHELL.read_text(encoding="utf-8")
+    assert '<i class="bi bi-share me-1"></i>Mapping' in build
+    assert '<i class="bi bi-list-nested me-1"></i>Status' in build
+    assert '<i class="bi bi-info-circle me-1"></i>Informations' in build
 
 
 def test_studio_has_view_filter_dropdown():
@@ -291,10 +289,10 @@ def test_owl_and_r2rml_are_designer_exports_not_sidebar_items():
     assert "r2rml" not in mapping_ids
     assert "sparksql" not in mapping_ids
     assert "information" not in _menu_item_ids("digitaltwin")
-    assert "design" in mapping_ids
+    assert "design" not in mapping_ids
 
     ontology_designer = _ONTOLOGY_DESIGNER.read_text(encoding="utf-8")
-    mapping_designer = _MAPPING_DESIGNER.read_text(encoding="utf-8")
+    mapping_designer = _MAPPING_TOOLBAR.read_text(encoding="utf-8")
     assert 'id="mapDownloadOwl"' not in ontology_designer
     assert "aria-label=\"Export OWL\"" not in ontology_designer
     assert 'id="mappingExportR2RMLBtn"' in mapping_designer
