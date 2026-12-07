@@ -35,6 +35,14 @@
 <!-- Pre-render section switcher (avoids flash; also remaps legacy Mapping deep-links) -->
 <script src="{{ url_for('static', filename='mapping/js/mapping-init-section.js') }}?v={{ asset_version }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<!-- Published version: reads come from the serve backend (never the prepared graph),
+     and Data Quality / Business rules are disabled. Set before any deferred script runs. -->
+<script>
+    window.OB = window.OB || {};
+    window.OB.versionPublished = {{ 'true' if version_published else 'false' }};
+    window.OB.readBackend = {{ (read_backend or 'databricks')|tojson }};
+    document.body.classList.toggle('version-published', window.OB.versionPublished);
+</script>
 
 <div class="container-fluid px-0">
     <div class="sidebar-layout">

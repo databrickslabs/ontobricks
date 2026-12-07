@@ -656,3 +656,15 @@
         min-height: 320px;
     }
 }
+
+/* A published version reads from its serve backend only: the data-quality
+   rings (SHACL checks run on the prepared graph) are not offered. */
+body.version-published .form-check:has(#sgShowQualityRings) {
+    display: none;
+}
+
+/* A published version always reads its certified serve graph: the Graph
+   source picker (original graph, sandboxes) is not offered. */
+body.version-published .kg-graph-source-wrap {
+    display: none !important;
+}

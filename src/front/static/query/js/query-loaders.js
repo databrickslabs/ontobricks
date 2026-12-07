@@ -61,28 +61,36 @@ async function loadOntologyClasses() {
         if (typeof ontologyProperties !== 'undefined') ontologyProperties = {};
         
         if (data && data.success && data.config) {
+            // A published version reads from its serve backend only: Business
+            // rules and Data Quality (which compute on the prepared graph) are
+            // not offered on its entities in the Explorer.
+            const published = !!(window.OB && window.OB.versionPublished);
             // Business rules: keep references to existing, enabled IF-THEN rules.
             const ifThenByName = {};
             let hasIfThen = false;
-            try {
-                const ifThenResp = await fetch('/ontology/if-then/list');
-                const ifThenData = await ifThenResp.json();
-                if (ifThenData && Array.isArray(ifThenData.rules)) {
-                    hasIfThen = true;
-                    ifThenData.rules.forEach(r => { if (r && r.name) ifThenByName[r.name] = r; });
+            if (!published) {
+                try {
+                    const ifThenResp = await fetch('/ontology/if-then/list');
+                    const ifThenData = await ifThenResp.json();
+                    if (ifThenData && Array.isArray(ifThenData.rules)) {
+                        hasIfThen = true;
+                        ifThenData.rules.forEach(r => { if (r && r.name) ifThenByName[r.name] = r; });
+                    }
+                } catch (e) {
+                    console.log('No IF-THEN rules loaded:', e.message);
                 }
-            } catch (e) {
-                console.log('No IF-THEN rules loaded:', e.message);
             }
             // SHACL shapes: only their count per class is needed up front, to
             // gate the "Check SHACL facets" menu item without a round-trip.
             let shaclShapes = [];
-            try {
-                const shaclResp = await fetch('/ontology/dataquality/list', { credentials: 'same-origin' });
-                const shaclData = await shaclResp.json();
-                if (shaclData && Array.isArray(shaclData.shapes)) shaclShapes = shaclData.shapes;
-            } catch (e) {
-                console.log('No SHACL shapes loaded:', e.message);
+            if (!published) {
+                try {
+                    const shaclResp = await fetch('/ontology/dataquality/list', { credentials: 'same-origin' });
+                    const shaclData = await shaclResp.json();
+                    if (shaclData && Array.isArray(shaclData.shapes)) shaclShapes = shaclData.shapes;
+                } catch (e) {
+                    console.log('No SHACL shapes loaded:', e.message);
+                }
             }
             const allClasses = data.config.classes || [];
             // Load classes
@@ -106,7 +114,7 @@ async function loadOntologyClasses() {
                         || cls.dataset
                         || null,
                     actions: cls.actions || [],
-                    businessRules: (cls.business_rules || [])
+                    businessRules: (published ? [] : (cls.business_rules || []))
                         .filter(ref => ref && ref.name && (!hasIfThen
                             || (ifThenByName[ref.name] && ifThenByName[ref.name].enabled !== false)))
                         .map(ref => ({ name: ref.name, description: (ifThenByName[ref.name] || {}).description || '' })),

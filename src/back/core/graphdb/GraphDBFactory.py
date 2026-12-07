@@ -226,8 +226,10 @@ class GraphDBFactory:
         """Pick the plane for *domain* and vend its store.
 
         Authoring and compute (``for_write``, DRAFT / IN-REVIEW, simulations)
-        always run on the Lakehouse build store. Only a PUBLISHED version that
-        is *online* on Lakebase or Neo4j reads from its serve store.
+        always run on the Lakehouse build store. A PUBLISHED version served from
+        Lakebase or Neo4j reads **only** from its serve store: when that store
+        cannot be opened the read fails (``None``) instead of silently falling
+        back to the prepared Lakehouse graph.
         """
         if is_graphless_backend(self._resolve_graph_backend(domain)):
             # Ontology-only domain: there is no graph store to build or query.
@@ -235,11 +237,12 @@ class GraphDBFactory:
             return None
         if not for_write and self.serves_from_external_store(domain):
             store = self.get_serve_store(domain, settings)
-            if store is not None:
-                return store
-            logger.warning(
-                "Serve store unavailable; falling back to the Lakehouse build store"
-            )
+            if store is None:
+                logger.error(
+                    "Serve store unavailable for a published version; the "
+                    "prepared Lakehouse graph is not used as a fallback"
+                )
+            return store
         return self.get_build_store(domain, settings, for_write=for_write)
 
     # ------------------------------------------------------------------
@@ -263,18 +266,22 @@ class GraphDBFactory:
         return cfg["backend"], dict(cfg.get("overrides") or {})
 
     @classmethod
+    def is_published(cls, domain: Any) -> bool:
+        """True when the loaded version is in the governance status ``PUBLISHED``."""
+        return str(cls._domain_info(domain).get("status") or "DRAFT") == "PUBLISHED"
+
+    @classmethod
     def serves_from_external_store(cls, domain: Any) -> bool:
         """True when reads must use the Lakebase / Neo4j serve store.
 
-        Needs a PUBLISHED version whose serving is ``online`` (a version whose
-        Serve is running or failed keeps reading the Lakehouse) on an external
-        backend. The ``lakehouse`` backend is served in place by the build store.
+        Any PUBLISHED version whose serve target is an external backend reads
+        from it, whatever the transient ``serve_status`` (a refresh that is
+        running or failed leaves the previous served snapshot in place, and the
+        session copy of the serve state can lag the registry). The prepared
+        Lakehouse graph is never read for a published version. The ``lakehouse``
+        backend is served in place by the build store.
         """
-        info = cls._domain_info(domain)
-        status = str(info.get("status") or "DRAFT")
-        if status != "PUBLISHED":
-            return False
-        if serve_state_from_row(info, status)["serve_status"] != SERVE_ONLINE:
+        if not cls.is_published(domain):
             return False
         backend, _ = cls.resolve_serve_target(domain)
         return backend in ("lakebase", "neo4j")

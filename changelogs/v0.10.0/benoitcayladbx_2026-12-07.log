@@ -818,3 +818,32 @@ Query always compiled to SQL on the prepared graph.
 
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` → 13746 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+
+## Published Explorer: serve-backend badge, no Graph picker
+
+### Context
+Follow-up on "Published versions read from the backend only". On a PUBLISHED version the Explorer
+badge still read "Graph ready · Lakehouse" and the Graph source dropdown (Certified / Original /
+sandboxes) was still offered, although only the certified serve graph can be read.
+
+### Changes
+1. `src/front/static/query/js/query-sync.js` — `_kgBackendKey()` uses `window.OB.readBackend` when the
+   version is published, so the badge names the serve backend (Lakebase, Neo4j or Lakehouse).
+2. `src/front/static/query/js/query-graph-source.js` — when published, `current()` is pinned to the
+   certified graph (stale sessionStorage / URL values ignored) and `populate()` offers it alone
+   without listing sandboxes.
+3. `src/front/templates/partials/dtwin/_kg_graph_source.html`, `query-sigmagraph.css` — the picker is
+   wrapped in `kg-graph-source-wrap` and hidden under `body.version-published`.
+4. `tests/units/graphdb/test_published_serve_only.py` — two static tests for the badge and the picker.
+
+### Modified files
+- src/front/static/query/js/query-sync.js
+- src/front/static/query/js/query-graph-source.js
+- src/front/templates/partials/dtwin/_kg_graph_source.html
+- src/front/static/query/css/query-sigmagraph.css
+- tests/units/graphdb/test_published_serve_only.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13748 passed, 335 skipped, 8 deselected, 1 xfailed.

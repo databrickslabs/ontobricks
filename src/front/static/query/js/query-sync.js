@@ -902,6 +902,12 @@ function updateDataMenus() {
  * injected triplestore-config: "Lakehouse" (Delta), "Neo4j", or "Lakebase".
  */
 function _kgBackendKey() {
+    // A published version reads its serve backend, not the build store.
+    var oneb = window.OB || {};
+    if (oneb.versionPublished) {
+        var served = String(oneb.readBackend || '').toLowerCase();
+        if (served === 'databricks' || served === 'lakebase' || served === 'neo4j') return served;
+    }
     var cfg = window.__TRIPLESTORE_CONFIG || {};
     var backend = String(cfg.triple_store_backend || 'lakebase').toLowerCase();
     var engine = String(cfg.graph_engine || 'lakebase').toLowerCase();

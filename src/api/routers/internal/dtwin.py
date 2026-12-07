@@ -27,7 +27,7 @@ from back.objects.session import SessionManager, get_session_manager, get_domain
 from shared.config.settings import get_settings, Settings
 from back.core.w3c import sparql
 from back.core.databricks import is_databricks_app
-from back.core.graphdb import get_graphdb
+from back.core.graphdb import GraphDBFactory, get_graphdb
 from back.core.graph_analysis import (
     MODE_JOB,
     analytics_job_configured,
@@ -139,6 +139,15 @@ async def execute_sparql(
 
         return await run_blocking(
             TwinSandboxSparql(domain, settings).execute, query, limit, simulation_id
+        )
+
+    if GraphDBFactory.serves_from_external_store(domain):
+        # Published and served from Lakebase / Neo4j: query the served graph,
+        # never the prepared Lakehouse graph the R2RML → Spark SQL path reads.
+        from back.objects.digitaltwin.query.TwinSandboxSparql import TwinSandboxSparql
+
+        return await run_blocking(
+            TwinSandboxSparql(domain, settings).execute_served, query, limit, _inferred
         )
 
     domain.ensure_generated_content()
@@ -2034,6 +2043,7 @@ async def execute_dataquality_check(
 ):
     """Execute a single SHACL shape check against the triple-store VIEW."""
     assert_domain_graph_read(request)
+    TwinGraphAccess.assert_not_published(get_domain(session_mgr), "Data quality")
     try:
         data = await request.json()
         shape = data.get("shape", {})
@@ -2080,6 +2090,7 @@ async def start_dataquality_checks(
 
     data = await request.json()
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Data quality")
     run = TwinDataQualityRun.from_request(domain, data)
     triplestore_table = _dataquality_table(domain, settings)
     domain_snap = DomainSnapshot(domain)
@@ -2147,6 +2158,7 @@ async def start_reasoning(
             options[key] = set(names)
 
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Business rules")
     domain.ensure_generated_content()
     domain_snap = DomainSnapshot(domain)
 
@@ -2187,6 +2199,7 @@ async def materialize_inferred(
 
     data = await request.json()
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Business rules")
     tm = get_task_manager()
     return TwinInferredMaterialize.run(
         domain,
@@ -2492,6 +2505,7 @@ async def dtwin_nodes_business_rule_request(
         raise ValidationError("entity_uri and rule are required")
 
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Business rules")
     resolved = NodeContextService.resolve_business_rule(
         domain, entity_uri=entity_uri, rule_name=rule_name
     )
@@ -2561,6 +2575,7 @@ async def dtwin_nodes_business_rule_confirm(
         raise ValidationError("token is required")
 
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Business rules")
     domain_key = _chat_domain_key(domain)
     cache = _chat_cache(session_mgr)
     _pending_actions_prune(cache)
@@ -2683,6 +2698,7 @@ async def dtwin_nodes_shacl(
     """Evaluate the SHACL shapes related to a node, for the Graph Explorer popup."""
     assert_domain_graph_read(request)
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Data quality")
     return await NodeShaclService.evaluate(domain, settings, entity_uri=entity_uri)
 
 
@@ -2704,6 +2720,7 @@ async def dtwin_nodes_shacl_start(
         raise ValidationError("entity_uri is required")
 
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Data quality")
     domain_snap = DomainSnapshot(domain)
     triplestore_table = _dataquality_table(domain, settings)
     tm = get_task_manager()

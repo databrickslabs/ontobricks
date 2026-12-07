@@ -59,14 +59,26 @@ class TestExternalServing:
         assert GraphDBFactory.serves_from_external_store(d) is True
         assert GraphDBFactory.resolve_read_backend(d) == "lakebase"
 
-    def test_publishing_in_progress_keeps_reading_the_lakehouse(self):
+    def test_refresh_in_progress_keeps_reading_the_serve_store(self):
+        # A running refresh leaves the previous served snapshot in place; the
+        # prepared Lakehouse graph is never read for a published version.
         d = _domain(graph_backend="neo4j", status="PUBLISHED", serve_status="serving")
+        assert GraphDBFactory.serves_from_external_store(d) is True
+        assert GraphDBFactory.resolve_read_backend(d) == "neo4j"
+
+    def test_failed_refresh_keeps_reading_the_serve_store(self):
+        d = _domain(graph_backend="neo4j", status="PUBLISHED", serve_status="failed")
+        assert GraphDBFactory.resolve_read_backend(d) == "neo4j"
+
+    def test_in_review_never_reads_the_serve_store(self):
+        d = _domain(graph_backend="neo4j", status="IN-REVIEW", serve_status="serving")
         assert GraphDBFactory.serves_from_external_store(d) is False
         assert GraphDBFactory.resolve_read_backend(d) == "databricks"
 
-    def test_failed_serve_keeps_reading_the_lakehouse(self):
-        d = _domain(graph_backend="neo4j", status="PUBLISHED", serve_status="failed")
-        assert GraphDBFactory.resolve_read_backend(d) == "databricks"
+    def test_is_published(self):
+        assert GraphDBFactory.is_published(_domain(status="PUBLISHED")) is True
+        assert GraphDBFactory.is_published(_domain(status="IN-REVIEW")) is False
+        assert GraphDBFactory.is_published(_domain()) is False
 
     def test_legacy_published_row_counts_as_online(self):
         d = _domain(graph_backend="neo4j", status="PUBLISHED")
@@ -80,6 +92,39 @@ class TestExternalServing:
     def test_ontology_only_is_graphless(self):
         d = _published("none")
         assert GraphDBFactory.resolve_read_backend(d) == "none"
+
+
+class TestPublishedReadsNeverFallBackToThePreparedGraph:
+    def test_unavailable_serve_store_yields_no_store(self):
+        f = GraphDBFactory()
+        d = _published("lakebase")
+        with patch.object(f, "get_serve_store", return_value=None), patch.object(
+            f, "get_build_store"
+        ) as build:
+            assert f.create(d) is None
+        build.assert_not_called()
+
+    def test_published_reads_use_the_serve_store(self):
+        f = GraphDBFactory()
+        d = _published("neo4j")
+        with patch.object(f, "get_serve_store", return_value="SERVE"), patch.object(
+            f, "get_build_store"
+        ) as build:
+            assert f.create(d) == "SERVE"
+        build.assert_not_called()
+
+    def test_for_write_still_uses_the_lakehouse_build_store(self):
+        f = GraphDBFactory()
+        d = _published("lakebase")
+        with patch.object(f, "get_build_store", return_value="BUILD") as build:
+            assert f.create(d, for_write=True) == "BUILD"
+        build.assert_called_once()
+
+    def test_draft_reads_use_the_lakehouse_build_store(self):
+        f = GraphDBFactory()
+        d = _domain(graph_backend="lakebase", status="DRAFT")
+        with patch.object(f, "get_build_store", return_value="BUILD"):
+            assert f.create(d) == "BUILD"
 
 
 class TestStores:

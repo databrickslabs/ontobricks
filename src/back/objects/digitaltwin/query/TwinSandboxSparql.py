@@ -1,4 +1,4 @@
-"""SPARQL over a simulation sandbox snapshot (copied slice + patches)."""
+"""SPARQL evaluated in memory over a sandbox snapshot or a served graph."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from back.objects.intelligence import Simulation
 
 
 class TwinSandboxSparql:
-    """Run a read-only SPARQL query against a ready sandbox table.
+    """Run a read-only SPARQL query against a ready sandbox table or a served graph.
 
     The physical sandbox (not the Explorer union view) is loaded into RDFLib
     so SELECT queries see hypothetical facts. Large snapshots are refused.
@@ -37,17 +37,52 @@ class TwinSandboxSparql:
         if not sid:
             raise ValidationError("simulation_id is required for sandbox SPARQL")
         query = sparql_mod.require_read_only_sparql(query)
-        store = get_graphdb(self._domain, self._settings)
-        if store is None:
-            raise ValidationError("Graph backend not configured")
+        store = self._require_store()
         table = Simulation(self._domain, self._settings).sandbox_relation(
             sid, store=store
         )
+        result = self._run_on_table(store, table, query, limit, "sandbox")
+        result["simulation_id"] = sid
+        return result
+
+    def execute_served(
+        self,
+        query: str,
+        limit: Optional[int],
+        include_inferred: bool = True,
+    ) -> Dict[str, Any]:
+        """Run *query* over the graph a PUBLISHED version serves (Lakebase / Neo4j).
+
+        The served graph cannot be reached through the R2RML → Spark SQL path
+        (that compiles against the prepared Lakehouse graph), so it is loaded
+        from the serve store and evaluated in memory. Large graphs are refused.
+        """
+        query = sparql_mod.require_read_only_sparql(query)
+        store = self._require_store()
+        table = TwinGraphAccess.graph_query_table(
+            self._domain, self._settings, store, include_inferred=include_inferred
+        )
+        return self._run_on_table(store, table, query, limit, "served")
+
+    def _require_store(self) -> Any:
+        store = get_graphdb(self._domain, self._settings)
+        if store is None:
+            raise ValidationError("Graph backend not configured")
+        return store
+
+    def _run_on_table(
+        self,
+        store: Any,
+        table: str,
+        query: str,
+        limit: Optional[int],
+        label: str,
+    ) -> Dict[str, Any]:
         total = store.paginated_count(table, [])
         if total > self.MAX_TRIPLES:
             raise ValidationError(
-                "This sandbox is too large for SPARQL in-memory. "
-                "Use GET /api/v1/digitaltwin/triples or GraphQL with simulation_id."
+                f"This {label} graph is too large for SPARQL in-memory. "
+                "Use GraphQL, or GET /api/v1/digitaltwin/triples."
             )
         graph = self._load(store, table, total)
         rows, columns = self._run(graph, query, limit)
@@ -56,9 +91,8 @@ class TwinSandboxSparql:
             "results": rows,
             "columns": columns,
             "count": len(rows),
-            "engine": "sandbox",
-            "generated_sql": f"-- SPARQL on sandbox table {table} ({total} triples)",
-            "simulation_id": sid,
+            "engine": label,
+            "generated_sql": f"-- SPARQL on {label} table {table} ({total} triples)",
         }
 
     def _load(self, store: Any, table: str, total: int) -> Graph:

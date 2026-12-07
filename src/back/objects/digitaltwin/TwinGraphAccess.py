@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from back.core.errors import InfrastructureError, ValidationError
-from back.core.graphdb import get_graphdb
+from back.core.errors import ConflictError, InfrastructureError, ValidationError
+from back.core.graphdb import GraphDBFactory, get_graphdb
 from back.core.helpers import effective_graph_query_table, effective_view_table
 from back.core.logging import get_logger
 
@@ -34,6 +34,21 @@ class TwinGraphAccess:
         return sid
 
     @staticmethod
+    def assert_not_published(domain, feature: str) -> None:
+        """Refuse a graph-compute action (data quality, business rules) on a published version.
+
+        These actions run on the prepared Lakehouse graph, which a PUBLISHED
+        version no longer exposes: its reads go to the serve backend. Reopen the
+        version as a draft to run them.
+        """
+        if GraphDBFactory.is_published(domain):
+            raise ConflictError(
+                f"{feature} is not available while this version is published; "
+                "reads are served from the serve backend. Reopen the version "
+                "as a draft to use it."
+            )
+
+    @staticmethod
     def graph_query_table(
         domain,
         settings,
@@ -51,6 +66,12 @@ class TwinGraphAccess:
         """
         sid = TwinGraphAccess.sandbox_id(simulation_id)
         if sid:
+            read_backend = GraphDBFactory.resolve_read_backend(domain)
+            if read_backend not in ("databricks", "none"):
+                raise ValidationError(
+                    "Simulation sandboxes live on the Lakehouse and cannot be "
+                    f"read while this version is served from {read_backend}."
+                )
             from back.objects.intelligence import Simulation
 
             return Simulation(domain, settings).explorer_relation(

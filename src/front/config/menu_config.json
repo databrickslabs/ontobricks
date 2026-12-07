@@ -689,6 +689,7 @@
                             "default": false,
                             "requires": null,
                             "description": "Evaluate SHACL shapes against graph instances.",
+                            "disabled_when_published": true,
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         },
@@ -699,6 +700,7 @@
                             "default": false,
                             "requires": null,
                             "description": "Run inference and apply business rules on the graph.",
+                            "disabled_when_published": true,
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         }

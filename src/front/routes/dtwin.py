@@ -9,12 +9,16 @@ from front.fastapi.dependencies import (
     triplestore_page_context,
 )
 from back.objects.session import SessionManager, get_session_manager, get_domain
-from back.core.graphdb.GraphDBFactory import is_graphless_backend
+from back.core.graphdb.GraphDBFactory import GraphDBFactory, is_graphless_backend
 from back.core.helpers import effective_view_table
 from back.objects.digitaltwin import DigitalTwin
 from shared.config.settings import Settings, get_settings
 
 router = APIRouter(prefix="/dtwin", tags=["Query"])
+
+# Graph sections that compute on the prepared Lakehouse graph. A PUBLISHED
+# version reads from its serve backend only, so these are disabled for it.
+_SECTIONS_DISABLED_WHEN_PUBLISHED = frozenset({"dataquality", "reasoning"})
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -26,7 +30,9 @@ async def query_page(
     """Query page.
 
     Ontology-only ("No Backend") domains have no graph, so the Knowledge
-    Graph page is disabled: fall back to the Domain → General page.
+    Graph page is disabled: fall back to the Domain → General page. A
+    PUBLISHED version reads from its serve backend, so the Data Quality and
+    Business rules sections (which compute on the prepared graph) redirect home.
     """
     domain_session = get_domain(session_mgr)
     redirect = home_redirect_if_unloaded(domain_session)
@@ -34,6 +40,11 @@ async def query_page(
         return redirect
     if is_graphless_backend((domain_session.info or {}).get("graph_backend")):
         return RedirectResponse("/domain/?section=home", status_code=303)
+    published = GraphDBFactory.is_published(domain_session)
+    if published and (
+        request.query_params.get("section") in _SECTIONS_DISABLED_WHEN_PUBLISHED
+    ):
+        return RedirectResponse("/dtwin/?section=home", status_code=303)
     if request.query_params.get("section") == "cohorts":
         dest = "/intelligence/?section=cohorts&tab=runs"
         rule = request.query_params.get("rule")
@@ -70,6 +81,8 @@ async def query_page(
         {
             **triplestore_page_context(domain_session, settings),
             "reasoning_ctx": reasoning_ctx,
+            "version_published": published,
+            "read_backend": GraphDBFactory.resolve_read_backend(domain_session),
             "domain_name": (domain_session.info or {}).get("name", "NewDomain"),
             "current_version": domain_session.current_version or "1",
         },
