@@ -249,6 +249,32 @@ class ServePublication:
         return detail
 
     @staticmethod
+    def save_unsaved_session(
+        request, session_mgr: SessionManager, settings, folder: str, version: str
+    ) -> bool:
+        """Save the loaded session's unsaved ontology / mapping edits of *version*.
+
+        Submitting freezes the registry copy (IN-REVIEW is read-only) and the
+        next reload replaces the session with it, so edits that only exist in
+        the session (bridges, class changes, ...) would silently be lost.
+        Returns ``True`` when the session was saved, in which case the caller
+        must re-read the version.
+        """
+        domain = get_domain(session_mgr)
+        if (domain.domain_folder or "") != folder or str(domain.current_version) != str(version):
+            return False
+        if not (domain.ontology_changed or domain.assignment_changed):
+            return False
+        from back.objects.domain.Domain import Domain
+        from back.objects.registry.collab.ReviewService import ReviewService
+
+        Domain(domain, settings).save_domain_to_uc(
+            RegistryService.from_context(domain, settings),
+            actor_email=ReviewService._email(request),
+        )
+        return True
+
+    @staticmethod
     def overlay_session(
         session_mgr: SessionManager, folder: str, version: str, info: Dict[str, Any]
     ) -> Dict[str, Any]:

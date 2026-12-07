@@ -374,14 +374,13 @@ class ReviewService:
         """Submit a DRAFT version for review (DRAFT -> IN-REVIEW)."""
         svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
         status = (info.get("status") or STATUS_DRAFT).upper()
-        last_build = info.get("last_build", "") or ""
         if not ReviewService._is_builder(user_role, user_domain_role):
-            raise AuthorizationError(
-                "Only an administrator or builder can submit for review"
-            )
+            raise AuthorizationError("Only an administrator or builder can submit for review")
         if status != STATUS_DRAFT:
             raise ConflictError(f"Version is {status}, expected DRAFT")
-        if not last_build and not ReviewService._has_ontology(
+        if ServePublication.save_unsaved_session(request, session_mgr, settings, folder, version):
+            svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
+        if not info.get("last_build") and not ReviewService._has_ontology(
             svc, folder, version, data=data
         ):
             raise ValidationError(

@@ -251,18 +251,20 @@ def test_review_detail_keeps_registry_backend_when_not_draft():
     assert detail["serve_config"]["backend"] == "lakehouse"
 
 
-def _submit_with_session(svc, *, version="2", session_info=None):
+def _submit_with_session(svc, *, version="2", session_info=None, dirty=False, saver=None):
     domain = MagicMock()
     domain.domain_folder = "acme"
     domain.current_version = version
     domain.info = dict(session_info or {})
+    domain.ontology_changed = dirty
+    domain.assignment_changed = False
     with patch.multiple(
         _mod,
         get_domain=MagicMock(return_value=domain),
         invalidate_registry_cache=MagicMock(),
     ), patch.object(_mod.RegistryService, "from_context", return_value=svc), patch.object(
         _sp, "get_domain", return_value=domain
-    ):
+    ), patch("back.objects.domain.Domain.Domain", saver or MagicMock()):
         return ReviewService.submit(
             _request(), MagicMock(), MagicMock(), "acme", "2",
             comment="", user_role="", user_domain_role=ROLE_BUILDER,
@@ -287,6 +289,38 @@ def test_submit_skips_the_write_when_the_registry_already_matches():
     svc.write_version.return_value = (True, "")
     _submit_with_session(svc, session_info={"graph_backend": info["graph_backend"]})
     svc.write_version.assert_not_called()
+
+
+def test_submit_saves_unsaved_session_edits_first():
+    """Bridges / class edits that only live in the session must reach the registry."""
+    svc, _, _ = _make_svc(status="DRAFT")
+    saver = MagicMock()
+    result = _submit_with_session(svc, dirty=True, saver=saver)
+    saver.return_value.save_domain_to_uc.assert_called_once()
+    assert result["status"] == "IN-REVIEW"
+
+
+def test_submit_does_not_save_a_clean_session():
+    svc, _, _ = _make_svc(status="DRAFT")
+    saver = MagicMock()
+    _submit_with_session(svc, dirty=False, saver=saver)
+    saver.return_value.save_domain_to_uc.assert_not_called()
+
+
+def test_submit_does_not_save_the_session_of_another_version():
+    svc, _, _ = _make_svc(status="DRAFT")
+    saver = MagicMock()
+    _submit_with_session(svc, version="9", dirty=True, saver=saver)
+    saver.return_value.save_domain_to_uc.assert_not_called()
+
+
+def test_submit_stops_when_the_session_cannot_be_saved():
+    svc, _, _ = _make_svc(status="DRAFT")
+    saver = MagicMock()
+    saver.return_value.save_domain_to_uc.side_effect = ConflictError("read-only")
+    with pytest.raises(ConflictError):
+        _submit_with_session(svc, dirty=True, saver=saver)
+    svc.set_version_status.assert_not_called()
 
 
 def test_submit_ignores_the_session_of_another_version():

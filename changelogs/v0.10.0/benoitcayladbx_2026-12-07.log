@@ -1424,3 +1424,34 @@ listed.
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13810 passed, 338 skipped,
 1 xfailed.
+
+## Submit for review saves the unsaved session edits (bridges were lost)
+
+### Context
+Bridges added to MasterOntology.Customer disappeared after Submit / Publish.
+Registry history showed why: the `class_updated` edits were only flushed at
+the next Save, after the version had already been submitted and published.
+Ontology / mapping edits live in the working session until the top-bar Save,
+while Submit for review and Publish operate on the registry copy and freeze it
+(IN-REVIEW is read-only); the next reload or "Back to Draft" then replaced the
+session with the registry copy, silently dropping the edits.
+
+### Changes
+1. `src/back/objects/registry/collab/ServePublication.py` - new
+   `save_unsaved_session`: when the loaded session is this folder / version and
+   has unsaved ontology or mapping changes, it is saved to the registry
+   (`Domain.save_domain_to_uc`, same lock and DRAFT checks as the top-bar Save).
+2. `src/back/objects/registry/collab/ReviewService.py` - `submit` calls it
+   after the builder / DRAFT checks and re-reads the version before validating
+   and freezing it; a failing save aborts the submit (version stays DRAFT).
+3. `tests/units/registry/test_review_service.py` - saves a dirty session first,
+   skips a clean one or another version's, and stops when the save fails.
+
+### Modified files
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/registry/collab/ReviewService.py
+- tests/units/registry/test_review_service.py
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
+1 xfailed.
