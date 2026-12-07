@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional
 from back.core.graphdb.inferred_breakdown import legacy_origin_expr
 from back.core.graphdb.lakebase import _companion_ddl
 from back.core.graphdb.overrides import (
+    DURABLE_ORIGINS,
     OP_ADD,
     OP_DEL,
     ORIGIN_COHORT,
@@ -67,11 +68,12 @@ class OverrideOpsMixin:
         error (e.g. the table is not created yet).
         """
         companion = _companion_ddl.companion_phy(table_name)
+        durable_list = ", ".join(f"'{o}'" for o in DURABLE_ORIGINS)
         try:
             with self._cursor() as cur:
                 cur.execute(
                     f"SELECT COUNT(*) AS cnt FROM {companion} "
-                    f"WHERE op = '{OP_ADD}' AND origin <> '{ORIGIN_USER}'"
+                    f"WHERE op = '{OP_ADD}' AND origin NOT IN ({durable_list})"
                 )
                 row = cur.fetchone()
             return int(row["cnt"]) if row else 0
