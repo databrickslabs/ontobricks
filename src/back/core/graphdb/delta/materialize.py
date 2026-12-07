@@ -355,15 +355,22 @@ def ensure_virtual_placeholder(client: Any, virtual_fqn: str) -> None:
 
 
 def build_served_ctas_sql(
-    graph_fqn: str, asserted_fqn: str, served_fqn: str
+    data_fqn: str, overrides_fqn: str, served_fqn: str
 ) -> str:
     """Spark SQL for the ``…_served`` pivot TABLE projected to Lakebase / Neo4j.
 
-    One row per effective triple (``del`` rows are already subtracted by
-    *graph_fqn*), tagged ``origin``:
+    The pivot holds this context's own effective graph only: the mapped triples
+    of *data_fqn* plus the override rows of *overrides_fqn*. The ``…_virtual``
+    branch is left out on purpose. Attributes and relations of virtual entities
+    stay in their source context and are never copied into a serving store.
+    The IRIs they point to remain in the data (the type and label of a virtual
+    entity, and the relationships mapped here), so the served graph still links
+    to other contexts and can navigate there.
 
-    * ``asserted`` — also present in *asserted_fqn* (mapped data + user adds);
-      wins when a triple is both asserted and derived;
+    One row per effective triple, tagged ``origin``:
+
+    * ``asserted`` — also an effective user-asserted triple (mapped data + user
+      adds); wins when a triple is both asserted and derived;
     * ``derived`` — reasoning, cohort and community triples only.
 
     ``object_hash`` (SHA-256 of ``object``) gives a bounded primary-key
@@ -371,9 +378,15 @@ def build_served_ctas_sql(
     CDF-enabled Delta table (never a view) so a Lakeflow synced table can
     read it in snapshot or incremental mode.
     """
-    validate_table_name(graph_fqn)
-    validate_table_name(asserted_fqn)
+    validate_table_name(data_fqn)
+    validate_table_name(overrides_fqn)
     validate_table_name(served_fqn)
+    graph = _merged_select([data_fqn], f"op = {_lit(OP_ADD)}", overrides_fqn)
+    asserted = _merged_select(
+        [data_fqn],
+        f"op = {_lit(OP_ADD)} AND origin = {_lit(ORIGIN_USER)}",
+        overrides_fqn,
+    )
     return (
         f"CREATE OR REPLACE TABLE {served_fqn} USING DELTA "
         "CLUSTER BY (predicate, subject) "
@@ -382,9 +395,9 @@ def build_served_ctas_sql(
         "sha2(CAST(g.object AS STRING), 256) AS object_hash, "
         f"CASE WHEN a.subject IS NULL THEN {_lit(SERVED_ORIGIN_DERIVED)} "
         f"ELSE {_lit(SERVED_ORIGIN_ASSERTED)} END AS origin "
-        f"FROM (SELECT DISTINCT subject, predicate, object FROM {graph_fqn}) g "
+        f"FROM (SELECT DISTINCT subject, predicate, object FROM ({graph}) q) g "
         f"LEFT JOIN (SELECT DISTINCT subject, predicate, object "
-        f"FROM {asserted_fqn}) a ON {_row_key_match('g', 'a')}"
+        f"FROM ({asserted}) r) a ON {_row_key_match('g', 'a')}"
     )
 
 
@@ -658,15 +671,18 @@ def ensure_graph_view(
 
 
 def materialize_served(
-    client: Any, graph_fqn: str, asserted_fqn: str, served_fqn: str
+    client: Any, data_fqn: str, overrides_fqn: str, served_fqn: str
 ) -> None:
-    """Replace *served_fqn* with the effective graph tagged by provenance."""
-    sql = build_served_ctas_sql(graph_fqn, asserted_fqn, served_fqn)
+    """Replace *served_fqn* with this context's own graph, tagged by provenance.
+
+    Virtual entities' data is excluded (see :func:`build_served_ctas_sql`).
+    """
+    sql = build_served_ctas_sql(data_fqn, overrides_fqn, served_fqn)
     logger.info(
-        "Materializing served pivot: %s (graph=%s, asserted=%s)",
+        "Materializing served pivot: %s (data=%s, overrides=%s)",
         served_fqn,
-        graph_fqn,
-        asserted_fqn,
+        data_fqn,
+        overrides_fqn,
     )
     run_sql(client, sql)
 

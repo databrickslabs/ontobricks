@@ -993,7 +993,11 @@ copy.
 
 **Serving.** `ServePipeline` (`graphdb/serve/`) projects the `…_served` pivot
 Delta table into Lakebase (`LakebaseServeTarget`) or Neo4j (`Neo4jServeTarget`);
-the Lakehouse serves in place. `ServeRun` runs it as a background task and stamps
+the Lakehouse serves in place. The pivot holds this context's own graph (its mapped
+data and overrides). The attributes and relations of virtual entities are never
+copied into it: they stay in their source context, and the served graph keeps the
+IRIs that point to them, so navigation to those contexts still works.
+`ServeRun` runs it as a background task and stamps
 `serve_status` (`not_served | serving | online | failed`) on the version via
 `stamp_serve_state`. `ServePublication` orchestrates Publish & Serve (publish
 synchronously for Lakehouse / none, asynchronously for Lakebase / Neo4j) and

@@ -148,6 +148,58 @@ Publish no longer sends a `serve_config`.
 8 deselected, 1 xfailed. `node --check` passes on the two modified JS files.
 Browser rendering was not checked in a running app.
 
+## Serve pivot: do not copy virtual entities' data into the served graph
+
+### Context
+A PUBLISHED version projects its graph to Lakebase or Neo4j through the
+`…_served` pivot. The pivot was built from `…_graph` and `…_asserted`, which
+both include the `…_virtual` branch. The attributes and relations of virtual
+entities were therefore copied into the serving store, while they must stay in
+their source context. The served graph should keep only the IRIs that point to
+other contexts, so that navigation to those contexts still works.
+
+### Changes
+1. `src/back/core/graphdb/delta/materialize.py` -
+   `build_served_ctas_sql(data_fqn, overrides_fqn, served_fqn)` now builds the
+   effective graph and its asserted subset from this context's `…_data` and
+   `…_overrides` only (`_merged_select`, no `_graph` / `_asserted`, so no
+   `…_virtual`). The `origin` tagging is unchanged.
+2. `src/back/core/graphdb/delta/materialize.py` -
+   `materialize_served(client, data_fqn, overrides_fqn, served_fqn)`, same
+   signature change.
+3. `src/back/core/graphdb/delta/Builder.py` - `materialize_served()` passes
+   `data_table_fqn()` and `overrides_fqn()`.
+4. `tests/units/graphdb/delta/test_materialize_served.py` - rewritten for the
+   new inputs; new test asserting the pivot never reads `_virtual`, `_graph`
+   or `_asserted`.
+5. `docs/backend.md` - "Serving" paragraph: the pivot holds this context's own
+   graph; virtual attributes and relations are not copied and the served graph
+   keeps the IRIs that point to their source contexts.
+
+### Notes
+- Served versions keep their existing copies until the next Refresh serve
+  (or re-publish), which rebuilds the pivot.
+- Type and label triples of a virtual entity, and relationships mapped in this
+  context, still come from `…_data` and are served (they are the IRI links).
+- Inferences stored in `…_overrides` (derived origin) are still served, even
+  when a rule derived them from virtual data: they are results stored in this
+  context.
+- Not verified: whether any read on the Lakebase or Neo4j store (Explorer, MCP)
+  relied on the virtual attributes that were previously copied there. Virtual
+  attributes are read on the Lakehouse through `…_virtual` or the source
+  context, so this needs a check on a served version.
+
+### Modified files
+- src/back/core/graphdb/delta/materialize.py
+- src/back/core/graphdb/delta/Builder.py
+- tests/units/graphdb/delta/test_materialize_served.py
+- docs/backend.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13657 passed, 335 skipped,
+8 deselected, 1 xfailed.
+
 ## Fix the internal error when purging the overrides on a Lakehouse/RT read warehouse
 
 ### Context
