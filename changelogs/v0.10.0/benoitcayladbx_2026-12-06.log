@@ -333,6 +333,107 @@ its source. Only its type and attributes are protected.
 335 skipped, 8 deselected, 1 xfailed, 0 failures. Size budget and import-boundary
 tests green.
 
+## Virtual entities are read from the source version they were imported from (2026-12-06)
+
+### Context
+Importing an entity from another context stored the source version on the
+imported entity (`importedFrom.version`), but every later read reloaded the
+latest version of the source context, and the import itself silently took the
+latest version. The version is now chosen at import, kept on each entity, and
+always used: the catalog, the import, the source view, attribute inheritance,
+business-rule attributes and the stale-snapshot check all read that exact
+version. A pinned version that cannot be read is reported, never replaced by
+another one.
+
+Known limit: the instance triples of a virtual entity still come from the
+source context's graph (one graph per context, not per version). The pinned
+version governs the definitions (classes, attributes, IRIs, snapshot) and the
+registry read.
+
+### Changes
+1. `src/back/objects/registry/read_version_selection.py` — `load_pinned_ontology(svc, folder, version)`:
+   reads exactly one version, no fallback to the latest.
+2. `src/back/objects/ontology/EntityImport.py` — `EntityImport.pin_of(cls)`; sources
+   are keyed by `(context, version)`; `virtual_parent_pins` and `reference_pins`
+   replace `virtual_parent_domains` / `reference_source_domains`; attribute
+   inheritance, business-rule attributes, `snapshot_warnings` and `_stale_detail`
+   use the pins. Messages name the version.
+3. `src/back/objects/digitaltwin/node/VirtualEntityService.py` —
+   `load_source_ontologies(domain, settings, pins)` reads each pinned version;
+   `rule_ontology` uses the reference pins.
+4. `src/api/routers/internal/ontology.py` — `_load_source_ontology(..., version)`
+   requires a version; new `GET /ontology/entity-import/domains/{domain}/versions`;
+   the catalog takes `?version=`; `POST /ontology/entity-import` requires
+   `version`; `source-entity` reads the pinned version; `_with_virtual_inheritance`
+   uses the pins. A legacy link without a stored version is reported as unreadable.
+5. `src/api/routers/internal/mapping.py` — `_reference_snapshot_rows` checks each pinned version.
+6. `src/front/templates/partials/ontology/_ontology_entity_import_modal.html` — version
+   select after the context select.
+7. `src/front/static/ontology/js/ontology-entity-import.js` — `loadVersions` lists the
+   versions and preselects the latest (`setVersionOptions`), then `loadCatalog(version)`;
+   the version is sent on import and shown in the virtual note.
+8. `src/front/static/ontology/js/ontology-shared-panels.js` — `_virtualOrigin(cls)`:
+   the virtual notice shows `<context> v<version>`.
+9. `docs/user-guide.md` — import steps and feature list describe the version choice.
+
+### Modified files
+- `src/back/objects/registry/read_version_selection.py`
+- `src/back/objects/ontology/EntityImport.py`
+- `src/back/objects/digitaltwin/node/VirtualEntityService.py`
+- `src/api/routers/internal/ontology.py`
+- `src/api/routers/internal/mapping.py`
+- `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `docs/user-guide.md`
+- `tests/units/ontology/test_entity_import.py`
+- `tests/units/ontology/test_virtual_attributes_for_rules.py`
+- `tests/units/ontology/test_virtual_entity_ontology_checks.py`
+- `tests/units/api/test_entity_import_routes.py`
+- `tests/units/api/test_virtual_entity_source_view_endpoint.py`
+- `tests/units/api/test_mapping_reference_snapshots.py`
+- `tests/units/front/test_entity_import_ui.py`
+- `tests/units/registry/test_pinned_ontology.py` (new)
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13638 passed, 335 skipped,
+8 deselected, 1 xfailed, 0 failures.
+
+## Explorer shows and opens the pinned version of a virtual entity's context (2026-12-06)
+
+### Context
+The Explorer side panel of a virtual entity named its context but not the version
+it is pinned to. "Open in <context>" went through `/resolve`, which loaded the
+context's default version and ignored the version, and it only switched when the
+context name differed: the same context at another version was never opened.
+
+### Changes
+1. `src/back/objects/domain/Domain.py` — `_switch_domain_if_needed_for_resolve(target, version)`
+   reloads the context when the loaded version differs from the requested one
+   (`load_domain_from_uc(svc, target, version)`); `resolve_entity_uri_redirect(..., version)`
+   forwards the version only with an explicit domain hint (bridge lookups ignore it).
+2. `src/front/routes/resolve.py` — `/resolve?uri=…&domain=…&version=…` and
+   `/resolve/{uri}` accept `version`.
+3. `src/front/static/query/js/query-loaders.js` — `classInfo.sourceVersion` from `importedFrom.version`.
+4. `src/front/static/query/js/query-sigmagraph.js` — `_sourceContextUrl(uri, domain, version)`;
+   the side panel's Context block shows the **Version** and an **Open <context> v<version>**
+   button; the node menu entry is **Open in <context> v<version>** and uses the same URL.
+5. `docs/user-guide.md` — Explorer and Studio virtual-entity sections describe the pinned
+   version (the Studio panel reads the pinned version, not the latest).
+
+### Modified files
+- `src/back/objects/domain/Domain.py`
+- `src/front/routes/resolve.py`
+- `src/front/static/query/js/query-loaders.js`
+- `src/front/static/query/js/query-sigmagraph.js`
+- `docs/user-guide.md`
+- `tests/units/domain/test_bridge_resolve_navbar.py`
+- `tests/units/front/test_virtual_entity_context_menu.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13645 passed, 335 skipped,
+8 deselected, 1 xfailed, 0 failures.
+
 ## Explorer: groups start expanded; `…_virtual` reads each source once (Graph expansion timeouts) (2026-12-06)
 
 ### Context

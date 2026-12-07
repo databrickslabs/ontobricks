@@ -77,6 +77,13 @@ let sharedPanelDashboardUrl = null;  // Dashboard URL for the entity
 let sharedPanelDashboardParams = {};  // Dashboard parameter mappings { paramName: attributeName }
 let sharedPanelBridges = [];  // Cross-domain entity bridges
 let sharedPanelReference = null;  // importedFrom of a class linked to another context (derived bridge)
+
+// "<context> v<version>": the source version a virtual entity is pinned to.
+function _virtualOrigin(cls) {
+    const origin = cls.importedFrom || {};
+    const domain = origin.domain || 'another context';
+    return origin.version ? `${domain} v${origin.version}` : domain;
+}
 // Linked Unity Catalog datasets (tables, views, metric views). Each entry is
 // { catalog, schema, asset, type, fullName, key_column, description }.
 // ``type`` is TABLE | VIEW | METRIC_VIEW.
@@ -865,7 +872,7 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     
     const _eTab = ENTITY_PANEL_TABS.includes(_entityPanelActiveTab) ? _entityPanelActiveTab : 'details';
     const virtualNotice = cls?.reference
-        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to <strong>${escapeHtml((cls.importedFrom || {}).domain || 'another context')}</strong> and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally.</div>`
+        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to <strong>${escapeHtml(_virtualOrigin(cls))}</strong> and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally.</div>`
           + (cls._sourceError
               ? `<div class="alert alert-warning small py-2 mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Could not read the source context (${escapeHtml(cls._sourceError)}). Showing the local copy.</div>`
               : '')

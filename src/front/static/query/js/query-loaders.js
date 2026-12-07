@@ -94,6 +94,8 @@ async function loadOntologyClasses() {
                     emoji: cls.emoji || '📦',
                     // Context a reference (virtual) class is mapped in; '' for local classes.
                     sourceDomain: (cls.reference && cls.importedFrom && cls.importedFrom.domain) || '',
+                    // Version of that context the entity is pinned to ('' when unknown).
+                    sourceVersion: (cls.reference && cls.importedFrom && cls.importedFrom.version) || '',
                     dashboard: cls.dashboard || null,
                     dashboardParams: cls.dashboardParams || {},
                     bridges: cls.bridges || [],

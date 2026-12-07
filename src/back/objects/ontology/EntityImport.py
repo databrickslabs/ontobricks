@@ -56,6 +56,9 @@ _MIRRORED_FIELDS = (
 
 Resolver = Callable[[str], Tuple[Optional[str], bool]]
 
+# ``(context name, context version)``: the version a virtual entity is pinned to.
+Pin = Tuple[str, str]
+
 
 def _uri_base(base_uri: str) -> str:
     base = base_uri or ""
@@ -154,25 +157,26 @@ def _snapshot(source: Dict[str, Any], cls: Dict[str, Any]) -> Dict[str, str]:
 
 def _stale_detail(
     snap: Dict[str, Any],
-    domain_name: str,
-    sources: Dict[str, Dict[str, Any]],
+    pin: Pin,
+    sources: Dict[Pin, Dict[str, Any]],
 ) -> Optional[str]:
     """Why the snapshot *snap* is stale, or ``None`` when it still matches."""
-    if domain_name not in sources:
-        return f"Could not read context '{domain_name}' to verify this virtual entity."
-    source = _normalized(sources[domain_name])
+    domain_name, version = pin
+    if pin not in sources:
+        return f"Could not read context '{domain_name}' version {version} to verify this virtual entity."
+    source = _normalized(sources[pin])
     source_cls = next(
         (c for c in source.get("classes") or [] if c.get("uri") == snap.get("uri")),
         None,
     )
     if source_cls is None:
-        return f"The entity no longer exists in context '{domain_name}'."
+        return f"The entity no longer exists in context '{domain_name}' version {version}."
     current = _snapshot(source, source_cls)
     stored = {"instance_base": snap.get("instance_base"), "segment": snap.get("segment")}
     if current == stored:
         return None
     return (
-        f"Context '{domain_name}' now mints instances under "
+        f"Context '{domain_name}' version {version} now mints instances under "
         f"{current['instance_base']}{current['segment']}/ (snapshot: "
         f"{stored['instance_base']}{stored['segment']}/). Import the entity "
         f"again in Virtual mode to refresh the snapshot."
@@ -201,6 +205,15 @@ class EntityImport:
 
     def __init__(self, session: "DomainSession") -> None:
         self._domain = session
+
+    @staticmethod
+    def pin_of(cls: Dict[str, Any]) -> Optional[Pin]:
+        """The source version *cls* was imported from, or ``None`` for a local class."""
+        origin = cls.get("importedFrom") or {}
+        domain_name = origin.get("domain") or ""
+        if not domain_name:
+            return None
+        return domain_name, str(origin.get("version") or "")
 
     @staticmethod
     def build_catalog(
@@ -239,7 +252,7 @@ class EntityImport:
     def source_view(source: Dict[str, Any], reference: Dict[str, Any]) -> Dict[str, Any]:
         """What a virtual entity shows, read-only, from its source context.
 
-        *source* is the latest ontology of the context named in ``importedFrom``;
+        *source* is the ontology of the exact version pinned in ``importedFrom``;
         the source class is matched by IRI, then by name. Nothing is stored here:
         the fields come back for display only, with the disjoint and equivalent
         constraints the source declares on that class.
@@ -262,19 +275,19 @@ class EntityImport:
         return {"entity": entity, "constraints": constraints}
 
     @staticmethod
-    def virtual_parent_domains(ontology: Dict[str, Any]) -> set:
-        """Source contexts of the virtual entities that a local class inherits from."""
+    def virtual_parent_pins(ontology: Dict[str, Any]) -> set:
+        """Pinned source versions of the virtual entities that a local class inherits from."""
         classes = (ontology or {}).get("classes") or []
         return {
-            (v.get("importedFrom") or {}).get("domain") or ""
+            EntityImport.pin_of(v)
             for cls in classes
             if not cls.get("reference")
             for v in _virtual_ancestors(classes, cls)
-        } - {""}
+        } - {None}
 
     @staticmethod
     def with_virtual_inheritance(
-        ontology: Dict[str, Any], sources: Dict[str, Dict[str, Any]]
+        ontology: Dict[str, Any], sources: Dict[Pin, Dict[str, Any]]
     ) -> Dict[str, Any]:
         """Copy of *ontology* where classes inheriting from a virtual entity see its attributes.
 
@@ -282,11 +295,11 @@ class EntityImport:
         so the stored inheritance carries nothing down. Each non-virtual class
         gets the source attributes of its virtual ancestors, flagged
         ``inherited`` / ``inheritedFrom`` like any inherited attribute. ``sources``
-        maps a source context name to its latest ontology; an unreadable source
-        leaves its descendants untouched. *ontology* is not mutated.
+        maps each pinned ``(context, version)`` to its ontology; an unreadable
+        source leaves its descendants untouched. *ontology* is not mutated.
         """
         classes = (ontology or {}).get("classes") or []
-        normalized = {name: _normalized(src) for name, src in sources.items()}
+        normalized = {pin: _normalized(src) for pin, src in sources.items()}
         out_classes: List[Dict[str, Any]] = []
         for cls in classes:
             extra = [] if cls.get("reference") else EntityImport._source_attributes(
@@ -298,28 +311,28 @@ class EntityImport:
         return {**ontology, "classes": out_classes}
 
     @staticmethod
-    def reference_source_domains(ontology: Dict[str, Any]) -> set:
-        """Source contexts that the ontology's virtual entities are mapped in."""
+    def reference_pins(ontology: Dict[str, Any]) -> set:
+        """Pinned source versions that the ontology's virtual entities are mapped in."""
         return {
-            (cls.get("importedFrom") or {}).get("domain") or ""
+            EntityImport.pin_of(cls)
             for cls in (ontology or {}).get("classes") or []
             if cls.get("reference") and not cls.get("excluded")
-        } - {""}
+        } - {None}
 
     @staticmethod
     def with_virtual_attributes(
-        ontology: Dict[str, Any], sources: Dict[str, Dict[str, Any]]
+        ontology: Dict[str, Any], sources: Dict[Pin, Dict[str, Any]]
     ) -> Dict[str, Any]:
         """Copy of *ontology* where each virtual entity lists its source attributes.
 
         Business rules read a virtual entity's attributes, so the rule engines
         and the rule editor see them as its ``dataProperties``, flagged
         ``virtual`` with their ``fromContext``. Nothing is stored: the attributes
-        come from the source context read at call time. A source that cannot be
-        read contributes nothing. *ontology* is not mutated.
+        come from the pinned source version read at call time. A source that
+        cannot be read contributes nothing. *ontology* is not mutated.
         """
         classes = (ontology or {}).get("classes") or []
-        normalized = {name: _normalized(src) for name, src in sources.items()}
+        normalized = {pin: _normalized(src) for pin, src in sources.items()}
         out_classes: List[Dict[str, Any]] = []
         for cls in classes:
             extra = (
@@ -334,12 +347,11 @@ class EntityImport:
 
     @staticmethod
     def _reference_attributes(
-        reference: Dict[str, Any], sources: Dict[str, Dict[str, Any]]
+        reference: Dict[str, Any], sources: Dict[Pin, Dict[str, Any]]
     ) -> List[Dict[str, Any]]:
         """Source attributes of a virtual entity that its stored class does not carry."""
-        origin = reference.get("importedFrom") or {}
-        domain_name = origin.get("domain") or ""
-        source = sources.get(domain_name)
+        pin = EntityImport.pin_of(reference)
+        source = sources.get(pin) if pin else None
         src_cls = _source_class(source, reference) if source else None
         seen = {p.get("name") for p in reference.get("dataProperties") or []}
         added: List[Dict[str, Any]] = []
@@ -348,20 +360,21 @@ class EntityImport:
             if not name or name in seen:
                 continue
             seen.add(name)
-            added.append({**copy.deepcopy(prop), "virtual": True, "fromContext": domain_name})
+            added.append({**copy.deepcopy(prop), "virtual": True, "fromContext": pin[0]})
         return added
 
     @staticmethod
     def _source_attributes(
         classes: List[Dict[str, Any]],
         cls: Dict[str, Any],
-        sources: Dict[str, Dict[str, Any]],
+        sources: Dict[Pin, Dict[str, Any]],
     ) -> List[Dict[str, Any]]:
         """Attributes *cls* inherits from its virtual ancestors and does not carry yet."""
         seen = {p.get("name") for p in cls.get("dataProperties") or []}
         added: List[Dict[str, Any]] = []
         for virtual in reversed(_virtual_ancestors(classes, cls)):
-            source = sources.get((virtual.get("importedFrom") or {}).get("domain") or "")
+            pin = EntityImport.pin_of(virtual)
+            source = sources.get(pin) if pin else None
             src_cls = _source_class(source, virtual) if source else None
             for prop in (src_cls or {}).get("dataProperties") or []:
                 name = prop.get("name")
@@ -380,22 +393,24 @@ class EntityImport:
 
     @staticmethod
     def snapshot_warnings(
-        ontology: Dict[str, Any], sources: Dict[str, Dict[str, Any]]
+        ontology: Dict[str, Any], sources: Dict[Pin, Dict[str, Any]]
     ) -> List[Dict[str, Any]]:
         """Diagnostics rows for virtual entities whose source snapshot went stale.
 
-        ``sources`` maps a source context name to its latest ontology. A virtual
-        entity is reported when its frozen ``importedFrom`` snapshot (instance
-        base and segment) no longer matches what the source mints today, when
-        the source entity is gone, or when the source context was not readable.
+        ``sources`` maps each pinned ``(context, version)`` to its ontology. A
+        virtual entity is reported when its frozen ``importedFrom`` snapshot
+        (instance base and segment) no longer matches what its pinned version
+        mints, when the source entity is gone, or when that version was not
+        readable.
         """
         rows: List[Dict[str, Any]] = []
         for cls in (ontology or {}).get("classes") or []:
-            snap = cls.get("importedFrom") or {}
-            domain_name = snap.get("domain") or ""
-            if not cls.get("reference") or not domain_name:
+            pin = EntityImport.pin_of(cls)
+            if not cls.get("reference") or pin is None:
                 continue
-            detail = _stale_detail(snap, domain_name, sources)
+            snap = cls.get("importedFrom") or {}
+            domain_name = pin[0]
+            detail = _stale_detail(snap, pin, sources)
             if detail is None:
                 continue
             rows.append(

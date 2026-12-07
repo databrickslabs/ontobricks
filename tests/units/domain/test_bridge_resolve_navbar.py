@@ -91,3 +91,50 @@ class TestResolveEntityUriRedirectNavbarBust:
         url = await op.resolve_entity_uri_redirect("http://unknown.org#Entity/1")
         assert "domain_switched" not in url
         assert "&domain=" not in url
+
+
+class TestResolveOpensThePinnedVersion:
+    """A ``version`` on /resolve opens that exact version of the context."""
+
+    @staticmethod
+    def _op(folder="sales", loaded_version="3"):
+        domain = _mock_domain(folder)
+        domain.current_version = loaded_version
+        return Domain(domain)
+
+    @pytest.mark.asyncio
+    async def test_other_version_of_the_same_context_is_loaded(self, monkeypatch):
+        op = self._op(loaded_version="3")
+        load = MagicMock(return_value={"version": "2"})
+        monkeypatch.setattr(op, "load_domain_from_uc", load)
+        monkeypatch.setattr(op, "build_registry_service", MagicMock())
+        assert await op._switch_domain_if_needed_for_resolve("sales", "2") is True
+        assert load.call_args.args[1:] == ("sales", "2")
+
+    @pytest.mark.asyncio
+    async def test_already_loaded_version_is_not_reloaded(self, monkeypatch):
+        op = self._op(loaded_version="2")
+        load = MagicMock()
+        monkeypatch.setattr(op, "load_domain_from_uc", load)
+        assert await op._switch_domain_if_needed_for_resolve("sales", "2") is True
+        load.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_hint_with_version_is_passed_to_the_switch(self, monkeypatch):
+        op = self._op()
+        switch = AsyncMock(return_value=True)
+        monkeypatch.setattr(op, "_switch_domain_if_needed_for_resolve", switch)
+        url = await op.resolve_entity_uri_redirect(
+            "http://sales.org#Customer/1", domain_hint="sales", version="2",
+        )
+        switch.assert_awaited_once_with("sales", "2")
+        assert "domain_switched=1" in url
+
+    @pytest.mark.asyncio
+    async def test_bridge_lookup_ignores_the_version(self, monkeypatch):
+        op = self._op()
+        monkeypatch.setattr(op, "_bridge_domain_for_entity_uri", AsyncMock(return_value="sales"))
+        switch = AsyncMock(return_value=True)
+        monkeypatch.setattr(op, "_switch_domain_if_needed_for_resolve", switch)
+        await op.resolve_entity_uri_redirect("http://sales.org#Customer/1", version="2")
+        switch.assert_awaited_once_with("sales", None)

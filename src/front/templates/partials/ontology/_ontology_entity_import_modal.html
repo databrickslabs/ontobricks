@@ -9,10 +9,20 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <label for="entityImportDomain" class="form-label">Source context</label>
-                <select class="form-select mb-3" id="entityImportDomain">
-                    <option value="">Select a context…</option>
-                </select>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-8">
+                        <label for="entityImportDomain" class="form-label">Source context</label>
+                        <select class="form-select" id="entityImportDomain">
+                            <option value="">Select a context…</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label for="entityImportVersion" class="form-label">Version</label>
+                        <select class="form-select" id="entityImportVersion" disabled>
+                            <option value="">Select a version…</option>
+                        </select>
+                    </div>
+                </div>
                 <div class="alert alert-danger d-none" id="entityImportError" role="alert"></div>
                 <div class="d-none" id="entityImportBody">
                     <div class="row g-3">

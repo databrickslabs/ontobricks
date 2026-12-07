@@ -16,7 +16,7 @@ def _reference(**extra):
         "name": "Customer",
         "uri": "http://tgt.org/onto#Customer",
         "reference": True,
-        "importedFrom": {"domain": "Sales", "uri": SOURCE_CUSTOMER},
+        "importedFrom": {"domain": "Sales", "version": "3", "uri": SOURCE_CUSTOMER},
         "dataProperties": [],
         **extra,
     }
@@ -37,8 +37,8 @@ def _source():
     }
 
 
-class TestReferenceSourceDomains:
-    def test_lists_the_source_contexts_of_non_excluded_virtual_classes(self):
+class TestReferencePins:
+    def test_lists_the_pinned_versions_of_non_excluded_virtual_classes(self):
         ontology = {
             "classes": [
                 _reference(),
@@ -46,16 +46,16 @@ class TestReferenceSourceDomains:
                 {"name": "Order"},
             ]
         }
-        assert EntityImport.reference_source_domains(ontology) == {"Sales"}
+        assert EntityImport.reference_pins(ontology) == {("Sales", "3")}
 
-    def test_no_virtual_class_means_no_source(self):
-        assert EntityImport.reference_source_domains({"classes": [{"name": "Order"}]}) == set()
+    def test_no_virtual_class_means_no_pin(self):
+        assert EntityImport.reference_pins({"classes": [{"name": "Order"}]}) == set()
 
 
 class TestWithVirtualAttributes:
     def test_virtual_class_gets_its_source_attributes_flagged(self):
         out = EntityImport.with_virtual_attributes(
-            {"classes": [_reference()]}, {"Sales": _source()}
+            {"classes": [_reference()]}, {("Sales", "3"): _source()}
         )
         props = out["classes"][0]["dataProperties"]
         assert [p["name"] for p in props] == ["loyaltyPoints", "tier"]
@@ -65,7 +65,7 @@ class TestWithVirtualAttributes:
 
     def test_stored_attribute_is_not_duplicated(self):
         stored = _reference(dataProperties=[{"name": "tier", "uri": "http://tgt.org/onto#tier"}])
-        out = EntityImport.with_virtual_attributes({"classes": [stored]}, {"Sales": _source()})
+        out = EntityImport.with_virtual_attributes({"classes": [stored]}, {("Sales", "3"): _source()})
         names = [p["name"] for p in out["classes"][0]["dataProperties"]]
         assert names == ["tier", "loyaltyPoints"]
         assert out["classes"][0]["dataProperties"][0]["uri"] == "http://tgt.org/onto#tier"
@@ -77,10 +77,10 @@ class TestWithVirtualAttributes:
     def test_input_ontology_is_not_mutated(self):
         ontology = {"classes": [_reference()]}
         snapshot = copy.deepcopy(ontology)
-        EntityImport.with_virtual_attributes(ontology, {"Sales": _source()})
+        EntityImport.with_virtual_attributes(ontology, {("Sales", "3"): _source()})
         assert ontology == snapshot
 
     def test_local_class_is_left_alone(self):
         local = {"name": "Order", "dataProperties": [{"name": "amount"}]}
-        out = EntityImport.with_virtual_attributes({"classes": [local]}, {"Sales": _source()})
+        out = EntityImport.with_virtual_attributes({"classes": [local]}, {("Sales", "3"): _source()})
         assert out["classes"][0] == local

@@ -377,18 +377,18 @@ async def get_loaded_ontology(
 async def _with_virtual_inheritance(domain, settings) -> dict:
     """``domain.ontology`` with the source attributes of virtual ancestors added.
 
-    A source context that cannot be read is skipped: its descendants keep their
+    A source version that cannot be read is skipped: its descendants keep their
     stored attributes and the page still loads.
     """
     from back.core.helpers import run_blocking
     from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
     from back.objects.ontology import EntityImport
 
-    names = EntityImport.virtual_parent_domains(domain.ontology)
-    if not names:
+    pins = EntityImport.virtual_parent_pins(domain.ontology)
+    if not pins:
         return domain.ontology
     sources = await run_blocking(
-        VirtualEntityService.load_source_ontologies, domain, settings, names
+        VirtualEntityService.load_source_ontologies, domain, settings, pins
     )
     return EntityImport.with_virtual_inheritance(domain.ontology, sources)
 
@@ -2023,36 +2023,68 @@ async def list_bridge_domain_classes(
 # ===========================================
 
 
-async def _load_source_ontology(domain, settings, domain_name: str):
-    """Latest-version ontology of *domain_name*; refuses the current domain."""
-    from back.objects.registry import RegistryService
-    from back.core.helpers import run_blocking
-
+def _refuse_current_domain(domain, domain_name: str) -> None:
     current = {
         (domain.info.get("name") or "").strip().lower(),
         (domain.domain_folder or "").strip().lower(),
     }
     if domain_name.strip().lower() in current:
         raise ValidationError("Cannot import entities from the current context")
+
+
+async def _load_source_ontology(domain, settings, domain_name: str, version: str):
+    """Ontology of *domain_name* at exactly *version*; refuses the current domain.
+
+    The version is the one the user picked (and that imported entities keep):
+    it is never replaced by another one.
+    """
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+    from back.core.helpers import run_blocking
+
+    _refuse_current_domain(domain, domain_name)
+    if not version:
+        raise ValidationError(f'A version of context "{domain_name}" is required')
     svc = RegistryService.from_context(domain, settings)
-    ok, data, version, msg = await run_blocking(svc.load_latest_domain_data, domain_name)
+    ok, source, msg = await run_blocking(load_pinned_ontology, svc, domain_name, version)
     if not ok:
         raise InfrastructureError("Loading source context ontology failed", detail=msg)
-    return svc._extract_latest_ontology(data), version
+    return source, version
+
+
+@router.get("/entity-import/domains/{domain_name}/versions")
+async def entity_import_versions(
+    domain_name: str,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Versions of another domain an entity can be imported from, newest first."""
+    with map_route_errors("Listing context versions failed", logger):
+        from back.objects.registry import RegistryService
+        from back.core.helpers import run_blocking
+
+        domain = get_domain(session_mgr)
+        _refuse_current_domain(domain, domain_name)
+        svc = RegistryService.from_context(domain, settings)
+        versions = await run_blocking(svc.list_versions_sorted, domain_name)
+        return {"success": True, "domain": domain_name, "versions": versions}
 
 
 @router.get("/entity-import/domains/{domain_name}/catalog")
 async def entity_import_catalog(
     domain_name: str,
+    version: str = "",
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Entities and relationships of another domain, flagged against the current one."""
+    """Entities and relationships of another domain at *version*, flagged against the current one."""
     with map_route_errors("Loading entity import catalog failed", logger):
         from back.objects.ontology import EntityImport
 
         domain = get_domain(session_mgr)
-        source, version = await _load_source_ontology(domain, settings, domain_name)
+        source, version = await _load_source_ontology(
+            domain, settings, domain_name, (version or "").strip()
+        )
         catalog = EntityImport.build_catalog(source, domain.ontology, domain.assignment)
         return {"success": True, "domain": domain_name, "version": version, **catalog}
 
@@ -2063,16 +2095,17 @@ async def entity_import(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Copy selected entities (and their relationships) from another domain."""
+    """Copy or link selected entities (and their relationships) from another domain version."""
     with map_route_errors("Entity import failed", logger):
         data = await request.json()
         domain_name = (data.get("domain") or "").strip()
+        version = str(data.get("version") or "").strip()
         names = [n for n in data.get("entities") or [] if isinstance(n, str) and n]
         links = [n for n in data.get("links") or [] if isinstance(n, str) and n]
         if not domain_name or not (names or links):
             raise ValidationError("A source context and at least one entity are required")
         domain = get_domain(session_mgr)
-        source, version = await _load_source_ontology(domain, settings, domain_name)
+        source, version = await _load_source_ontology(domain, settings, domain_name, version)
         return Ontology(domain).import_entities_from_domain(
             source,
             names,
@@ -2089,7 +2122,7 @@ async def entity_import_source_entity(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Read-only view of a virtual entity: its source class, fetched at display time."""
+    """Read-only view of a virtual entity: its source class, at the version it is pinned to."""
     with map_route_errors("Loading the source entity failed", logger):
         from back.objects.ontology import EntityImport
 
@@ -2101,10 +2134,13 @@ async def entity_import_source_entity(
             raise NotFoundError(f'Unknown entity "{name}"')
         if not reference.get("reference"):
             raise ValidationError(f'"{name}" is not a virtual entity')
-        source_domain = (reference.get("importedFrom") or {}).get("domain") or ""
-        if not source_domain:
+        pin = EntityImport.pin_of(reference)
+        if pin is None:
             raise ValidationError(f'"{name}" has no source context')
-        source, version = await _load_source_ontology(domain, settings, source_domain)
+        source_domain, source_version = pin
+        source, version = await _load_source_ontology(
+            domain, settings, source_domain, source_version
+        )
         view = EntityImport.source_view(source, reference)
         return {"success": True, "domain": source_domain, "version": version, **view}
 

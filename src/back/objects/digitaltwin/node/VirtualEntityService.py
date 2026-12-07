@@ -9,7 +9,7 @@ directly. Nothing is copied or stored here.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from back.core.errors import InfrastructureError, NotFoundError
 from back.core.graphdb import get_graphdb
@@ -126,38 +126,43 @@ class VirtualEntityService:
 
     @staticmethod
     def load_source_ontologies(
-        domain: Any, settings: Any, names: Any
-    ) -> Dict[str, Dict[str, Any]]:
-        """Latest ontology of each source context in *names*, read at call time.
+        domain: Any, settings: Any, pins: Any
+    ) -> Dict[Tuple[str, str], Dict[str, Any]]:
+        """Ontology of each pinned ``(context, version)`` in *pins*, read at call time.
 
-        A source that cannot be read is logged and left out: its attributes are
-        then simply absent, and the caller carries on.
+        Each virtual entity is read from the exact version it was imported from,
+        never from the latest one. A pin that cannot be read is logged and left
+        out: its attributes are then simply absent, and the caller carries on.
         """
         from back.objects.registry import RegistryService
+        from back.objects.registry.read_version_selection import load_pinned_ontology
 
         svc = RegistryService.from_context(domain, settings)
-        sources: Dict[str, Dict[str, Any]] = {}
-        for name in sorted(names):
-            ok, data, _version, msg = svc.load_latest_domain_data(name)
+        sources: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        for name, version in sorted(pins):
+            ok, ontology, msg = load_pinned_ontology(svc, name, version)
             if ok:
-                sources[name] = svc._extract_latest_ontology(data)
+                sources[(name, version)] = ontology
             else:
-                logger.warning("Virtual entities: source context '%s' unreadable: %s", name, msg)
+                logger.warning(
+                    "Virtual entities: source context '%s' version %s unreadable: %s",
+                    name, version, msg,
+                )
         return sources
 
     @staticmethod
     def rule_ontology(domain: Any, settings: Any) -> Dict[str, Any]:
         """The ontology the business rules read: the domain's, plus the live attributes
-        of its virtual entities (read from their source contexts, never stored)."""
+        of its virtual entities (read from the pinned source versions, never stored)."""
         ontology = getattr(domain, "ontology", None)
         if not isinstance(ontology, dict):
             ontology = (getattr(domain, "_data", None) or {}).get("ontology", {})
         from back.objects.ontology.EntityImport import EntityImport
 
-        names = EntityImport.reference_source_domains(ontology)
-        if not names:
+        pins = EntityImport.reference_pins(ontology)
+        if not pins:
             return ontology
-        sources = VirtualEntityService.load_source_ontologies(domain, settings, names)
+        sources = VirtualEntityService.load_source_ontologies(domain, settings, pins)
         return EntityImport.with_virtual_attributes(ontology, sources)
 
     @staticmethod

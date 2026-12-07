@@ -1802,8 +1802,20 @@ var SigmaGraph = (function () {
         var _domainEl = document.getElementById('currentDomainName');
         var virtualSource = (entity.virtual && classInfo && classInfo.sourceDomain) || '';
         var entityDomain = virtualSource || (_domainEl ? _domainEl.textContent.trim() : '');
+        // A virtual entity is pinned to the context version it was imported from:
+        // show that version and offer to open exactly it.
+        var virtualVersion = (virtualSource && classInfo && classInfo.sourceVersion) || '';
         infoBody += '<div class="entity-detail-item"><span class="detail-key"><i class="bi bi-diagram-2 text-secondary"></i> Context</span>' +
             '<span class="detail-value">' + esc(entityDomain || 'N/A') + '</span></div>';
+        if (virtualSource) {
+            infoBody += '<div class="entity-detail-item"><span class="detail-key"><i class="bi bi-tag-fill text-secondary"></i> Version</span>' +
+                '<span class="detail-value">' + (virtualVersion ? 'v' + esc(virtualVersion) : '<span class="text-muted">not recorded</span>') + '</span></div>' +
+                '<a class="btn btn-sm btn-outline-primary w-100 mt-1" href="' +
+                esc(_sourceContextUrl(entity.id, virtualSource, virtualVersion)) + '" title="Open ' +
+                esc(virtualSource + (virtualVersion ? ' v' + virtualVersion : '')) + ' in the Explorer">' +
+                '<i class="bi bi-box-arrow-up-right me-1"></i>Open ' +
+                esc(virtualSource + (virtualVersion ? ' v' + virtualVersion : '')) + '</a>';
+        }
         if (_clusterAssignments && _clusterAssignments[nodeId] !== undefined) {
             var _cid = _clusterAssignments[nodeId];
             infoBody += '<div class="entity-detail-item"><span class="detail-key"><i class="bi bi-bezier2 text-success"></i> Cluster</span>' +
@@ -2730,6 +2742,14 @@ var SigmaGraph = (function () {
         return { bridges: bridges, dashboardUrl: dashboardUrl, dashboardParams: dashboardParams, datasets: datasets, dataset: dataset, actions: actions, businessRules: businessRules, virtualAttributes: virtualAttributes, shaclShapeCount: shaclShapeCount, entity: entity, actualIdValue: actualIdValue, classInfo: classInfo, entityMapping: entityMapping };
     }
 
+    // Link that opens a virtual entity's context at the version it is pinned to,
+    // focused on the entity (served by the /resolve route).
+    function _sourceContextUrl(entityUri, domainName, version) {
+        var url = '/resolve?uri=' + encodeURIComponent(entityUri) + '&domain=' + encodeURIComponent(domainName);
+        if (version) url += '&version=' + encodeURIComponent(version);
+        return url;
+    }
+
     function _showNodeContextMenu(nodeId, mouseEvent) {
         _hideContextMenu();
         var nodeMenu = document.getElementById('sgNodeContextMenu');
@@ -2857,12 +2877,13 @@ var SigmaGraph = (function () {
         // Virtual entity: explicit way to open the context that owns it. Reading
         // its attributes ("Retrieve from ...") keeps the current context.
         var ownerDomain = (meta.entity && meta.entity.virtual && meta.classInfo && meta.classInfo.sourceDomain) || '';
+        var ownerVersion = (ownerDomain && meta.classInfo && meta.classInfo.sourceVersion) || '';
         if (ownerDomain && meta.entity.id) {
-            var ownerUrl = '/resolve?uri=' + encodeURIComponent(meta.entity.id) + '&domain=' + encodeURIComponent(ownerDomain);
+            var ownerUrl = _sourceContextUrl(meta.entity.id, ownerDomain, ownerVersion);
             if (items) items += '<div class="ctx-divider"></div>';
             items += '<div class="ctx-header">Context</div>';
             items += '<div class="ctx-item" data-sg-node-action="open-source-context" data-url="' + esc(ownerUrl) + '">' +
-                '<i class="bi bi-box-arrow-up-right"></i> Open in ' + esc(ownerDomain) + '</div>';
+                '<i class="bi bi-box-arrow-up-right"></i> Open in ' + esc(ownerDomain + (ownerVersion ? ' v' + ownerVersion : '')) + '</div>';
         }
 
         if (!items) {
