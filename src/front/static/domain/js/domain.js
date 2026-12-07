@@ -25,6 +25,10 @@ function enforceCamelCase(value) {
 // Configure sidebar navigation
 window.SIDEBAR_NAV_MANUAL_INIT = true;
 document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('.js-domain-apply').forEach(function(btn) {
+        btn.addEventListener('click', function() { applyDomainChanges(btn); });
+    });
+
     // Overlay restore for open/create/validate is handled by the early
     // sessionStorage script in base.html (ob_domain_loading). Keep a
     // belt-and-suspenders re-show if navbar.js already defined the helper.
@@ -285,21 +289,21 @@ async function saveDomainInfo() {
 
     if (!nameEl || !descEl || !authorEl) {
         showNotification('Form fields not found', 'error');
-        return;
+        return false;
     }
 
     const domainName = nameEl.value.trim();
     if (!domainName) {
         showNotification('Context name is required', 'warning');
-        return;
+        return false;
     }
     if (!/^[A-Z][a-zA-Z0-9]*$/.test(domainName)) {
         showNotification('Context Name must be CamelCase and alphanumeric only', 'warning');
-        return;
+        return false;
     }
 
     if (typeof validateDomainInfoForm === 'function' && !validateDomainInfoForm()) {
-        return;
+        return false;
     }
 
     // Shared with the pre-UC-save auto-save in navbar.js so both paths always
@@ -370,14 +374,34 @@ async function saveDomainInfo() {
                     currentDomainNameEl.textContent = domainInfoPayload.name || 'Context';
                 }
             }
-        } else {
-            showNotification('Error: ' + (data.message || 'Failed to save'), 'error');
+            return true;
         }
+        showNotification('Error: ' + (data.message || 'Failed to save'), 'error');
+        return false;
     } catch (error) {
         console.error('Save error:', error);
         showNotification('Failed to save: ' + error.message, 'error');
+        return false;
     }
 }
+
+/**
+ * "Apply" button of the Configuration and Context Backend pages: push the form
+ * (shared by both pages) to the context without the registry save of the
+ * top-bar Save, then refresh the serve state shown on the Context Backend page.
+ */
+async function applyDomainChanges(btn) {
+    if (btn) btn.disabled = true;
+    try {
+        const applied = await saveDomainInfo();
+        if (applied && window.ServePage && typeof window.ServePage.load === 'function') {
+            window.ServePage.load(true);
+        }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+window.applyDomainChanges = applyDomainChanges;
 
 // Note: save-to-local helpers live in domain template partials when present.
 

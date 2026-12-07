@@ -1,9 +1,15 @@
 <!-- JS: /static/domain/js/domain-information.js -->
 <!-- Context information section -->
 <div class="content-section">
-    <div class="section-header mb-4">
-        <h4 class="mb-1"><i class="bi bi-sliders me-2"></i>Configuration</h4>
-        <p class="text-muted mb-0 small">Define your context details</p>
+    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1"><i class="bi bi-sliders me-2"></i>Configuration</h4>
+            <p class="text-muted mb-0 small">Define your context details</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary domain-editable js-domain-apply"
+                title="Apply the modifications to the context">
+            <i class="bi bi-check2-circle me-1"></i>Apply
+        </button>
     </div>
 
     <form id="domainForm" class="card h-100 ob-tabs-wrap">

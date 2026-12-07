@@ -1212,3 +1212,58 @@ attributes) and the Auto-Map modal already skip them.
 
 ### Tests
 `uv run --frozen pytest -q -m "not scenario"`: 13786 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Explorer shows "Knowledge Graph not ready" right after a Lakehouse Prepare
+
+### Context
+On the Lakehouse backend, Prepare runs through `query-databricks-build.js`. When
+it finished, only the Build panel reloaded. The shared graph status held by
+`query-sync.js` (which drives the KG gates on Explorer, Query, etc.) kept the
+value read before the build, so Explorer showed "Knowledge Graph not ready"
+until the page was reloaded. The Neo4j/Lakebase path in `query-sync.js` already
+refreshes this state on completion.
+
+### Changes
+1. `src/front/static/query/js/query-databricks-build.js` - `_finishDbxBuild`
+   calls `checkTripleStoreStatus(true)` once the task completed (not on
+   failure or cancel), re-probing the graph and refreshing the gates.
+2. `tests/units/front/test_kg_readiness_indicator.py` - regression test
+   asserting the refresh runs in `_finishDbxBuild` before the result is shown.
+
+### Modified files
+- src/front/static/query/js/query-databricks-build.js
+- tests/units/front/test_kg_readiness_indicator.py
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: 13787 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Apply button on Configuration and Context Backend pages
+
+### Context
+Edits on `/domain/?section=information` and `/domain/?section=serve` were only
+persisted by the top-bar Save (or implicitly before a registry save). Both
+pages now have an Apply button at the top right that pushes the form to the
+context right away.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_information.html` - header is
+   now a flex row with an Apply button (top right).
+2. `src/front/templates/partials/domain/_domain_serve.html` - Apply button in
+   the header actions (right of Refresh serve); footer note explains Apply vs
+   the top-bar Save.
+3. `src/front/static/domain/js/domain.js` - `saveDomainInfo()` now returns
+   true/false; new `applyDomainChanges()` shared by both buttons
+   (`.js-domain-apply`): saves via `POST /domain/info`, then reloads the serve
+   state. Both pages share one form payload, so either button applies both.
+   The buttons carry `domain-editable`, so they are disabled on read-only
+   (non-latest) versions like the other fields.
+4. `tests/units/front/test_domain_apply_button.py` - contract tests.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_information.html
+- src/front/templates/partials/domain/_domain_serve.html
+- src/front/static/domain/js/domain.js
+- tests/units/front/test_domain_apply_button.py
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: 13789 passed, 338 skipped, 8 deselected, 1 xfailed.
