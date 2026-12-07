@@ -354,7 +354,9 @@ context), `get_entity_context` also lists a derived bridge labelled
 time (an authored bridge to the same context and class replaces it). It
 follows the visibility rule above, and `follow_bridges=True` peeks at the
 entity's exact IRI in the source graph. The `describe_entity` `[Context]`
-block lists the same bridges, the derived one included.
+block lists the same bridges, the derived one included. The bridges the
+source context authored on that class (read from its latest published version)
+are listed as well, under their authored label.
 
 To actually query the target domain, the agent must hop:
 

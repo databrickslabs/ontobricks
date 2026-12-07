@@ -250,7 +250,7 @@ class ServePublication:
 
     @staticmethod
     def save_unsaved_session(
-        request, session_mgr: SessionManager, settings, folder: str, version: str
+        actor_email: str, session_mgr: SessionManager, settings, folder: str, version: str
     ) -> bool:
         """Save the loaded session's unsaved ontology / mapping edits of *version*.
 
@@ -266,11 +266,9 @@ class ServePublication:
         if not (domain.ontology_changed or domain.assignment_changed):
             return False
         from back.objects.domain.Domain import Domain
-        from back.objects.registry.collab.ReviewService import ReviewService
 
         Domain(domain, settings).save_domain_to_uc(
-            RegistryService.from_context(domain, settings),
-            actor_email=ReviewService._email(request),
+            RegistryService.from_context(domain, settings), actor_email=actor_email
         )
         return True
 
@@ -288,10 +286,10 @@ class ServePublication:
         """
         if str(info.get("status") or STATUS_DRAFT).upper() != STATUS_DRAFT:
             return info
-        return {**info, **ServePublication.session_backend(session_mgr, folder, version)}
+        return {**info, **ServePublication._session_backend(session_mgr, folder, version)}
 
     @staticmethod
-    def session_backend(
+    def _session_backend(
         session_mgr: SessionManager, folder: str, version: str
     ) -> Dict[str, Any]:
         """Backend keys of the loaded session when it holds *folder*/*version*."""
@@ -324,7 +322,7 @@ class ServePublication:
         the older saved one. Only the backend keys are written; the rest of
         the version document is left as read.
         """
-        overlay = ServePublication.session_backend(session_mgr, folder, version)
+        overlay = ServePublication._session_backend(session_mgr, folder, version)
         info = data.setdefault("info", {})
         if not overlay or all(info.get(k) == v for k, v in overlay.items()):
             return

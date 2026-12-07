@@ -378,7 +378,8 @@ class ReviewService:
             raise AuthorizationError("Only an administrator or builder can submit for review")
         if status != STATUS_DRAFT:
             raise ConflictError(f"Version is {status}, expected DRAFT")
-        if ServePublication.save_unsaved_session(request, session_mgr, settings, folder, version):
+        email = ReviewService._email(request)
+        if ServePublication.save_unsaved_session(email, session_mgr, settings, folder, version):
             svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
         if not info.get("last_build") and not ReviewService._has_ontology(
             svc, folder, version, data=data
@@ -394,7 +395,7 @@ class ReviewService:
         svc.record_review_event(
             folder,
             version,
-            ReviewService._email(request),
+            email,
             ACTION_SUBMITTED,
             from_status=STATUS_DRAFT,
             to_status=STATUS_IN_REVIEW,

@@ -1523,3 +1523,43 @@ selection modal.
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
 1 xfailed.
+
+================================================================================
+Code review of the lakehouse-serve bridge / submit work
+================================================================================
+
+Context
+-------
+Full review (rules, duplication, dead code, session data, tests, docs) of the
+changes since the Apply button commit. Small, safe findings were fixed; larger
+ones are listed as plans in the review report.
+
+Changes
+-------
+1. src/back/objects/registry/collab/ServePublication.py - save_unsaved_session
+   takes the actor email instead of the request, so the registry layer no
+   longer imports ReviewService and calls its private _email (inappropriate
+   intimacy / import cycle). session_backend is private again (_session_backend):
+   it has no caller outside the class.
+2. src/back/objects/registry/collab/ReviewService.py - submit computes the
+   actor email once and reuses it for the save and the review event.
+3. tests/units/api/test_inherited_bridges_endpoint.py (new) - covers
+   GET /ontology/bridges/inherited (payload and error path), which had no test.
+4. docs/architecture.md, docs/api.md, docs/mcp.md, docs/user-guide.md - document
+   inherited bridges (published-version source, merge rules, new endpoint,
+   Explorer jump).
+
+Modified files
+--------------
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/registry/collab/ReviewService.py
+- tests/units/api/test_inherited_bridges_endpoint.py
+- docs/architecture.md
+- docs/api.md
+- docs/mcp.md
+- docs/user-guide.md
+
+Test result
+-----------
+uv run --frozen pytest -q -m "not scenario": 13816 passed, 338 skipped,
+8 deselected, 1 xfailed. tests/units/architecture: green.

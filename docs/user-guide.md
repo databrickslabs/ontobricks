@@ -1003,6 +1003,7 @@ A **virtual entity** is a reference to an entity of another context, created wit
 - The node carries a **↗** badge. Its panel is fully read-only: a green *Virtual entity* notice names the source context and every field is frozen. The API refuses to update it, and the automatic icon assignment skips it.
 - **Model → Bridges** shows an automatic, read-only bridge row *Mapped in \<context\>* (badge *auto*) with an **Unlink** button. This bridge is derived from the entity when it is read and is never stored. If you add a manual bridge to the same entity of the same context, the manual one wins: the derived row is then hidden in the panel, and the Explorer, MCP and the classes API use the manual bridge only.
 - **Unlink** turns the entity back into a local class, which you can then map and edit here. Its origin (`importedFrom`) is kept.
+- **Inherited bridges.** The bridges the source context authored on that entity (for example `Customer` → `Contract` in Finance) also appear on the virtual entity, in the Explorer right-click menu, the entity panel, the classes API and MCP. They are read from the source context's **latest published version**, so publish the source after changing its bridges. They are not stored here, keep the label authored in the source, and a manual bridge to the same target wins. Bridges that point back to this context are left out. In the Explorer, clicking a bridge jumps to the target entity and shows it on the canvas directly.
 
 **In Graph → Management → Prepare → Mapping / Status**
 

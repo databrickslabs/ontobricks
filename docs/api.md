@@ -933,6 +933,16 @@ target traversal starts from the entity's exact IRI in the source graph. The
 node-context response carries no `auto` flag; the derived entry of
 [`GET /api/v1/domain/classes`](#get-apiv1domainclasses) carries `auto: true`.
 
+**Inherited bridges.** For a virtual entity, `bridges` also carries the bridges
+its source context authored on the same class (read from the source's latest
+published version). They keep the authored `label`; an authored bridge of the
+context to the same target replaces them.
+
+`GET /ontology/bridges/inherited` (internal UI route) returns
+`{"success": true, "classes": {"<class name>": [bridge, ...]}}` for the
+loaded context's virtual classes; the Graph Explorer merges it into its
+right-click and entity-panel bridge lists.
+
 #### `POST /api/v1/digitaltwin/nodes/action`
 
 Invoke a class action on a node: a Unity Catalog function or a Databricks Job
