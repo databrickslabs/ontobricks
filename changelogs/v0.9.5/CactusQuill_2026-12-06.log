@@ -1,0 +1,16 @@
+## Stop TaskManager cleanup from popping an exhausted list
+
+Context: `_cleanup_old_tasks` ran `while len(self._tasks) > self._max_tasks` but only removed a popped task when it was in a terminal state. Once more than 100 tasks existed and every candidate was PENDING/RUNNING (e.g. a burst of `create_task` calls), the sorted list drained and `sorted_tasks.pop(0)` raised `IndexError: pop from empty list` — every subsequent task creation failed. Found by a multi-agent audit of the 0.9.4 codebase; the crash was independently reproduced before fixing.
+
+Changes:
+
+1. src/back/core/task_manager/TaskManager.py
+   Bound the eviction loop by the remaining candidates: `while sorted_tasks and len(self._tasks) > self._max_tasks` — active tasks are never evicted and the loop exits cleanly when nothing is removable.
+2. tests/units/core/test_task_manager.py
+   Regression tests: overflow of all-active tasks no longer raises (registry grows past the cap untouched), and eviction resumes once tasks reach a terminal state.
+
+Modified files:
+- src/back/core/task_manager/TaskManager.py
+- tests/units/core/test_task_manager.py
+
+Tests: full suite not executed in the authoring environment (dependency install restricted); the edited `_cleanup_old_tasks` was executed standalone against the edited source across four scenarios (all-active overflow at two caps, mixed terminal/running overflow, under-cap no-op) and both files pass `py_compile`. CI to validate the suite.
