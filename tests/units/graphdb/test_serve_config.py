@@ -217,7 +217,7 @@ class TestApplyBackendUpdate:
         assert info["build_mode"] == "view"
 
     def test_switching_back_to_a_virtual_lakehouse_drops_the_table_override(self):
-        """Untick "materialize" on the Serve page: the stale override must go."""
+        """Untick "materialize" on the Context Backend page: the stale override must go."""
         from back.core.graphdb.serve_config import apply_backend_update
 
         info = {}

@@ -98,8 +98,8 @@
                     "items": [
                         {
                             "id": "serve",
-                            "label": "Serve",
-                            "icon": "bi-broadcast-pin",
+                            "label": "Context Backend",
+                            "icon": "bi-hdd-rack",
                             "default": false,
                             "requires": null,
                             "description": "Choose where the published graph is served from: Lakehouse, Lakebase or Neo4j.",

@@ -2,7 +2,7 @@
  * Context → Publication: the Serve card.
  *
  * Shows where the published version is served from (read-only: the target is
- * configured on Context → Serve) and the build status of the served graph:
+ * configured on Context Backend) and the build status of the served graph:
  * the progress of the running Serve (bar + its steps), then the last served time or the error.
  * Lists the objects the Serve creates (GET /dtwin/serve/plan) under the target.
  * Also hosts the Refresh serve action.
@@ -12,7 +12,7 @@
 (function () {
     'use strict';
 
-    // Serve targets, shown read-only in the card with their brand icon (same marks as Context → Serve).
+    // Serve targets, shown read-only in the card with their brand icon (same marks as Context Backend).
     const TARGETS = {
         lakehouse: { label: 'Lakehouse', brand: 'lakehouse' },
         lakebase: { label: 'Lakebase', brand: 'postgresql' },

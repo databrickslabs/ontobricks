@@ -847,3 +847,59 @@ sandboxes) was still offered, although only the certified serve graph can be rea
 
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` → 13748 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+
+## Context → Serve renamed to "Context Backend"
+
+### Context
+The Serve page (Context group) is now named "Context Backend" everywhere the user sees it: page title,
+sidebar/menu label, workspace home tile, help modal, publication and information links, and docs.
+The menu icon changes from `bi-broadcast-pin` to `bi-hdd-rack`, which matches the backend role. The
+internal section id (`section=serve`), the API routes and the Publication card heading "Serve" are
+unchanged.
+
+### Changes
+1. `src/front/config/menu_config.json` — serve item label "Context Backend", icon `bi-hdd-rack`.
+2. `src/front/templates/partials/domain/_domain_serve.html` — page heading "Context Backend" with the new icon.
+3. `src/front/templates/partials/domain/_domain_information.html`, `_domain_review.html` — link texts "Context Backend".
+4. `src/front/templates/partials/layout/help_modal.html`, `src/front/templates/partials/dtwin/_query_build.html`,
+   `_query_databricks_build.html`, `_build_more_actions.html` — help and action texts.
+5. `src/front/static/domain/js/domain-serve.js`, `domain-review-serve.js`, `domain-information.js`,
+   `src/front/static/query/js/query-databricks-build.js` — user-facing strings and comments.
+6. `README.md`, `docs/backend.md`, `docs/architecture.md`, `docs/user-guide.md` — page name in the docs.
+7. `tests/units/front/test_serve_page_contract.py` — new contract test: page heading and menu label/icon.
+8. `tests/units/front/test_review_serve_card_contract.py`, `test_kg_access_info.py`,
+   `tests/units/graphdb/test_serve_config.py` — docstrings/comments.
+
+### Modified files
+- src/front/config/menu_config.json
+- src/front/templates/partials/domain/_domain_serve.html
+- src/front/templates/partials/domain/_domain_information.html
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/templates/partials/layout/help_modal.html
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/dtwin/_query_databricks_build.html
+- src/front/templates/partials/dtwin/_build_more_actions.html
+- src/front/static/domain/js/domain-serve.js
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/js/domain-information.js
+- src/front/static/query/js/query-databricks-build.js
+- README.md
+- docs/backend.md
+- docs/architecture.md
+- docs/user-guide.md
+- tests/units/front/test_serve_page_contract.py
+- tests/units/front/test_review_serve_card_contract.py
+- tests/units/front/test_kg_access_info.py
+- tests/units/graphdb/test_serve_config.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Verification
+- Browser check on `/domain/?section=serve`: heading "Context Backend", sidebar entry "Context Backend" with `bi-hdd-rack`.
+- `tests/units/front/test_serve_page_contract.py`, `test_review_serve_card_contract.py` → pass.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 6 failed, 13743 passed, 335 skipped, 8 deselected, 1 xfailed.
+  Failures are outside this change: `test_size_budget.py` (RegistryService.py and mcp-server `register_tools` grew)
+  and MCP tests (`tests/mcp/...`, `tests/units/mcp/test_domain_policy_gating.py`) on files with uncommitted work from another session.
+  The count varied between runs (51 then 6), so the other session's in-progress edits are the likely cause.

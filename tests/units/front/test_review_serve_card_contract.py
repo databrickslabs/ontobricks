@@ -19,7 +19,7 @@ COMPONENTS_CSS = (ROOT / "src/front/static/global/css/components.css").read_text
 )
 def test_target_uses_the_same_brand_icon_as_the_serve_page(backend, brand):
     assert re.search(rf"{backend}: \{{ label: '\w+', brand: '{brand}' \}}", SERVE_JS)
-    # The mark exists in the shared CSS and on the Context → Serve backend cards.
+    # The mark exists in the shared CSS and on the Context Backend backend cards.
     assert f".ob-icon-{brand}" in COMPONENTS_CSS
     assert f"ob-icon-{brand}" in SERVE_PAGE
 

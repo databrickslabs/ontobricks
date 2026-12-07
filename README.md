@@ -216,7 +216,7 @@ files alongside the JSON sources. REST and MCP also expose OWL as
 The graph is **always prepared in the Lakehouse** as a **virtual** graph
 (governed Unity Catalog views over your mapped tables — no copy, zero extra
 infra). **Knowledge Graph → Prepare** (formerly *Build*) refreshes those views;
-the Lakehouse//RT query warehouse is used when configured. **Context → Serve**
+the Lakehouse//RT query warehouse is used when configured. **Context Backend**
 is where you choose the backend that receives the published graph:
 **Lakehouse** (virtual by default, with an optional Delta copy),
 **Lakebase (Postgres)** or **Neo4j**, with non-secret overrides, plus the search

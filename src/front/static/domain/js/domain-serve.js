@@ -1,7 +1,7 @@
 /**
  * OntoBricks - domain-serve.js
  *
- * Context → Serve: the operational half of the page. The backend controls
+ * Context Backend: the operational half of the page. The backend controls
  * themselves (cards, Neo4j connection, Lakehouse serving, search cache) are
  * plain ``domain-editable`` fields owned by domain-information.js and saved
  * with the top-bar Save. This module adds the live serve state of the loaded

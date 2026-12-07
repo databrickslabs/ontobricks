@@ -481,7 +481,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (initialSection === 'information') {
         hydrateInformationSection();
     }
-    // The backend controls live in the Serve section but hydrate from the same info.
+    // The backend controls live in the Context Backend section but hydrate from the same info.
     if (initialSection === 'serve') {
         hydrateInformationSection();
     }

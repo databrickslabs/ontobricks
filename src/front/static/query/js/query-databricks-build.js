@@ -1,7 +1,7 @@
 /**
  * Lakehouse "Prepare" page — R2RML VIEW exposed through a pass-through VIEW
  * (the prepared graph is always virtual). A Delta copy and the search cache
- * are created later, by the Serve step (Context → Serve).
+ * are created later, by the Serve step (Context Backend).
  */
 
 const DBX_BUILD_TASK_KEY = 'ontobricks_databricks_build_task';
@@ -204,7 +204,7 @@ function _applyDbxStorageKind(isViewMode) {
     if (note) {
         note.textContent = isViewMode
             ? 'Virtual graph — Prepare refreshes the gateway definition; no triples are copied. '
-              + 'A Delta copy, if requested, is made when the version is served (Context → Serve). '
+              + 'A Delta copy, if requested, is made when the version is served (Context Backend). '
               + 'Inferred triples keep their own Delta table.'
             : 'Served as a Delta table — a point-in-time copy of the source made by Serve. '
               + 'Run Prepare to go back to a virtual view.';

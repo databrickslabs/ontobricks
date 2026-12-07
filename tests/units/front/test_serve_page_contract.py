@@ -1,4 +1,4 @@
-"""Context → Serve page: menu entry, section wiring and the Prepare split."""
+"""Context Backend page: menu entry, section wiring and the Prepare split."""
 
 import json
 from pathlib import Path
@@ -58,3 +58,10 @@ def test_the_prepare_page_has_no_cache_or_backend_controls():
     assert "domainGraphBackend" not in html
     assert "domainGraphCacheEnabled" not in html
     assert "buildPaneCache" not in html
+
+
+def test_the_context_backend_page_is_named_and_iconed_as_such():
+    entry = next(i for i in _domain_items() if i["id"] == "serve")
+    assert entry["label"] == "Context Backend"
+    assert entry["icon"] == "bi-hdd-rack"
+    assert '<i class="bi bi-hdd-rack me-2"></i>Context Backend</h4>' in _read(SERVE_HTML)
