@@ -114,6 +114,105 @@ class TestEnsure:
         assert out is not None
         client.database.create_synced_database_table.assert_not_called()
 
+    def test_ensure_reuses_when_source_and_primary_key_match(self):
+        client = MagicMock()
+        existing = _synced()
+        existing.spec = SimpleNamespace(
+            source_table_full_name="cat.sch.view_served",
+            primary_key_columns=["subject", "predicate", "object_hash"],
+        )
+        client.database.get_synced_database_table.return_value = existing
+        mgr = _make_manager(client)
+
+        out = mgr.ensure(
+            "cat.sch.tab",
+            source_table_full_name="`cat`.`sch`.`VIEW_served`",
+            primary_key_columns=["object_hash", "subject", "predicate"],
+        )
+
+        assert out is existing
+        client.database.delete_synced_database_table.assert_not_called()
+        client.database.create_synced_database_table.assert_not_called()
+
+    def test_ensure_replaces_a_stale_table_returned_as_a_plain_dict(self):
+        client = MagicMock()
+        stale = {
+            "name": "cat.sch.tab",
+            "spec": {
+                "source_table_full_name": "cat.sch.old_view",
+                "primary_key_columns": ["subject", "predicate", "object_hash"],
+            },
+            "data_synchronization_status": {"detailed_state": "ONLINE_NO_PENDING_UPDATE"},
+        }
+        client.database.get_synced_database_table.side_effect = [stale, None, _synced()]
+        client.database.create_synced_database_table.return_value = _synced()
+        mgr = _make_manager(client)
+
+        mgr.ensure(
+            "cat.sch.tab",
+            source_table_full_name="cat.sch.view_served",
+            primary_key_columns=["subject", "predicate", "object_hash"],
+        )
+
+        client.database.delete_synced_database_table.assert_called_once()
+
+    def test_ensure_replaces_a_stale_table_from_the_rest_shape(self):
+        """The REST API reports source and primary key under ``status``, not ``spec``."""
+        client = MagicMock()
+        status = {
+            "source_table_full_name": "cat.sch.old_view",
+            "primary_key_columns": ["subject", "predicate", "object_hash"],
+            "detailed_state": "SYNCED_TABLE_ONLINE_PIPELINE_FAILED",
+        }
+        stale = SimpleNamespace(
+            status=SimpleNamespace(**status),
+            data_synchronization_status=SimpleNamespace(
+                detailed_state="SYNCED_TABLE_ONLINE_PIPELINE_FAILED"
+            ),
+        )
+        client.database.get_synced_database_table.side_effect = [stale, None, _synced()]
+        client.database.create_synced_database_table.return_value = _synced()
+        mgr = _make_manager(client)
+
+        mgr.ensure(
+            "cat.sch.tab",
+            source_table_full_name="cat.sch.view_served",
+            primary_key_columns=["subject", "predicate", "object_hash"],
+        )
+
+        client.database.delete_synced_database_table.assert_called_once()
+
+    def test_ensure_replaces_a_table_bound_to_another_source(self):
+        """An old synced table (pre-pivot source) must not be reused: its sync fails."""
+        client = MagicMock()
+        stale = _synced()
+        stale.spec = SimpleNamespace(
+            source_table_full_name="cat.sch.triplestore_old",
+            primary_key_columns=["subject", "predicate", "object"],
+        )
+        # existence check -> stale; re-check after DELETE -> gone; post-create -> visible
+        client.database.get_synced_database_table.side_effect = [
+            stale,
+            None,
+            _synced(),
+        ]
+        client.database.create_synced_database_table.return_value = _synced()
+        mgr = _make_manager(client)
+
+        mgr.ensure(
+            "cat.sch.tab",
+            source_table_full_name="cat.sch.triplestore_served",
+            primary_key_columns=["subject", "predicate", "object_hash"],
+        )
+
+        client.database.delete_synced_database_table.assert_called_once_with(
+            name="cat.sch.tab", purge_data=True
+        )
+        created = client.database.create_synced_database_table.call_args.kwargs[
+            "synced_table"
+        ]
+        assert created["spec"]["source_table_full_name"] == "cat.sch.triplestore_served"
+
     def test_ensure_uses_fallback_when_failed_registration_cannot_be_deleted(self):
         client = MagicMock()
         failed = _synced(state="OFFLINE_FAILED", pipeline_id="missing-pipeline")
@@ -327,6 +426,53 @@ class TestRefreshAndWait:
                 "cat.sch.tab",
                 timeout_s=60,
                 pipeline_update_id="upd-1",
+            )
+
+    def test_failed_pipeline_update_reports_the_pipeline_error(self):
+        client = MagicMock()
+        client.database.get_synced_database_table.return_value = _synced(
+            state="ONLINE_TRIGGERED_UPDATE"
+        )
+        client.pipelines.get_update.return_value = SimpleNamespace(
+            update=SimpleNamespace(state=SimpleNamespace(name="FAILED"))
+        )
+        client.pipelines.list_pipeline_events.return_value = [
+            SimpleNamespace(
+                origin=SimpleNamespace(update_id="upd-1"),
+                error=SimpleNamespace(
+                    exceptions=[
+                        SimpleNamespace(
+                            message="SYNCED_TABLE_USER_ERROR.MIS_CONFIGURED_PRIMARY_KEY\nmore"
+                        )
+                    ]
+                ),
+                message="Update upd-1 is FAILED.",
+            )
+        ]
+        mgr = _make_manager(client)
+
+        with pytest.raises(
+            InfrastructureError,
+            match="ended with FAILED: SYNCED_TABLE_USER_ERROR.MIS_CONFIGURED_PRIMARY_KEY",
+        ):
+            mgr.wait_for_completion(
+                "cat.sch.tab", timeout_s=60, pipeline_update_id="upd-1"
+            )
+
+    def test_failed_pipeline_update_survives_unreadable_events(self):
+        client = MagicMock()
+        client.database.get_synced_database_table.return_value = _synced(
+            state="ONLINE_TRIGGERED_UPDATE"
+        )
+        client.pipelines.get_update.return_value = SimpleNamespace(
+            update=SimpleNamespace(state=SimpleNamespace(name="FAILED"))
+        )
+        client.pipelines.list_pipeline_events.side_effect = RuntimeError("403")
+        mgr = _make_manager(client)
+
+        with pytest.raises(InfrastructureError, match="ended with FAILED$"):
+            mgr.wait_for_completion(
+                "cat.sch.tab", timeout_s=60, pipeline_update_id="upd-1"
             )
 
     def test_wait_for_completion_raises_on_terminal_failure(self):
