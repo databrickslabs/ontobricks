@@ -3363,14 +3363,23 @@ var SigmaGraph = (function () {
                 var previewData = await _previewSeeds(field, matchType, searchValue, '');
                 if (isFullUri && previewData.success && !(previewData.seeds || []).length) {
                     // A bridge jump builds "<class URI>#<id>", which is not the
-                    // instance IRI minted in the target graph ({base}{Class}/{id}):
-                    // fall back to the id, narrowed to the class when the URI names it.
-                    var viaClass = /#([^#/]+)#[^#]+$/.exec(uri);
-                    previewData = await _previewSeeds('any', 'contains', localName, viaClass ? viaClass[1] : '');
+                    // instance IRI minted in the target graph ({base}{Class}/{id}).
+                    // Look the entity up by the IRI's trailing id instead, typed by
+                    // the class URI the jump names (the preview filter takes a full
+                    // class URI), and expand the match directly: no selection modal.
+                    var viaClass = /^(.+#[^#\/]+)#[^#]+$/.exec(uri);
+                    var idSuffix = '/' + localName;
+                    if (viaClass) previewData = await _previewSeeds('id', 'ends', idSuffix, viaClass[1]);
+                    if (!viaClass || (previewData.success && !(previewData.seeds || []).length)) {
+                        previewData = await _previewSeeds('id', 'ends', idSuffix, '');
+                    }
                 }
 
                 if (!previewData.success || !(previewData.seeds || []).length) {
                     _hideGraphLoading();
+                    if (typeof showNotification === 'function') {
+                        showNotification('No entity "' + localName + '" found in this context.', 'info');
+                    }
                     return false;
                 }
 

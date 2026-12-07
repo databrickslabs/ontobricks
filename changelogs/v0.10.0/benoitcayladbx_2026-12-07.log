@@ -1500,3 +1500,26 @@ instances are minted as `{base}{Class}/{id}`.
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
 1 xfailed.
+
+## Bridge jump: typed id lookup, straight to the canvas (fix of the previous fallback)
+
+### Context
+The id fallback added for bridge jumps sent the bare class name as the
+Explorer preview `entity_type`, but the preview filter matches a full class URI
+(`type_uri = ...`). The lookup found nothing, the canvas stayed empty, and the
+user had to run the manual search, which lists several matches in the seed
+selection modal.
+
+### Changes
+1. `src/front/static/query/js/query-sigmagraph.js` - `focusEntityByUri` fallback
+   now looks the entity up with `field=id`, `match=ends` on `/<id>`, typed by the
+   class URI taken from the `<class URI>#<id>` jump (then untyped if that finds
+   nothing), and expands the matches directly (no selection modal). When nothing
+   matches, an info notification says so instead of leaving an empty canvas.
+
+### Modified files
+- src/front/static/query/js/query-sigmagraph.js
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
+1 xfailed.
