@@ -515,6 +515,10 @@ function _finishDbxBuild(task) {
         return;
     }
 
+    // The shared graph status (query-sync.js) gates every KG sub-page. Re-probe
+    // it so Explorer / Query unlock without a page reload.
+    if (typeof checkTripleStoreStatus === 'function') checkTripleStoreStatus(true);
+
     const triples = task.result && task.result.triple_count;
     const msg = task.message || 'Prepare completed';
     if (triples === 0) {
