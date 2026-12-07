@@ -18,6 +18,7 @@ from back.core.errors import (
 )
 from back.core.logging import get_logger
 from back.objects.digitaltwin import DigitalTwin
+from back.objects.digitaltwin.node.NodeBridgeRegistry import NodeBridgeRegistry
 from back.objects.digitaltwin.node.NodeContextService import NodeContextService
 from back.objects.digitaltwin.node.NodeBusinessRuleService import (
     BUSINESS_RULES_FEATURE,
@@ -536,21 +537,34 @@ async def get_domain_classes(
     disabled = NodeContextService.context_feature_disabled
     if_then_rules = NodeBusinessRuleService.domain_if_then_rules(domain)
 
+    inherited = (
+        {}
+        if disabled(policy, "bridges")
+        else NodeBridgeRegistry.for_classes(
+            raw_classes,
+            dname,
+            session_mgr=session_mgr,
+            settings=settings,
+            registry_catalog=registry_catalog,
+            registry_schema=registry_schema,
+            registry_volume=registry_volume,
+        )
+    )
+
     items: List[ClassActionsItem] = []
     for cls in raw_classes:
-        datasets = (
-            []
-            if disabled(policy, "dataset")
-            else ClassModel.normalize_datasets(cls)
-        )
+        datasets = [] if disabled(policy, "dataset") else ClassModel.normalize_datasets(cls)
         dataset = datasets[0] if datasets else None
         bridges = (
             []
             if disabled(policy, "bridges")
             else NodeContextService.enrich_bridge_targets(
-                # Authored bridges plus the derived "Mapped in" bridge of a
-                # virtual (reference) class, which is never stored.
-                NodeContextService.class_bridge_entries(cls),
+                # Authored bridges plus, for a virtual (reference) class, the
+                # derived "Mapped in" bridge and the ones its source context
+                # declared on the entity; none of them is stored.
+                NodeContextService.class_bridge_entries(
+                    cls, inherited.get(cls.get("name", ""))
+                ),
                 session_mgr=session_mgr,
                 settings=settings,
                 registry_catalog=registry_catalog,

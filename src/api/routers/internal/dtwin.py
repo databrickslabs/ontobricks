@@ -42,6 +42,7 @@ from back.objects.digitaltwin import (
     DigitalTwin,
     DomainSnapshot,
     GraphFilter,
+    NodeBridgeRegistry,
     NodeBusinessRuleService,
     NodeContextService,
     NodeShaclService,
@@ -2316,6 +2317,10 @@ async def dtwin_classes(
     """Return session-domain classes and Graph Chat action metadata."""
     domain = get_domain(session_mgr)
     if_then_rules = NodeBusinessRuleService.domain_if_then_rules(domain)
+    classes = domain.get_classes() or []
+    inherited = NodeBridgeRegistry.for_classes(
+        classes, domain.domain_folder or "", session_mgr=session_mgr, settings=settings
+    )
     return {
         "success": True,
         "domain_name": _chat_resolve_domain_name(domain),
@@ -2329,7 +2334,9 @@ async def dtwin_classes(
                 ),
                 "dataset": cls.get("dataset") or None,
                 "bridges": NodeContextService.enrich_bridge_targets(
-                    NodeContextService.class_bridge_entries(cls),
+                    NodeContextService.class_bridge_entries(
+                        cls, inherited.get(cls.get("name", ""))
+                    ),
                     session_mgr=session_mgr,
                     settings=settings,
                     drop_unavailable=False,
@@ -2338,7 +2345,7 @@ async def dtwin_classes(
                 "business_rules": NodeBusinessRuleService.class_entries(cls, if_then_rules),
                 "virtualAttributes": VirtualAttributeService.class_entries(cls),
             }
-            for cls in (domain.get_classes() or [])
+            for cls in classes
         ],
     }
 

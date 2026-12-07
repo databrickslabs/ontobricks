@@ -52,6 +52,15 @@ from back.objects.session import SessionManager, get_domain
 
 logger = get_logger(__name__)
 
+# ``domain.info`` keys that describe where the graph is built / served from.
+_BACKEND_INFO_KEYS = (
+    "graph_backend",
+    "build_mode",
+    "serve_config",
+    "neo4j_connection",
+    "lakehouse_materialization",
+)
+
 
 class ServePublication:
     """Stateless helpers for the serve step of the review workflow."""
@@ -238,6 +247,67 @@ class ServePublication:
         )
         detail["serve_task_id"] = task_id
         return detail
+
+    @staticmethod
+    def overlay_session(
+        session_mgr: SessionManager, folder: str, version: str, info: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Overlay the loaded session's backend settings on a DRAFT version's *info*.
+
+        The Context Backend page's **Apply** updates the session only; the
+        registry copy changes at the next Save. Without this overlay the
+        review page would keep showing the previously saved backend. Only the
+        loaded DRAFT version is overlaid: IN-REVIEW / PUBLISHED versions are
+        not editable, so the registry stays the source of truth for them.
+        """
+        if str(info.get("status") or STATUS_DRAFT).upper() != STATUS_DRAFT:
+            return info
+        return {**info, **ServePublication.session_backend(session_mgr, folder, version)}
+
+    @staticmethod
+    def session_backend(
+        session_mgr: SessionManager, folder: str, version: str
+    ) -> Dict[str, Any]:
+        """Backend keys of the loaded session when it holds *folder*/*version*."""
+        try:
+            domain = get_domain(session_mgr)
+            if domain.domain_folder != folder or domain.current_version != version:
+                return {}
+            session_info = domain.info or {}
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("session backend read skipped: %s", exc)
+            return {}
+        return {
+            key: session_info[key]
+            for key in _BACKEND_INFO_KEYS
+            if key in session_info
+        }
+
+    @staticmethod
+    def persist_session(
+        svc: RegistryService,
+        session_mgr: SessionManager,
+        folder: str,
+        version: str,
+        data: Dict[str, Any],
+    ) -> None:
+        """Write the applied-but-unsaved backend of a DRAFT into the registry.
+
+        Submitting freezes the version, so the backend the author configured
+        (and the review page showed) must be what the registry stores, never
+        the older saved one. Only the backend keys are written; the rest of
+        the version document is left as read.
+        """
+        overlay = ServePublication.session_backend(session_mgr, folder, version)
+        info = data.setdefault("info", {})
+        if not overlay or all(info.get(k) == v for k, v in overlay.items()):
+            return
+        info.update(overlay)
+        ok, msg = svc.write_version(folder, version, data)
+        if not ok:
+            raise InfrastructureError(
+                "Failed to persist the context backend", detail=msg
+            )
 
     @staticmethod
     def persist_target(

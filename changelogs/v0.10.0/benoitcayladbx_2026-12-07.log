@@ -1320,3 +1320,52 @@ saved Lakehouse value appeared: the backend silently reverted at submit.
 
 ### Tests
 `uv run --frozen pytest -q -m "not scenario" tests/units/registry tests/units/front tests/units/api`: 4754 passed, 1 skipped.
+
+## Reference entities inherit the bridges of their source context
+
+### Context
+Bridges declared on `MasterOntology.Customer` could not be used from the
+Finance context: Finance only holds a virtual (reference) `Customer`, and
+authored bridges are domain-bound, so they were never copied. A reference class
+now inherits, on read, the bridges its source context declared on the entity.
+Nothing is stored. While fixing the size-budget ratchet, the review-page backend
+overlay helpers moved from `ReviewService` to `ServePublication`.
+
+### Changes
+1. `src/back/objects/digitaltwin/node/NodeBridgeRegistry.py` - new class:
+   `registry_service`, `source_index` (reads `list_all_bridges()` only when
+   reference classes exist, soft-fails to `{}`), `inherited` (same source class,
+   skips bridges back to the current context), `for_classes`, `merge` (dedupes
+   by target domain + class).
+2. `src/back/objects/digitaltwin/node/NodeContextService.py` -
+   `class_bridge_entries` / `bridges_for_entity` accept the inherited bridges;
+   `resolve_context` (node context, `follow_bridges`) uses `_entity_bridges`;
+   `_unmatched_payload` extracted to keep `resolve_context` within its budget.
+3. `src/api/routers/domains.py`, `src/api/routers/internal/dtwin.py` - the
+   class listings (`/domain/classes`, `/dtwin/classes`) include inherited bridges
+   (skipped when the MCP context policy disables bridges).
+4. `src/back/objects/digitaltwin/__init__.py`, `node/__init__.py` - re-export
+   `NodeBridgeRegistry`.
+5. `src/back/objects/registry/collab/ServePublication.py`,
+   `ReviewService.py` - `overlay_session` / `session_backend` /
+   `persist_session` moved out of `ReviewService` (back under the 800 LOC class
+   budget).
+6. `tests/units/dtwin/test_reference_bridge.py`,
+   `tests/units/registry/test_review_service.py` - inheritance, index and
+   `for_classes` tests; review tests patch `get_domain` in `ServePublication`.
+
+### Modified files
+- src/back/objects/digitaltwin/node/NodeBridgeRegistry.py (new)
+- src/back/objects/digitaltwin/node/NodeContextService.py
+- src/back/objects/digitaltwin/node/__init__.py
+- src/back/objects/digitaltwin/__init__.py
+- src/api/routers/domains.py
+- src/api/routers/internal/dtwin.py
+- src/back/objects/registry/collab/ReviewService.py
+- src/back/objects/registry/collab/ServePublication.py
+- tests/units/dtwin/test_reference_bridge.py
+- tests/units/registry/test_review_service.py
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13810 passed, 338 skipped, 1 xfailed (incl.
+architecture size budgets).

@@ -35,6 +35,7 @@ from back.objects.registry.collab.ReviewService import (
 )
 
 _mod = importlib.import_module("back.objects.registry.collab.ReviewService")
+_sp = importlib.import_module("back.objects.registry.collab.ServePublication")
 
 
 def _request(email="alice@acme.com"):
@@ -211,7 +212,9 @@ def _detail_with_session(svc, *, folder="acme", version="2", session_info=None):
         _mod,
         get_domain=MagicMock(return_value=domain),
         invalidate_registry_cache=MagicMock(),
-    ), patch.object(_mod.RegistryService, "from_context", return_value=svc):
+    ), patch.object(_mod.RegistryService, "from_context", return_value=svc), patch.object(
+        _sp, "get_domain", return_value=domain
+    ):
         return ReviewService.review_detail(
             _request(), MagicMock(), MagicMock(), "acme", "2",
             user_role="", user_domain_role=ROLE_BUILDER,
@@ -257,7 +260,9 @@ def _submit_with_session(svc, *, version="2", session_info=None):
         _mod,
         get_domain=MagicMock(return_value=domain),
         invalidate_registry_cache=MagicMock(),
-    ), patch.object(_mod.RegistryService, "from_context", return_value=svc):
+    ), patch.object(_mod.RegistryService, "from_context", return_value=svc), patch.object(
+        _sp, "get_domain", return_value=domain
+    ):
         return ReviewService.submit(
             _request(), MagicMock(), MagicMock(), "acme", "2",
             comment="", user_role="", user_domain_role=ROLE_BUILDER,

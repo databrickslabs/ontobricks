@@ -58,15 +58,6 @@ from back.objects.session import SessionManager, get_domain
 
 logger = get_logger(__name__)
 
-# ``domain.info`` keys that describe where the graph is built / served from.
-_BACKEND_INFO_KEYS = (
-    "graph_backend",
-    "build_mode",
-    "serve_config",
-    "neo4j_connection",
-    "lakehouse_materialization",
-)
-
 # Workflow event/action tags (mirror the schema CHECK constraint).
 ACTION_SUBMITTED = "submitted"
 ACTION_APPROVED = "approved"
@@ -202,9 +193,7 @@ class ReviewService:
         try:
             svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
             status = (info.get("status") or STATUS_DRAFT).upper()
-            info = ReviewService._with_session_backend(
-                session_mgr, folder, version, status, info
-            )
+            info = ServePublication.overlay_session(session_mgr, folder, version, info)
             last_build = info.get("last_build", "") or ""
             # A "No Backend" (ontology-only) domain never builds a graph, so it
             # may be submitted / published on the strength of its ontology
@@ -226,9 +215,7 @@ class ReviewService:
             is_admin = ReviewService._is_admin(user_role, user_domain_role)
             already = email.lower() in {a.lower() for a in summary["approvers"]}
             quorum_met = summary["approvals"] >= quorum
-            serve_fields = ServePublication.detail_fields(
-                info, status, folder, version, is_builder
-            )
+            serve_fields = ServePublication.detail_fields(info, status, folder, version, is_builder)
             return {
                 "success": True,
                 "domain": folder,
@@ -403,9 +390,7 @@ class ReviewService:
                 "ontology (or run a Knowledge Graph build) first."
             )
 
-        ReviewService._persist_session_backend(
-            svc, session_mgr, folder, version, data
-        )
+        ServePublication.persist_session(svc, session_mgr, folder, version, data)
         ReviewService._set_status(svc, session_mgr, folder, version, STATUS_IN_REVIEW)
         svc.record_review_event(
             folder,
@@ -632,74 +617,6 @@ class ReviewService:
                 "Failed to read registry version", detail=msg
             )
         return svc, (data.get("info", {}) or {}), (data or {})
-
-    @staticmethod
-    def _with_session_backend(
-        session_mgr: SessionManager,
-        folder: str,
-        version: str,
-        status: str,
-        info: Dict[str, Any],
-    ) -> Dict[str, Any]:
-        """Overlay the loaded session's backend settings on a DRAFT *info*.
-
-        The Context Backend page's **Apply** updates the session only; the
-        registry copy changes at the next Save. Without this overlay the
-        review page would keep showing the previously saved backend. Only the
-        loaded DRAFT version is overlaid — IN-REVIEW / PUBLISHED versions are
-        not editable, so the registry stays the source of truth for them.
-        """
-        if status != STATUS_DRAFT:
-            return info
-        return {
-            **info,
-            **ReviewService._session_backend(session_mgr, folder, version),
-        }
-
-    @staticmethod
-    def _session_backend(
-        session_mgr: SessionManager, folder: str, version: str
-    ) -> Dict[str, Any]:
-        """Backend keys of the loaded session when it holds *folder*/*version*."""
-        try:
-            domain = get_domain(session_mgr)
-            if domain.domain_folder != folder or domain.current_version != version:
-                return {}
-            session_info = domain.info or {}
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("session backend read skipped: %s", exc)
-            return {}
-        return {
-            key: session_info[key]
-            for key in _BACKEND_INFO_KEYS
-            if key in session_info
-        }
-
-    @staticmethod
-    def _persist_session_backend(
-        svc: RegistryService,
-        session_mgr: SessionManager,
-        folder: str,
-        version: str,
-        data: Dict[str, Any],
-    ) -> None:
-        """Write the applied-but-unsaved backend of a DRAFT into the registry.
-
-        Submitting freezes the version, so the backend the author configured
-        (and the review page showed) must be what the registry stores, never
-        the older saved one. Only the backend keys are written; the rest of
-        the version document is left as read.
-        """
-        overlay = ReviewService._session_backend(session_mgr, folder, version)
-        info = data.setdefault("info", {})
-        if not overlay or all(info.get(k) == v for k, v in overlay.items()):
-            return
-        info.update(overlay)
-        ok, msg = svc.write_version(folder, version, data)
-        if not ok:
-            raise InfrastructureError(
-                "Failed to persist the context backend", detail=msg
-            )
 
     @staticmethod
     def _has_ontology(

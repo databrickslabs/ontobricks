@@ -1,6 +1,7 @@
 """Per-node services: context, business rules, virtual attributes, virtual entities, SHACL facets."""
 
 from back.objects.digitaltwin.node.JobActionService import JobActionService
+from back.objects.digitaltwin.node.NodeBridgeRegistry import NodeBridgeRegistry
 from back.objects.digitaltwin.node.NodeBusinessRuleService import NodeBusinessRuleService
 from back.objects.digitaltwin.node.NodeContextService import NodeContextService
 from back.objects.digitaltwin.node.NodeDatasetService import NodeDatasetService
@@ -11,6 +12,7 @@ from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityServ
 
 __all__ = [
     "JobActionService",
+    "NodeBridgeRegistry",
     "NodeBusinessRuleService",
     "NodeContextService",
     "NodeDatasetService",
