@@ -99,3 +99,32 @@ metrics and the JSON report are logged to one MLflow run whose URI is printed
 
 - `.github/workflows/eval-gate.yml` — G2 gate (currently in 2-week calibration: reports without blocking).
 - `.github/workflows/nightly.yml` → eval-drift detector (planned at M2.P7).
+
+## Closed-Loop Ontology Evolution Benchmark (SLCE v3)
+
+`tests/eval/ClosedLoopBenchmark.py` runs the 3-arm live evaluation of the SLCE v3 engine (ABox bitemporal overrides, Semantic join discovery, Dynamic CEGAR Horn-rule induction, and Kinetic SHACL action guards) against Unity Catalog Delta, Lakebase PG17, and a Databricks Foundation Model API endpoint, logging metrics to MLflow and performing best-effort teardown of temporary UC/PG schemas on exit.
+
+### Prerequisites
+
+1. A pinned copy of `amazon-agi/tau2-bench-verified` Retail containing `db.json`, `tasks.json`, `policy.md`, and `pinned_sha.txt`.
+2. A Databricks CLI profile with `CREATE SCHEMA` privileges in `REGISTRY_CATALOG` and Lakebase PG17, plus access to a SQL warehouse and a Foundation Model serving endpoint. Note: the Databricks SDK reads ambient `DATABRICKS_HOST` / `DATABRICKS_TOKEN` env vars ahead of `DATABRICKS_CONFIG_PROFILE`; unset those if targeting a profile directly. `REGISTRY_CATALOG` must be a plain SQL identifier (`[A-Za-z0-9_.]+`).
+
+### Environment Variables & Running
+
+```bash
+export DATABRICKS_CONFIG_PROFILE="<your-databricks-profile>"
+export REGISTRY_CATALOG="<your-uc-catalog>"
+export DATABRICKS_SQL_WAREHOUSE_ID="<your-sql-warehouse-id>"
+export LAKEBASE_HOST="<your-lakebase-pg-host>"
+export LAKEBASE_ENDPOINT="projects/<project>/branches/<branch>/endpoints/<endpoint>"
+export PGUSER="<your-pg-user>"
+export CLOSED_LOOP_LLM_ENDPOINT="<your-serving-endpoint>"
+export TAU2_RETAIL_DIR="/path/to/tau2-retail"
+
+# Optional overrides:
+export MLFLOW_EXPERIMENT="/Shared/ontobricks-closed-loop-eval"
+
+uv run --frozen python tests/eval/ClosedLoopBenchmark.py
+```
+
+Pass `--keep-schemas` to retain the temporary UC Delta and Lakebase PG17 schemas for inspection instead of attempting best-effort teardown.

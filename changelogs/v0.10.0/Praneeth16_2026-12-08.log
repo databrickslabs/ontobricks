@@ -132,3 +132,37 @@ Modified files:
 
 Tests:
 - `uv run --frozen pytest -q tests/units/architecture tests/units/evolution tests/units/ontology tests/units/session`: 1,625 passed, 0 failed (6.03s); `ruff check --select F` clean on all PR 3 files; Codex P1/P2 audit findings resolved and regression-tested.
+
+## Closed-Loop Evaluation Benchmark Harness (SLCE 4/4)
+
+Context: Fourth of four focused PRs splitting the closed-loop ontology evolution
+engine (stacked on SLCE 3/4). Adds the env-driven 3-arm live Databricks
+evaluation harness (`ClosedLoopBenchmark.py`, `RetailAdapter.py`), appends the
+SLCE v3 runbook section to `tests/eval/README.md`, and adds offline contract
+tests covering PG identifier compatibility, join selection, and malformed LLM
+proposal handling.
+
+Changes:
+1. tests/eval/ClosedLoopBenchmark.py, tests/eval/RetailAdapter.py
+   - Added sanitized, env-driven live benchmark harness (`DATABRICKS_CONFIG_PROFILE`,
+     `REGISTRY_CATALOG`, `DATABRICKS_SQL_WAREHOUSE_ID`, `LAKEBASE_HOST`,
+     `LAKEBASE_ENDPOINT`, `PGUSER`, `TAU2_RETAIL_DIR`) with SQL identifier
+     validation, PG17-safe schema prefixes, selected-join verification,
+     malformed proposal resilience, and explicit model target checking.
+2. tests/eval/README.md
+   - Appended SLCE v3 benchmark prerequisites, env precedence, privileges, and
+     best-effort cleanup instructions while preserving the existing agent-eval
+     runbook.
+3. tests/units/evolution/test_closed_loop_benchmark_offline.py
+   - Added offline contract tests for schema/prefix compatibility, catalog
+     validation, M3 join binding, and M4 malformed proposal handling.
+
+Modified files:
+- changelogs/v0.10.0/Praneeth16_2026-12-08.log
+- tests/eval/ClosedLoopBenchmark.py (new)
+- tests/eval/README.md
+- tests/eval/RetailAdapter.py (new)
+- tests/units/evolution/test_closed_loop_benchmark_offline.py (new)
+
+Tests:
+- `uv run --frozen pytest -q tests/units/architecture tests/units/evolution tests/units/graphdb tests/units/dtwin tests/units/ontology tests/units/session tests/units/core/test_lakebase_flat_store.py`: 3,514 passed, 1 xfailed, 0 failed (8.84s); `ruff check --select F` clean; `uv.lock` untouched.
