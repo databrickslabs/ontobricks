@@ -159,13 +159,22 @@ class ServePublication:
             _finish()
             return _detail()
 
+        def _failed(exc: Exception) -> None:
+            # The version stays IN-REVIEW and no PUBLISHED event is written, so the
+            # publisher's comment would be lost: keep it, then record the failure.
+            if comment:
+                svc.record_review_event(
+                    folder, version, email, ACTION_COMMENTED, comment=comment
+                )
+            svc.record_review_event(
+                folder, version, email, ACTION_COMMENTED,
+                comment=f"Serve to {backend} failed: {exc}",
+            )
+
         task_id = ServePublication.start(
             svc, session_mgr, settings, folder, version, backend, overrides,
             on_success=_finish,
-            on_failure=lambda exc: svc.record_review_event(
-                folder, version, email, ACTION_COMMENTED,
-                comment=f"Serve to {backend} failed: {exc}",
-            ),
+            on_failure=_failed,
         )
         detail = _detail()
         detail["serve_task_id"] = task_id

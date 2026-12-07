@@ -173,6 +173,37 @@ class TestPublishTarget:
         assert events[-1]["action"] == ACTION_COMMENTED
         assert "boom" in events[-1]["comment"]
 
+    def test_serve_failure_keeps_the_publish_comment_in_the_audit_trail(self, svc_pair):
+        svc, _, events = svc_pair
+        with patch.object(ServeRun, "start_async", return_value="t") as start, patch(
+            "back.core.helpers.get_databricks_host_and_token", return_value=("h", "t")
+        ):
+            _publish(svc, serve_config={"backend": "lakebase"})
+        start.call_args.kwargs["on_failure"](RuntimeError("boom"))
+        comments = [e["comment"] for e in events if e["action"] == ACTION_COMMENTED]
+        assert comments[-2] == "go"  # what the publisher typed, verbatim
+        assert "boom" in comments[-1]
+
+    def test_serve_failure_without_a_publish_comment_records_only_the_failure(self, svc_pair):
+        svc, _, events = svc_pair
+        with patch.object(ServeRun, "start_async", return_value="t") as start, patch(
+            "back.core.helpers.get_databricks_host_and_token", return_value=("h", "t")
+        ):
+            domain = MagicMock(domain_folder="other", current_version="9", info={})
+            with patch.multiple(
+                _rs, get_domain=MagicMock(return_value=domain), invalidate_registry_cache=MagicMock()
+            ), patch.multiple(
+                _sp, get_domain=MagicMock(return_value=domain), invalidate_registry_cache=MagicMock()
+            ), patch.object(_rs.RegistryService, "from_context", return_value=svc):
+                ReviewService.publish(
+                    _request(), MagicMock(), MagicMock(), "acme", "2",
+                    comment="", user_role=ROLE_ADMIN, user_domain_role=ROLE_NONE,
+                    serve_config={"backend": "lakebase"},
+                )
+        before = len(events)
+        start.call_args.kwargs["on_failure"](RuntimeError("boom"))
+        assert [e["action"] for e in events[before:]] == [ACTION_COMMENTED]
+
     def test_secret_override_is_rejected_before_anything_is_written(self, svc_pair):
         svc, info, _ = svc_pair
         with pytest.raises(ValidationError):
