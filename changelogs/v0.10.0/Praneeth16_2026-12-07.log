@@ -1,0 +1,87 @@
+## Closed-Loop Ontology Evolution Engine (SLCE v3): Bitemporal Overrides, Fail-Closed Action Guard, and Counterfactual Attribution
+
+Context: Introduces the Single-Layer Counterfactual Evolution (SLCE) engine for
+closed-loop ontology evolution across four layers (ABox bitemporal overrides,
+Semantic schema evolution, Dynamic Horn-rule induction with CEGAR, and Kinetic
+zero-LLM transactional SHACL action guards wired into
+`NodeContextService.invoke_action`), plus typed reversible `CLOSED_LOOP_OPS`
+apply/rollback support in `CandidateFactory.build_closed_loop` and an offline +
+live Databricks evaluation harness.
+
+Changes:
+1. src/back/core/graphdb/FactClaim.py, src/back/core/graphdb/interfaces/TemporalOverrideStore.py, src/back/core/graphdb/lakebase/TemporalOverrides.py, src/back/core/graphdb/overrides.py, src/back/core/graphdb/lakebase/_companion_ddl.py
+   - Added backend-agnostic `FactClaim` and `TemporalOverrideStore` contracts
+     (preserving backend cloisonnement outside `back/core/graphdb/`).
+   - Implemented `TemporalOverrides` with valid-time `[v0, v1)` and monotonic
+     recorded-revision `[r0, r1)` axes, `MIN_DURABLE_AUTHORITY_SCORE = 40`
+     floor, two-phase functional conflict arbitration (no prior mutation on
+     rejected claims, exact conflict fragment intervals, tail conflict
+     preservation), strict `resolve_conflict()`, canonical Postgres
+     `object_hash BYTEA GENERATED ALWAYS` companion projection preserving
+     manual `user` edits and literal datatypes, and durable-only `del`
+     filtering in `union_view_sql(..., asserted=True)`.
+2. src/back/objects/digitaltwin/node/ActionRequest.py, src/back/objects/digitaltwin/node/ActionSpec.py, src/back/objects/digitaltwin/node/GuardedActionService.py, src/back/objects/digitaltwin/node/NodeContextService.py
+   - Implemented `GuardedActionService` zero-LLM `SERIALIZABLE` transactional
+     commit guard with per-entity locks, `40001` / `23505` concurrency
+     handling, idle non-autocommit connection enforcement, canonical
+     single-use expiring HMAC-SHA256 confirmation tokens (JSON-array payload,
+     strict canonical expiry, post-lock expiry check), `ConflictError` on
+     `action_id` payload or `valid_time` mismatch, and fail-closed SHACL
+     evaluation (rejecting compound constraint families, target-class
+     mismatches, malformed patterns/bounds, and using exact `Decimal` range
+     and distinct cardinality checks).
+   - Wired `GuardedActionService.enforce_node_action_guard` into
+     `NodeContextService.invoke_action` via `run_blocking`, validating
+     domain/entity/action/class binding, rejecting malformed `pre_shapes`, and
+     short-circuiting external dispatch on `idempotent_replay=True`.
+3. src/back/objects/ontology/evolution/closedloop/*, src/back/objects/ontology/autofix_ops.py, src/back/objects/ontology/autofix_apply.py, src/back/objects/ontology/evolution/CandidateFactory.py
+   - Added single-class-per-file `evolution/closedloop/` subpackage
+     (`LoopEvent`, `EvolutionLoop`, `WitnessSpec`, `AttributionDecision`,
+     `AttributionRouter`, `BodyAtom`, `HornRuleProposal`, `InterventionCase`,
+     `PreconditionProposal`, `RuleInducer`, `SnapshotManifest`, `PairedProbe`,
+     `VerificationCertificate`, `PairedVerifier`, `ClosedLoopCoordinator`).
+   - Added reversible `add_horn_rule` / `retract_horn_rule` and
+     `tighten_action_precondition` / `relax_action_precondition` handlers in
+     `autofix_apply.py` exposed via `CandidateFactory.build_closed_loop`
+     (keeping `CandidateFactory.build` restricted to `EVOLVE_OPS`).
+4. tests/units/evolution/test_closed_loop_engine.py, tests/units/evolution/test_closed_loop_adversarial.py, tests/units/core/test_lakebase_flat_store.py, tests/units/graphdb/test_lakebase_overrides.py, tests/eval/RetailAdapter.py, tests/eval/ClosedLoopBenchmark.py
+   - Added unit, adversarial stress-test, and de-leaked live Databricks
+     benchmark suites (UC Delta, Lakebase PG17, Foundation Model API).
+
+Modified files:
+- changelogs/v0.10.0/Praneeth16_2026-12-07.log (new)
+- src/back/core/graphdb/FactClaim.py (new)
+- src/back/core/graphdb/__init__.py
+- src/back/core/graphdb/interfaces/TemporalOverrideStore.py (new)
+- src/back/core/graphdb/interfaces/__init__.py
+- src/back/core/graphdb/lakebase/TemporalOverrides.py (new)
+- src/back/core/graphdb/lakebase/_companion_ddl.py
+- src/back/core/graphdb/overrides.py
+- src/back/objects/digitaltwin/node/ActionRequest.py (new)
+- src/back/objects/digitaltwin/node/ActionSpec.py (new)
+- src/back/objects/digitaltwin/node/GuardedActionService.py (new)
+- src/back/objects/digitaltwin/node/NodeContextService.py
+- src/back/objects/digitaltwin/node/__init__.py
+- src/back/objects/ontology/autofix_apply.py
+- src/back/objects/ontology/autofix_ops.py
+- src/back/objects/ontology/evolution/CandidateFactory.py
+- src/back/objects/ontology/evolution/__init__.py
+- src/back/objects/ontology/evolution/closedloop/* (new)
+- tests/eval/ClosedLoopBenchmark.py (new)
+- tests/eval/RetailAdapter.py (new)
+- tests/units/core/test_lakebase_flat_store.py
+- tests/units/evolution/test_closed_loop_adversarial.py (new)
+- tests/units/evolution/test_closed_loop_engine.py (new)
+- tests/units/graphdb/test_lakebase_overrides.py
+
+Tests:
+- Targeted + architecture + adversarial suites (`tests/units/architecture`,
+  `tests/units/evolution`, `tests/units/core/test_lakebase_flat_store.py`,
+  `tests/units/graphdb/test_lakebase_overrides.py`,
+  `tests/units/ontology/evolution`, `tests/units/ontology/test_autofix*`):
+  all passed (0 failed); `ruff check --select F` clean; `uv.lock` untouched.
+- Live Databricks SLCE v3 benchmark (UC Delta, Lakebase PG17, Foundation
+  Model API): M1 1.0 (6/6), M2 1.0 (19/19 PG17), M3 PASS (20/20 held-out,
+  0 reg), M4 1.0 PCA on blind Cohort C vs Arm 1 0.0, M5 1.0 (75/75 frozen
+  truth table vs Arm 0 0.96, 8/8 exploits blocked, 0 guard LLM calls, 4/4
+  live Retail E2E verified, 0 leaked schemas).

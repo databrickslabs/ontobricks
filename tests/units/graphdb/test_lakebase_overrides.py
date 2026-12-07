@@ -93,7 +93,7 @@ class TestDdl:
         sql = _companion_ddl.union_view_sql(
             "g_v1_asserted", "g_v1_sync", "g_v1__overrides", asserted=True
         )
-        assert "a.op = 'add' AND a.origin = 'user'" in sql
+        assert "a.op = 'add' AND a.origin IN ('user', 'agent_learning', 'action_outcome')" in sql
 
     def test_ensure_union_view_creates_the_asserted_view_on_request(self):
         cur = MagicMock()
@@ -108,7 +108,9 @@ class TestDdl:
         cur = MagicMock()
         cur.rowcount = 4
         assert _companion_ddl.clear_derived(cur, "g_v1__overrides") == 4
-        assert _sql(cur) == ["DELETE FROM g_v1__overrides WHERE origin <> 'user'"]
+        assert _sql(cur) == [
+            "DELETE FROM g_v1__overrides WHERE origin NOT IN ('user', 'agent_learning', 'action_outcome')"
+        ]
 
 
 class TestCompanionMigration:

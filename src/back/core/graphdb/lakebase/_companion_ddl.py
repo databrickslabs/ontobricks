@@ -567,10 +567,11 @@ def ensure_companion(
     return True
 
 
-def _not_hidden(alias: str, companion: str) -> str:
+def _not_hidden(alias: str, companion: str, *, durable_only: bool = False) -> str:
     """``NOT EXISTS`` predicate: no ``del`` row hides the triple of *alias*."""
+    origin_clause = f" AND d.origin IN {_DURABLE_ORIGINS_SQL}" if durable_only else ""
     return (
-        f"NOT EXISTS (SELECT 1 FROM {companion} d WHERE d.op = 'del' "
+        f"NOT EXISTS (SELECT 1 FROM {companion} d WHERE d.op = 'del'{origin_clause} "
         f"AND d.subject = {alias}.subject AND d.predicate = {alias}.predicate "
         f"AND d.object = {alias}.object)"
     )
@@ -595,22 +596,27 @@ def _drop_table_in_the_way(cur: Any, view: str) -> None:
     )
 
 
+_DURABLE_ORIGINS_SQL = "('user', 'agent_learning', 'action_outcome')"
+
+
 def union_view_sql(view: str, synced: str, companion: str, *, asserted: bool) -> str:
     """Effective-graph (or asserted-graph) view over ``_sync`` and the overrides.
 
     ``(synced UNION add rows) MINUS del rows``. The synced side is NULL-padded for
     ``datatype`` / ``lang`` so the view has a uniform 5-column shape. With
-    *asserted* only the user ``add`` rows are kept (no derived triples).
+    *asserted* only durable asserted ``add`` rows are kept (no derived triples).
     """
-    add_filter = "a.op = 'add'" + (" AND a.origin = 'user'" if asserted else "")
+    add_filter = "a.op = 'add'" + (
+        f" AND a.origin IN {_DURABLE_ORIGINS_SQL}" if asserted else ""
+    )
     return (
         f"CREATE OR REPLACE VIEW {view} AS "
         f"SELECT s.subject, s.predicate, s.object, "
         f"NULL::TEXT AS datatype, NULL::TEXT AS lang "
-        f"FROM {synced} s WHERE {_not_hidden('s', companion)} "
+        f"FROM {synced} s WHERE {_not_hidden('s', companion, durable_only=asserted)} "
         f"UNION ALL "
         f"SELECT a.subject, a.predicate, a.object, a.datatype, a.lang "
-        f"FROM {companion} a WHERE {add_filter} AND {_not_hidden('a', companion)}"
+        f"FROM {companion} a WHERE {add_filter} AND {_not_hidden('a', companion, durable_only=asserted)}"
     )
 
 
@@ -637,11 +643,11 @@ def ensure_union_view(
 
 
 def clear_derived(cur: Any, companion: str) -> int:
-    """Delete the derived rows of *companion*, keeping every ``user`` row.
+    """Delete derived rows of *companion*, keeping durable asserted rows.
 
     Used on a full rebuild and on purge. Returns the number of rows deleted.
     """
-    cur.execute(f"DELETE FROM {companion} WHERE origin <> 'user'")
+    cur.execute(f"DELETE FROM {companion} WHERE origin NOT IN {_DURABLE_ORIGINS_SQL}")
     return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
 
