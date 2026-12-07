@@ -754,3 +754,67 @@ never reached the audit trail — only "Serve to <backend> failed: …" did.
 
 ### Tests
 - `uv run --frozen pytest -q -m "not scenario"` → 13724 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Published versions read from the backend only; Data Quality and Business rules disabled (2026-12-07)
+
+### Context
+Once a version is PUBLISHED, Graph → Overview, Explorer, Query and Chat must read the serve
+backend and never the prepared Lakehouse graph, and the graph-compute sections (Data Quality,
+Business rules) must be disabled, in the menus and in the Explorer. Until now a PUBLISHED
+version fell back to the Lakehouse whenever its session `serve_status` was not `online` (the
+session copy lags the registry) or when the serve store could not be opened, and SPARQL in
+Query always compiled to SQL on the prepared graph.
+
+### Changes
+1. `src/back/core/graphdb/GraphDBFactory.py` — new `is_published()`; `serves_from_external_store()`
+   no longer depends on `serve_status` (a running / failed refresh keeps the previous served
+   snapshot); `_create_auto()` returns no store instead of falling back to the Lakehouse build
+   store when the serve store is unavailable.
+2. `src/back/objects/digitaltwin/TwinGraphAccess.py` — `assert_not_published()` (409); sandbox
+   relations are refused when the version is served from Lakebase / Neo4j.
+3. `src/api/routers/internal/dtwin.py` — Data quality (`/dataquality/execute|start`,
+   `/nodes/shacl`, `/nodes/shacl/start`) and Business rules (`/reasoning/start|materialize`,
+   `/nodes/business-rule/request|confirm`) refuse a published version; `/execute` (SPARQL) runs
+   over the served graph when the version is served externally.
+4. `src/back/objects/digitaltwin/query/TwinSandboxSparql.py` — `execute_served()`: in-memory SPARQL
+   over the serve store (shares the load / run / size-cap path with the sandbox query).
+5. `src/back/objects/digitaltwin/cache/TwinStoreCache.py` — cached sections are stamped with the read
+   backend; an entry computed on the prepared graph is dropped once the version is served.
+6. `src/front/routes/dtwin.py`, `src/front/templates/dtwin.html` — the page exposes
+   `window.OB.versionPublished` / `readBackend` and the `version-published` body class; deep links to
+   the Data Quality / Business rules sections redirect to the Graph home.
+7. `src/front/config/menu_config.json`, `_sidebar_nav.html`, `_workspace_home.html`,
+   `sidebar-layout.css`, `main.css` — `disabled_when_published` items are greyed out and inert in the
+   sidebar and on the Home tiles.
+8. `src/front/static/global/js/version-check.js` — keeps `version-published` in sync with the
+   lifecycle status.
+9. `src/front/static/query/js/query-loaders.js`, `query-sigmagraph.css` — the Explorer no longer
+   offers business rules or data-quality checks on entities (and hides the quality-rings toggle).
+10. `src/front/static/query/js/query-graph-source.js` — simulation sandboxes are not offered when the
+    published version is served from Lakebase / Neo4j.
+11. `docs/user-guide.md` — documents the published-version behaviour.
+
+### Modified files
+- src/back/core/graphdb/GraphDBFactory.py
+- src/back/objects/digitaltwin/TwinGraphAccess.py
+- src/back/objects/digitaltwin/cache/TwinStoreCache.py
+- src/back/objects/digitaltwin/query/TwinSandboxSparql.py
+- src/api/routers/internal/dtwin.py
+- src/front/routes/dtwin.py
+- src/front/templates/dtwin.html
+- src/front/templates/partials/layout/_sidebar_nav.html
+- src/front/templates/partials/layout/_workspace_home.html
+- src/front/config/menu_config.json
+- src/front/static/global/css/sidebar-layout.css
+- src/front/static/global/css/main.css
+- src/front/static/global/js/version-check.js
+- src/front/static/query/css/query-sigmagraph.css
+- src/front/static/query/js/query-loaders.js
+- src/front/static/query/js/query-graph-source.js
+- tests/units/graphdb/test_factory_build_serve_routing.py
+- tests/units/graphdb/test_published_serve_only.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13746 passed, 335 skipped, 8 deselected, 1 xfailed.

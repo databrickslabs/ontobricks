@@ -2057,6 +2057,14 @@ the URL (`?section=review&tab=objects`, `tab=audit`).
     to the backend. A failed refresh keeps the version online and records the error.
     **Settings → Schedule** offers a *Serve refresh* task and an *auto-refresh served
     graph* option on build schedules.
+  - **Published versions read from the backend** — while a version is **PUBLISHED**,
+    Graph → **Overview**, **Explorer**, **Query** and **Chat** read the serve backend only;
+    the prepared graph is no longer reachable from the UI, and a backend that cannot be
+    reached is reported as an error rather than silently replaced by the prepared graph. On
+    Lakebase and Neo4j, SPARQL runs in memory over the served graph (large graphs are refused
+    — use GraphQL) and simulation sandboxes are not offered in the Explorer. **Data Quality**
+    and **Business rules** are disabled (menu entries, Home tiles, and the data-quality and
+    business-rule actions of Explorer entities); reopen the version as a draft to use them.
   - **Reopen** — PUBLISHED → DRAFT resets the serve state and can optionally drop the
     served graph. A running Serve blocks reopen. Simulations always run on the Lakehouse
     build, never on the served backend.
