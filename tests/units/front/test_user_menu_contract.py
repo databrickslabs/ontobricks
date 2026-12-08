@@ -99,3 +99,14 @@ def test_settings_has_separator_underneath_in_user_dropdown():
     divider_sub = menu[settings_idx:help_idx]
     assert "dropdown-divider" in divider_sub
     assert 'data-requires-app="admin"' in divider_sub
+
+
+def test_my_tasks_lives_in_user_dropdown_before_settings():
+    html = BASE.read_text(encoding="utf-8")
+    menu = html[html.index("ob-user-menu") : html.index("</ul>", html.index("ob-user-menu"))]
+    assert 'id="navMyTasksLink"' in menu
+    assert 'href="/domain/?section=mytasks"' in menu
+    assert menu.index('id="navMyTasksLink"') < menu.index('id="navSettingsLink"')
+    domain_js = (REPO / "src/front/static/domain/js/domain.js").read_text(encoding="utf-8")
+    assert "SidebarNav.switchTo(initialSection)" in domain_js
+

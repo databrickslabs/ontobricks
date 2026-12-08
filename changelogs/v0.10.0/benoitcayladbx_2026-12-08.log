@@ -41,3 +41,27 @@ Clicking on the empty canvas in Ontology Studio previously reset the right-hand 
 
 ## Test Result
 `uv run --frozen pytest -q -m "not scenario"` — 13824 passed, 338 skipped, 8 deselected, 1 xfailed (89.98s).
+
+---
+
+# Move Context "My Tasks" Menu Item Under Top Navbar User Menu
+
+## Context
+The "My Tasks" entry previously lived in the Context sidebar under Collaboration. It was requested to move it under the top navbar user avatar dropdown, directly above Settings.
+
+## Changes
+1. `src/front/config/menu_config.json`: Removed the `mytasks` item from the Context → Collaboration sidebar group.
+2. `src/front/templates/base.html`: Added `My Tasks` (`#navMyTasksLink`, `href="/domain/?section=mytasks"`, `bi-inbox`) inside the `#userMenuDropdown` menu right before Settings (`#navSettingsLink`).
+3. `src/front/static/domain/js/domain.js`: Added `SidebarNav.switchTo(initialSection)` fallback when `?section=<name>` targets a section that no longer has a sidebar link (such as `mytasks`).
+4. `tests/units/api/test_ui_rendering.py`: Removed `mytasks` from the Context sidebar link parametrization.
+5. `tests/units/front/test_user_menu_contract.py`: Added `test_my_tasks_lives_in_user_dropdown_before_settings` (including the `SidebarNav.switchTo(initialSection)` fallback).
+
+## Modified Files
+- `src/front/config/menu_config.json`
+- `src/front/templates/base.html`
+- `src/front/static/domain/js/domain.js`
+- `tests/units/api/test_ui_rendering.py`
+- `tests/units/front/test_user_menu_contract.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13824 passed, 338 skipped, 8 deselected, 1 xfailed (90.27s).

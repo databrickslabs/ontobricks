@@ -588,8 +588,7 @@ class TestDomainPage:
 
     @pytest.mark.parametrize(
         "section",
-        ["information", "metadata", "documents", "validation",
-         "mytasks", "discussions"],
+        ["information", "metadata", "documents", "validation", "discussions"],
     )
     def test_sidebar_has_section_link(self, client, section):
         html = _html(client, "/domain")

@@ -171,16 +171,6 @@
                     "icon": "bi-chat-left-text",
                     "items": [
                         {
-                            "id": "mytasks",
-                            "label": "My Tasks",
-                            "icon": "bi-inbox",
-                            "default": false,
-                            "requires": "domain_saved",
-                            "description": "Your review and collaboration inbox for this context.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
                             "id": "discussions",
                             "label": "Discussions",
                             "icon": "bi-chat-left-text",

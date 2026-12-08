@@ -99,6 +99,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const link = document.querySelector(`[data-section="${initialSection}"]`);
         if (link) {
             link.click();
+        } else if (typeof SidebarNav !== 'undefined' && typeof SidebarNav.switchTo === 'function') {
+            SidebarNav.switchTo(initialSection);
         }
     }
 });
