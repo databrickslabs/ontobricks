@@ -1009,7 +1009,10 @@ class RegistryService:
 
         entries = (
             self._domain_links_entry(
-                row["name"], row["ontology"], row.get("graph_backend", "")
+                row["name"],
+                row["ontology"],
+                row.get("graph_backend", ""),
+                row.get("version", ""),
             )
             for row in sorted(rows, key=lambda r: r["name"])
             if not row["name"].startswith(".")
@@ -1018,7 +1021,10 @@ class RegistryService:
 
     @staticmethod
     def _domain_links_entry(
-        name: str, ontology: Dict[str, Any], graph_backend: str = ""
+        name: str,
+        ontology: Dict[str, Any],
+        graph_backend: str = "",
+        version: str = "",
     ) -> Optional[Dict[str, Any]]:
         """Bridges and virtual links of one domain (``None`` if unreadable)."""
         from back.core.graphdb.GraphDBFactory import normalize_graph_backend
@@ -1027,6 +1033,7 @@ class RegistryService:
             bridges, virtual_links = extract_domain_links(ontology)
             return {
                 "name": name,
+                "version": version,
                 "base_uri": ontology.get("base_uri", ""),
                 "graph_backend": normalize_graph_backend(graph_backend),
                 "bridges": bridges,

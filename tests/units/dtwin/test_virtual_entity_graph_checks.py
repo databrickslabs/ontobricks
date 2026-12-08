@@ -284,6 +284,7 @@ class TestEcosystemLinks:
             "class_uri": f"{TGT}Client",
             "emoji": "📦",
             "source_domain": "Sales",
+            "source_version": "3",
             "source_class_name": "Client",
             "source_class_uri": f"{SRC}Client",
         }]

@@ -638,6 +638,7 @@ class TestListAllBridgesVirtualLinks:
             "class_uri": "http://x/billing#Client",
             "emoji": "🧑",
             "source_domain": "sales",
+            "source_version": "",
             "source_class_name": "Client",
             "source_class_uri": "http://x/sales#Client",
         }]

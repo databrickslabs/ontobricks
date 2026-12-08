@@ -84,6 +84,69 @@ function _virtualOrigin(cls) {
     const domain = origin.domain || 'another context';
     return origin.version ? `${domain} v${origin.version}` : domain;
 }
+
+function _virtualOriginHtml(cls) {
+    const origin = cls.importedFrom || {};
+    const label = escapeHtml(_virtualOrigin(cls));
+    if (!origin.domain) return `<strong>${label}</strong>`;
+    const domainAttr = escapeHtml(origin.domain);
+    const versionAttr = escapeHtml(origin.version ? String(origin.version) : '');
+    return `<a href="#" class="alert-link text-decoration-underline" data-domain="${domainAttr}" data-version="${versionAttr}" onclick="openVirtualEntitySource(this.dataset.domain, this.dataset.version); return false;" title="Open ${label} in Ontology Studio"><strong>${label}</strong></a>`;
+}
+
+async function openVirtualEntitySource(domainName, version) {
+    if (!domainName) return;
+    const label = version ? `${domainName} v${version}` : domainName;
+    const confirmed = typeof showConfirmDialog === 'function'
+        ? await showConfirmDialog({
+            title: 'Open Source Context',
+            messageHtml: `Load <strong>${escapeHtml(label)}</strong> in Ontology Studio? Any unsaved changes to the current context will be lost.`,
+            confirmText: 'Open',
+            confirmClass: 'btn-primary',
+            icon: 'box-arrow-up-right',
+        })
+        : true;
+    if (!confirmed) return;
+
+    try {
+        if (typeof showDomainLoading === 'function') {
+            showDomainLoading(`Loading ${domainName}…`);
+        }
+        if (typeof showNotification === 'function') {
+            showNotification(`Loading ${label}…`, 'info', 5000);
+        }
+        const payload = version ? { domain: domainName, version } : { domain: domainName };
+        const resp = await fetch('/domain/load-from-uc', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (data.success) {
+            if (typeof showNotification === 'function') {
+                showNotification(data.message || `Loaded ${label}`, 'success');
+            }
+            if (typeof fetchCachedInvalidate === 'function') {
+                fetchCachedInvalidate('/navbar/state');
+            }
+            if (typeof rememberLoadedDomainOrClear === 'function') {
+                rememberLoadedDomainOrClear(data);
+            }
+            window.location.href = '/ontology/';
+        } else {
+            if (typeof hideDomainLoading === 'function') hideDomainLoading();
+            if (typeof showNotification === 'function') {
+                showNotification('Error: ' + (data.message || 'Failed to load context'), 'error');
+            }
+        }
+    } catch (e) {
+        if (typeof hideDomainLoading === 'function') hideDomainLoading();
+        if (typeof showNotification === 'function') {
+            showNotification('Error loading context: ' + e.message, 'error');
+        }
+    }
+}
 // Linked Unity Catalog datasets (tables, views, metric views). Each entry is
 // { catalog, schema, asset, type, fullName, key_column, description }.
 // ``type`` is TABLE | VIEW | METRIC_VIEW.
@@ -198,7 +261,7 @@ function createDetailPanel(panelContainer) {
     panelDiv.innerHTML = `
         <div class="panel-header">
             <div class="panel-header-identity">
-                <h6 id="sharedPanelTitle"><span id="sharedPanelItemName">Select Item</span></h6>
+                <h6 id="sharedPanelTitle"><span id="sharedPanelItemName">Ontology Overview</span></h6>
                 <div id="sharedPanelUri" class="panel-header-uri" hidden></div>
             </div>
         </div>
@@ -255,8 +318,166 @@ function setSharedPanelHeader(panel, titleHtml, uri) {
     }
 }
 
+// Cache for incoming cross-context usages (other contexts referencing entities
+// of the currently loaded ontology). Cleared on page reload.
+let _ontologyIncomingUsagesPromise = null;
+
+function _fetchOntologyIncomingUsages() {
+    if (_ontologyIncomingUsagesPromise) return _ontologyIncomingUsagesPromise;
+    _ontologyIncomingUsagesPromise = (async () => {
+        try {
+            const [vsRes, bridgesRes] = await Promise.all([
+                fetch('/domain/version-status', { credentials: 'same-origin' }),
+                fetch('/settings/registry/bridges', { credentials: 'same-origin' }),
+            ]);
+            const vsData = await vsRes.json();
+            const bridgesData = await bridgesRes.json();
+            const currentDomain = (vsData.success && (vsData.domain_folder || vsData.project_folder)) || '';
+            if (!currentDomain || !bridgesData.success || !Array.isArray(bridgesData.domains)) {
+                return { currentDomain, usages: [] };
+            }
+            const currentKey = currentDomain.toLowerCase();
+            const usages = [];
+            for (const dom of bridgesData.domains) {
+                if (!dom?.name || dom.name.toLowerCase() === currentKey) continue;
+                for (const vl of (dom.virtual_links || [])) {
+                    if ((vl.source_domain || '').toLowerCase() === currentKey) {
+                        usages.push({
+                            entity: vl.source_class_name || vl.class || '',
+                            emoji: vl.emoji || '📦',
+                            consumerDomain: dom.name,
+                            consumerVersion: dom.version || '',
+                            kind: 'virtual',
+                        });
+                    }
+                }
+                for (const b of (dom.bridges || [])) {
+                    if ((b.target_domain || '').toLowerCase() === currentKey) {
+                        usages.push({
+                            entity: b.target_class_name || '',
+                            emoji: b.source_emoji || '📦',
+                            consumerDomain: dom.name,
+                            consumerVersion: dom.version || '',
+                            kind: 'bridge',
+                        });
+                    }
+                }
+            }
+            return { currentDomain, usages };
+        } catch (err) {
+            console.warn('[SharedPanel] Could not load cross-context usages:', err);
+            return { currentDomain: '', usages: [] };
+        }
+    })();
+    return _ontologyIncomingUsagesPromise;
+}
+
+function _contextLinkHtml(domainName, version) {
+    const label = version ? `${domainName} v${version}` : domainName;
+    if (!domainName) return `<strong>${escapeHtml(label)}</strong>`;
+    const domainAttr = escapeHtml(domainName);
+    const versionAttr = escapeHtml(version ? String(version) : '');
+    return `<a href="#" class="text-decoration-underline fw-semibold" data-domain="${domainAttr}" data-version="${versionAttr}" onclick="openVirtualEntitySource(this.dataset.domain, this.dataset.version); return false;" title="Open ${escapeHtml(label)} in Ontology Studio">${escapeHtml(label)}</a>`;
+}
+
+function _renderOntologyOverviewBody(body) {
+    const cfg = (typeof OntologyState !== 'undefined' && OntologyState.config) ? OntologyState.config : {};
+    const classes = Array.isArray(cfg.classes) ? cfg.classes : [];
+    const properties = Array.isArray(cfg.properties) ? cfg.properties : [];
+    const virtualClasses = classes.filter(c => c && c.reference);
+    const localCount = classes.length - virtualClasses.length;
+
+    const virtualListHtml = virtualClasses.length
+        ? `<div class="list-group list-group-flush border rounded-2">${virtualClasses.map(cls => {
+            const origin = cls.importedFrom || {};
+            const originLink = origin.domain
+                ? _contextLinkHtml(origin.domain, origin.version)
+                : `<span class="text-muted">${escapeHtml(_virtualOrigin(cls))}</span>`;
+            return `
+                <div class="list-group-item py-2 px-2 d-flex align-items-center justify-content-between gap-2 small">
+                    <span class="text-truncate" title="${escapeHtml(cls.name || '')}">
+                        <span class="me-1">${escapeHtml(cls.emoji || '📦')}</span>
+                        <span class="fw-medium">${escapeHtml(cls.label || cls.name || '')}</span>
+                    </span>
+                    <span class="text-nowrap">${originLink}</span>
+                </div>`;
+        }).join('')}</div>`
+        : `<p class="text-muted small mb-0">No virtual entities referenced from other contexts.</p>`;
+
+    body.innerHTML = `
+        <div class="ontology-overview-panel">
+            <div class="d-flex gap-2 mb-3">
+                <div class="flex-fill border rounded-2 p-2 text-center bg-body-tertiary">
+                    <div class="fw-semibold">${localCount}</div>
+                    <div class="text-muted" style="font-size: 0.72rem;">Entities</div>
+                </div>
+                <div class="flex-fill border rounded-2 p-2 text-center bg-body-tertiary">
+                    <div class="fw-semibold">${virtualClasses.length}</div>
+                    <div class="text-muted" style="font-size: 0.72rem;">Virtual</div>
+                </div>
+                <div class="flex-fill border rounded-2 p-2 text-center bg-body-tertiary">
+                    <div class="fw-semibold">${properties.length}</div>
+                    <div class="text-muted" style="font-size: 0.72rem;">Relations</div>
+                </div>
+            </div>
+
+            <section class="mb-3">
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <span class="small fw-semibold"><i class="bi bi-box-arrow-in-right me-1 text-success"></i>Dependencies (Virtual entities)</span>
+                    <span class="badge text-bg-light border">${virtualClasses.length}</span>
+                </div>
+                ${virtualListHtml}
+            </section>
+
+            <section class="mb-3">
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <span class="small fw-semibold"><i class="bi bi-box-arrow-up-right me-1 text-primary"></i>Used by other contexts</span>
+                    <span class="badge text-bg-light border" data-role="incoming-count">…</span>
+                </div>
+                <div data-role="incoming-list" class="small text-muted">
+                    <span class="spinner-border spinner-border-sm me-1"></span>Checking cross-context usages…
+                </div>
+            </section>
+
+            <p class="text-muted small mb-0 pt-2 border-top">
+                <i class="bi bi-cursor me-1"></i>Click an entity or relationship on the canvas to inspect or edit it.
+            </p>
+        </div>
+    `;
+
+    _fetchOntologyIncomingUsages().then(({ usages }) => {
+        const listEl = body.querySelector('[data-role="incoming-list"]');
+        const countEl = body.querySelector('[data-role="incoming-count"]');
+        if (!listEl) return;
+        if (countEl) countEl.textContent = String(usages.length);
+        if (!usages.length) {
+            listEl.innerHTML = '<p class="text-muted small mb-0">No other context references entities from this ontology.</p>';
+            return;
+        }
+        listEl.innerHTML = `<div class="list-group list-group-flush border rounded-2">${usages.map(u => {
+            const kindBadge = u.kind === 'bridge'
+                ? ' <span class="badge text-bg-light border fw-normal">bridge</span>'
+                : '';
+            return `
+                <div class="list-group-item py-2 px-2 d-flex align-items-center justify-content-between gap-2 small">
+                    <span class="text-truncate" title="${escapeHtml(u.entity)}">
+                        <span class="me-1">${escapeHtml(u.emoji)}</span>
+                        <span class="fw-medium">${escapeHtml(u.entity)}</span>${kindBadge}
+                    </span>
+                    <span class="text-nowrap">${_contextLinkHtml(u.consumerDomain, u.consumerVersion)}</span>
+                </div>`;
+        }).join('')}</div>`;
+    });
+}
+
+function refreshEmptyOntologyPanels() {
+    document.querySelectorAll('.shared-detail-panel.is-empty').forEach(panel => {
+        renderPanelPlaceholder(panel);
+    });
+}
+
 /**
- * Reset a panel to its "nothing selected" state.
+ * Reset a panel to its "nothing selected" state (Ontology Overview).
  */
 function renderPanelPlaceholder(panel) {
     const target = panel || sharedPanelElement;
@@ -264,16 +485,13 @@ function renderPanelPlaceholder(panel) {
 
     target.classList.add('is-empty');
 
-    setSharedPanelHeader(target, '<span id="sharedPanelItemName">Select Item</span>', '');
+    const cfg = (typeof OntologyState !== 'undefined' && OntologyState.config) ? OntologyState.config : {};
+    const title = cfg.name || 'Ontology Overview';
+    setSharedPanelHeader(target, `<span id="sharedPanelItemName">${escapeHtml(title)}</span>`, cfg.base_uri || '');
 
     const body = target.querySelector('#sharedPanelBody');
     if (body) {
-        body.innerHTML = `
-            <div class="panel-placeholder">
-                <i class="bi bi-cursor"></i>
-                <p class="small mb-0">Click on an entity or<br>relationship to view details</p>
-            </div>
-        `;
+        _renderOntologyOverviewBody(body);
     }
 }
 
@@ -872,7 +1090,7 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     
     const _eTab = ENTITY_PANEL_TABS.includes(_entityPanelActiveTab) ? _entityPanelActiveTab : 'details';
     const virtualNotice = cls?.reference
-        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to <strong>${escapeHtml(_virtualOrigin(cls))}</strong> and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally.</div>`
+        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to ${_virtualOriginHtml(cls)} and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally.</div>`
           + (cls._sourceError
               ? `<div class="alert alert-warning small py-2 mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Could not read the source context (${escapeHtml(cls._sourceError)}). Showing the local copy.</div>`
               : '')
@@ -4282,6 +4500,9 @@ window.flushSharedPanelOnUnload = flushSharedPanelOnUnload;
 
 document.addEventListener('DOMContentLoaded', () => {
     ensureDetailPanels();
+    if (typeof window.waitForOntologyLoaded === 'function') {
+        window.waitForOntologyLoaded().then(() => refreshEmptyOntologyPanels());
+    }
 });
 
 // =====================================================

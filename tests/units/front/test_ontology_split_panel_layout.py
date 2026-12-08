@@ -305,8 +305,8 @@ def test_frontend_rule_documents_the_split_layout():
     assert PANEL_WIDTH in rule
 
 
-def test_empty_panel_title_is_select_item():
-    """Canvas click restores the same empty-state title as Mapping Designer."""
+def test_empty_panel_title_is_ontology_overview():
+    """Canvas click shows the Ontology Overview header and body."""
     js = _read(PANELS_JS)
     placeholder = re.search(
         r"function renderPanelPlaceholder\([^)]*\)\s*\{([\s\S]*?)\n\}",
@@ -314,17 +314,17 @@ def test_empty_panel_title_is_select_item():
     )
     assert placeholder, "renderPanelPlaceholder() must exist"
     body = placeholder.group(1)
-    assert "Select Item" in body
+    assert "Ontology Overview" in body
     assert "title.textContent = 'Details'" not in body
     heading = re.search(
-        r"setSharedPanelHeader\(\s*target,\s*'([^']+)'",
+        r"setSharedPanelHeader\(\s*target,\s*`([^`]+)`",
         body,
     )
     assert heading, "renderPanelPlaceholder must reset sharedPanelTitle via setSharedPanelHeader"
-    assert "Select Item" in heading.group(1)
+    assert "sharedPanelItemName" in heading.group(1)
     assert "<i " not in heading.group(1)
     assert re.search(
-        r'id="sharedPanelItemName">Select Item<',
+        r'id="sharedPanelItemName">Ontology Overview<',
         js,
     )
     create = re.search(

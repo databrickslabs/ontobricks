@@ -1,0 +1,43 @@
+# Clickable Source Context Link on Virtual Entity Panel
+
+## Context
+In Ontology Studio, clicking a virtual entity displays a read-only banner in the right-hand detail panel ("Virtual entity: it belongs to <context> v<version> and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally."). Users had to manually navigate to the referenced context/ontology to inspect or edit the source entity.
+
+## Changes
+1. `src/front/static/ontology/js/ontology-shared-panels.js`: Added `_virtualOriginHtml(cls)` to render the referenced context/version in the virtual entity banner as a clickable link (when `importedFrom.domain` is present), and added `openVirtualEntitySource(domainName, version)` to confirm, load the referenced context/version via `POST /domain/load-from-uc`, and open it in Ontology Studio (`/ontology/`).
+2. `tests/units/front/test_virtual_entity_panel_ui.py`: Added `test_virtual_origin_label_is_clickable_to_open_source_context` covering the clickable link rendering and source context load flow.
+
+## Modified Files
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_virtual_entity_panel_ui.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13823 passed, 338 skipped, 8 deselected, 1 xfailed (83.19s).
+
+---
+
+# Ontology Overview Panel on Canvas Click (Dependencies & Cross-Context Usages)
+
+## Context
+Clicking on the empty canvas in Ontology Studio previously reset the right-hand detail panel to an empty "Select Item" placeholder. Users wanted general ontology information instead: entity/virtual/relationship counts, outgoing virtual entity dependencies (with clickable `<context> v<version>` links), and incoming cross-context usages showing where entities of the current ontology are referenced by other contexts (also with clickable `<context> v<version>` links).
+
+## Changes
+1. `src/back/objects/registry/store/lakebase/Catalog.py`: Included `v.version` in `list_latest_ontologies` query and returned dicts.
+2. `src/back/objects/registry/ontology_links.py`: Included `source_version` in `extract_domain_links` virtual link entries.
+3. `src/back/objects/registry/RegistryService.py`: Passed `version` through `_domain_links_entry` so `GET /settings/registry/bridges` exposes each domain's version.
+4. `src/front/static/ontology/js/ontology-shared-panels.js`: Replaced the empty "Select Item" placeholder in `renderPanelPlaceholder` with an Ontology Overview (`_renderOntologyOverviewBody`, `_fetchOntologyIncomingUsages`, `_contextLinkHtml`, `refreshEmptyOntologyPanels`) displaying ontology name/URI, entity/virtual/relationship counts, outgoing virtual entities with clickable `<context> v<version>` links, and incoming cross-context usages from `/settings/registry/bridges`.
+5. `tests/units/front/test_ontology_split_panel_layout.py`, `tests/units/front/test_virtual_entity_panel_ui.py`, `tests/units/dtwin/test_virtual_entity_graph_checks.py`, `tests/units/registry/test_lakebase_catalog.py`, `tests/units/registry/test_registry.py`: Updated and added unit tests covering the Ontology Overview panel and the `version` / `source_version` fields.
+
+## Modified Files
+- `src/back/objects/registry/store/lakebase/Catalog.py`
+- `src/back/objects/registry/ontology_links.py`
+- `src/back/objects/registry/RegistryService.py`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_ontology_split_panel_layout.py`
+- `tests/units/front/test_virtual_entity_panel_ui.py`
+- `tests/units/dtwin/test_virtual_entity_graph_checks.py`
+- `tests/units/registry/test_lakebase_catalog.py`
+- `tests/units/registry/test_registry.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13824 passed, 338 skipped, 8 deselected, 1 xfailed (89.98s).

@@ -144,6 +144,7 @@ class Catalog:
                     f"""
                     SELECT DISTINCT ON (d.folder)
                            d.folder,
+                           v.version,
                            COALESCE(NULLIF(v.ontology->>'base_uri', ''), d.base_uri, '')
                                AS base_uri,
                            v.ontology->'classes' AS classes,
@@ -163,6 +164,7 @@ class Catalog:
             return True, [
                 {
                     "name": r["folder"],
+                    "version": r.get("version") or "",
                     "graph_backend": normalize_graph_backend(
                         (r["info"] or {}).get("graph_backend")
                     ),
