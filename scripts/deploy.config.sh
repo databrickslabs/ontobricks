@@ -269,3 +269,6 @@ if [[ -n "$_pypi_index" && "$_pypi_index" != */simple ]]; then
 fi
 export APP_PYPI_INDEX_URL="$_pypi_index"
 unset _pypi_index
+
+# Default UI language (en | ko). Users can switch per browser in the app.
+export APP_UI_LANG="${APP_UI_LANG:-en}"

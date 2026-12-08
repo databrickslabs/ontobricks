@@ -568,6 +568,7 @@ Edit the workspace-specific defaults in `scripts/deploy.config.sh`:
 | `DEFAULT_APP_RUN_AS_DEPLOY_SP` / `DEFAULT_APP_RUN_AS_SP_SECRET_SCOPE` | `app.yaml > ONTO_SPN_CLIENT_ID` / `ONTO_SPN_CLIENT_SECRET` | Optional: run both apps as the deploy SP. See [Run the apps as the deploy service principal](#run-the-apps-as-the-deploy-service-principal). |
 | `DEFAULT_PYPI_REPOSITORY_URL` | `app.yaml > PIP_INDEX_URL` / `UV_INDEX_URL` (`<url>/simple`) | Optional private package repository (Artifactory, Nexus, …) when App compute cannot reach public PyPI. See [Private package repository](#private-package-repository). |
 | `DEFAULT_PYPI_REPOSITORY_AUTH` / `_SECRET_SCOPE` / `_USERNAME_KEY` / `_TOKEN_KEY` | `pypi-index` secret resource on both apps | Set `AUTH="true"` when the repository needs credentials; username and token live in a Databricks secret scope you own. |
+| `APP_UI_LANG` | `app.yaml > ONTOBRICKS_UI_LANG` | Default interface language for browsers that have not picked one: `en` (default) or `ko`. Any other value falls back to `en`. The browser locale is not used. Users can still switch per browser from the navbar user menu (stored in the `ob_lang` cookie). |
 
 Each `DEFAULT_*` is consumed via `export FOO="${FOO:-$DEFAULT_FOO}"`,
 so you can override any value for a single run without editing the

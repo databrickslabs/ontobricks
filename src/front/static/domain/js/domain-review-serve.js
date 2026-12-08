@@ -55,7 +55,7 @@
         const icon = KIND_ICONS[item.kind] || 'dot';
         return '<li class="review-serve-plan-item d-flex align-items-baseline gap-2">' +
             '<i class="bi bi-' + icon + ' text-muted" title="' + esc(item.kind) + '"></i>' +
-            '<span class="font-monospace text-break">' + esc(item.name) + '</span>' +
+            '<span class="font-monospace text-break" data-i18n-skip>' + esc(item.name) + '</span>' +
             (item.detail ? '<span class="text-muted">' + esc(item.detail) + '</span>' : '') +
             '</li>';
     }
@@ -72,7 +72,7 @@
         const body = groups.map((g) =>
             '<div class="review-serve-plan-group mt-2">' +
             '<div class="small fw-medium">' + esc(g.title) +
-            (g.location ? ' <span class="text-muted fw-normal font-monospace">' + esc(g.location) + '</span>' : '') +
+            (g.location ? ' <span class="text-muted fw-normal font-monospace" data-i18n-skip>' + esc(g.location) + '</span>' : '') +
             '</div><ul class="list-unstyled small mb-0">' + g.items.map(planItemHtml).join('') + '</ul></div>'
         ).join('');
         return '<details class="review-serve-plan mt-3">' +
@@ -297,12 +297,12 @@
             ? ' <span class="text-muted">(SQL backends only &mdash; skipped on Neo4j)</span>'
             : '';
         const descHtml = rule.description
-            ? '<div class="text-muted small text-truncate" title="' + esc(rule.description) + '">' + esc(rule.description) + '</div>'
+            ? '<div class="text-muted small text-truncate" data-i18n-skip title="' + esc(rule.description) + '">' + esc(rule.description) + '</div>'
             : '';
         return '<div class="review-serve-rule-row' + (unsupported ? ' review-serve-rule-row--disabled' : '') + '">' +
             '<i class="bi bi-' + (unsupported ? 'dash-circle text-muted' : 'check2 text-success') + ' mt-1 flex-shrink-0" aria-hidden="true"></i>' +
             '<div class="review-serve-rule-label small">' +
-            '<div><span class="fw-medium">' + esc(rule.name) + '</span>' + typeBadge + noteHtml + '</div>' +
+            '<div><span class="fw-medium" data-i18n-skip>' + esc(rule.name) + '</span>' + typeBadge + noteHtml + '</div>' +
             descHtml +
             '</div></div>';
     }

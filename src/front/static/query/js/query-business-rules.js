@@ -52,7 +52,7 @@ async function openEntityBusinessRuleModal(entityUri, ruleName) {
                 <div class="modal-content">
                     <div class="modal-header bg-dark text-white py-2">
                         <h5 class="modal-title" id="${modalId}Label">
-                            <i class="bi bi-diagram-3 me-2"></i>${esc(ruleName)}
+                            <i class="bi bi-diagram-3 me-2"></i><span data-i18n-skip>${esc(ruleName)}</span>
                         </h5>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
@@ -96,7 +96,7 @@ async function openEntityBusinessRuleModal(entityUri, ruleName) {
     }
 
     body.innerHTML = `
-        ${pending.description ? `<p class="text-muted small mb-2">${esc(pending.description)}</p>` : ''}
+        ${pending.description ? `<p class="text-muted small mb-2" data-i18n-skip>${esc(pending.description)}</p>` : ''}
         <div class="mb-2 small"><span class="fw-semibold">Entity:</span> <code>${esc(pending.entity_label)}</code></div>
         <div class="p-2 border rounded bg-light mb-3">
             ${_brIfThenHtml(pending.antecedent, pending.consequent, esc)}
@@ -285,7 +285,7 @@ function _brRenderResult(result, esc) {
         </div>
         <div class="table-responsive" id="brResultTable"><table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
             <thead><tr><th>Subject</th><th>Predicate</th><th>Object</th></tr></thead>
-            <tbody>${rows}</tbody>
+            <tbody data-i18n-skip>${rows}</tbody>
         </table></div>${more}`;
 }
 

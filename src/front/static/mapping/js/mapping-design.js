@@ -1260,7 +1260,7 @@ function openEntityMappingFromDesign(entity) {
     currentPanelUri = ontologyClass.uri;
     
     const panelTitle = document.getElementById('panelTitle');
-    panelTitle.innerHTML = `<i class="bi bi-box"></i> <span id="panelItemName">${ontologyClass.label || ontologyClass.name}</span>`;
+    panelTitle.innerHTML = `<i class="bi bi-box"></i> <span id="panelItemName" data-i18n-skip>${ontologyClass.label || ontologyClass.name}</span>`;
     
     syncMappingSelection(
         'entity',
@@ -1282,7 +1282,7 @@ function renderVirtualEntityPanel(cls) {
     const origin = escapeHtml((cls.importedFrom || {}).domain || 'another context');
     claimMappingPanel(panelBody, 'entity', cls.uri);
     document.getElementById('panelTitle').innerHTML =
-        `<i class="bi bi-box"></i> <span id="panelItemName">${escapeHtml(label)}</span>`;
+        `<i class="bi bi-box"></i> <span id="panelItemName" data-i18n-skip>${escapeHtml(label)}</span>`;
     syncMappingSelection('entity', cls.uri, name);
     panelBody.innerHTML = `
         <div class="p-3">
@@ -1346,7 +1346,7 @@ function openRelationshipMappingFromDesign(rel) {
     currentPanelUri = ontologyProperty.uri;
     
     const panelTitle = document.getElementById('panelTitle');
-    panelTitle.innerHTML = `<i class="bi bi-arrow-left-right"></i> <span id="panelItemName">${ontologyProperty.label || ontologyProperty.name}</span>`;
+    panelTitle.innerHTML = `<i class="bi bi-arrow-left-right"></i> <span id="panelItemName" data-i18n-skip>${ontologyProperty.label || ontologyProperty.name}</span>`;
     
     syncMappingSelection(
         'relationship',

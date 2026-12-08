@@ -29,6 +29,9 @@ env:
     value: "databricks"
   - name: ONTOBRICKS_DTWIN_CHAT_MAX_TOKENS
     value: "8192"
+  # Default UI language for browsers that have not picked one (en / ko).
+  - name: ONTOBRICKS_UI_LANG
+    value: "en"
   - name: ONTOBRICKS_ANALYTICS_TOP_N
     value: "100"
   # The graph-analytics job is bundle-deployed and not part of a Marketplace
