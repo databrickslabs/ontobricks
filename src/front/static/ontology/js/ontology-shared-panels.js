@@ -78,6 +78,69 @@ let sharedPanelDashboardParams = {};  // Dashboard parameter mappings { paramNam
 let sharedPanelBridges = [];  // Cross-domain entity bridges
 let sharedPanelReference = null;  // importedFrom of a class linked to another context (derived bridge)
 
+async function _populateVirtualVersionSelect(body, cls) {
+    const select = body?.querySelector('#virtualEntityVersionSelect');
+    if (!select) return;
+    const domain = select.dataset.domain;
+    const currentVersion = select.dataset.currentVersion || '';
+    if (!domain) return;
+    try {
+        const resp = await fetch(`/ontology/entity-import/domains/${encodeURIComponent(domain)}/versions`, {
+            credentials: 'same-origin',
+        });
+        const data = await resp.json();
+        if (!data.success || !Array.isArray(data.versions) || !data.versions.length) return;
+        select.innerHTML = data.versions.map(v => {
+            const ver = String(typeof v === 'object' ? (v.version || '') : v);
+            const status = typeof v === 'object' && v.status ? ` (${v.status})` : '';
+            const sel = ver === currentVersion ? ' selected' : '';
+            return `<option value="${escapeHtml(ver)}"${sel}>v${escapeHtml(ver)}${escapeHtml(status)}</option>`;
+        }).join('');
+    } catch (err) {
+        console.warn('[SharedPanel] Could not load source context versions:', err);
+    }
+}
+
+async function repinVirtualEntityVersion(selectEl) {
+    if (!selectEl) return;
+    const entityName = selectEl.dataset.entity;
+    const domain = selectEl.dataset.domain;
+    const prevVersion = selectEl.dataset.currentVersion || '';
+    const nextVersion = selectEl.value;
+    if (!entityName || !nextVersion || nextVersion === prevVersion) return;
+
+    selectEl.disabled = true;
+    try {
+        const resp = await fetch('/ontology/entity-import/repin', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entity: entityName, version: nextVersion }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            throw new Error(data.message || data.detail || 'Could not change target version');
+        }
+        const idx = (OntologyState.config.classes || []).findIndex(c => c.name === entityName);
+        if (idx >= 0 && data.importedFrom) {
+            OntologyState.config.classes[idx].importedFrom = data.importedFrom;
+        }
+        if (typeof showNotification === 'function') {
+            showNotification(`Retargeted "${entityName}" to ${domain} v${nextVersion}`, 'success');
+        }
+        if (idx >= 0) {
+            await openEntityPanelForView(idx);
+        }
+    } catch (err) {
+        selectEl.value = prevVersion;
+        selectEl.disabled = false;
+        if (typeof showNotification === 'function') {
+            showNotification('Error: ' + err.message, 'error');
+        }
+    }
+}
+window.repinVirtualEntityVersion = repinVirtualEntityVersion;
+
 // "<context> v<version>": the source version a virtual entity is pinned to.
 function _virtualOrigin(cls) {
     const origin = cls.importedFrom || {};
@@ -1131,8 +1194,21 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     }
     
     const _eTab = ENTITY_PANEL_TABS.includes(_entityPanelActiveTab) ? _entityPanelActiveTab : 'details';
+    const _canRetargetVirtual = Boolean(cls?.reference && (cls.importedFrom || {}).domain && _canEditOntologyPanel());
+    const _virtualVersionControl = _canRetargetVirtual
+        ? `<div class="d-flex align-items-center gap-2 mt-2 pt-2 border-top border-success-subtle">
+                <label for="virtualEntityVersionSelect" class="small text-nowrap mb-0">Target version:</label>
+                <select id="virtualEntityVersionSelect" class="form-select form-select-sm py-0" style="width: auto; min-width: 90px;"
+                    data-entity="${escapeHtml(cls.name || '')}"
+                    data-domain="${escapeHtml(cls.importedFrom.domain)}"
+                    data-current-version="${escapeHtml(String(cls.importedFrom.version || ''))}"
+                    onchange="repinVirtualEntityVersion(this)">
+                    <option value="${escapeHtml(String(cls.importedFrom.version || ''))}">v${escapeHtml(String(cls.importedFrom.version || ''))}</option>
+                </select>
+           </div>`
+        : '';
     const virtualNotice = cls?.reference
-        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to ${_virtualOriginHtml(cls)} and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally.</div>`
+        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to ${_virtualOriginHtml(cls)} and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally.${_virtualVersionControl}</div>`
           + (cls._sourceError
               ? `<div class="alert alert-warning small py-2 mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Could not read the source context (${escapeHtml(cls._sourceError)}). Showing the local copy.</div>`
               : '')
@@ -1290,6 +1366,9 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     renderSharedEntityActions(viewOnly);
     renderSharedEntityJobs(viewOnly);
     renderSharedEntityBusinessRules(viewOnly);
+    if (_canRetargetVirtual) {
+        _populateVirtualVersionSelect(body, cls);
+    }
     renderSharedEntityBridges(viewOnly);
     if (!viewOnly) {
         var _btnEl = panelGetById('sharedEntityEmojiBtn');

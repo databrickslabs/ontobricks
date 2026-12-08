@@ -89,3 +89,25 @@ Deleting an entity in Ontology Studio that is referenced by another context (as 
 
 ## Test Result
 `uv run --frozen pytest -q -m "not scenario"` — 13825 passed, 338 skipped, 8 deselected, 1 xfailed (91.10s).
+
+---
+
+# Change Target Context Version for Virtual Entities in Ontology Studio
+
+## Context
+Virtual entities in Ontology Studio are pinned to a specific version of their source context (`importedFrom.version`). Editors needed a direct way in the right-hand detail panel to switch the targeted version of the source context without unlinking and re-importing the entity.
+
+## Changes
+1. `src/back/objects/ontology/EntityImport.py`: Added `repin_reference(name, source, target_version)` to validate that the entity exists in the target source version, update `importedFrom.version`, `uri`, and `snapshot`, record the change, and save the session.
+2. `src/api/routers/internal/ontology.py`: Added `POST /ontology/entity-import/repin` endpoint accepting `{entity, version}` and delegating to `EntityImport.repin_reference`.
+3. `src/front/static/ontology/js/ontology-shared-panels.js`: Added an inline `Target version` `<select>` (`#virtualEntityVersionSelect`) inside the virtual entity banner for editors, populated via `GET /ontology/entity-import/domains/{domain}/versions` (`_populateVirtualVersionSelect`), and wired `repinVirtualEntityVersion` to call `POST /ontology/entity-import/repin` and refresh the panel.
+4. `tests/units/front/test_virtual_entity_panel_ui.py`: Added `test_virtual_entity_panel_allows_changing_target_version`.
+
+## Modified Files
+- `src/back/objects/ontology/EntityImport.py`
+- `src/api/routers/internal/ontology.py`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_virtual_entity_panel_ui.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13826 passed, 338 skipped, 8 deselected, 1 xfailed (88.69s).

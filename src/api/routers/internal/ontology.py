@@ -2181,6 +2181,40 @@ async def entity_import_unlink(
         return Ontology(domain).unlink_entity_reference(name)
 
 
+@router.post("/entity-import/repin")
+async def entity_import_repin(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Retarget a virtual entity to another version of its source context."""
+    with map_route_errors("Changing virtual entity version failed", logger):
+        from back.objects.ontology import EntityImport
+
+        data = await request.json()
+        name = (data.get("entity") or "").strip()
+        target_version = str(data.get("version") or "").strip()
+        if not name:
+            raise ValidationError("An entity name is required")
+        if not target_version:
+            raise ValidationError("A target version is required")
+        domain = get_domain(session_mgr)
+        reference = next(
+            (c for c in domain.get_classes() if c.get("name") == name), None
+        )
+        if reference is None:
+            raise NotFoundError(f'Unknown entity "{name}"')
+        if not reference.get("reference"):
+            raise ValidationError(f'"{name}" is not a virtual entity')
+        source_domain = ((reference.get("importedFrom") or {}).get("domain") or "").strip()
+        if not source_domain:
+            raise ValidationError(f'"{name}" has no source context')
+        source, version = await _load_source_ontology(
+            domain, settings, source_domain, target_version
+        )
+        return EntityImport(domain).repin_reference(name, source, version)
+
+
 @router.post("/align-iris")
 async def align_iris(
     request: Request,

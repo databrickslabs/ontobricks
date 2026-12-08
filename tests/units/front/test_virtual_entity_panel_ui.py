@@ -114,4 +114,16 @@ def test_entity_deletion_is_blocked_when_used_in_another_context():
     )
 
 
+def test_virtual_entity_panel_allows_changing_target_version():
+    panels_js = _read(PANELS)
+    assert 'id="virtualEntityVersionSelect"' in panels_js
+    assert 'onchange="repinVirtualEntityVersion(this)"' in panels_js
+    loader = _function(panels_js, "async function _populateVirtualVersionSelect(")
+    assert "/ontology/entity-import/domains/" in loader
+    repinner = _function(panels_js, "async function repinVirtualEntityVersion(")
+    assert "fetch('/ontology/entity-import/repin'" in repinner
+    assert "openEntityPanelForView(idx)" in repinner
+
+
+
 

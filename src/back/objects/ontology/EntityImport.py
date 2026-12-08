@@ -524,6 +524,49 @@ class EntityImport:
         s.save()
         return {"success": True, "name": name}
 
+    def repin_reference(
+        self, name: str, source: Dict[str, Any], target_version: str
+    ) -> Dict[str, Any]:
+        """Retarget a virtual entity to *target_version* of its source context."""
+        s = self._domain
+        classes = list(s.get_classes())
+        cls = next((c for c in classes if c.get("name") == name), None)
+        if cls is None:
+            raise NotFoundError(f'Unknown entity "{name}"')
+        if not cls.get("reference"):
+            raise ValidationError(f'"{name}" is not a virtual entity')
+        origin = dict(cls.get("importedFrom") or {})
+        source_domain = origin.get("domain", "")
+        if not source_domain:
+            raise ValidationError(f'"{name}" has no source context')
+        norm_source = _normalized(source)
+        src_cls = _source_class(norm_source, cls)
+        if src_cls is None:
+            raise ValidationError(
+                f'Entity "{name}" does not exist in {source_domain} v{target_version}'
+            )
+        origin["version"] = target_version
+        if src_cls.get("uri"):
+            origin["uri"] = src_cls["uri"]
+        origin["snapshot"] = _snapshot(norm_source, src_cls)
+        cls["importedFrom"] = origin
+        s.ontology["classes"] = classes
+        s.clear_generated_content()
+        s.record_change(
+            "entity_repinned",
+            entity_type="class",
+            entity_ref=cls.get("uri", ""),
+            summary=f"{name} repinned to {source_domain} v{target_version}",
+        )
+        s.save()
+        return {
+            "success": True,
+            "name": name,
+            "domain": source_domain,
+            "version": target_version,
+            "importedFrom": origin,
+        }
+
     @staticmethod
     def _validate_selection(
         names: List[str],
