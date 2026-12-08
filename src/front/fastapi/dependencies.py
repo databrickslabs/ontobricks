@@ -161,6 +161,56 @@ def brand_page_title(context: dict, page_label: str = "") -> str:
     return _brand_page_title(get_request_ui_branding(request), page_label)
 
 
+# Single source of the UI languages. base.html renders these on <html>
+# (data-ui-langs / data-default-lang / data-lang-cookie) and i18n.js reads
+# them from there, so adding a language only touches this map and a
+# dictionary file (static/global/js/i18n-<code>.js).
+UI_LANG_COOKIE = "ob_lang"
+UI_LANG_LABELS = {"en": "English", "ko": "한국어"}
+SUPPORTED_UI_LANGS = tuple(UI_LANG_LABELS)
+FALLBACK_UI_LANG = "en"
+
+
+def default_ui_lang() -> str:
+    """Return the deploy-wide default language (``ONTOBRICKS_UI_LANG``), read per call."""
+    env_lang = os.getenv("ONTOBRICKS_UI_LANG", FALLBACK_UI_LANG)
+    return env_lang if env_lang in SUPPORTED_UI_LANGS else FALLBACK_UI_LANG
+
+
+def resolve_ui_lang(cookie_value) -> str:
+    """Return the UI language for a cookie value, falling back to the deploy default.
+
+    The browser's ``Accept-Language`` header is deliberately not consulted:
+    English stays the default until the user picks a language.
+    """
+    if cookie_value in SUPPORTED_UI_LANGS:
+        return cookie_value
+    return default_ui_lang()
+
+
+@pass_context
+def get_ui_lang(context: dict) -> str:
+    """Return the UI language from the ``ob_lang`` cookie (``en`` or ``ko``)."""
+    request: Request = context.get("request")
+    cookie_value = request.cookies.get(UI_LANG_COOKIE) if request else None
+    return resolve_ui_lang(cookie_value)
+
+
+def ui_lang_codes() -> tuple:
+    """Return the supported UI language codes (``en`` first)."""
+    return SUPPORTED_UI_LANGS
+
+
+def ui_lang_choices() -> list:
+    """Return ``(code, native label)`` pairs for the language menus."""
+    return list(UI_LANG_LABELS.items())
+
+
+def ui_lang_cookie_name() -> str:
+    """Return the cookie that stores the user's UI language."""
+    return UI_LANG_COOKIE
+
+
 @pass_context
 def ui_branding_css_vars(context: dict) -> str:
     """Render runtime brand CSS custom properties for first paint."""
@@ -179,6 +229,11 @@ templates.env.globals["is_app_mode"] = is_app_mode
 templates.env.globals["ui_branding_for"] = ui_branding_for
 templates.env.globals["brand_page_title"] = brand_page_title
 templates.env.globals["ui_branding_css_vars"] = ui_branding_css_vars
+templates.env.globals["get_ui_lang"] = get_ui_lang
+templates.env.globals["default_ui_lang"] = default_ui_lang
+templates.env.globals["ui_lang_codes"] = ui_lang_codes
+templates.env.globals["ui_lang_choices"] = ui_lang_choices
+templates.env.globals["ui_lang_cookie_name"] = ui_lang_cookie_name
 
 # Instance-wide features an admin toggles in Settings → Global. Each entry
 # maps the ``feature`` key used in ``menu_config.json`` to its resolver.

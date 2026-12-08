@@ -1,0 +1,106 @@
+## feat(frontend): English/Korean UI internationalisation on 0.10.0
+
+### Context
+
+PR #196 added an English/Korean UI switch on the pre-0.9 code base; the
+2026-10-15 review asked for user content to stay untranslated, a lazily
+loaded dictionary, docs, unit markers and no wrapped native dialogs. The
+branch had fallen 1,600 commits behind 0.10.0, whose templates were
+reorganised (Contexts, Studio, Intelligence, single-card Settings > UI).
+This ports the reviewed feature, plus the later fixes made on top of it,
+onto 0.10.0 and implements the two non-blocking review suggestions: one
+server-side source for the language list and a `Secure` language cookie on
+HTTPS. Related: #335 (language choice request).
+
+### Changes
+
+1. `src/front/static/global/js/i18n.js` (new) — client translator: walks
+   server-rendered text and attributes, observes later DOM output
+   (including `showNotification` / `showConfirmDialog`), skips code,
+   editors, SVG, form values and any `[data-i18n-skip]` /
+   `translate="no"` subtree. Reads the supported languages, the default and
+   the cookie name from `<html data-ui-langs / data-default-lang /
+   data-lang-cookie>` instead of duplicating them. The `ob_lang` cookie gets
+   `Secure` on HTTPS. Native `alert` / `confirm` / `prompt` are not wrapped.
+2. `src/front/static/global/js/i18n-ko.js` (new) — Korean dictionary
+   (about 5,800 entries) covering the 0.10.0 UI: menus, Home, Studio,
+   Intelligence (Discovery, Communities, Patterns, Simulation), Evolve,
+   Settings, the Help Center and the in-app guides. Coverage measured the
+   way the tests count it: 95.8% of template strings (3,110 of 3,247) and
+   99.3% of script strings (678 of 683). Terms: Context = 컨텍스트,
+   predicate as a UI label = 관계·속성 (술어 only where the triple structure
+   is explained), cohort = 세그먼트 and Studio = 스튜디오 as already used by
+   the dictionary, Evolve = 온톨로지 개선; product and standard names stay in
+   English.
+3. `src/front/static/global/css/i18n.css` (new) — hides text until the
+   first translation pass on non-English pages, with a reveal failsafe.
+4. `src/front/fastapi/dependencies.py` — `UI_LANG_LABELS` is the single
+   source of the languages; `default_ui_lang()` reads
+   `ONTOBRICKS_UI_LANG` per call; new Jinja globals `default_ui_lang`,
+   `ui_lang_codes`, `ui_lang_choices`, `ui_lang_cookie_name`.
+5. `src/front/templates/base.html` — `<html lang>` from the cookie / deploy
+   default plus the language data attributes; the dictionary script is only
+   included when the page language is not English; Language entries in the
+   user menu are rendered from `ui_lang_choices()`.
+6. `src/front/templates/settings.html` — per-browser Language panel above
+   the admin-only branding card in Settings > Configuration > UI, rendered
+   from `ui_lang_choices()`.
+7. Templates under `src/front/templates/` and scripts under
+   `src/front/static/` — `data-i18n-skip` on the containers that render
+   user-authored content (ontology trees and lists, mapping lists and
+   Studio panes, explorer, chat, data quality and reasoning results,
+   registry and context lists, documents, Pages pickers, LLM endpoint
+   lists, Intelligence pattern / scenario / community lists, version
+   descriptions, comments, entity and relationship names in panel headers,
+   and the Evolve agent proposals and evaluations).
+8. `app.yaml.template`, `scripts/deploy.config.sh`,
+   `marketplace/app.yaml` — `ONTOBRICKS_UI_LANG` (from `APP_UI_LANG`,
+   default `en`).
+9. `src/front/static/global/css/config.css` — Settings > UI cards size to
+   their content so the section scrolls as a whole.
+10. `tests/units/front/test_i18n.py`, `tests/fixtures/i18n_mini_dom.js`,
+    `tests/units/front/i18n_untranslated_baseline.json` (new) — server
+    language resolution with the env read per call, client resolution
+    against the server-provided list (including a third language),
+    translation core, DOM-walker skip regions (a `Save` label inside a
+    skipped region stays English), skip markers on every user-content root,
+    lazy dictionary, cookie flags, no wrapped native dialogs, menu labels
+    and new template / script strings checked against the dictionary or the
+    untranslated baseline. `pytestmark = pytest.mark.unit`. The baseline
+    now only lists strings that are not UI copy (product, standard and
+    library names, HTTP verbs, identifiers, URIs, sample data and
+    operator keywords): 137 template and 5 script strings.
+11. `tests/units/front/test_entity_panel_sections.py` — follows the skip
+    marker on entity panel rows.
+12. `README.md`, `docs/user-guide.md`, `docs/deployment.md` — who can
+    switch (every user from the user menu; admins also in Settings > UI),
+    `APP_UI_LANG` / `ONTOBRICKS_UI_LANG`, and how to add a language.
+
+### Modified files
+
+- README.md
+- app.yaml.template
+- marketplace/app.yaml
+- scripts/deploy.config.sh
+- docs/deployment.md
+- docs/user-guide.md
+- src/front/fastapi/dependencies.py
+- src/front/static/global/css/i18n.css (new)
+- src/front/static/global/css/config.css
+- src/front/static/global/js/i18n.js (new)
+- src/front/static/global/js/i18n-ko.js (new)
+- src/front/static/global/js/{comments-panel,llm-endpoint-picker,navbar}.js
+- src/front/static/domain/js/{domain-audit,domain-metadata,domain-versions}.js
+- src/front/static/mapping/js/mapping-design.js
+- src/front/static/ontology/js/{ontology-entity-import,ontology-shared-panels,ontology-wizard-review}.js
+- src/front/static/query/js/{query-business-rules,query-dashboard,query-execute,query-find-path,query-shacl-facets,query-sigmagraph}.js
+- src/front/templates/base.html, settings.html and partials (skip markers)
+- tests/fixtures/i18n_mini_dom.js (new)
+- tests/units/front/test_i18n.py (new)
+- tests/units/front/i18n_untranslated_baseline.json (new)
+- tests/units/front/test_entity_panel_sections.py
+
+### Test result
+
+`uv run --frozen pytest -q -m "not scenario"` on 0.10.0 (5a7cf135):
+13663 passed, 336 skipped, 8 deselected, 1 xfailed, 0 failed (re-run after the dictionary fill).

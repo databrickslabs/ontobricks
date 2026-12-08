@@ -758,7 +758,7 @@
                                     <i class="bi bi-plus-lg me-1"></i> Add
                                 </button>
                             </div>
-                            <div id="neo4jConnectionList" class="neo4j-connection-list list-group list-group-flush border rounded">
+                            <div data-i18n-skip id="neo4jConnectionList" class="neo4j-connection-list list-group list-group-flush border rounded">
                                 <div class="list-group-item text-muted small" id="neo4jConnectionEmpty">
                                     No Neo4j connections yet — click Add.
                                 </div>
@@ -1136,6 +1136,26 @@
                     </div>
 
                     <div id="uiBrandingStatus" class="alert d-none py-2 px-3 mb-3 small" role="status" aria-live="polite"></div>
+
+                    <!-- Per-browser preference, kept outside the admin branding card below. -->
+                    <div class="border rounded p-3 mb-4" id="uiLanguageCard">
+                        <div>
+                            <h5 class="mb-1">Language</h5>
+                            <label for="uiLanguageSelect" class="form-label fw-semibold">
+                                Interface language
+                                <span class="badge bg-secondary-subtle text-secondary-emphasis border ms-2">
+                                    <i class="bi bi-person me-1"></i>Per user &ndash; this browser only
+                                </span>
+                            </label>
+                            <select class="form-select form-select-sm" id="uiLanguageSelect"
+                                    data-ob-lang-select aria-describedby="uiLanguageHelp">
+                                {% for _lang_code, _lang_label in ui_lang_choices() %}
+                                <option value="{{ _lang_code }}" translate="no">{{ _lang_label }}</option>
+                                {% endfor %}
+                            </select>
+                            <div id="uiLanguageHelp" class="form-text">Applies immediately and is remembered in this browser. Also available from the user menu in the navbar.</div>
+                        </div>
+                    </div>
 
                     <div class="card">
                         <div class="card-body">

@@ -2395,6 +2395,34 @@ rebuildable graph-index tables and any simulation sandboxes.
 
 Explorer search duration is documented in [Get Started](getting-started.md#sql-warehouses-and-explorer-timing).
 
+### Interface language
+
+> **Who can switch:** every user, from the **user menu** in the navbar
+> (**Language → English / 한국어**). Administrators also see a **Language**
+> card in **Settings → Configuration → UI**; it is the same per-browser
+> control, not an instance-wide setting.
+
+- The choice is stored in the `ob_lang` cookie of **this browser only** and
+  applies immediately (the page reloads). It does not change other users'
+  language and is not saved in the registry.
+- Browsers that have not picked a language use the deploy default
+  `ONTOBRICKS_UI_LANG` (set through `APP_UI_LANG` in
+  `scripts/deploy.config.sh`; `en` when unset). See
+  [Deployment](deployment.md).
+- The browser's own language setting is not used: a browser set to Korean
+  still opens in English until the user picks **한국어** (or the deployer
+  sets `APP_UI_LANG=ko`).
+- Only the application chrome is translated: menus, buttons, labels, help
+  text and notifications. Ontology, mapping, graph and registry content —
+  entity, attribute and domain names, descriptions, query results, comments,
+  chat messages — is always shown exactly as authored.
+- English pages do not download the Korean dictionary.
+- **Adding a language** needs no client change: add the code and its native
+  name to `UI_LANG_LABELS` in `src/front/fastapi/dependencies.py` and a
+  dictionary file `src/front/static/global/js/i18n-<code>.js`. The server
+  renders the list on `<html data-ui-langs>`, and both language menus and
+  `i18n.js` read it from there.
+
 ### Configuration → UI (Application Branding)
 
 > **Required role:** Administrator. All users see the active branding; only
