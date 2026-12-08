@@ -183,6 +183,7 @@ function renderVersionCard(version, domainFolder) {
         'small fw-medium dm-version-card-description text-break mb-1',
         version.description || 'No description'
     );
+    if (version.description) description.setAttribute('data-i18n-skip', '');
 
     // Metadata line
     const metadata = createVersionElement(
@@ -195,6 +196,7 @@ function renderVersionCard(version, domainFolder) {
         ['hammer', formatDateTime(version.last_build) || 'Not built']
     ].forEach(function (item) {
         const value = createVersionElement('span', '', item[1]);
+        if (item[0] === 'person' && version.author) value.setAttribute('data-i18n-skip', '');
         prependVersionIcon(value, item[0]);
         metadata.append(value);
     });

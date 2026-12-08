@@ -135,6 +135,10 @@ env:
   # maximum (Foundation Model output ceiling); lower it to cut latency.
   - name: ONTOBRICKS_DTWIN_CHAT_MAX_TOKENS
     value: "8192"
+  # Default UI language when the user has not picked one (``en`` or ``ko``).
+  # Users can still switch from the user menu or Settings > UI.
+  - name: ONTOBRICKS_UI_LANG
+    value: "${APP_UI_LANG}"
   # ── Knowledge-graph analytics ─────────────────────────────────
   # These mirror the defaults in src/shared/config/settings.py. They are
   # spelled out here so an admin can retune a deployed app without a code

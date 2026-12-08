@@ -74,7 +74,7 @@
                     <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
                     <p class="mt-2 mb-0 small">Loading rules&hellip;</p>
                 </div>
-                <div id="ifThenRulesList" class="d-none br-rules-list">
+                <div data-i18n-skip id="ifThenRulesList" class="d-none br-rules-list">
                     <div class="text-center py-4 text-muted" id="noIfThenRulesMessage">
                         <i class="bi bi-lightning icon-lg"></i>
                         <p class="mt-2 mb-0">No Simple rules defined</p>
@@ -94,7 +94,7 @@
                     Other constructs (OPTIONAL, UNION, BIND, GROUP BY, property paths&hellip;)
                     are rejected on save.
                 </p>
-                <div id="sparqlList" class="br-rules-list">
+                <div data-i18n-skip id="sparqlList" class="br-rules-list">
                     <div class="text-center py-4 text-muted" id="sparqlEmpty">
                         <i class="bi bi-braces fs-1 d-block mb-2"></i>
                         <p class="mb-0">No Complex rules defined</p>
@@ -163,7 +163,7 @@
             </div>
             <div class="modal-body p-0">
                 <div class="if-then-editor-layout">
-                    <div class="if-then-graph-pane" id="ifThenGraphContainer">
+                    <div data-i18n-skip class="if-then-graph-pane" id="ifThenGraphContainer">
                         <div class="if-then-graph-hint" id="ifThenGraphHint">
                             <i class="bi bi-hand-index me-1"></i>
                             Click an entity or relationship to add it to the rule
@@ -305,7 +305,7 @@
                          Graph chat look & feel from query-chat.css) -->
                     <div class="cra-col-chat">
                         <div class="graph-chat-container">
-                            <div class="assistant-messages graph-chat-messages" id="craChatLog" aria-live="polite"></div>
+                            <div data-i18n-skip class="assistant-messages graph-chat-messages" id="craChatLog" aria-live="polite"></div>
                             <div class="assistant-input-area graph-chat-input-area">
                                 <div class="assistant-input-wrapper">
                                     <textarea id="craChatInput" rows="1"

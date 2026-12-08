@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en" data-max-notifications="{{ max_notifications }}">
+{% set _ui_lang = get_ui_lang() -%}
+<html lang="{{ _ui_lang }}" data-ui-langs="{{ ui_lang_codes()|join(',') }}" data-default-lang="{{ default_ui_lang() }}" data-lang-cookie="{{ ui_lang_cookie_name() }}" data-max-notifications="{{ max_notifications }}">
 <head>
     {% set _branding = ui_branding_for() %}
     <meta charset="UTF-8">
@@ -30,6 +31,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='registry/css/registry-modal.css') }}?v={{ asset_version }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='registry/css/registry-my-tasks.css') }}?v={{ asset_version }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='global/css/review-modals.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='global/css/i18n.css') }}?v={{ asset_version }}">
     <!-- permissions.css must load LAST so its !important gates win over
          any per-component rule that might set display/pointer-events on
          the same selectors. -->
@@ -40,6 +42,12 @@
     <!-- permissions.js MUST stay first so window.OB.permissions exists before
          every other script (navbar, version-check, ...) reads it. -->
     <script defer src="{{ url_for('static', filename='global/js/permissions.js') }}?v={{ asset_version }}"></script>
+    <!-- i18n runs right after permissions.js so every later script's DOM output is observed.
+         The dictionary is only fetched for a non-English page. -->
+    {% if _ui_lang != 'en' %}
+    <script defer src="{{ url_for('static', filename='global/js/i18n-' ~ _ui_lang ~ '.js') }}?v={{ asset_version }}"></script>
+    {% endif %}
+    <script defer src="{{ url_for('static', filename='global/js/i18n.js') }}?v={{ asset_version }}"></script>
     <script defer src="{{ url_for('static', filename='global/js/utils.js') }}?v={{ asset_version }}"></script>
     <!-- Shared list filter + sort (ObListFilter): every table.ob-runs-table list -->
     <script defer src="{{ url_for('static', filename='global/js/list-filter.js') }}?v={{ asset_version }}"></script>
@@ -387,6 +395,11 @@
                                 <span class="ob-dropdown-label">Report an issue</span>
                             </a>
                         </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><h6 class="dropdown-header"><i class="bi bi-translate"></i> Language</h6></li>
+                        {% for _lang_code, _lang_label in ui_lang_choices() %}
+                        <li><a class="dropdown-item" href="#" data-ob-lang="{{ _lang_code }}" translate="no"><span class="ob-dropdown-icon" aria-hidden="true"><i class="bi bi-check2 ob-lang-check"></i></span><span class="ob-dropdown-label">{{ _lang_label }}</span></a></li>
+                        {% endfor %}
                     </ul>
                 </li>
             </ul>
