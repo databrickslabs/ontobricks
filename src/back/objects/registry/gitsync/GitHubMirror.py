@@ -82,12 +82,15 @@ class GitHubMirror:
         cfg: Optional[GitHubConfig] = None
         try:
             data = store.load_global_config()
-            if isinstance(data, dict):
-                candidate = GitHubConfig.from_dict(data.get("github_config"))
-                if candidate.is_ready and candidate.push_on_save:
-                    cfg = candidate
-        except Exception as exc:  # noqa: BLE001 - mirror stays off
-            logger.debug("GitHub mirror config unavailable: %s", exc)
+        except Exception as exc:  # noqa: BLE001 - mirror stays off for this write
+            # Not cached: the next write re-reads instead of the mirror being
+            # silently off for CONFIG_TTL_S after a transient read error.
+            logger.warning("GitHub mirror config unavailable: %s", exc)
+            return None
+        if isinstance(data, dict):
+            candidate = GitHubConfig.from_dict(data.get("github_config"))
+            if candidate.is_ready and candidate.push_on_save:
+                cfg = candidate
         self._cfg_cache[key] = (now, cfg)
         return cfg
 

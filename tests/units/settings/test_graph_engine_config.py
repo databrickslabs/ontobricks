@@ -250,6 +250,141 @@ class TestGlobalConfigFailedLoad:
         assert saved["lakebase"]["schema"] == "g"
 
 
+class TestGlobalConfigColdStartRetry:
+    """A process that never read the store retries briefly before falling back."""
+
+    GOOD = {"warehouse_id": "wh", "graph_engine_config": {"lakebase": {"schema": "g"}}}
+
+    @pytest.fixture
+    def sleeps(self, monkeypatch):
+        """Restore the retry pauses and record them instead of sleeping."""
+        monkeypatch.setattr(_svc_mod, "_COLD_START_RETRY_DELAYS_S", (1.0, 2.0))
+        slept = []
+        clock = SimpleNamespace(time=time.time, sleep=slept.append)
+        monkeypatch.setattr(_svc_mod, "time", clock)
+        return slept
+
+    def _store(self, *outcomes):
+        """Store whose reads raise or return *outcomes* in order."""
+        store = MagicMock(backend="lakebase")
+        store.load_global_config.side_effect = list(outcomes)
+        store.save_global_config.return_value = (True, "")
+        return store
+
+    def test_cold_start_recovers_on_the_second_attempt(self, sleeps):
+        svc = GlobalConfigService()
+        store = self._store(RuntimeError("compute waking"), dict(self.GOOD))
+        with patch.object(svc, "_store_for", return_value=store):
+            assert svc.load("h", "t", REGISTRY_CFG) == self.GOOD
+        assert sleeps == [1.0]
+        assert svc._failed_ts == 0.0
+
+    def test_exhausted_cold_start_serves_the_template_and_marks_the_failure(
+        self, sleeps
+    ):
+        svc = GlobalConfigService()
+        boom = RuntimeError("compute waking")
+        store = self._store(boom, boom, boom)
+        with patch.object(svc, "_store_for", return_value=store):
+            assert svc.load("h", "t", REGISTRY_CFG) == GlobalConfigService._empty()
+        assert sleeps == [1.0, 2.0]
+        assert svc._failed_ts > 0
+        assert svc._cache is None
+
+    def test_cold_retry_happens_once_per_process_until_a_success(self, sleeps):
+        svc = GlobalConfigService()
+        boom = RuntimeError("store down")
+        store = self._store(boom, boom, boom, boom)
+        with patch.object(svc, "_store_for", return_value=store):
+            svc.load("h", "t", REGISTRY_CFG)
+            assert svc.load("h", "t", REGISTRY_CFG, force=True) == (
+                GlobalConfigService._empty()
+            )
+        assert sleeps == [1.0, 2.0]
+        assert store.load_global_config.call_count == 4
+
+    def test_warm_process_does_not_retry_or_sleep(self, sleeps):
+        svc = GlobalConfigService()
+        store = self._store(dict(self.GOOD), RuntimeError("connection refused"))
+        with patch.object(svc, "_store_for", return_value=store):
+            svc.load("h", "t", REGISTRY_CFG)
+            assert svc.load("h", "t", REGISTRY_CFG, force=True) == self.GOOD
+        assert sleeps == []
+        assert store.load_global_config.call_count == 2
+
+    def test_cold_save_waits_for_the_store_instead_of_being_refused(self, sleeps):
+        svc = GlobalConfigService()
+        store = self._store(RuntimeError("compute waking"), dict(self.GOOD))
+        with patch.object(svc, "_store_for", return_value=store):
+            ok, _ = svc._save("h", "t", REGISTRY_CFG, {"default_emoji": "x"})
+        assert ok is True
+        saved = store.save_global_config.call_args[0][0]
+        assert saved["graph_engine_config"] == self.GOOD["graph_engine_config"]
+
+
+class TestGlobalConfigSettersApplyOnlyWhenStored:
+    """A refused save must not leave a process-wide value that was never stored."""
+
+    _limits = importlib.import_module("back.core.query_limits")
+
+    @pytest.fixture(autouse=True)
+    def _reset_overrides(self):
+        yield
+        self._limits.set_graph_query_timeout_override(None)
+        self._limits.set_graph_chat_result_cap_override(None)
+
+    @staticmethod
+    def _store(read_ok=True):
+        store = MagicMock(backend="lakebase")
+        if read_ok:
+            store.load_global_config.return_value = {"warehouse_id": "wh"}
+        else:
+            store.load_global_config.side_effect = RuntimeError("connection refused")
+        store.save_global_config.return_value = (True, "")
+        return store
+
+    def _set(self, setter, value, read_ok=True):
+        svc = GlobalConfigService()
+        store = self._store(read_ok)
+        with patch.object(svc, "_store_for", return_value=store):
+            ok, _ = getattr(svc, setter)("h", "t", REGISTRY_CFG, value)
+        return ok, store
+
+    def test_refused_timeout_save_leaves_the_override_unchanged(self):
+        before = self._limits.get_graph_query_timeout_s()
+        ok, _ = self._set("set_graph_query_timeout_s", 120, read_ok=False)
+        assert ok is False
+        assert self._limits.get_graph_query_timeout_s() == before
+
+    def test_stored_timeout_is_clamped_and_applied(self):
+        ok, store = self._set("set_graph_query_timeout_s", 100_000)
+        assert ok is True
+        saved = store.save_global_config.call_args[0][0]["graph_query_timeout_s"]
+        assert saved == self._limits.clamp_graph_query_timeout_s(100_000)
+        assert self._limits.get_graph_query_timeout_s() == saved
+
+    def test_refused_result_cap_save_leaves_the_override_unchanged(self):
+        before = self._limits.get_graph_chat_result_cap()
+        ok, _ = self._set("set_graph_chat_result_cap", 500, read_ok=False)
+        assert ok is False
+        assert self._limits.get_graph_chat_result_cap() == before
+
+    def test_stored_result_cap_is_clamped_and_applied(self):
+        ok, store = self._set("set_graph_chat_result_cap", 1)
+        assert ok is True
+        saved = store.save_global_config.call_args[0][0]["graph_chat_result_cap"]
+        assert saved == self._limits.clamp_graph_chat_result_cap(1)
+        assert self._limits.get_graph_chat_result_cap() == saved
+
+    def test_refused_cache_ttl_save_leaves_the_registry_ttl_unchanged(self):
+        from back.objects.registry.registry_cache import get_registry_cache_ttl
+
+        before = get_registry_cache_ttl()
+        ok, _ = self._set("set_registry_cache_ttl", before + 123, read_ok=False)
+        assert ok is False
+        assert get_registry_cache_ttl() == before
+
+
 # ---------------------------------------------------------------
 #  GlobalConfigService – graph_engine_config
 # ---------------------------------------------------------------

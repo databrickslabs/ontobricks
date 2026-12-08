@@ -25,6 +25,8 @@ from back.core.helpers import (
     normalize_ui_branding,
 )
 from back.core.query_limits import (
+    clamp_graph_chat_result_cap,
+    clamp_graph_query_timeout_s,
     get_graph_chat_result_cap as _effective_result_cap,
     get_graph_query_timeout_s as _effective_timeout_s,
     set_graph_chat_result_cap_override,
@@ -41,6 +43,15 @@ _CACHE_TTL = 300  # seconds — admin-only settings rarely change
 # the store again, so a Lakebase cold start neither hammers the store nor
 # hides the stored config for the full TTL.
 _FAILED_LOAD_RETRY_S = 10
+
+# The first failed read of a process that has never read the store (fresh
+# start, Lakebase compute waking from scale-to-zero) is retried after these
+# pauses before falling back, so its first requests get the stored config
+# rather than the empty template. Later failures fail fast (the
+# _FAILED_LOAD_RETRY_S fallback paces them) until a read succeeds, so a store
+# that stays down does not block every request; a warm process serves its
+# last good read instead.
+_COLD_START_RETRY_DELAYS_S = (1.0, 2.0)
 
 _UNREADABLE_MSG = "Could not read the current global config — not saved, retry shortly"
 
@@ -128,22 +139,39 @@ class GlobalConfigService:
         and becomes the cache. On a read error the cache is left untouched
         and ``({}, False)`` is returned. Writers decide from this result, not
         from shared instance state another request could change.
+
+        Only the first failure of a process that has never read the store
+        waits: it is retried after ``_COLD_START_RETRY_DELAYS_S`` (a save on a
+        cold process waits too, instead of being refused). Once that episode
+        is exhausted, reads fail fast until one succeeds.
         """
-        now = time.time()
-        try:
-            store = self._store_for(host, token, registry_cfg)
-            data = store.load_global_config()
-            if data:
-                self._apply_runtime_overrides(data)
-                logger.info("Loaded global config (backend=%s)", store.backend)
-            else:
-                data = self._empty()
-        except Exception as e:
-            logger.warning("Error loading global config: %s", e)
-            self._failed_ts = now
-            return {}, False
+        cold = self._cache is None and not self._failed_ts
+        retry_delays = list(_COLD_START_RETRY_DELAYS_S) if cold else []
+        while True:
+            try:
+                store = self._store_for(host, token, registry_cfg)
+                data = store.load_global_config()
+                break
+            except Exception as e:
+                if not retry_delays:
+                    logger.warning("Error loading global config: %s", e)
+                    self._failed_ts = time.time()
+                    return {}, False
+                delay = retry_delays.pop(0)
+                logger.info(
+                    "Global config read failed before any successful read (%s); "
+                    "retrying in %.1fs",
+                    e,
+                    delay,
+                )
+                time.sleep(delay)
+        if data:
+            self._apply_runtime_overrides(data)
+            logger.info("Loaded global config (backend=%s)", store.backend)
+        else:
+            data = self._empty()
         self._cache = data
-        self._cache_ts = now
+        self._cache_ts = time.time()
         self._failed_ts = 0.0
         return data, True
 
@@ -537,8 +565,10 @@ class GlobalConfigService:
     ) -> Tuple[bool, str]:
         """Persist a new registry cache TTL (seconds) in the global config file."""
         ttl = max(10, int(ttl))
-        set_registry_cache_ttl(ttl)
-        return self._save(host, token, registry_cfg, {"registry_cache_ttl": ttl})
+        ok, msg = self._save(host, token, registry_cfg, {"registry_cache_ttl": ttl})
+        if ok:
+            set_registry_cache_ttl(ttl)
+        return ok, msg
 
     def get_graph_query_timeout_s(
         self, host: str, token: str, registry_cfg: Dict[str, str]
@@ -563,15 +593,20 @@ class GlobalConfigService:
         registry_cfg: Dict[str, str],
         seconds: int,
     ) -> Tuple[bool, str]:
-        """Persist and apply the graph-read statement timeout (``0`` = unset)."""
+        """Persist and apply the graph-read statement timeout (``0`` = unset).
+
+        The process-wide override changes only once the value is stored.
+        """
         seconds = max(0, int(seconds))
-        set_graph_query_timeout_override(seconds or None)
-        # Persist the clamped effective value (not the raw input) so config and
-        # the Settings UI can never show a timeout the database won't honour.
-        to_save = 0 if seconds <= 0 else _effective_timeout_s()
-        return self._save(
+        # Persist the clamped value (not the raw input) so config and the
+        # Settings UI can never show a timeout the database won't honour.
+        to_save = clamp_graph_query_timeout_s(seconds) if seconds else 0
+        ok, msg = self._save(
             host, token, registry_cfg, {"graph_query_timeout_s": to_save}
         )
+        if ok:
+            set_graph_query_timeout_override(to_save or None)
+        return ok, msg
 
     def get_graph_chat_result_cap(
         self, host: str, token: str, registry_cfg: Dict[str, str]
@@ -594,15 +629,20 @@ class GlobalConfigService:
         registry_cfg: Dict[str, str],
         count: int,
     ) -> Tuple[bool, str]:
-        """Persist and apply the Graph Chat triple result cap (``0`` = unset)."""
+        """Persist and apply the Graph Chat triple result cap (``0`` = unset).
+
+        The process-wide override changes only once the value is stored.
+        """
         count = max(0, int(count))
-        set_graph_chat_result_cap_override(count or None)
-        # Persist the clamped effective value so config/UI stay consistent with
-        # the enforced cap.
-        to_save = 0 if count <= 0 else _effective_result_cap()
-        return self._save(
+        # Persist the clamped value so config/UI stay consistent with the
+        # enforced cap.
+        to_save = clamp_graph_chat_result_cap(count) if count else 0
+        ok, msg = self._save(
             host, token, registry_cfg, {"graph_chat_result_cap": to_save}
         )
+        if ok:
+            set_graph_chat_result_cap_override(to_save or None)
+        return ok, msg
 
     def get_data_assets_import_limit(
         self, host: str, token: str, registry_cfg: Dict[str, str]

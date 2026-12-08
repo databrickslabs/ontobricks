@@ -80,6 +80,11 @@ def get_graph_query_timeout_s() -> int:
     return DEFAULT_GRAPH_QUERY_TIMEOUT_S
 
 
+def clamp_graph_query_timeout_s(seconds: int) -> int:
+    """Return *seconds* within the bounds the timeout override enforces."""
+    return _clamp(seconds, _MIN_TIMEOUT_S, _MAX_TIMEOUT_S)
+
+
 def set_graph_query_timeout_override(seconds: Optional[int]) -> None:
     """Set (or clear, when ``seconds`` is falsy) the admin timeout override."""
     global _override_timeout_s
@@ -87,7 +92,7 @@ def set_graph_query_timeout_override(seconds: Optional[int]) -> None:
         if not seconds:
             _override_timeout_s = None
         else:
-            _override_timeout_s = _clamp(int(seconds), _MIN_TIMEOUT_S, _MAX_TIMEOUT_S)
+            _override_timeout_s = clamp_graph_query_timeout_s(seconds)
 
 
 def get_graph_chat_result_cap() -> int:
@@ -102,6 +107,11 @@ def get_graph_chat_result_cap() -> int:
     return DEFAULT_GRAPH_CHAT_RESULT_CAP
 
 
+def clamp_graph_chat_result_cap(count: int) -> int:
+    """Return *count* within the bounds the result-cap override enforces."""
+    return _clamp(count, _MIN_RESULT_CAP, _MAX_RESULT_CAP)
+
+
 def set_graph_chat_result_cap_override(count: Optional[int]) -> None:
     """Set (or clear, when ``count`` is falsy) the admin result-cap override."""
     global _override_result_cap
@@ -109,4 +119,4 @@ def set_graph_chat_result_cap_override(count: Optional[int]) -> None:
         if not count:
             _override_result_cap = None
         else:
-            _override_result_cap = _clamp(int(count), _MIN_RESULT_CAP, _MAX_RESULT_CAP)
+            _override_result_cap = clamp_graph_chat_result_cap(count)
