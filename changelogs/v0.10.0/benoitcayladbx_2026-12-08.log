@@ -65,3 +65,27 @@ The "My Tasks" entry previously lived in the Context sidebar under Collaboration
 
 ## Test Result
 `uv run --frozen pytest -q -m "not scenario"` — 13824 passed, 338 skipped, 8 deselected, 1 xfailed (90.27s).
+
+---
+
+# Prevent Deletion of Entities Referenced in Another Context
+
+## Context
+Deleting an entity in Ontology Studio that is referenced by another context (as a virtual entity or bridge) could break cross-context links. Deletion must be blocked with an English information popup listing the referencing contexts.
+
+## Changes
+1. `src/front/static/global/js/utils.js`: Added optional `hideCancel` flag to `showConfirmDialog` so informational dialogs can display a single `OK` button.
+2. `src/front/static/ontology/js/ontology-shared-panels.js`: Added `guardEntityDeletionForCrossContextUsages(entityNames)` checking cross-context usages via `_fetchOntologyIncomingUsages()` and displaying an English "Cannot Delete Entity" info popup listing the referencing contexts and versions.
+3. `src/front/static/ontology/js/ontology-map.js`: Wired `guardEntityDeletionForCrossContextUsages` into `deleteEntityFromMap` and `deleteEntitiesFromMap`.
+4. `src/front/static/ontology/js/ontology-entities.js`: Wired `guardEntityDeletionForCrossContextUsages` into `removeClass`.
+5. `tests/units/front/test_virtual_entity_panel_ui.py`: Added `test_entity_deletion_is_blocked_when_used_in_another_context`.
+
+## Modified Files
+- `src/front/static/global/js/utils.js`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `src/front/static/ontology/js/ontology-map.js`
+- `src/front/static/ontology/js/ontology-entities.js`
+- `tests/units/front/test_virtual_entity_panel_ui.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13825 passed, 338 skipped, 8 deselected, 1 xfailed (91.10s).

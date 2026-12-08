@@ -477,6 +477,48 @@ function refreshEmptyOntologyPanels() {
 }
 
 /**
+ * Block deletion when any entity in *entityNames* is referenced by another
+ * context (virtual entity or bridge). Shows an English information dialog
+ * listing the referencing contexts and returns ``false``; returns ``true``
+ * when deletion is allowed.
+ */
+async function guardEntityDeletionForCrossContextUsages(entityNames) {
+    const names = (Array.isArray(entityNames) ? entityNames : [entityNames]).filter(Boolean);
+    if (!names.length) return true;
+    const namesLower = new Set(names.map(n => String(n).toLowerCase()));
+    const { usages } = await _fetchOntologyIncomingUsages();
+    const blocking = (usages || []).filter(u => namesLower.has(String(u.entity || '').toLowerCase()));
+    if (!blocking.length) return true;
+
+    const rowsHtml = blocking.map(u => {
+        const ctx = u.consumerVersion ? `${u.consumerDomain} v${u.consumerVersion}` : u.consumerDomain;
+        const kindLabel = u.kind === 'bridge' ? 'bridge' : 'virtual entity';
+        return `<li class="mb-1"><strong>${escapeHtml(u.entity)}</strong> &mdash; used as ${kindLabel} in <strong>${escapeHtml(ctx)}</strong></li>`;
+    }).join('');
+
+    const isSingle = names.length === 1;
+    const msg = isSingle
+        ? `The entity <strong>${escapeHtml(names[0])}</strong> cannot be deleted because it is referenced in another context. Unlink or remove the reference in the other context first.`
+        : `The selected entities cannot be deleted because one or more of them are referenced in another context. Unlink or remove those references first.`;
+
+    if (typeof showConfirmDialog === 'function') {
+        await showConfirmDialog({
+            title: 'Cannot Delete Entity',
+            messageHtml: msg,
+            detailHtml: `<ul class="mb-0 ps-3 small">${rowsHtml}</ul>`,
+            confirmText: 'OK',
+            confirmClass: 'btn-primary',
+            icon: 'info-circle',
+            hideCancel: true,
+        });
+    } else if (typeof showNotification === 'function') {
+        showNotification('Cannot delete entity: it is referenced in another context.', 'warning');
+    }
+    return false;
+}
+window.guardEntityDeletionForCrossContextUsages = guardEntityDeletionForCrossContextUsages;
+
+/**
  * Reset a panel to its "nothing selected" state (Ontology Overview).
  */
 function renderPanelPlaceholder(panel) {

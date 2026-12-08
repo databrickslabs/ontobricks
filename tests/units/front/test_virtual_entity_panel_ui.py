@@ -93,3 +93,25 @@ def test_canvas_overview_panel_lists_virtual_dependencies_and_incoming_usages():
     assert "/domain/version-status" in fetcher
 
 
+def test_entity_deletion_is_blocked_when_used_in_another_context():
+    panels_js = _read(PANELS)
+    guard = _function(panels_js, "async function guardEntityDeletionForCrossContextUsages(")
+    assert "Cannot Delete Entity" in guard
+    assert "hideCancel: true" in guard
+    assert "return false;" in guard
+
+    map_js = _read(MAP_JS)
+    assert "guardEntityDeletionForCrossContextUsages([entityName])" in _function(
+        map_js, "async function deleteEntityFromMap("
+    )
+    assert "guardEntityDeletionForCrossContextUsages(names)" in _function(
+        map_js, "async function deleteEntitiesFromMap("
+    )
+
+    entities_js = _read(REPO_ROOT / "src/front/static/ontology/js/ontology-entities.js")
+    assert "guardEntityDeletionForCrossContextUsages([className])" in _function(
+        entities_js, "async function removeClass("
+    )
+
+
+

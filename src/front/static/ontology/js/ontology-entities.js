@@ -368,7 +368,12 @@ function showCascadeDeleteConfirm(className, affected) {
 async function removeClass(idx) {
     const className = OntologyState.config.classes[idx]?.name;
     if (!className) return;
-    
+
+    if (typeof guardEntityDeletionForCrossContextUsages === 'function') {
+        const allowed = await guardEntityDeletionForCrossContextUsages([className]);
+        if (!allowed) return;
+    }
+
     // Find all affected items
     const affected = await findAffectedItems(className);
     
