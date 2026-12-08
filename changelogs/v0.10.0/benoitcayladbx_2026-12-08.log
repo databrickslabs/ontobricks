@@ -137,3 +137,37 @@ The Studio header button that imports entities from another context was labelled
 
 ## Test Result
 `uv run --frozen pytest -q -m "not scenario"` — 13826 passed, 338 skipped, 8 deselected, 1 xfailed (~84s).
+
+---
+
+# Ontology Sidebar: Merge Entities and Relationships into Semantic Sub-Menu
+
+## Context
+The Ontology sidebar previously exposed Entities (`?section=entities`) and Relationships (`?section=relationships`) as two separate menu items. They are now merged into a single **Semantic** sub-menu (`?section=semantic`) with two tabs (**Entities** and **Relationships**), while preserving backward compatibility for legacy `?section=entities` and `?section=relationships` links (including `&select=...`).
+
+## Changes
+1. `src/front/config/menu_config.json`: replaced the `entities` and `relationships` items in the `ontology` sidebar menu with a single `semantic` item (`Semantic`).
+2. `src/front/templates/partials/ontology/_ontology_semantic.html`: added the tabbed Semantic partial (`#semanticTabs` with **Entities** and **Relationships** panes) hosting `#ontology-entities-container` and `#ontology-relationships-container` with context-aware header actions.
+3. `src/front/templates/ontology.html`: replaced `#entities-section` and `#relationships-section` with `#semantic-section` including `_ontology_semantic.html`.
+4. `src/front/static/global/css/ontology.css`: updated flex-height rules from `#entities-section.active` / `#relationships-section.active` to `#semantic-section.active` and added flex column sizing on `#semantic-section > .content-section`, `.ob-ontology-panel-card`, `.ob-ontology-panel-card-body`, `#semanticTabContent`, and its active panes so the tab content does not collapse to zero height.
+5. `src/front/static/ontology/js/ontology-shared-panels.js`: updated `getOrCreateDetailPanel()` to resolve `#semantic-section.active` to either `#ontology-entities-container` or `#ontology-relationships-container` based on the active tab pane, and scoped `sharedPanelCurrentSection` to `panelContainer` so relationship panel opens/edits target the Relationships tab's `.shared-detail-panel` instead of the first one in `#semantic-section`.
+6. `src/front/static/ontology/js/ontology-init.js`: added `getActiveSemanticTab()`, `activateSemanticTab()`, `semanticAddForActiveTab()`, tab-switch listeners, and backward-compatible routing for `?section=entities`, `?section=relationships`, and `?section=semantic&tab=...` (with `&select=...`).
+7. `src/front/static/ontology/js/ontology-entities.js`, `src/front/static/ontology/js/ontology-relationships.js`, `src/front/static/global/css/ontology.css`: grouped entities and relationships by context at the first tree level by default (local context first, followed by external/virtual contexts alphabetically), tightened nested tree indentation (`0.85rem` padding / `0.35rem` margin / `12px` spacer), and switched expand/collapse icons to `+` / `-` (`bi-plus-square` / `bi-dash-square`).
+8. `tests/units/api/test_ui_rendering.py`, `tests/units/front/test_ontology_split_panel_layout.py`, `tests/units/front/test_help_center_menu_sync.py`, `tests/units/front/test_sidebar_content_stretch_contract.py`: updated UI rendering and layout contract tests for the merged `semantic` section.
+
+## Modified Files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/ontology/_ontology_semantic.html`
+- `src/front/templates/ontology.html`
+- `src/front/static/global/css/ontology.css`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `src/front/static/ontology/js/ontology-init.js`
+- `src/front/static/ontology/js/ontology-entities.js`
+- `src/front/static/ontology/js/ontology-relationships.js`
+- `tests/units/api/test_ui_rendering.py`
+- `tests/units/front/test_ontology_split_panel_layout.py`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `tests/units/front/test_sidebar_content_stretch_contract.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13823 passed, 338 skipped, 8 deselected, 1 xfailed (80.30s).

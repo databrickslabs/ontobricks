@@ -247,11 +247,11 @@ let panelStartWidth = 420;
  */
 function getOrCreateDetailPanel() {
     // Find the active section that supports detail panel
-    let activeSection = document.querySelector('#map-section.active, #entities-section.active, #relationships-section.active');
+    let activeSection = document.querySelector('#map-section.active, #semantic-section.active');
     
     // Fallback: check for visible sections by computed style
     if (!activeSection) {
-        const sections = ['map-section', 'entities-section', 'relationships-section'];
+        const sections = ['map-section', 'semantic-section'];
         for (const id of sections) {
             const section = document.getElementById(id);
             if (section) {
@@ -277,12 +277,16 @@ function getOrCreateDetailPanel() {
     // The panel is a sibling of the content pane, not a child of it, so the
     // Designer hosts it on the wrapper rather than on the canvas itself.
     const containerMap = {
-        'map-section': 'ontology-map-wrapper',
-        'entities-section': 'ontology-entities-container',
-        'relationships-section': 'ontology-relationships-container'
+        'map-section': 'ontology-map-wrapper'
     };
+    let containerId = containerMap[activeSection.id] || null;
+    if (activeSection.id === 'semantic-section') {
+        const relPane = document.getElementById('semantic-pane-relationships');
+        containerId = (relPane && relPane.classList.contains('active'))
+            ? 'ontology-relationships-container'
+            : 'ontology-entities-container';
+    }
     
-    const containerId = containerMap[activeSection.id];
     if (containerId) {
         const container = document.getElementById(containerId);
         if (container) {
@@ -290,6 +294,7 @@ function getOrCreateDetailPanel() {
             console.log('[SharedPanel] Using', containerId, 'as panel container');
         }
     }
+    sharedPanelCurrentSection = panelContainer;
     
     // Check if panel already exists in this container
     let panel = panelContainer.querySelector('.shared-detail-panel');

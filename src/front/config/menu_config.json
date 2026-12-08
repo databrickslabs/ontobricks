@@ -267,22 +267,12 @@
                             "help_doc": "user-guide"
                         },
                         {
-                            "id": "entities",
-                            "label": "Entities",
+                            "id": "semantic",
+                            "label": "Semantic",
                             "icon": "bi-list-nested",
                             "default": false,
                             "requires": null,
-                            "description": "Create and edit entity types and their attributes.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
-                            "id": "relationships",
-                            "label": "Relationships",
-                            "icon": "bi-arrow-left-right",
-                            "default": false,
-                            "requires": null,
-                            "description": "Define how entities connect to each other.",
+                            "description": "Create and edit entity types, attributes, and how entities connect to each other.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         },

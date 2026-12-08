@@ -14,7 +14,25 @@ function updateClassesList() {
 }
 
 /**
- * Build and render the class hierarchy tree
+ * Resolve the current (local) context label for Semantic grouping.
+ */
+function getSemanticLocalContextName() {
+    return (OntologyState.config && (OntologyState.config.domainName || OntologyState.config.name))
+        || 'Current Context';
+}
+
+/**
+ * Resolve the context name for an entity (local context or virtual source context).
+ */
+function getEntityContextName(cls) {
+    if (cls && cls.importedFrom && cls.importedFrom.domain) {
+        return cls.importedFrom.domain;
+    }
+    return getSemanticLocalContextName();
+}
+
+/**
+ * Build and render the class hierarchy tree grouped by context (1st level)
  */
 function updateClassHierarchyTree() {
     const container = document.getElementById('classHierarchyTree');
@@ -26,12 +44,53 @@ function updateClassHierarchyTree() {
         container.innerHTML = '<div class="text-muted small">No entities defined yet</div>';
         return;
     }
-    
-    // Build hierarchy structure
-    const hierarchy = buildClassHierarchy(classes);
-    
-    // Render tree
-    container.innerHTML = renderHierarchyTree(hierarchy, 0);
+
+    const localContext = getSemanticLocalContextName();
+    const groups = new Map();
+    classes.forEach(cls => {
+        const ctx = getEntityContextName(cls);
+        if (!groups.has(ctx)) groups.set(ctx, []);
+        groups.get(ctx).push(cls);
+    });
+
+    const sortedContexts = Array.from(groups.keys()).sort((a, b) => {
+        if (a === localContext && b !== localContext) return -1;
+        if (b === localContext && a !== localContext) return 1;
+        return a.localeCompare(b);
+    });
+
+    const esc = (typeof escapeHtml === 'function')
+        ? escapeHtml
+        : (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    let html = '<ul class="class-hierarchy-list root-level">';
+    sortedContexts.forEach(ctx => {
+        const ctxClasses = groups.get(ctx);
+        const isExternal = ctx !== localContext;
+        const hierarchy = buildClassHierarchy(ctxClasses);
+        const childrenHtml = renderHierarchyTree(hierarchy, 1);
+        const ctxIcon = isExternal
+            ? '<i class="bi bi-box-arrow-up-right text-success me-1"></i>'
+            : '<i class="bi bi-folder2-open text-primary me-1"></i>';
+
+        html += `
+            <li class="tree-node has-children semantic-context-group" data-context-name="${esc(ctx)}">
+                <div class="tree-node-content">
+                    <button type="button" class="tree-toggle" data-expanded="true" title="Expand/Collapse">
+                        <i class="bi bi-dash-square"></i>
+                    </button>
+                    <span class="tree-node-label fw-semibold" onclick="toggleTreeNode(this.previousElementSibling)">
+                        ${ctxIcon}${esc(ctx)}
+                        <span class="badge bg-secondary badge-sm ms-1">${ctxClasses.length}</span>
+                    </span>
+                </div>
+                <div class="tree-children">${childrenHtml}</div>
+            </li>
+        `;
+    });
+    html += '</ul>';
+
+    container.innerHTML = html;
     
     // Add event listeners to toggle buttons
     container.querySelectorAll('.tree-toggle').forEach(btn => {
@@ -119,7 +178,7 @@ function renderHierarchyTree(nodes, level) {
                 <div class="tree-node-content">
                     ${hasChildren ? 
                         `<button type="button" class="tree-toggle btn btn-sm btn-link p-0" data-expanded="true">
-                            <i class="bi bi-chevron-down"></i>
+                            <i class="bi bi-dash-square"></i>
                         </button>` : 
                         `<span class="tree-spacer"></span>`
                     }
@@ -468,11 +527,11 @@ function toggleTreeNode(toggleBtn) {
     
     if (isExpanded) {
         toggleBtn.dataset.expanded = 'false';
-        toggleBtn.innerHTML = '<i class="bi bi-chevron-right"></i>';
+        toggleBtn.innerHTML = '<i class="bi bi-plus-square"></i>';
         if (childrenContainer) childrenContainer.style.display = 'none';
     } else {
         toggleBtn.dataset.expanded = 'true';
-        toggleBtn.innerHTML = '<i class="bi bi-chevron-down"></i>';
+        toggleBtn.innerHTML = '<i class="bi bi-dash-square"></i>';
         if (childrenContainer) childrenContainer.style.display = 'block';
     }
 }
@@ -486,7 +545,7 @@ function expandAllClasses() {
     
     container.querySelectorAll('.tree-toggle').forEach(btn => {
         btn.dataset.expanded = 'true';
-        btn.innerHTML = '<i class="bi bi-chevron-down"></i>';
+        btn.innerHTML = '<i class="bi bi-dash-square"></i>';
     });
     
     container.querySelectorAll('.tree-children').forEach(el => {
@@ -503,7 +562,7 @@ function collapseAllClasses() {
     
     container.querySelectorAll('.tree-toggle').forEach(btn => {
         btn.dataset.expanded = 'false';
-        btn.innerHTML = '<i class="bi bi-chevron-right"></i>';
+        btn.innerHTML = '<i class="bi bi-plus-square"></i>';
     });
     
     container.querySelectorAll('.tree-children').forEach(el => {

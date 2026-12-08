@@ -188,18 +188,18 @@ def test_studio_has_view_filter_dropdown():
     )
 
 
-def test_ontology_entities_uses_list_nested_icon():
-    entities = next(
+def test_ontology_semantic_uses_list_nested_icon():
+    semantic = next(
         item
         for group in _menus()["ontology"]["groups"]
         for item in group["items"]
-        if item["id"] == "entities"
+        if item["id"] == "semantic"
     )
-    assert entities["label"] == "Entities"
-    assert entities["icon"] == "bi-list-nested"
+    assert semantic["label"] == "Semantic"
+    assert semantic["icon"] == "bi-list-nested"
     assert (
-        '<i class="bi bi-list-nested me-2"></i>Entities (Hierarchy)'
-        in _ONTOLOGY_ENTITIES.read_text(encoding="utf-8")
+        '<i class="bi bi-list-nested me-2"></i>Semantic'
+        in Path("src/front/templates/partials/ontology/_ontology_semantic.html").read_text(encoding="utf-8")
     )
 
 

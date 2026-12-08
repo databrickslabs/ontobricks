@@ -29,13 +29,53 @@ body.ontology-page {
 }
 
 /* ==========================================================================
-   Entities & Relationships Sections - flex column so the card fills
-   remaining space after the section-header automatically.
+   Semantic Section (Entities & Relationships tabs) - flex column so the card
+   fills remaining space after the section-header automatically.
    ========================================================================== */
 
-#entities-section.active,
-#relationships-section.active {
+#semantic-section.active {
     display: flex !important;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+#semantic-section > .content-section {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+#semantic-section .ob-ontology-panel-card {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+#semantic-section .ob-ontology-panel-card-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+#semanticTabContent.ob-semantic-tab-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    padding-top: 0.75rem;
+}
+
+#semantic-pane-entities.active,
+#semantic-pane-relationships.active {
+    display: flex;
     flex-direction: column;
     flex: 1 1 0;
     min-height: 0;
@@ -190,10 +230,11 @@ body.ontology-page {
     margin-bottom: 0;
 }
 
-.class-hierarchy-list:not(.root-level) {
-    padding-left: 1.5rem;
+.class-hierarchy-list:not(.root-level),
+.relationship-list:not(.root-level) {
+    padding-left: 0.85rem;
     border-left: 1px dashed #dee2e6;
-    margin-left: 0.5rem;
+    margin-left: 0.35rem;
 }
 
 .tree-node {
@@ -214,8 +255,11 @@ body.ontology-page {
 }
 
 .tree-toggle {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -229,12 +273,12 @@ body.ontology-page {
 }
 
 .tree-toggle i {
-    font-size: 0.75rem;
+    font-size: 0.8rem;
     transition: transform 0.15s ease;
 }
 
 .tree-spacer {
-    width: 20px;
+    width: 12px;
     display: inline-block;
     flex-shrink: 0;
 }
@@ -479,8 +523,7 @@ body.ontology-page {
 }
 
 @media (max-width: 768px) {
-    #entities-section.active,
-    #relationships-section.active {
+    #semantic-section.active {
         flex: none;
         overflow: visible;
     }

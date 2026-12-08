@@ -253,7 +253,7 @@ def test_designer_entities_and_relationships_use_the_shared_flex_height():
     ontology = _read(ONTOLOGY_CSS)
     sidebar = _read(SIDEBAR_LAYOUT_CSS)
 
-    for selector in ("#entities-section.active", "#relationships-section.active"):
+    for selector in ("#semantic-section.active",):
         block = _block(ontology, selector)
         assert _declaration(block, "height") is None, (
             f"{selector} must inherit the shared flex height"
