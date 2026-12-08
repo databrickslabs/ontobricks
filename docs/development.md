@@ -154,7 +154,7 @@ No front-end library is vendored. The former OntoViz editor was removed in
 - Entity creation from the canvas context menu (opens the entity panel)
 - Relationship and inheritance creation by connection mode (right-click an entity, click the target)
 - Business View filter, entity groups (collapse/expand), multi-select and entity search
-- **Import entity** from another context (copy or virtual — `ontology-entity-import.js`)
+- **+ Entity** (import) from another context (copy or virtual — `ontology-entity-import.js`)
 - Zoom, pan, auto-layout, dot grid, and debounced layout auto-save
 
 ---
@@ -1401,7 +1401,7 @@ Virtual entities (reference classes) span these modules:
 
 | Module | Role |
 |--------|------|
-| `back/objects/ontology/EntityImport.py` | Studio **Import entity**: catalog, copy / link (`import_entities`), `unlink_reference` |
+| `back/objects/ontology/EntityImport.py` | Studio **+ Entity** import: catalog, copy / link (`import_entities`), `unlink_reference` |
 | `back/objects/ontology/ReferenceClass.py` | Guards and helpers: `refuse_entity_mapping`, `refuse_edit`, `endpoint_check`, `for_instance_iri`, Auto-Map `virtual_entities` hint |
 | `back/objects/ontology/ClassModel.py` | `PROVENANCE_FIELDS` (`importedFrom`, `reference`) preserved on class edits |
 | `back/core/w3c/r2rml/InstanceIdentity.py` | `instance_segment` — class segment minted in instance IRIs (also drives the `hierarchy` identity scope) |

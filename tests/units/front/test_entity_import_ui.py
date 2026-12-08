@@ -93,7 +93,8 @@ def test_studio_header_has_edit_only_import_button():
     assert 'id="mapImportEntity"' in html
     idx = html.index('id="mapImportEntity"')
     assert "ontology-edit-btn" in html[idx - 200 : idx]
-    assert "Import entity" in html
+    assert 'bi-plus-lg me-1"></i> Entity' in html
+    assert "Import entity" not in html
 
 
 def test_modal_partial_and_script_are_included():

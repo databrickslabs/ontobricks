@@ -307,7 +307,7 @@ Implementation: `OntologyRdfExtras` (`CONSUMED_PREDICATES` +
   minted OWL `name`, and unique normalized labels.
 - **Industry import** (FIBO / CDISC / IOF / FHIR) goes through the same
   parser; conflict merge keys are **URI then name**.
-- **Cross-context import** (Studio → **Import entity**) keeps source IRIs
+- **Cross-context import** (Studio → **+ Entity**) keeps source IRIs
   (rename rewrites the local name under the source namespace), keeps the
   existing entity on a name collision unless you pick **Rename** or
   **Virtual**, keeps attributes/icon/description/parent, records

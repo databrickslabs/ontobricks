@@ -111,3 +111,29 @@ Virtual entities in Ontology Studio are pinned to a specific version of their so
 
 ## Test Result
 `uv run --frozen pytest -q -m "not scenario"` — 13826 passed, 338 skipped, 8 deselected, 1 xfailed (88.69s).
+
+---
+
+# Studio Toolbar: "Import entity" Renamed to "+ Entity"
+
+## Context
+The Studio header button that imports entities from another context was labelled "Import entity" with a box-arrow icon. It is now labelled "Entity" with a plus icon, matching the "+" action it performs. Help content and documentation that named the button are updated to match.
+
+## Changes
+1. `src/front/templates/partials/ontology/_ontology_map.html`: button label changed to `Entity`, icon changed from `bi-box-arrow-in-down` to `bi-plus-lg`.
+2. `src/front/templates/partials/layout/help_modal.html`: three in-app help references to the button now read `+ Entity`.
+3. `docs/user-guide.md`, `docs/architecture.md`, `docs/api.md`, `docs/development.md`, `docs/advanced_features.md`: references to the button renamed to `+ Entity`.
+4. `tests/units/front/test_entity_import_ui.py`: toolbar assertion now checks the `bi-plus-lg` icon and `Entity` label.
+
+## Modified Files
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_entity_import_ui.py`
+- `docs/user-guide.md`
+- `docs/architecture.md`
+- `docs/api.md`
+- `docs/development.md`
+- `docs/advanced_features.md`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13826 passed, 338 skipped, 8 deselected, 1 xfailed (~84s).
