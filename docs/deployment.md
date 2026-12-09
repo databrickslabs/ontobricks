@@ -631,7 +631,9 @@ DEFAULT_DEPLOY_SP_CLIENT_SECRET_KEY="deploy-sp-client-secret"
 `scripts/deploy.sh` reads both values with your CLI profile, then exports
 `DATABRICKS_HOST` / `DATABRICKS_CLIENT_ID` / `DATABRICKS_CLIENT_SECRET`
 (`DATABRICKS_AUTH_TYPE=oauth-m2m`) so the bundle deploy, bootstrap scripts
-and SDK calls all run as the SP. The SP becomes the apps' owner; your user is
+and SDK calls all run as the SP. The CLI is pointed at a temporary, empty
+`DATABRICKS_CONFIG_FILE` so `~/.databrickscfg` cannot mix in other
+credentials; it is deleted when the deploy exits. The SP becomes the apps' owner; your user is
 passed as `--var=app_manager_user` and keeps **CAN MANAGE** on both apps and
 the job failure e-mails.
 

@@ -120,3 +120,40 @@ class TestAuthenticatedIndexUrl:
     def test_credentials_are_inserted_and_escaped(self, helper):
         url = helper.authenticated_index_url("https://repo.example.com:8443/api/pypi/simple", "me@corp", "t/k:n")
         assert url == "https://me%40corp:t%2Fk%3An@repo.example.com:8443/api/pypi/simple"
+
+
+class TestSecretScopeKeyCheck:
+    """deploy.sh matches repository secret keys exactly, not as JSON substrings."""
+
+    @pytest.fixture(scope="class")
+    def helper(self) -> str:
+        body = (ROOT / "scripts" / "deploy.sh").read_text()
+        match = re.search(r"^_secret_scope_has_key\(\) \{\n.*?^\}\n", body, re.M | re.S)
+        assert match, "_secret_scope_has_key() not found in deploy.sh"
+        return match.group(0)
+
+    def _has(self, helper: str, payload: str, key: str) -> bool:
+        result = _bash(f"{helper}printf '%s' \"$PAYLOAD\" | _secret_scope_has_key \"$KEY\"", PAYLOAD=payload, KEY=key)
+        return result.returncode == 0
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            '[{"key": "pypi-token", "last_updated_timestamp": 1}]',
+            '{"secrets": [{"key": "pypi-token"}]}',
+        ],
+    )
+    def test_listed_key_is_found(self, helper, payload):
+        assert self._has(helper, payload, "pypi-token")
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            '[{"key": "other", "comment": "pypi-token"}]',
+            '[{"key": "pypi-token-old"}]',
+            "[]",
+            "not json",
+        ],
+    )
+    def test_key_named_only_elsewhere_is_not_found(self, helper, payload):
+        assert not self._has(helper, payload, "pypi-token")

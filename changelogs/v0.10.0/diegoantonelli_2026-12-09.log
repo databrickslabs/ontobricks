@@ -75,3 +75,40 @@ Modified files:
 - tests/units/scripts/test_warehouse_binding.py
 
 Tests: pytest -q -m "not scenario" → 13543 passed, 0 failed in 1024s
+
+================================================================================
+## Review fixups: deploy exit cleanup, exact secret-key check, run-as id check
+================================================================================
+
+Context: PR review of the enterprise deploy options.
+
+Changes:
+
+1. scripts/deploy.sh
+   One `_cleanup` EXIT trap, registered at startup, replaces the conditional
+   `trap _restore_uv_locks EXIT`: it restores uv.lock only when this run backed
+   it up (`_UV_LOCKS_BACKED_UP`) and removes the deploy-SP temp CLI config.
+   Repository secret keys are matched exactly by parsing the
+   `list-secrets` JSON (`_secret_scope_has_key`) instead of grepping a
+   substring. With APP_RUN_AS_DEPLOY_SP the SP client id must match
+   `[A-Za-z0-9._-]+` before it is interpolated into JSON / app.yaml.
+2. scripts/_internal/_deploy-sp-auth.sh
+   Records its `mktemp` config in `DEPLOY_SP_CONFIG_FILE`, so cleanup never
+   deletes a user-supplied `DATABRICKS_CONFIG_FILE`.
+3. docs/deployment.md
+   Notes the temp CLI config cleanup.
+4. tests/units/scripts/test_deploy_sp_auth.py, test_pypi_repository.py
+   Cover the single EXIT trap (temp config removed, user config kept, locks
+   restored on failure, stale backups ignored) and exact key matching.
+
+Modified files:
+- changelogs/v0.10.0/diegoantonelli_2026-12-09.log
+- docs/deployment.md
+- scripts/_internal/_deploy-sp-auth.sh
+- scripts/deploy.sh
+- tests/units/scripts/test_deploy_sp_auth.py
+- tests/units/scripts/test_pypi_repository.py
+
+Tests: pytest tests/units/scripts/{test_deploy_sp_auth,test_pypi_repository,
+test_run_as_sp,test_warehouse_binding,test_marketplace_package,
+test_deploy_app_permissions_prestart}.py → 63 passed

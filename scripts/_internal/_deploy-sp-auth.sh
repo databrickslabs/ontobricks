@@ -7,6 +7,7 @@
 # so every later databricks CLI, SDK and child-script call runs as the SP.
 # APP_MANAGER_USER defaults to the profile user so the apps keep a human manager;
 # set it explicitly (DEFAULT_APP_MANAGER_USER) when the profile itself is a service principal.
+# The isolated CLI config is a temp file named in DEPLOY_SP_CONFIG_FILE; the caller removes it.
 #
 # Usage: use_deploy_service_principal <scope> <client-id-key> <client-secret-key>
 
@@ -56,8 +57,9 @@ use_deploy_service_principal() {
 
     unset DATABRICKS_CONFIG_PROFILE DATABRICKS_TOKEN
     # Isolate from ~/.databrickscfg so its DEFAULT profile cannot merge in other credentials.
-    DATABRICKS_CONFIG_FILE="$(mktemp)"
-    export DATABRICKS_CONFIG_FILE
+    # DEPLOY_SP_CONFIG_FILE records the temp file so the caller's EXIT trap removes only it.
+    DEPLOY_SP_CONFIG_FILE="$(mktemp)"
+    export DATABRICKS_CONFIG_FILE="$DEPLOY_SP_CONFIG_FILE"
     export DATABRICKS_HOST="$host"
     export DATABRICKS_CLIENT_ID="$client_id"
     export DATABRICKS_CLIENT_SECRET="$client_secret"

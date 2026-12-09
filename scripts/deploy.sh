@@ -108,10 +108,49 @@ _on_error() {
 }
 trap '_on_error $? $LINENO' ERR
 
+# Single EXIT trap for everything this run creates: the committed uv.lock
+# backups (step 5b) and the temp CLI config of the deploy-SP switch (step 2).
+# Each part only acts on what this run created, so it is safe on any exit.
+_LOCK_BACKUP_DIR=".databricks/pypi-relock"
+_UV_LOCKS_BACKED_UP=false
+DEPLOY_SP_CONFIG_FILE=""
+_restore_uv_locks() {
+    $_UV_LOCKS_BACKED_UP || return 0
+    local f
+    for f in uv.lock src/mcp-server/uv.lock; do
+        [[ -f "${_LOCK_BACKUP_DIR}/${f//\//_}" ]] && mv -f "${_LOCK_BACKUP_DIR}/${f//\//_}" "$f"
+    done
+    _UV_LOCKS_BACKED_UP=false
+    return 0
+}
+_cleanup() {
+    _restore_uv_locks
+    if [[ -n "${DEPLOY_SP_CONFIG_FILE:-}" ]]; then
+        rm -f "$DEPLOY_SP_CONFIG_FILE"
+    fi
+    return 0
+}
+trap _cleanup EXIT
+
 # ── Preflight assertion helpers ─────────────────────────────────────
 require_cmd()  { command -v "$1" >/dev/null 2>&1 || die "Required command not found on PATH: '$1'${2:+ — $2}"; }
 require_file() { [[ -f "$1" ]] || die "Required file missing: $1${2:+ — $2}"; }
 require_var()  { [[ -n "${!1:-}" ]] || die "Required config variable '$1' is empty — set it in ${CONFIG_FILE} (or pass $1=… on the command line)."; }
+
+# Succeeds when the `databricks secrets list-secrets -o json` payload on stdin
+# lists a secret whose key is exactly $1 (no substring matches on other fields).
+_secret_scope_has_key() {
+    python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+if isinstance(data, dict):
+    data = data.get("secrets") or []
+sys.exit(0 if any(isinstance(s, dict) and s.get("key") == sys.argv[1] for s in data) else 1)
+' "$1"
+}
 
 # ── 0. Load configuration ───────────────────────────────────────────
 CONFIG_FILE="scripts/deploy.config.sh"
@@ -316,6 +355,9 @@ if [[ -n "${DEPLOY_SP_SECRET_SCOPE:-}" ]]; then
     ok "OAuth M2M as ${DATABRICKS_CLIENT_ID}; ${APP_MANAGER_USER} keeps CAN_MANAGE on the apps"
     if $RUN_AS_SP; then
         # The apps run as this SP and rely on its existing UC grants (no UC grants are made).
+        # The id is interpolated into JSON payloads and app.yaml, so accept only id characters.
+        [[ "$DATABRICKS_CLIENT_ID" =~ ^[A-Za-z0-9._-]+$ ]] \
+            || die "the deploy SP client id in '${DEPLOY_SP_SECRET_SCOPE}/${DEPLOY_SP_CLIENT_ID_KEY}' has unexpected characters (expected an application id such as a UUID)."
         export APP_RUN_AS_SP_CLIENT_ID="$DATABRICKS_CLIENT_ID"
         info "apps will run as ${APP_RUN_AS_SP_CLIENT_ID} (APP_RUN_AS_DEPLOY_SP=true)"
     fi
@@ -605,7 +647,7 @@ if $PYPI_AUTH; then
     fi
     for _k in "$PYPI_REPOSITORY_USERNAME_KEY" "$PYPI_REPOSITORY_TOKEN_KEY"; do
         [[ -n "$_pypi_keys" ]] || break
-        if printf '%s' "$_pypi_keys" | grep -q "\"${_k}\""; then
+        if printf '%s' "$_pypi_keys" | _secret_scope_has_key "$_k"; then
             ok "repository secret '${PYPI_REPOSITORY_SECRET_SCOPE}/${_k}' exists"
         else
             _msg="repository secret '${PYPI_REPOSITORY_SECRET_SCOPE}/${_k}' not found — create it: databricks secrets put-secret ${PYPI_REPOSITORY_SECRET_SCOPE} ${_k}"
@@ -743,15 +785,7 @@ fi
 # ── 5b. Private package repository ─────────────────────────────────────
 # `uv run --frozen` downloads the exact URLs in uv.lock, so the uploaded
 # locks must point at the repository. The committed locks are backed up
-# and restored once the bundle is synced (or on any exit).
-_LOCK_BACKUP_DIR=".databricks/pypi-relock"
-_restore_uv_locks() {
-    local f
-    for f in uv.lock src/mcp-server/uv.lock; do
-        [[ -f "${_LOCK_BACKUP_DIR}/${f//\//_}" ]] && mv -f "${_LOCK_BACKUP_DIR}/${f//\//_}" "$f"
-    done
-    return 0
-}
+# and restored once the bundle is synced (or on any exit, via _cleanup).
 if [[ -n "${PYPI_REPOSITORY_URL:-}" ]]; then
     begin_step "Private package repository"
     if $PYPI_AUTH; then
@@ -762,7 +796,7 @@ if [[ -n "${PYPI_REPOSITORY_URL:-}" ]]; then
     mkdir -p "$_LOCK_BACKUP_DIR"
     cp uv.lock "${_LOCK_BACKUP_DIR}/uv.lock"
     cp src/mcp-server/uv.lock "${_LOCK_BACKUP_DIR}/src_mcp-server_uv.lock"
-    trap _restore_uv_locks EXIT
+    _UV_LOCKS_BACKED_UP=true
     PYTHONPATH=src uv run --frozen python scripts/_internal/_pypi-repository.py relock \
         || die "re-locking against ${APP_PYPI_INDEX_URL} failed — check the URL/credentials and that every locked package is available there."
     ok "uv.lock files re-locked against the repository (restored after upload)"
