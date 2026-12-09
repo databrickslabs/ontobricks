@@ -95,3 +95,55 @@ class Builder(GraphBuilder):
         )
 
         return _is_index_row_size_error(exc)
+
+    # -- Lakeflow sync source (snapshot / incremental) -------------------
+    def lakeflow_sync_source(
+        self,
+        client: Any,
+        view_fqn: str,
+        sync_table_mode: str,
+        *,
+        refresh: str = "auto",
+        fingerprint: str = "",
+    ) -> Any:
+        """Source of this build's synced table: the view or ``<view>_cdf``."""
+        from back.core.graphdb.lakebase.LakeflowSyncSource import LakeflowSyncSource
+
+        return LakeflowSyncSource(
+            client, view_fqn, sync_table_mode, refresh=refresh, fingerprint=fingerprint
+        )
+
+    def mapping_fingerprint(self, r2rml_content: str, base_uri: str) -> str:
+        """Fingerprint of the inputs that decide which triples a build produces."""
+        from back.core.graphdb.lakebase.LakeflowSyncSource import LakeflowSyncSource
+
+        return LakeflowSyncSource.fingerprint_of(r2rml_content, base_uri)
+
+    def sync_refresh_plan(
+        self, client: Any, view_fqn: str, sync_table_mode: Any, fingerprint: str
+    ) -> Dict[str, Any]:
+        """Build-dialog payload; ``applicable`` only for the incremental schedule."""
+        from back.core.graphdb.engine_config import (
+            SYNC_REFRESH_AUTO,
+            SYNC_REFRESH_CHOICES,
+        )
+        from back.core.graphdb.lakebase.Base import (
+            SYNC_TABLE_TRIGGERED,
+            normalize_sync_table_mode,
+        )
+        from back.core.graphdb.lakebase.LakeflowSyncSource import (
+            MAX_INCREMENTAL_CHANGE_RATIO,
+            LakeflowSyncSource,
+        )
+
+        mode = normalize_sync_table_mode(sync_table_mode)
+        if mode != SYNC_TABLE_TRIGGERED:
+            return {"applicable": False}
+        source = LakeflowSyncSource(client, view_fqn, mode, fingerprint=fingerprint)
+        return {
+            "applicable": True,
+            "choices": list(SYNC_REFRESH_CHOICES),
+            "recommended": SYNC_REFRESH_AUTO,
+            "auto_full_ratio": MAX_INCREMENTAL_CHANGE_RATIO,
+            **source.last_build_summary(),
+        }

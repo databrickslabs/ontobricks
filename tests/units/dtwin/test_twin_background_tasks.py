@@ -60,11 +60,13 @@ class TestRunBuildTask:
                 "tm", "t1", "dom", "settings", "snap", "h", "tok", "wh",
                 "c.s.v", "g", "r2rml", "http://b/", {"m": 1}, {"o": 1}, {"d": 1},
                 build_kind="api",
+                sync_refresh="incremental",
             )
         pipeline.assert_called_once_with(
             "tm", "t1", "dom", "settings", "snap", "h", "tok", "wh",
             "c.s.v", "g", "r2rml", "http://b/", {"m": 1}, {"o": 1}, {"d": 1},
             build_kind="api",
+            sync_refresh="incremental",
         )
         pipeline.return_value.run.assert_called_once_with()
 

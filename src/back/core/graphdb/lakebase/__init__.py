@@ -2,6 +2,8 @@
 
 from back.core.graphdb.lakebase.Base import (
     DEFAULT_GRAPH_SCHEMA,
+    SYNC_TABLE_SNAPSHOT,
+    SYNC_TABLE_TRIGGERED,
     default_schema,
     normalize_sync_table_mode,
     validate_engine_config_keys,
@@ -27,12 +29,16 @@ except ImportError:  # pragma: no cover
     SimulationStore = None  # type: ignore[misc, assignment]
     SimulationUnion = None  # type: ignore[misc, assignment]
 
+from back.core.graphdb.lakebase.LakeflowSyncSource import LakeflowSyncSource  # noqa: E402
 from back.core.graphdb.lakebase.SyncedTableManager import SyncedTableManager  # noqa: E402
 
 __all__ = [
     "DEFAULT_GRAPH_SCHEMA",
     "LAKEBASE_AVAILABLE",
     "FlatStore",
+    "LakeflowSyncSource",
+    "SYNC_TABLE_SNAPSHOT",
+    "SYNC_TABLE_TRIGGERED",
     "SimulationStore",
     "SimulationUnion",
     "SyncedTableManager",

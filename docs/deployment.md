@@ -1621,7 +1621,7 @@ The Delta view is created by R2RML on a Databricks [SQL Warehouse](https://docs.
 
 Two write modes are available. **Settings → Lakebase** proposes Managed sync; omitted `sync_mode` still means `app_managed` at runtime:
 
-- `managed_synced` (Settings proposal): Databricks Lakeflow Snapshot-syncs a Postgres table from the R2RML view (`SyncedTableManager.ensure` + `trigger_and_wait`). Triggered/Continuous are not available (the view has no CDF). A writable companion table absorbs reasoning / cohort writes; readers see both via a UNION view.
+- `managed_synced` (Settings proposal): Databricks Lakeflow syncs a Postgres table from the R2RML view (`SyncedTableManager.ensure` + `trigger_and_wait`), either as a full Snapshot per build or Incremental (`sync_table_mode: triggered`, from a Change Data Feed copy `<view>_cdf`). A writable companion table absorbs reasoning / cohort writes; readers see both via a UNION view.
 - `app_managed` (runtime fallback when the key is omitted): the FastAPI app streams R2RML rows in `fetchmany` batches and ingests via `COPY FROM STDIN` + `INSERT … ON CONFLICT DO NOTHING`.
 
 The `scripts/bootstrap/lakebase-perms.sh` script grants the app SP the required Lakebase / Postgres privileges (`CREATE` on the schema, `INSERT/SELECT/DELETE` on the per-domain tables). Run it once after the bundle is deployed.

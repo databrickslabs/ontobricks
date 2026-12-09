@@ -39,6 +39,9 @@ def _bare_pipeline(**overrides):
     pipe._lakebase_engine_config = {}
     pipe._is_lakebase_synced = False
     pipe.triple_count = 0
+    pipe.sync_refresh = "auto"
+    pipe.r2rml_content = "<r2rml>"
+    pipe.base_uri = "http://example.org/"
     for k, v in overrides.items():
         setattr(pipe, k, v)
     return pipe
@@ -218,6 +221,19 @@ class TestApplyViaSyncedPipeline:
             "count unavailable" in str(call)
             for call in pipe.tm.update_progress.call_args_list
         )
+
+    def test_app_owned_sync_table_is_dropped_before_registration(self):
+        """A leftover app-managed ``_sync`` table must not push ensure() onto a
+        ghost fallback name, which adjacency and asserted reads do not follow."""
+        pipe = self._synced_pipe()
+        calls = MagicMock()
+        calls.attach_mock(pipe.store.drop_app_owned_sync_artifacts_if_present, "drop")
+        calls.attach_mock(pipe._mgr.ensure, "ensure")
+
+        assert pipe._apply_via_synced_pipeline() is True
+
+        names = [c[0] for c in calls.mock_calls if c[0] in ("drop", "ensure")]
+        assert names[:2] == ["drop", "ensure"]
 
     def test_synced_calls_ensure_trigger_and_truncate_companion(self):
         pipe = self._synced_pipe()

@@ -58,6 +58,7 @@ from back.objects.digitaltwin import (
     TwinNeighborTriples,
     TwinOntologyGroups,
     TwinSparqlTranslate,
+    TwinSyncRefreshPlan,
     VirtualAttributeService,
     VirtualEntityService,
 )
@@ -192,6 +193,26 @@ async def get_groups(session_mgr: SessionManager = Depends(get_session_manager))
 # ===========================================
 
 
+@router.get(
+    "/sync/refresh-plan",
+    dependencies=[Depends(require(ROLE_BUILDER, scope="domain"))],
+)
+async def sync_refresh_plan(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Refresh choices for the next build (incremental Lakebase sync only)."""
+    domain = get_domain(session_mgr)
+    plan = await run_blocking(
+        TwinSyncRefreshPlan.for_domain,
+        domain,
+        settings,
+        view_table_fn=effective_view_table,
+        get_credentials=get_triplestore_sql_credentials,
+    )
+    return {"success": True, **plan}
+
+
 @router.post(
     "/sync/start",
     dependencies=[Depends(require(ROLE_BUILDER, scope="domain"))],
@@ -205,12 +226,15 @@ async def start_triplestore_sync(
 
     Always performs a full rebuild. When the graph engine is ``lakebase`` in
     ``managed_synced`` mode, the Lakeflow pipeline handles the data-plane
-    refresh automatically.
+    refresh automatically. ``sync_refresh`` (``auto`` / ``incremental`` /
+    ``full``) picks that refresh when the sync is incremental.
     """
     import threading
+    from back.core.graphdb.engine_config import normalize_sync_refresh
     from back.core.task_manager import get_task_manager
 
-    await request.json()  # consume body (drop_existing / build_mode kept for API compat)
+    body = await request.json() or {}  # drop_existing / build_mode kept for API compat
+    sync_refresh = normalize_sync_refresh(body.get("sync_refresh"))
 
     domain = get_domain(session_mgr)
 
@@ -252,6 +276,7 @@ async def start_triplestore_sync(
             plan.ontology_config,
             plan.delta_cfg,
             build_kind="session",
+            sync_refresh=sync_refresh,
         )
 
     thread = threading.Thread(target=run_sync, daemon=True)

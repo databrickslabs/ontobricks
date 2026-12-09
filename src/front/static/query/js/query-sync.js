@@ -1304,6 +1304,124 @@ function _showSaveBeforeBuildDialog() {
 }
 
 /**
+ * Fetch the refresh hints of an incremental Lakebase sync. Resolves to null
+ * when the dialog does not apply (other engines, Snapshot sync) or the hints
+ * cannot be loaded; the build then runs with the server default (auto).
+ */
+async function _loadSyncRefreshPlan() {
+    try {
+        const resp = await fetch('/dtwin/sync/refresh-plan', { credentials: 'same-origin' });
+        if (!resp.ok) return null;
+        const plan = await resp.json();
+        return (plan && plan.success && plan.applicable) ? plan : null;
+    } catch (err) {
+        console.warn('Build refresh hints unavailable:', err);
+        return null;
+    }
+}
+
+function _syncRefreshHintsHtml(plan) {
+    if (plan.first_load) {
+        return '<li>First incremental build: every triple is copied to Lakebase once.</li>';
+    }
+    const items = [];
+    if (plan.mapping_changed === true) {
+        items.push('<li class="text-warning-emphasis">The ontology or mappings changed since the last build. Many triples may change.</li>');
+    } else if (plan.mapping_changed === false) {
+        items.push('<li>The ontology and mappings are unchanged since the last build.</li>');
+    }
+    const last = plan.last;
+    if (last) {
+        const pct = (100 * (last.ratio || 0)).toFixed(2) + '%';
+        items.push(
+            '<li><span>Last build changed</span> <span class="font-monospace">+'
+            + Number(last.inserted || 0).toLocaleString() + ' / -'
+            + Number(last.deleted || 0).toLocaleString() + ' (' + pct + ')</span></li>'
+        );
+    }
+    return items.join('');
+}
+
+/**
+ * Ask how the Lakebase sync of this build should refresh.
+ * Resolves to 'auto' | 'incremental' | 'full', or 'cancel'.
+ */
+function _showSyncRefreshDialog(plan) {
+    return new Promise(resolve => {
+        const modalId = 'syncRefreshModal';
+        const existing = document.getElementById(modalId);
+        if (existing) existing.remove();
+
+        const option = (value, title, help, checked) => `
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="${modalId}_choice"
+                       id="${modalId}_${value}" value="${value}" ${checked ? 'checked' : ''}>
+                <label class="form-check-label" for="${modalId}_${value}">
+                    <span class="fw-semibold">${title}</span>
+                    <span class="d-block small text-muted">${help}</span>
+                </label>
+            </div>`;
+        const recommended = plan.recommended || 'auto';
+        const html = `
+            <div class="modal fade" id="${modalId}" tabindex="-1" data-bs-backdrop="static">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header bg-primary text-white">
+                            <h5 class="modal-title">
+                                <i class="bi bi-arrow-repeat me-2"></i>Build options
+                            </h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                        </div>
+                        <div class="modal-body">
+                            <ul class="small mb-3 ps-3">${_syncRefreshHintsHtml(plan)}</ul>
+                            <div class="fw-semibold small mb-2">Lakebase sync</div>
+                            ${option('auto', 'Auto (recommended)',
+                                'Count the changes first: incremental unless about half of the triples changed, full otherwise.',
+                                recommended === 'auto')}
+                            ${option('incremental', 'Incremental',
+                                'Send only the added and removed triples.',
+                                recommended === 'incremental')}
+                            ${option('full', 'Full',
+                                'Recopy every triple. Best when the ontology or base URI changed broadly.',
+                                recommended === 'full')}
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"
+                                    id="${modalId}_cancel">Cancel</button>
+                            <button type="button" class="btn btn-primary" id="${modalId}_start">
+                                <i class="bi bi-play-fill me-1"></i>Start build
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+
+        document.body.insertAdjacentHTML('beforeend', html);
+        const modalEl = document.getElementById(modalId);
+        const modal = new bootstrap.Modal(modalEl);
+
+        let resolved = false;
+        function done(result) {
+            if (resolved) return;
+            resolved = true;
+            modal.hide();
+            resolve(result);
+        }
+        document.getElementById(modalId + '_cancel').addEventListener('click', () => done('cancel'));
+        document.getElementById(modalId + '_start').addEventListener('click', () => {
+            const picked = modalEl.querySelector(`input[name="${modalId}_choice"]:checked`);
+            done(picked ? picked.value : 'auto');
+        });
+        modalEl.addEventListener('hidden.bs.modal', () => {
+            done('cancel');
+            modalEl.remove();
+        });
+
+        modal.show();
+    });
+}
+
+/**
  * Start the synchronization process. Editable versions are saved first;
  * frozen versions build directly from their persisted design.
  */
@@ -1346,6 +1464,13 @@ async function startTripleStoreSync() {
         }
     }
 
+    let syncRefresh = 'auto';
+    const refreshPlan = await _loadSyncRefreshPlan();
+    if (refreshPlan) {
+        syncRefresh = await _showSyncRefreshDialog(refreshPlan);
+        if (syncRefresh === 'cancel') return;
+    }
+
     // Disable button and menus
     const btn = document.getElementById('syncStartBtn');
     if (btn) btn.disabled = true;
@@ -1364,7 +1489,7 @@ async function startTripleStoreSync() {
         const response = await fetch('/dtwin/sync/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({}),
+            body: JSON.stringify({ sync_refresh: syncRefresh }),
             credentials: 'same-origin'
         });
 

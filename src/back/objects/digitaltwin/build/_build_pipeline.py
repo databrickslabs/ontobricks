@@ -227,6 +227,7 @@ class _BuildPipeline:
         delta_cfg: dict,
         *,
         build_kind: str = "session",
+        sync_refresh: str = "auto",
     ) -> None:
         self.tm = tm
         self.task_id = task_id
@@ -244,6 +245,7 @@ class _BuildPipeline:
         self.ontology_config = ontology_config
         self.delta_cfg = delta_cfg
         self.build_kind = build_kind
+        self.sync_refresh = sync_refresh
 
         self.is_api = build_kind == "api"
         self.start_time = time.time()
@@ -1074,20 +1076,23 @@ class _BuildPipeline:
             t_step = time.time()
             if not self._ensure_lakeflow_source_view():
                 return False
-            logger.debug(
-                "[DT-BUILD %s] step 3/7: registering synced table %s "
-                "(source=%s sync_mode=%s)",
-                self.task_id,
-                synced_uc,
+            # Free the ``_sync`` name first: a table left by an app-managed
+            # build would push the registration onto a ghost fallback name.
+            if self.store.drop_app_owned_sync_artifacts_if_present(self.graph_name):
+                logger.info(
+                    "[DT-BUILD %s] removed app-owned _sync artifacts for %s "
+                    "before Lakeflow sync",
+                    self.task_id,
+                    self.graph_name,
+                )
+            sync_source = builder.lakeflow_sync_source(
+                self.source_client,
                 self.view_table,
                 self.store.sync_table_mode,
+                refresh=self.sync_refresh,
+                fingerprint=builder.mapping_fingerprint(self.r2rml_content, self.base_uri),
             )
-            _synced_obj = mgr.ensure(
-                synced_uc,
-                source_table_full_name=self.view_table,
-                primary_key_columns=builder.lakeflow_primary_key(),
-                sync_mode=self.store.sync_table_mode,
-            )
+            _synced_obj = sync_source.register(mgr, synced_uc)
             # ensure() may have used a fallback name (ghost control-plane state);
             # extract the actual UC FQN from the returned object so downstream
             # steps (trigger_and_wait, ensure_synced_union_view) use the right name.
@@ -1163,13 +1168,6 @@ class _BuildPipeline:
         _adv()  # → "Syncing data from Delta (Lakeflow)"
 
         # Step 5 — trigger Lakeflow snapshot and wait for ONLINE.
-        if self.store.drop_app_owned_sync_artifacts_if_present(self.graph_name):
-            logger.info(
-                "[DT-BUILD %s] removed app-owned _sync artifacts for %s "
-                "before Lakeflow sync",
-                self.task_id,
-                self.graph_name,
-            )
         logger.debug(
             "[DT-BUILD %s] step 5/7: triggering Lakeflow sync for %s " "(timeout=%ss)",
             self.task_id,
@@ -1197,7 +1195,7 @@ class _BuildPipeline:
                 self.tm.update_progress(
                     self.task_id,
                     58,
-                    f"Lakebase sync — {label}",
+                    f"Lakebase sync ({sync_source.refresh_label}) — {label}",
                 )
 
         t_sync = time.time()
@@ -1205,6 +1203,7 @@ class _BuildPipeline:
             state = mgr.trigger_and_wait(
                 actual_synced_uc,
                 timeout_s=self.store.sync_timeout_s,
+                full_refresh=sync_source.full_refresh,
                 cancel_check=self._is_cancelled,
                 on_state_change=_on_sync_state,
             )
