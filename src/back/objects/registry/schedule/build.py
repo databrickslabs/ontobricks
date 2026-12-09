@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional
 
 from back.core.errors import InfrastructureError, ValidationError
 from back.core.logging import get_logger
-from shared.config.constants import DEFAULT_GRAPH_NAME
+from shared.config.constants import DEFAULT_BASE_URI, DEFAULT_GRAPH_NAME
 
 from back.objects.registry.schedule.RunOutcome import RunOutcome
 from back.objects.registry.schedule.TaskContext import TaskContext
@@ -312,6 +312,9 @@ def run(ctx: TaskContext) -> RunOutcome:
     domain = ctx.domain
     version = ctx.loaded_version
 
+    if _is_lakehouse_domain(domain, ctx.settings):
+        return _run_lakehouse_build(ctx, start)
+
     ctx.progress(10, "Generating SQL from R2RML mappings...")
     sql_text, view_table, graph_name, _base_uri, ent_mappings, rel_mappings = (
         _generate_sql_from_r2rml(domain, domain_name)
@@ -390,6 +393,78 @@ def run(ctx: TaskContext) -> RunOutcome:
     )
 
 
+def _is_lakehouse_domain(domain: Any, settings: Any) -> bool:
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+    return GraphDBFactory._resolve_triple_store_backend(domain, settings) == "databricks"
+
+
+def _run_lakehouse_build(ctx: TaskContext, start: float) -> RunOutcome:
+    """Build a Lakehouse (Delta) domain with the pipeline the UI uses.
+
+    The generic flow in :func:`run` writes a bare ``<Domain>_V<n>`` table,
+    which Unity Catalog resolves against ``<default catalog>.default``; the
+    Lakehouse pipeline writes the fully qualified ``…_data`` / ``…_graph``
+    relations instead. It owns the task lifecycle and the build-run trace.
+    """
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+    from back.core.helpers import (
+        effective_databricks_table,
+        effective_view_table,
+        get_triplestore_sql_credentials,
+    )
+    from back.core.task_manager import TaskStatus
+
+    domain = ctx.domain
+    domain.ensure_generated_content()
+    r2rml_content = domain.get_r2rml()
+    if not r2rml_content:
+        raise ValidationError("No R2RML mapping available")
+    host, token, warehouse_id = get_triplestore_sql_credentials(domain, ctx.settings)
+    if not warehouse_id:
+        raise InfrastructureError("No SQL warehouse configured")
+    view_table = effective_view_table(domain)
+    data_table = effective_databricks_table(domain, ctx.settings)
+    ctx.scratch.update(
+        {"view_table": view_table, "graph_name": data_table, "build_recorded": True}
+    )
+
+    GraphDBFactory.get_builder(
+        domain, ctx.settings, engine="delta"
+    ).run_triplestore_build(
+        tm=ctx.tm,
+        task_id=ctx.task_id,
+        domain_snap=ctx.snapshot,
+        host=host or ctx.host,
+        token=token or ctx.token,
+        warehouse_id=warehouse_id,
+        view_table=view_table,
+        data_table=data_table,
+        r2rml_content=r2rml_content,
+        mapping_config=domain.assignment,
+        ontology_config=domain.ontology,
+        base_uri=domain.ontology.get("base_uri", DEFAULT_BASE_URI),
+        build_kind="scheduled",
+    )
+
+    task = ctx.tm.get_task(ctx.task_id)
+    if task is None or task.status != TaskStatus.COMPLETED:
+        reason = (task.error or task.message) if task else ""
+        raise InfrastructureError(reason or "Lakehouse build failed")
+
+    result = task.result if isinstance(task.result, dict) else {}
+    triple_count = int(result.get("triple_count", 0) or 0)
+    _persist_domain_metadata(
+        ctx.registry_service, domain, ctx.loaded_version, ctx.run_ts, ctx.domain_name
+    )
+    return RunOutcome(
+        status="success",
+        message=task.message or f"Built {triple_count} triples",
+        count=triple_count,
+        task_result={**result, "duration_seconds": time.time() - start},
+    )
+
+
 def on_finish(ctx: TaskContext, outcome: RunOutcome, duration_s: float) -> None:
     """Append the build-run trace row that powers the Runs pages.
 
@@ -398,7 +473,7 @@ def on_finish(ctx: TaskContext, outcome: RunOutcome, duration_s: float) -> None:
     reads. Best-effort — a build must never fail because tracing did not
     land.
     """
-    if ctx._svc is None:
+    if ctx._svc is None or ctx.scratch.get("build_recorded"):
         return
     try:
         from back.objects.digitaltwin.build._build_pipeline import step_times_from_task

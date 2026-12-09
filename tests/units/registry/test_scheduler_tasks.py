@@ -239,6 +239,89 @@ class TestReasoningExecutor:
         run_inference.assert_not_called()
 
 
+class TestBuildExecutor:
+    """A Lakehouse domain must never reach the generic graph-store write,
+    which targets a bare ``<Domain>_V<n>`` table (UC ``<catalog>.default``)."""
+
+    @staticmethod
+    def _lakehouse_ctx(task):
+        domain = SimpleNamespace(
+            ensure_generated_content=lambda: None,
+            get_r2rml=lambda: "@prefix rr: <http://www.w3.org/ns/r2rml#> .",
+            assignment={"entities": []},
+            ontology={"base_uri": "https://example.com/acme#"},
+        )
+        tm = MagicMock()
+        tm.get_task.return_value = task
+        store = MagicMock()
+        return _ctx(
+            task_type="build",
+            domain=domain,
+            loaded_version="1",
+            run_ts="2026-11-19T00:00:00Z",
+            host="h",
+            token="t",
+            scratch={},
+            registry_service=MagicMock(),
+            graph_store=store,
+            tm=tm,
+        ), store
+
+    def _run(self, ctx):
+        from back.objects.registry.schedule import build
+
+        with patch(
+            "back.core.graphdb.GraphDBFactory.GraphDBFactory._resolve_triple_store_backend",
+            return_value="databricks",
+        ), patch(
+            "back.core.graphdb.GraphDBFactory.GraphDBFactory.get_builder"
+        ) as get_builder, patch(
+            "back.core.helpers.get_triplestore_sql_credentials",
+            return_value=("h", "t", "wh-1"),
+        ), patch(
+            "back.core.helpers.effective_view_table", return_value="cat.sch.ts_acme_V1"
+        ), patch(
+            "back.core.helpers.effective_databricks_table",
+            return_value="cat.sch.acme_v1_data",
+        ), patch.object(build, "_persist_domain_metadata") as persist:
+            try:
+                outcome = build.run(ctx)
+            except Exception as exc:  # noqa: BLE001
+                outcome = exc
+        return outcome, get_builder, persist
+
+    def test_lakehouse_domain_uses_the_delta_builder_with_qualified_tables(self):
+        task = SimpleNamespace(
+            status=TaskStatus.COMPLETED,
+            result={"triple_count": 42},
+            message="Built 42 triples",
+            error=None,
+        )
+        ctx, store = self._lakehouse_ctx(task)
+        outcome, get_builder, persist = self._run(ctx)
+
+        assert get_builder.call_args.kwargs["engine"] == "delta"
+        kwargs = get_builder.return_value.run_triplestore_build.call_args.kwargs
+        assert kwargs["data_table"] == "cat.sch.acme_v1_data"
+        assert kwargs["view_table"] == "cat.sch.ts_acme_V1"
+        assert kwargs["build_kind"] == "scheduled"
+        store.reset_for_rebuild.assert_not_called()
+        assert outcome.status == "success" and outcome.count == 42
+        assert ctx.scratch["build_recorded"] is True
+        persist.assert_called_once()
+
+    def test_failed_lakehouse_build_raises_its_error_and_skips_metadata(self):
+        task = SimpleNamespace(
+            status=TaskStatus.FAILED, result=None, message="", error="VIEW failed"
+        )
+        ctx, _ = self._lakehouse_ctx(task)
+        outcome, _, persist = self._run(ctx)
+
+        assert isinstance(outcome, InfrastructureError)
+        assert "VIEW failed" in str(outcome)
+        persist.assert_not_called()
+
+
 class TestCacheRefreshExecutor:
     def test_lakebase_rebuilds_the_selected_graph(self):
         from back.objects.registry.schedule import cache_refresh

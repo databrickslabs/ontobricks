@@ -1,0 +1,30 @@
+================================================================================
+## Run scheduled Lakehouse builds through the Delta builder
+================================================================================
+
+Context: A scheduled Build on a Lakehouse (triple_store_backend=databricks)
+domain went through the generic graph-store flow, which writes a bare
+`<Domain>_V<n>` table. Unity Catalog resolves that against
+`<default catalog>.default`, so the job failed (or wrote to the wrong schema)
+while the same domain built fine from the UI. Scheduled builds now use the
+same Delta builder as the UI, writing the fully qualified `…_data` / `…_graph`
+relations.
+
+Changes:
+
+1. src/back/objects/registry/schedule/build.py
+   Lakehouse domains branch to `_run_lakehouse_build`, which calls
+   `GraphDBFactory.get_builder(..., engine="delta").run_triplestore_build`
+   with `build_kind="scheduled"`, surfaces the task error on failure and
+   stamps `last_build` on success. `on_finish` skips its build-run trace
+   when the pipeline already recorded one.
+2. tests/units/registry/test_scheduler_tasks.py
+   New `TestBuildExecutor`: Lakehouse domains use the Delta builder with
+   qualified tables and never touch the generic store; a failed build raises
+   its error and skips the metadata stamp.
+
+Modified files:
+- src/back/objects/registry/schedule/build.py
+- tests/units/registry/test_scheduler_tasks.py
+
+Tests: pytest -q tests/units/registry/test_scheduler_tasks.py → 36 passed, 0 failed
