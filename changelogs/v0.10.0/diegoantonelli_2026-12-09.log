@@ -28,3 +28,33 @@ Modified files:
 - tests/units/registry/test_scheduler_tasks.py
 
 Tests: pytest -q tests/units/registry/test_scheduler_tasks.py → 36 passed, 0 failed
+
+================================================================================
+## Review fixup: scheduler harness leaves a task the run already closed
+================================================================================
+
+Context: PR review asked whether the scheduler harness completing / failing
+the task again after the Delta builder closed it was safe. It was (the
+TaskManager ignores a terminal task) but it logged a misleading
+"complete_task ignored" / "fail_task ignored" warning on every scheduled
+Lakehouse build.
+
+Changes:
+
+1. src/back/objects/registry/schedule/BuildScheduler.py
+   `_run_scheduled_task` skips the TaskManager update when the task is
+   already COMPLETED / FAILED / CANCELLED (`_task_already_finished`). This
+   also covers delegating types, replacing their dedicated branch.
+2. src/back/objects/registry/schedule/build.py
+   `_run_lakehouse_build` no longer builds an unused `task_result`.
+3. tests/units/registry/test_scheduler_tasks.py
+   New `TestLakehouseBuildHandoff` drives `_run_scheduled_task` +
+   `_run_lakehouse_build` on a real TaskManager: the builder's result, error
+   and `completed_at` are kept and the task is closed exactly once.
+
+Modified files:
+- src/back/objects/registry/schedule/BuildScheduler.py
+- src/back/objects/registry/schedule/build.py
+- tests/units/registry/test_scheduler_tasks.py
+
+Tests: pytest -q tests/units/registry → 899 passed, 0 failed

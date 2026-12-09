@@ -615,3 +615,71 @@ class TestHarness:
         _key, outcome, _duration = h.fire()
 
         assert outcome.status == "success"
+
+
+class TestLakehouseBuildHandoff:
+    """The Delta builder closes the TaskManager task itself; the harness
+    must keep its result rather than completing or failing it again."""
+
+    def _fire(self, monkeypatch, *, fail: bool):
+        from back.core.task_manager import get_task_manager
+        from back.objects.registry.schedule import build
+
+        tm = get_task_manager()
+        monkeypatch.setattr(tm, "complete_task", MagicMock(wraps=tm.complete_task))
+        monkeypatch.setattr(tm, "fail_task", MagicMock(wraps=tm.fail_task))
+        seen = {}
+
+        def _builder_run(**kw):
+            if fail:
+                kw["tm"].fail_task(kw["task_id"], "VIEW failed")
+            else:
+                kw["tm"].complete_task(
+                    kw["task_id"], result={"triple_count": 42}, message="Built 42 triples"
+                )
+            seen["task_id"] = kw["task_id"]
+            seen["completed_at"] = kw["tm"].get_task(kw["task_id"]).completed_at
+
+        def _run(ctx):
+            ctx._domain = TestBuildExecutor._lakehouse_ctx(None)[0].domain
+            ctx._loaded_version = "1"
+            ctx._snapshot = MagicMock()
+            ctx._svc = MagicMock()
+            return build._run_lakehouse_build(ctx)
+
+        h = _Harness(monkeypatch, _run)
+        h.tm = tm
+        with patch(
+            "back.core.graphdb.GraphDBFactory.GraphDBFactory.get_builder"
+        ) as get_builder, patch(
+            "back.core.helpers.get_triplestore_sql_credentials",
+            return_value=("h", "t", "wh-1"),
+        ), patch(
+            "back.core.helpers.effective_view_table", return_value="cat.sch.ts_acme_V1"
+        ), patch(
+            "back.core.helpers.effective_databricks_table",
+            return_value="cat.sch.acme_v1_data",
+        ), patch.object(build, "_persist_domain_metadata"):
+            get_builder.return_value.run_triplestore_build.side_effect = _builder_run
+            _key, outcome, _duration = h.fire()
+        return tm, tm.get_task(seen["task_id"]), seen, outcome
+
+    def test_success_keeps_the_builder_result(self, monkeypatch):
+        tm, task, seen, outcome = self._fire(monkeypatch, fail=False)
+
+        assert (outcome.status, outcome.count) == ("success", 42)
+        assert task.status == TaskStatus.COMPLETED
+        assert task.result == {"triple_count": 42}
+        assert task.completed_at == seen["completed_at"]
+        tm.complete_task.assert_called_once()
+        tm.fail_task.assert_not_called()
+
+    def test_failure_keeps_the_builder_error(self, monkeypatch):
+        tm, task, seen, outcome = self._fire(monkeypatch, fail=True)
+
+        assert outcome.status == "error" and "VIEW failed" in outcome.message
+        assert task.status == TaskStatus.FAILED
+        assert task.error == "VIEW failed"
+        assert task.completed_at == seen["completed_at"]
+        tm.fail_task.assert_called_once()
+        tm.complete_task.assert_not_called()

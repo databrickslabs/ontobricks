@@ -313,7 +313,7 @@ def run(ctx: TaskContext) -> RunOutcome:
     version = ctx.loaded_version
 
     if _is_lakehouse_domain(domain, ctx.settings):
-        return _run_lakehouse_build(ctx, start)
+        return _run_lakehouse_build(ctx)
 
     ctx.progress(10, "Generating SQL from R2RML mappings...")
     sql_text, view_table, graph_name, _base_uri, ent_mappings, rel_mappings = (
@@ -399,13 +399,14 @@ def _is_lakehouse_domain(domain: Any, settings: Any) -> bool:
     return GraphDBFactory._resolve_triple_store_backend(domain, settings) == "databricks"
 
 
-def _run_lakehouse_build(ctx: TaskContext, start: float) -> RunOutcome:
+def _run_lakehouse_build(ctx: TaskContext) -> RunOutcome:
     """Build a Lakehouse (Delta) domain with the pipeline the UI uses.
 
     The generic flow in :func:`run` writes a bare ``<Domain>_V<n>`` table,
     which Unity Catalog resolves against ``<default catalog>.default``; the
     Lakehouse pipeline writes the fully qualified ``…_data`` / ``…_graph``
-    relations instead. It owns the task lifecycle and the build-run trace.
+    relations instead. It completes or fails the TaskManager task itself
+    (the harness then leaves it untouched) and records the build-run trace.
     """
     from back.core.graphdb.GraphDBFactory import GraphDBFactory
     from back.core.helpers import (
@@ -461,7 +462,6 @@ def _run_lakehouse_build(ctx: TaskContext, start: float) -> RunOutcome:
         status="success",
         message=task.message or f"Built {triple_count} triples",
         count=triple_count,
-        task_result={**result, "duration_seconds": time.time() - start},
     )
 
 
