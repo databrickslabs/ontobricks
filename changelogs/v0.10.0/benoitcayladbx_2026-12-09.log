@@ -36,3 +36,30 @@ branch already reworked, so three conflicts had to be resolved.
 ### Tests
 `uv run --frozen pytest -q -m "not scenario"`: 13872 passed, 338 skipped,
 1 xfailed, 0 failed.
+
+---
+
+# E2E Scenarios: Align Live Campaign with Lakehouse Build and Serve-on-Publish
+
+## Context
+Under `feat/lakehouse-build-serve-on-publish`, building a DRAFT version populates the Lakehouse triple-store snapshot, while serving to Lakebase/Neo4j runs asynchronously on Publish. Three live scenario tests needed updates to match this lifecycle.
+
+## Changes
+1. `tests/e2e/scenarios/test_scenario_02_collab_lifecycle.py`: after `POST /review/{folder}/{version}/publish`, poll `serve_task_id` via `poll_task()` until completion before asserting `status == "PUBLISHED"`.
+2. `tests/e2e/scenarios/test_scenario_03_rules_analysis.py`: `_graph_built()` accepts the Lakehouse snapshot (`_analytics_snapshot_built()`) on DRAFT versions in addition to the served engine graph (`_engine_graph_built()`).
+3. `tests/e2e/scenarios/test_scenario_validation.py`: the V2 (DRAFT) knowledge-graph check falls back to `/dtwin/databricks-build/info` (`triplestore_status.has_data`) when the serving engine is not yet populated.
+
+## Modified Files
+- `tests/e2e/scenarios/test_scenario_02_collab_lifecycle.py`
+- `tests/e2e/scenarios/test_scenario_03_rules_analysis.py`
+- `tests/e2e/scenarios/test_scenario_validation.py`
+
+## Test Result
+Live campaign against `http://localhost:8000` (`make scenario-campaign`, then the validation scenario re-run after fixes):
+- `test_scenario_00_purge.py`: PASSED
+- `test_scenario_01_generate_live.py`: PASSED (11 classes, 18 relations, 54,285 triples)
+- `test_scenario_02_collab_lifecycle.py`: PASSED (comments, tasks, submit, reopen, approve, async Serve publish, V2 branch)
+- `test_scenario_03_rules_analysis.py`: PASSED after the fix (96 SHACL shapes, 6 business rules, DQ run, reasoning 348 inferred / 287 materialized, graph analysis, audit)
+- `test_scenario_04_metadata_integrity.py`: PASSED
+- `test_scenario_05_zero_copy_entity_features.py`: PASSED
+- `test_scenario_validation.py`: PASSED (13 passed, 0 failed, 2 info)

@@ -192,8 +192,10 @@ class TestScenario3RulesAnalysis:
             return bool((info.get("triplestore_status") or {}).get("has_data"))
 
         def _graph_built() -> bool:
-            """True when both stores this scenario reads are populated."""
-            return _engine_graph_built() and _analytics_snapshot_built()
+            """True when the built graph store is populated (Lakehouse snapshot
+            on DRAFT versions under lakehouse-build-serve-on-publish, or the
+            served engine graph once published)."""
+            return _analytics_snapshot_built() or _engine_graph_built()
 
         def _version_status(version: str) -> str:
             detail = _json(page.request.get(f"{base}/review/{_DOMAIN_NAME}/{version}"))
