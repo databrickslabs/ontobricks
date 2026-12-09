@@ -1,0 +1,77 @@
+================================================================================
+## Opt-in enterprise deploy options (private PyPI, service principals, unbound warehouse)
+================================================================================
+
+Context: Locked-down workspaces could not run `make deploy`: App compute had no
+route to public PyPI, deploys had to run as a service principal rather than a
+user, nobody could grant UC privileges to freshly created app service
+principals, and the deployer lacked CAN_MANAGE on the shared SQL warehouse.
+All four are now opt-in knobs in `scripts/deploy.config.sh`; with the default
+values the deploy behaves exactly as before.
+
+Changes:
+
+1. scripts/deploy.config.sh
+   New `DEFAULT_BIND_SQL_WAREHOUSE`, `DEFAULT_PYPI_REPOSITORY_*`,
+   `DEFAULT_DEPLOY_SP_*`, `DEFAULT_APP_MANAGER_USER` and
+   `DEFAULT_APP_RUN_AS_*` knobs (all off by default); derives the PEP 503
+   `APP_PYPI_INDEX_URL`.
+2. scripts/deploy.sh
+   Switches to OAuth M2M as the deploy SP; preflights secret scopes and the
+   run-as SP's UC grants; composes the authenticated index secret and
+   re-locks `uv.lock` files against the private index for the upload only
+   (committed locks restored); copies the run-as SP secret and creates its
+   Lakebase role; skips app-SP grants in run-as mode; passes
+   `--var=app_manager_user`; honours an unbound warehouse.
+3. scripts/_internal/_deploy-sp-auth.sh
+   New: reads the SP's OAuth credentials from a secret scope and exports the
+   M2M env, isolated from `~/.databrickscfg`.
+4. scripts/_internal/_pypi-repository.py
+   New: `sync-secret` (authenticated index URL → secret) and `relock`.
+5. scripts/_internal/_render-app-yaml.py
+   Sources `PIP_INDEX_URL` / `UV_INDEX_URL` and `ONTO_SPN_CLIENT_SECRET` from
+   bound secrets; renders the warehouse id as a literal when unbound.
+6. scripts/_internal/_ensure-instance-target.sh
+   Binds `sql-warehouse`, `pypi-index` and `run-as-sp-secret` only when enabled.
+7. databricks.yml, resources/graph_analytics.job.yml
+   New `app_manager_user` variable for the app ACLs and job failure e-mails;
+   `sql-warehouse` bound per target instead of globally.
+8. app.yaml.template, src/mcp-server/app.yaml.template
+   Optional `PIP_INDEX_URL`, `UV_INDEX_URL`, `ONTO_SPN_CLIENT_ID`,
+   `ONTO_SPN_CLIENT_SECRET`.
+9. src/shared/fastapi/main.py, src/mcp-server/server/main.py
+   Swap `DATABRICKS_CLIENT_ID` / `_SECRET` / `PGUSER` to `ONTO_SPN_*` at
+   startup when set.
+10. scripts/bootstrap/app-permissions.sh, scripts/bootstrap/setup-lakebase.sh
+    Skip app-SP grants in run-as mode; grant CAN_USE on an unbound warehouse;
+    accept env-based (M2M) auth when no CLI profile is set.
+11. docs/deployment.md
+    Config table rows plus "Private package repository", "Deploy as a service
+    principal" and "Run the apps as the deploy service principal" sections.
+12. tests/units/scripts/test_deploy_sp_auth.py, test_pypi_repository.py,
+    test_run_as_sp.py, test_warehouse_binding.py, test_marketplace_package.py
+    New coverage; the new env vars are allowlisted as deploy-only.
+
+Modified files:
+- app.yaml.template
+- databricks.yml
+- docs/deployment.md
+- resources/graph_analytics.job.yml
+- scripts/_internal/_deploy-sp-auth.sh
+- scripts/_internal/_ensure-instance-target.sh
+- scripts/_internal/_pypi-repository.py
+- scripts/_internal/_render-app-yaml.py
+- scripts/bootstrap/app-permissions.sh
+- scripts/bootstrap/setup-lakebase.sh
+- scripts/deploy.config.sh
+- scripts/deploy.sh
+- src/mcp-server/app.yaml.template
+- src/mcp-server/server/main.py
+- src/shared/fastapi/main.py
+- tests/units/scripts/test_deploy_sp_auth.py
+- tests/units/scripts/test_marketplace_package.py
+- tests/units/scripts/test_pypi_repository.py
+- tests/units/scripts/test_run_as_sp.py
+- tests/units/scripts/test_warehouse_binding.py
+
+Tests: pytest -q -m "not scenario" → 13543 passed, 0 failed in 1024s

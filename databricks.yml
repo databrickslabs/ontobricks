@@ -143,6 +143,12 @@ variables:
   mcp_app_name:
     description: "Databricks Apps name for the MCP companion server"
     default: "mcp-ontobricks"
+  # A user, never a service principal: it lands in ``user_name`` ACL entries
+  # and job failure e-mails. deploy.sh passes the profile user explicitly so
+  # an SP-authenticated deploy (DEPLOY_SP_SECRET_SCOPE) still grants a human.
+  app_manager_user:
+    description: "User granted CAN_MANAGE on both apps and notified on job failures"
+    default: ${workspace.current_user.userName}
 
   warehouse_id:
     description: "SQL Warehouse ID for query execution"
@@ -243,15 +249,11 @@ resources:
       # App ACL (not top-level bundle permissions — those reject CAN_USE; see #134).
       permissions:
         - level: CAN_MANAGE
-          user_name: ${workspace.current_user.userName}
+          user_name: ${var.app_manager_user}
         - level: CAN_USE
           group_name: users
-      resources:
-        - name: sql-warehouse
-          description: "SQL Warehouse for executing queries and metadata operations"
-          sql_warehouse:
-            id: ${var.warehouse_id}
-            permission: CAN_USE
+      # sql-warehouse is bound per target — optional (BIND_SQL_WAREHOUSE) because
+      # binding needs CAN_MANAGE on the warehouse.
 
     # ── MCP companion server ────────────────────────────────────
     # FastMCP server exposing OntoBricks Digital Twin tools to the
@@ -274,15 +276,9 @@ resources:
       # App ACL (not top-level bundle permissions — those reject CAN_USE; see #134).
       permissions:
         - level: CAN_MANAGE
-          user_name: ${workspace.current_user.userName}
+          user_name: ${var.app_manager_user}
         - level: CAN_USE
           group_name: users
-      resources:
-        - name: sql-warehouse
-          description: "SQL Warehouse for executing queries and metadata operations"
-          sql_warehouse:
-            id: ${var.warehouse_id}
-            permission: CAN_USE
 
 targets:
   # Legacy unsuffixed targets — still valid via
@@ -295,6 +291,22 @@ targets:
   dev:
     mode: development
     default: true
+    resources:
+      apps:
+        ontobricks_dev_app:
+          resources:
+            - name: sql-warehouse
+              description: "SQL Warehouse for executing queries and metadata operations"
+              sql_warehouse:
+                id: ${var.warehouse_id}
+                permission: CAN_USE
+        mcp_ontobricks_app:
+          resources:
+            - name: sql-warehouse
+              description: "SQL Warehouse for executing queries and metadata operations"
+              sql_warehouse:
+                id: ${var.warehouse_id}
+                permission: CAN_USE
 
   # Sandbox with the Lakebase Postgres registry backend bound
   # (Autoscaling-only). Uses the Apps ``postgres`` resource type
@@ -312,6 +324,11 @@ targets:
       apps:
         ontobricks_dev_app:
           resources:
+            - name: sql-warehouse
+              description: "SQL Warehouse for executing queries and metadata operations"
+              sql_warehouse:
+                id: ${var.warehouse_id}
+                permission: CAN_USE
             - name: postgres
               description: "Lakebase Autoscaling Postgres database for the OntoBricks registry"
               postgres:
@@ -327,6 +344,11 @@ targets:
             # See docs/pr47-neo4j-demo/secret-configuration.md.
         mcp_ontobricks_app:
           resources:
+            - name: sql-warehouse
+              description: "SQL Warehouse for executing queries and metadata operations"
+              sql_warehouse:
+                id: ${var.warehouse_id}
+                permission: CAN_USE
             - name: postgres
               description: "Lakebase Autoscaling Postgres database for the OntoBricks registry"
               postgres:
