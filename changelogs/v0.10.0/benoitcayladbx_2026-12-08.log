@@ -171,3 +171,23 @@ The Ontology sidebar previously exposed Entities (`?section=entities`) and Relat
 
 ## Test Result
 `uv run --frozen pytest -q -m "not scenario"` — 13823 passed, 338 skipped, 8 deselected, 1 xfailed (80.30s).
+
+---
+
+# Workspace Sub-Menu Home Labels Prefixed with Menu Name
+
+## Context
+Each top-level workspace menu exposed a first sub-menu labelled "Home", which made the sidebar ambiguous when several Home entries were visible. Each label is now prefixed with its parent menu name (e.g. Ontology → "Ontology Home"). Menu ids, routes and the Home landing behaviour are unchanged.
+
+## Changes
+1. `src/front/config/menu_config.json`: `domain-home` item label `Home` → `Context Home`.
+2. `src/front/config/menu_config.json`: `ontology-home` item label `Home` → `Ontology Home`.
+3. `src/front/config/menu_config.json`: `settings-home` item label `Home` → `Settings Home`.
+4. `src/front/config/menu_config.json`: `digitaltwin-home` item label `Home` → `Graph Home` (parent menu "Graph").
+5. `src/front/config/menu_config.json`: `intelligence-home` item label `Home` → `Intelligence Home`.
+
+## Modified Files
+- `src/front/config/menu_config.json`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13823 passed, 338 skipped, 8 deselected, 1 xfailed (89.31s).

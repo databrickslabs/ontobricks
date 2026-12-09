@@ -57,7 +57,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Context Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
@@ -212,7 +212,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Ontology Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
@@ -355,7 +355,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Settings Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
@@ -576,7 +576,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Graph Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
@@ -696,7 +696,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Intelligence Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
