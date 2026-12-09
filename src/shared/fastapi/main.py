@@ -8,6 +8,14 @@ Run with: uvicorn shared.fastapi.main:app --reload --port 8000
 import asyncio
 import os
 
+# Run as a pre-existing service principal instead of the app SP (deploy.config.sh
+# APP_RUN_AS_DEPLOY_SP). Must run before any DatabricksAuth / WorkspaceClient /
+# Lakebase connection reads these variables.
+if os.environ.get("ONTO_SPN_CLIENT_ID") and os.environ.get("ONTO_SPN_CLIENT_SECRET"):
+    os.environ["DATABRICKS_CLIENT_ID"] = os.environ["ONTO_SPN_CLIENT_ID"]
+    os.environ["DATABRICKS_CLIENT_SECRET"] = os.environ["ONTO_SPN_CLIENT_SECRET"]
+    os.environ["PGUSER"] = os.environ["ONTO_SPN_CLIENT_ID"]
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware

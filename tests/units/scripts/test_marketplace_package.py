@@ -43,6 +43,12 @@ DEPLOY_ONLY_ENV = {
     "EXAMPLE_SEED_ENABLED",
     "EXAMPLE_CATALOG",
     "EXAMPLE_SCHEMA",
+    # Opt-in `make deploy` features (private package index, run as deploy SP);
+    # Marketplace installs use public PyPI and the app's own SP.
+    "PIP_INDEX_URL",
+    "UV_INDEX_URL",
+    "ONTO_SPN_CLIENT_ID",
+    "ONTO_SPN_CLIENT_SECRET",
 }
 
 
