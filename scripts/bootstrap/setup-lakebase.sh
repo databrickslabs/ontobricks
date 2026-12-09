@@ -85,12 +85,16 @@ _err() { echo "[setup-lakebase] ERR $*" >&2; exit 1; }
 _dry() { echo "[setup-lakebase] DRY $*"; }
 
 # ── Resolve Databricks host + token from CLI config ──────────────────────────
+# An empty --profile means "use the environment" (e.g. OAuth M2M exported by
+# scripts/deploy.sh for a deploy service principal).
+_profile_args=()
+[[ -n "$PROFILE" ]] && _profile_args=(--profile "$PROFILE")
 # `databricks auth env` prints JSON on current CLIs and `export KEY="…"`
 # lines on older ones — handle both. Always exits 0 so the empty-value
 # guard below is reached (a bare grep would trip `set -o pipefail` and
 # abort the script before it can print a diagnostic).
 _cfg() {
-  databricks auth env --profile "$PROFILE" 2>/dev/null | python3 -c "
+  databricks auth env ${_profile_args[@]+"${_profile_args[@]}"} 2>/dev/null | python3 -c "
 import sys, json, re
 raw = sys.stdin.read()
 try:
@@ -98,23 +102,32 @@ try:
 except ValueError:
     m = re.search(r'^export %s=\"(.*)\"$' % re.escape(sys.argv[1]), raw, re.M)
     print(m.group(1) if m else '')
-" "$1"
+" "$1" || true
 }
 
-HOST=$(_cfg DATABRICKS_HOST)
-TOKEN=$(_cfg DATABRICKS_TOKEN)
+# Env-based auth (no profile) may make the deprecated `auth env` fail outright.
+HOST="${DATABRICKS_HOST:-$(_cfg DATABRICKS_HOST)}"
+TOKEN="${DATABRICKS_TOKEN:-$(_cfg DATABRICKS_TOKEN)}"
 
 # OAuth profiles (auth_type=databricks-cli) expose no DATABRICKS_TOKEN in
 # `auth env` — mint a short-lived OAuth access token instead.
 if [[ -z "$TOKEN" ]]; then
-  TOKEN=$(databricks auth token --profile "$PROFILE" 2>/dev/null | python3 -c "
+  TOKEN=$(databricks auth token ${_profile_args[@]+"${_profile_args[@]}"} 2>/dev/null | python3 -c "
 import sys, json
 print(json.load(sys.stdin).get('access_token', ''))
 " 2>/dev/null || true)
 fi
 
+# OAuth M2M (service principal): mint a token from the client credentials.
+# Credentials go to curl on stdin so they never appear in the process list.
+if [[ -z "$TOKEN" && -n "${DATABRICKS_CLIENT_ID:-}" && -n "${DATABRICKS_CLIENT_SECRET:-}" && -n "$HOST" ]]; then
+  TOKEN=$(printf 'user = "%s:%s"\n' "$DATABRICKS_CLIENT_ID" "$DATABRICKS_CLIENT_SECRET" \
+    | curl -sf -K - "${HOST%/}/oidc/v1/token" -d grant_type=client_credentials -d scope=all-apis 2>/dev/null \
+    | python3 -c "import sys, json; print(json.load(sys.stdin).get('access_token', ''))" 2>/dev/null || true)
+fi
+
 [[ -z "$HOST" || -z "$TOKEN" ]] && \
-  _err "Could not resolve DATABRICKS_HOST / DATABRICKS_TOKEN from profile '$PROFILE'."
+  _err "Could not resolve DATABRICKS_HOST / DATABRICKS_TOKEN from profile '${PROFILE:-<environment>}'."
 
 HOST="${HOST%/}"  # strip trailing slash
 
@@ -209,7 +222,7 @@ fi
 # ── Step 5: Create / confirm the Postgres database ───────────────────────────
 _log "Listing databases in '$NAME/$BRANCH' …"
 DB_LIST=$(databricks postgres list-databases "projects/$NAME/branches/$BRANCH" \
-  --profile "$PROFILE" -o json 2>/dev/null || echo '{"databases":[]}')
+  ${_profile_args[@]+"${_profile_args[@]}"} -o json 2>/dev/null || echo '{"databases":[]}')
 
 DB_SEGMENT=$(echo "$DB_LIST" | python3 -c "
 import sys, json
@@ -254,7 +267,7 @@ print(roles[0]['name'] if roles else '')
   # Re-list to get the db-* segment
   sleep 3
   DB_LIST=$(databricks postgres list-databases "projects/$NAME/branches/$BRANCH" \
-    --profile "$PROFILE" -o json 2>/dev/null || echo '{"databases":[]}')
+    ${_profile_args[@]+"${_profile_args[@]}"} -o json 2>/dev/null || echo '{"databases":[]}')
   DB_SEGMENT=$(echo "$DB_LIST" | python3 -c "
 import sys, json
 data = json.load(sys.stdin)

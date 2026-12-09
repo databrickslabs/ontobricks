@@ -54,6 +54,10 @@ DEFAULT_DATABRICKS_PROFILE="${DEFAULT_DATABRICKS_PROFILE-DEFAULT}"
 # SQL Warehouse. Leave empty to use the workspace Serverless Starter Warehouse
 # (resolved at deploy time). A set id is never replaced.
 DEFAULT_WAREHOUSE_ID="d2096aa075ad44a3"
+# Bind the warehouse as an Apps `sql-warehouse` resource (needs CAN_MANAGE on
+# it). "false" renders the id as a literal env var instead; the app service
+# principals then need CAN_USE granted separately (bootstrap tries it).
+DEFAULT_BIND_SQL_WAREHOUSE="true"
 
 # Unity Catalog
 DEFAULT_REGISTRY_CATALOG="benoit_cayla"
@@ -72,6 +76,46 @@ DEFAULT_LAKEBASE_DATABASE="ontobricks_demo_10_registry_db"
 # Postgres schema inside the Lakebase database, Each instance should have its own schema for isolation.
 DEFAULT_LAKEBASE_SCHEMA="ontobricks_demo_10_registry_sc"
 # Example — reuse existing schema: DEFAULT_LAKEBASE_SCHEMA="ontobricks_demo"
+
+# Private Python package repository (Artifactory, Nexus, …) for workspaces
+# whose App compute cannot reach public PyPI. Leave empty to use PyPI.
+# Give the repository URL; the PEP 503 index (<url>/simple) is derived.
+# Both apps install from it at build (PIP_INDEX_URL) and startup
+# (UV_INDEX_URL); deploy.sh re-locks uv.lock against it for the upload
+# only — the committed lock is restored afterwards.
+#   e.g. https://artifactory.example.com/artifactory/api/pypi/pypi-remote
+DEFAULT_PYPI_REPOSITORY_URL=""
+# "true" when the repository requires credentials. Store the username and
+# token once in a Databricks secret scope you own (CAN MANAGE); deploy.sh
+# composes the authenticated index URL into <scope>/pypi-index-url and
+# binds it to both apps. Only supported on dev-lakebase-<id> targets.
+DEFAULT_PYPI_REPOSITORY_AUTH="false"
+DEFAULT_PYPI_REPOSITORY_SECRET_SCOPE=""
+DEFAULT_PYPI_REPOSITORY_USERNAME_KEY="pypi-username"
+DEFAULT_PYPI_REPOSITORY_TOKEN_KEY="pypi-token"
+
+# Deploy as a Databricks service principal (OAuth M2M) instead of the CLI
+# profile user. The profile is only used to read the SP's OAuth client id and
+# secret from this scope; every later call (bundle deploy, bootstrap, SDK)
+# runs as the SP, which then owns the apps. The profile user keeps CAN_MANAGE
+# on both apps. Leave the scope empty to deploy as the profile user.
+DEFAULT_DEPLOY_SP_SECRET_SCOPE=""
+DEFAULT_DEPLOY_SP_CLIENT_ID_KEY="client-id"
+DEFAULT_DEPLOY_SP_CLIENT_SECRET_KEY="client-secret"
+# Human user granted CAN_MANAGE on both apps (OntoBricks admin) and job failure
+# e-mails. Empty → the CLI profile user. Set it when the profile is itself a
+# service principal, otherwise no human ends up managing the apps.
+DEFAULT_APP_MANAGER_USER=""
+
+# Run both apps as the deploy service principal instead of their auto-created
+# app SPs. Use it when that SP already holds the Unity Catalog grants (USE
+# CATALOG on the registry catalog + privileges on the registry schema) and
+# nobody can grant UC privileges to fresh app SPs. Deploy then performs no UC
+# grants at all. Needs DEPLOY_SP_SECRET_SCOPE. deploy.sh copies the SP's OAuth
+# secret into DEFAULT_APP_RUN_AS_SP_SECRET_SCOPE (a scope the SP can MANAGE —
+# binding a secret to an app requires it) and binds it to both apps.
+DEFAULT_APP_RUN_AS_DEPLOY_SP="false"
+DEFAULT_APP_RUN_AS_SP_SECRET_SCOPE=""
 
 # ── 0c. Derived defaults (auto-computed — do NOT edit) ────────────────
 DEFAULT_APP_NAME="ontobricks-${DEFAULT_INSTANCE_ID}"
@@ -122,6 +166,7 @@ if [[ "${WAREHOUSE_ID:-}" == \#* ]]; then
     unset WAREHOUSE_ID
 fi
 export WAREHOUSE_ID="${WAREHOUSE_ID:-$DEFAULT_WAREHOUSE_ID}"
+export BIND_SQL_WAREHOUSE="${BIND_SQL_WAREHOUSE:-$DEFAULT_BIND_SQL_WAREHOUSE}"
 
 # Unity Catalog registry catalog/schema (Delta objects for KG builds).
 export REGISTRY_CATALOG="${REGISTRY_CATALOG:-$DEFAULT_REGISTRY_CATALOG}"
@@ -143,6 +188,27 @@ export LAKEBASE_SCHEMA="${DEFAULT_LAKEBASE_SCHEMA}"
 # via the Databricks API. Exposed here so it can be overridden in CI
 # without re-running the API lookup (e.g. LAKEBASE_DATABASE_RESOURCE_SEGMENT=db-xxx make deploy).
 export LAKEBASE_DATABASE_RESOURCE_SEGMENT="${LAKEBASE_DATABASE_RESOURCE_SEGMENT:-}"
+
+# Private package repository.
+export PYPI_REPOSITORY_URL="${PYPI_REPOSITORY_URL:-$DEFAULT_PYPI_REPOSITORY_URL}"
+export PYPI_REPOSITORY_AUTH="${PYPI_REPOSITORY_AUTH:-$DEFAULT_PYPI_REPOSITORY_AUTH}"
+export PYPI_REPOSITORY_SECRET_SCOPE="${PYPI_REPOSITORY_SECRET_SCOPE:-$DEFAULT_PYPI_REPOSITORY_SECRET_SCOPE}"
+export PYPI_REPOSITORY_USERNAME_KEY="${PYPI_REPOSITORY_USERNAME_KEY:-$DEFAULT_PYPI_REPOSITORY_USERNAME_KEY}"
+export PYPI_REPOSITORY_TOKEN_KEY="${PYPI_REPOSITORY_TOKEN_KEY:-$DEFAULT_PYPI_REPOSITORY_TOKEN_KEY}"
+# Written by deploy.sh (composed authenticated index URL); not user-edited.
+export PYPI_REPOSITORY_INDEX_KEY="pypi-index-url"
+
+# Deploy service principal (see section 0b).
+export DEPLOY_SP_SECRET_SCOPE="${DEPLOY_SP_SECRET_SCOPE:-$DEFAULT_DEPLOY_SP_SECRET_SCOPE}"
+export DEPLOY_SP_CLIENT_ID_KEY="${DEPLOY_SP_CLIENT_ID_KEY:-$DEFAULT_DEPLOY_SP_CLIENT_ID_KEY}"
+export DEPLOY_SP_CLIENT_SECRET_KEY="${DEPLOY_SP_CLIENT_SECRET_KEY:-$DEFAULT_DEPLOY_SP_CLIENT_SECRET_KEY}"
+export APP_MANAGER_USER="${APP_MANAGER_USER:-$DEFAULT_APP_MANAGER_USER}"
+export APP_RUN_AS_DEPLOY_SP="${APP_RUN_AS_DEPLOY_SP:-$DEFAULT_APP_RUN_AS_DEPLOY_SP}"
+export APP_RUN_AS_SP_SECRET_SCOPE="${APP_RUN_AS_SP_SECRET_SCOPE:-$DEFAULT_APP_RUN_AS_SP_SECRET_SCOPE}"
+# Written by deploy.sh (copy of the deploy SP's OAuth secret); not user-edited.
+export APP_RUN_AS_SP_SECRET_KEY="run-as-sp-secret"
+# Set by deploy.sh to the deploy SP's client id when APP_RUN_AS_DEPLOY_SP=true.
+export APP_RUN_AS_SP_CLIENT_ID="${APP_RUN_AS_SP_CLIENT_ID:-}"
 
 # ── 4. app.yaml runtime fallbacks ───────────────────────────────────
 
@@ -184,3 +250,11 @@ export EXAMPLE_LOAD_DATA="${EXAMPLE_LOAD_DATA:-false}"
 
 # MLflow tracking URI.
 export APP_MLFLOW_TRACKING_URI="${APP_MLFLOW_TRACKING_URI:-$DEFAULT_APP_MLFLOW_TRACKING_URI}"
+
+# PEP 503 index for the private repository (empty → public PyPI).
+_pypi_index="${PYPI_REPOSITORY_URL%/}"
+if [[ -n "$_pypi_index" && "$_pypi_index" != */simple ]]; then
+    _pypi_index="${_pypi_index}/simple"
+fi
+export APP_PYPI_INDEX_URL="$_pypi_index"
+unset _pypi_index

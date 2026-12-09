@@ -172,6 +172,14 @@ fi
 # the bound warehouse (empty DEFAULT_WAREHOUSE_ID → Serverless Starter) can
 # leave the app SP without CAN_USE on the new endpoint. Builds then fail
 # with "not authorized to use this SQL Endpoint" before any DDL runs.
+# When the apps run as the deploy SP (APP_RUN_AS_DEPLOY_SP=true) they never use
+# the app SPs' warehouse or UC access, so those grants are skipped.
+_RUN_AS_DEPLOY_SP="${APP_RUN_AS_DEPLOY_SP:-}"
+if [[ -z "$_RUN_AS_DEPLOY_SP" && -f scripts/deploy.config.sh ]]; then
+    # shellcheck disable=SC1091
+    _RUN_AS_DEPLOY_SP="$(source scripts/deploy.config.sh 2>/dev/null; echo "${APP_RUN_AS_DEPLOY_SP:-}")"
+fi
+
 bound_warehouse_id() {
     local app="$1"
     databricks apps get "$app" -o json 2>/dev/null | python3 -c "
@@ -193,7 +201,14 @@ _WH_ID=""
 if [[ -n "$_WH_APP" ]]; then
     _WH_ID="$(bound_warehouse_id "$_WH_APP")"
 fi
-if [[ -n "$_WH_ID" ]]; then
+# Unbound deploys (BIND_SQL_WAREHOUSE=false) still need the grant — use the configured id.
+if [[ -z "$_WH_ID" && "${BIND_SQL_WAREHOUSE:-true}" == "false" ]]; then
+    _WH_ID="${WAREHOUSE_ID:-}"
+fi
+if [[ "$_RUN_AS_DEPLOY_SP" == "true" ]]; then
+    echo
+    echo "  [warehouse] SKIP — apps run as the deploy service principal (APP_RUN_AS_DEPLOY_SP=true)"
+elif [[ -n "$_WH_ID" ]]; then
     echo
     echo "=== SQL warehouse CAN_USE: ${_WH_ID} (from ${_WH_APP}) ==="
     _WH_SP_COUNT=0
@@ -300,7 +315,10 @@ fi
 _UC_CATALOG="${UC_CATALOG:-$_UC_CATALOG}"
 _UC_SCHEMA="${UC_SCHEMA:-$_UC_SCHEMA}"
 
-if [[ -n "$_UC_CATALOG" && -n "$_UC_SCHEMA" ]]; then
+if [[ "$_RUN_AS_DEPLOY_SP" == "true" ]]; then
+    echo
+    echo "  [UC schema] SKIP — apps run as the deploy service principal, which uses its own UC grants"
+elif [[ -n "$_UC_CATALOG" && -n "$_UC_SCHEMA" ]]; then
     echo
     echo "=== UC schema ALL_PRIVILEGES: ${_UC_CATALOG}.${_UC_SCHEMA} ==="
     for sp in "${APP_SP_ID:-}" "${MCP_SP_ID:-}"; do

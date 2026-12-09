@@ -1619,3 +1619,33 @@ Test result
 -----------
 uv run --frozen pytest -q -m "not scenario": 13822 passed, 338 skipped,
 8 deselected, 1 xfailed. tests/units/architecture: green.
+
+## Stop TaskManager cleanup from popping an exhausted list (2026-12-07)
+
+### Context
+`TaskManager._cleanup_old_tasks` looped `while len(self._tasks) > self._max_tasks`
+but only removed a popped task when it was in a terminal state. When more than
+100 tasks existed and all of them were PENDING/RUNNING (for example a burst of
+`create_task` calls), the sorted candidate list drained and `sorted_tasks.pop(0)`
+raised `IndexError: pop from empty list`. Every later task creation then failed.
+Same fix as on 0.9.5 (PR #337), ported to this branch.
+
+### Changes
+1. `src/back/core/task_manager/TaskManager.py` — bound the eviction loop by the
+   remaining candidates: `while sorted_tasks and len(self._tasks) > self._max_tasks`.
+   Active tasks are never evicted and the loop exits cleanly when nothing is
+   removable.
+2. `tests/units/core/test_task_manager.py` — regression tests:
+   `test_cleanup_with_cap_of_active_tasks_does_not_raise` (overflow of all-active
+   tasks no longer raises) and `test_cleanup_evicts_again_once_active_tasks_finish`
+   (eviction resumes once tasks reach a terminal state).
+
+### Modified files
+- src/back/core/task_manager/TaskManager.py
+- tests/units/core/test_task_manager.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q tests/units/core/test_task_manager.py` → 61 passed.
+- `uv run --frozen pytest -q -m "not scenario"` → 13506 passed, 336 skipped,
+  8 deselected, 1 xfailed.

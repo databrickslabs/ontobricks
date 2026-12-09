@@ -10,6 +10,13 @@ import os
 
 import uvicorn
 
+# Run as a pre-existing service principal instead of the app SP (deploy.config.sh
+# APP_RUN_AS_DEPLOY_SP), before any WorkspaceClient / Lakebase connection reads these.
+if os.environ.get("ONTO_SPN_CLIENT_ID") and os.environ.get("ONTO_SPN_CLIENT_SECRET"):
+    os.environ["DATABRICKS_CLIENT_ID"] = os.environ["ONTO_SPN_CLIENT_ID"]
+    os.environ["DATABRICKS_CLIENT_SECRET"] = os.environ["ONTO_SPN_CLIENT_SECRET"]
+    os.environ["PGUSER"] = os.environ["ONTO_SPN_CLIENT_ID"]
+
 
 def _configure_logging() -> None:
     """Make the MCP server's own loggers visible in Apps log output.

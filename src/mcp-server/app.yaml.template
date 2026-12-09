@@ -23,6 +23,22 @@ command:
   - "mcp-ontobricks"
 
 env:
+  # Private package repository (PYPI_REPOSITORY_* in deploy.config.sh).
+  # Omitted when unset; rendered as `valueFrom: pypi-index` when the
+  # repository requires credentials.
+  - name: PIP_INDEX_URL  # optional
+    value: "${APP_PYPI_INDEX_URL}"
+  - name: UV_INDEX_URL  # optional
+    value: "${APP_PYPI_INDEX_URL}"
+  # Run as the deploy service principal instead of the app SP
+  # (APP_RUN_AS_DEPLOY_SP in deploy.config.sh). Omitted when unset. The
+  # secret's value is only a placeholder that keeps the line when the client
+  # id is set; the renderer replaces it with `valueFrom: run-as-sp-secret`.
+  - name: ONTO_SPN_CLIENT_ID  # optional
+    value: "${APP_RUN_AS_SP_CLIENT_ID}"
+  - name: ONTO_SPN_CLIENT_SECRET  # optional
+    value: "${APP_RUN_AS_SP_CLIENT_ID}"
+
   # ── Main app URL ──────────────────────────────────────────────────
   # URL of the OntoBricks FastAPI app that this MCP server proxies.
   # Set DEFAULT_APP_ONTOBRICKS_URL in scripts/deploy.config.sh.

@@ -27,7 +27,7 @@ resources:
       # Surfaces a failed run without anyone watching the task tracker.
       email_notifications:
         on_failure:
-          - "${workspace.current_user.userName}"
+          - "${var.app_manager_user}"
 
       # One run at a time per deployment; the app polls a single run to
       # completion and a second concurrent run would fight over the same

@@ -554,6 +554,7 @@ Edit the workspace-specific defaults in `scripts/deploy.config.sh`:
 | `DEFAULT_MCP_APP_NAME` | `databricks.yml > var.mcp_app_name` | Deployed name of the MCP companion (must start with `mcp-`). |
 | `DEFAULT_DAB_TARGET` | `databricks bundle deploy -t <target>` | Auto: `dev-lakebase-<INSTANCE_ID>`. Force `dev-lakebase` only when upgrading a **pre-INSTANCE_ID** (0.6.x) deploy in place — see Upgrade Notes in `releases/ReleaseNotes_V0.7.0.md` and [In-place app upgrade](#5-in-place-app-upgrade-06x--070) in the deployment checklist below. |
 | `DEFAULT_WAREHOUSE_ID` | `app.yaml > DATABRICKS_SQL_WAREHOUSE_ID_DEFAULT` + the `sql-warehouse` bundle resource | **SQL Warehouses** → your warehouse → **Connection details**. |
+| `DEFAULT_BIND_SQL_WAREHOUSE` | `sql-warehouse` app resource on/off | `true` binds the warehouse to both apps (deployer needs **CAN MANAGE** on it). `false` renders the id as a literal `DATABRICKS_SQL_WAREHOUSE_ID`; the app service principals then need **CAN USE** — the bootstrap tries to grant it, otherwise a warehouse admin must. |
 | `DEFAULT_REGISTRY_CATALOG` / `_SCHEMA` / `_VOLUME` | Bundle `volume` resource (`uc_securable: <cat>.<schema>.<volume>`) | UC namespace that hosts the binary-artefact volume + the triplestore VIEW. |
 | `DEFAULT_LAKEBASE_PROJECT` | `databricks.yml > var.lakebase_project` | Autoscaling **project id** (final segment of `projects/<id>`). |
 | `DEFAULT_LAKEBASE_BRANCH` | `databricks.yml > var.lakebase_branch` | Branch id (e.g. `production`). |
@@ -562,6 +563,11 @@ Edit the workspace-specific defaults in `scripts/deploy.config.sh`:
 | `DEFAULT_LAKEBASE_SCHEMA` | `databricks.yml > var.lakebase_registry_schema` + `LAKEBASE_SCHEMA` at runtime | Postgres schema for the registry (e.g. `ontobricks_registry`). |
 | `DEFAULT_APP_TRIPLESTORE_TABLE` | `app.yaml > DATABRICKS_TRIPLESTORE_TABLE` | Fully-qualified `catalog.schema.table` fallback for MCP/session-less paths. |
 | `DEFAULT_APP_MLFLOW_TRACKING_URI` | `app.yaml > MLFLOW_TRACKING_URI` | `databricks` (persists traces to the workspace) or empty for local-only. |
+| `DEFAULT_DEPLOY_SP_SECRET_SCOPE` / `_CLIENT_ID_KEY` / `_CLIENT_SECRET_KEY` | OAuth M2M env for every deploy call | Optional: deploy as a service principal whose OAuth credentials live in this secret scope. See [Deploy as a service principal](#deploy-as-a-service-principal). |
+| `DEFAULT_APP_MANAGER_USER` | `databricks.yml > var.app_manager_user` | Human granted **CAN MANAGE** on both apps and job failure e-mails. Empty = CLI profile user. |
+| `DEFAULT_APP_RUN_AS_DEPLOY_SP` / `DEFAULT_APP_RUN_AS_SP_SECRET_SCOPE` | `app.yaml > ONTO_SPN_CLIENT_ID` / `ONTO_SPN_CLIENT_SECRET` | Optional: run both apps as the deploy SP. See [Run the apps as the deploy service principal](#run-the-apps-as-the-deploy-service-principal). |
+| `DEFAULT_PYPI_REPOSITORY_URL` | `app.yaml > PIP_INDEX_URL` / `UV_INDEX_URL` (`<url>/simple`) | Optional private package repository (Artifactory, Nexus, …) when App compute cannot reach public PyPI. See [Private package repository](#private-package-repository). |
+| `DEFAULT_PYPI_REPOSITORY_AUTH` / `_SECRET_SCOPE` / `_USERNAME_KEY` / `_TOKEN_KEY` | `pypi-index` secret resource on both apps | Set `AUTH="true"` when the repository needs credentials; username and token live in a Databricks secret scope you own. |
 
 Each `DEFAULT_*` is consumed via `export FOO="${FOO:-$DEFAULT_FOO}"`,
 so you can override any value for a single run without editing the
@@ -571,6 +577,110 @@ file:
 WAREHOUSE_ID=abc123def456 make deploy
 LAKEBASE_PROJECT=other-project LAKEBASE_BRANCH=staging make deploy
 ```
+
+#### Private package repository
+
+If the app build log shows `Temporary failure in name resolution` followed by
+`No matching distribution found for hatchling`, App compute has no route to
+public PyPI. Point both apps at an internal repository instead:
+
+```bash
+# scripts/deploy.config.sh
+DEFAULT_PYPI_REPOSITORY_URL="https://artifactory.example.com/artifactory/api/pypi/pypi-remote"
+```
+
+The PEP 503 index `<url>/simple` is derived (an URL already ending in
+`/simple` is kept). It is rendered into both `app.yaml` files as
+`PIP_INDEX_URL` (build-time install) and `UV_INDEX_URL` (`uv run --frozen`
+at startup).
+
+**Authenticated repositories.** Store the credentials once in a secret scope
+you own, then enable auth:
+
+```bash
+databricks secrets create-scope ontobricks
+databricks secrets put-secret ontobricks pypi-username
+databricks secrets put-secret ontobricks pypi-token
+```
+
+```bash
+DEFAULT_PYPI_REPOSITORY_AUTH="true"
+DEFAULT_PYPI_REPOSITORY_SECRET_SCOPE="ontobricks"
+```
+
+On every deploy `scripts/deploy.sh` composes
+`https://<user>:<token>@<host>/…/simple` into `<scope>/pypi-index-url` and
+binds it to both apps as the `pypi-index` resource, so credentials never
+appear in `app.yaml`. Requires a `dev-lakebase-<id>` target.
+
+**Lock files.** `uv run --frozen` downloads the exact URLs recorded in
+`uv.lock`, which point at `files.pythonhosted.org`. During the deploy,
+`scripts/deploy.sh` re-locks `uv.lock` and `src/mcp-server/uv.lock` against
+the repository, uploads them, and restores the committed versions — so the
+machine running `make deploy` must reach the repository too.
+
+#### Deploy as a service principal
+
+To run `make deploy` as a Databricks service principal (OAuth M2M) instead of
+your own user, store the SP's OAuth client id and secret in a secret scope you
+can read, then point the config at it:
+
+```bash
+DEFAULT_DEPLOY_SP_SECRET_SCOPE="ontobricks"
+DEFAULT_DEPLOY_SP_CLIENT_ID_KEY="deploy-sp-client-id"
+DEFAULT_DEPLOY_SP_CLIENT_SECRET_KEY="deploy-sp-client-secret"
+```
+
+`scripts/deploy.sh` reads both values with your CLI profile, then exports
+`DATABRICKS_HOST` / `DATABRICKS_CLIENT_ID` / `DATABRICKS_CLIENT_SECRET`
+(`DATABRICKS_AUTH_TYPE=oauth-m2m`) so the bundle deploy, bootstrap scripts
+and SDK calls all run as the SP. The CLI is pointed at a temporary, empty
+`DATABRICKS_CONFIG_FILE` so `~/.databrickscfg` cannot mix in other
+credentials; it is deleted when the deploy exits. The SP becomes the apps' owner; your user is
+passed as `--var=app_manager_user` and keeps **CAN MANAGE** on both apps and
+the job failure e-mails.
+
+The SP needs whatever the deploy itself touches: workspace access with the
+_Databricks SQL_ / Apps entitlements, **CAN USE** (or **CAN MANAGE** to bind)
+on the SQL warehouse, `USE CATALOG` / `CREATE SCHEMA` on the registry catalog,
+access to the Lakebase project, and **CAN MANAGE** on apps it did not create.
+The Makefile `bootstrap-*` targets still run as the profile user.
+
+#### Run the apps as the deploy service principal
+
+When the deploy SP already holds the Unity Catalog grants (for example
+`USE CATALOG` on the registry catalog and `ALL PRIVILEGES` on the registry
+schema) but nobody can grant UC privileges to the auto-created app SPs, run
+both apps **as the deploy SP** instead:
+
+```bash
+DEFAULT_APP_RUN_AS_DEPLOY_SP="true"
+DEFAULT_APP_RUN_AS_SP_SECRET_SCOPE="ontobricks"   # a scope the deploy SP can MANAGE
+```
+
+`scripts/deploy.sh` copies the deploy SP's OAuth secret into
+`<APP_RUN_AS_SP_SECRET_SCOPE>/run-as-sp-secret` (binding a secret to an app
+needs **MANAGE** on its scope), binds it to both apps as `run-as-sp-secret`,
+and renders `ONTO_SPN_CLIENT_ID` / `ONTO_SPN_CLIENT_SECRET` into both
+`app.yaml` files. At startup each app swaps `DATABRICKS_CLIENT_ID`,
+`DATABRICKS_CLIENT_SECRET` and `PGUSER` to the SP, so SQL, UC, Lakebase and
+the MCP → app calls all run as it. `MCP_SP_CLIENT_ID` is set to the same SP
+so MCP identity forwarding still works.
+
+In this mode deploy makes **no** UC grants: the catalog `ALL_PRIVILEGES`
+(`lakebase-perms.sh -c`) and schema `ALL_PRIVILEGES` (`app-permissions.sh`)
+steps are skipped, as are the app-SP warehouse grant and the app-SP Lakebase
+schema grants. Deploy instead creates a Lakebase Postgres role for the SP
+(`databricks_superuser`, through the API — no direct Postgres connection
+needed). If the local registry initialize cannot reach Lakebase (VPN /
+Private Link), deploy only warns: use the app's **Settings → Registry →
+Initialize**, which runs as the same SP. The preflight checks the SP's
+effective `USE CATALOG` and schema `ALL PRIVILEGES` and warns when they are missing. Requires
+`DEFAULT_DEPLOY_SP_SECRET_SCOPE` and a `dev-lakebase-<id>` target.
+
+When your CLI profile is itself the service principal, set
+`DEFAULT_APP_MANAGER_USER` to a human user; otherwise nobody gets
+**CAN MANAGE** on the apps (OntoBricks admin).
 
 `scripts/_internal/_render-app-yaml.py` substitutes `${APP_*}` placeholders in
 `app.yaml.template` into the generated `app.yaml`.
@@ -1008,6 +1118,8 @@ cases.
 ## 3. Unity Catalog Permissions for the Service Principal
 
 [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/) run as a **[service principal](https://docs.databricks.com/aws/en/admin/users-groups/service-principals)** (SP) created automatically when the app is deployed. The app's workspace bindings (`sql-warehouse`, `volume`) only cover the compute and the registry volume — they do **not** grant [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) privileges on the catalogs, schemas, or tables OntoBricks reads from and writes to. These grants are your responsibility and must be done once per workspace.
+
+> **Running as an existing SP.** With `DEFAULT_APP_RUN_AS_DEPLOY_SP="true"` the apps run as the deploy service principal instead (see [Run the apps as the deploy service principal](#run-the-apps-as-the-deploy-service-principal)). Apply the grants below to that SP once; deploy makes no UC grants in this mode.
 
 You can look up the app's SP ID with:
 

@@ -625,6 +625,17 @@ def _outcome_from_task(tm, task_id: str, spec) -> RunOutcome:
     )
 
 
+def _task_already_finished(tm, task_id: str) -> bool:
+    from back.core.task_manager import TaskStatus
+
+    task = tm.get_task(task_id)
+    return task is not None and task.status in (
+        TaskStatus.COMPLETED,
+        TaskStatus.FAILED,
+        TaskStatus.CANCELLED,
+    )
+
+
 def _run_scheduled_task(
     task_type: str,
     domain_name: str,
@@ -726,11 +737,11 @@ def _run_scheduled_task(
 
         try:
             if tm and task:
-                if spec is not None and spec.delegates_task_lifecycle:
-                    # The delegate already completed or failed the task;
-                    # this only catches failures raised before it ran.
-                    if outcome.status != "success":
-                        tm.fail_task(task.id, outcome.message)
+                if _task_already_finished(tm, task.id):
+                    # The run closed the task itself (delegating types, and
+                    # Lakehouse builds via the Delta builder); keep its
+                    # result instead of re-completing it.
+                    pass
                 elif outcome.status == "success":
                     tm.complete_task(
                         task.id,
