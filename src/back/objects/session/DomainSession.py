@@ -25,7 +25,7 @@ import hashlib
 import json
 import re
 from datetime import datetime, timezone
-from typing import Dict, Any, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Dict, Any, List, Optional, Set, Tuple
 
 from back.core.logging import get_logger
 from back.core.mcp_tools import coerce_mcp_policy
@@ -33,6 +33,9 @@ from shared.config.constants import (
     DEFAULT_BASE_URI,
     DEFAULT_GRAPH_NAME,
 )
+
+if TYPE_CHECKING:
+    from back.objects.ontology.generate.GenerateDraftStore import GenerateDraftStore
 
 logger = get_logger(__name__)
 

@@ -197,7 +197,6 @@ def run_agent(
         if on_step:
             on_step(f"Iteration {iteration + 1}…")
 
-        t0 = time.time()
         try:
             llm_response = call_serving_endpoint(
                 host,
@@ -218,8 +217,6 @@ def run_agent(
             )
             result.error = error_msg
             return result
-
-        elapsed = int((time.time() - t0) * 1000)
 
         accumulate_usage(result.usage, llm_response.get("usage", {}))
 

@@ -859,7 +859,6 @@ class GraphEngineLakebaseSettings:
                                 "source_table": "",
                             }
                         else:
-                            spec = getattr(synced, "spec", None)
                             lk_states[full_name] = {
                                 "state": SyncedTableManager._extract_state(synced) or "UNKNOWN",
                                 "pipeline_id": SyncedTableManager._extract_pipeline_id(synced),

@@ -212,6 +212,7 @@ async def test_sql_query(
     if not sql_query:
         raise ValidationError("No SQL query provided")
 
+    warehouse_id = "?"
     try:
         domain = get_domain(session_mgr)
         # OBO: previewing source data runs as the caller so Unity Catalog
@@ -221,6 +222,7 @@ async def test_sql_query(
             raise ValidationError("Databricks not configured")
         if not client.warehouse_id:
             raise ValidationError("No SQL warehouse configured")
+        warehouse_id = client.warehouse_id
 
         result = await run_blocking(
             Mapping.test_sql_query, client, sql_query, limit=int(limit)
@@ -233,7 +235,7 @@ async def test_sql_query(
         sql_preview = sql_query.replace("\n", " ").strip()[:500]
         logger.warning(
             "test_sql_query failed (warehouse=%s, sql=%r): %s",
-            warehouse_id if "warehouse_id" in locals() else "?",
+            warehouse_id,
             sql_preview,
             e,
             exc_info=True,

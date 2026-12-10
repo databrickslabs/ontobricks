@@ -279,12 +279,12 @@ class Mapping:
                     )
                     time.sleep(AUTO_ASSIGN_CHUNK_COOLDOWN)
 
-                def on_step(msg: str, progress_pct: int = 0) -> None:
+                def on_step(msg: str, progress_pct: int = 0, _idx=chunk_idx, _num=chunk_num) -> None:
                     overall_pct = _auto_assign_chunk_pct(
-                        chunk_idx, num_chunks, progress_pct
+                        _idx, num_chunks, progress_pct
                     )
                     tm.update_progress(
-                        task.id, overall_pct, f"[{chunk_num}/{num_chunks}] {msg}"
+                        task.id, overall_pct, f"[{_num}/{num_chunks}] {msg}"
                     )
 
                 context_entity_mappings = entity_mappings + list(

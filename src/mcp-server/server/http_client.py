@@ -46,8 +46,8 @@ _LEGACY_EMAIL = "x-forwarded-email"
 _LEGACY_TOKEN = "x-forwarded-access-token"
 _LEGACY_ENV = "MCP_LEGACY_CONNECTION"
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
-_FWD: "contextvars.ContextVar[dict]" = contextvars.ContextVar(
-    "mcp_fwd_identity", default={}
+_FWD: "contextvars.ContextVar[dict | None]" = contextvars.ContextVar(
+    "mcp_fwd_identity", default=None
 )
 
 # Server mode (``local`` / ``mounted`` / ``databricks``). Set once by
@@ -94,7 +94,7 @@ def set_forwarded_identity(email: str = "", user_token: str = "") -> None:
 
 def clear_forwarded_identity() -> None:
     """Drop any bound end-user identity (call in a request ``finally``)."""
-    _FWD.set({})
+    _FWD.set(None)
 
 
 def _merged_headers(mode: str | None = None) -> dict:
@@ -106,7 +106,9 @@ def _merged_headers(mode: str | None = None) -> dict:
     """
     m = mode if mode is not None else _current_mode
     headers = dict(_get_auth_headers(m))
-    headers.update(_FWD.get())
+    fwd = _FWD.get()
+    if fwd:
+        headers.update(fwd)
     return headers
 
 
