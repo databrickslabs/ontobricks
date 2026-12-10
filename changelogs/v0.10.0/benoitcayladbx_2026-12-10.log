@@ -1,0 +1,39 @@
+## Stop saving the global config over a failed read (port of PR #313)
+
+### Context
+`RegistryStore.load_global_config()` on the Lakebase store swallowed every read
+error and returned `{}`. `save_global_config()` calls that load first, so a
+transient read failure (Lakebase cold start, connection blip) was merged into an
+empty blob and written back, wiping every other instance-wide setting. The same
+`{}` also made health checks and GitHub config report "not configured".
+PR #313 fixed this on `0.9.5`; `0.10.0` still had the data-loss path.
+
+### Changes
+1. `src/back/objects/registry/store/lakebase/GlobalConfig.py`: `load_global_config()`
+   logs and re-raises read errors; it returns `{}` only when no row exists.
+   `save_global_config()` therefore returns `(False, msg)` instead of writing.
+2. `src/back/objects/registry/store/base.py`: docstring of the abstract
+   `load_global_config()` states that it raises on read errors.
+3. `tests/units/registry/test_registry_store.py`: tests for the read-error path
+   (load raises, save refuses to write, empty row still returns `{}`).
+4. `tests/units/registry/test_scheduler_tasks.py`: the four PR #344 tests that
+   targeted the removed `build._run_lakehouse_build` now patch the Delta entry point
+   and call `build.run` (same version as `feat/lakehouse-build-serve-on-publish`,
+   commit `20a62bdb`). They were failing on `0.10.0` after PR #346.
+
+Not ported: the `GlobalConfigService` cache design from PR #313 (`_failed_ts`,
+`_read_store`, `_fallback()`). `0.10.0` keeps its own retry design
+(`_retry_after` / `_EMPTY_RETRY_S`), which already avoids caching the empty
+template. The service callers already sit inside `try` blocks (checked:
+`GitHubConfig`, `GitHubMirror`, `GlobalConfigService`, and the six calls in
+`health.py`).
+
+### Modified files
+- `src/back/objects/registry/store/lakebase/GlobalConfig.py`
+- `src/back/objects/registry/store/base.py`
+- `tests/units/registry/test_registry_store.py`
+- `tests/units/registry/test_scheduler_tasks.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-10.log`
+
+### Tests
+uv run --frozen pytest -q -m "not scenario": 13875 passed, 338 skipped, 1 xfailed, 0 failed.
