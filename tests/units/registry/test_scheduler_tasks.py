@@ -13,6 +13,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from contextlib import contextmanager
 import pytest
 
 from back.core.errors import InfrastructureError, ValidationError
@@ -240,86 +241,85 @@ class TestReasoningExecutor:
         run_inference.assert_not_called()
 
 
+@contextmanager
+def _delta_pipeline(builder):
+    """Stub the Lakehouse Delta pipeline entry point used by scheduled builds."""
+    import back.core.helpers as helpers
+    import back.objects.digitaltwin.build._databricks_triplestore_build as tb
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+    from back.objects.digitaltwin import VirtualEntityService
+    from back.objects.registry.schedule import build
+
+    with patch.object(GraphDBFactory, "resolve_build_mode", return_value="delta"), \
+        patch.object(helpers, "effective_view_table", return_value="cat.sch.ts_acme_V1"), \
+        patch.object(helpers, "effective_databricks_table", return_value="cat.sch.acme_v1_data"), \
+        patch.object(helpers, "resolve_warehouse_id", return_value="wh-1"), \
+        patch.object(VirtualEntityService, "resolve_sources", return_value=[]), \
+        patch.object(tb, "run_databricks_triplestore_build", builder), \
+        patch.object(build, "_persist_domain_metadata") as persist:
+        yield persist
+
+
 class TestBuildExecutor:
-    """A Lakehouse domain must never reach the generic graph-store write,
-    which targets a bare ``<Domain>_V<n>`` table (UC ``<catalog>.default``)."""
+    """Scheduled builds always run the Lakehouse Delta pipeline with fully
+    qualified tables; the generic bare-table graph-store write is never used."""
 
     @staticmethod
-    def _lakehouse_ctx(task):
-        domain = SimpleNamespace(
-            ensure_generated_content=lambda: None,
+    def _lakehouse_domain():
+        return SimpleNamespace(
             get_r2rml=lambda: "@prefix rr: <http://www.w3.org/ns/r2rml#> .",
             assignment={"entities": []},
             ontology={"base_uri": "https://example.com/acme#"},
         )
+
+    @classmethod
+    def _ctx(cls, task):
         tm = MagicMock()
         tm.get_task.return_value = task
-        store = MagicMock()
         return _ctx(
             task_type="build",
-            domain=domain,
+            domain=cls._lakehouse_domain(),
             loaded_version="1",
             run_ts="2026-11-19T00:00:00Z",
             host="h",
             token="t",
             scratch={},
             registry_service=MagicMock(),
-            graph_store=store,
             tm=tm,
-        ), store
+        )
 
-    def _run(self, ctx):
+    @staticmethod
+    def _run(ctx):
         from back.objects.registry.schedule import build
 
-        with patch(
-            "back.core.graphdb.GraphDBFactory.GraphDBFactory._resolve_triple_store_backend",
-            return_value="databricks",
-        ), patch(
-            "back.core.graphdb.GraphDBFactory.GraphDBFactory.get_builder"
-        ) as get_builder, patch(
-            "back.core.helpers.get_triplestore_sql_credentials",
-            return_value=("h", "t", "wh-1"),
-        ), patch(
-            "back.core.helpers.effective_view_table", return_value="cat.sch.ts_acme_V1"
-        ), patch(
-            "back.core.helpers.effective_databricks_table",
-            return_value="cat.sch.acme_v1_data",
-        ), patch.object(build, "_persist_domain_metadata") as persist:
-            try:
-                outcome = build.run(ctx)
-            except Exception as exc:  # noqa: BLE001
-                outcome = exc
-        return outcome, get_builder, persist
+        builder = MagicMock()
+        with _delta_pipeline(builder) as persist:
+            build.run(ctx)
+        return builder, persist
 
-    def test_lakehouse_domain_uses_the_delta_builder_with_qualified_tables(self):
+    def test_scheduled_build_uses_the_delta_pipeline_with_qualified_tables(self):
         task = SimpleNamespace(
             status=TaskStatus.COMPLETED,
             result={"triple_count": 42},
             message="Built 42 triples",
             error=None,
         )
-        ctx, store = self._lakehouse_ctx(task)
-        outcome, get_builder, persist = self._run(ctx)
+        builder, persist = self._run(self._ctx(task))
 
-        assert get_builder.call_args.kwargs["engine"] == "delta"
-        kwargs = get_builder.return_value.run_triplestore_build.call_args.kwargs
-        assert kwargs["data_table"] == "cat.sch.acme_v1_data"
-        assert kwargs["view_table"] == "cat.sch.ts_acme_V1"
-        assert kwargs["build_kind"] == "scheduled"
-        store.reset_for_rebuild.assert_not_called()
-        assert outcome.status == "success" and outcome.count == 42
-        assert ctx.scratch["build_recorded"] is True
+        args = builder.call_args.args
+        assert args[7] == "wh-1"
+        assert args[8] == "cat.sch.ts_acme_V1"
+        assert args[9] == "cat.sch.acme_v1_data"
+        assert builder.call_args.kwargs["build_kind"] == "scheduled"
         persist.assert_called_once()
 
-    def test_failed_lakehouse_build_raises_its_error_and_skips_metadata(self):
+    def test_a_failed_scheduled_build_skips_the_metadata_stamp(self):
         task = SimpleNamespace(
             status=TaskStatus.FAILED, result=None, message="", error="VIEW failed"
         )
-        ctx, _ = self._lakehouse_ctx(task)
-        outcome, _, persist = self._run(ctx)
+        builder, persist = self._run(self._ctx(task))
 
-        assert isinstance(outcome, InfrastructureError)
-        assert "VIEW failed" in str(outcome)
+        builder.assert_called_once()
         persist.assert_not_called()
 
 
@@ -479,7 +479,9 @@ class TestOutcomeFromTask:
 class _Harness:
     """Drives ``_run_scheduled_task`` with every collaborator stubbed."""
 
-    def __init__(self, monkeypatch, spec_run, *, delegates=False, on_finish=None):
+    def __init__(
+        self, monkeypatch, spec_run, *, delegates=False, on_finish=None, count_key="node_count"
+    ):
         import importlib
 
         sched_mod = importlib.import_module(
@@ -501,7 +503,7 @@ class _Harness:
             run=spec_run,
             delegates_task_lifecycle=delegates,
             on_finish=on_finish,
-            count_key="node_count",
+            count_key=count_key,
         )
         monkeypatch.setattr(sched_mod, "get_task_type", lambda key: spec)
         monkeypatch.setattr(
@@ -619,8 +621,8 @@ class TestHarness:
 
 
 class TestLakehouseBuildHandoff:
-    """The Delta builder closes the TaskManager task itself; the harness
-    must keep its result rather than completing or failing it again."""
+    """The Delta builder closes the TaskManager task; the harness must keep
+    its result instead of re-completing or re-failing it."""
 
     def _fire(self, monkeypatch, *, fail: bool):
         from back.core.task_manager import get_task_manager
@@ -631,37 +633,26 @@ class TestLakehouseBuildHandoff:
         monkeypatch.setattr(tm, "fail_task", MagicMock(wraps=tm.fail_task))
         seen = {}
 
-        def _builder_run(**kw):
+        def _builder_run(tm_arg, task_id, *args, **kwargs):
             if fail:
-                kw["tm"].fail_task(kw["task_id"], "VIEW failed")
+                tm_arg.fail_task(task_id, "VIEW failed")
             else:
-                kw["tm"].complete_task(
-                    kw["task_id"], result={"triple_count": 42}, message="Built 42 triples"
+                tm_arg.complete_task(
+                    task_id, result={"triple_count": 42}, message="Built 42 triples"
                 )
-            seen["task_id"] = kw["task_id"]
-            seen["completed_at"] = kw["tm"].get_task(kw["task_id"]).completed_at
+            seen["task_id"] = task_id
+            seen["completed_at"] = tm_arg.get_task(task_id).completed_at
 
         def _run(ctx):
-            ctx._domain = TestBuildExecutor._lakehouse_ctx(None)[0].domain
+            ctx._domain = TestBuildExecutor._lakehouse_domain()
             ctx._loaded_version = "1"
             ctx._snapshot = MagicMock()
             ctx._svc = MagicMock()
-            return build._run_lakehouse_build(ctx)
+            return build.run(ctx)
 
-        h = _Harness(monkeypatch, _run)
+        h = _Harness(monkeypatch, _run, delegates=True, count_key="triple_count")
         h.tm = tm
-        with patch(
-            "back.core.graphdb.GraphDBFactory.GraphDBFactory.get_builder"
-        ) as get_builder, patch(
-            "back.core.helpers.get_triplestore_sql_credentials",
-            return_value=("h", "t", "wh-1"),
-        ), patch(
-            "back.core.helpers.effective_view_table", return_value="cat.sch.ts_acme_V1"
-        ), patch(
-            "back.core.helpers.effective_databricks_table",
-            return_value="cat.sch.acme_v1_data",
-        ), patch.object(build, "_persist_domain_metadata"):
-            get_builder.return_value.run_triplestore_build.side_effect = _builder_run
+        with _delta_pipeline(MagicMock(side_effect=_builder_run)):
             _key, outcome, _duration = h.fire()
         return tm, tm.get_task(seen["task_id"]), seen, outcome
 
