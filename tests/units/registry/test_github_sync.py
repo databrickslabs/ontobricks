@@ -241,6 +241,39 @@ class TestMirror:
         mirror.notify_write(Bare(), "Sales", "1")
         assert mirror.status()["pending"] == 0
 
+    def test_failed_config_read_is_not_cached(self):
+        mirror = self._mirror()
+
+        class Waking:
+            cache_key = "waking"
+            calls = 0
+
+            def load_global_config(self):
+                Waking.calls += 1
+                if Waking.calls == 1:
+                    raise RuntimeError("connection refused (compute waking)")
+                return {"github_config": _cfg().to_dict()}
+
+        store = Waking()
+        assert mirror.config_for(store) is None
+        assert mirror.config_for(store) is not None
+        assert Waking.calls == 2
+
+    def test_disabled_config_is_cached(self):
+        mirror = self._mirror()
+        svc = FakeRegistry({}, global_config={"github_config": {"enabled": False}})
+        reads = []
+        original = svc.load_global_config
+
+        def counting():
+            reads.append(1)
+            return original()
+
+        svc.load_global_config = counting
+        assert mirror.config_for(svc) is None
+        assert mirror.config_for(svc) is None
+        assert len(reads) == 1
+
     def test_saves_are_coalesced(self, monkeypatch):
         mirror = self._mirror()
         monkeypatch.setattr(mirror, "_ensure_worker", lambda: None)

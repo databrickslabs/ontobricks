@@ -65,47 +65,39 @@ class TestGlobalConfigUiBranding:
             branding = svc.get_ui_branding("h", "t", REGISTRY_CFG)
         assert branding["logo_data_url"] == "data:image/png;base64,new"
 
+    @staticmethod
+    def _set_branding(svc, store, branding):
+        with patch.object(svc, "_store_for", return_value=store):
+            return svc.set_ui_branding("h", "t", REGISTRY_CFG, branding)
+
     def test_set_ui_branding_persists_single_merged_update(self):
         svc = GlobalConfigService()
-        with patch.object(svc, "_save", return_value=(True, "ok")) as mock_save:
-            ok, _ = svc.set_ui_branding(
-                "h",
-                "t",
-                REGISTRY_CFG,
-                {"app_title": "Acme", "primary_color": "#123456", "logo_data_url": ""},
-            )
+        store = _FakeGlobalConfigStore(GlobalConfigService._empty())
+        ok, _ = self._set_branding(
+            svc, store, {"app_title": "Acme", "primary_color": "#123456", "logo_data_url": ""}
+        )
         assert ok
-        mock_save.assert_called_once()
-        updates = mock_save.call_args[0][3]
-        assert "ui_branding" in updates
-        assert updates["ui_branding"]["app_title"] == "Acme"
-        assert updates["navbar_logo"] == ""
+        assert store._data["ui_branding"]["app_title"] == "Acme"
+        assert store._data["navbar_logo"] == ""
 
     def test_set_ui_branding_persists_derived_aurora_color(self):
         svc = GlobalConfigService()
-        with patch.object(svc, "_save", return_value=(True, "ok")) as mock_save:
-            ok, _ = svc.set_ui_branding(
-                "h",
-                "t",
-                REGISTRY_CFG,
-                {"app_title": "Acme", "primary_color": "#123456", "logo_data_url": ""},
-            )
+        store = _FakeGlobalConfigStore(GlobalConfigService._empty())
+        ok, _ = self._set_branding(
+            svc, store, {"app_title": "Acme", "primary_color": "#123456", "logo_data_url": ""}
+        )
         assert ok
-        updates = mock_save.call_args[0][3]
-        assert updates["ui_branding"]["aurora_color"]  # derived, non-empty
+        assert store._data["ui_branding"]["aurora_color"]  # derived, non-empty
 
     def test_failed_save_does_not_mutate_cache(self):
         svc = GlobalConfigService()
         initial = GlobalConfigService._empty()
-        svc._cache = dict(initial)
-        svc._cache_ts = 123.0
-        with patch.object(svc, "_save", return_value=(False, "disk full")):
-            ok, _ = svc.set_ui_branding(
-                "h", "t", REGISTRY_CFG, {"app_title": "Acme", "primary_color": "#123456"}
-            )
+        store = MagicMock(backend="lakebase")
+        store.load_global_config.return_value = dict(initial)
+        store.save_global_config.return_value = (False, "disk full")
+        ok, _ = self._set_branding(svc, store, {"app_title": "Acme", "primary_color": "#123456"})
         assert ok is False
         assert svc._cache == initial
-        assert svc._cache_ts == 123.0
 
     def test_successful_save_updates_cache_via_real_store_path(self):
         svc = GlobalConfigService()
@@ -143,31 +135,22 @@ class TestGlobalConfigUiBranding:
                 "logo_data_url": "data:image/png;base64,legacy",
             },
         }
-        svc._cache = dict(legacy_then_unified)
-        with patch.object(svc, "_save", return_value=(True, "ok")) as mock_save:
-            ok, _ = svc.set_ui_branding(
-                "h",
-                "t",
-                REGISTRY_CFG,
-                {"logo_data_url": ""},
-            )
+        store = _FakeGlobalConfigStore(legacy_then_unified)
+        ok, _ = self._set_branding(svc, store, {"logo_data_url": ""})
         assert ok is True
-        updates = mock_save.call_args[0][3]
-        assert updates["ui_branding"]["logo_data_url"] == ""
-        assert updates["navbar_logo"] == ""
+        assert store._data["ui_branding"]["logo_data_url"] == ""
+        assert store._data["navbar_logo"] == ""
 
-    def test_global_save_force_refreshes_before_merge(self):
+    def test_global_save_reads_the_store_before_merge(self):
         svc = GlobalConfigService()
-        with patch.object(svc, "load", return_value=GlobalConfigService._empty()) as loader, patch.object(
-            svc, "_store_for"
-        ) as store_for:
-            store = MagicMock()
-            store.backend = "lakebase"
-            store.save_global_config.return_value = (True, "ok")
-            store_for.return_value = store
+        svc._cache = GlobalConfigService._empty()  # cached copy lacks the stored key
+        fresh = GlobalConfigService._empty()
+        fresh["warehouse_id"] = "wh-stored"
+        store = _FakeGlobalConfigStore(fresh)
+        with patch.object(svc, "_store_for", return_value=store):
             ok, _ = svc._save("h", "t", REGISTRY_CFG, {"default_emoji": "🚀"})
         assert ok is True
-        assert loader.call_args.kwargs["force"] is True
+        assert store._data["warehouse_id"] == "wh-stored"
 
     def test_set_ui_branding_does_not_overwrite_force_refreshed_cache_union(self):
         svc = GlobalConfigService()

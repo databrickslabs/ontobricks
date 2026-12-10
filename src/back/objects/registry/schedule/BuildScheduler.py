@@ -436,8 +436,7 @@ class BuildScheduler:
                 # the schedule changes on next load.
                 from back.objects.session import global_config_service
 
-                global_config_service._cache = None
-                global_config_service._cache_ts = 0.0
+                global_config_service.invalidate()
             return ok, msg
         except Exception as e:
             logger.exception("Could not persist schedules: %s", e)

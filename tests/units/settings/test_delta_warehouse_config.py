@@ -22,18 +22,25 @@ class TestGlobalConfigDeltaWarehouse:
         empty = GlobalConfigService._empty()
         assert "delta_warehouse_id" not in empty
 
+    @staticmethod
+    def _saved_by_set(stored, *args, **kwargs):
+        """Run ``set_delta_warehouse_id`` against a store holding *stored*."""
+        svc = GlobalConfigService()
+        store = MagicMock(backend="lakebase")
+        store.load_global_config.return_value = stored
+        store.save_global_config.return_value = (True, "ok")
+        with patch.object(svc, "_store_for", return_value=store):
+            ok, _ = svc.set_delta_warehouse_id("h", "t", REGISTRY_CFG, *args, **kwargs)
+        assert ok
+        return store.save_global_config.call_args[0][0]
+
     def test_get_and_set_delta_warehouse_id_uses_lakehouse_bucket(self):
         svc = GlobalConfigService()
         with patch.object(svc, "load", return_value=GlobalConfigService._empty()):
             assert svc.get_delta_warehouse_id("h", "t", REGISTRY_CFG) == ""
-        with patch.object(svc, "load", return_value=GlobalConfigService._empty()), patch.object(
-            svc, "_save", return_value=(True, "ok")
-        ) as mock_save:
-            ok, _ = svc.set_delta_warehouse_id("h", "t", REGISTRY_CFG, "wh-delta")
-        assert ok
-        updates = mock_save.call_args[0][3]
-        assert "delta_warehouse_id" not in updates
-        assert updates["graph_engine_config"]["lakehouse"]["warehouse_id"] == "wh-delta"
+        saved = self._saved_by_set(GlobalConfigService._empty(), "wh-delta")
+        assert "delta_warehouse_id" not in saved
+        assert saved["graph_engine_config"]["lakehouse"]["warehouse_id"] == "wh-delta"
 
     def test_get_delta_warehouse_use_sea_defaults_false(self):
         svc = GlobalConfigService()
@@ -41,30 +48,18 @@ class TestGlobalConfigDeltaWarehouse:
             assert svc.get_delta_warehouse_use_sea("h", "t", REGISTRY_CFG) is False
 
     def test_set_delta_warehouse_id_persists_use_sea(self):
-        svc = GlobalConfigService()
-        with patch.object(svc, "load", return_value=GlobalConfigService._empty()), patch.object(
-            svc, "_save", return_value=(True, "ok")
-        ) as mock_save:
-            ok, _ = svc.set_delta_warehouse_id(
-                "h", "t", REGISTRY_CFG, "wh-rt", use_sea=True
-            )
-        assert ok
-        lakehouse = mock_save.call_args[0][3]["graph_engine_config"]["lakehouse"]
+        saved = self._saved_by_set(GlobalConfigService._empty(), "wh-rt", use_sea=True)
+        lakehouse = saved["graph_engine_config"]["lakehouse"]
         assert lakehouse["warehouse_id"] == "wh-rt"
         assert lakehouse["use_sea"] is True
 
     def test_set_delta_warehouse_id_preserves_use_sea_when_omitted(self):
-        svc = GlobalConfigService()
         stored = GlobalConfigService._empty()
         stored["graph_engine_config"] = {
             "lakehouse": {"warehouse_id": "wh-rt", "use_sea": True}
         }
-        with patch.object(svc, "load", return_value=stored), patch.object(
-            svc, "_save", return_value=(True, "ok")
-        ) as mock_save:
-            ok, _ = svc.set_delta_warehouse_id("h", "t", REGISTRY_CFG, "wh-2")
-        assert ok
-        lakehouse = mock_save.call_args[0][3]["graph_engine_config"]["lakehouse"]
+        saved = self._saved_by_set(stored, "wh-2")
+        lakehouse = saved["graph_engine_config"]["lakehouse"]
         assert lakehouse["warehouse_id"] == "wh-2"
         assert lakehouse["use_sea"] is True
 
