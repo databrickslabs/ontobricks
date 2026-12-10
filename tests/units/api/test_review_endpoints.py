@@ -175,3 +175,64 @@ async def test_reopen_delegates():
     assert reopen.call_args.kwargs["user_role"] == "admin"
     assert reopen.call_args.kwargs["user_domain_role"] == "admin"
     reopen.assert_called_once()
+
+
+async def test_publish_forwards_the_serve_config():
+    cfg = {"backend": "lakebase", "overrides": {"schema": "x"}}
+    with (
+        patch.object(_helpers.SettingsService, "resolve_domain_role", return_value="builder"),
+        patch.object(
+            _review.ReviewService, "publish", return_value={"success": True}
+        ) as publish,
+    ):
+        await _review.publish(
+            "acme", "2", _request({"comment": "go", "serve_config": cfg}),
+            session_mgr=MagicMock(), settings=MagicMock(),
+        )
+    assert publish.call_args.kwargs["serve_config"] == cfg
+    assert publish.call_args.kwargs["comment"] == "go"
+
+
+async def test_publish_rejects_a_malformed_serve_config():
+    with patch.object(_helpers.SettingsService, "resolve_domain_role", return_value="builder"):
+        with pytest.raises(ValidationError):
+            await _review.publish(
+                "acme", "2", _request({"serve_config": "lakebase"}),
+                session_mgr=MagicMock(), settings=MagicMock(),
+            )
+
+
+async def test_test_serve_target_requires_a_config_and_a_builder():
+    from back.core.errors import AuthorizationError
+
+    with patch.object(_helpers.SettingsService, "resolve_domain_role", return_value="viewer"):
+        with pytest.raises(ValidationError):
+            await _review.test_serve_target(
+                "acme", "2", _request({}), session_mgr=MagicMock(), settings=MagicMock()
+            )
+        with pytest.raises(AuthorizationError):
+            await _review.test_serve_target(
+                "acme", "2", _request({"serve_config": {"backend": "lakehouse"}}, user_role="viewer"),
+                session_mgr=MagicMock(), settings=MagicMock(),
+            )
+
+
+async def test_serve_refresh_and_reopen_drop_flag_are_forwarded():
+    with (
+        patch.object(_helpers.SettingsService, "resolve_domain_role", return_value="admin"),
+        patch.object(
+            _review.ReviewService, "refresh_serve", return_value={"success": True}
+        ) as refresh,
+        patch.object(
+            _review.ReviewService, "reopen", return_value={"success": True}
+        ) as reopen,
+    ):
+        await _review.serve_refresh(
+            "acme", "2", _request(), session_mgr=MagicMock(), settings=MagicMock()
+        )
+        await _review.reopen(
+            "acme", "2", _request({"drop_served": True}),
+            session_mgr=MagicMock(), settings=MagicMock(),
+        )
+    refresh.assert_called_once()
+    assert reopen.call_args.kwargs["drop_served"] is True

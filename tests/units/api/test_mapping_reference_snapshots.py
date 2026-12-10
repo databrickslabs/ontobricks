@@ -38,13 +38,13 @@ def _domain(*, base="http://old.org/onto/"):
 class TestReferenceSnapshotRows:
     async def test_moved_source_base_yields_one_warning_row(self):
         svc = MagicMock()
-        svc.load_latest_domain_data.return_value = (True, {}, "3", "")
+        svc.read_version.return_value = (True, {}, "")
         svc._extract_latest_ontology.return_value = _source()
         with patch.object(RegistryService, "from_context", return_value=svc):
             rows = await _reference_snapshot_rows(_domain(), settings=MagicMock())
         assert len(rows) == 1
         assert rows[0]["checks"][0]["check"] == "reference_snapshot"
-        svc.load_latest_domain_data.assert_called_once_with("Sales")
+        svc.read_version.assert_called_once_with("Sales", "3", include_simulations=False)
 
     async def test_no_virtual_entities_means_no_registry_read(self):
         domain = MagicMock()
@@ -56,7 +56,7 @@ class TestReferenceSnapshotRows:
 
     async def test_unreadable_source_is_reported(self):
         svc = MagicMock()
-        svc.load_latest_domain_data.return_value = (False, None, None, "boom")
+        svc.read_version.return_value = (False, None, "boom")
         with patch.object(RegistryService, "from_context", return_value=svc):
             rows = await _reference_snapshot_rows(_domain(), settings=MagicMock())
         assert len(rows) == 1

@@ -249,7 +249,7 @@ function updateHealthBanner(data) {
     if (!hasWarehouse) issues.push('SQL Warehouse not configured');
     if (!data.ontology_valid) issues.push('Ontology invalid');
     if (!data.mapping_valid) issues.push('Mapping incomplete');
-    if (dtwin.indicator === 'red') issues.push('Knowledge Graph not built');
+    if (dtwin.indicator === 'red') issues.push('Knowledge Graph not prepared');
     else if (dtwin.indicator === 'orange') issues.push('Knowledge Graph partially ready');
 
     if (!data.ontology_valid || !data.mapping_valid || !hasWarehouse) {
@@ -315,7 +315,7 @@ function updateDtwinTile(data) {
     } else if (dt.indicator === 'orange') {
         setTile('dtwinTile', 'warning', 'Partially ready');
     } else {
-        setTile('dtwinTile', 'danger', 'Not built');
+        setTile('dtwinTile', 'danger', 'Not prepared');
     }
 }
 
@@ -572,7 +572,7 @@ function updateDtwinCard(data) {
     } else {
         card.className = 'card validation-detail-card mb-4 validation-card-invalid';
         badge.className = 'badge bg-danger';
-        badge.textContent = 'Not Built';
+        badge.textContent = 'Not Prepared';
     }
 
     // Rebuild warning
@@ -784,13 +784,13 @@ function updateMissingItems(data) {
 
     entitiesList.innerHTML = unmappedEntities.length > 0
         ? unmappedEntities.map(function(e) {
-            return '<li class="list-group-item d-flex justify-content-between align-items-center py-1"><span><i class="bi bi-box text-muted me-1"></i> ' + (e.label || e.name) + '</span><a href="/dtwin/?section=design" class="btn btn-outline-primary btn-sm py-0">Assign</a></li>';
+            return '<li class="list-group-item d-flex justify-content-between align-items-center py-1"><span><i class="bi bi-box text-muted me-1"></i> ' + (e.label || e.name) + '</span><a href="/dtwin/?section=sync&tab=visual" class="btn btn-outline-primary btn-sm py-0">Assign</a></li>';
         }).join('')
         : '<li class="list-group-item text-success py-1"><i class="bi bi-check me-1"></i> All entities assigned</li>';
 
     relationshipsList.innerHTML = unmappedRelationships.length > 0
         ? unmappedRelationships.map(function(r) {
-            return '<li class="list-group-item d-flex justify-content-between align-items-center py-1"><span><i class="bi bi-arrow-left-right text-muted me-1"></i> ' + (r.label || r.name) + '</span><a href="/dtwin/?section=design" class="btn btn-outline-primary btn-sm py-0">Assign</a></li>';
+            return '<li class="list-group-item d-flex justify-content-between align-items-center py-1"><span><i class="bi bi-arrow-left-right text-muted me-1"></i> ' + (r.label || r.name) + '</span><a href="/dtwin/?section=sync&tab=visual" class="btn btn-outline-primary btn-sm py-0">Assign</a></li>';
         }).join('')
         : '<li class="list-group-item text-success py-1"><i class="bi bi-check me-1"></i> All relationships assigned</li>';
 }

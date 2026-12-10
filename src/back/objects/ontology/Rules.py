@@ -6,7 +6,7 @@ Fowler Extract Class. ``Ontology`` keeps one-line delegators.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from back.core.w3c.shacl.constants import (
     IF_THEN_ACTION_ASSERT,
@@ -304,104 +304,102 @@ class Rules:
         return []
 
     @staticmethod
-    def virtual_name_sets(
-        classes: Iterable[Dict[str, Any]], properties: Iterable[Dict[str, Any]]
-    ) -> Tuple[Set[str], Set[str]]:
-        """``(virtual_classes, relationship_names)`` as lowercased local names.
+    def virtual_class_names(classes: Iterable[Dict[str, Any]]) -> Set[str]:
+        """Lowercased local names of the virtual (``reference``) classes.
 
-        A virtual class (``reference``) is mapped in another context: its
-        attributes are not stored here. Relationship names are the object
-        properties, which stay usable on a virtual entity.
+        A virtual class is mapped in another context. Its attributes are read
+        by the rules (see ``VirtualAttributes``), but the rules never write to
+        it: no membership, attribute or retraction of either on a virtual entity.
+        Relationships are the exception: they are stored in this context, so a
+        rule may link or unlink a virtual entity like any other.
         """
-        from back.objects.ontology.ClassModel import ClassModel
-
-        classes = list(classes)
-        virtual = {
+        return {
             (c.get("name") or "").lower()
             for c in classes
             if c.get("reference") and c.get("name")
         }
-        relations = {
-            (p.get("name") or p.get("localName") or "").lower()
-            for p in properties
-            if (p.get("name") or p.get("localName")) and ClassModel._is_object_property(p)
-        }
-        return virtual, relations
 
     @staticmethod
-    def virtual_attribute_errors(
+    def virtual_write_errors(
         key: str,
         rule: Dict[str, Any],
         virtual_classes: Set[str],
-        relation_names: Set[str],
+        relationships: Iterable[str] = (),
     ) -> List[str]:
-        """Reject reading or setting an attribute of a virtual entity.
+        """Reject a rule that would write to a virtual entity (empty = allowed).
 
-        The attributes of a virtual entity live in its source context, so an
-        IF-THEN attribute condition or set-attribute action, or a Complex rule
-        data predicate, on a variable typed by a virtual class could never match
-        here. Only variables explicitly typed in the rule are checked; object
-        properties (relationships) remain allowed.
+        Only the written part is checked: the IF-THEN THEN part and the SPARQL
+        CONSTRUCT / DELETE template. The IF conditions and the WHERE clause may
+        read virtual attributes freely, and a *relationships* atom (lowercased
+        names) is never a write to the entity. Variables are matched by their
+        explicit class in the rule; the run-time guard blocks the untyped cases.
         """
+        if not virtual_classes:
+            return []
         if key == "if_then_rules":
-            return Rules._if_then_virtual_errors(rule, virtual_classes, relation_names)
+            return Rules._if_then_write_errors(rule, virtual_classes, set(relationships))
         if key == "sparql_rules":
-            return Rules._sparql_virtual_errors(rule, virtual_classes, relation_names)
+            return Rules._sparql_write_errors(rule, virtual_classes, set(relationships))
         return []
 
     @staticmethod
-    def _virtual_attribute_message(attribute: str, virtual_class: str) -> str:
+    def _write_message(target: str, virtual_class: str) -> str:
         return (
-            f"attribute '{attribute}' of '{virtual_class}' cannot be used: "
-            f"'{virtual_class}' is a virtual entity mapped in another context, "
-            "its attributes are not available here"
+            f"'{target}' would change the virtual entity '{virtual_class}': a business "
+            "rule may read its attributes but never write to it"
         )
 
     @staticmethod
-    def _if_then_virtual_errors(
-        rule: Dict[str, Any], virtual_classes: Set[str], relation_names: Set[str]
+    def _if_then_write_errors(
+        rule: Dict[str, Any], virtual_classes: Set[str], relationships: Set[str]
     ) -> List[str]:
         typed: Dict[str, str] = {}
         for name, var in Rules._if_then_class_atoms(rule):
             if name.lower() in virtual_classes:
                 typed[var] = name
         errors: List[str] = []
-        for part in ("antecedent", "consequent"):
-            for prefix, name, args in Rules._iter_atoms(rule.get(part, "")):
-                if prefix or len(args) != 2 or name.lower() in relation_names:
-                    continue
-                virtual = typed.get(args[0])
-                if virtual:
-                    errors.append(Rules._virtual_attribute_message(name, virtual))
+        for _prefix, name, args in Rules._iter_atoms(rule.get("consequent", "")):
+            if len(args) == 1 and name.lower() in virtual_classes:
+                errors.append(Rules._write_message(f"{name}({args[0]})", name))
+                continue
+            if len(args) == 2 and name.lower() in relationships:
+                continue
+            for arg in args:
+                if arg in typed:
+                    errors.append(Rules._write_message(f"{name}({', '.join(args)})", typed[arg]))
+                    break
         return list(dict.fromkeys(errors))
 
     @staticmethod
-    def _sparql_virtual_errors(
-        rule: Dict[str, Any], virtual_classes: Set[str], relation_names: Set[str]
+    def _sparql_write_errors(
+        rule: Dict[str, Any], virtual_classes: Set[str], relationships: Set[str]
     ) -> List[str]:
         from back.core.reasoning.constants import TRIPLE_PATTERN_RE
 
-        triples = [
-            triple
-            for part in Rules._sparql_pattern_parts(rule.get("query", "") or "")
-            for triple in TRIPLE_PATTERN_RE.findall(part)
-        ]
+        parts = Rules._sparql_pattern_parts(rule.get("query", "") or "")
+        if not parts:
+            return []
+        template = TRIPLE_PATTERN_RE.findall(parts[0])
         typed: Dict[str, str] = {}
-        for s, p, o in triples:
+        for part in parts:
+            for s, p, o in TRIPLE_PATTERN_RE.findall(part):
+                if p == "a" or p.lower() == "rdf:type":
+                    ok, local = Rules._ref_local_name(o)
+                    if ok and s.startswith("?") and local.lower() in virtual_classes:
+                        typed[s] = local
+        errors: List[str] = []
+        for s, p, o in template:
             if p == "a" or p.lower() == "rdf:type":
                 ok, local = Rules._ref_local_name(o)
-                if ok and s.startswith("?") and local.lower() in virtual_classes:
-                    typed[s] = local
-        errors: List[str] = []
-        for s, p, _o in triples:
-            if p == "a" or p.lower() == "rdf:type":
+                if ok and local.lower() in virtual_classes:
+                    errors.append(Rules._write_message(f"{s} a {local}", local))
+                    continue
+            if Rules._ref_local_name(p)[1].lower() in relationships:
                 continue
-            ok, local = Rules._ref_local_name(p)
-            if not ok or local.lower() in relation_names:
-                continue
-            virtual = typed.get(s)
-            if virtual:
-                errors.append(Rules._virtual_attribute_message(local, virtual))
+            for term in (s, o):
+                if term in typed:
+                    errors.append(Rules._write_message(f"{s} {p} {o}", typed[term]))
+                    break
         return list(dict.fromkeys(errors))
 
     @staticmethod

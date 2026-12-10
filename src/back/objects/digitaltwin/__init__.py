@@ -20,7 +20,6 @@ from back.objects.digitaltwin.cache.TwinAssistantCache import TwinAssistantCache
 from back.objects.digitaltwin.explorer.TwinNeighborTriples import TwinNeighborTriples
 from back.objects.digitaltwin.TwinGraphAccess import TwinGraphAccess
 from back.objects.digitaltwin.build.BuildObjects import BuildObjects
-from back.objects.digitaltwin.build.TwinGraphBuild import TwinGraphBuild
 from back.objects.digitaltwin.quality.DataQualitySnapshot import DataQualitySnapshot
 from back.objects.digitaltwin.quality.TwinDataQualityRun import TwinDataQualityRun
 from back.objects.digitaltwin.explorer.TwinOntologyGroups import TwinOntologyGroups
@@ -28,6 +27,7 @@ from back.objects.digitaltwin.query.TwinSparqlTranslate import TwinSparqlTransla
 from back.objects.digitaltwin.build.TwinLakehouseBuild import TwinLakehouseBuild
 from back.objects.digitaltwin.build.TwinInferredMaterialize import TwinInferredMaterialize
 from back.objects.digitaltwin.TwinGraphStats import TwinGraphStats
+from back.objects.digitaltwin.node.NodeBridgeRegistry import NodeBridgeRegistry
 from back.objects.digitaltwin.node.NodeContextService import NodeContextService
 from back.objects.digitaltwin.node.NodeBusinessRuleService import NodeBusinessRuleService
 from back.objects.digitaltwin.node.NodeShaclResponse import NodeShaclResponse
@@ -46,6 +46,7 @@ __all__ = [
     "GraphFilter",
     "GraphFind",
     "NodeBusinessRuleService",
+    "NodeBridgeRegistry",
     "NodeContextService",
     "NodeShaclResponse",
     "NodeShaclService",
@@ -57,7 +58,6 @@ __all__ = [
     "TwinBackgroundTasks",
     "TwinDataQualityRun",
     "TwinGraphAccess",
-    "TwinGraphBuild",
     "TwinGraphStats",
     "TwinInferredMaterialize",
     "TwinLakehouseBuild",

@@ -93,11 +93,13 @@ class CandidateBuilder:
     def require_delta_backend(domain: Any) -> None:
         from back.core.graphdb.GraphDBFactory import GraphDBFactory
 
-        backend = GraphDBFactory._resolve_triple_store_backend(domain)
-        if backend != "databricks":
+        # Every version builds on the Lakehouse; only an ontology-only one
+        # (build mode ``none``) has no graph to evaluate against.
+        if GraphDBFactory.resolve_build_mode(domain) == "none":
             raise ValidationError(
-                "Ontology Evolve evaluates on the Lakehouse (Delta) graph backend only",
-                detail=backend,
+                "Ontology Evolve needs a Lakehouse graph; this version is "
+                "ontology-only (build mode 'none')",
+                detail="none",
             )
 
     # -- build ----------------------------------------------------------

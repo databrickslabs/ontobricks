@@ -73,6 +73,41 @@ class Builder(GraphBuilder):
 
         return _table_naming.asserted_view_fqn(self._domain, self._settings)
 
+    def virtual_view_fqn(self) -> str:
+        """``…_virtual``: triples of the entities referenced from other contexts."""
+        from back.core.graphdb.delta import _table_naming
+
+        return _table_naming.virtual_view_fqn(self._domain, self._settings)
+
+    def served_table_fqn(self) -> str:
+        """The ``…_served`` pivot a PUBLISHED version projects to its target."""
+        from back.core.graphdb.delta import _table_naming
+
+        return _table_naming.served_table_fqn(self._domain, self._settings)
+
+    def materialize_served(self) -> str:
+        """Rebuild the ``…_served`` pivot from this context's data and overrides.
+
+        Virtual entities' attributes and relations are not copied: they stay in
+        their source context (see :func:`materialize.build_served_ctas_sql`).
+
+        Returns the pivot FQN. Raises ``ValidationError`` when the relation
+        names cannot be resolved (no Unity Catalog target configured).
+        """
+        from back.core.errors import ValidationError
+        from back.core.graphdb.delta.materialize import materialize_served
+
+        served = self.served_table_fqn()
+        data = self.data_table_fqn()
+        overrides = self.overrides_fqn()
+        if not (served and data and overrides):
+            raise ValidationError(
+                "Cannot resolve the Lakehouse graph relations — configure the "
+                "Unity Catalog target first"
+            )
+        materialize_served(self._get_client(), data, overrides, served)
+        return served
+
     def managed_relation_fqns(self) -> set:
         """Lower-cased FQNs of every table / view the app owns for this domain."""
         from back.core.graphdb.delta import _table_naming
@@ -139,6 +174,21 @@ class Builder(GraphBuilder):
             self._get_client(), view_fqn, table_fqn, mode=mode
         )
 
+    def shape_data_relation(self, mode: str) -> None:
+        """Serve-time shape of ``…_data``: virtual view, or a Delta table copy.
+
+        Re-derives the relation from the gateway VIEW; a table is compacted
+        (``OPTIMIZE``) once copied.
+        """
+        from back.core.graphdb.delta import _table_naming, materialize
+
+        data_fqn = self.data_table_fqn()
+        self.apply_data_relation(
+            _table_naming.view_fqn(self._domain, self._settings), data_fqn, mode=mode
+        )
+        if mode == "table":
+            materialize.optimize_table(self._get_client(), data_fqn)
+
     def drop_relation(
         self, fqn: str, *, kind: str = "table", strict: bool = False
     ) -> None:
@@ -186,6 +236,7 @@ class Builder(GraphBuilder):
         base_uri: str,
         build_kind: str = "ui",
         record_history: bool = True,
+        virtual_sources: Any = None,
     ) -> None:
         from back.core.graphdb.delta.BuildPipeline import (
             BuildPipeline,
@@ -208,4 +259,5 @@ class Builder(GraphBuilder):
             base_uri=base_uri,
             build_kind=build_kind,
             record_history=record_history,
+            virtual_sources=virtual_sources,
         ).run()

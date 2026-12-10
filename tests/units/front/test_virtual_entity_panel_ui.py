@@ -69,3 +69,61 @@ def test_derived_bridge_row_yields_to_a_manual_bridge_to_the_same_target():
     helper = _function(js, "function _manualBridgeCoversReference(")
     assert "target === (ref.domain || '')" in helper
     assert "b.target_class_uri === classUri" in helper
+
+
+def test_virtual_origin_label_is_clickable_to_open_source_context():
+    js = _read(PANELS)
+    assert "${_virtualOriginHtml(cls)}" in js
+    helper = _function(js, "function _virtualOriginHtml(")
+    assert "openVirtualEntitySource(this.dataset.domain, this.dataset.version)" in helper
+    opener = _function(js, "async function openVirtualEntitySource(")
+    assert "fetch('/domain/load-from-uc'" in opener
+    assert "window.location.href = '/ontology/'" in opener
+
+
+def test_canvas_overview_panel_lists_virtual_dependencies_and_incoming_usages():
+    js = _read(PANELS)
+    overview = _function(js, "function _renderOntologyOverviewBody(")
+    assert "Dependencies (Virtual entities)" in overview
+    assert "Used by other contexts" in overview
+    assert "_contextLinkHtml(origin.domain, origin.version)" in overview
+    assert "_contextLinkHtml(u.consumerDomain, u.consumerVersion)" in overview
+    fetcher = _function(js, "function _fetchOntologyIncomingUsages(")
+    assert "/settings/registry/bridges" in fetcher
+    assert "/domain/version-status" in fetcher
+
+
+def test_entity_deletion_is_blocked_when_used_in_another_context():
+    panels_js = _read(PANELS)
+    guard = _function(panels_js, "async function guardEntityDeletionForCrossContextUsages(")
+    assert "Cannot Delete Entity" in guard
+    assert "hideCancel: true" in guard
+    assert "return false;" in guard
+
+    map_js = _read(MAP_JS)
+    assert "guardEntityDeletionForCrossContextUsages([entityName])" in _function(
+        map_js, "async function deleteEntityFromMap("
+    )
+    assert "guardEntityDeletionForCrossContextUsages(names)" in _function(
+        map_js, "async function deleteEntitiesFromMap("
+    )
+
+    entities_js = _read(REPO_ROOT / "src/front/static/ontology/js/ontology-entities.js")
+    assert "guardEntityDeletionForCrossContextUsages([className])" in _function(
+        entities_js, "async function removeClass("
+    )
+
+
+def test_virtual_entity_panel_allows_changing_target_version():
+    panels_js = _read(PANELS)
+    assert 'id="virtualEntityVersionSelect"' in panels_js
+    assert 'onchange="repinVirtualEntityVersion(this)"' in panels_js
+    loader = _function(panels_js, "async function _populateVirtualVersionSelect(")
+    assert "/ontology/entity-import/domains/" in loader
+    repinner = _function(panels_js, "async function repinVirtualEntityVersion(")
+    assert "fetch('/ontology/entity-import/repin'" in repinner
+    assert "openEntityPanelForView(idx)" in repinner
+
+
+
+

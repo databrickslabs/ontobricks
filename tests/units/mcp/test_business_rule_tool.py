@@ -91,16 +91,16 @@ def test_business_rule_response_without_facts(fmt) -> None:
     assert "no new facts" in text
 
 
-async def test_tool_posts_to_business_rule_endpoint(mcp_env) -> None:
-    from server.constants import API_V1_DT_NODE_BUSINESS_RULE  # type: ignore[import-not-found]
-
+async def test_business_rule_is_refused_on_a_published_context(mcp_env) -> None:
+    """Business rules write to the prepared graph, which a published context does not expose."""
     tools, state = mcp_env
     state["domains"] = [{"name": "d", "description": "", "mcp_policy": {}}]
     await _select(tools, "d")
     state["get_calls"].clear()
 
-    await tools["run_entity_business_rule"](entity_uri="u", rule="VipCustomer")
-    assert state["get_calls"] == [API_V1_DT_NODE_BUSINESS_RULE]
+    message = await tools["run_entity_business_rule"](entity_uri="u", rule="VipCustomer")
+    assert "not available" in message
+    assert state["get_calls"] == []
 
 
 async def test_disabled_element_refuses_without_backend_call(mcp_env) -> None:
@@ -110,5 +110,5 @@ async def test_disabled_element_refuses_without_backend_call(mcp_env) -> None:
     state["get_calls"].clear()
 
     message = await tools["run_entity_business_rule"](entity_uri="u", rule="r")
-    assert "Business rules are disabled" in message
+    assert "not available" in message or "Business rules are disabled" in message
     assert state["get_calls"] == []

@@ -11,7 +11,7 @@ MENU = REPO_ROOT / "src/front/config/menu_config.json"
 DTWIN_HTML = REPO_ROOT / "src/front/templates/dtwin.html"
 MODAL = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_autoassign_modal.html"
 PAGE = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_autoassign.html"
-DESIGN = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_design.html"
+DESIGN = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_toolbar.html"
 MANUAL = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_manual.html"
 AUTO_JS = REPO_ROOT / "src/front/static/mapping/js/mapping-autoassign.js"
 SYNC_HTML = REPO_ROOT / "src/front/templates/partials/dtwin/_query_sync.html"
@@ -68,7 +68,7 @@ def test_studio_header_opens_the_modal():
     assert 'id="openAutoAssignModalBtn"' in design
     assert "AutoAssignModule.open" in design or 'js-open-autoassign-modal' in design
     assert "data-requires-llm" in design[design.index("openAutoAssignModalBtn") :]
-    # List tab (former Manual) shares the Studio header Auto-Map button.
+    # List tab (former Manual) shares the Prepare mapping toolbar Auto-Map button.
     assert 'id="openAutoAssignModalManualBtn"' not in MANUAL.read_text(encoding="utf-8")
 
 
@@ -128,5 +128,5 @@ def test_mapping_section_stays_reachable_while_automap_runs():
     init_js = (REPO_ROOT / "src/front/static/mapping/js/mapping-init.js").read_text(
         encoding="utf-8"
     )
-    assert "section !== 'design' && section !== 'manual'" in init_js
+    assert "section !== 'sync'" in init_js
     assert "Please wait until Auto-Map finishes before switching sections." in init_js

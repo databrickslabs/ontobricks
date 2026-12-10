@@ -92,12 +92,12 @@ tests/e2e/
 | `test_write_flows.py` | `TestSettingsSaveSessionOnly` | `POST /settings/save` host round-trips through `GET /settings/current` |
 | | `TestSettingsSaveRouteContracts` | Route-contract checks (route mounted, CSRF honoured, error JSON-shaped) for `save-base-uri`, `set-default-emoji`, `save-registry-cache-ttl` |
 
-### `mapping/` — 13 tests
+### `mapping/` — 16 tests
 
 | File | Class | What it tests |
 |---|---|---|
-| `test_mapping_flows.py` | `TestMappingNavigation` | Graph → Management sidebar order is Build → Mapping → Overview (label "Mapping", no `information`/`manual` items); default tab is Informations; legacy `/mapping/`, `?section=information`, `?section=manual` land on `section=design` with the right `tab` |
-| | `TestMappingTabs` | Tab clicks sync `?tab=` and hide the shared bottom panel on Informations only; R2RML import/export on Informations; Auto-Map modal (skipped without an LLM endpoint); Build hosts the Diagnostics modal |
+| `test_mapping_flows.py` | `TestMappingNavigation` | Graph → Management sidebar order is Prepare → Overview (Mapping merged into Prepare: no `design`/`information`/`manual` items); Prepare tabs are Informations \| Visual \| List \| Runs \| Overrides and default to Prepare; legacy `/mapping/`, `?section=design`, `?section=information`, `?section=manual` land on `section=sync` with the right `tab` |
+| | `TestMappingTabs` | Tab clicks sync `?tab=` and show the mapping toolbar / shared bottom panel on Visual and List only; the mapping summary is appended to the Informations tab, with Data Assets / Ontology as small lines in the Readiness Status; R2RML import/export on Visual/List; Auto-Map modal (skipped without an LLM endpoint); Prepare hosts the Diagnostics modal |
 | | `TestVisualListSelectionSync` | With an injected two-class ontology: Visual is centered on render; clicking a Visual node selects the List row and vice versa; `selectInTree` expands collapsed parents |
 
 ### `domain/` — 6 tests

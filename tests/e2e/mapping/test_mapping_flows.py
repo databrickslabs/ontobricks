@@ -1,10 +1,10 @@
 """
-E2E — Graph → Management → Mapping.
+E2E — Graph → Management → Prepare (Mapping merged into Prepare).
 
-Covers the Mapping page as it ships in 0.10.0: a single ``design`` section
-(sidebar label "Mapping", right after Build) with Informations / Visual /
-List tabs sharing one bottom panel. Legacy ``/mapping/``,
-``?section=information`` and ``?section=manual`` URLs redirect into it.
+The Prepare page tabs are Informations | Visual | List | Runs | Overrides. Visual and
+List share one mapping toolbar + bottom panel (hidden on the other tabs); the former
+Mapping → Informations content is appended to the Prepare tab. Legacy ``/mapping/``,
+``?section=design|information|manual`` URLs redirect into ``section=sync&tab=…``.
 
 ``needs_domain`` makes local runs seed a session domain — otherwise every
 workspace URL 303s to Home.
@@ -32,7 +32,7 @@ ONTOLOGY_JS = """
 """
 
 
-def _open_mapping(page, live_server, query="section=design"):
+def _open_mapping(page, live_server, query="section=sync"):
     page.goto(f"{live_server}/dtwin/?{query}")
     page.wait_for_load_state("domcontentloaded")
     page.wait_for_function("() => typeof MappingStudioTabs !== 'undefined'")
@@ -56,38 +56,39 @@ def _load_fake_ontology(page):
 
 
 class TestMappingNavigation:
-    def test_sidebar_shows_mapping_right_after_build(self, page, live_server):
+    def test_sidebar_has_prepare_and_no_mapping_entry(self, page, live_server):
         _open_mapping(page, live_server)
         order = page.evaluate(
             """() => Array.from(document.querySelectorAll('a[data-section]'))
                      .map(a => a.dataset.section)"""
         )
-        assert "information" not in order
-        assert "manual" not in order
+        for gone in ("design", "information", "manual"):
+            assert gone not in order
         idx = order.index("sync")
-        assert order[idx : idx + 3] == ["sync", "design", "insight"]
-        labels = page.evaluate(
-            """() => Array.from(document.querySelectorAll('a[data-section="design"]'))
-                     .map(a => a.textContent.trim())"""
-        )
-        assert any("Mapping" in label for label in labels), labels
-        assert not any("Studio" in label for label in labels), labels
+        assert order[idx : idx + 2] == ["sync", "insight"]
 
-    def test_design_section_defaults_to_informations_tab(self, page, live_server):
+    def test_prepare_tabs_order_and_default(self, page, live_server):
         _open_mapping(page, live_server)
-        assert page.locator("#design-section").is_visible()
-        assert "active" in page.locator("#mappingStudioTabInformations").get_attribute("class")
-        assert page.evaluate("MappingStudioTabs.current()") == "informations"
+        assert page.locator("#sync-section").is_visible()
+        tabs = page.evaluate(
+            """() => Array.from(document.querySelectorAll('#buildPageTabs [data-build-tab]'))
+                     .map(b => b.dataset.buildTab)"""
+        )
+        assert tabs == ["build", "visual", "list", "runs", "inferred"]
+        assert "active" in page.locator("#buildTabBuildBtn").get_attribute("class")
+        assert page.evaluate("MappingStudioTabs.current()") == "build"
 
     @pytest.mark.parametrize(
         "url, expected_tab",
         [
-            ("/mapping/", "informations"),
-            ("/dtwin/?section=information", "informations"),
+            ("/mapping/", "build"),
+            ("/dtwin/?section=design", "build"),
+            ("/dtwin/?section=sync&tab=visual", "visual"),
+            ("/dtwin/?section=information", "build"),
             ("/dtwin/?section=manual", "list"),
         ],
     )
-    def test_legacy_urls_land_on_mapping_tab(
+    def test_legacy_urls_land_on_prepare_tab(
         self, page, live_server, url, expected_tab
     ):
         page.goto(f"{live_server}{url}")
@@ -95,41 +96,60 @@ class TestMappingNavigation:
         page.wait_for_function("() => typeof MappingStudioTabs !== 'undefined'")
         page.wait_for_timeout(500)
         assert "/dtwin" in page.url
-        assert _section_param(page) == "design"
+        assert _section_param(page) == "sync"
         assert _tab_param(page) == expected_tab
         assert page.evaluate("MappingStudioTabs.current()") == expected_tab
 
 
 class TestMappingTabs:
     def test_tab_clicks_sync_url_and_bottom_panel(self, page, live_server):
-        _open_mapping(page, live_server, "section=design&tab=informations")
+        _open_mapping(page, live_server, "section=sync&tab=build")
         panel = page.locator("#mappingRightPanel")
+        toolbar = page.locator("#mappingStudioActions")
         assert "d-none" in (panel.get_attribute("class") or "")
+        assert "d-none" in (toolbar.get_attribute("class") or "")
 
-        page.locator("#mappingStudioTabVisual").click()
+        page.locator("#buildTabVisualBtn").click()
         page.wait_for_timeout(300)
         assert _tab_param(page) == "visual"
         assert "d-none" not in (panel.get_attribute("class") or "")
+        assert "d-none" not in (toolbar.get_attribute("class") or "")
 
-        page.locator("#mappingStudioTabList").click()
+        page.locator("#buildTabListBtn").click()
         page.wait_for_timeout(300)
         assert _tab_param(page) == "list"
-        assert page.locator("#mappingStudioPaneList").is_visible()
+        assert page.locator("#buildPaneList").is_visible()
         assert page.locator("#manualAssignmentTree").count() == 1
         assert "d-none" not in (panel.get_attribute("class") or "")
 
-        page.locator("#mappingStudioTabInformations").click()
+        page.locator("#buildTabRunsBtn").click()
         page.wait_for_timeout(300)
-        assert _tab_param(page) == "informations"
+        assert _tab_param(page) == "runs"
         assert "d-none" in (panel.get_attribute("class") or "")
 
-    def test_informations_tab_hosts_r2rml_import_export(self, page, live_server):
-        _open_mapping(page, live_server, "section=design&tab=informations")
+        page.locator("#buildTabBuildBtn").click()
+        page.wait_for_timeout(300)
+        assert _tab_param(page) == "build"
+        assert "d-none" in (panel.get_attribute("class") or "")
+
+    def test_prepare_tab_appends_the_mapping_summary(self, page, live_server):
+        _open_mapping(page, live_server, "section=sync&tab=build")
+        assert page.locator("#buildPaneBuild #gaugeMapEntities").count() == 1
+        assert page.locator("#buildPaneBuild #mappingStatusBadge").count() == 1
+        assert page.locator("#metadataPrerequisite, #ontologyPrerequisite").count() == 0
+        # Data Assets / Ontology are small lines under Mapping in the Readiness Status.
+        lines = page.locator("[data-mapping-prereq]:visible")
+        lines.first.wait_for(state="visible", timeout=10_000)
+        assert "Data Assets" in lines.first.inner_text()
+        assert "Ontology" in lines.first.inner_text()
+
+    def test_visual_and_list_tabs_host_r2rml_import_export(self, page, live_server):
+        _open_mapping(page, live_server, "section=sync&tab=visual")
         assert page.locator("#mappingImportR2RMLBtn").is_visible()
         assert page.locator("#mappingExportR2RMLBtn").is_visible()
 
     def test_opens_automap_modal(self, page, live_server):
-        _open_mapping(page, live_server)
+        _open_mapping(page, live_server, "section=sync&tab=visual")
         btn = page.locator("#openAutoAssignModalBtn")
         assert btn.count() == 1
         if btn.get_attribute("aria-disabled") == "true":
@@ -148,7 +168,7 @@ class TestVisualListSelectionSync:
     """Selecting an item in Visual highlights it in List, and vice versa."""
 
     def _render(self, page, live_server):
-        _open_mapping(page, live_server, "section=design&tab=visual")
+        _open_mapping(page, live_server, "section=sync&tab=visual")
         _load_fake_ontology(page)
         page.evaluate("refreshMappingDesign()")
         page.wait_for_function(
@@ -193,13 +213,13 @@ class TestVisualListSelectionSync:
         assert self._map_selected(page) == ["http://e2e.test/Order"]
         assert self._list_selected(page) == ["http://e2e.test/Order"]
 
-        page.locator("#mappingStudioTabList").click()
+        page.locator("#buildTabListBtn").click()
         page.wait_for_timeout(500)
         assert self._list_selected(page) == ["http://e2e.test/Order"]
 
     def test_list_click_selects_node_in_visual(self, page, live_server):
         self._render(page, live_server)
-        page.locator("#mappingStudioTabList").click()
+        page.locator("#buildTabListBtn").click()
         page.wait_for_timeout(500)
         page.evaluate("ManualModule.buildTree()")
         page.locator(
@@ -212,7 +232,7 @@ class TestVisualListSelectionSync:
 
     def test_select_in_tree_expands_collapsed_parent(self, page, live_server):
         self._render(page, live_server)
-        page.locator("#mappingStudioTabList").click()
+        page.locator("#buildTabListBtn").click()
         page.wait_for_timeout(500)
         page.evaluate(
             """() => {

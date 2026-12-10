@@ -28,10 +28,12 @@ from back.core.graphdb.overrides import (
     OP_ADD,
     OP_DEL,
     ORIGIN_USER,
+    SERVED_ORIGIN_ASSERTED,
+    SERVED_ORIGIN_DERIVED,
     validate_hide_origin,
 )
 from back.core.graphdb.props import props_select
-from back.core.helpers import sql_escape, validate_table_name
+from back.core.helpers import SAFE_SQL_IDENT, sql_escape, validate_table_name
 from back.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -171,50 +173,231 @@ def _overrides_rows(overrides_fqn: str, where: str) -> str:
     return f"SELECT subject, predicate, object FROM {overrides_fqn} WHERE {where}"
 
 
-def build_union_view_sql(graph_fqn: str, data_fqn: str, overrides_fqn: str) -> str:
-    """Effective graph: mapped triples plus ``add`` rows, minus ``del`` rows."""
-    validate_table_name(graph_fqn)
-    validate_table_name(data_fqn)
-    validate_table_name(overrides_fqn)
+def _merged_select(base_fqns: list, add_where: str, overrides_fqn: str) -> str:
+    """Base relations plus the ``add`` rows selected by *add_where*, minus ``del`` rows.
+
+    The one shape every graph relation shares: a bag union of the base relations
+    and the chosen override rows, with the hidden triples anti-joined away.
+    """
+    base = " UNION ALL ".join(
+        f"SELECT subject, predicate, object FROM {fqn}" for fqn in base_fqns
+    )
     return (
-        f"CREATE OR REPLACE VIEW {graph_fqn} AS "
         "SELECT u.subject, u.predicate, u.object FROM ("
-        f"SELECT subject, predicate, object FROM {data_fqn} "
+        f"{base} "
         "UNION ALL "
-        f"{_overrides_rows(overrides_fqn, f'op = {_lit(OP_ADD)}')}"
+        f"{_overrides_rows(overrides_fqn, add_where)}"
         ") u "
         "LEFT ANTI JOIN ("
         f"{_overrides_rows(overrides_fqn, f'op = {_lit(OP_DEL)}')}"
         ") d ON "
         f"{_row_key_match('u', 'd')}"
     )
+
+
+def build_union_view_sql(
+    graph_fqn: str, data_fqn: str, overrides_fqn: str, virtual_fqn: str
+) -> str:
+    """Effective graph: mapped triples and virtual entities' attributes, plus
+    ``add`` rows, minus ``del`` rows. Rules and Explorer read this relation."""
+    for fqn in (graph_fqn, data_fqn, overrides_fqn, virtual_fqn):
+        validate_table_name(fqn)
+    select = _merged_select(
+        [data_fqn, virtual_fqn], f"op = {_lit(OP_ADD)}", overrides_fqn
+    )
+    return f"CREATE OR REPLACE VIEW {graph_fqn} AS {select}"
 
 
 def build_asserted_view_sql(
-    asserted_fqn: str, data_fqn: str, overrides_fqn: str
+    asserted_fqn: str, data_fqn: str, overrides_fqn: str, virtual_fqn: str
 ) -> str:
-    """Asserted graph: mapped triples plus *user* ``add`` rows, minus ``del`` rows.
+    """Asserted graph: mapped and virtual triples plus *user* ``add`` rows, minus ``del``.
 
-    Derived triples (reasoning, cohorts, communities) are left out, which is the
-    scope Graph Analytics and Data Quality score.
+    Virtual attributes are facts of their source context, so they are asserted
+    here. Derived triples (reasoning, cohorts, communities) are left out: this is
+    the scope Graph Analytics and Data Quality score, and the Original Graph.
     """
-    validate_table_name(asserted_fqn)
+    for fqn in (asserted_fqn, data_fqn, overrides_fqn, virtual_fqn):
+        validate_table_name(fqn)
+    select = _merged_select(
+        [data_fqn, virtual_fqn],
+        f"op = {_lit(OP_ADD)} AND origin = {_lit(ORIGIN_USER)}",
+        overrides_fqn,
+    )
+    return f"CREATE OR REPLACE VIEW {asserted_fqn} AS {select}"
+
+
+_RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+_RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
+
+
+def _empty_virtual_select() -> str:
+    """Zero-row relation with the graph's three STRING columns."""
+    return (
+        "SELECT CAST(NULL AS STRING) AS subject, "
+        "CAST(NULL AS STRING) AS predicate, "
+        "CAST(NULL AS STRING) AS object LIMIT 0"
+    )
+
+
+def build_virtual_placeholder_sql(virtual_fqn: str, *, replace: bool) -> str:
+    """The ``…_virtual`` VIEW with no rows (no virtual entity, or not linked yet).
+
+    ``…_graph`` and ``…_asserted`` reference ``…_virtual`` unconditionally, so it
+    must always exist. ``replace=False`` only creates it when missing.
+    """
+    validate_table_name(virtual_fqn)
+    head = "CREATE OR REPLACE VIEW" if replace else "CREATE VIEW IF NOT EXISTS"
+    return f"{head} {virtual_fqn} AS {_empty_virtual_select()}"
+
+
+def _virtual_predicate(alias: str, ns: str) -> str:
+    """The predicate of *alias*, rewritten into the context's data namespace *ns*.
+
+    The source's predicates keep their local name: a business rule reads a
+    virtual attribute under the predicate it would use for its own.
+    """
+    if not ns:
+        return f"{alias}.predicate"
+    return f"CONCAT({_lit(ns)}, REGEXP_EXTRACT({alias}.predicate, '[^/#]+$', 0))"
+
+
+def _prefix_match(expr: str, prefixes: list) -> str:
+    """SQL condition true when *expr* starts with one of *prefixes* (exact, no LIKE wildcard)."""
+    tests = [f"SUBSTRING({expr}, 1, {len(p)}) = {_lit(p)}" for p in prefixes]
+    return "(" + " OR ".join(tests) + ")"
+
+
+def _virtual_branch(source: dict) -> str:
+    """Virtual attributes and relations of one source context, from its physical relations.
+
+    The source's ``…_data`` and ``…_overrides`` are read directly, never its
+    ``…_graph``: that one now includes its own virtual branch, so chaining would
+    create view cycles between two contexts that reference each other.
+
+    Kept: the literal attributes of the referenced instances, and the
+    relationships whose subject and object are both such instances (no dangling
+    node). ``rdf:type`` and ``rdfs:label`` are never kept: they are emitted here
+    for the reference class.
+
+    Every Explorer hop and rule scan re-reads this view, so the source is read
+    once: the referenced instances are recognised by their IRI prefix
+    (``instance_prefixes``, ``{instance_base}{segment}/``). Without prefixes
+    (an import with no snapshot), the ``rdf:type`` of ``class_uris`` is joined.
+    """
+    data = source["data_fqn"]
+    overrides = source["overrides_fqn"]
+    for fqn in (data, overrides):
+        validate_table_name(fqn)
+        if not SAFE_SQL_IDENT.match(fqn):
+            raise ValueError(f"Unsafe relation name: {fqn!r}")
+    local = _merged_select([data], f"op = {_lit(OP_ADD)}", overrides)
+    ns = source.get("data_ns") or ""
+    structural = f"NOT IN ({_lit(_RDF_TYPE)}, {_lit(_RDFS_LABEL)})"
+    literal = "NOT (g.object LIKE 'http://%' OR g.object LIKE 'https://%')"
+    prefixes = source.get("instance_prefixes") or []
+    if prefixes:
+        return (
+            f"SELECT g.subject, {_virtual_predicate('g', ns)} AS predicate, g.object FROM ("
+            f"{local}) g WHERE {_prefix_match('g.subject', prefixes)} "
+            f"AND g.predicate {structural} "
+            f"AND ({literal} OR {_prefix_match('g.object', prefixes)})"
+        )
+    classes = ", ".join(_lit(uri) for uri in source["class_uris"])
+    typed = (
+        f"SELECT DISTINCT subject FROM ({local}) t0 "
+        f"WHERE t0.predicate = {_lit(_RDF_TYPE)} AND t0.object IN ({classes})"
+    )
+    literals = (
+        f"SELECT g.subject, {_virtual_predicate('g', ns)} AS predicate, g.object FROM ("
+        f"{local}) g "
+        f"LEFT SEMI JOIN ({typed}) t ON g.subject = t.subject "
+        f"WHERE g.predicate {structural} AND {literal}"
+    )
+    relations = (
+        f"SELECT r.subject, {_virtual_predicate('r', ns)} AS predicate, r.object FROM ("
+        f"{local}) r "
+        f"LEFT SEMI JOIN ({typed}) ts ON r.subject = ts.subject "
+        f"LEFT SEMI JOIN ({typed}) tob ON r.object = tob.subject "
+        f"WHERE r.predicate {structural}"
+    )
+    return f"{literals} UNION ALL {relations}"
+
+
+def build_virtual_view_sql(virtual_fqn: str, sources: list) -> str:
+    """``…_virtual``: the attributes and relations of the referenced entities.
+
+    *sources* is ``[{"source", "data_fqn", "overrides_fqn", "class_uris",
+    "instance_prefixes", "data_ns"}]``, one per source context. An empty list
+    yields the placeholder. A view, so values stay live; nothing is copied.
+    """
+    validate_table_name(virtual_fqn)
+    branches = [_virtual_branch(src) for src in sources if src.get("class_uris")]
+    if not branches:
+        return build_virtual_placeholder_sql(virtual_fqn, replace=True)
+    return f"CREATE OR REPLACE VIEW {virtual_fqn} AS " + " UNION ALL ".join(branches)
+
+
+def ensure_virtual_view(client: Any, virtual_fqn: str, sources: list) -> None:
+    """Create or refresh ``…_virtual`` over *sources* (the placeholder if none)."""
+    sql = build_virtual_view_sql(virtual_fqn, sources)
+    logger.info(
+        "Ensuring Delta virtual-entities view: %s (%d source context(s))",
+        virtual_fqn,
+        len(sources),
+    )
+    run_sql(client, sql)
+
+
+def ensure_virtual_placeholder(client: Any, virtual_fqn: str) -> None:
+    """Create ``…_virtual`` empty when it does not exist yet; keep it otherwise."""
+    run_sql(client, build_virtual_placeholder_sql(virtual_fqn, replace=False))
+
+
+def build_served_ctas_sql(
+    data_fqn: str, overrides_fqn: str, served_fqn: str
+) -> str:
+    """Spark SQL for the ``…_served`` pivot TABLE projected to Lakebase / Neo4j.
+
+    The pivot holds this context's own effective graph only: the mapped triples
+    of *data_fqn* plus the override rows of *overrides_fqn*. The ``…_virtual``
+    branch is left out on purpose. Attributes and relations of virtual entities
+    stay in their source context and are never copied into a serving store.
+    The IRIs they point to remain in the data (the type and label of a virtual
+    entity, and the relationships mapped here), so the served graph still links
+    to other contexts and can navigate there.
+
+    One row per effective triple, tagged ``origin``:
+
+    * ``asserted`` — also an effective user-asserted triple (mapped data + user
+      adds); wins when a triple is both asserted and derived;
+    * ``derived`` — reasoning, cohort and community triples only.
+
+    ``object_hash`` (SHA-256 of ``object``) gives a bounded primary-key
+    component, since literals can be arbitrarily long. The table is a plain
+    CDF-enabled Delta table (never a view) so a Lakeflow synced table can
+    read it in snapshot or incremental mode.
+    """
     validate_table_name(data_fqn)
     validate_table_name(overrides_fqn)
-    user_adds = _overrides_rows(
-        overrides_fqn, f"op = {_lit(OP_ADD)} AND origin = {_lit(ORIGIN_USER)}"
+    validate_table_name(served_fqn)
+    graph = _merged_select([data_fqn], f"op = {_lit(OP_ADD)}", overrides_fqn)
+    asserted = _merged_select(
+        [data_fqn],
+        f"op = {_lit(OP_ADD)} AND origin = {_lit(ORIGIN_USER)}",
+        overrides_fqn,
     )
     return (
-        f"CREATE OR REPLACE VIEW {asserted_fqn} AS "
-        "SELECT u.subject, u.predicate, u.object FROM ("
-        f"SELECT subject, predicate, object FROM {data_fqn} "
-        "UNION ALL "
-        f"{user_adds}"
-        ") u "
-        "LEFT ANTI JOIN ("
-        f"{_overrides_rows(overrides_fqn, f'op = {_lit(OP_DEL)}')}"
-        ") d ON "
-        f"{_row_key_match('u', 'd')}"
+        f"CREATE OR REPLACE TABLE {served_fqn} USING DELTA "
+        "CLUSTER BY (predicate, subject) "
+        "TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true') "
+        "AS SELECT g.subject, g.predicate, g.object, "
+        "sha2(CAST(g.object AS STRING), 256) AS object_hash, "
+        f"CASE WHEN a.subject IS NULL THEN {_lit(SERVED_ORIGIN_DERIVED)} "
+        f"ELSE {_lit(SERVED_ORIGIN_ASSERTED)} END AS origin "
+        f"FROM (SELECT DISTINCT subject, predicate, object FROM ({graph}) q) g "
+        f"LEFT JOIN (SELECT DISTINCT subject, predicate, object "
+        f"FROM ({asserted}) r) a ON {_row_key_match('g', 'a')}"
     )
 
 
@@ -473,13 +656,31 @@ def ensure_overrides_table(client: Any, table_fqn: str) -> bool:
 
 
 def ensure_graph_view(
-    client: Any, graph_fqn: str, data_fqn: str, overrides_fqn: str
+    client: Any, graph_fqn: str, data_fqn: str, overrides_fqn: str, virtual_fqn: str
 ) -> None:
     """Create or refresh the effective-graph VIEW used for graph read queries."""
-    sql = build_union_view_sql(graph_fqn, data_fqn, overrides_fqn)
+    sql = build_union_view_sql(graph_fqn, data_fqn, overrides_fqn, virtual_fqn)
     logger.info(
-        "Ensuring Delta effective graph view: %s (data=%s, overrides=%s)",
+        "Ensuring Delta effective graph view: %s (data=%s, overrides=%s, virtual=%s)",
         graph_fqn,
+        data_fqn,
+        overrides_fqn,
+        virtual_fqn,
+    )
+    run_sql(client, sql)
+
+
+def materialize_served(
+    client: Any, data_fqn: str, overrides_fqn: str, served_fqn: str
+) -> None:
+    """Replace *served_fqn* with this context's own graph, tagged by provenance.
+
+    Virtual entities' data is excluded (see :func:`build_served_ctas_sql`).
+    """
+    sql = build_served_ctas_sql(data_fqn, overrides_fqn, served_fqn)
+    logger.info(
+        "Materializing served pivot: %s (data=%s, overrides=%s)",
+        served_fqn,
         data_fqn,
         overrides_fqn,
     )
@@ -487,15 +688,16 @@ def ensure_graph_view(
 
 
 def ensure_asserted_view(
-    client: Any, asserted_fqn: str, data_fqn: str, overrides_fqn: str
+    client: Any, asserted_fqn: str, data_fqn: str, overrides_fqn: str, virtual_fqn: str
 ) -> None:
-    """Create or refresh the asserted VIEW (mapped + user overrides, no derived)."""
-    sql = build_asserted_view_sql(asserted_fqn, data_fqn, overrides_fqn)
+    """Create or refresh the asserted VIEW (mapped + virtual + user overrides, no derived)."""
+    sql = build_asserted_view_sql(asserted_fqn, data_fqn, overrides_fqn, virtual_fqn)
     logger.info(
-        "Ensuring Delta asserted view: %s (data=%s, overrides=%s)",
+        "Ensuring Delta asserted view: %s (data=%s, overrides=%s, virtual=%s)",
         asserted_fqn,
         data_fqn,
         overrides_fqn,
+        virtual_fqn,
     )
     run_sql(client, sql)
 

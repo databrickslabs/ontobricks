@@ -74,6 +74,7 @@ from .Simulations import Simulations
 from .EvolutionRuns import EvolutionRuns
 from .GlobalConfig import GlobalConfig
 from .Catalog import Catalog
+from .VersionPublish import VersionPublish
 from .Schedules import Schedules
 from .ChangeEvents import ChangeEvents
 from .ReviewEvents import ReviewEvents
@@ -339,6 +340,7 @@ class LakebaseRegistryStore(
     Simulations,
     EvolutionRuns,
     Catalog,
+    VersionPublish,
     Schedules,
     Bootstrap,
     GlobalConfig,
@@ -390,6 +392,10 @@ class LakebaseRegistryStore(
     # used to self-heal deployments created before the lifecycle status
     # column existed (same pattern as ``_build_runs_ready``).
     _status_column_ready = _SharedStoreState(False)
+    # Guards the lazy ``ALTER TABLE ... ADD COLUMN IF NOT EXISTS
+    # serve_status`` (+ ``serve_backend`` / ``last_served`` / ``serve_error``)
+    # used to self-heal deployments created before Publish & Serve existed.
+    _serve_columns_ready = _SharedStoreState(False)
     # Guards the lazy ``ALTER TABLE ... ADD COLUMN IF NOT EXISTS
     # review_quorum`` used to self-heal deployments created before the
     # per-domain sign-off quorum existed (same pattern as

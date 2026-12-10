@@ -216,12 +216,13 @@ class TestMaterializeSql:
     def test_ensure_graph_view_applies_overrides(self):
         client = MagicMock()
         materialize.ensure_graph_view(
-            client, "c.s.v_graph", "c.s.v_data", "c.s.v_overrides"
+            client, "c.s.v_graph", "c.s.v_data", "c.s.v_overrides", "c.s.v_virtual"
         )
         client.execute_statement.assert_called_once()
         sql = client.execute_statement.call_args[0][0]
         assert "CREATE OR REPLACE VIEW c.s.v_graph" in sql
         assert "FROM c.s.v_data" in sql
+        assert "FROM c.s.v_virtual" in sql
         assert "FROM c.s.v_overrides" in sql
         assert "LEFT ANTI JOIN" in sql
 

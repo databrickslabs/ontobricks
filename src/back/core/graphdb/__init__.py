@@ -19,12 +19,14 @@ from back.core.graphdb.GraphDBFactory import GraphDBFactory  # noqa: F401
 from back.core.graphdb.constants import RDF_TYPE, RDFS_LABEL  # noqa: F401
 
 get_graphdb = GraphDBFactory.get_graphdb
+get_build_graphdb = GraphDBFactory.get_build_graphdb
 GRAPHDB_AVAILABLE = GraphDBFactory.LAKEBASE_AVAILABLE
 
 __all__ = [
     "GraphDBFactory",
     "GRAPHDB_AVAILABLE",
     "get_graphdb",
+    "get_build_graphdb",
     "RDF_TYPE",
     "RDFS_LABEL",
 ]

@@ -20,8 +20,19 @@ The *engine_config* JSON is engine-specific (admin: Settings → Graph DB).
 
 from typing import Any, Dict, Optional, Tuple
 
-from back.core.graphdb.engine_config import resolve_lakebase_branch_path
+from back.core.graphdb.engine_config import (
+    apply_serve_overrides,
+    resolve_lakebase_branch_path,
+)
+from back.core.graphdb.serve_config import (
+    normalize_domain_backend_info,
+    serve_materialization,
+)
 from back.core.logging import get_logger
+from back.core.graphdb.serve_state import (
+    SERVE_ONLINE,
+    serve_state_from_row,
+)
 
 logger = get_logger(__name__)
 
@@ -38,14 +49,15 @@ GRAPHLESS_BACKEND = "none"
 GRAPH_BACKENDS: Tuple[str, ...] = ("lakebase", "databricks", "neo4j", GRAPHLESS_BACKEND)
 DEFAULT_GRAPH_BACKEND = "lakebase"
 
-# How the Lakehouse backend shapes the ``…_data`` relation, stored per domain in
-# ``DomainSession.info['lakehouse_materialization']``:
-#   ``table`` -> CTAS the gateway VIEW into a clustered Delta TABLE (a copy)
+# How the ``…_data`` relation is shaped:
 #   ``view``  -> a pass-through VIEW over the gateway VIEW (no copy)
-# Only ever ``view`` for the ``databricks`` backend: Lakebase and Neo4j domains
-# need the materialized snapshot for Graph Analytics.
+#   ``table`` -> CTAS the gateway VIEW into a clustered Delta TABLE (a copy)
+# The Prepare (build) phase is always ``view``; ``table`` only appears when the
+# Lakehouse *serve* backend materializes a PUBLISHED version
+# (``serve_config.overrides.materialization``). The legacy
+# ``info['lakehouse_materialization']`` key mirrors that serve choice.
 LAKEHOUSE_MATERIALIZATIONS: Tuple[str, ...] = ("table", "view")
-DEFAULT_LAKEHOUSE_MATERIALIZATION = "table"
+DEFAULT_LAKEHOUSE_MATERIALIZATION = "view"
 
 
 def normalize_graph_backend(value: Optional[str]) -> str:
@@ -60,7 +72,7 @@ def is_graphless_backend(value: Optional[str]) -> bool:
 
 
 def normalize_lakehouse_materialization(value: Optional[str]) -> str:
-    """Return a valid Lakehouse materialization mode, defaulting to ``table``."""
+    """Return a valid Lakehouse materialization mode, defaulting to ``view``."""
     v = (value or "").strip().lower()
     return v if v in LAKEHOUSE_MATERIALIZATIONS else DEFAULT_LAKEHOUSE_MATERIALIZATION
 
@@ -127,6 +139,8 @@ class GraphDBFactory:
         settings: Optional[Any] = None,
         *,
         engine_config: Optional[Dict[str, Any]] = None,
+        connection_name: str = "",
+        database_override: str = "",
     ) -> Optional[Any]:
         """Instantiate :class:`Store` against a named Settings connection.
 
@@ -158,7 +172,10 @@ class GraphDBFactory:
             return None
 
         info = domain.info or {}
-        conn_name = str(info.get("neo4j_connection") or "").strip()
+        conn_name = (
+            str(connection_name or "").strip()
+            or str(info.get("neo4j_connection") or "").strip()
+        )
         if not conn_name:
             logger.warning(
                 "Store: domain has no neo4j_connection — pick one in "
@@ -185,6 +202,8 @@ class GraphDBFactory:
             return None
 
         cfg = dict(profile)
+        if str(database_override or "").strip():
+            cfg["database"] = str(database_override).strip()
         base_name = info.get("name", DEFAULT_GRAPH_NAME)
         version = getattr(domain, "current_version", "1") or "1"
         db_name = "%s_V%s" % (base_name, version)
@@ -204,28 +223,117 @@ class GraphDBFactory:
         *,
         for_write: bool = False,
     ) -> Optional[Any]:
-        """Resolve the engine from global/registry config and dispatch.
+        """Pick the plane for *domain* and vend its store.
 
-        Mirrors the former ``TripleStoreFactory`` ``backend="graph"`` behaviour.
+        Authoring and compute (``for_write``, DRAFT / IN-REVIEW, simulations)
+        always run on the Lakehouse build store. A PUBLISHED version served from
+        Lakebase or Neo4j reads **only** from its serve store: when that store
+        cannot be opened the read fails (``None``) instead of silently falling
+        back to the prepared Lakehouse graph.
         """
         if is_graphless_backend(self._resolve_graph_backend(domain)):
             # Ontology-only domain: there is no graph store to build or query.
-            logger.debug("Graph backend is 'none'; no store is created.")
+            logger.debug("Build mode is 'none'; no store is created.")
             return None
-        ts_backend = self._resolve_triple_store_backend(domain, settings)
-        if ts_backend == "databricks":
-            return self.create(
-                domain,
-                settings,
-                engine="delta",
-                engine_config={},
-                for_write=for_write,
-            )
+        if not for_write and self.serves_from_external_store(domain):
+            store = self.get_serve_store(domain, settings)
+            if store is None:
+                logger.error(
+                    "Serve store unavailable for a published version; the "
+                    "prepared Lakehouse graph is not used as a fallback"
+                )
+            return store
+        return self.get_build_store(domain, settings, for_write=for_write)
 
-        engine = self._resolve_graph_engine(domain, settings) or "lakebase"
-        engine_config = self._resolve_graph_engine_config(domain, settings)
+    # ------------------------------------------------------------------
+    # Build plane / serve plane
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _domain_info(domain: Any) -> Dict[str, Any]:
+        info = getattr(domain, "info", None)
+        return info if isinstance(info, dict) else {}
+
+    @classmethod
+    def resolve_build_mode(cls, domain: Any) -> str:
+        """``table`` | ``view`` | ``none`` — how the Lakehouse graph is built."""
+        return normalize_domain_backend_info(cls._domain_info(domain))["build_mode"]
+
+    @classmethod
+    def resolve_serve_target(cls, domain: Any) -> Tuple[str, Dict[str, Any]]:
+        """``(backend, overrides)`` a PUBLISHED version is served from."""
+        cfg = normalize_domain_backend_info(cls._domain_info(domain))["serve_config"]
+        return cfg["backend"], dict(cfg.get("overrides") or {})
+
+    @classmethod
+    def is_published(cls, domain: Any) -> bool:
+        """True when the loaded version is in the governance status ``PUBLISHED``."""
+        return str(cls._domain_info(domain).get("status") or "DRAFT") == "PUBLISHED"
+
+    @classmethod
+    def serves_from_external_store(cls, domain: Any) -> bool:
+        """True when reads must use the Lakebase / Neo4j serve store.
+
+        Any PUBLISHED version whose serve target is an external backend reads
+        from it, whatever the transient ``serve_status`` (a refresh that is
+        running or failed leaves the previous served snapshot in place, and the
+        session copy of the serve state can lag the registry). The prepared
+        Lakehouse graph is never read for a published version. The ``lakehouse``
+        backend is served in place by the build store.
+        """
+        if not cls.is_published(domain):
+            return False
+        backend, _ = cls.resolve_serve_target(domain)
+        return backend in ("lakebase", "neo4j")
+
+    @classmethod
+    def resolve_read_backend(cls, domain: Any) -> str:
+        """Backend the domain's *reads* currently hit.
+
+        ``none`` (ontology-only), ``lakebase`` / ``neo4j`` (an online serve
+        store) or ``databricks`` (the Lakehouse build store).
+        """
+        if cls.resolve_build_mode(domain) == "none":
+            return GRAPHLESS_BACKEND
+        if cls.serves_from_external_store(domain):
+            return cls.resolve_serve_target(domain)[0]
+        return "databricks"
+
+    def get_build_store(
+        self,
+        domain: Any,
+        settings: Optional[Any] = None,
+        *,
+        for_write: bool = False,
+    ) -> Optional[Any]:
+        """The Lakehouse (Delta) store: authoring, compute and in-place serving."""
         return self.create(
-            domain, settings, engine=engine, engine_config=engine_config or {}
+            domain, settings, engine="delta", engine_config={}, for_write=for_write
+        )
+
+    def get_serve_store(
+        self, domain: Any, settings: Optional[Any] = None
+    ) -> Optional[Any]:
+        """The read-only store of the version's serve target (or ``None``).
+
+        Non-secret overrides are merged over the global ``Settings → Back end``
+        config; ``lakehouse`` is served in place by the build store.
+        """
+        backend, overrides = self.resolve_serve_target(domain)
+        if backend == "lakehouse":
+            return self.get_build_store(domain, settings)
+        if backend not in ("lakebase", "neo4j"):
+            return None
+        global_cfg = self._resolve_graph_engine_config(domain, settings) or {}
+        section = apply_serve_overrides(backend, global_cfg, overrides)
+        if backend == "lakebase":
+            return self._create_lakebase(domain, settings, engine_config=section)
+        return self._create_neo4j(
+            domain,
+            settings,
+            engine_config=section,
+            connection_name=str(overrides.get("connection") or ""),
+            database_override=str(overrides.get("database") or ""),
         )
 
     # ------------------------------------------------------------------
@@ -271,65 +379,63 @@ class GraphDBFactory:
 
     @staticmethod
     def _resolve_graph_backend(domain: Any) -> str:
-        """Return the mandatory per-domain graph backend.
+        """Backend of the *build plane*: ``databricks`` or ``none``.
 
-        The choice lives in ``DomainSession.info['graph_backend']`` (set from the
-        Domain -> General -> Knowledge Graph tab) and is versioned with the
-        domain.  Missing/invalid values default to ``lakebase`` so pre-existing
-        domains keep working.
+        Authoring and compute always run on the Lakehouse, whatever the serve
+        target is, so the only per-version distinction left is ontology-only
+        (``build_mode == 'none'``). The serve target lives in
+        :meth:`resolve_serve_target`.
         """
         try:
-            info = getattr(domain, "info", None)
-            if isinstance(info, dict):
-                return normalize_graph_backend(info.get("graph_backend"))
+            mode = GraphDBFactory.resolve_build_mode(domain)
         except Exception as exc:  # noqa: BLE001
-            logger.debug("Could not read per-domain graph_backend: %s", exc)
-        return DEFAULT_GRAPH_BACKEND
+            logger.debug("Could not read per-domain build mode: %s", exc)
+            mode = "table"
+        return GRAPHLESS_BACKEND if mode == "none" else "databricks"
 
     @staticmethod
     def _resolve_graph_engine(
         domain: Any, settings: Optional[Any] = None, *, force: bool = False
     ) -> Optional[str]:
-        """Resolve the graph engine from the per-domain backend choice.
+        """Engine of the build plane (always the Lakehouse ``delta`` engine).
 
-        ``settings``/``force`` are accepted for call-site compatibility but no
-        longer consulted — the selection is purely per-domain now.
+        ``settings``/``force`` are accepted for call-site compatibility.
         """
-        backend = GraphDBFactory._resolve_graph_backend(domain)
-        return "neo4j" if backend == "neo4j" else "lakebase"
+        return "delta"
 
     @staticmethod
     def _resolve_triple_store_backend(
         domain: Any, settings: Optional[Any] = None, *, force: bool = False
     ) -> str:
-        """Resolve the triple-store backend from the per-domain backend choice."""
-        backend = GraphDBFactory._resolve_graph_backend(domain)
-        return "databricks" if backend == "databricks" else "lakebase"
+        """Triple-store backend of the build plane (always ``databricks``)."""
+        return "databricks"
 
-    @staticmethod
+    @classmethod
     def resolve_lakehouse_materialization(
-        domain: Any, settings: Optional[Any] = None
+        cls, domain: Any, settings: Optional[Any] = None
     ) -> str:
-        """Return how this domain's ``…_data`` relation must be built.
+        """Effective shape of ``…_data``: ``view`` unless served as a Delta table.
 
-        ``view`` only when the domain runs on the Lakehouse backend and asked
-        for it; every other combination materializes, because Lakebase and
-        Neo4j domains have no other source for Graph Analytics.
+        Prepare always leaves the graph virtual. ``table`` only once a PUBLISHED
+        version has been served online by the Lakehouse backend with the
+        ``table`` materialization (see :meth:`resolve_serve_materialization`).
         """
+        info = cls._domain_info(domain)
+        status = str(info.get("status") or "DRAFT")
         if (
-            GraphDBFactory._resolve_triple_store_backend(domain, settings)
-            != "databricks"
+            status == "PUBLISHED"
+            and serve_state_from_row(info, status)["serve_status"] == SERVE_ONLINE
+            and cls.resolve_serve_target(domain)[0] == "lakehouse"
+            and cls.resolve_serve_materialization(domain) == "table"
         ):
-            return DEFAULT_LAKEHOUSE_MATERIALIZATION
-        try:
-            info = getattr(domain, "info", None)
-            if isinstance(info, dict):
-                return normalize_lakehouse_materialization(
-                    info.get("lakehouse_materialization")
-                )
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Could not read lakehouse_materialization: %s", exc)
+            return "table"
         return DEFAULT_LAKEHOUSE_MATERIALIZATION
+
+    @classmethod
+    def resolve_serve_materialization(cls, domain: Any) -> str:
+        """``view`` | ``table`` — shape the Lakehouse serve gives a published graph."""
+        cfg = normalize_domain_backend_info(cls._domain_info(domain))["serve_config"]
+        return serve_materialization(cfg)
 
     @staticmethod
     def _resolve_graph_engine_config(
@@ -633,11 +739,7 @@ class GraphDBFactory:
     def _builder_engine(cls, domain: Any, settings: Optional[Any]) -> Optional[str]:
         """Map a domain's graph backend to its builder engine key."""
         backend = cls._resolve_graph_backend(domain)
-        if backend == "databricks":
-            return "delta"
-        if backend == "lakebase":
-            return "lakebase"
-        return None
+        return "delta" if backend == "databricks" else None
 
     @classmethod
     def get_health_probe(
@@ -678,7 +780,7 @@ class GraphDBFactory:
         engine: Optional[str] = None,
     ) -> Optional[Any]:
         """Vend the :class:`GraphProvisioner` for a domain (or ``None``)."""
-        resolved = engine or cls._builder_engine(domain, settings)
+        resolved = engine or cls.resolve_serve_target(domain)[0]
         if resolved == "lakebase":
             from back.core.graphdb.lakebase.Provisioner import (
                 Provisioner,
@@ -717,21 +819,11 @@ class GraphDBFactory:
     def get_simulation(cls, kind: str) -> Optional[Any]:
         """Vend the :class:`GraphSimulation` for a backend kind (or ``None``).
 
-        Accepts the sandbox dispatch keys (``lakebase`` / ``delta`` / ``neo4j``)
-        and the domain graph-backend key ``databricks`` (≡ Delta).
+        Simulations run on the Lakehouse build only, so the sole supported
+        kinds are ``delta`` and the domain graph-backend key ``databricks``.
         """
-        if kind == "lakebase":
-            from back.core.graphdb.lakebase.Simulation import (
-                Simulation,
-            )
-
-            return Simulation()
         if kind in ("delta", "databricks"):
             from back.core.graphdb.delta.Simulation import Simulation
-
-            return Simulation()
-        if kind == "neo4j":
-            from back.core.graphdb.neo4j.Simulation import Simulation
 
             return Simulation()
         return None
@@ -753,6 +845,26 @@ class GraphDBFactory:
             engine=engine,
             engine_config=engine_config,
             for_write=for_write,
+        )
+
+    @classmethod
+    def get_build_graphdb(
+        cls,
+        domain: Any,
+        settings: Optional[Any] = None,
+        *,
+        for_write: bool = False,
+    ) -> Optional[Any]:
+        """The Lakehouse build-plane store, whatever the version is served from.
+
+        Simulations and every other compute step read and write the Lakehouse
+        graph, so they must not follow a PUBLISHED version to its serve store.
+        Returns ``None`` for an ontology-only version.
+        """
+        if is_graphless_backend(cls._resolve_graph_backend(domain)):
+            return None
+        return _get_factory_singleton().get_build_store(
+            domain, settings, for_write=for_write
         )
 
 

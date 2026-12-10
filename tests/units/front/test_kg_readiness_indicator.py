@@ -44,7 +44,7 @@ def test_update_kg_ready_indicators_covers_three_states():
     assert "function updateKgReadyIndicators()" in js
     assert "Building…" in js
     assert "Graph ready" in js
-    assert "Graph not built" in js
+    assert "Graph not prepared" in js
     assert "kg-go-build-btn" in js
     # Badge updater also drives the blocking page gate.
     assert "updateKgGates()" in js
@@ -143,7 +143,7 @@ def test_ready_badge_has_high_contrast_classes_and_visible_icon():
 class TestAnUnreachableEngineIsNotAMissingGraph:
     """`has_data` is tri-state; null means "we could not check".
 
-    Reporting that as "Graph not built" is what showed the badge on Analytics
+    Reporting that as "Graph not prepared" is what showed the badge on Analytics
     while the Build page listed the graph as present.
     """
 
@@ -163,7 +163,7 @@ class TestAnUnreachableEngineIsNotAMissingGraph:
         body = body[: body.index("\n}")]
         branch = "} else if (tripleStoreStatusUnknown) {"
         assert branch in body
-        assert body.index(branch) < body.index("Graph not built")
+        assert body.index(branch) < body.index("Graph not prepared")
 
     def test_the_unknown_state_does_not_offer_a_rebuild(self):
         """A connection blip must not invite a needless rebuild."""
@@ -243,3 +243,19 @@ class TestTheLiveProbeCorrectsTheCachedBadge:
         js = SYNC_JS.read_text(encoding="utf-8")
         assert "if (tsStatus.has_data === false && payload.dt_existence)" in js
         assert "if (!tripleStoreHasData && payload.dt_existence)" not in js
+
+
+def test_lakehouse_prepare_completion_refreshes_shared_graph_status():
+    """Finishing a Lakehouse Prepare must re-probe the shared graph status.
+
+    The KG gates on Explorer / Query read the status held by query-sync.js. The
+    Lakehouse Prepare path lives in query-databricks-build.js and used to leave
+    that state stale, so Explorer showed "Graph not prepared" until a reload.
+    """
+    build_js = (
+        REPO_ROOT / "src/front/static/query/js/query-databricks-build.js"
+    ).read_text(encoding="utf-8")
+    body = build_js[build_js.index("function _finishDbxBuild(task)"):]
+    body = body[: body.index("\n}")]
+    assert "checkTripleStoreStatus(true)" in body
+    assert body.index("checkTripleStoreStatus(true)") < body.index("const triples")

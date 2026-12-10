@@ -73,13 +73,13 @@ class TestGraphDBFactory:
         s2 = _get_factory_singleton()
         assert s1 is s2
 
-    def test_default_engine_is_lakebase(self):
+    def test_default_engine_is_the_lakehouse(self):
         factory = GraphDBFactory()
         domain = MagicMock()
         domain.info = {"name": "Test"}
-        with patch.object(factory, "_create_lakebase", return_value=MagicMock()) as mock_create:
+        with patch.object(factory, "get_build_store", return_value=MagicMock()) as mock_build:
             factory.create(domain)
-            mock_create.assert_called_once()
+            mock_build.assert_called_once()
 
     def test_engine_config_passed_through(self):
         factory = GraphDBFactory()

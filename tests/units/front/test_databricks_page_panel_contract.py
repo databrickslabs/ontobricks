@@ -15,7 +15,7 @@ MAIN_CSS = CSS / "global/css/main.css"
 
 PADDED_SECTIONS = {
     "global/css/sidebar-layout.css": "#logs-section.active",
-    "global/css/mapping.css": "#design-section.active",
+    "global/css/mapping.css": "#sync-section.active",
     "ontology/css/ontology-map.css": "#map-section.active",
     "query/css/query-sigmagraph.css": "#sigmagraph-section.active",
     "global/css/query.css": "#graphql-section.active",

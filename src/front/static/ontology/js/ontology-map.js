@@ -3434,6 +3434,11 @@ function showMapCanvasContextMenu(event, container, nodes) {
  * Delete an entity from the ontology
  */
 async function deleteEntityFromMap(entityName) {
+    if (typeof guardEntityDeletionForCrossContextUsages === 'function') {
+        const allowed = await guardEntityDeletionForCrossContextUsages([entityName]);
+        if (!allowed) return;
+    }
+
     // Show confirmation dialog
     const confirmed = await showConfirmDialog({
         title: 'Delete Entity',
@@ -3498,6 +3503,10 @@ async function deleteEntityFromMap(entityName) {
  */
 async function deleteEntitiesFromMap(names) {
     if (!names || !names.length) return;
+    if (typeof guardEntityDeletionForCrossContextUsages === 'function') {
+        const allowed = await guardEntityDeletionForCrossContextUsages(names);
+        if (!allowed) return;
+    }
     if (typeof showConfirmDialog !== 'function') return;
 
     const confirmed = await showConfirmDialog({

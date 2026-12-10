@@ -27,7 +27,7 @@ from back.objects.session import SessionManager, get_session_manager, get_domain
 from shared.config.settings import get_settings, Settings
 from back.core.w3c import sparql
 from back.core.databricks import is_databricks_app
-from back.core.graphdb import get_graphdb
+from back.core.graphdb import GraphDBFactory, get_graphdb
 from back.core.graph_analysis import (
     MODE_JOB,
     analytics_job_configured,
@@ -42,6 +42,7 @@ from back.objects.digitaltwin import (
     DigitalTwin,
     DomainSnapshot,
     GraphFilter,
+    NodeBridgeRegistry,
     NodeBusinessRuleService,
     NodeContextService,
     NodeShaclService,
@@ -51,7 +52,6 @@ from back.objects.digitaltwin import (
     TwinBackgroundTasks,
     TwinDataQualityRun,
     TwinGraphAccess,
-    TwinGraphBuild,
     TwinGraphStats,
     TwinInferredMaterialize,
     TwinLakehouseBuild,
@@ -142,6 +142,15 @@ async def execute_sparql(
             TwinSandboxSparql(domain, settings).execute, query, limit, simulation_id
         )
 
+    if GraphDBFactory.serves_from_external_store(domain):
+        # Published and served from Lakebase / Neo4j: query the served graph,
+        # never the prepared Lakehouse graph the R2RML → Spark SQL path reads.
+        from back.objects.digitaltwin.query.TwinSandboxSparql import TwinSandboxSparql
+
+        return await run_blocking(
+            TwinSandboxSparql(domain, settings).execute_served, query, limit, _inferred
+        )
+
     domain.ensure_generated_content()
     r2rml_content = domain.get_r2rml()
 
@@ -201,63 +210,12 @@ async def start_triplestore_sync(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Start async knowledge graph build: CREATE VIEW then populate the graph store.
+    """Start the Knowledge Graph build (kept as an alias of the Lakehouse build).
 
-    Always performs a full rebuild. When the graph engine is ``lakebase`` in
-    ``managed_synced`` mode, the Lakeflow pipeline handles the data-plane
-    refresh automatically.
+    Every version builds on the Lakehouse; serving a PUBLISHED version from
+    Lakebase or Neo4j is a separate step (Publication → Serve).
     """
-    import threading
-    from back.core.task_manager import get_task_manager
-
-    await request.json()  # consume body (drop_existing / build_mode kept for API compat)
-
-    domain = get_domain(session_mgr)
-
-    plan = TwinGraphBuild.prepare_session_sync(
-        domain,
-        settings,
-        view_table_fn=effective_view_table,
-        graph_name_fn=effective_graph_name,
-        get_credentials=get_triplestore_sql_credentials,
-        is_databricks_app_fn=is_databricks_app,
-    )
-
-    tm = get_task_manager()
-    task = tm.create_task(
-        name="Knowledge Graph Build",
-        task_type="triplestore_sync",
-        steps=[
-            {"name": "prepare", "description": "Preparing mappings and generating queries"},
-            {"name": "view", "description": "Creating the Knowledge Graph view"},
-            *plan.graph_steps,
-        ],
-    )
-
-    def run_sync():
-        DigitalTwin.run_build_task(
-            tm,
-            task.id,
-            domain,
-            settings,
-            plan.domain_snap,
-            plan.host,
-            plan.token,
-            plan.warehouse_id,
-            plan.view_table,
-            plan.graph_name,
-            plan.r2rml_content,
-            plan.base_uri,
-            plan.mapping_config,
-            plan.ontology_config,
-            plan.delta_cfg,
-            build_kind="session",
-        )
-
-    thread = threading.Thread(target=run_sync, daemon=True)
-    thread.start()
-
-    return {"success": True, "task_id": task.id, "message": "Sync started"}
+    return await start_databricks_triplestore_build(request, session_mgr, settings)
 
 
 @router.post(
@@ -276,7 +234,7 @@ async def refresh_adjacency_only(
     from back.core.task_manager import get_task_manager
 
     domain = get_domain(session_mgr)
-    backend = GraphDBFactory._resolve_graph_backend(domain)
+    backend = GraphDBFactory.resolve_read_backend(domain)
     if backend in ("neo4j", "none"):
         raise ValidationError(
             "Adjacency refresh is only available for lakebase and databricks graph backends."
@@ -1856,6 +1814,17 @@ async def start_databricks_triplestore_build(
         is_databricks_app_fn=is_databricks_app,
     )
 
+    # Referenced (virtual) contexts are resolved here, where the registry is
+    # reachable; the build thread only receives the resolved graph views.
+    virtual_sources = await run_blocking(
+        VirtualEntityService.resolve_sources,
+        domain,
+        settings,
+        load_source=lambda name: DigitalTwin.load_detached_domain(
+            name, session_mgr, settings
+        ),
+    )
+
     builder = GraphDBFactory.get_builder(domain, settings, engine="delta")
     tm = get_task_manager()
     task = tm.create_task(
@@ -1881,6 +1850,7 @@ async def start_databricks_triplestore_build(
             plan.ontology_config,
             plan.base_uri,
             build_kind="session",
+            virtual_sources=virtual_sources,
         )
 
     threading.Thread(target=run_build, daemon=True).start()
@@ -1913,6 +1883,24 @@ async def build_objects(
     role = getattr(request.state, "user_role", "") or ""
     data["can_drop"] = role_level(role) >= role_level(ROLE_ADMIN)
     return data
+
+
+@router.get("/serve/plan")
+async def serve_plan(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Preview the objects the next Serve creates (Publication → Serve card).
+
+    Derived from the persisted serve target; no connection to the backend is
+    opened, so it is safe to call before the version is ever served.
+    """
+    from api.routers.internal._helpers import map_route_errors
+    from back.core.graphdb.serve import ServePlan
+
+    domain = get_domain(session_mgr)
+    with map_route_errors("serve plan", logger):
+        return await run_blocking(ServePlan.for_domain, domain, settings)
 
 
 # ===========================================
@@ -2056,6 +2044,7 @@ async def execute_dataquality_check(
 ):
     """Execute a single SHACL shape check against the triple-store VIEW."""
     assert_domain_graph_read(request)
+    TwinGraphAccess.assert_not_published(get_domain(session_mgr), "Data quality")
     try:
         data = await request.json()
         shape = data.get("shape", {})
@@ -2102,6 +2091,7 @@ async def start_dataquality_checks(
 
     data = await request.json()
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Data quality")
     run = TwinDataQualityRun.from_request(domain, data)
     triplestore_table = _dataquality_table(domain, settings)
     domain_snap = DomainSnapshot(domain)
@@ -2169,6 +2159,7 @@ async def start_reasoning(
             options[key] = set(names)
 
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Business rules")
     domain.ensure_generated_content()
     domain_snap = DomainSnapshot(domain)
 
@@ -2209,6 +2200,7 @@ async def materialize_inferred(
 
     data = await request.json()
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Business rules")
     tm = get_task_manager()
     return TwinInferredMaterialize.run(
         domain,
@@ -2231,25 +2223,27 @@ async def purge_materialized_inferences(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Purge generated graph triples without modifying mapped source data."""
-    domain = get_domain(session_mgr)
-    store = _require_graph_store(domain, settings)
-    graph_name = effective_graph_name(domain)
-    try:
-        purged_count = await run_blocking(
-            store.purge_materialized_triples,
-            graph_name,
-        )
-    except NotImplementedError as exc:
-        raise InfrastructureError(
-            "The active graph backend cannot safely purge overrides",
-            detail=str(exc),
-        ) from exc
-    return {
-        "success": True,
-        "graph_name": graph_name,
-        "purged_count": purged_count,
-    }
+    """Start a task purging the derived overrides; mapped source data is kept."""
+    import threading
+
+    from back.core.task_manager import get_task_manager
+
+    domain_snap = DomainSnapshot(get_domain(session_mgr))
+    tm = get_task_manager()
+    task = tm.create_task(
+        name="Purge Overrides",
+        task_type="purge_overrides",
+        steps=[
+            {"name": "open", "description": "Opening graph backend"},
+            {"name": "purge", "description": "Purging derived overrides"},
+        ],
+    )
+
+    def run_purge():
+        DigitalTwin.run_purge_overrides_task(tm, task.id, settings, domain_snap)
+
+    threading.Thread(target=run_purge, daemon=True).start()
+    return {"success": True, "task_id": task.id, "message": "Overrides purge started"}
 
 
 @router.get("/reasoning/inferred")
@@ -2323,6 +2317,10 @@ async def dtwin_classes(
     """Return session-domain classes and Graph Chat action metadata."""
     domain = get_domain(session_mgr)
     if_then_rules = NodeBusinessRuleService.domain_if_then_rules(domain)
+    classes = domain.get_classes() or []
+    inherited = NodeBridgeRegistry.for_classes(
+        classes, domain.domain_folder or "", session_mgr=session_mgr, settings=settings
+    )
     return {
         "success": True,
         "domain_name": _chat_resolve_domain_name(domain),
@@ -2336,7 +2334,9 @@ async def dtwin_classes(
                 ),
                 "dataset": cls.get("dataset") or None,
                 "bridges": NodeContextService.enrich_bridge_targets(
-                    NodeContextService.class_bridge_entries(cls),
+                    NodeContextService.class_bridge_entries(
+                        cls, inherited.get(cls.get("name", ""))
+                    ),
                     session_mgr=session_mgr,
                     settings=settings,
                     drop_unavailable=False,
@@ -2345,7 +2345,7 @@ async def dtwin_classes(
                 "business_rules": NodeBusinessRuleService.class_entries(cls, if_then_rules),
                 "virtualAttributes": VirtualAttributeService.class_entries(cls),
             }
-            for cls in (domain.get_classes() or [])
+            for cls in classes
         ],
     }
 
@@ -2512,6 +2512,7 @@ async def dtwin_nodes_business_rule_request(
         raise ValidationError("entity_uri and rule are required")
 
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Business rules")
     resolved = NodeContextService.resolve_business_rule(
         domain, entity_uri=entity_uri, rule_name=rule_name
     )
@@ -2581,6 +2582,7 @@ async def dtwin_nodes_business_rule_confirm(
         raise ValidationError("token is required")
 
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Business rules")
     domain_key = _chat_domain_key(domain)
     cache = _chat_cache(session_mgr)
     _pending_actions_prune(cache)
@@ -2703,6 +2705,7 @@ async def dtwin_nodes_shacl(
     """Evaluate the SHACL shapes related to a node, for the Graph Explorer popup."""
     assert_domain_graph_read(request)
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Data quality")
     return await NodeShaclService.evaluate(domain, settings, entity_uri=entity_uri)
 
 
@@ -2724,6 +2727,7 @@ async def dtwin_nodes_shacl_start(
         raise ValidationError("entity_uri is required")
 
     domain = get_domain(session_mgr)
+    TwinGraphAccess.assert_not_published(domain, "Data quality")
     domain_snap = DomainSnapshot(domain)
     triplestore_table = _dataquality_table(domain, settings)
     tm = get_task_manager()

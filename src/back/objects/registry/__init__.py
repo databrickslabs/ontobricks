@@ -29,6 +29,8 @@ from back.objects.registry.obx_format import CURRENT_OBX_FORMAT_VERSION
 from back.objects.registry.ExampleSeeder import ExampleSeeder
 from back.objects.registry.DomainRename import DomainRename
 from back.objects.registry.DomainCloner import DomainCloner
+from back.objects.registry.PublishExclusivity import PublishExclusivity
+from back.objects.registry.ServeRun import ServeRun
 
 __all__ = [
     "RegistryCfg",
@@ -37,6 +39,8 @@ __all__ = [
     "ExampleSeeder",
     "DomainRename",
     "DomainCloner",
+    "PublishExclusivity",
+    "ServeRun",
     "SeedResult",
     "ReviewService",
     "CommentService",

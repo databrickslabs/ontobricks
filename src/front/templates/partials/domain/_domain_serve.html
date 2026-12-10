@@ -1,0 +1,311 @@
+<!-- JS: /static/domain/js/domain-serve.js (+ domain-information.js for the backend controls) -->
+<!-- Context Backend: where the published graph is served from (backend, overrides, search cache) -->
+<div class="content-section">
+    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1"><i class="bi bi-hdd-rack me-2"></i>Context Backend</h4>
+            <p class="text-muted mb-0 small">Choose where the published graph is served from. The graph is prepared virtually on the Lakehouse first.</p>
+        </div>
+        <div class="d-flex align-items-center gap-2" id="serveHeaderActions">
+            <span id="serveStateBadge"></span>
+            <button type="button" class="btn btn-sm btn-outline-primary d-none" id="btnServePageRefresh"
+                    title="Re-serve the latest prepared graph to the configured backend">
+                <i class="bi bi-arrow-repeat me-1"></i>Refresh serve
+            </button>
+            <button type="button" class="btn btn-sm btn-primary domain-editable js-domain-apply"
+                    title="Apply the modifications to the context">
+                <i class="bi bi-check2-circle me-1"></i>Apply
+            </button>
+        </div>
+    </div>
+
+    <div id="serveStateDetail" class="small mb-3 d-none"></div>
+
+    <div class="card mb-3">
+        <div class="card-body" id="serveConfigBody">
+
+                                                <!-- Graph Backend selection (mandatory, per-domain) -->
+                        <fieldset class="mb-4" id="domainGraphBackendCards">
+                            <legend class="form-label fw-semibold">
+                                <i class="bi bi-hdd-network me-1"></i> Graph Backend <span class="text-danger">*</span>
+                            </legend>
+                            <p class="small text-muted mb-2">
+                                The graph is always <strong>prepared as a virtual graph on the Lakehouse</strong>
+                                (Graph &rarr; Prepare). The backend is where a <strong>published</strong> version is
+                                served from. Connection settings are managed in Settings &rarr; Back end.
+                            </p>
+                            <select class="form-select domain-editable d-none" id="domainGraphBackend"
+                                    aria-hidden="true" tabindex="-1"
+                                    data-saved-value="{{ domain.graph_backend or 'lakebase' }}">
+                                <option value="lakebase" {% if (domain.graph_backend or 'lakebase') == 'lakebase' %}selected{% endif %}>Lakebase (Postgres)</option>
+                                <option value="databricks" {% if domain.graph_backend == 'databricks' %}selected{% endif %}>Lakehouse</option>
+                                <option value="neo4j" {% if domain.graph_backend == 'neo4j' %}selected{% endif %}>Neo4j</option>
+                                <option value="none" {% if domain.graph_backend == 'none' %}selected{% endif %}>No Backend (ontology only)</option>
+                            </select>
+
+                            <div class="domain-backend-grid">
+                                <div class="domain-backend-choice">
+                                    <input class="domain-editable domain-backend-option" type="radio"
+                                           name="domainGraphBackendChoice" id="domainGraphBackendLakebase"
+                                           value="lakebase"
+                                           {% if (domain.graph_backend or 'lakebase') == 'lakebase' %}checked{% endif %}>
+                                    <label class="domain-backend-card" for="domainGraphBackendLakebase">
+                                        <i class="bi bi-check-circle-fill domain-backend-check" aria-hidden="true"></i>
+                                        <span class="domain-backend-logo">
+                                            <span class="ob-brand-icon ob-icon-postgresql" aria-hidden="true"></span>
+                                        </span>
+                                        <span class="domain-backend-title">Lakebase</span>
+                                        <span class="domain-backend-description">Managed PostgreSQL graph storage.</span>
+                                    </label>
+                                </div>
+                                <div class="domain-backend-choice">
+                                    <input class="domain-editable domain-backend-option" type="radio"
+                                           name="domainGraphBackendChoice" id="domainGraphBackendLakehouse"
+                                           value="databricks"
+                                           {% if domain.graph_backend == 'databricks' %}checked{% endif %}>
+                                    <label class="domain-backend-card" for="domainGraphBackendLakehouse">
+                                        <i class="bi bi-check-circle-fill domain-backend-check" aria-hidden="true"></i>
+                                        <span class="domain-backend-logo">
+                                            <span class="ob-brand-icon ob-icon-lakehouse" aria-hidden="true"></span>
+                                        </span>
+                                        <span class="domain-backend-title">Lakehouse</span>
+                                        <span class="domain-backend-description">Delta tables in Unity Catalog.</span>
+                                    </label>
+                                </div>
+                                <div class="domain-backend-choice">
+                                    <input class="domain-editable domain-backend-option" type="radio"
+                                           name="domainGraphBackendChoice" id="domainGraphBackendNeo4j"
+                                           value="neo4j"
+                                           {% if domain.graph_backend == 'neo4j' %}checked{% endif %}>
+                                    <label class="domain-backend-card" for="domainGraphBackendNeo4j">
+                                        <i class="bi bi-check-circle-fill domain-backend-check" aria-hidden="true"></i>
+                                        <span class="domain-backend-logo">
+                                            <span class="ob-brand-icon ob-icon-neo4j" aria-hidden="true"></span>
+                                        </span>
+                                        <span class="domain-backend-title">Neo4j</span>
+                                        <span class="domain-backend-description">External native graph database.</span>
+                                    </label>
+                                </div>
+                                <div class="domain-backend-choice">
+                                    <input class="domain-editable domain-backend-option" type="radio"
+                                           name="domainGraphBackendChoice" id="domainGraphBackendNone"
+                                           value="none"
+                                           {% if domain.graph_backend == 'none' %}checked{% endif %}>
+                                    <label class="domain-backend-card" for="domainGraphBackendNone">
+                                        <i class="bi bi-check-circle-fill domain-backend-check" aria-hidden="true"></i>
+                                        <span class="domain-backend-logo domain-backend-logo--neutral">
+                                            <i class="bi bi-slash-circle" aria-hidden="true"></i>
+                                        </span>
+                                        <span class="domain-backend-title">No Backend</span>
+                                        <span class="domain-backend-description">Ontology only, with no knowledge graph.</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <small class="text-muted d-block mt-2">
+                                Connection settings are configured under <a href="/settings">Settings</a>.
+                            </small>
+                            <div class="alert alert-warning border small mt-2 py-2 mb-0 {% if domain.graph_backend == 'none' %}d-none{% endif %}"
+                                 id="graphBackendMigrationNotice">
+                                <i class="bi bi-exclamation-triangle me-1"></i>
+                                Changing the backend takes effect at the next publish or <strong>Refresh serve</strong> &mdash;
+                                data already served by the previous backend is not migrated.
+                            </div>
+                            <!-- Shown only when backend = No Backend (JS toggles d-none) -->
+                            <div class="alert alert-info border small mt-2 py-2 mb-0 {% if domain.graph_backend != 'none' %}d-none{% endif %}" id="noBackendNotice">
+                                <i class="bi bi-diagram-2 me-1"></i>
+                                <strong>Ontology-only context.</strong> No graph is built: the
+                                <strong>Mapping</strong> and <strong>Graph</strong> features are disabled,
+                                the graph MCP tools are turned off (only <code>describe_ontology</code> is exposed),
+                                and the context can be submitted for review and published on its ontology alone.
+                            </div>
+                        </fieldset>
+
+                                                <!-- Lakehouse serving: virtual by default, optionally copied into a Delta table -->
+                        <div class="mb-4 {% if (domain.graph_backend or 'lakebase') != 'databricks' %}d-none{% endif %}" id="lakehouseMaterializationSection">
+                            <label for="domainLakehouseMaterialization" class="form-label fw-semibold">
+                                <i class="bi bi-layers me-1"></i> Lakehouse serving
+                            </label>
+                            <select class="form-select domain-editable" id="domainLakehouseMaterialization"
+                                    data-saved-value="{{ domain.lakehouse_materialization or 'view' }}">
+                                <option value="view" {% if (domain.lakehouse_materialization or 'view') != 'table' %}selected{% endif %}>Virtual Graph (no copy)</option>
+                                <option value="table" {% if domain.lakehouse_materialization == 'table' %}selected{% endif %}>Materialize into a Delta table</option>
+                            </select>
+                            <small class="text-muted">
+                                <i class="bi bi-info-circle me-1"></i>How the published triples
+                                (<code>&hellip;_data</code>) are exposed. <strong>Virtual Graph (no copy)</strong> is a
+                                pass-through view over the Triple-Store Gateway: nothing is duplicated and queries
+                                read live source data. <strong>Materialize into a Delta table</strong> copies the
+                                triples into a clustered Delta table when the version is served (and on every
+                                <strong>Refresh serve</strong>).
+                            </small>
+                            <div class="alert alert-light border small mt-2 py-2 mb-0">
+                                <i class="bi bi-lightbulb me-1"></i>
+                                Preparing a graph is always virtual. Inferred triples (reasoning, cohorts) keep their
+                                own Delta table, and Graph Analytics materializes a temporary snapshot for the
+                                duration of a run. A dedicated query warehouse
+                                (<strong>Lakehouse//RT</strong>, Settings &rarr; Back end) is used for reads when configured.
+                            </div>
+                        </div>
+
+                        <!-- Search cache (Lakehouse + Lakebase companions) -->
+                        <div class="mb-4 {% if (domain.graph_backend or 'lakebase') not in ['databricks', 'lakebase'] %}d-none{% endif %}"
+                             id="searchCacheSection">
+                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                <label class="form-label fw-semibold mb-0" for="domainGraphCacheEnabled">
+                                    <i class="bi bi-lightning-charge me-1"></i> Search cache
+                                </label>
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input domain-editable" type="checkbox"
+                                           id="domainGraphCacheEnabled"
+                                           {% if domain.graph_cache_enabled is not defined or domain.graph_cache_enabled %}checked{% endif %}
+                                           data-saved-value="{{ 'true' if (domain.graph_cache_enabled is not defined or domain.graph_cache_enabled) else 'false' }}">
+                                    <label class="form-check-label" for="domainGraphCacheEnabled">Enabled</label>
+                                </div>
+                            </div>
+                            <small class="text-muted d-block">
+                                <i class="bi bi-info-circle me-1"></i>
+                                Materialized indexes (adjacency, entity-search, properties) speed
+                                Explorer Preview, expansion, GraphQL lists, and MCP
+                                <code>describe_entity</code>. Turn off to always read the live
+                                triple relation — Lakehouse Virtual Graph (no copy) then hits source mapping SQL.
+                                The cache is built when the version is <strong>served</strong> (publish or
+                                <strong>Refresh serve</strong>) and is <strong>off by default</strong> for new
+                                contexts. Until then, reads use the live virtual graph.
+                            </small>
+                            <div class="small mt-2" id="searchCacheStatusLine"></div>
+                        </div>
+
+                        <!-- Neo4j connection selector (shown only when backend = neo4j) -->
+                        <div class="mb-4 {% if domain.graph_backend != 'neo4j' %}d-none{% endif %}" id="neo4jDatabaseSection">
+                            <label for="domainNeo4jDatabase" class="form-label fw-semibold">
+                                <i class="bi bi-database me-1"></i> Neo4j Connection <span class="text-danger">*</span>
+                            </label>
+                            <div class="input-group">
+                                <select class="form-select domain-editable" id="domainNeo4jDatabase"
+                                        data-saved-value="{{ domain.neo4j_connection or '' }}" required>
+                                    {% if domain.neo4j_connection %}
+                                    <option value="{{ domain.neo4j_connection }}" selected>{{ domain.neo4j_connection }}</option>
+                                    {% else %}
+                                    <option value="" selected disabled>— Select a Neo4j connection —</option>
+                                    {% endif %}
+                                </select>
+                                <button class="btn btn-outline-secondary" type="button" id="btnRefreshNeo4jDatabases"
+                                        title="Refresh Settings → Neo4j connections">
+                                    <i class="bi bi-arrow-clockwise"></i>
+                                </button>
+                            </div>
+                            <small class="text-muted">
+                                <i class="bi bi-info-circle me-1"></i>Named connections are managed in
+                                <a href="/settings?section=neo4j">Settings → Neo4j</a>. Each connection
+                                includes URI, database, username, and Databricks secret.
+                            </small>
+                            <div id="neo4jDatabaseHelp" class="small mt-1"></div>
+                        </div>
+
+                        <!-- Dual Knowledge Graph explanation -->
+                        <div class="alert alert-light border mb-4 {% if domain.graph_backend == 'none' %}d-none{% endif %}"
+                             id="dualKnowledgeGraphSection">
+                            <h6 class="alert-heading mb-2"><i class="bi bi-lightning-charge me-1"></i> Dual Knowledge Graph</h6>
+                            <p class="small mb-2">When you prepare the Knowledge Graph, OntoBricks creates two complementary representations:</p>
+                            <ul class="small mb-0">
+                                <li><strong>Triple-Store Gateway</strong> &mdash; a SQL VIEW in Unity Catalog that maps directly to your source data with no duplication. Used for <em>Quality</em> checks.</li>
+                                <li><strong>Graph Database</strong> &mdash; a Graph DB embedded graph for <em>Graph Viewer</em> exploration, <em>GraphQL</em> queries, and <em>API</em> access.</li>
+                            </ul>
+                        </div>
+
+                        <!-- Triple-Store Gateway configuration (read-only, derived from registry) -->
+                        <div class="mb-4 {% if domain.graph_backend == 'none' %}d-none{% endif %}"
+                             id="tripleStoreGatewaySection">
+                            <label class="form-label fw-semibold">
+                                <i class="bi bi-eye me-1"></i> Triple-Store Gateway <small class="text-muted">(Unity Catalog)</small>
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light"><i class="bi bi-database"></i></span>
+                                <input type="text" class="form-control font-monospace ob-form-readonly-muted" id="domainTriplestoreFullName"
+                                       value="{% if domain.delta.catalog and domain.delta.schema and domain.delta.table_name %}{{ domain.delta.catalog }}.{{ domain.delta.schema }}.{{ domain.delta.table_name }}{% endif %}"
+                                       readonly placeholder="Configure the registry in Settings to enable the Triple-Store Gateway">
+                            </div>
+                            <small class="text-muted">
+                                <i class="bi bi-info-circle me-1"></i>The Triple-Store Gateway VIEW is always created in the
+                                registry's <strong>catalog.schema</strong>.  Its name is derived from the context
+                                name and version (<code>triplestore_&lt;domain&gt;_V&lt;version&gt;</code>).
+                            </small>
+                        </div>
+
+                        <!-- Data access & permissions for the selected backend -->
+                        <div class="alert alert-light border mb-0 {% if domain.graph_backend == 'none' %}d-none{% endif %}"
+                             id="graphAccessInfoSection">
+                            <h6 class="alert-heading mb-2"><i class="bi bi-shield-lock me-1"></i> Data Access &amp; Permissions</h6>
+                            <p class="small mb-3">
+                                Whose identity a graph read runs under depends on the backend selected above.
+                                In Databricks Apps every graph read also requires <strong>Team membership</strong>
+                                on this context (<em>Viewer</em> role or higher); App administrators bypass, and
+                                these checks are disabled in local development.
+                            </p>
+
+                            {% set _backend = domain.graph_backend or 'lakebase' %}
+
+                            <!-- Lakehouse (Unity Catalog) — OBO -->
+                            <div class="graph-access-detail {% if _backend != 'databricks' %}d-none{% endif %}"
+                                 data-backend="databricks">
+                                <div class="fw-semibold mb-1">
+                                    <i class="bi bi-hdd-network me-1"></i>Lakehouse <span class="text-muted">(Unity Catalog)</span>
+                                </div>
+                                <ul class="small mb-0">
+                                    <li><strong>Reads run as</strong> the signed-in user &mdash;
+                                        <i class="bi bi-check-circle-fill text-success me-1"></i>on-behalf-of (OBO).</li>
+                                    <li><strong>Read requires</strong> the caller's own Unity Catalog grants on the
+                                        data (<code>USE CATALOG</code> / <code>USE SCHEMA</code> / <code>SELECT</code>,
+                                        and <code>EXECUTE</code> for functions) <em>and</em> Team Viewer+.</li>
+                                    <li>A user who lacks the required UC grants is <strong>denied</strong> &mdash; the
+                                        read never silently falls back to the service principal.</li>
+                                    <li>The <strong>prepare</strong> and <strong>serve</strong> steps run as the app service
+                                        principal, not the user.</li>
+                                </ul>
+                            </div>
+
+                            <!-- Lakebase (Postgres) — no OBO -->
+                            <div class="graph-access-detail {% if _backend != 'lakebase' %}d-none{% endif %}"
+                                 data-backend="lakebase">
+                                <div class="fw-semibold mb-1">
+                                    <i class="bi bi-database me-1"></i>Lakebase <span class="text-muted">(Postgres)</span>
+                                </div>
+                                <ul class="small mb-0">
+                                    <li><strong>Reads run as</strong> the app service principal &mdash;
+                                        <i class="bi bi-dash-circle text-muted me-1"></i>no OBO (Postgres carries no
+                                        Unity Catalog identity).</li>
+                                    <li><strong>Read requires</strong> Team membership on this context
+                                        (Viewer role or higher); the query is pinned to this context's graph table.</li>
+                                    <li>Reads and the serve step use the same service-principal identity.</li>
+                                </ul>
+                            </div>
+
+                            <!-- Neo4j — no OBO -->
+                            <div class="graph-access-detail {% if _backend != 'neo4j' %}d-none{% endif %}"
+                                 data-backend="neo4j">
+                                <div class="fw-semibold mb-1">
+                                    <i class="bi bi-diagram-3 me-1"></i>Neo4j
+                                </div>
+                                <ul class="small mb-0">
+                                    <li><strong>Reads run as</strong> the stored Bolt profile
+                                        (<a href="/settings?section=neo4j">Settings &rarr; Neo4j</a>) &mdash;
+                                        <i class="bi bi-dash-circle text-muted me-1"></i>no OBO.</li>
+                                    <li><strong>Read requires</strong> Team membership on this context
+                                        (Viewer role or higher); queries are pinned to this context's Neo4j database.</li>
+                                    <li>Reads and the serve step use the same Bolt profile identity.</li>
+                                </ul>
+                            </div>
+                        </div>
+
+            <!-- ======== End of backend controls ======== -->
+        </div>
+    </div>
+
+    <div class="alert alert-light border small">
+        <i class="bi bi-info-circle me-1"></i>
+        Use <strong>Apply</strong> to update the modifications, and the <strong>Save</strong> button of the top bar to store them in the registry. Backend-specific
+        <strong>overrides</strong> (warehouse, schema, branch&hellip;) and the final confirmation are available
+        when you <a href="/domain/?section=review">publish</a>.
+    </div>
+</div>

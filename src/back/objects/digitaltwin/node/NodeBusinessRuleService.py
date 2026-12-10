@@ -337,8 +337,11 @@ class NodeBusinessRuleService:
         """Return ``(service, graph_target, after_write)`` for live or sandbox IF-THEN."""
         from back.core.reasoning import ReasoningService
 
+        from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+        rule_ontology = VirtualEntityService.rule_ontology(snap, settings)
         if not simulation_id:
-            return ReasoningService(snap, store), "live", None
+            return ReasoningService(snap, store, rule_ontology=rule_ontology), "live", None
 
         from back.core.helpers import effective_graph_name, effective_graph_query_table
         from back.objects.intelligence import (
@@ -353,7 +356,7 @@ class NodeBusinessRuleService:
         seed = getattr(sandbox, "seed_focus_for_if_then", None)
         if callable(seed):
             seed(entity_uri)
-        svc = Reasoning(snap, sandbox.store, sandbox.table)
+        svc = Reasoning(snap, sandbox.store, sandbox.table, rule_ontology=rule_ontology)
 
         def _refresh_views() -> None:
             ensure = getattr(sandbox, "ensure_explorer_views", None)

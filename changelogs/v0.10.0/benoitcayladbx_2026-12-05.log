@@ -122,3 +122,344 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-05.log
 
 Tests: uv run --frozen pytest -q tests/units/front/test_explorer_match_default.py → 3 passed.
+
+## Lakehouse build + Serve: build-mode / serve-config model (slice 1, part 1)
+
+Context: first step of the "Lakehouse build and Serve" design (build always on
+the Lakehouse, backend chosen at Publish). This part adds the pure config model
+and the legacy bridge only. Nothing reads it yet, so there is no behaviour
+change.
+
+1. src/back/core/graphdb/serve_config.py (new)
+   `BUILD_MODES` (table, view, none), `SERVE_BACKENDS` (lakehouse, lakebase,
+   neo4j, none), per-backend allowlist of non-secret override keys,
+   `validate_serve_config()` (rejects secret-bearing, unknown or foreign keys,
+   overrides on `none`, and Neo4j without a `connection`), and
+   `normalize_domain_backend_info()` (read-time mapping of legacy
+   `graph_backend` / `lakehouse_materialization` / `neo4j_connection`; pure,
+   never mutates its input).
+2. tests/units/graphdb/test_serve_config.py (new)
+   25 tests covering the vocabulary, the legacy mapping, the defaults and the
+   validation errors.
+
+Modified files:
+- src/back/core/graphdb/serve_config.py (new)
+- tests/units/graphdb/test_serve_config.py (new)
+
+Tests: baseline before the change 13504 passed, 336 skipped, 1 xfailed
+(`uv run --frozen pytest -q -m "not scenario"`). New file: 25 passed. Full
+suite not re-run after this additive change.
+
+## Lakehouse build + Serve: registry serve state (slice 1, part 2)
+
+Context: second step of the "Lakehouse build and Serve" design. The operational
+serving state of a version is stored in dedicated `domain_versions` columns,
+separate from the governance status, and written only by targeted updates so a
+background Serve run can never clobber a session save. Nothing calls
+`stamp_serve_state` yet, so there is no behaviour change. A version that is
+already PUBLISHED reads as `online`, so no data migration is needed.
+
+1. src/back/objects/registry/serve_state.py (new)
+   Serve-status constants (`not_served`, `serving`, `online`, `failed`),
+   `SERVE_STATE_KEYS` and `serve_state_from_row()` (legacy PUBLISHED + not_served
+   reads as online).
+2. src/back/objects/registry/store/lakebase/schema.sql
+   New `domain_versions` columns `serve_backend`, `serve_status` (CHECK on the
+   four values), `last_served`, `serve_error`.
+3. src/back/objects/registry/store/lakebase/store.py
+   New shared `_serve_columns_ready` flag.
+4. src/back/objects/registry/store/lakebase/Catalog.py
+   - `_ensure_domain_versions_serve_columns()`: lazy, ownership-aware
+     `ADD COLUMN IF NOT EXISTS` self-heal, same pattern as the status column.
+   - `read_version()` selects the four columns and exposes them in `info`.
+   - `write_version()` strips the serve keys from the `info` blob and never
+     writes the serve columns.
+   - New `stamp_serve_state()`: targeted UPDATE of the given columns only.
+5. src/back/objects/registry/store/base.py
+   Default `stamp_serve_state()` returns "not supported" for stores without the
+   columns.
+6. src/back/objects/registry/gitsync/DomainRepoLayout.py
+   The four serve keys are volatile (not synced to Git).
+7. src/back/objects/session/DomainSession.py
+   - Export adds `build_mode` and `serve_config`, derived from the legacy keys
+     (legacy stays the source of truth until the factory and UI migrate; the
+     session does not store the new shape yet).
+   - Import keeps the registry-owned serve state keys.
+8. tests/units/registry/test_serve_state.py (new, 20 tests); tests/units/registry/_fake_pg.py
+   and tests/units/domain/test_load_domain_from_uc_perf.py (new ready flag).
+
+Modified files:
+- src/back/objects/registry/serve_state.py (new)
+- src/back/objects/registry/store/lakebase/schema.sql
+- src/back/objects/registry/store/lakebase/store.py
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/gitsync/DomainRepoLayout.py
+- src/back/objects/session/DomainSession.py
+- tests/units/registry/test_serve_state.py (new)
+- tests/units/registry/_fake_pg.py
+- tests/units/domain/test_load_domain_from_uc_perf.py
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 13547 passed, 336
+skipped, 1 xfailed (baseline 13504 + 43 new). Two export/import tests were added
+after that run; `tests/units/registry/test_serve_state.py` -> 20 passed.
+
+## Lakehouse build + Serve: `…_served` pivot table SQL (slice 2, part 1)
+
+Context: first part of the Serve pipeline. The pivot table projected to Lakebase
+and Neo4j is a plain CDF-enabled Delta table rather than the R2RML or anti-join
+view, so a Lakeflow synced table can read it in snapshot or incremental mode.
+Only the SQL builder and its executor are added; `ServePipeline` itself (Lakehouse
+in-place, Lakebase `managed_synced` / `app_managed`, Neo4j bulk load) is not
+written yet, and nothing calls these functions.
+
+1. src/back/core/graphdb/overrides.py
+   New `SERVED_ORIGIN_ASSERTED` / `SERVED_ORIGIN_DERIVED` (the four override
+   origins collapse to these two in the served table).
+2. src/back/core/graphdb/delta/materialize.py
+   - `build_served_ctas_sql(graph_fqn, asserted_fqn, served_fqn)`: clustered
+     `(predicate, subject)` Delta table with `delta.enableChangeDataFeed`,
+     columns `subject, predicate, object, object_hash (SHA-256), origin`. Built
+     from the effective `_graph` view (`del` rows already subtracted) LEFT JOINed
+     to the `_asserted` view, so `asserted` wins over `derived` and every triple
+     appears exactly once.
+   - `materialize_served()` runs it.
+   Deviation from the spec text: the asserted set comes from the existing
+   `_asserted` view instead of re-deriving it from `_overrides`, so the add/del
+   semantics stay defined in one place.
+3. tests/units/graphdb/delta/test_materialize_served.py (new)
+   SQL shape: clustering, CDF property, columns, dedup, asserted-wins join,
+   empty-name guard, executor.
+
+Modified files:
+- src/back/core/graphdb/overrides.py
+- src/back/core/graphdb/delta/materialize.py
+- tests/units/graphdb/delta/test_materialize_served.py (new)
+
+Tests: `uv run --frozen pytest -q tests/units/graphdb` -> 985 passed. Full suite
+not re-run after this additive change (last full run: 13547 passed).
+
+## Lakehouse build + Serve: ServePipeline and build/serve routing (slices 2-3)
+
+Context: the Serve plane and the two-plane factory routing of the "Lakehouse
+build and Serve" design. Authoring and compute (`for_write`, DRAFT / IN-REVIEW,
+simulations) always resolve to the Lakehouse; only a PUBLISHED version whose
+serving is `online` on Lakebase or Neo4j reads from its serve store. The legacy
+`graph_backend` / `lakehouse_materialization` / `neo4j_connection` keys stay the
+persisted source of truth for now and are interpreted through
+`normalize_domain_backend_info`.
+
+1. src/back/core/graphdb/serve/ (new package)
+   - `ServeContext` (shared run state, cancel + progress, effective
+     search-cache switch: the Serve override wins over the domain flag).
+   - `ServePipeline` (materialize the `…_served` pivot on the build warehouse,
+     then run the backend target; `lakehouse` serves in place and only refreshes
+     companions).
+   - `LakebaseServeTarget` (`managed_synced`: UC schema, synced table over the
+     pivot, Lakeflow sync, reader views; `app_managed`: streamed COPY into a
+     staging table and atomic swap).
+   - `Neo4jServeTarget` (reset, bulk load asserted then derived rows, stamping
+     `_derived` on relationships).
+   - `_companions.py` (companion rebuild shared by the SQL targets).
+2. src/back/core/graphdb/lakebase/ServeOps.py, _companion_ddl.py, FlatStore.py
+   Reader views over the served table, staging/swap load, index rename.
+3. src/back/core/graphdb/neo4j/Store.py, WriteOps.py
+   `insert_triples(..., derived=...)` stamps `_derived`; `None` keeps the
+   previous Cypher.
+4. src/back/core/graphdb/engine_config.py
+   `apply_serve_overrides()` merges the allowlisted overrides over the global
+   `Settings -> Back end` section.
+5. src/back/core/graphdb/delta/_table_naming.py, delta/Builder.py
+   `served_table_fqn()`, `Builder.materialize_served()`.
+6. src/back/core/graphdb/GraphDBFactory.py
+   New `get_build_store`, `get_serve_store`, `serves_from_external_store`,
+   `resolve_build_mode`, `resolve_serve_target`, `resolve_read_backend`.
+   `create(engine=None)` routes reads of an online PUBLISHED Lakebase / Neo4j
+   version to the serve store and everything else to the Lakehouse. The legacy
+   resolvers now describe the build plane (`databricks` / `delta`);
+   `get_provisioner` follows the serve target.
+7. src/back/core/graphdb/serve_state.py (moved from back/objects/registry/)
+   Keeps `back.core` free of a dependency on `back.objects`.
+8. src/back/core/graphdb/SearchCachePolicy.py, back/core/helpers/SQLHelpers.py,
+   back/objects/digitaltwin/TwinGraphStats.py, api/routers/internal/dtwin.py
+   Read-side decisions (search-cache mode, query table, adjacency refresh) use
+   `resolve_read_backend`.
+9. src/back/objects/digitaltwin/cache/TwinStoreCache.py
+   A missing Unity Catalog target now reads as "graph does not exist yet"
+   instead of a 502 on the status probes.
+10. src/back/objects/ontology/evolution/CandidateBuilder.py
+    Ontology Evolve only refuses ontology-only (`none`) versions.
+11. Tests: tests/units/graphdb/serve/test_serve_pipeline.py (new, 20),
+    test_serve_engine_config.py, test_lakebase_serve_ops.py, Neo4j `_derived`
+    stamp tests; routing tests rewritten for the two planes.
+
+Modified files:
+- src/back/core/graphdb/serve/* (new)
+- src/back/core/graphdb/lakebase/{ServeOps.py (new),_companion_ddl.py,FlatStore.py}
+- src/back/core/graphdb/neo4j/{Store.py,WriteOps.py}
+- src/back/core/graphdb/{GraphDBFactory.py,SearchCachePolicy.py,engine_config.py,serve_state.py}
+- src/back/core/graphdb/delta/{Builder.py,_table_naming.py}
+- src/back/core/helpers/SQLHelpers.py
+- src/back/objects/digitaltwin/{TwinGraphStats.py,cache/TwinStoreCache.py}
+- src/back/objects/ontology/evolution/CandidateBuilder.py
+- src/back/objects/registry/store/{base.py,lakebase/Catalog.py}
+- src/back/objects/session/DomainSession.py
+- src/api/routers/internal/dtwin.py
+- tests/units/** (routing tests updated, new serve tests)
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 13596 passed before the
+last three fixes; the three failing tests plus the surrounding suites
+(graphdb, dtwin, api routes, ontology evolution; 2278 tests) pass afterwards.
+
+## Lakehouse build + Serve: unified Delta build, build-plane consumers (slice 3b)
+
+### Context
+Slice 3b of `docs/superpowers/specs/2026-12-05-lakehouse-build-and-serve-design.md`.
+Every build (UI `/sync/start`, API `/build`, scheduled build) now runs the
+Delta `BuildPipeline` into the Lakehouse; Lakebase / Neo4j are only filled by
+the Serve step. Simulations and compute read the Lakehouse build plane.
+
+### Changes
+1. `src/back/objects/registry/schedule/build.py` — scheduled build rewritten to
+   delegate to `run_databricks_triplestore_build` (build_kind="scheduled");
+   Lakebase / Neo4j streaming helpers removed.
+2. `src/back/objects/registry/schedule/__init__.py` — `TASK_BUILD` uses the
+   7-step Delta list and `delegates_task_lifecycle=True`.
+3. `src/back/objects/digitaltwin/build/TwinGraphBuild.py` — deleted; `run_build_task`
+   removed from `TwinBackgroundTasks` / `DigitalTwin`.
+4. `src/api/routers/internal/dtwin.py`, `src/api/routers/digitaltwin.py` —
+   `/sync/start` and `/build` both start the Delta triple-store build
+   (`_validate_api_build` helper keeps `dt_build` under the size budget).
+5. `src/back/core/graphdb/GraphDBFactory.py`, `graphdb/__init__.py` — new
+   `get_build_graphdb`; `src/back/core/helpers/SQLHelpers.py` —
+   `effective_graph_query_table(plane="read"|"build")`.
+6. `src/back/objects/intelligence/{Simulation,Runner,Artifacts}.py` — simulations
+   run on the Lakehouse build plane only; Lakebase/Neo4j branches removed.
+7. `src/back/objects/digitaltwin/build/BuildObjects.py`, `TwinLakehouseBuild.py`,
+   `src/api/routers/internal/evolution.py`, `schedule/cache_refresh.py` —
+   consumers follow `resolve_read_backend` / build mode.
+8. Tests: new `tests/units/graphdb/test_factory_build_serve_routing.py` (19);
+   obsolete Lakebase/Neo4j build tests removed; remaining tests re-pointed.
+
+### Modified files
+See `git show --stat` of the slice 3b commit.
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"` (excluding the slow
+`tests/units/api/test_routes.py`): 0 failures.
+
+## Lakehouse build + Serve: Publish & Serve, refresh, scheduler, UI (slice 4)
+
+### Context
+Slice 4 of `docs/superpowers/specs/2026-12-05-lakehouse-build-and-serve-design.md`.
+Publishing a version now runs a *Serve*: the Builder picks the backend the graph
+is served from (Lakehouse in place, Lakebase, Neo4j) with non-secret overrides;
+Lakebase / Neo4j run asynchronously and the version only becomes PUBLISHED when
+the Serve succeeds (a failure leaves it IN-REVIEW with sign-offs kept, retry
+from the same button).
+
+### Changes
+1. `src/back/core/graphdb/serve_config.py` — `build_mode` / `serve_config` now win
+   independently over the legacy keys; new `apply_backend_update` (validated update
+   that keeps both shapes in sync, preserves overrides for an unchanged backend)
+   and `legacy_keys_for`.
+2. `src/back/objects/domain/Domain.py`, `session/DomainSession.py` — the session
+   stores/exports explicit `build_mode` and `serve_config`; the Information tab
+   reports the effective build mode as the "access type" for every backend.
+3. `src/back/objects/registry/ServeRun.py` (new) — Serve envelope: `serving` →
+   `online` | `failed` stamps (a failed *refresh* keeps the version online),
+   one-Serve-per-version guard, background thread + TaskManager task.
+4. `src/back/objects/registry/collab/ServePublication.py` (new) — persists the
+   target, publishes now (ontology-only / Lakehouse in place) or after the async
+   Serve, refresh, reopen reset/drop, Test Target, review-detail serve fields.
+5. `src/back/objects/registry/collab/ReviewService.py` — `publish(serve_config=…)`,
+   `refresh_serve`, `test_serve_target`, `reopen(drop_served=…)` delegate to
+   `ServePublication`; review detail exposes `build_mode`, `serve_config`, `serve`,
+   `actions.can_serve_refresh`.
+6. `src/api/routers/internal/review.py` — `publish` accepts `serve_config`;
+   new `POST /review/{folder}/{version}/test-serve-target` and `/serve-refresh`;
+   `reopen` accepts `drop_served`. (The refresh endpoint lives on the review
+   router instead of `/dtwin/serve/refresh` because it is version-scoped.)
+7. `src/back/objects/registry/schedule/serve_refresh.py` (new) + `__init__.py` —
+   `serve_refresh` scheduler task type; `build.py` — `auto_refresh_served` option.
+8. UI — `domain-review-serve.js` + `_domain_review.html` (Serve card: build mode,
+   target, overrides, Test target, state badge, Refresh), `domain-review.js`
+   (publish sends the target, polls the running Serve), Information tab copy and
+   access-type shown for every backend (`domain-information.js`, `domain.js`,
+   `navbar.js`, `_domain_information.html`), scheduler (`schedule.js`,
+   `_settings_schedule.html`).
+9. `scripts/deploy.sh` — critical synced files include the new modules.
+10. Tests: `tests/units/registry/test_serve_publication.py` (31),
+    serve-config/route/UI/scheduler tests updated or added.
+
+### Known limitations
+Explorer reads with a `simulation_id` on an externally served PUBLISHED version
+still use the serve store; the Lakehouse `warehouse_id` serve override is not yet
+wired into the SQL client.
+
+### Modified files
+See `git show --stat` of the slice 4 commit.
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"` (excluding the slow
+`tests/units/api/test_routes.py`): 0 failures.
+
+## Lakehouse build & Serve — slice 5: remove the legacy build and serve-side authoring code
+
+### Context
+Slices 1-4 made the Lakehouse the only build store and added Publish & Serve.
+Authoring, reasoning and simulations now always route to the Lakehouse build
+store, so the Lakebase/Neo4j-side copy of the old build, simulation and
+override-journal code is unreachable. This slice deletes the provably dead parts
+and documents the new model.
+
+### Changes
+1. `src/back/objects/digitaltwin/build/_build_pipeline.py` — deleted (the legacy
+   multi-engine build orchestrator; Delta `BuildPipeline` is the only build).
+   `collect_domain_stats` moved to the new `build/domain_stats.py`;
+   `delta/BuildPipeline.py` imports it from there. `step_times_from_task` and
+   the other private helpers had no remaining callers and were dropped.
+2. `src/back/core/graphdb/lakebase/{Simulation,SimulationStore,SimulationUnion}.py`
+   and `neo4j/Simulation.py` — deleted. `GraphDBFactory.get_simulation` now vends
+   only the Delta simulation (`delta` / `databricks`); other kinds return `None`.
+   `lakebase/__init__.py` no longer exports the removed classes.
+3. `src/back/core/graphdb/lakebase/_companion_ddl.py` — removed the sandbox
+   naming helpers, `ensure_sim_table`, `drop_sim_table`,
+   `backfill_sim_overlay_keys` and `ensure_sim_union_view` (no callers left).
+4. `src/back/objects/intelligence/Sandbox.py` — removed `_LakebaseSandbox` and
+   `_Neo4jSandbox`; `Sandbox` only builds a Delta sandbox and raises
+   `ValidationError` for any other store (simulations run on the Lakehouse build).
+5. `src/back/objects/intelligence/Artifacts.py` — dropped the Lakebase union-view
+   branch; legacy `lakebase` scenario rows are named like a Delta sandbox.
+6. `src/back/core/graphdb/neo4j/OverrideJournal.py` — deleted. `neo4j/Store.py`
+   loses the journaled `add_triples`/`delete_triples`, `replay_overrides`,
+   `get_override_stats` and `supports_overrides`; `delete_triples` is a plain
+   delegate. `MaterializedGraphBackend.replay_overrides` removed (no callers).
+7. Tests: removed the tests of the deleted classes (`test_build_pipeline_units`,
+   `test_build_pipeline_streaming`, `test_lakebase_sim_union_guard`,
+   `test_neo4j_overrides`, Lakebase `SimulationStore` guards, Neo4j journal
+   cases); added `tests/units/dtwin/test_domain_stats.py`; retargeted the sandbox
+   unit tests to `_StoreSandbox`; pruned the size-budget baseline entries of the
+   deleted `_BuildPipeline`.
+8. Docs: `README.md`, `docs/user-guide.md` (Serve card), `docs/deployment.md`
+   (build mode vs serve backend), `docs/backend.md` (build/serve plane section,
+   factory API), `docs/architecture.md` (planes, simulations on the Lakehouse),
+   `docs/diagrams/class-hierarchy.mmd`.
+
+### Known limitations / deferred
+- The Lakebase `FlatStore` override layer (`OverrideOpsMixin`, companion
+  `__overrides` table, `InferredBreakdownMixin`) is **kept**: the serve store
+  still reads through `synced_table_name`, inferred counts/breakdown and the
+  companion DDL, and `FlatStore` (1143 LOC, size-budget baseline) mixes read and
+  override code. Splitting it into a read-only serve store is a follow-up.
+- Explorer reads with a `simulation_id` on an externally served PUBLISHED version
+  now fail with a clear `ValidationError` (simulations only run on the Lakehouse
+  build store).
+
+### Modified files
+See `git show --stat` of the slice 5 commit.
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"` excluding the slow
+`tests/units/api/test_routes.py`: 13478 passed, 336 skipped, 0 failures.
+`tests/units/api/test_routes.py`: 90 passed.

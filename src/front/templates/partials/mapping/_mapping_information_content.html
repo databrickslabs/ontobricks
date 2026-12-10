@@ -1,32 +1,5 @@
-<!-- Mapping Studio → Informations tab body (prerequisites, summary KPI tiles, gauges, status, detail lists). -->
-
-<!-- Prerequisite: Data Sources Check -->
-<div class="alert alert-secondary" id="metadataPrerequisite" role="alert">
-    <div class="d-flex align-items-center justify-content-between">
-        <div>
-            <span id="metadataCheckIcon"><i class="bi bi-database me-2"></i></span>
-            <strong>Data Assets:</strong>
-            <span id="metadataCheckStatus">Checking...</span>
-        </div>
-        <a href="/domain/?section=metadata" class="btn btn-sm btn-outline-secondary">
-            <i class="bi bi-database"></i> Data Assets
-        </a>
-    </div>
-</div>
-
-<!-- Prerequisite: Ontology Check -->
-<div class="alert alert-secondary" id="ontologyPrerequisite" role="alert">
-    <div class="d-flex align-items-center justify-content-between">
-        <div>
-            <span id="ontologyCheckIcon"><i class="bi bi-diagram-3 me-2"></i></span>
-            <strong>Ontology:</strong>
-            <span id="ontologyCheckStatus">Checking...</span>
-        </div>
-        <a href="/ontology/" class="btn btn-sm btn-outline-secondary">
-            <i class="bi bi-diagram-3"></i> Ontology Page
-        </a>
-    </div>
-</div>
+<!-- Prepare → Informations tab, appended below the graph status: summary KPI tiles, gauges, status, detail lists.
+     Data Assets / Ontology prerequisites are small lines in the Readiness Status card (data-mapping-prereq). -->
 
 <!-- Mapping Summary Tiles + Gauges -->
 <div class="row g-3 mb-4">

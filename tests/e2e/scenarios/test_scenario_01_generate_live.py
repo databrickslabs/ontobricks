@@ -27,7 +27,7 @@ The journey:
        reaches ``reviewing``, then POST ``/ontology/wizard/generate/complete``
        (the same call the Review Continue button makes) and poll the task
        until merge writes classes into the session
-    5. run **Auto-Map** from Graph → Management → Mapping (modal on Mapping/Build; generates
+    5. run **Auto-Map** from Graph → Management → Prepare (Visual/List toolbar; generates
        the SQL queries + column mappings for every entity/relationship)
     6. save the domain to the registry (clean create — must precede the build,
        which records itself against the registry domain)
@@ -351,7 +351,7 @@ class TestScenario1GenerateLive:
         _step(f"generated ontology with {len(classes)} classes: {class_names[:12]}")
 
         # ── 6. Auto-Map: generate SQL + column mappings from the real UI ─────
-        _step("opening Graph → Management → Mapping and waiting for the ontology to hydrate")
+        _step("opening Graph → Management → Prepare and waiting for the ontology to hydrate")
         page.goto(f"{base}/dtwin/?open=automap")
         page.wait_for_load_state("domcontentloaded")
         page.wait_for_function(

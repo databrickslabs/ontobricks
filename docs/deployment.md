@@ -429,10 +429,13 @@ MLFLOW_TRACKING_URI=databricks
 
 #### Graph backend selection (No Backend / Lakebase / Delta / Neo4j)
 
-The Graph DB engine is chosen **per domain** (`graph_backend`: `none`,
-`lakebase`, `databricks`, or `neo4j`) under **Context → Configuration → Knowledge
-Graph**; `none` creates an ontology-only domain and requires no graph
-infrastructure. Connection knobs live under **Settings → Back end**. Lakebase
+The graph is **always built in the Lakehouse**. Per domain, **Context →
+Configuration → Knowledge Graph** only sets `build_mode` (`table`, `view` or
+`none`; `none` creates an ontology-only domain and requires no graph
+infrastructure). The backend that *serves* a published version
+(`serve_config.backend`: `lakehouse`, `lakebase`, `neo4j` or `none`) is chosen on
+**Context → Governance → Publication → Serve**. Legacy `graph_backend` values
+are normalized into this model on load. Connection knobs live under **Settings → Back end**. Lakebase
 and the Delta (`databricks`) engine need no extra credentials beyond the
 Databricks/Lakebase config above. The **Neo4j** engine (Aura or self-hosted,
 Bolt protocol) always

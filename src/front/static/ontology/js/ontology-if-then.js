@@ -94,7 +94,7 @@ window.IfThenModule = {
 
     async loadOntologyItems() {
         try {
-            const r = await fetch('/ontology/get-loaded-ontology');
+            const r = await fetch('/ontology/get-loaded-ontology?rules=true');
             const d = await r.json();
             if (d.success && d.ontology) {
                 this._rawClasses = d.ontology.classes || [];
@@ -240,10 +240,13 @@ window.IfThenModule = {
 
             // The editor can open long after init(), so re-seed the attribute
             // source from the very config the graph is built on — otherwise
-            // conditions would resolve attributes against a stale ontology.
-            if (config && Array.isArray(config.classes)) {
-                this._rawClasses = config.classes;
-                this._rawProperties = config.properties || [];
+            // conditions would resolve attributes against a stale ontology. Virtual
+            // entities add their source attributes (read live) for the conditions.
+            const rules = await this._fetchRuleOntology();
+            const source = rules && Array.isArray(rules.classes) ? rules : config;
+            if (source && Array.isArray(source.classes)) {
+                this._rawClasses = source.classes;
+                this._rawProperties = source.properties || [];
             }
 
             container.querySelector('.if-then-graph-loading')?.remove();
@@ -322,6 +325,17 @@ window.IfThenModule = {
             script.onerror = () => reject(new Error('Failed to load D3.js'));
             document.head.appendChild(script);
         });
+    },
+
+    // The loaded ontology with each virtual entity's source attributes (read live).
+    async _fetchRuleOntology() {
+        try {
+            const resp = await fetch('/ontology/get-loaded-ontology?rules=true', { credentials: 'same-origin' });
+            const data = await resp.json();
+            return data.success ? data.ontology : null;
+        } catch (e) {
+            return null;
+        }
     },
 
     async _getOntologyConfig() {
@@ -1101,23 +1115,29 @@ window.IfThenModule = {
         return chain;
     },
 
-    // A virtual entity (mapped in another context) keeps no attributes here, so
-    // it can never be the subject of an attribute condition or set-attribute action.
+    // A virtual entity (mapped in another context) is read-only for a rule: its
+    // attributes can be conditions, but a set-attribute action can never target it.
     _isVirtualClass(nodeId) {
         const key = String(nodeId || '').toLowerCase();
         return (this._rawClasses || []).some(c =>
             c.reference && String(c.name || c.uri || '').toLowerCase() === key);
     },
 
-    // IF entities that may carry attribute conditions and set-attribute actions.
+    // IF entities that may carry attribute conditions (virtual ones included).
     _attributeSubjects() {
+        return [...this.ifNodes];
+    },
+
+    // IF entities that a set-attribute action may write to (local ones only).
+    _assignmentSubjects() {
         return [...this.ifNodes].filter(id => !this._isVirtualClass(id));
     },
 
     // Empty-state hint when no IF entity can carry an attribute.
     _noAttributeSubjectHint(action) {
-        return this.ifNodes.size
-            ? 'Virtual entities have no accessible attributes'
+        if (!this.ifNodes.size) return `Select an IF entity to ${action}`;
+        return action === 'set attributes'
+            ? 'Only local entities can be written to: a rule never changes a virtual entity'
             : `Select an IF entity to ${action}`;
     },
 
@@ -1271,8 +1291,8 @@ window.IfThenModule = {
 
     addAssignmentRow() {
         if (this._readOnly) return;
-        // Subject must be bound by the antecedent, so it is an IF entity that is not virtual.
-        const ifIds = this._attributeSubjects();
+        // Subject must be bound by the antecedent, and a virtual entity is never written to.
+        const ifIds = this._assignmentSubjects();
         const subject = ifIds.find(id => this._dataPropsForClass(id).length) || ifIds[0] || '';
         this.assignments.push({ subjectNodeId: subject, property: '', value: '' });
         this._updateRulePane();
@@ -1297,7 +1317,7 @@ window.IfThenModule = {
         const wrap = document.getElementById('ifThenAssignments');
         if (!wrap) return;
         const ro = this._readOnly;
-        const entIds = this._attributeSubjects();
+        const entIds = this._assignmentSubjects();
 
         if (!this.assignments.length) {
             wrap.innerHTML = entIds.length

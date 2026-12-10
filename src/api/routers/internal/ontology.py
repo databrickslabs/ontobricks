@@ -24,6 +24,7 @@ from back.objects.ontology import DesignAutofix, DesignChecks, Ontology, Rules
 from back.objects.ontology.generate import GenerateWorkflow
 from back.objects.session import get_domain
 from back.core.graphdb import get_graphdb
+from back.core.reasoning.virtual_guard import relationship_names
 from back.core.task_manager import get_task_manager
 from back.core.helpers import (
     get_databricks_host_and_token,
@@ -349,6 +350,7 @@ async def export_owl(
 
 @router.get("/get-loaded-ontology")
 async def get_loaded_ontology(
+    rules: bool = False,
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
@@ -356,9 +358,17 @@ async def get_loaded_ontology(
 
     Classes inheriting from a virtual entity also carry its source attributes
     (read from the source context, never stored), so Mapping and Auto-Map see them.
+    With ``rules=true`` (the business rule editor) every virtual entity lists its
+    own source attributes too, flagged ``virtual``: rules may read them, not write.
     """
     domain = get_domain(session_mgr)
     if domain.get_classes():
+        if rules:
+            from back.core.helpers import run_blocking
+            from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+            ontology = await run_blocking(VirtualEntityService.rule_ontology, domain, settings)
+            return {"success": True, "ontology": ontology}
         ontology = await _with_virtual_inheritance(domain, settings)
         return {"success": True, "ontology": ontology}
     raise NotFoundError("No ontology loaded")
@@ -367,24 +377,19 @@ async def get_loaded_ontology(
 async def _with_virtual_inheritance(domain, settings) -> dict:
     """``domain.ontology`` with the source attributes of virtual ancestors added.
 
-    A source context that cannot be read is skipped: its descendants keep their
+    A source version that cannot be read is skipped: its descendants keep their
     stored attributes and the page still loads.
     """
-    from back.objects.ontology import EntityImport
-    from back.objects.registry import RegistryService
     from back.core.helpers import run_blocking
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+    from back.objects.ontology import EntityImport
 
-    names = EntityImport.virtual_parent_domains(domain.ontology)
-    if not names:
+    pins = EntityImport.virtual_parent_pins(domain.ontology)
+    if not pins:
         return domain.ontology
-    svc = RegistryService.from_context(domain, settings)
-    sources: dict = {}
-    for name in sorted(names):
-        ok, data, _version, msg = await run_blocking(svc.load_latest_domain_data, name)
-        if ok:
-            sources[name] = svc._extract_latest_ontology(data)
-        else:
-            logger.warning("Virtual inheritance: source context '%s' unreadable: %s", name, msg)
+    sources = await run_blocking(
+        VirtualEntityService.load_source_ontologies, domain, settings, pins
+    )
     return EntityImport.with_virtual_inheritance(domain.ontology, sources)
 
 
@@ -996,7 +1001,7 @@ async def save_if_then_rule(
 
         domain = get_domain(session_mgr)
         errors = Rules.validate_if_then_rule(rule) + _virtual_rule_errors(
-            "if_then_rules", rule, _virtual_name_sets(domain)
+            "if_then_rules", rule, _virtual_class_names(domain), _relationship_names(domain)
         )
         if errors:
             raise ValidationError("; ".join(errors))
@@ -1068,7 +1073,8 @@ async def validate_if_then_rule(
     data = await request.json()
     rule = data.get("rule", {})
     errors = Ontology.validate_if_then_rule(rule) + _virtual_rule_errors(
-        "if_then_rules", rule, _virtual_name_sets(get_domain(session_mgr))
+        "if_then_rules", rule, _virtual_class_names(get_domain(session_mgr)),
+        _relationship_names(get_domain(session_mgr)),
     )
     if errors:
         raise ValidationError("IF-THEN rule is invalid", detail="; ".join(str(e) for e in errors))
@@ -1199,12 +1205,15 @@ async def import_rules(
 
         domain = get_domain(session_mgr)
         existing_sparql = list((domain.ontology or {}).get("sparql_rules", []))
-        virtual_sets = _virtual_name_sets(domain)
+        virtual_classes = _virtual_class_names(domain)
+        relationships = _relationship_names(domain)
         result = apply_package(
             data,
             list(domain.if_then_rules),
             existing_sparql,
-            extra_errors=lambda key, rule: _virtual_rule_errors(key, rule, virtual_sets),
+            extra_errors=lambda key, rule: _virtual_rule_errors(
+                key, rule, virtual_classes, relationships
+            ),
         )
 
         domain.if_then_rules = result.if_then_rules
@@ -1253,7 +1262,7 @@ async def save_rule(
             from back.core.reasoning import SPARQLRuleEngine
 
             errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
-                key, rule, _virtual_name_sets(domain)
+                key, rule, _virtual_class_names(domain), _relationship_names(domain)
             )
             if errors:
                 raise ValidationError("; ".join(errors))
@@ -1331,7 +1340,8 @@ async def validate_rule(
             from back.core.reasoning import SPARQLRuleEngine
 
             errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
-                key, rule, _virtual_name_sets(get_domain(session_mgr))
+                key, rule, _virtual_class_names(get_domain(session_mgr)),
+                _relationship_names(get_domain(session_mgr)),
             )
 
     if errors:
@@ -1348,6 +1358,7 @@ async def sparql_removal_preview(
     """Count the triples a removal rule would hide, without writing anything."""
     from back.core.reasoning import ReasoningService, SPARQLRuleEngine
     from back.core.reasoning.rules.rule_kind import RULE_KIND_REMOVAL, sparql_rule_kind
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
 
     data = await request.json()
     rule = dict(data.get("rule") or {})
@@ -1364,7 +1375,8 @@ async def sparql_removal_preview(
 
     domain = get_domain(session_mgr)
     store = get_graphdb(domain, settings, for_write=False)
-    count = ReasoningService(domain, store).count_sparql_removal(rule)
+    rule_ontology = VirtualEntityService.rule_ontology(domain, settings)
+    count = ReasoningService(domain, store, rule_ontology=rule_ontology).count_sparql_removal(rule)
     return {
         "success": True,
         "count": count,
@@ -1381,16 +1393,20 @@ async def sparql_removal_preview(
 _RULE_VALIDATORS_KEYS = ("if_then_rules", "sparql_rules")
 
 
-def _ontology_name_sets(domain) -> tuple:
+def _ontology_name_sets(domain, settings) -> tuple:
     """Return (class_names, property_names) as lowercased local-name sets.
 
     Used to verify that generated rules only reference entities/relationships
     that actually exist in the ontology. Property names include both object
-    properties (relationships) and datatype properties (class attributes).
+    properties (relationships), datatype properties (class attributes) and the
+    attributes a virtual entity reads from its source context.
     """
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+    ontology = VirtualEntityService.rule_ontology(domain, settings)
     class_names: set = set()
     property_names: set = set()
-    for cls in domain.get_classes():
+    for cls in ontology.get("classes") or []:
         name = cls.get("name") or cls.get("localName")
         if name:
             class_names.add(name.lower())
@@ -1398,27 +1414,36 @@ def _ontology_name_sets(domain) -> tuple:
             dp_name = dp.get("name") or dp.get("localName")
             if dp_name:
                 property_names.add(dp_name.lower())
-    for prop in domain.get_properties():
+    for prop in ontology.get("properties") or []:
         name = prop.get("name") or prop.get("localName")
         if name:
             property_names.add(name.lower())
     return class_names, property_names
 
 
-def _virtual_name_sets(domain) -> tuple:
-    """``(virtual_classes, relation_names)`` of *domain*, see ``Rules.virtual_name_sets``."""
-    return Ontology.virtual_name_sets(domain.get_classes(), domain.get_properties())
+def _virtual_class_names(domain) -> set:
+    """Lowercased names of the virtual classes of *domain*, see ``Rules.virtual_class_names``."""
+    return Ontology.virtual_class_names(domain.get_classes())
 
 
-def _virtual_rule_errors(key: str, rule: dict, virtual_sets: tuple) -> list:
-    """Attribute reads or writes on a virtual entity in *rule* (empty = allowed).
+def _relationship_names(domain) -> set:
+    """Lowercased names of the relationships of *domain* (rules may link virtual entities)."""
+    return relationship_names({"properties": domain.get_properties()})
 
-    A disabled Complex rule is never evaluated, so it may be saved as-is and is
+
+def _virtual_rule_errors(
+    key: str, rule: dict, virtual_classes: set, relationships: frozenset = frozenset()
+) -> list:
+    """Writes to a virtual entity in *rule* (empty = allowed).
+
+    Reading a virtual entity's attributes is allowed; writing its type or
+    attributes is not, but a relationship may link or unlink it. A
+    disabled Complex rule is never evaluated, so it may be saved as-is and is
     not checked.
     """
     if key == "sparql_rules" and not rule.get("enabled", True):
         return []
-    return Ontology.virtual_attribute_errors(key, rule, *virtual_sets)
+    return Ontology.virtual_write_errors(key, rule, virtual_classes, relationships)
 
 
 def _validate_business_rule(
@@ -1426,15 +1451,16 @@ def _validate_business_rule(
     rule: dict,
     class_names: set = None,
     property_names: set = None,
-    virtual_sets: tuple = None,
+    virtual_classes: set = None,
+    relationships: frozenset = frozenset(),
 ) -> list:
     """Return validation errors for *rule* of the given list *key* (empty = valid).
 
     When ``class_names`` / ``property_names`` are supplied, the rule is also
     checked so it only references entities/relationships present in the ontology
     (derived consequent subtypes / result classes / output columns excepted).
-    When ``virtual_sets`` is supplied, the rule may not read or set an attribute
-    of a virtual entity, whose attributes live in another context.
+    When ``virtual_classes`` is supplied, the rule may not write to a virtual
+    entity (reading its attributes stays allowed).
     """
     if key == "if_then_rules":
         errors = Ontology.validate_if_then_rule(rule)
@@ -1449,8 +1475,8 @@ def _validate_business_rule(
         errors = errors + Ontology.rule_reference_errors(
             key, rule, class_names, property_names
         )
-    if virtual_sets is not None:
-        errors = errors + _virtual_rule_errors(key, rule, virtual_sets)
+    if virtual_classes is not None:
+        errors = errors + _virtual_rule_errors(key, rule, virtual_classes, relationships)
     return errors
 
 
@@ -1574,7 +1600,9 @@ async def generate_business_rules_async(
 
 @router.post("/business-rules/accept-suggestions")
 async def accept_business_rules_suggestions(
-    request: Request, session_mgr: SessionManager = Depends(get_session_manager)
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
 ):
     """Validate and persist the rules the user selected from the suggestions.
 
@@ -1591,8 +1619,9 @@ async def accept_business_rules_suggestions(
         rejected: list = []
         duplicates: list = []
         dirty = False
-        class_names, property_names = _ontology_name_sets(domain)
-        virtual_sets = _virtual_name_sets(domain)
+        class_names, property_names = _ontology_name_sets(domain, settings)
+        virtual_classes = _virtual_class_names(domain)
+        relationships = _relationship_names(domain)
 
         for key in _RULE_VALIDATORS_KEYS:
             candidates = data.get(key, [])
@@ -1612,7 +1641,7 @@ async def accept_business_rules_suggestions(
                 if not isinstance(rule, dict):
                     continue
                 errors = _validate_business_rule(
-                    key, rule, class_names, property_names, virtual_sets
+                    key, rule, class_names, property_names, virtual_classes, relationships
                 )
                 if errors:
                     rejected.append(
@@ -1944,6 +1973,27 @@ async def list_bridge_domains(
         return {"success": True, "domains": domains, "projects": domains}
 
 
+@router.get("/bridges/inherited")
+async def list_inherited_bridges(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """``{class_name: bridges}`` the reference classes inherit from their source context."""
+    with map_route_errors("Listing inherited bridges failed", logger):
+        from back.objects.digitaltwin import NodeBridgeRegistry
+        from back.core.helpers import run_blocking
+
+        domain = get_domain(session_mgr)
+        inherited = await run_blocking(
+            NodeBridgeRegistry.for_classes,
+            domain.get_classes() or [],
+            domain.domain_folder or "",
+            session_mgr=session_mgr,
+            settings=settings,
+        )
+        return {"success": True, "classes": inherited}
+
+
 @router.get("/bridges/domains/{domain_name}/classes")
 async def list_bridge_domain_classes(
     domain_name: str,
@@ -1994,36 +2044,68 @@ async def list_bridge_domain_classes(
 # ===========================================
 
 
-async def _load_source_ontology(domain, settings, domain_name: str):
-    """Latest-version ontology of *domain_name*; refuses the current domain."""
-    from back.objects.registry import RegistryService
-    from back.core.helpers import run_blocking
-
+def _refuse_current_domain(domain, domain_name: str) -> None:
     current = {
         (domain.info.get("name") or "").strip().lower(),
         (domain.domain_folder or "").strip().lower(),
     }
     if domain_name.strip().lower() in current:
         raise ValidationError("Cannot import entities from the current context")
+
+
+async def _load_source_ontology(domain, settings, domain_name: str, version: str):
+    """Ontology of *domain_name* at exactly *version*; refuses the current domain.
+
+    The version is the one the user picked (and that imported entities keep):
+    it is never replaced by another one.
+    """
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+    from back.core.helpers import run_blocking
+
+    _refuse_current_domain(domain, domain_name)
+    if not version:
+        raise ValidationError(f'A version of context "{domain_name}" is required')
     svc = RegistryService.from_context(domain, settings)
-    ok, data, version, msg = await run_blocking(svc.load_latest_domain_data, domain_name)
+    ok, source, msg = await run_blocking(load_pinned_ontology, svc, domain_name, version)
     if not ok:
         raise InfrastructureError("Loading source context ontology failed", detail=msg)
-    return svc._extract_latest_ontology(data), version
+    return source, version
+
+
+@router.get("/entity-import/domains/{domain_name}/versions")
+async def entity_import_versions(
+    domain_name: str,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Versions of another domain an entity can be imported from, newest first."""
+    with map_route_errors("Listing context versions failed", logger):
+        from back.objects.registry import RegistryService
+        from back.core.helpers import run_blocking
+
+        domain = get_domain(session_mgr)
+        _refuse_current_domain(domain, domain_name)
+        svc = RegistryService.from_context(domain, settings)
+        versions = await run_blocking(svc.list_versions_sorted, domain_name)
+        return {"success": True, "domain": domain_name, "versions": versions}
 
 
 @router.get("/entity-import/domains/{domain_name}/catalog")
 async def entity_import_catalog(
     domain_name: str,
+    version: str = "",
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Entities and relationships of another domain, flagged against the current one."""
+    """Entities and relationships of another domain at *version*, flagged against the current one."""
     with map_route_errors("Loading entity import catalog failed", logger):
         from back.objects.ontology import EntityImport
 
         domain = get_domain(session_mgr)
-        source, version = await _load_source_ontology(domain, settings, domain_name)
+        source, version = await _load_source_ontology(
+            domain, settings, domain_name, (version or "").strip()
+        )
         catalog = EntityImport.build_catalog(source, domain.ontology, domain.assignment)
         return {"success": True, "domain": domain_name, "version": version, **catalog}
 
@@ -2034,16 +2116,17 @@ async def entity_import(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Copy selected entities (and their relationships) from another domain."""
+    """Copy or link selected entities (and their relationships) from another domain version."""
     with map_route_errors("Entity import failed", logger):
         data = await request.json()
         domain_name = (data.get("domain") or "").strip()
+        version = str(data.get("version") or "").strip()
         names = [n for n in data.get("entities") or [] if isinstance(n, str) and n]
         links = [n for n in data.get("links") or [] if isinstance(n, str) and n]
         if not domain_name or not (names or links):
             raise ValidationError("A source context and at least one entity are required")
         domain = get_domain(session_mgr)
-        source, version = await _load_source_ontology(domain, settings, domain_name)
+        source, version = await _load_source_ontology(domain, settings, domain_name, version)
         return Ontology(domain).import_entities_from_domain(
             source,
             names,
@@ -2060,7 +2143,7 @@ async def entity_import_source_entity(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Read-only view of a virtual entity: its source class, fetched at display time."""
+    """Read-only view of a virtual entity: its source class, at the version it is pinned to."""
     with map_route_errors("Loading the source entity failed", logger):
         from back.objects.ontology import EntityImport
 
@@ -2072,10 +2155,13 @@ async def entity_import_source_entity(
             raise NotFoundError(f'Unknown entity "{name}"')
         if not reference.get("reference"):
             raise ValidationError(f'"{name}" is not a virtual entity')
-        source_domain = (reference.get("importedFrom") or {}).get("domain") or ""
-        if not source_domain:
+        pin = EntityImport.pin_of(reference)
+        if pin is None:
             raise ValidationError(f'"{name}" has no source context')
-        source, version = await _load_source_ontology(domain, settings, source_domain)
+        source_domain, source_version = pin
+        source, version = await _load_source_ontology(
+            domain, settings, source_domain, source_version
+        )
         view = EntityImport.source_view(source, reference)
         return {"success": True, "domain": source_domain, "version": version, **view}
 
@@ -2093,6 +2179,40 @@ async def entity_import_unlink(
             raise ValidationError("An entity name is required")
         domain = get_domain(session_mgr)
         return Ontology(domain).unlink_entity_reference(name)
+
+
+@router.post("/entity-import/repin")
+async def entity_import_repin(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Retarget a virtual entity to another version of its source context."""
+    with map_route_errors("Changing virtual entity version failed", logger):
+        from back.objects.ontology import EntityImport
+
+        data = await request.json()
+        name = (data.get("entity") or "").strip()
+        target_version = str(data.get("version") or "").strip()
+        if not name:
+            raise ValidationError("An entity name is required")
+        if not target_version:
+            raise ValidationError("A target version is required")
+        domain = get_domain(session_mgr)
+        reference = next(
+            (c for c in domain.get_classes() if c.get("name") == name), None
+        )
+        if reference is None:
+            raise NotFoundError(f'Unknown entity "{name}"')
+        if not reference.get("reference"):
+            raise ValidationError(f'"{name}" is not a virtual entity')
+        source_domain = ((reference.get("importedFrom") or {}).get("domain") or "").strip()
+        if not source_domain:
+            raise ValidationError(f'"{name}" has no source context')
+        source, version = await _load_source_ontology(
+            domain, settings, source_domain, target_version
+        )
+        return EntityImport(domain).repin_reference(name, source, version)
 
 
 @router.post("/align-iris")

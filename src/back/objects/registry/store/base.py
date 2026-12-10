@@ -21,9 +21,10 @@ Contracts:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Tuple, TypedDict
+from typing import Any, Dict, List, Optional, Sequence, Tuple, TypedDict
 
 from .EvolutionStoreDefaults import EvolutionStoreDefaults
+from .VersionPublishing import VersionPublishing
 
 
 _SCHEDULE_KEY_SEP = "::"
@@ -303,7 +304,7 @@ class DocumentRow(TypedDict, total=False):
     parsed_at: str           # ISO timestamp ('' until terminal)
 
 
-class RegistryStore(EvolutionStoreDefaults, ABC):
+class RegistryStore(VersionPublishing, EvolutionStoreDefaults, ABC):
     """Single seam in front of all registry-shaped JSON storage."""
 
     # ------------------------------------------------------------------
@@ -349,10 +350,15 @@ class RegistryStore(EvolutionStoreDefaults, ABC):
         """
 
     @abstractmethod
-    def list_latest_ontologies(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+    def list_latest_ontologies(
+        self, folders: Optional[Sequence[str]] = None
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
         """``{name, graph_backend, ontology: {base_uri, classes}}`` of every
-        domain's numeric-latest version, in one read (Home "Context ecosystem").
-        Domains without versions are omitted.
+        domain's latest PUBLISHED version, in one read (Home "Context
+        ecosystem", cross-context bridges). A domain that was never published
+        falls back to its numeric-latest version. Domains without versions
+        are omitted. *folders* restricts the read to those domains (callers
+        that only need a few must not pull every ontology of the registry).
         """
 
     @abstractmethod
@@ -508,6 +514,23 @@ class RegistryStore(EvolutionStoreDefaults, ABC):
         info = data.setdefault("info", {})
         info["last_build"] = ts
         return self.write_version(folder, version, data)
+
+    def stamp_serve_state(
+        self,
+        folder: str,
+        version: str,
+        *,
+        serve_status: str,
+        serve_backend: Optional[str] = None,
+        last_served: Optional[str] = None,
+        serve_error: Optional[str] = None,
+    ) -> Tuple[bool, str]:
+        """Targeted update of the operational serve state of a version.
+
+        Stores without serve-state columns report the capability as missing
+        rather than rewriting the whole document. Returns ``(ok, message)``.
+        """
+        return False, "serve state is not supported by this registry store"
 
     @abstractmethod
     def load_build_runs(

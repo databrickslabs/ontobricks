@@ -82,7 +82,7 @@ def test_missing_source_points_at_the_build(monkeypatch):
     )
     table, reason = resolve_analytics_source(object(), object())
     assert table == ""
-    assert "Build" in reason
+    assert "Prepare" in reason
 
 
 def test_quoted_identifiers_are_accepted(monkeypatch):
@@ -116,9 +116,17 @@ def _view_only_domain():
     )
 
 
+_SERVED_AS_TABLE = {
+    "graph_backend": "databricks",
+    "lakehouse_materialization": "table",
+    "status": "PUBLISHED",
+    "serve_status": "online",
+}
+
+
 def test_a_materialized_domain_is_scanned_in_place():
-    """Nothing to prepare, and nothing to clean up, when ..._data is a table."""
-    domain = SimpleNamespace(info={"graph_backend": "databricks"})
+    """Nothing to prepare, and nothing to clean up, when ..._data is a served table."""
+    domain = SimpleNamespace(info=dict(_SERVED_AS_TABLE))
     with analytics_snapshot(domain, None, "cat.sch.t_data") as table:
         assert table == "cat.sch.t_data"
 
@@ -194,7 +202,7 @@ def test_a_materialized_domain_without_user_overrides_is_scanned_in_place(monkey
         lambda domain, settings=None, *, for_write=False: client,
     )
     domain = SimpleNamespace(
-        info={"name": "Dom", "graph_backend": "databricks"},
+        info={"name": "Dom", **_SERVED_AS_TABLE},
         current_version=3,
         delta={"catalog": "cat", "schema": "sch"},
     )

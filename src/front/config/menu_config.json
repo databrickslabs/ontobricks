@@ -57,7 +57,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Context Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
@@ -85,7 +85,7 @@
                             "icon": "bi-sliders",
                             "default": false,
                             "requires": null,
-                            "description": "Name, backend, LLM endpoint and the settings that define this workspace.",
+                            "description": "Name, LLM endpoint, instance IRI scope and the settings that define this workspace.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         }
@@ -96,6 +96,16 @@
                     "title": "Governance",
                     "icon": "bi-gear",
                     "items": [
+                        {
+                            "id": "serve",
+                            "label": "Context Backend",
+                            "icon": "bi-hdd-rack",
+                            "default": false,
+                            "requires": null,
+                            "description": "Choose where the published graph is served from: Lakehouse, Lakebase or Neo4j.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
+                        },
                         {
                             "id": "review",
                             "label": "Publication",
@@ -161,16 +171,6 @@
                     "icon": "bi-chat-left-text",
                     "items": [
                         {
-                            "id": "mytasks",
-                            "label": "My Tasks",
-                            "icon": "bi-inbox",
-                            "default": false,
-                            "requires": "domain_saved",
-                            "description": "Your review and collaboration inbox for this context.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
                             "id": "discussions",
                             "label": "Discussions",
                             "icon": "bi-chat-left-text",
@@ -212,7 +212,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Ontology Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
@@ -267,22 +267,12 @@
                             "help_doc": "user-guide"
                         },
                         {
-                            "id": "entities",
-                            "label": "Entities",
+                            "id": "semantic",
+                            "label": "Semantic",
                             "icon": "bi-list-nested",
                             "default": false,
                             "requires": null,
-                            "description": "Create and edit entity types and their attributes.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
-                            "id": "relationships",
-                            "label": "Relationships",
-                            "icon": "bi-arrow-left-right",
-                            "default": false,
-                            "requires": null,
-                            "description": "Define how entities connect to each other.",
+                            "description": "Create and edit entity types, attributes, and how entities connect to each other.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         },
@@ -365,7 +355,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Settings Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
@@ -571,7 +561,7 @@
         {
             "id": "digitaltwin",
             "label": "Graph",
-            "description": "Map, build, explore, and query the knowledge graph",
+            "description": "Map, prepare, explore, and query the knowledge graph",
             "icon": "bi-radar",
             "route": "/dtwin/",
             "requires_domain_saved": true,
@@ -586,7 +576,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Graph Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
@@ -600,21 +590,11 @@
                     "items": [
                         {
                             "id": "sync",
-                            "label": "Build",
+                            "label": "Prepare",
                             "icon": "bi-hammer",
                             "default": false,
                             "requires": null,
-                            "description": "Materialize the graph from the current mapping.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
-                            "id": "design",
-                            "label": "Mapping",
-                            "icon": "bi-pencil",
-                            "default": false,
-                            "requires": null,
-                            "description": "Map ontology entities onto Unity Catalog tables.",
+                            "description": "Map ontology entities onto Unity Catalog tables, then prepare the virtual graph on the Lakehouse.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         },
@@ -679,6 +659,7 @@
                             "default": false,
                             "requires": null,
                             "description": "Evaluate SHACL shapes against graph instances.",
+                            "disabled_when_published": true,
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         },
@@ -689,6 +670,7 @@
                             "default": false,
                             "requires": null,
                             "description": "Run inference and apply business rules on the graph.",
+                            "disabled_when_published": true,
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         }
@@ -714,7 +696,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Home",
+                            "label": "Intelligence Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null

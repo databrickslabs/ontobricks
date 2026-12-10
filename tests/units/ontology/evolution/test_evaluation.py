@@ -884,9 +884,9 @@ class TestCandidateBuilder:
         with pytest.raises(ValidationError):
             CandidateBuilder.arm_name("x", "abc", "other")
 
-    def test_only_delta_backend(self):
+    def test_refuses_an_ontology_only_version(self):
         doc = variant_document("base")
-        doc["info"]["graph_backend"] = "lakebase"
+        doc["info"]["graph_backend"] = "none"
         b = self._builder([])
         domain = b.arm_domain(doc, self._run(), "parent", "F")
         with pytest.raises(ValidationError):

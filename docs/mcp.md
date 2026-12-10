@@ -32,7 +32,7 @@ Python package deployed separately from the main OntoBricks web application.
 
 The MCP server follows a **two-step workflow** on a **persistent MCP session**:
 
-1. **Choose a domain** — call `list_domains` to see available graph viewers with descriptions, then `select_domain` to activate one. Only domains with the **API / MCP** flag enabled in OntoBricks are listed.
+1. **Choose a domain** — call `list_domains` to see available graph viewers with descriptions, then `select_domain` to activate one. Only **published** domains are served: a domain with the **API / MCP** flag enabled but no PUBLISHED version is not listed, and naming it is refused. See [Published contexts only](#published-contexts-only).
 2. **Query the graph viewer** — use `list_entity_types`, `describe_entity`, or `get_status` on the selected domain.
 
 Clients that open a **new Streamable HTTP session per tool call** (Databricks
@@ -60,7 +60,7 @@ LLM picks it automatically.
 
 | Tool | Description |
 |------|-------------|
-| `list_domains` | Lists all domains (graph viewers) in the registry with their names and descriptions |
+| `list_domains` | Lists the published domains (graph viewers) in the registry with their names and descriptions |
 | `select_domain` | Activates a domain by name — all subsequent queries operate on this domain's triple store |
 | `list_domain_versions` | Lists registry versions for a named domain (latest first) |
 | `get_design_status` | Design pipeline readiness (ontology, metadata, assignment, build_ready) for a domain |
@@ -89,9 +89,9 @@ A domain published with an ontology but no Knowledge Graph build exposes only
 
 No arguments. Always call this first.
 
-> **Note**: Only domains with the **API / MCP** flag enabled (in Domain
-> → General → Global tab) are listed. Domains without this flag are hidden
-> from both the REST API and MCP tools.
+> **Note**: Only domains with a **PUBLISHED** version and the **API / MCP**
+> flag enabled (in Domain → General → Global tab) are listed. Domains without
+> this flag are hidden from both the REST API and MCP tools.
 
 Returns formatted text:
 
@@ -354,7 +354,9 @@ context), `get_entity_context` also lists a derived bridge labelled
 time (an authored bridge to the same context and class replaces it). It
 follows the visibility rule above, and `follow_bridges=True` peeks at the
 entity's exact IRI in the source graph. The `describe_entity` `[Context]`
-block lists the same bridges, the derived one included.
+block lists the same bridges, the derived one included. The bridges the
+source context authored on that class (read from its latest published version)
+are listed as well, under their authored label.
 
 To actually query the target domain, the agent must hop:
 
@@ -444,6 +446,29 @@ Clients that ignore the notification (or replay a cached list) can still emit
 a call for a hidden tool. Every domain-scoped tool therefore re-checks the
 policy on entry and returns a refusal naming the domain.
 
+### Published contexts only
+
+The MCP server reads a context **only through its PUBLISHED version**. Every
+domain-scoped tool and resource goes through one guard:
+
+- A context with no PUBLISHED version is not listed by `list_domains`, cannot
+  be selected, and every domain-scoped call against it returns
+  *"Context '<name>' has no published version"*. Draft and in-review versions
+  are never read, even when they are the numeric-latest version.
+- Every read is **pinned** to the highest-numbered PUBLISHED version
+  (`domain_version`), so the backend never falls back to a newer draft.
+- A published context is served from its serve backend (Lakebase, Neo4j, or the
+  Lakehouse in place), like the Explorer. Its data-quality and business-rule
+  tools (`check_entity_shacl_facets`, `run_entity_business_rule`) are hidden and
+  refused: they run on the prepared graph, which a published version no longer
+  exposes.
+- The published listing is cached for 30 seconds, so a publish or unpublish is
+  seen within that window. When the registry cannot be read, no context is
+  served (fail closed).
+
+`GET /api/v1/domains?published_only=true` returns this set, with each
+context's `published_version`. The MCP server always calls it this way.
+
 ### Ontology-only domains
 
 A domain can be published with an ontology but **no Knowledge Graph build**
@@ -452,7 +477,7 @@ requires *either* a build *or* a valid ontology, so an ontology-only version
 goes through the same `DRAFT → IN-REVIEW → PUBLISHED` workflow.
 
 `GET /api/v1/domains` flags such a domain with `has_graph: false` (the
-numeric-latest version has never been built). When a client selects
+published version has never been built). When a client selects
 it, the MCP server hides **every** graph tool and leaves `describe_ontology`
 as the only domain-scoped tool — on top of, and independent from, the
 per-domain policy. `describe_ontology` reads the ontology schema (not the

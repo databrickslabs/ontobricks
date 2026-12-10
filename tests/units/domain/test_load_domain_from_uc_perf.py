@@ -70,6 +70,7 @@ def test_catalog_read_version_can_skip_simulations_attach():
     class Stub(Catalog):
         def __init__(self):
             self._status_column_ready = True
+            self._serve_columns_ready = True
             self._quorum_column_ready = True
             self._mcp_policy_column_ready = True
             self._schema = "ontobricks_registry"

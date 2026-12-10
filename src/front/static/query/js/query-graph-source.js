@@ -70,6 +70,15 @@ const KgGraphSource = (function () {
         return Array.prototype.slice.call(document.querySelectorAll(SELECTOR));
     }
 
+    /**
+     * A published version reads its serve backend only: the Graph source is
+     * fixed to the certified graph (the picker is hidden), whatever was
+     * stored in the session or passed in the URL.
+     */
+    function published() {
+        return !!(window.OB && window.OB.versionPublished);
+    }
+
     function liveOptionsHtml() {
         return '<option value="' + LIVE_INFERRED + '">Certified Graph</option>'
             + '<option value="' + LIVE_ASSERTED + '">Original Graph</option>';
@@ -100,6 +109,7 @@ const KgGraphSource = (function () {
     }
 
     function current() {
+        if (published()) return parse(LIVE_INFERRED);
         var sel = selects()[0];
         var raw = (sel && sel.value) ? sel.value : (readStored() || LIVE_INFERRED);
         return parse(raw);
@@ -154,13 +164,23 @@ const KgGraphSource = (function () {
         opts = opts || {};
         var nodes = selects();
         if (!nodes.length) return;
+        if (published()) {
+            _loading = true;
+            nodes.forEach(function (sel) {
+                sel.innerHTML = '<option value="' + LIVE_INFERRED + '">Certified Graph</option>';
+                sel.value = LIVE_INFERRED;
+            });
+            _loading = false;
+            return;
+        }
         var previous = nodes[0].value || readStored();
         var target = wanted(opts.simulationId || opts.wanted, opts.forceDefault);
         var html = liveOptionsHtml();
         try {
+            var rows = [];
             var resp = await fetch('/simulation/list', { credentials: 'same-origin' });
             var data = await resp.json();
-            var rows = (data && data.simulations) || [];
+            rows = (data && data.simulations) || [];
             var ready = rows.filter(function (row) { return row && row.status === 'ready' && row.id; });
             ready.forEach(function (row) { html += sandboxOptionHtml(row); });
             var chosen = resolveChoice(target, previous, ready);

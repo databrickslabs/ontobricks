@@ -93,7 +93,8 @@ def test_studio_header_has_edit_only_import_button():
     assert 'id="mapImportEntity"' in html
     idx = html.index('id="mapImportEntity"')
     assert "ontology-edit-btn" in html[idx - 200 : idx]
-    assert "Import entity" in html
+    assert 'bi-plus-lg me-1"></i> Entity' in html
+    assert "Import entity" not in html
 
 
 def test_modal_partial_and_script_are_included():
@@ -101,7 +102,8 @@ def test_modal_partial_and_script_are_included():
     assert "partials/ontology/_ontology_entity_import_modal.html" in page
     assert page.index("ontology/js/ontology-map.js") < page.index("ontology/js/ontology-entity-import.js")
     modal = MODAL_HTML.read_text(encoding="utf-8")
-    for needle in ('id="entityImportModal"', 'id="entityImportDomain"', 'id="entityImportList"',
+    for needle in ('id="entityImportModal"', 'id="entityImportDomain"', 'id="entityImportVersion"',
+                   'id="entityImportList"',
                    'id="entityImportRelated"', 'id="entityImportSummary"', 'id="entityImportConfirm"',
                    'data-bs-dismiss="modal"', "modal-lg"):
         assert needle in modal
@@ -115,6 +117,17 @@ def test_wiring_uses_routes_and_refreshes_studio():
     assert "'/ontology/entity-import'" in js
     assert "bootstrap.Modal.getOrCreateInstance" in js
     assert "loadOntologyFromSession" in js and "initOntologyMap" in js
+
+
+def test_version_is_requested_before_the_catalog_and_sent_with_the_import():
+    js = JS.read_text(encoding="utf-8")
+    assert "/ontology/entity-import/domains/${encodeURIComponent(domain)}/versions" in js
+    assert "?version=${encodeURIComponent(version)}" in js
+    assert "version: state.version," in js
+    assert "select.value = versions[0];" in js
+    assert "loadCatalog(setVersionOptions(body.versions));" in js
+    assert "entityImportVersion').addEventListener('change', e => loadCatalog(e.target.value))" in js
+    assert "entityImportDomain').addEventListener('change', e => loadVersions(e.target.value))" in js
 
 
 def test_every_selected_entity_chooses_copy_or_virtual():

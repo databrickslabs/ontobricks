@@ -24,6 +24,7 @@ from back.core.helpers import (
 from back.core.logging import get_logger
 from back.core.mcp_tools import MCP_CONTEXT_MODE_DEFAULT, coerce_mcp_policy
 from back.objects.digitaltwin.DigitalTwin import DigitalTwin
+from back.objects.digitaltwin.node.NodeBridgeRegistry import NodeBridgeRegistry
 from back.objects.digitaltwin.node.NodeBusinessRuleService import (
     BUSINESS_RULES_FEATURE,
     NodeBusinessRuleService,
@@ -198,7 +199,9 @@ class NodeContextService:
         return entries
 
     @staticmethod
-    def class_bridge_entries(cls: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def class_bridge_entries(
+        cls: Dict[str, Any], inherited: Optional[List[Dict[str, Any]]] = None
+    ) -> List[Dict[str, Any]]:
         """Return the class's bridges with ``target_domain`` normalized.
 
         Ontology authoring historically used ``target_project``; downstream
@@ -210,6 +213,10 @@ class NodeContextService:
         Description enrichment / MCP-visibility filtering are opt-in via
         :meth:`enrich_bridge_targets` — the raw shape here stays authoring-
         friendly (UI callers keep seeing every bridge).
+
+        *inherited* are the bridges of the source context's entity (see
+        :meth:`NodeBridgeRegistry.inherited`); they never duplicate an
+        authored or derived bridge to the same target.
         """
         entries: List[Dict[str, Any]] = []
         for b in cls.get("bridges") or []:
@@ -226,7 +233,7 @@ class NodeContextService:
         derived = NodeContextService.reference_bridge(cls)
         if derived:
             entries.append(derived)
-        return entries
+        return NodeBridgeRegistry.merge(entries, inherited)
 
     @staticmethod
     def reference_bridge(cls: Dict[str, Any], local_id: str = "") -> Optional[Dict[str, Any]]:
@@ -266,13 +273,17 @@ class NodeContextService:
         return bridge
 
     @staticmethod
-    def bridges_for_entity(cls: Dict[str, Any], local_id: str) -> List[Any]:
-        """Manual bridges of *cls* plus its derived reference bridge, if any."""
+    def bridges_for_entity(
+        cls: Dict[str, Any],
+        local_id: str,
+        inherited: Optional[List[Dict[str, Any]]] = None,
+    ) -> List[Any]:
+        """Manual bridges of *cls*, its derived reference bridge and the inherited ones."""
         bridges = list(cls.get("bridges") or [])
         derived = NodeContextService.reference_bridge(cls, local_id)
         if derived:
             bridges.append(derived)
-        return bridges
+        return NodeBridgeRegistry.merge(bridges, inherited)
 
     @staticmethod
     def enrich_bridge_targets(
@@ -352,21 +363,11 @@ class NodeContextService:
         (e.g. request-scoped caching) without affecting the enricher contract.
         """
         try:
-            from back.objects.registry import RegistryCfg, RegistryService
-            from back.objects.session import get_domain
-
-            if session_mgr is None:
-                return None
-            base_cfg = RegistryCfg.from_session(session_mgr, settings)
-            cfg = RegistryCfg(
-                catalog=registry_catalog or base_cfg.catalog,
-                schema=registry_schema or base_cfg.schema,
-                volume=registry_volume or base_cfg.volume,
-                lakebase_schema=base_cfg.lakebase_schema,
-                lakebase_database=base_cfg.lakebase_database,
+            svc = NodeBridgeRegistry.registry_service(
+                session_mgr, settings, registry_catalog, registry_schema, registry_volume
             )
-            domain = get_domain(session_mgr)
-            svc = RegistryService(cfg, DigitalTwin.uc_from_domain(domain, settings))
+            if svc is None:
+                return None
             ok, items, _ = svc.list_mcp_domains()
             if not ok:
                 return None
@@ -376,6 +377,39 @@ class NodeContextService:
                 "enrich_bridge_targets: registry lookup failed — %s", exc
             )
             return None
+
+    @staticmethod
+    def _entity_bridges(
+        cls: Dict[str, Any],
+        local_id: str,
+        dname: str,
+        context_policy: Optional[Dict[str, str]],
+        **registry: Any,
+    ) -> List[Any]:
+        """Bridges of *cls* for the node context, inherited ones included.
+
+        Inherited bridges need a registry read, skipped when the context
+        policy withholds bridges anyway.
+        """
+        inherited = (
+            {}
+            if NodeContextService.context_feature_disabled(context_policy, "bridges")
+            else NodeBridgeRegistry.for_classes([cls], dname, **registry)
+        )
+        return NodeContextService.bridges_for_entity(cls, local_id, inherited.get(cls.get("name", "")))
+
+    @staticmethod
+    def _unmatched_payload(
+        entity_uri: str, local_id: str, dname: str, class_count: int
+    ) -> Dict[str, Any]:
+        """Success payload for an entity whose class is not in the ontology."""
+        logger.info(
+            "nodes/context: no class match for entity=%s domain=%s classes=%d",
+            local_id,
+            dname,
+            class_count,
+        )
+        return {"success": True, "entity_uri": entity_uri, "entity_local_id": local_id}
 
     @staticmethod
     async def resolve_context(
@@ -420,22 +454,21 @@ class NodeContextService:
         matched_cls = NodeContextService.match_ontology_class(entity_uri, raw_classes)
 
         if matched_cls is None:
-            logger.info(
-                "nodes/context: no class match for entity=%s domain=%s classes=%d",
-                local_id,
-                dname,
-                len(raw_classes),
+            return NodeContextService._unmatched_payload(
+                entity_uri, local_id, dname, len(raw_classes)
             )
-            return {
-                "success": True,
-                "entity_uri": entity_uri,
-                "entity_local_id": local_id,
-            }
 
         disabled = NodeContextService.context_feature_disabled
         class_name = matched_cls.get("name", "")
         raw_datasets = ClassModel.normalize_datasets(matched_cls)
-        raw_bridges = NodeContextService.bridges_for_entity(matched_cls, local_id)
+        raw_bridges = NodeContextService._entity_bridges(
+            matched_cls, local_id, dname, context_policy,
+            session_mgr=session_mgr,
+            settings=settings,
+            registry_catalog=registry_catalog,
+            registry_schema=registry_schema,
+            registry_volume=registry_volume,
+        )
         actions_out = (
             []
             if disabled(context_policy, "actions")

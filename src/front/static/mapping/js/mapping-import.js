@@ -1,6 +1,6 @@
 /**
  * OntoBricks - mapping-import.js
- * R2RML import from the Mapping Studio toolbar ("Import" button → local .ttl / .rdf file).
+ * R2RML import from the Prepare mapping toolbar (Visual / List tabs) ("Import" button → local .ttl / .rdf file).
  */
 
 document.addEventListener('DOMContentLoaded', function() {

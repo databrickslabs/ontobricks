@@ -90,6 +90,7 @@
                             <i class="bi bi-shield-check me-1"></i>Diagnostics
                         </button>
                     </div>
+                    <div class="mapping-prereq-lines mt-1" data-mapping-prereq></div>
                     <div class="alert alert-warning small mb-0 mt-2 d-none" id="syncNotReadyAlert">
                         <div class="d-flex align-items-start gap-2">
                             <i class="bi bi-exclamation-triangle mt-1 flex-shrink-0"></i>
@@ -98,8 +99,8 @@
                                 <ol class="mb-0 ps-3 mt-1">
                                     <li>
                                         Run <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" data-automap-run onclick="if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.runFromPage();">Auto-Map</button>
-                                        (or map manually in
-                                        <a href="/dtwin/?section=design">Mapping</a>)
+                                        (or map manually in the
+                                        <a href="/dtwin/?section=sync&amp;tab=visual">Mapping</a> tab)
                                         so Mapping shows Ready.
                                     </li>
                                     <li>

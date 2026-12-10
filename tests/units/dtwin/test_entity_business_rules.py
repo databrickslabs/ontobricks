@@ -355,7 +355,7 @@ async def test_run_business_rule_on_simulation_uses_sandbox(monkeypatch):
             return "g__sim_sim1"
 
     class FakeSimReasoning:
-        def __init__(self, snap, store, table):
+        def __init__(self, snap, store, table, *, rule_ontology=None):
             assert store is sandbox_store
             assert table == "g__sim_sim1"
             self._store = store

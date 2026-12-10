@@ -143,3 +143,169 @@ class TestFetchAttributes:
             await VirtualEntityService.fetch_attributes(
                 _domain([_reference()]), MagicMock(), MagicMock(), entity_uri=IRI
             )
+
+
+class TestLinkedView:
+    """Prepare links the referenced entities in ``…_virtual``; reads prefer it."""
+
+    async def test_reads_the_linked_view_without_loading_the_source(self, source, monkeypatch):
+        _, resolve, _ = source
+        local = MagicMock()
+        local.get_triples_for_subjects.return_value = [
+            {"subject": IRI, "predicate": "http://src.org/onto#city", "object": "Lyon"},
+        ]
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        monkeypatch.setattr(
+            GraphDBFactory, "get_build_graphdb", classmethod(lambda *_a, **_k: local)
+        )
+        monkeypatch.setattr(
+            "back.core.graphdb.delta.Builder.Builder.virtual_view_fqn",
+            lambda *_a, **_k: "cat.sch.triplestore_dom_V1_virtual",
+        )
+        authorized = []
+
+        result = await VirtualEntityService.fetch_attributes(
+            _domain([_reference()]),
+            MagicMock(),
+            MagicMock(),
+            entity_uri=IRI,
+            authorize=authorized.append,
+        )
+
+        assert result["attributes"] == {"city": "Lyon"}
+        assert result["domain"] == "Sales"
+        assert authorized == ["Sales"]  # the caller's role on the source still counts
+        local.get_triples_for_subjects.assert_called_once_with(
+            "cat.sch.triplestore_dom_V1_virtual", [IRI]
+        )
+        resolve.assert_not_called()
+
+    async def test_falls_back_to_the_source_when_the_view_is_missing(self, source, monkeypatch):
+        store, resolve, _ = source
+        local = MagicMock()
+        local.get_triples_for_subjects.side_effect = RuntimeError("TABLE_OR_VIEW_NOT_FOUND")
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        monkeypatch.setattr(
+            GraphDBFactory, "get_build_graphdb", classmethod(lambda *_a, **_k: local)
+        )
+        monkeypatch.setattr(
+            "back.core.graphdb.delta.Builder.Builder.virtual_view_fqn",
+            lambda *_a, **_k: "cat.sch.triplestore_dom_V1_virtual",
+        )
+
+        result = await VirtualEntityService.fetch_attributes(
+            _domain([_reference()]), MagicMock(), MagicMock(), entity_uri=IRI
+        )
+
+        assert result["attributes"] == {"city": "Paris"}
+        resolve.assert_called_once()
+        store.get_triples_for_subjects.assert_called_once()
+
+
+class TestResolveSources:
+    """Each referenced context contributes its physical relations, not its graph."""
+
+    @pytest.fixture
+    def builders(self, monkeypatch):
+        """``get_builder`` returns a builder named after the loaded context."""
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        def get_builder(target, *_a, **_k):
+            builder = MagicMock()
+            builder.data_table_fqn.return_value = f"cat.sch.{target}_V1_data"
+            builder.overrides_fqn.return_value = f"cat.sch.{target}_V1_overrides"
+            return builder
+
+        monkeypatch.setattr(
+            GraphDBFactory, "get_builder", staticmethod(get_builder)
+        )
+
+    def _loader(self, names):
+        def load(name):
+            if name not in names:
+                raise NotFoundError(f"no context {name}")
+            return name
+
+        return load
+
+    def test_groups_virtual_classes_by_source_context(self, builders):
+        classes = [
+            _reference(uri="http://a/Client"),
+            _reference(name="Site", uri="http://a/Site"),
+            _reference(
+                name="Part",
+                uri="http://b/Part",
+                importedFrom={"domain": "Stock"},
+            ),
+            {"name": "Local", "uri": "http://t/Local"},
+            _reference(name="Gone", uri="http://a/Gone", excluded=True),
+        ]
+
+        domain = _domain(classes)
+        domain.ontology = {"base_uri": "http://tgt.org/onto#"}
+        sources = VirtualEntityService.resolve_sources(
+            domain,
+            MagicMock(),
+            load_source=self._loader({"Sales", "Stock"}),
+        )
+
+        assert sources == [
+            {
+                "source": "Sales",
+                "data_fqn": "cat.sch.Sales_V1_data",
+                "overrides_fqn": "cat.sch.Sales_V1_overrides",
+                "class_uris": [
+                    "http://src.org/onto#Client",
+                    "http://a/Client",
+                    "http://a/Site",
+                ],
+                # Client and Site share the snapshot of the fixture: one prefix.
+                "instance_prefixes": ["http://src.org/onto/Client/"],
+                "data_ns": "http://tgt.org/onto/",
+            },
+            {
+                "source": "Stock",
+                "data_fqn": "cat.sch.Stock_V1_data",
+                "overrides_fqn": "cat.sch.Stock_V1_overrides",
+                "class_uris": ["http://b/Part"],
+                # No snapshot: the view falls back to the typed join.
+                "instance_prefixes": [],
+                "data_ns": "http://tgt.org/onto/",
+            },
+        ]
+
+    def test_an_unreadable_source_is_skipped_not_fatal(self, builders):
+        classes = [
+            _reference(uri="http://a/Client"),
+            _reference(name="Part", uri="http://b/Part", importedFrom={"domain": "Stock"}),
+        ]
+
+        sources = VirtualEntityService.resolve_sources(
+            _domain(classes), MagicMock(), load_source=self._loader({"Stock"})
+        )
+
+        assert [s["source"] for s in sources] == ["Stock"]
+
+    def test_an_unauthorized_source_is_skipped(self, builders):
+        def refuse(_source):
+            raise PermissionError("no role")
+
+        sources = VirtualEntityService.resolve_sources(
+            _domain([_reference(uri="http://a/Client")]),
+            MagicMock(),
+            load_source=lambda name: name,
+            authorize=refuse,
+        )
+        assert sources == []
+
+    def test_no_virtual_class_means_no_source(self, builders):
+        assert (
+            VirtualEntityService.resolve_sources(
+                _domain([{"name": "Local", "uri": "u"}]),
+                MagicMock(),
+                load_source=lambda name: name,
+            )
+            == []
+        )

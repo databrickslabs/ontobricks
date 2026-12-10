@@ -1,4 +1,4 @@
-"""R2RML import lives in the Graph → Management → Mapping toolbar (Mapping General page removed)."""
+"""R2RML import lives in the Prepare mapping toolbar, Visual / List tabs (Mapping page merged into Prepare)."""
 
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MENU = REPO_ROOT / "src/front/config/menu_config.json"
 DTWIN_HTML = REPO_ROOT / "src/front/templates/dtwin.html"
-DESIGN_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_design.html"
+DESIGN_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_toolbar.html"
 GENERAL_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_information.html"
 R2RML_TAB_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_r2rml.html"
 IMPORT_PARTIAL = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_import.html"
@@ -24,7 +24,7 @@ def test_graph_menu_has_no_import_or_general_mapping_page():
     ids = {item["id"] for group in digitaltwin["groups"] for item in group["items"]}
     assert "import" not in ids
     assert "information" not in ids
-    assert "design" in ids
+    assert "design" not in ids  # Mapping is merged into Prepare (Visual / List tabs)
 
 
 def test_graph_page_does_not_include_import_section():

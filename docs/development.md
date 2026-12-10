@@ -154,7 +154,7 @@ No front-end library is vendored. The former OntoViz editor was removed in
 - Entity creation from the canvas context menu (opens the entity panel)
 - Relationship and inheritance creation by connection mode (right-click an entity, click the target)
 - Business View filter, entity groups (collapse/expand), multi-select and entity search
-- **Import entity** from another context (copy or virtual — `ontology-entity-import.js`)
+- **+ Entity** (import) from another context (copy or virtual — `ontology-entity-import.js`)
 - Zoom, pan, auto-layout, dot grid, and debounced layout auto-save
 
 ---
@@ -757,7 +757,7 @@ Fast tests that fetch pages via the Starlette `TestClient` and verify DOM struct
 | Settings `/settings` | Connection form, host/token/warehouse displays, Test Connection button, base URI field, Save button |
 | Settings `/settings` | Databricks/Global/backends config; Admin → Teams; Automation (Scheduler, Runs — admin only, all domains); Developer → API |
 | Ontology `/ontology` | Home landing; sidebar section groups: Design (General, Import, Generate, Studio, Entities, Relationships, Sanity Checks), Advanced (Data Quality, Business Rules, Expr. & Axioms); General tabs (Informations, OWL, with **Download**); section divs, Studio D3 script (`ontology-map.js`) |
-| Mapping `/mapping` | Graph → Management → Mapping (Informations, Visual, List tabs); toolbar Import / Export (R2RML); Auto-Map and Diagnostics modals; mapping-core.js, mapping-import.js, mapping-r2rml.js |
+| Mapping `/mapping` | Redirects to Graph → Management → Prepare (Informations, Mapping, Status, Runs, Overrides tabs); Mapping / Status toolbar Import / Export (R2RML); Auto-Map and Diagnostics modals; mapping-core.js, mapping-import.js, mapping-r2rml.js |
 | Domain `/domain` | Sidebar with section links (General, Versions, Publication, Data Assets, Documents, My Tasks, Discussions, Cockpit, Audit trail), section divs |
 | Knowledge Graph `/dtwin/` | Sidebar section groups: Management (Build with Build/Runs tabs, Overview), Navigation (Explorer, Query, Chat), Compute (Data Quality, Business rules); Sigma.js script |
 | Intelligence `/intelligence/` | Home landing of tiles; sidebar groups: Configuration (Cohorts), Discovery (Analytics with Analytics/Runs tabs, Communities, Patterns), Simulation (Scenarios, Compare); scenario editor is opened from New/Open; cohort design + run partials; what-if sandbox JS |
@@ -1401,7 +1401,7 @@ Virtual entities (reference classes) span these modules:
 
 | Module | Role |
 |--------|------|
-| `back/objects/ontology/EntityImport.py` | Studio **Import entity**: catalog, copy / link (`import_entities`), `unlink_reference` |
+| `back/objects/ontology/EntityImport.py` | Studio **+ Entity** import: catalog, copy / link (`import_entities`), `unlink_reference` |
 | `back/objects/ontology/ReferenceClass.py` | Guards and helpers: `refuse_entity_mapping`, `refuse_edit`, `endpoint_check`, `for_instance_iri`, Auto-Map `virtual_entities` hint |
 | `back/objects/ontology/ClassModel.py` | `PROVENANCE_FIELDS` (`importedFrom`, `reference`) preserved on class edits |
 | `back/core/w3c/r2rml/InstanceIdentity.py` | `instance_segment` — class segment minted in instance IRIs (also drives the `hierarchy` identity scope) |
@@ -1508,7 +1508,7 @@ Custom Jinja helpers include **`url_for`** (static + `request.url_for`), a **`ra
 | `/settings/*` (API) | `api/routers/internal/settings.py` | (mostly JSON) | Load/save Databricks config, test connection, permissions helpers |
 | `/ontology/*` | `front/routes/ontology.py` | `ontology.html`, fragments | Ontology editor, SHACL, industry catalogs, **agent**-backed flows (chat, OWL generation, icons) |
 | `/mapping/` (HTML) | `front/routes/mapping.py` | redirect | Legacy Mapping URL → `/dtwin/?section=…` (API stays under `/mapping/*` via `api/routers/internal/mapping.py`) |
-| `/dtwin/*` | `front/routes/dtwin.py` | `dtwin.html` + mapping partials | Graph UI: Mapping (General/Studio Visual+List), Build, Explorer, Query, Chat, Compute |
+| `/dtwin/*` | `front/routes/dtwin.py` | `dtwin.html` + mapping partials | Graph UI: Prepare (Informations summary + mapping Mapping/Status, Runs, Overrides), Explorer, Query, Chat, Compute |
 | `/domain/*` | `front/routes/domain.py` | domain templates | Domain JSON in UC volumes, versioning, metadata, documents |
 | `/registry/` | `front/routes/registry.py` | redirects to `/?section=domains` | Opens Home on the Registry Browse tab |
 | `/resolve` | `front/routes/resolve.py` | — (redirect) | Entity URI resolution — finds the owning domain and redirects to the graph viewer |
@@ -1520,7 +1520,7 @@ Custom Jinja helpers include **`url_for`** (static + `request.url_for`), a **`ra
 
 #### 3.4 Menu and client-side navigation
 
-- **Declarative menu:** `src/front/config/menu_config.json` defines sections (Context/Domain, Ontology, Graph, Intelligence, …), **routes** (e.g. `/domain/`), top-level Bootstrap Icons, groups, items, and `navbar_actions` (e.g. `domainSave`). Mapping is a **group under Graph** (`digitaltwin-mapping`: General / Studio); Studio hosts Visual + List tabs. The server can expose this to the client or the client can load it; either way it is the **source of truth** for section IDs, icons, and default tabs. When changing a top-level `icon`, also update any hardcoded labels such as the help walkthrough; `tests/units/front/test_knowledge_graph_icon.py` guards that Domain ≠ Graph.
+- **Declarative menu:** `src/front/config/menu_config.json` defines sections (Context/Domain, Ontology, Graph, Intelligence, …), **routes** (e.g. `/domain/`), top-level Bootstrap Icons, groups, items, and `navbar_actions` (e.g. `domainSave`). Mapping is a **group under Graph** (`digitaltwin-mapping`: General / Studio); the Prepare page hosts the Mapping + Status tabs. The server can expose this to the client or the client can load it; either way it is the **source of truth** for section IDs, icons, and default tabs. When changing a top-level `icon`, also update any hardcoded labels such as the help walkthrough; `tests/units/front/test_knowledge_graph_icon.py` guards that Domain ≠ Graph.
 - **JavaScript:** under `src/front/static/global/js/` (sidebar, navbar, domain actions). Pages load shared layout partials from templates and drive **in-page tabs** via menu item IDs rather than full page loads for every interaction.
 
 #### 3.5 Core UI concerns (conceptual)

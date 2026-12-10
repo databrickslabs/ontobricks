@@ -69,15 +69,36 @@
 
     const ARROWS = { out: '→', in: '←', parent: '↑', child: '↓' };
     const EMPTY_RELATED = '<p class="text-muted small mb-0">Select an entity to see its related entities.</p>';
-    const state = { domain: '', catalog: null, selected: new Set(), renames: {}, mode: {} };
+    const state = { domain: '', version: '', catalog: null, selected: new Set(), renames: {}, mode: {} };
     const $ = id => document.getElementById(id);
 
     function counted(n, singular, plural) {
         return `${n} ${n === 1 ? singular : plural}`;
     }
 
+    function clearSelection() {
+        Object.assign(state, { catalog: null, selected: new Set(), renames: {}, mode: {} });
+    }
+
     function resetSelection(domain) {
-        Object.assign(state, { domain, catalog: null, selected: new Set(), renames: {}, mode: {} });
+        Object.assign(state, { domain, version: '' });
+        clearSelection();
+    }
+
+    // Versions arrive newest first: the latest one is always the preselected default.
+    // Returns the selected version ('' when there is none).
+    function setVersionOptions(versions) {
+        const select = $('entityImportVersion');
+        select.innerHTML = '';
+        if (!versions.length) {
+            select.add(new Option('Select a context first', ''));
+            select.disabled = true;
+            return '';
+        }
+        versions.forEach((v, i) => select.add(new Option(i === 0 ? `v${v} (latest)` : `v${v}`, v)));
+        select.disabled = false;
+        select.value = versions[0];
+        return versions[0];
     }
 
     function showError(message) {
@@ -103,6 +124,7 @@
         $('entityImportSearch').value = '';
         const select = $('entityImportDomain');
         select.innerHTML = '<option value="">Select a context…</option>';
+        setVersionOptions([]);
         render();
         bootstrap.Modal.getOrCreateInstance($('entityImportModal')).show();
         try {
@@ -118,23 +140,51 @@
         }
     }
 
-    async function loadCatalog(domain) {
+    // Step 1: the context's versions. The latest is preselected; the user may pick another.
+    async function loadVersions(domain) {
         resetSelection(domain);
+        showError('');
+        $('entityImportBody').classList.add('d-none');
+        $('entityImportSearch').value = '';
+        setVersionOptions([]);
+        render();
+        if (!domain) return;
+        try {
+            const body = await getJson(`/ontology/entity-import/domains/${encodeURIComponent(domain)}/versions`);
+            if (state.domain !== domain) return;
+            if (!body.versions.length) {
+                showError(`Context "${domain}" has no version to import from.`);
+                return;
+            }
+            loadCatalog(setVersionOptions(body.versions));
+        } catch (err) {
+            if (state.domain !== domain) return;
+            showError(err.message);
+        }
+    }
+
+    // Step 2: the entities of the chosen version. That version is kept on each imported entity.
+    async function loadCatalog(version) {
+        const domain = state.domain;
+        clearSelection();
+        state.version = version;
         showError('');
         $('entityImportSearch').value = '';
         $('entityImportBody').classList.add('d-none');
         render();
-        if (!domain) return;
+        if (!version) return;
         $('entityImportList').innerHTML =
             '<div class="text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>';
         $('entityImportRelated').innerHTML = EMPTY_RELATED;
         $('entityImportBody').classList.remove('d-none');
+        const url = `/ontology/entity-import/domains/${encodeURIComponent(domain)}/catalog`
+            + `?version=${encodeURIComponent(version)}`;
         try {
-            const catalog = await getJson(`/ontology/entity-import/domains/${encodeURIComponent(domain)}/catalog`);
-            if (state.domain !== domain) return;
+            const catalog = await getJson(url);
+            if (state.domain !== domain || state.version !== version) return;
             state.catalog = catalog;
         } catch (err) {
-            if (state.domain !== domain) return;
+            if (state.domain !== domain || state.version !== version) return;
             $('entityImportBody').classList.add('d-none');
             showError(err.message);
         }
@@ -168,7 +218,7 @@
     }
 
     function virtualNote(e) {
-        const source = escapeHtml(state.domain);
+        const source = escapeHtml(`${state.domain} v${state.version}`);
         const what = e.exists
             ? `The local <strong>${escapeHtml(e.name)}</strong> becomes a reference.`
             : 'Nothing is copied: the entity stays in its source context.';
@@ -282,6 +332,7 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     domain: state.domain,
+                    version: state.version,
                     entities: [...state.selected].filter(n => !virtual.includes(n)),
                     links: virtual,
                     renames: effectiveRenames(),
@@ -320,7 +371,8 @@
         const modal = $('entityImportModal');
         if (!button || !modal) return;
         button.addEventListener('click', openModal);
-        $('entityImportDomain').addEventListener('change', e => loadCatalog(e.target.value));
+        $('entityImportDomain').addEventListener('change', e => loadVersions(e.target.value));
+        $('entityImportVersion').addEventListener('change', e => loadCatalog(e.target.value));
         $('entityImportSearch').addEventListener('input', render);
         $('entityImportConfirm').addEventListener('click', runImport);
         modal.addEventListener('change', e => {

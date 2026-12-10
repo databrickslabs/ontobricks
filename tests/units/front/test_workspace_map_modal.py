@@ -82,7 +82,8 @@ def test_representative_workspace_routes_are_rendered():
     assert "/domain/?section=information" in html
     assert "/ontology/?section=map" in html
     assert "/dtwin/?section=sigmagraph" in html
-    assert "/dtwin/?section=design" in html
+    assert "/dtwin/?section=sync" in html
+    assert "/dtwin/?section=design" not in html
     assert "/dtwin/?section=manual" not in html
 
 
@@ -103,7 +104,8 @@ def test_graph_and_intelligence_items_carry_graph_gate():
     sim_column = html.split('data-workspace-map-col="intelligence"', 1)[1]
     assert "nav-requires-graph" in kg_column
     assert "nav-requires-graph" in sim_column
-    assert "/dtwin/?section=design" in kg_column
+    assert "/dtwin/?section=sync" in kg_column
+    assert "/dtwin/?section=design" not in kg_column
 
 
 def test_workspace_map_css_uses_shell_tokens():

@@ -862,12 +862,14 @@ function buildDomainInfoPayload() {
         neo4j_connection: graphBackendEl
             ? (graphBackendEl.value === 'neo4j' && neo4jConnEl ? neo4jConnEl.value : '')
             : undefined,
-        // Only meaningful for Lakehouse. Off Lakehouse, store the product
-        // default (`view`) so switching back to Lakehouse does not revive a
-        // materialized copy. Other engines ignore this field.
+        // Preparing is always virtual; the Lakehouse serving mode (virtual or
+        // Delta copy) only applies when the Lakehouse is the serve backend.
         lakehouse_materialization: graphBackendEl
             ? (graphBackendEl.value === 'databricks' && materializationEl
                 ? materializationEl.value : 'view')
+            : undefined,
+        build_mode: graphBackendEl
+            ? (graphBackendEl.value === 'none' ? 'none' : 'view')
             : undefined,
         graph_cache_enabled: (function () {
             const backend = graphBackendEl ? graphBackendEl.value : '';

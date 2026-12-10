@@ -201,7 +201,7 @@ Mapped individuals are **not** the class IRI. R2RML always mints:
 {base_uri}{ClassLocalName}/{id_column_value}
 ```
 
-With **Instance IRI scope = Per hierarchy** (Context → Configuration → Backend), `ClassLocalName` is the root of the class's designer `parent` chain, so `Azienda ⊂ Parte` mints `…#Parte/{id}`. Classes without a parent are unchanged.
+With **Instance IRI scope = Per hierarchy** (Context → Configuration → Identity), `ClassLocalName` is the root of the class's designer `parent` chain, so `Azienda ⊂ Parte` mints `…#Parte/{id}`. Classes without a parent are unchanged.
 
 Example: `https://databricks-ontology.com/MyOrg#Customer/C-42`
 
@@ -307,7 +307,7 @@ Implementation: `OntologyRdfExtras` (`CONSUMED_PREDICATES` +
   minted OWL `name`, and unique normalized labels.
 - **Industry import** (FIBO / CDISC / IOF / FHIR) goes through the same
   parser; conflict merge keys are **URI then name**.
-- **Cross-context import** (Studio → **Import entity**) keeps source IRIs
+- **Cross-context import** (Studio → **+ Entity**) keeps source IRIs
   (rename rewrites the local name under the source namespace), keeps the
   existing entity on a name collision unless you pick **Rename** or
   **Virtual**, keeps attributes/icon/description/parent, records

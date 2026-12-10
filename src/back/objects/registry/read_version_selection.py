@@ -6,9 +6,26 @@ uses the service's public version methods.
 
 from __future__ import annotations
 
-from typing import Tuple
+from typing import Any, Dict, Tuple
 
 from back.objects.registry.version_lifecycle import STATUS_PUBLISHED
+
+
+def load_pinned_ontology(svc, folder: str, version: str) -> Tuple[bool, Dict[str, Any], str]:
+    """Ontology of exactly *folder* at *version*, never the latest.
+
+    Used by every read of a virtual entity's source context: the version a
+    reference was imported from is the one that is always served. A missing
+    version is an error, not a fallback to another version.
+
+    Returns ``(ok, ontology_dict, error_msg)``.
+    """
+    if not version:
+        return False, {}, f'No version pinned for context "{folder}"'
+    ok, data, msg = svc.read_version(folder, version, include_simulations=False)
+    if not ok:
+        return False, {}, msg
+    return True, svc._extract_latest_ontology(data), ""
 
 
 def load_read_domain_data(svc, folder: str) -> Tuple[bool, dict, str, str]:

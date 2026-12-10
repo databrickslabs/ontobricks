@@ -1780,6 +1780,12 @@ body:is(.read-only-version, .role-viewer) #domainVersionSelect {
     box-shadow: var(--db-focus-ring);
 }
 
+body.version-published .ob-workspace-home-tile.disabled-when-published {
+    opacity: 0.45;
+    pointer-events: none;
+    cursor: not-allowed;
+}
+
 .ob-workspace-home-tile-head {
     display: flex;
     align-items: center;

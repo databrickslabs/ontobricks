@@ -34,7 +34,7 @@ def test_build_purge_lives_in_header_kebab_not_inferred_tab():
     assert 'js-purge-inferences-btn' not in inferred
 
 
-def test_build_more_actions_offers_purge_and_refresh_cache():
+def test_build_more_actions_offers_purge_only():
     more = _read("src/front/templates/partials/dtwin/_build_more_actions.html")
     assert 'bi-three-dots-vertical' in more
     assert 'ob-dbx-menu-toggle' in more
@@ -43,9 +43,8 @@ def test_build_more_actions_offers_purge_and_refresh_cache():
     assert 'btn-outline-secondary' not in more
     assert 'text-danger' not in more
     assert 'ob-dbx-menu-label">Purge overrides' in more
-    assert 'ob-dbx-menu-label">Refresh cache' in more
-    assert 'data-sync-action="refresh-adjacency-only"' in more
-    assert 'js-dbx-adjacency-refresh' in more
+    assert 'Refresh cache' not in more
+    assert 'js-dbx-adjacency-refresh' not in more
 
 
 def test_ob_dbx_menu_lives_in_shared_components_css():
@@ -96,3 +95,9 @@ def test_confirmation_loads_and_names_combined_materialized_count():
 def test_dtwin_loads_shared_purge_script_once():
     html = _read("src/front/templates/dtwin.html")
     assert html.count("query/js/query-purge-inferences.js") == 1
+
+
+def test_purge_waits_for_its_background_task():
+    js = _read("src/front/static/query/js/query-purge-inferences.js")
+    assert "waitForTask(data.task_id)" in js
+    assert "task.result" in js

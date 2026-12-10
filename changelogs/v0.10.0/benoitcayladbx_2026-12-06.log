@@ -1,0 +1,488 @@
+## Prepare / Serve redesign — Serve page, virtual Prepare, Build renamed Prepare (2026-12-06)
+
+### Context
+Follow-up to the Lakehouse build / pluggable serve work ("I see no difference in
+the UI"). The graph is always prepared virtually in the Lakehouse; everything that
+copies or caches data (Delta materialization, search-cache companions) now belongs
+to Serve. A new **Context → Serve** page holds the backend configuration that used
+to live under Configuration → Backend, and **Build** is renamed **Prepare**.
+
+### Changes
+1. `src/back/core/graphdb/serve_config.py` — `BUILD_MODES = ("view", "none")` (the
+   `table` build mode is gone, legacy `table` is coerced to `view`); new
+   `SERVE_MATERIALIZATIONS` + `serve_materialization()`; the Lakehouse serve
+   override `materialization` (`view` | `table`, Lakehouse only) is validated;
+   `apply_backend_update` now drops a stale `table` override when the legacy
+   `lakehouse_materialization` goes back to `view` (the user could not untick
+   "materialize" before).
+2. `src/back/core/graphdb/GraphDBFactory.py`, `src/back/objects/domain/Domain.py`,
+   `src/back/objects/session/DomainSession.py` — `resolve_lakehouse_materialization`
+   returns the effective shape (table only when PUBLISHED + online + Lakehouse +
+   serve materialization `table`); new `resolve_serve_materialization`; legacy keys
+   are exported from the serve config.
+3. `src/back/core/graphdb/delta/BuildPipeline.py`, `delta/Builder.py` — Prepare is
+   always virtual (`…_data` is a pass-through VIEW); 5-step pipeline, no adjacency /
+   OPTIMIZE; new `Builder.shape_data_relation(mode)` used at Serve.
+4. `src/back/core/graphdb/serve/ServePipeline.py` — Lakehouse serve applies the
+   materialization (view or Delta table) then rebuilds the search companions.
+5. `src/back/core/graphdb/SearchCachePolicy.py` — the cache is only read once the
+   version is PUBLISHED (non-PUBLISHED reads use the live virtual graph).
+6. `src/back/objects/registry/collab/ServePublication.py` — `needs_serve_run`:
+   Lakehouse publishes run an async ServeRun when materialization is `table` or
+   the cache is enabled.
+7. `src/back/core/graph_analysis/preflight.py`, `metrics/JobMetrics.py` — messages
+   point to Knowledge Graph → Prepare.
+8. New `src/front/templates/partials/domain/_domain_serve.html` and
+   `src/front/static/domain/js/domain-serve.js`; `domain.html`, `menu_config.json`,
+   `_domain_information.html`, `domain-information.js`, `domain-review-serve.js`,
+   `_domain_review.html` — Context → Serve page (backend cards, Neo4j connection,
+   Lakehouse serving with optional Delta copy, search cache, serve state and
+   Refresh serve); the backend panel moved out of Configuration → Identity.
+9. `src/front/static/domain/js/domain.js`, `src/front/static/global/js/navbar.js` —
+   save payload: `lakehouse_materialization` only for the Lakehouse backend,
+   `build_mode` is `none` or `view`.
+10. `src/front/templates/partials/dtwin/_query_build.html`, `_build_more_actions.html`,
+    `_query_databricks_build.html`, `_query_insights.html`, `dtwin.html`,
+    `query-databricks-build.js`, `query-sync.js`, `query-analytics.js`,
+    `domain-runs.js`, `help_modal.html` — Build renamed Prepare; cache tab/buttons
+    removed from Prepare; `query-build-cache.js` removed.
+11. Tests: new `test_serve_page_contract.py`, `test_builder_shape_data_relation.py`,
+    cache-gating tests in `test_graph_access_search_cache_policy.py`, toggle-back
+    test in `test_serve_config.py`; obsolete table-build / adjacency /
+    cache-tab tests rewritten or removed; front contract tests pointed at the new
+    Serve partial and Prepare wording.
+12. Docs: `README.md`, `docs/user-guide.md`, `docs/architecture.md`,
+    `docs/backend.md`, `docs/advanced_features.md` (Prepare vs Serve model, new
+    menu locations).
+
+### Notes
+- New domains still default to the Lakebase serve backend (unchanged).
+- Serve → Lakehouse is virtual by default; the optional Delta copy replaces the
+  former build-time "Materialized Graph" mode.
+
+### Modified files
+See `git status` of the commit (back: graphdb, registry, objects; front: domain /
+dtwin templates and JS; tests; docs; changelog).
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13547 passed, 335 skipped,
+8 deselected, 1 xfailed, 0 failures (includes `tests/units/api/test_routes.py`,
+90 passed).
+
+## Prepare step label: "inferred-triples" → "overrides-triples" (2026-12-06)
+
+### Context
+The Prepare step that creates the `…_overrides` companion (user add/del rows plus
+derived triples) was still labelled "Preparing inferred-triples table".
+
+### Changes
+1. `src/back/core/graphdb/delta/BuildPipeline.py` — step description and progress
+   message now read "Preparing overrides-triples table" (step id unchanged).
+2. `tests/units/graphdb/delta/test_delta_build_pipeline.py` — expectation updated.
+
+### Modified files
+`BuildPipeline.py`, `test_delta_build_pipeline.py`.
+
+### Test result
+`pytest tests/units/graphdb tests/units/front`: all passed.
+
+## Explorer: automatic attributes of virtual entities + `…_virtual` view at Prepare (2026-12-06)
+
+### Context
+In the Explorer, the attributes of a virtual entity (an entity referenced from
+another context) had to be fetched with a button. They are now retrieved when the
+node is selected, and Prepare links the referenced entities of every source
+context in a read-only view that the Explorer reads first.
+
+### Changes
+1. `src/front/static/query/js/query-virtual-entity.js` — selecting a virtual node
+   retrieves its attributes automatically (once per page, never retried in a loop
+   after a failure); the button stays as Refresh / retry.
+2. `src/back/core/graphdb/delta/_table_naming.py`, `delta/materialize.py`,
+   `delta/Builder.py` — new `…_virtual` view: `virtual_view_fqn`,
+   `build_virtual_view_sql` (triples of the instances typed with a referenced class,
+   per source context, live over its `…_graph` view), `ensure_virtual_view`.
+3. `src/back/core/graphdb/delta/BuildPipeline.py` — new Prepare step *Linking
+   virtual entities* (skipped and stale view dropped when there is none; a failure
+   or a never-prepared source never fails Prepare).
+4. `src/back/objects/digitaltwin/node/VirtualEntityService.py` — `resolve_sources`
+   (groups virtual classes by source context, skips unreadable ones); attribute
+   reads use `…_virtual` first (the caller's role on the source is still checked)
+   and fall back to the source context.
+5. `src/back/objects/digitaltwin/TwinResolve.py`,
+   `src/api/routers/internal/dtwin.py`, `src/api/routers/digitaltwin.py`,
+   `src/back/objects/registry/schedule/build.py`,
+   `src/back/objects/digitaltwin/build/_databricks_triplestore_build.py` — the three
+   Prepare entry points (UI, API, schedule) resolve the sources and pass them to the
+   pipeline (`TwinResolve.detach_from_service` for scheduled runs).
+6. Tests: new `test_virtual_view_sql.py`; link-step, resolver and linked-read tests;
+   updated step list and Explorer UI contract.
+7. Docs: `docs/user-guide.md`, `docs/backend.md`, `help_modal.html`.
+
+### Modified files
+See `git status` of the commit.
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13566 passed, 335 skipped, 8 deselected, 1 xfailed, 0 failures.
+
+## Virtual attributes in the effective graph (business rules see real and virtual attributes)
+
+### Context
+Business rules (IF-THEN and SPARQL CONSTRUCT) read `…_graph`, which did not
+contain the attributes of virtual entities, so rules could not use them. The
+`…_virtual` view is now part of `…_graph` and `…_asserted`, and stays live
+(no materialization). Chosen with the user: virtual triples in both `_graph` and
+`_asserted`, live views.
+
+### Changes
+1. `src/back/core/graphdb/delta/materialize.py` — `build_union_view_sql` and
+   `build_asserted_view_sql` take a `virtual_fqn` and union `…_data`, `…_virtual`
+   and the overrides; `_virtual_branch` reads each source's `…_data` and
+   `…_overrides` directly (not its `…_graph`, to avoid view cycles between
+   contexts), matches the source class URI and the local one, excludes
+   `rdf:type`/`rdfs:label` and relationships, and validates relation names
+   (`SAFE_SQL_IDENT`); empty placeholder view (`build_virtual_placeholder_sql`,
+   `ensure_virtual_placeholder`); `ensure_graph_view` and `ensure_asserted_view`
+   take the virtual view.
+2. `src/back/core/graphdb/delta/BuildPipeline.py` — step order is now
+   `prepare, view, materialize, inferred, virtual, graph_view`; the link step
+   always creates `…_virtual` (placeholder when there is nothing to link) before
+   `…_graph` and `…_asserted` are created.
+3. `src/back/core/graphdb/delta/MaterializedStore.py` — lazily created companion
+   views pass the virtual view too.
+4. `src/back/objects/digitaltwin/node/VirtualEntityService.py` — `resolve_sources`
+   returns `data_fqn`, `overrides_fqn` and `class_uris` (source class URI first,
+   then the local one), built through `GraphDBFactory.get_builder` (no direct
+   import of the delta package outside `graphdb`).
+5. Tests: `tests/units/graphdb/delta/test_virtual_view_sql.py` (rewritten),
+   `test_delta_build_pipeline.py`, `test_delta_overrides.py`,
+   `test_delta_package.py`, `test_delta_flat_store.py`,
+   `tests/units/dtwin/test_virtual_entity_service.py`.
+6. Docs: `docs/backend.md` (`_graph`, `_asserted`, `_virtual` rows),
+   `docs/user-guide.md` (virtual entities), `docs/architecture.md` (virtual
+   entities section), `help_modal.html` (Explorer and troubleshooting text).
+
+### Consequences to be aware of
+- Triple counts, analytics and data-quality scoring over `…_asserted` now include
+  virtual attributes.
+- The Lakebase/Neo4j serve pivot (`…_served`) includes them as asserted triples.
+- The build principal needs read grants on the source's `…_data` and
+  `…_overrides`; without them the link step warns and the attributes are absent.
+- Chaining is not supported: a source's own virtual attributes are not propagated.
+- The view is pinned to the source versions resolved at Prepare; a version change
+  of the source requires a re-Prepare.
+
+### Modified files
+- `src/back/core/graphdb/delta/materialize.py`
+- `src/back/core/graphdb/delta/BuildPipeline.py`
+- `src/back/core/graphdb/delta/MaterializedStore.py`
+- `src/back/objects/digitaltwin/node/VirtualEntityService.py`
+- `tests/units/graphdb/delta/test_virtual_view_sql.py`
+- `tests/units/graphdb/delta/test_delta_build_pipeline.py`
+- `tests/units/graphdb/delta/test_delta_overrides.py`
+- `tests/units/graphdb/delta/test_delta_package.py`
+- `tests/units/graphdb/delta/test_delta_flat_store.py`
+- `tests/units/dtwin/test_virtual_entity_service.py`
+- `docs/backend.md`, `docs/user-guide.md`, `docs/architecture.md`
+- `src/front/templates/partials/layout/help_modal.html`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13576 passed,
+335 skipped, 8 deselected, 1 xfailed, 0 failures.
+
+## Business rules read virtual attributes live and never write them; virtual-to-virtual relations in `…_virtual` (2026-12-06)
+
+### Context
+Business rules must see the attributes of every entity they involve, including
+virtual (reference) entities, but must never modify them. Attributes are read
+live from the source context at each edit, validation and run, nothing stored.
+The `…_virtual` view also links relations whose two ends are virtual entities
+(`both_virtual` choice), so the prepared view holds the full picture.
+
+### Changes
+1. `src/back/objects/ontology/EntityImport.py` — `reference_source_domains`,
+   `with_virtual_attributes` and `_reference_attributes` copy the source
+   attributes of each reference class into the rule ontology (flagged
+   `virtual: True`, `fromContext`), keeping the source URI.
+2. `src/back/objects/digitaltwin/node/VirtualEntityService.py` — `resolve_sources`
+   emits `data_ns` (namespace of the local data, used to align predicates);
+   new `load_source_ontologies` and `rule_ontology` build the live augmented
+   ontology the rules read.
+3. `src/api/routers/internal/ontology.py` — `get-loaded-ontology?rules=true`
+   returns the augmented ontology; `_virtual_class_names`, `_virtual_rule_errors`
+   and `_validate_business_rule(..., virtual_classes)` reject rules that write to
+   a virtual class or attribute; `count_sparql_removal` and the rule suggestion
+   acceptance use the rule ontology.
+4. `src/back/objects/ontology/Rules.py` — write-only validation:
+   `virtual_class_names`, `virtual_write_errors`, `_if_then_write_errors`,
+   `_sparql_write_errors` (replaces the former read rejection).
+5. `src/back/objects/ontology/Ontology.py` — facade `virtual_class_names` and
+   `virtual_write_errors`.
+6. `src/back/core/reasoning/virtual_guard.py` (new) — `virtual_prefixes`,
+   `is_virtual_iri`, `not_virtual_sql`, `drop_virtual_rows`.
+7. `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py` —
+   `_virtual_guard_filters` adds a `NOT` guard on every bound consequent variable
+   in materialization and inference SQL (prefixes from `params["virtual_prefixes"]`);
+   the focus filter is appended in one statement to stay within the size budget.
+8. `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py` — rule context carries
+   `virtual_prefixes`.
+9. `src/back/core/reasoning/ReasoningService.py` — `rule_ontology` keyword;
+   `_guard_result` drops virtual rows from inferred and removed triples in both
+   phases.
+10. `src/back/objects/intelligence/Reasoning.py`, `src/back/objects/intelligence/Runner.py`
+    (`Runner._rule_ontology`), `src/back/objects/digitaltwin/TwinBackgroundTasks.py`
+    (`_reasoning_service`), `src/back/objects/digitaltwin/node/NodeBusinessRuleService.py`
+    — pass the rule ontology to live and sandbox reasoning.
+11. `src/back/core/graphdb/delta/materialize.py` — `_virtual_branch` adds a relation
+    branch for relations whose subject and object are both virtual in the source
+    (anti-joined on the target's own `…_data`); `build_virtual_view_sql` and
+    `ensure_virtual_view` take `own_data_fqn`.
+12. `src/back/core/graphdb/delta/BuildPipeline.py` — `_link_virtual_entities`
+    passes the local data table to `ensure_virtual_view`.
+13. `src/front/static/ontology/js/ontology-if-then.js` — rule editor fetches the
+    augmented ontology (`_fetchRuleOntology`); virtual entities are readable in
+    conditions, `_assignmentSubjects()` excludes them as assignment targets.
+14. Docs: `docs/user-guide.md` (virtual entities, read-only rules, relations),
+    `docs/architecture.md` (live augmentation, two-layer write guard, relation
+    branch), `docs/backend.md` (`…_virtual` row), `help_modal.html` (Explorer text).
+
+### Known limitations
+- Relations between virtual entities of two different source contexts are not
+  linked into `…_virtual`.
+- The DQ path (`SqlQualityChecks`) does not see virtual attributes.
+- A rule's in-run removal subquery can still hide virtual triples from later rules
+  of the same run; persisted writes are guarded.
+- The build principal needs read grants on each source's `…_data` and `…_overrides`.
+
+### Modified files
+- `src/api/routers/internal/ontology.py`
+- `src/back/core/graphdb/delta/BuildPipeline.py`
+- `src/back/core/graphdb/delta/materialize.py`
+- `src/back/core/reasoning/ReasoningService.py`
+- `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`
+- `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py`
+- `src/back/core/reasoning/virtual_guard.py` (new)
+- `src/back/objects/digitaltwin/TwinBackgroundTasks.py`
+- `src/back/objects/digitaltwin/node/NodeBusinessRuleService.py`
+- `src/back/objects/digitaltwin/node/VirtualEntityService.py`
+- `src/back/objects/intelligence/Reasoning.py`
+- `src/back/objects/intelligence/Runner.py`
+- `src/back/objects/ontology/EntityImport.py`
+- `src/back/objects/ontology/Ontology.py`
+- `src/back/objects/ontology/Rules.py`
+- `src/front/static/ontology/js/ontology-if-then.js`
+- `src/front/templates/partials/layout/help_modal.html`
+- `docs/architecture.md`, `docs/backend.md`, `docs/user-guide.md`
+- `tests/units/api/test_rules_virtual_routes.py`
+- `tests/units/dtwin/test_entity_business_rules.py`
+- `tests/units/dtwin/test_virtual_entity_service.py`
+- `tests/units/front/test_if_then_attribute_conditions.py`
+- `tests/units/graphdb/delta/test_delta_build_pipeline.py`
+- `tests/units/graphdb/delta/test_virtual_view_sql.py`
+- `tests/units/ontology/test_rules_virtual_attributes.py`
+- `tests/units/ontology/test_virtual_attributes_for_rules.py` (new)
+- `tests/units/reasoning/test_virtual_guard.py` (new)
+- `tests/units/simulation/test_simulation_runner_api.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13607 passed,
+335 skipped, 8 deselected, 1 xfailed, 0 failures. Architecture size budget and
+import-boundary tests green.
+
+## Business rules may link or unlink a virtual entity through a relationship (2026-12-06)
+
+### Context
+Saving a rule whose THEN part was `owns(?x, ?z)` (with `?x` a virtual `Customer`)
+failed with "would change the virtual entity 'Customer'". A relationship is
+mapped and stored in this context, so it does not change the virtual entity in
+its source. Only its type and attributes are protected.
+
+### Changes
+1. `src/back/core/reasoning/virtual_guard.py` — `relationship_names(ontology)`
+   (object properties, lowercased), `is_relationship_iri`; `drop_virtual_rows`
+   keeps rows whose predicate is a relationship.
+2. `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py` —
+   `_virtual_guard_filters` ignores the arguments of relationship atoms
+   (`params["relationship_names"]`).
+3. `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py`,
+   `src/back/core/reasoning/ReasoningService.py` — pass the relationship names to
+   the SQL guard and to `_guard_result`.
+4. `src/back/objects/ontology/Rules.py`, `Ontology.py` — `virtual_write_errors`
+   takes `relationships`; IF-THEN and SPARQL write checks skip relationship
+   atoms. Membership and attribute writes stay refused.
+5. `src/api/routers/internal/ontology.py` — `_relationship_names(domain)` is
+   passed to every validation call site (save, import, accept, validate).
+6. Docs: `docs/user-guide.md`, `docs/architecture.md`, `docs/backend.md`,
+   `help_modal.html`.
+
+### Modified files
+- `src/back/core/reasoning/virtual_guard.py`
+- `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`
+- `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py`
+- `src/back/core/reasoning/ReasoningService.py`
+- `src/back/objects/ontology/Rules.py`, `src/back/objects/ontology/Ontology.py`
+- `src/api/routers/internal/ontology.py`
+- `docs/user-guide.md`, `docs/architecture.md`, `docs/backend.md`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/ontology/test_rules_virtual_attributes.py`
+- `tests/units/reasoning/test_virtual_guard.py`
+- `tests/units/api/test_rules_virtual_routes.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13621 passed,
+335 skipped, 8 deselected, 1 xfailed, 0 failures. Size budget and import-boundary
+tests green.
+
+## Virtual entities are read from the source version they were imported from (2026-12-06)
+
+### Context
+Importing an entity from another context stored the source version on the
+imported entity (`importedFrom.version`), but every later read reloaded the
+latest version of the source context, and the import itself silently took the
+latest version. The version is now chosen at import, kept on each entity, and
+always used: the catalog, the import, the source view, attribute inheritance,
+business-rule attributes and the stale-snapshot check all read that exact
+version. A pinned version that cannot be read is reported, never replaced by
+another one.
+
+Known limit: the instance triples of a virtual entity still come from the
+source context's graph (one graph per context, not per version). The pinned
+version governs the definitions (classes, attributes, IRIs, snapshot) and the
+registry read.
+
+### Changes
+1. `src/back/objects/registry/read_version_selection.py` — `load_pinned_ontology(svc, folder, version)`:
+   reads exactly one version, no fallback to the latest.
+2. `src/back/objects/ontology/EntityImport.py` — `EntityImport.pin_of(cls)`; sources
+   are keyed by `(context, version)`; `virtual_parent_pins` and `reference_pins`
+   replace `virtual_parent_domains` / `reference_source_domains`; attribute
+   inheritance, business-rule attributes, `snapshot_warnings` and `_stale_detail`
+   use the pins. Messages name the version.
+3. `src/back/objects/digitaltwin/node/VirtualEntityService.py` —
+   `load_source_ontologies(domain, settings, pins)` reads each pinned version;
+   `rule_ontology` uses the reference pins.
+4. `src/api/routers/internal/ontology.py` — `_load_source_ontology(..., version)`
+   requires a version; new `GET /ontology/entity-import/domains/{domain}/versions`;
+   the catalog takes `?version=`; `POST /ontology/entity-import` requires
+   `version`; `source-entity` reads the pinned version; `_with_virtual_inheritance`
+   uses the pins. A legacy link without a stored version is reported as unreadable.
+5. `src/api/routers/internal/mapping.py` — `_reference_snapshot_rows` checks each pinned version.
+6. `src/front/templates/partials/ontology/_ontology_entity_import_modal.html` — version
+   select after the context select.
+7. `src/front/static/ontology/js/ontology-entity-import.js` — `loadVersions` lists the
+   versions and preselects the latest (`setVersionOptions`), then `loadCatalog(version)`;
+   the version is sent on import and shown in the virtual note.
+8. `src/front/static/ontology/js/ontology-shared-panels.js` — `_virtualOrigin(cls)`:
+   the virtual notice shows `<context> v<version>`.
+9. `docs/user-guide.md` — import steps and feature list describe the version choice.
+
+### Modified files
+- `src/back/objects/registry/read_version_selection.py`
+- `src/back/objects/ontology/EntityImport.py`
+- `src/back/objects/digitaltwin/node/VirtualEntityService.py`
+- `src/api/routers/internal/ontology.py`
+- `src/api/routers/internal/mapping.py`
+- `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `docs/user-guide.md`
+- `tests/units/ontology/test_entity_import.py`
+- `tests/units/ontology/test_virtual_attributes_for_rules.py`
+- `tests/units/ontology/test_virtual_entity_ontology_checks.py`
+- `tests/units/api/test_entity_import_routes.py`
+- `tests/units/api/test_virtual_entity_source_view_endpoint.py`
+- `tests/units/api/test_mapping_reference_snapshots.py`
+- `tests/units/front/test_entity_import_ui.py`
+- `tests/units/registry/test_pinned_ontology.py` (new)
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13638 passed, 335 skipped,
+8 deselected, 1 xfailed, 0 failures.
+
+## Explorer shows and opens the pinned version of a virtual entity's context (2026-12-06)
+
+### Context
+The Explorer side panel of a virtual entity named its context but not the version
+it is pinned to. "Open in <context>" went through `/resolve`, which loaded the
+context's default version and ignored the version, and it only switched when the
+context name differed: the same context at another version was never opened.
+
+### Changes
+1. `src/back/objects/domain/Domain.py` — `_switch_domain_if_needed_for_resolve(target, version)`
+   reloads the context when the loaded version differs from the requested one
+   (`load_domain_from_uc(svc, target, version)`); `resolve_entity_uri_redirect(..., version)`
+   forwards the version only with an explicit domain hint (bridge lookups ignore it).
+2. `src/front/routes/resolve.py` — `/resolve?uri=…&domain=…&version=…` and
+   `/resolve/{uri}` accept `version`.
+3. `src/front/static/query/js/query-loaders.js` — `classInfo.sourceVersion` from `importedFrom.version`.
+4. `src/front/static/query/js/query-sigmagraph.js` — `_sourceContextUrl(uri, domain, version)`;
+   the side panel's Context block shows the **Version** and an **Open <context> v<version>**
+   button; the node menu entry is **Open in <context> v<version>** and uses the same URL.
+5. `docs/user-guide.md` — Explorer and Studio virtual-entity sections describe the pinned
+   version (the Studio panel reads the pinned version, not the latest).
+
+### Modified files
+- `src/back/objects/domain/Domain.py`
+- `src/front/routes/resolve.py`
+- `src/front/static/query/js/query-loaders.js`
+- `src/front/static/query/js/query-sigmagraph.js`
+- `docs/user-guide.md`
+- `tests/units/domain/test_bridge_resolve_navbar.py`
+- `tests/units/front/test_virtual_entity_context_menu.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13645 passed, 335 skipped,
+8 deselected, 1 xfailed, 0 failures.
+
+## Explorer: groups start expanded; `…_virtual` reads each source once (Graph expansion timeouts) (2026-12-06)
+
+### Context
+1. Explorer opened with every ontology group collapsed; groups now start expanded.
+2. Explorer search then expansion failed ("Graph expansion failed", 502 after a
+   60 s statement timeout). Without the search cache, the seeded BFS references
+   `…_graph` three times per level, and every reference re-evaluated
+   `…_virtual`, which scanned the source graph five times and the whole local
+   `…_data` once (anti-join). Measured on the `finance` context (depth 2): 44 s
+   through `…_graph` versus 6.9 s without `…_virtual`.
+
+### Changes
+1. `src/front/static/query/js/query-sigmagraph.js` — `_loadGroups` no longer
+   collapses every group on first load.
+2. `src/back/core/graphdb/delta/materialize.py` — `_virtual_branch` reads the
+   source once when `instance_prefixes` are known: subjects (and relation
+   objects) are matched by IRI prefix with an exact `SUBSTRING` compare
+   (`_prefix_match`) instead of joining their `rdf:type`; the typed join stays as
+   the fallback for snapshots without instance base or segment. The anti-join on
+   the local `…_data` is removed (`own_data_fqn` dropped from
+   `build_virtual_view_sql` and `ensure_virtual_view`).
+3. `src/back/core/graphdb/delta/BuildPipeline.py` — `_link_virtual_entities`
+   calls `ensure_virtual_view` without the local data table.
+4. `src/back/objects/digitaltwin/node/VirtualEntityService.py` —
+   `resolve_sources` emits `instance_prefixes` per source
+   (`{instance_base}{segment}/` from `importedFrom`).
+5. Docs: `docs/user-guide.md` (Explorer groups start expanded),
+   `docs/architecture.md` (single-read `…_virtual`, fallback, duplicate caveat).
+
+### Measurements (warehouse, `finance` context, seed `CUST0000132`, depth 2)
+- New `…_virtual` SELECT: same 4152 rows as the current view (`EXCEPT ALL` = 0).
+- BFS expansion: 35.8 s with the current view, 10.1 s with the new one.
+
+### Known limitation
+A relation that this context also maps between the same two virtual entities
+appears twice in `…_graph` (the anti-join was the cost driver).
+
+### Modified files
+- `src/front/static/query/js/query-sigmagraph.js`
+- `src/back/core/graphdb/delta/materialize.py`
+- `src/back/core/graphdb/delta/BuildPipeline.py`
+- `src/back/objects/digitaltwin/node/VirtualEntityService.py` (`resolve_sources` only)
+- `docs/user-guide.md`, `docs/architecture.md`
+- `tests/units/front/test_explorer_groups_default.py` (new)
+- `tests/units/graphdb/delta/test_virtual_view_sql.py`
+- `tests/units/graphdb/delta/test_delta_build_pipeline.py`
+- `tests/units/dtwin/test_virtual_entity_service.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario" -p no:cacheprovider`: 13638 passed,
+335 skipped, 8 deselected, 1 xfailed, 0 failures (run on the worktree, which also
+holds unrelated uncommitted work).

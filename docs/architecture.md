@@ -602,7 +602,7 @@ form-based panels.
 | Piece | File | Role |
 |-------|------|------|
 | Canvas | `src/front/static/ontology/js/ontology-map.js`, `src/front/static/ontology/css/ontology-map.css` | `initOntologyMap()` draws entities (nodes), relationships and inheritance links; zoom, pan, auto-layout, dot grid, entity search, multi-select, context menus |
-| Template | `src/front/templates/partials/ontology/_ontology_map.html` | Toolbar (Business View filter, groups, zoom/layout, Select, search, **Import entity**, icons, assistant, discussion), canvas container, floating AI Assistant |
+| Template | `src/front/templates/partials/ontology/_ontology_map.html` | Toolbar (Business View filter, groups, zoom/layout, Select, search, **+ Entity**, icons, assistant, discussion), canvas container, floating AI Assistant |
 | Groups | `src/front/static/ontology/js/ontology-groups.js`, `partials/ontology/_ontology_groups.html` | Group create/edit modal opened from the Studio toolbar or right-click menu (`/ontology/groups/list`, `/save`, `/members`, `/delete`) |
 | Entity import | `src/front/static/ontology/js/ontology-entity-import.js`, `partials/ontology/_ontology_entity_import_modal.html` | Copy or link entities from another context (see [Virtual entities](#virtual-entities-reference-classes)) |
 | Shared state | `src/front/static/global/js/ontology-core.js`, `ontology-persistence.js` | `saveConfigToSession()` (`POST /ontology/save`) and the registry auto-save (`POST /domain/save-to-uc`) |
@@ -782,8 +782,56 @@ to the source context at read time — never stored — labelled
 suppresses it. `class_bridge_entries` (UI `/dtwin/classes`) and
 `bridges_for_entity` (node context) append it; `follow_bridges` seeds the
 target traversal on `subject = instance_iri` instead of a substring match.
+
+**Inherited bridges.** A reference class also shows the bridges its source
+context declared on the same class (the entity is the same real-world thing),
+at read time and never stored. `NodeBridgeRegistry` reads them from the
+registry (`RegistryService.list_all_bridges(domains)`, which reads only the
+source contexts the reference classes name, each at its latest **PUBLISHED**
+version, falling back to its latest version) and merges them
+through `class_bridge_entries` / `bridges_for_entity`; an authored bridge to the
+same (domain, class) wins. A bridge pointing back at the current context is
+skipped. The Explorer loads them from `GET /ontology/bridges/inherited`. The
+registry read is skipped when the context policy disables bridges, and any
+failure degrades to "no inherited bridges".
+
 `VirtualEntityService` (`GET /dtwin/nodes/virtual-entity-attributes`) reads a
-virtual entity's literal attributes from the source graph on demand.
+virtual entity's literal attributes on demand: from the context's `…_virtual`
+view when it exists, else from the source context.
+
+**Virtual attributes in the effective graph.** Prepare builds
+`…_virtual` (`materialize.build_virtual_view_sql`): for each source context, the
+literal triples of the instances typed with a referenced class, read from the
+source's `…_data` and `…_overrides` (not its `…_graph`, which would make mutually
+referencing contexts a view cycle). `…_graph` and `…_asserted` are unions over
+`…_data`, `…_virtual` and the overrides, so business rules, analytics and
+counts see the virtual attributes. Relations whose two ends are virtual
+entities of the same source context are part of `…_virtual` too (one branch
+per source); relations spanning two source contexts are not. Every Explorer
+hop and rule scan re-reads the view, so each source is read **once**: the
+referenced instances are recognised by their IRI prefix (`instance_prefixes`,
+`{instance_base}{segment}/` from the `importedFrom` snapshot, compared with
+`SUBSTRING`), not by joining their `rdf:type`. A snapshot without instance base
+or segment falls back to the typed join. A relation that this context also
+maps between the same two virtual entities appears twice in the union.
+
+**Business rules are read-only on virtual data (type and attributes).** The rule engine works on a
+live-augmented ontology (`VirtualEntityService.rule_ontology`, served to the
+UI by `get-loaded-ontology?rules=true`), so conditions can test virtual
+attributes. Writes are refused twice: authoring validation
+(`Rules.virtual_write_errors`) rejects a rule whose consequent targets a
+virtual class or attribute, and at run time the flat-SQL backend adds a
+`NOT` guard on every bound consequent variable
+(`virtual_guard.not_virtual_sql`, `ShaclFlatSqlBackend._virtual_guard_filters`)
+while `ReasoningService._guard_result` drops any collected triple whose
+subject is virtual. Relationships are exempt, in the validation and in
+both guards (`virtual_guard.relationship_names`, object properties only): a
+relationship triple is stored in this context, so a rule may link or unlink a
+virtual entity. The prefixes come from the snapshot stored in `importedFrom`
+(instance base and segment), so the guard never reads a registry at run time. Consequences: a source's own virtual
+attributes are not chained into another context; the build principal needs
+read grants on the source's `…_data` and `…_overrides`; and the view is pinned
+to the source versions resolved at Prepare.
 
 **Mapping guards** (`src/back/objects/ontology/ReferenceClass.py`):
 `ReferenceClass.refuse_entity_mapping` rejects an entity mapping on a
@@ -850,7 +898,7 @@ Long-running operations use the **TaskManager** pattern (`src/back/core/task_man
 |-----------|-------------|-------------|
 | `triplestore_sync` | Knowledge Graph → Build | Generates and writes triples to Delta and the domain's configured Graph DB engine ([Lakebase](https://docs.databricks.com/aws/en/oltp/), Delta, or Neo4j) |
 | `quality_checks` | Knowledge Graph → Quality | Runs all quality checks sequentially with per-check progress |
-| `auto_assign` | Graph → Management → Mapping → Auto-Map (modal) | Batch-maps entities and relationships via LLM; splits large jobs into chunks of `AUTO_ASSIGN_CHUNK_SIZE` with cooldown between chunks to avoid rate limits |
+| `auto_assign` | Graph → Management → Prepare → Mapping / Status → Auto-Map (modal) | Batch-maps entities and relationships via LLM; splits large jobs into chunks of `AUTO_ASSIGN_CHUNK_SIZE` with cooldown between chunks to avoid rate limits |
 **How it works:**
 1. Frontend sends a `POST` to start the task; backend creates a `TaskManager` task and spawns a `threading.Thread`
 2. Frontend stores the `task_id` in `sessionStorage` and polls `/tasks/{task_id}` for progress
@@ -1120,10 +1168,35 @@ surface exposes ontology information only.
 
 ### Backend capability and object lifecycle
 
-Build always creates the Unity Catalog triple-store family in the registry
-`catalog.schema`. The Graph DB then either *is* those objects (Lakehouse) or
-*mirrors* them (Lakebase, Neo4j). **Copy** below means a physical snapshot of
-rows; **no copy** means a VIEW that re-reads the source on each query.
+#### Build plane and serve plane
+
+Two planes with distinct responsibilities:
+
+- **Build plane (always the Lakehouse).** Authoring and compute — DRAFT and
+  IN-REVIEW versions, reasoning, cohorts, communities, simulations — always run
+  on the Unity Catalog triple-store family in the registry `catalog.schema`.
+  The Builder only picks the shape: `build_mode` = `table` (materialized),
+  `view` (virtual, no copy) or `none` (ontology only, no graph).
+- **Serve plane (read-only, at Publication).** A PUBLISHED version is served
+  from `serve_config.backend` = `lakehouse` (in place, default), `lakebase`,
+  `neo4j` or `none`, with non-secret per-backend overrides (secret-bearing
+  keys are rejected). Lakebase and Neo4j are projected from a `…_served`
+  pivot Delta table by `ServePipeline`; the Lakehouse backend serves in place.
+
+`GraphDBFactory` routes each call: writes and authoring reads use
+`get_build_store`; only a PUBLISHED version that is *online* on Lakebase or
+Neo4j reads through `get_serve_store`. Governance `status`
+(DRAFT → IN-REVIEW → PUBLISHED) is independent of `serve_status`
+(`not_served | serving | online | failed`). A version becomes PUBLISHED only
+after a successful Serve; on failure it stays IN-REVIEW with its sign-offs and
+the Builder retries. A failed *refresh* of an online version keeps it `online`
+and records the error. The legacy `graph_backend`, `lakehouse_materialization`
+and `neo4j_connection` keys are normalized into `build_mode` / `serve_config`
+and kept in sync.
+
+**Copy** below means a physical snapshot of rows; **no copy** means a VIEW that
+re-reads the source on each query. The Lakebase / Neo4j columns describe the
+serve-side projection of a published version.
 
 | Capability | Lakehouse · Materialized Graph | Lakehouse · Virtual Graph (no copy) | Lakebase · `app_managed` | Lakebase · `managed_synced` | Neo4j |
 |------------|--------------------------|-----------------------------------------|--------------------------|-----------------------------|-------|
@@ -1146,7 +1219,7 @@ rows; **no copy** means a VIEW that re-reads the source on each query.
    rows. Lakehouse `table`, Lakebase, and Neo4j all freeze mapped triples
    (Lakebase and Neo4j freeze them twice: UC `_data` plus the engine store).
 2. **Overrides** — always stored (Delta `_overrides`, Lakebase
-   `__overrides`, Neo4j journal). User edits and derived triples have no live
+   `__overrides`). User edits and derived triples have no live
    source to view over.
 3. **Graph indexes** — always stored tables when the backend supports them,
    even in Lakehouse views-only. Traversal and Preview never re-walk the
@@ -1181,14 +1254,14 @@ source tables
 
 **Why both a VIEW and `_data`?** The R2RML view is the definition of “what the mapping says.” Analytics and heavy jobs need a fixed Delta table they can scan reliably (and identically across Lakehouse, Lakebase, and Neo4j backends). `_data` is that freeze. `_graph` then layers the overrides on top for interactive reads without copying them into the mapped snapshot.
 
-**Materialization modes** are a per-domain Lakehouse setting (`info['lakehouse_materialization']`, resolved by `GraphDBFactory.resolve_lakehouse_materialization`, applied by `materialize.apply_data_relation`):
+**Prepare vs Serve.** Preparing the graph (**Knowledge Graph → Prepare**, formerly *Build*) is always virtual: `_data` is a pass-through view over the gateway, so every read re-executes the mapping SQL against the source tables and always sees live data, and the Lakehouse//RT query warehouse is used when configured. The only place a Delta copy of `_data` is made is **Lakehouse serving** (**Context Backend**), through the `materialization` serve override (`GraphDBFactory.resolve_serve_materialization`, applied by `Builder.shape_data_relation` → `materialize.apply_data_relation`):
 
-- `view` (new-domain default, **Context → Configuration → Backend → Access type**) — no copy at all. `_data` is a view over the gateway, so every read re-executes the mapping SQL against the source tables and always sees live data. Builds only run DDL, and `OPTIMIZE` is skipped since there is nothing to compact.
-- `table` — CTAS + `OPTIMIZE`. One copy of the triples; reads are a single clustered Delta scan. A missing or unrecognised value still normalises to `table` so Lakehouse domains created before the option existed keep their copy.
+- `view` (default) — no copy at all; a published version keeps reading the live mapping.
+- `table` — CTAS + `OPTIMIZE` at publish / *Refresh serve*. One copy of the triples; reads are a single clustered Delta scan. The Lakehouse is served from the copy only once the version is PUBLISHED and online (`resolve_lakehouse_materialization` returns the *effective* shape).
 
-Lakebase and Neo4j domains always get the table: the resolver returns `table` for any backend other than `databricks`, because their own graph is not what the analytics job reads.
+Lakebase and Neo4j serving never copy `_data`: the resolver returns `view` for any backend other than `databricks`, and the analytics job reads the prepared virtual graph.
 
-Switching a domain between modes needs the stale relation of the other kind dropped first — Databricks refuses to replace a TABLE with a VIEW and vice versa — so `apply_data_relation` issues that cross-drop before creating either.
+Switching a published version between the two shapes needs the stale relation of the other kind dropped first — Databricks refuses to replace a TABLE with a VIEW and vice versa — so `apply_data_relation` issues that cross-drop before creating either.
 
 **Analytics outputs** (node metrics, `_summary`, `_type_profiles`, …) are a separate family written by the Lakeflow analytics job. They *read* `_data`; they are not part of the graph store. For a view-only domain the job cannot scan `_data` directly — its iterative BFS would re-derive the mapping on every pass — so `JobMetrics.analytics_snapshot` materialises a disposable `…_analytics` table for the run and drops it in a `finally`. A leftover from a run that died is grouped with its domain in Settings → Lakehouse for purging.
 
@@ -1238,6 +1311,10 @@ subject whose `rdf:type` changed; the result is identical to a full rebuild. A
 full rebuild still runs when the cache was not `ready` before the write, when a
 companion table is missing, when more than `SCOPED_CACHE_REFRESH_MAX_TRIPLES`
 (50 000) triples changed, and on the Lakehouse engine (no scoped path yet).
+On a version that is not served (any status other than `PUBLISHED`) nothing is
+refreshed: reads bypass the companions until Serve, which rebuilds them, so the
+write only marks the cache `pending_refresh`
+(`SearchCachePolicy.graph_cache_served`).
 Build, scheduled builds, Purge inferences, cohorts and communities rebuild fully.
 
 > Lakehouse `_adj_out`, `_adj_in`, `_entity_search`, and `_props` are replaced
@@ -1481,13 +1558,12 @@ over the mapped `…_data` snapshot. Graphless domains redirect to Context.
 
 ### Isolation guarantees
 
-`SimulationStore` (a `FlatStore` subclass) resolves every
-table name to the sandbox itself — no `_sync` / `__overrides` / union-view trio — and
-raises `ValidationError` for any name without the `__sim_` marker, on reads,
-writes, DDL and generated SQL (`_sql_relation`). Purge, synced bulk load and
-adjacency rebuilds are refused. The live store is only used for the scope read
-and as the read-only source of the seed copy. Deleting a simulation drops its
-sandbox table.
+Simulations always run on the **Lakehouse build store** (Delta), never on a
+Lakebase or Neo4j serve store: `Sandbox` only accepts a Delta store and raises
+`ValidationError` otherwise. The sandbox store only ever writes the
+`__sim_` table and its companions.
+The live graph is only used for the scope read and as the read-only source of
+the seed copy. Deleting a simulation drops its sandbox table.
 
 ### Persistence and API
 
@@ -1543,7 +1619,7 @@ and projects it into a capped `{nodes, edges, summary}` payload.
 | `src/back/objects/intelligence/CompareGraph.py` | Sandbox-vs-live triple diff projected as a capped node/edge graph |
 | `src/back/objects/intelligence/Runner.py` | Background run: scope → seed → patch → reason → diff → persist |
 | `src/back/objects/intelligence/Sandbox.py` | Sandbox lifecycle and patch semantics |
-| `src/back/core/graphdb/lakebase/SimulationStore.py` | Sandbox-pinned Lakebase store with the write-target guard |
+| `src/back/core/graphdb/delta/Simulation.py` | Vends the sandbox-pinned `MaterializedStore` (Delta) |
 | `src/back/objects/registry/store/lakebase/Simulations.py` | `simulations` / `simulation_runs` registry mixin |
 | `src/api/routers/internal/simulation.py` | Internal JSON API |
 | `src/api/routers/simulation.py` | Public `/api/v1/simulations` CRUD + run |
@@ -2126,7 +2202,7 @@ OntoBricks provides a stateless REST API at `/api/v1/` for external applications
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/v1/domains` | GET | List registry domains with ≥1 version, configured backend, and graph availability |
+| `/api/v1/domains` | GET | List registry domains with ≥1 version, configured backend, and graph availability. `?published_only=true` keeps only the domains with a PUBLISHED version (the MCP surface) and reports its `published_version` |
 | `/api/v1/domain/versions` | GET | List versions for a named domain |
 | `/api/v1/domain/design-status` | GET | Design status (ontology, metadata, mapping readiness) |
 | `/api/v1/domain/ontology` | GET | Get domain OWL ontology (Turtle) |
@@ -2848,7 +2924,7 @@ and the engine that ultimately runs (column **Engine**).
 
 | UI Feature | JS file | Endpoint(s) | Wrapper | Engine |
 |---|---|---|---|---|
-| Mapping designer / manual mapping | `mapping-design.js`, `mapping-manual.js` (hosted on `/dtwin/?section=design|manual`) | `/mapping/...` | REST | `R2RMLGenerator` |
+| Mapping designer / manual mapping | `mapping-design.js`, `mapping-manual.js` (hosted on `/dtwin/?section=sync&tab=visual|list`) | `/mapping/...` | REST | `R2RMLGenerator` |
 | Auto-Map (LLM) | `mapping-autoassign.js`, agent `AutoAssignment` | `/mapping/auto-assign/...` | REST → LLM | Databricks AI Gateway or FM API; agent samples UC tables via Spark SQL and preloads the same ready parsed-document corpus as Generate |
 | Diagnostics | `mapping-diagnostics.js` | `/mapping/diagnostics/*` | REST | Python validator |
 | Source schema drift | `mapping-design.js`, `mapping-diagnostics.js` | `GET /mapping/schema-drift` | REST | One `DESCRIBE` per distinct source table via `UnityCatalog.get_table_columns` |
@@ -2869,15 +2945,20 @@ storage.
 | **Query → SPARQL playground** | `query-execute.js` | `POST /dtwin/execute` | **SPARQL** | `SparqlTranslator` → **Spark SQL** on the SQL Warehouse (Delta view); read-only safety gate blocks update verbs |
 | **GraphQL** | `query-graphql.js` | `GET /graphql/{domain}/schema`, `POST /graphql/{domain}`, `GET /graphql/settings/depth` | **GraphQL** | Schema generated from OWL; resolvers call `DomainQueryService` → SPARQL → **Spark SQL** |
 | **Graph Chat** | `query-chat.js`, agent `agent_dtwin_chat` | `POST /dtwin/assistant/chat`, `GET/DELETE /dtwin/assistant/history` | REST → LLM tool-calling | LLM calls REST + GraphQL + SPARQL tools (see §6) |
-| **Build** (materialize triple store) | `query-sync.js` | `POST /dtwin/sync/start`, `POST /dtwin/sync/load` | REST | `_BuildPipeline` runs the R2RML SQL on the Warehouse (Delta `CREATE OR REPLACE VIEW`) and streams the rows into the active Graph DB engine via `bulk_insert_iter` (`COPY FROM STDIN` on Lakebase) |
+| **Build** (materialize triple store) | `query-sync.js` | `POST /dtwin/sync/start`, `POST /dtwin/sync/load` | REST | `BuildPipeline` (Delta) runs the R2RML SQL on the Warehouse (`CREATE OR REPLACE VIEW`) and materializes the Lakehouse graph (`table`) or leaves it as a pass-through view (`view`); a later **Serve** step projects the published graph to Lakebase or Neo4j |
 | **Data Quality** (SHACL execution) | `query-dataquality.js` | `POST /dtwin/dataquality/start`, `POST /dtwin/dataquality/execute` | REST | `SHACLService` translates shapes to **SQL** SELECTs that find violations |
-| **Inference (Reasoning)** | `query-reasoning.js`, `query-purge-inferences.js` | `POST /dtwin/reasoning/start`, `POST /dtwin/reasoning/materialize`, `GET/DELETE /dtwin/reasoning/inferred` | REST | `ReasoningService`: OWL-RL closure (rdflib) **+** IF-THEN rules compiled to **SQL** (Spark SQL on Delta, Postgres SQL on Lakebase) **or** `SPARQLRuleEngine`; GET counts the generated companion shared by reasoning and cohorts, while DELETE truncates only that companion. On [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), companion DDL/DML (CREATE, INSERT, TRUNCATE, OPTIMIZE, graph-index rebuild) uses INLINE Statement Execution — the same path as graph reads — because Apps cannot open a Thrift SQL session. |
+| **Inference (Reasoning)** | `query-reasoning.js`, `query-purge-inferences.js` | `POST /dtwin/reasoning/start`, `POST /dtwin/reasoning/materialize`, `GET/DELETE /dtwin/reasoning/inferred` | REST | `ReasoningService`: OWL-RL closure (rdflib) **+** IF-THEN rules compiled to **SQL** (Spark SQL on Delta, Postgres SQL on Lakebase) **or** `SPARQLRuleEngine`; GET counts the generated companion shared by reasoning and cohorts, while DELETE truncates only that companion. On [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), companion DDL/DML (CREATE, INSERT, TRUNCATE, OPTIMIZE, graph-index rebuild) uses INLINE Statement Execution — the same path as graph reads — because Apps cannot open a Thrift SQL session. Inserts always reuse the client's pooled connections (no dedicated session). |
 | **Cockpit → Knowledge Graph** | `domain-validation.js` | `GET /validate/detailed`, `GET /dtwin/reasoning/inferred` | REST | Displays mapped graph health plus the live combined materialized reasoning-and-cohort count; unsupported source-indistinguishable backends return the count as unavailable |
 
 `GET /dtwin/reasoning/inferred` is a lightweight status call: it returns
 `graph_name`, `materialized_inference_count`, and `purge_supported` without
 serializing inferred triples. The nested `reasoning.inferred_count` and empty
 `reasoning.inferred_triples` fields remain for compatibility.
+
+`DELETE /dtwin/reasoning/inferred` (Purge overrides) starts a `purge_overrides`
+background task and returns its `task_id`; the task runs on the write store
+(build warehouse — a Lakehouse/RT read warehouse rejects DML) and completes with
+`result = {graph_name, purged_count}`.
 
 #### 4.5 Settings / Teams / Help
 

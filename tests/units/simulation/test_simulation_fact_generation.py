@@ -11,7 +11,8 @@ import json
 from pathlib import Path
 import pytest
 
-from back.objects.intelligence import Diff, Patch, Sandbox
+from back.objects.intelligence import Diff, Patch
+from back.objects.intelligence.Sandbox import _StoreSandbox
 from tests.units.agents.test_agent_simulation_facts import (
     _PATCH,
     _llm_full_generation,
@@ -47,6 +48,9 @@ class _SandboxStore:
             }
         return 1
 
+    def create_table(self, table):
+        return None
+
     def query_triples(self, table):
         return [
             {"subject": s, "predicate": p, "object": o} for s, p, o in self.rows
@@ -54,7 +58,7 @@ class _SandboxStore:
 
 
 def _sandbox(triples):
-    sandbox = object.__new__(Sandbox)
+    sandbox = object.__new__(_StoreSandbox)
     sandbox.table = "g__sim_s1"
     sandbox.store = _SandboxStore(triples)
     return sandbox

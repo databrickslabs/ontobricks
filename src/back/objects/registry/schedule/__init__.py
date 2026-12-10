@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from back.core.errors import ValidationError
 
-from . import analytics, build, cache_refresh, cohort, reasoning
+from . import analytics, build, cache_refresh, cohort, reasoning, serve_refresh
 from back.objects.registry.schedule.RunOutcome import RunOutcome
 from back.objects.registry.schedule.TaskContext import (
     TaskContext,
@@ -30,6 +30,7 @@ TASK_COHORT = "cohort"
 TASK_ANALYTICS = "analytics"
 TASK_REASONING = "reasoning"
 TASK_CACHE_REFRESH = "cache_refresh"
+TASK_SERVE_REFRESH = "serve_refresh"
 
 
 @dataclass(frozen=True)
@@ -69,13 +70,19 @@ TASK_TYPES: Dict[str, TaskTypeSpec] = {
         label="Knowledge Graph Build",
         task_tag="scheduled_build",
         steps=[
-            {"name": "prepare", "description": "Loading context and generating SQL"},
-            {"name": "view", "description": "Creating Triple-Store VIEW in Unity Catalog"},
-            {"name": "graph", "description": "Populating the graph store"},
+            {"name": "prepare", "description": "Preparing mappings and generating queries"},
+            {"name": "view", "description": "Creating the R2RML SQL view"},
+            {"name": "materialize", "description": "Building the Lakehouse data relation"},
+            {"name": "inferred", "description": "Preparing the overrides table"},
+            {"name": "graph_view", "description": "Creating knowledge graph view"},
+            {"name": "optimize", "description": "Optimizing Delta table"},
+            {"name": "adjacency", "description": "Building adjacency indexes"},
         ],
         normalize_config=build.normalize_config,
         run=build.run,
-        on_finish=build.on_finish,
+        delegates_task_lifecycle=True,
+        detail_keys=["triple_count"],
+        count_key="triple_count",
     ),
     TASK_COHORT: TaskTypeSpec(
         key=TASK_COHORT,
@@ -132,6 +139,16 @@ TASK_TYPES: Dict[str, TaskTypeSpec] = {
         normalize_config=cache_refresh.normalize_config,
         run=cache_refresh.run,
     ),
+    TASK_SERVE_REFRESH: TaskTypeSpec(
+        key=TASK_SERVE_REFRESH,
+        label="Serve Refresh",
+        task_tag="scheduled_serve_refresh",
+        steps=[
+            {"name": "serve", "description": "Projecting the Lakehouse graph to the serving backend"},
+        ],
+        normalize_config=serve_refresh.normalize_config,
+        run=serve_refresh.run,
+    ),
 }
 
 
@@ -171,6 +188,7 @@ __all__ = [
     "TASK_CACHE_REFRESH",
     "TASK_COHORT",
     "TASK_REASONING",
+    "TASK_SERVE_REFRESH",
     "TASK_TYPES",
     "TaskContext",
     "TaskTypeSpec",

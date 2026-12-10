@@ -69,7 +69,7 @@ def test_diagnostics_has_a_nothing_mapped_state():
     js = DIAG_JS.read_text(encoding="utf-8")
     assert 'id="diagNothingMapped"' in html
     assert 'id="diagNothingMappedAutoMapBtn"' in html
-    assert "/dtwin/?section=design" in html
+    assert "/dtwin/?section=sync&amp;tab=visual" in html
     assert "function _isNothingMapped" in js
     assert "function _showNothingMapped" in js
     # The empty state short-circuits before the per-section "No ... issues" copy.

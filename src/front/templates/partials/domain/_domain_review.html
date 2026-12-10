@@ -1,6 +1,6 @@
 <div class="content-section">
-    <div class="section-header d-flex justify-content-between align-items-center mb-4">
-        <div>
+    <div class="section-header review-page-header d-flex justify-content-between align-items-center mb-4">
+        <div class="review-page-title">
             <h4 class="mb-1"><i class="bi bi-patch-check me-2"></i>Context Publication Workflow</h4>
             <p class="text-muted mb-0 small">
                 Review and sign off this version before it goes live.
@@ -8,87 +8,137 @@
                 publish. Every decision is recorded in the audit trail.
             </p>
         </div>
-        <button type="button"
-                class="btn btn-sm btn-outline-secondary"
-                id="btnRefreshReview"
-                title="Reload review status">
-            <i class="bi bi-arrow-clockwise"></i>
-        </button>
+        <div class="review-page-actions d-flex flex-wrap justify-content-end align-items-center gap-2 ms-auto">
+            <button type="button"
+                    class="btn btn-sm btn-outline-secondary"
+                    id="btnRefreshReview"
+                    title="Reload review status">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary onto-discuss-btn"
+                    title="Open the context discussion" aria-label="Open the context discussion"
+                    onclick="openDomainDiscussion()">
+                <i class="bi bi-chat-dots"></i>
+            </button>
+            <!-- Lifecycle actions (Submit / Approve / Publish …) — filled by domain-review.js -->
+            <div id="reviewActions" class="review-page-action-slot"></div>
+        </div>
     </div>
 
-    <div class="card">
-        <div class="card-body" id="reviewBody">
-            <!-- Status banner — paints as soon as review detail arrives -->
-            <div id="reviewBannerSlot" class="mb-3">
-                <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
-                    <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-                    <span>Loading status…</span>
-                </div>
-            </div>
+    <div class="card h-100">
+        <div class="card-body p-0 ob-tabs-wrap">
+            <ul class="nav nav-tabs ob-tabs nav-fill" id="reviewPageTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="reviewTabWorkflowBtn" data-bs-toggle="tab"
+                            data-bs-target="#reviewPaneWorkflow" type="button" role="tab"
+                            aria-controls="reviewPaneWorkflow" aria-selected="true">
+                        <i class="bi bi-patch-check me-1"></i>Workflow
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="reviewTabObjectsBtn" data-bs-toggle="tab"
+                            data-bs-target="#reviewPaneObjects" type="button" role="tab"
+                            aria-controls="reviewPaneObjects" aria-selected="false">
+                        <i class="bi bi-table me-1"></i>Objects
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="reviewTabAuditBtn" data-bs-toggle="tab"
+                            data-bs-target="#reviewPaneAudit" type="button" role="tab"
+                            aria-controls="reviewPaneAudit" aria-selected="false">
+                        <i class="bi bi-clock-history me-1"></i>Audit
+                    </button>
+                </li>
+            </ul>
 
-            <!-- Lifecycle — paints with review detail -->
-            <div id="reviewLifecycleSlot" class="mb-3">
-                <div class="card review-card review-flow-card mb-0">
-                    <div class="card-body">
-                        <h6 class="card-title"><i class="bi bi-diagram-3 me-2"></i>Lifecycle</h6>
+            <div class="tab-content p-3" id="reviewPageTabContent">
+                <div class="tab-pane fade show active" id="reviewPaneWorkflow" role="tabpanel"
+                     aria-labelledby="reviewTabWorkflowBtn">
+                    <div id="reviewBody">
+                        <!-- Lifecycle — paints with review detail -->
+                        <div id="reviewLifecycleSlot" class="mb-3">
+                            <div class="card review-card review-flow-card mb-0">
+                                <div class="card-body">
+                                    <h6 class="card-title"><i class="bi bi-diagram-3 me-2"></i>Lifecycle</h6>
+                                    <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                        <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                        <span>Loading lifecycle…</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-lg-8">
+                                <!-- Serve — serve target (read-only) + build status of the served graph -->
+                                <div class="card review-card mb-3">
+                                    <div class="card-body">
+                                        <h6 class="card-title"><i class="bi bi-broadcast-pin me-2"></i>Serve</h6>
+                                        <p class="text-muted small mb-3">Where the <strong>published</strong> version is served from.
+                                            The target is set on the <a href="/domain/?section=serve">Context Backend</a> page.</p>
+                                        <div id="reviewServeSlot">
+                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                                <span>Loading serve target…</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-4">
+                                <!-- Consistency checks — fills via /validate/detailed?parts=overview -->
+                                <div class="card review-card mb-3">
+                                    <div class="card-body">
+                                        <h6 class="card-title"><i class="bi bi-clipboard-check me-2"></i>Consistency checks</h6>
+                                        <p class="text-muted small mb-3">A quick readiness summary.
+                                            These checks are advisory &mdash; they do not block publishing.</p>
+                                        <div id="reviewReadiness">
+                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                                <span>Checking…</span>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex gap-2 mt-3">
+                                            <a class="btn btn-sm btn-outline-secondary" href="/domain/?section=validation">
+                                                <i class="bi bi-compass me-1"></i>Open General
+                                            </a>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Context access — fills via /review/.../team -->
+                                <div class="card review-card mb-3">
+                                    <div class="card-body">
+                                        <h6 class="card-title"><i class="bi bi-people me-2"></i>Context access</h6>
+                                        <p class="text-muted small mb-3">People and groups with a role on
+                                            this context. Roles are managed by administrators in
+                                            Settings &rarr; Admin &rarr; Teams.</p>
+                                        <div id="reviewTeam">
+                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                                <span>Loading members…</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="reviewPaneObjects" role="tabpanel"
+                     aria-labelledby="reviewTabObjectsBtn">
+                    {% include "partials/domain/_domain_review_objects.html" %}
+                </div>
+
+                <div class="tab-pane fade" id="reviewPaneAudit" role="tabpanel"
+                     aria-labelledby="reviewTabAuditBtn">
+                    <!-- Audit trail — paints with review detail -->
+                    <h6 class="card-title"><i class="bi bi-clock-history me-2"></i>Audit trail</h6>
+                    <div id="reviewTimelineSlot">
                         <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
                             <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-                            <span>Loading lifecycle…</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="row g-3">
-                <div class="col-lg-6">
-                    <!-- Consistency checks — fills via /validate/detailed?parts=overview -->
-                    <div class="card review-card mb-3">
-                        <div class="card-body">
-                            <h6 class="card-title"><i class="bi bi-clipboard-check me-2"></i>Consistency checks</h6>
-                            <p class="text-muted small mb-3">A quick readiness summary.
-                                These checks are advisory &mdash; they do not block publishing.</p>
-                            <div id="reviewReadiness">
-                                <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
-                                    <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-                                    <span>Checking…</span>
-                                </div>
-                            </div>
-                            <div class="d-flex gap-2 mt-3">
-                                <a class="btn btn-sm btn-outline-secondary" href="/domain/?section=validation">
-                                    <i class="bi bi-compass me-1"></i>Open General
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Context access — fills via /review/.../team -->
-                    <div class="card review-card mb-3">
-                        <div class="card-body">
-                            <h6 class="card-title"><i class="bi bi-people me-2"></i>Context access</h6>
-                            <p class="text-muted small mb-3">People and groups with a role on
-                                this context. Roles are managed by administrators in
-                                Settings &rarr; Admin &rarr; Teams.</p>
-                            <div id="reviewTeam">
-                                <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
-                                    <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-                                    <span>Loading members…</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-lg-6">
-                    <!-- Audit trail — paints with review detail -->
-                    <div class="card review-card">
-                        <div class="card-body">
-                            <h6 class="card-title"><i class="bi bi-clock-history me-2"></i>Audit trail</h6>
-                            <div id="reviewTimelineSlot">
-                                <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
-                                    <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-                                    <span>Loading audit trail…</span>
-                                </div>
-                            </div>
+                            <span>Loading audit trail…</span>
                         </div>
                     </div>
                 </div>

@@ -29,6 +29,7 @@ and the query optimizations shared by all engines.
   - [5. OntoBricks assumes it owns the connected database](#5-ontobricks-assumes-it-owns-the-connected-database)
   - [6. Migration note (pre-release flat graphs)](#6-migration-note-pre-release-flat-graphs)
   - [7. Operational notes](#7-operational-notes)
+- [Build plane and serve plane](#build-plane-and-serve-plane)
 - [Engine integration](#engine-integration)
   - [1. Architecture Overview](#1-architecture-overview-1)
   - [2. The Contract](#2-the-contract)
@@ -960,6 +961,65 @@ Neo4j domain's **Neo4j connection** on Context → Configuration → Knowledge G
 
 ---
 
+## Build plane and serve plane
+
+The Lakehouse (Delta) is the only **build** store: authoring, reasoning,
+cohorts, communities and simulations never write to Lakebase or Neo4j.
+`GraphDBFactory` exposes the two planes:
+
+| Method | Purpose |
+|--------|---------|
+| `resolve_build_mode(domain)` | `view` \| `none` (Prepare is always virtual) |
+| `resolve_serve_materialization(domain)` | `view` \| `table` — Lakehouse serving shape |
+| `resolve_serve_target(domain)` | `(backend, overrides)` a PUBLISHED version is served from |
+| `serves_from_external_store(domain)` | True when the version is *online* on Lakebase or Neo4j |
+| `get_build_store` / `get_build_graphdb` | Lakehouse store (writes, authoring reads, simulations) |
+| `get_serve_store` | Read-only Lakebase or Neo4j store of a published version |
+
+Config lives in `graphdb/serve_config.py`: `build_mode`, `serve_config`
+(`{backend, overrides}`), a per-backend non-secret override allowlist
+(secret-bearing keys raise `ValidationError`), and `normalize_domain_backend_info`,
+which keeps the legacy `graph_backend` / `lakehouse_materialization` /
+`neo4j_connection` keys in sync.
+
+**Prepare vs Serve.** *Prepare* (Knowledge Graph → Prepare, formerly Build)
+never copies triples: `…_data` is a pass-through VIEW over the gateway view, and
+reads use the live virtual graph. The Lakehouse materialization (a Delta copy of
+`…_data`) and the search-cache companions are **Serve** concerns: they are built
+when a version is published or refreshed (**Context Backend**), and the cache is
+only read once the version is PUBLISHED. Lakehouse serving is virtual by
+default; ``serve_config.overrides.materialization = "table"`` adds the Delta
+copy.
+
+**Serving.** `ServePipeline` (`graphdb/serve/`) projects the `…_served` pivot
+Delta table into Lakebase (`LakebaseServeTarget`) or Neo4j (`Neo4jServeTarget`);
+the Lakehouse serves in place. The pivot holds this context's own graph (its mapped
+data and overrides). The attributes and relations of virtual entities are never
+copied into it: they stay in their source context, and the served graph keeps the
+IRIs that point to them, so navigation to those contexts still works.
+`ServeRun` runs it as a background task and stamps
+`serve_status` (`not_served | serving | online | failed`) on the version via
+`stamp_serve_state`. `ServePublication` orchestrates Publish & Serve (publish
+synchronously for Lakehouse / none, asynchronously for Lakebase / Neo4j) and
+`ReviewService` exposes `publish`, `refresh_serve`, `test_serve_target` and
+`reopen(drop_served=...)`. The scheduler has a `serve_refresh` task type and an
+`auto_refresh_served` build option.
+
+**One PUBLISHED version per context.** `RegistryService.set_version_status(…,
+"PUBLISHED")` (via `PublishExclusivity`) goes through the store's
+`publish_exclusive(folder, version)` (`VersionPublish` mixin on Lakebase): in
+one transaction (context row locked with `FOR UPDATE`, so concurrent publishes
+queue up) every other PUBLISHED version of the context goes back to DRAFT, then
+the requested one is published. Both routes into PUBLISHED use it (the Publish
+workflow and the direct lifecycle transition), and the GitHub mirror hook
+mirrors every version it changed. For each demoted version the registry resets
+the serve state (`not_served`) and writes a `reopened` audit event
+(`meta.source = "superseded"`); the served graph itself is left in place.
+`ServePublication.publish` refuses to start while a Serve runs on the version
+about to be replaced. `find_published_version` still picks the highest
+PUBLISHED version, which only matters for legacy contexts that held several
+(the next publish heals them).
+
 ## Engine integration
 
 
@@ -1034,7 +1094,6 @@ get_graphdb(domain, settings)          # engine=None → auto-resolve
 | `src/back/core/graphdb/delta/MaterializedStore.py` | Unity Catalog Delta engine (`table` materialization — copy-owning). |
 | `src/back/core/graphdb/delta/ViewStore.py` | Read-only, no-copy Delta `view` store (health probes, quality SQL). |
 | `src/back/core/graphdb/overrides.py` | Backend-neutral overrides contract: `op` / `origin` vocabularies, validators, `change_id`, triple de-duplication. |
-| `src/back/core/graphdb/neo4j/OverrideJournal.py` | Neo4j journal of user edits (`:__Override` nodes), replayed after Build. |
 | `src/back/core/graphdb/lakebase/OverrideOpsMixin.py` | Lakebase add / delete / modify on the `__overrides` companion (one Postgres transaction). |
 | `src/back/core/graphdb/delta/_table_naming.py` | FQN helpers for the R2RML VIEW, `_data`, `_overrides`, `_graph`, `_asserted`. |
 | `src/back/core/graphdb/delta/materialize.py` | CTAS / companion / union-VIEW SQL and the triple count (`count_triples`, which raises instead of returning 0 on error) used by Build. |
@@ -1050,8 +1109,8 @@ Regardless of which Graph DB engine the domain uses, **Knowledge Graph → Build
 | *(no suffix)* `triplestore_<domain>_V<n>` | VIEW | Build — `CREATE OR REPLACE VIEW` from the R2RML SQL | Source for `_data`; governance / lineage of the mapping |
 | `_data` | Delta TABLE *or* VIEW | **table** mode: `CREATE OR REPLACE TABLE … AS SELECT … FROM <view>`, `CLUSTER BY (predicate, subject)`. **view** mode: pass-through `CREATE OR REPLACE VIEW` (no row copy). Lakebase and Neo4j domains always get the TABLE. | Graph Analytics (Lakeflow job); bulk half of `_graph`; Lakehouse engine reads |
 | `_overrides` | Delta TABLE | Build — `CREATE TABLE IF NOT EXISTS` (`subject, predicate, object, op, origin, change_id, author, created_at`); a full rebuild clears only `origin <> 'user'` | User edits (add / modify / delete), reasoning, cohort, community |
-| `_graph` | VIEW | Build — (`_data` ∪ `add` rows) minus `del` rows | Explorer, filters, stats, GraphQL when derived triples are included |
-| `_asserted` | VIEW | Build — same as `_graph`, user rows only | Asserted reads; Graph Analytics when user overrides exist |
+| `_graph` | VIEW | Build — (`_data` ∪ `_virtual` ∪ `add` rows) minus `del` rows | Explorer, filters, stats, business rules (IF-THEN and SPARQL CONSTRUCT), GraphQL when derived triples are included |
+| `_asserted` | VIEW | Build — (`_data` ∪ `_virtual`) plus user `add` rows, minus `del` rows | Asserted reads; Graph Analytics when user overrides exist; business rules |
 
 Which objects are copies vs views, and how Lakebase / Neo4j add a second
 store, is tabulated in
@@ -1085,6 +1144,7 @@ four-object triple-store family above:
 | `triplestore_<domain>_V<n>_entity_search_asserted` | Delta TABLE | same | same, from `_data` | Explorer Preview (Inferred off) |
 | `triplestore_<domain>_V<n>_props` | Delta TABLE | `CLUSTER BY (subject)` | same | Explorer expansion payload — all outgoing triples of typed subjects |
 | `triplestore_<domain>_V<n>_asserted_adj_out` / `_asserted_adj_in` | Delta TABLE | same as `_adj_out` / `_adj_in` | same, from the `_asserted` view | Explorer hops with Inferred off (Original Graph) |
+| `triplestore_<domain>_V<n>_virtual` | Delta VIEW | — | Prepare (*Linking virtual entities*); an empty placeholder when the context has no virtual entities | Attributes of virtual entities: literal triples of the instances typed with a referenced class, read live from each source context's `_data` and `_overrides` (nothing copied); also relations whose two ends are virtual entities of the same source context. Part of `_graph` and `_asserted`. Business rules read it but never write the type or attributes of its entities (relationships are allowed) |
 | `triplestore_<domain>_V<n>_asserted_props` | Delta TABLE | `CLUSTER BY (subject)` | same, from the `_asserted` view | Explorer expansion payload with Inferred off (Original Graph) |
 
 **Lakebase graph-index tables** use `_adj_out`, `_adj_in`,
@@ -1099,9 +1159,14 @@ union view and asserted Preview from `_sync`.
 **Neo4j** has none of these companion tables. Native Bolt graph traversal and
 search remain unchanged; no adjacency refresh action is available.
 
+> **Prepare / Serve split.** The adjacency and search companions described
+> below are produced by **Serve** (publish or *Refresh serve*), no longer by
+> Prepare, and the *Refresh cache* button was removed from the Prepare page.
+> The notes below describe the shape of the companions and their refresh semantics.
+
 ##### Graph-cache refresh
 
-Beyond the full **Build**, a **Refresh cache** action (builder / admin
+Beyond a full serve, a **Refresh cache** operation (builder / admin
 only) rebuilds `_adj_out`, `_adj_in`, `_entity_search`, and `_props` without
 rematerializing `_data` or touching inferred triples. The entity-search
 snapshot powers Preview when **Inferred** is enabled; asserted-only searches
@@ -1576,11 +1641,9 @@ delegate to the bulk iterator paths once the payload crosses
 
 #### Pipeline gating
 
-`_BuildPipeline._stream_triples_into_store` and
-`_stream_triples_out_of_store` call `bulk_insert_iter` /
-`bulk_delete_iter` when the store exposes them (Lakebase) and fall back to
-materializing the iterator into a list for backends without a streaming
-write path. `_start_background_archive` is a no-op for SQL-backed engines:
+The Serve targets call `bulk_insert_iter` / `bulk_delete_iter` when the store
+exposes them (Lakebase) and fall back to materializing the iterator into a
+list for backends without a streaming write path. Archiving is a no-op for SQL-backed engines:
 the Delta view + Postgres tables are the system of record, no archive is
 pushed to the Volume.
 
@@ -1646,8 +1709,9 @@ schema segment once the store is constructed (see build log
 
 #### Build pipeline branch
 
-`_BuildPipeline._apply_via_synced_pipeline(full=...)` replaces the row-level
-ingest in synced mode:
+In synced mode the Serve load replaces the row-level ingest
+(historically `_BuildPipeline._apply_via_synced_pipeline`, removed with the
+Lakehouse-only build):
 
 1. Resolve the synced UC FQN as `<catalog>.<schema>.<base>_sync` where
    *catalog* is: ``graph_engine_config.sync_uc_catalog`` if set; otherwise
@@ -1759,7 +1823,7 @@ rebuild — this is a full snapshot replacement, **not** an incremental refresh.
 Build and **Refresh cache** both trigger the same `rebuild_adjacency` backend
 operation; Refresh cache is a lightweight alternative when the underlying source
 data has not changed and only the indexes need to be brought up to date.
-**Context → Configuration → Backend → Search cache** skips that rebuild when
+**Context Backend → Search cache** skips that rebuild when
 off; turning the switch back on leaves the domain in `pending_refresh` until
 the next successful rebuild (live SPO until then). `cache=true` on a read
 requires the companions and returns 400 if they are missing.
@@ -2029,7 +2093,12 @@ Freshness differs by mode:
 
 Post-write maintenance also preserves read performance:
 
-- Delta applies best-effort `OPTIMIZE` to the inferred and graph-index tables.
+- Delta applies best-effort `OPTIMIZE` to the graph-index tables, and to the
+  overrides table after a reasoning Materialize of at least
+  `OVERRIDES_OPTIMIZE_MIN_TRIPLES` (10 000) rows; smaller inserts skip it.
+- Delta writes ensure the overrides table and the `_graph` / `_asserted` views
+  once per process and table (`MaterializedStore._companion_writes`); a failed
+  write forgets the table so the next write ensures them again.
 - Lakebase runs `VACUUM ANALYZE` on app-managed bulk data and writable
   companions (only the writable companion in managed-synced mode).
 - Large Lakebase mutations use `COPY FROM STDIN` staging plus set-based

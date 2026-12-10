@@ -6,11 +6,16 @@ Extracted from :class:`LakebaseRegistryStore` (Fowler Extract Class / mixin).
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from back.core.errors import ConflictError, InfrastructureError
 from back.core.mcp_tools import coerce_mcp_policy
 from back.objects.registry.registry_cache import invalidate_registry_cache
+from back.core.graphdb.serve_state import (
+    SERVE_STATE_KEYS,
+    SERVE_STATUSES,
+    serve_state_from_row,
+)
 from ..base import DomainSummary
 
 from back.core.logging import get_logger
@@ -128,7 +133,10 @@ class Catalog:
             logger.exception("list_domains_with_metadata failed")
             return False, [], str(exc)
 
-    def list_latest_ontologies(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+    def list_latest_ontologies(
+        self, folders: Optional[Sequence[str]] = None
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        only = list(folders) if folders is not None else None
         try:
             psycopg, dict_row = _require_psycopg()
             with self._connect() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -136,16 +144,19 @@ class Catalog:
                     f"""
                     SELECT DISTINCT ON (d.folder)
                            d.folder,
+                           v.version,
                            COALESCE(NULLIF(v.ontology->>'base_uri', ''), d.base_uri, '')
                                AS base_uri,
                            v.ontology->'classes' AS classes,
                            v.info AS info
                     FROM {self._q(self._schema)}.domain_versions v
                     JOIN {self._q(self._schema)}.domains d ON d.id = v.domain_id
-                    WHERE d.registry_id = %s
-                    ORDER BY d.folder, string_to_array(v.version, '.')::int[] DESC
+                    WHERE d.registry_id = %s{"" if only is None else " AND d.folder = ANY(%s)"}
+                    ORDER BY d.folder,
+                             (v.status = 'PUBLISHED') DESC,
+                             string_to_array(v.version, '.')::int[] DESC
                     """,
-                    (self._registry(),),
+                    (self._registry(),) if only is None else (self._registry(), only),
                 )
                 rows = cur.fetchall()
             from back.core.graphdb.GraphDBFactory import normalize_graph_backend
@@ -153,6 +164,7 @@ class Catalog:
             return True, [
                 {
                     "name": r["folder"],
+                    "version": r.get("version") or "",
                     "graph_backend": normalize_graph_backend(
                         (r["info"] or {}).get("graph_backend")
                     ),
@@ -240,6 +252,7 @@ class Catalog:
     ) -> Tuple[bool, Dict[str, Any], str]:
         try:
             self._ensure_domain_versions_status_column()
+            self._ensure_domain_versions_serve_columns()
             self._ensure_domains_review_quorum_column()
             self._ensure_domains_mcp_policy_column()
             psycopg, dict_row = _require_psycopg()
@@ -248,8 +261,10 @@ class Catalog:
                     f"""
                     SELECT v.info, v.ontology, v.assignment, v.design_layout,
                            v.metadata, v.version, v.mcp_enabled, v.status,
-                           v.last_update, v.last_build, d.review_quorum,
-                           d.mcp_policy, d.base_uri AS domain_base_uri
+                           v.last_update, v.last_build, v.serve_backend,
+                           v.serve_status, v.last_served, v.serve_error,
+                           d.review_quorum, d.mcp_policy,
+                           d.base_uri AS domain_base_uri
                     FROM {self._q(self._schema)}.domain_versions v
                     JOIN {self._q(self._schema)}.domains d ON d.id = v.domain_id
                     WHERE d.registry_id = %s AND d.folder = %s AND v.version = %s
@@ -268,6 +283,7 @@ class Catalog:
                 info["last_update"] = row["last_update"]
             if row["last_build"]:
                 info["last_build"] = row["last_build"]
+            info.update(serve_state_from_row(row, info["status"]))
             # Merge: the domains.base_uri column is the canonical source of truth.
             # If the ontology JSON has no base_uri (e.g. legacy data), fall back to
             # the dedicated column so that generation always has the correct value.
@@ -302,9 +318,16 @@ class Catalog:
     ) -> Tuple[bool, str]:
         try:
             self._ensure_domain_versions_status_column()
+            self._ensure_domain_versions_serve_columns()
             self._ensure_domains_review_quorum_column()
             self._ensure_domains_mcp_policy_column()
-            info = data.get("info", {}) or {}
+            # Serve state is owned by the registry columns (targeted updates);
+            # never persist a stale copy inside the ``info`` blob.
+            info = {
+                k: v
+                for k, v in (data.get("info", {}) or {}).items()
+                if k not in SERVE_STATE_KEYS
+            }
             ver_blob = (data.get("versions") or {}).get(version, {}) or {}
             ontology = ver_blob.get("ontology", data.get("ontology", {})) or {}
             assignment = ver_blob.get("assignment", data.get("assignment", {})) or {}
@@ -606,6 +629,106 @@ class Catalog:
         except Exception as exc:  # noqa: BLE001
             logger.error(
                 "could not add domain_versions.status column — "
+                "run `make bootstrap-lakebase` (or scripts/bootstrap-lakebase-perms.sh) "
+                "as the schema owner to apply the migration: %s",
+                exc,
+            )
+            return False
+
+    def stamp_serve_state(
+        self,
+        folder: str,
+        version: str,
+        *,
+        serve_status: str,
+        serve_backend: Optional[str] = None,
+        last_served: Optional[str] = None,
+        serve_error: Optional[str] = None,
+    ) -> Tuple[bool, str]:
+        """Targeted UPDATE of the serve-state columns for ``(folder, version)``.
+
+        ``serve_status`` is mandatory; the other fields are only written when
+        not ``None``. No JSONB blob is read or rewritten, so a background
+        Serve run cannot clobber a concurrent session save. Returns
+        ``(ok, message)``.
+        """
+        if serve_status not in SERVE_STATUSES:
+            return False, f"Invalid serve_status {serve_status!r}"
+        try:
+            self._ensure_domain_versions_serve_columns()
+            sets = ["serve_status = %s"]
+            params: List[Any] = [serve_status]
+            for column, value in (
+                ("serve_backend", serve_backend),
+                ("last_served", last_served),
+                ("serve_error", serve_error),
+            ):
+                if value is not None:
+                    sets.append(f"{column} = %s")
+                    params.append(value)
+            params += [self._registry(), folder, version]
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    UPDATE {self._q(self._schema)}.domain_versions v
+                       SET {", ".join(sets)}, updated_at = now()
+                      FROM {self._q(self._schema)}.domains d
+                     WHERE d.id          = v.domain_id
+                       AND d.registry_id = %s
+                       AND d.folder      = %s
+                       AND v.version     = %s
+                    """,
+                    tuple(params),
+                )
+                if cur.rowcount == 0:
+                    return False, f"Version {version} not found for domain {folder}"
+            invalidate_registry_cache(self.cache_key)
+            return True, ""
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("stamp_serve_state failed for %s/%s", folder, version)
+            return False, str(exc)
+
+    def _ensure_domain_versions_serve_columns(self) -> bool:
+        """Lazily add the ``domain_versions`` serve-state columns if missing.
+
+        Self-heals deployments created before Publish & Serve existed. Same
+        idempotent, ownership-aware pattern as
+        :meth:`_ensure_domain_versions_status_column`. Best-effort: on failure
+        it logs and returns ``False`` (reads then fall back to the legacy
+        meaning: PUBLISHED == online).
+        """
+        if self._serve_columns_ready:
+            return True
+        try:
+            sch = self._q(self._schema)
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_schema = %s AND table_name = 'domain_versions' "
+                    "AND column_name = 'serve_status'",
+                    (self._schema,),
+                )
+                if cur.fetchone():
+                    self._serve_columns_ready = True
+                    return True
+                cur.execute(
+                    f"""
+                    ALTER TABLE {sch}.domain_versions
+                        ADD COLUMN IF NOT EXISTS serve_backend text
+                            NOT NULL DEFAULT '',
+                        ADD COLUMN IF NOT EXISTS serve_status text
+                            NOT NULL DEFAULT 'not_served',
+                        ADD COLUMN IF NOT EXISTS last_served text
+                            NOT NULL DEFAULT '',
+                        ADD COLUMN IF NOT EXISTS serve_error text
+                            NOT NULL DEFAULT ''
+                    """
+                )
+            self._serve_columns_ready = True
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.error(
+                "could not add domain_versions serve columns — "
                 "run `make bootstrap-lakebase` (or scripts/bootstrap-lakebase-perms.sh) "
                 "as the schema owner to apply the migration: %s",
                 exc,

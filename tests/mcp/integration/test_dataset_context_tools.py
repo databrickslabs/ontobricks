@@ -90,6 +90,17 @@ def dataset_mcp(monkeypatch):
             routes[("POST", path)] = {"json": payload}
 
         def configure_selected_domain(self) -> None:
+            # The MCP surface serves published contexts only.
+            self.route(
+                "/api/v1/domains",
+                {
+                    "success": True,
+                    "domains": [
+                        {"name": "sales", "published_version": "1", "has_graph": True,
+                         "mcp_policy": {}},
+                    ],
+                },
+            )
             self.route(
                 "/api/v1/digitaltwin/status",
                 {

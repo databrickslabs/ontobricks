@@ -16,7 +16,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PERMISSIONS_CSS = REPO_ROOT / "src/front/static/global/css/permissions.css"
 PERMISSIONS_JS = REPO_ROOT / "src/front/static/global/js/permissions.js"
-DESIGN_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_design.html"
+DESIGN_HTML = REPO_ROOT / "src/front/templates/partials/mapping/_mapping_toolbar.html"
 INFO_JS = REPO_ROOT / "src/front/static/global/js/mapping-information.js"
 SYNC_JS = REPO_ROOT / "src/front/static/query/js/query-sync.js"
 COHORT_JS = REPO_ROOT / "src/front/static/query/js/query-cohorts.js"

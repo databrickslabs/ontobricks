@@ -747,16 +747,7 @@ window.ManualModule = {
     }
 };
 
-// Initialize when Studio List tab (or legacy manual section) becomes active
-document.addEventListener('sectionChange', function(e) {
-    if (e.detail?.section === 'manual' || e.detail?.section === 'design') {
-        if (typeof MappingStudioTabs !== 'undefined' && MappingStudioTabs.current() === 'list') {
-            ManualModule.init();
-        } else if (e.detail?.section === 'manual') {
-            ManualModule.init();
-        }
-    }
-});
+// The List tab (Prepare → List) is initialised by MappingStudioTabs._onShown (mapping-design.js).
 
 /**
  * Toolbar / panel controls: data-action delegation (no inline onclick in templates).

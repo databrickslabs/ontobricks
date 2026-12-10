@@ -35,6 +35,7 @@ from back.objects.registry.collab.ReviewService import (
 )
 
 _mod = importlib.import_module("back.objects.registry.collab.ReviewService")
+_sp = importlib.import_module("back.objects.registry.collab.ServePublication")
 
 
 def _request(email="alice@acme.com"):
@@ -47,7 +48,13 @@ def _request(email="alice@acme.com"):
 def _make_svc(*, status="DRAFT", last_build="2026-01-01", quorum=1,
               versions=("1", "2"), initial_events=None, configured=True,
               has_ontology=False):
-    info = {"status": status, "last_build": last_build}
+    info = {
+        "status": status,
+        "last_build": last_build,
+        "graph_backend": "databricks",
+        # Cache off + virtual Lakehouse: publishing is a pure status flip.
+        "graph_cache_enabled": False,
+    }
     events = [dict(e) for e in (initial_events or [])]
 
     doc = {"info": info}
@@ -189,6 +196,145 @@ def test_review_detail_no_backend_without_ontology_is_blocked():
                    user_domain_role=ROLE_BUILDER)
     assert detail["actions"]["can_submit"] is False
     assert detail["actions"]["submit_blocked_reason"] == "Define an ontology first."
+
+
+# ----------------------------------------------------------------------
+# Applied-but-unsaved backend (session overlay on the review detail)
+# ----------------------------------------------------------------------
+
+
+def _detail_with_session(svc, *, folder="acme", version="2", session_info=None):
+    domain = MagicMock()
+    domain.domain_folder = folder
+    domain.current_version = version
+    domain.info = session_info or {}
+    with patch.multiple(
+        _mod,
+        get_domain=MagicMock(return_value=domain),
+        invalidate_registry_cache=MagicMock(),
+    ), patch.object(_mod.RegistryService, "from_context", return_value=svc), patch.object(
+        _sp, "get_domain", return_value=domain
+    ):
+        return ReviewService.review_detail(
+            _request(), MagicMock(), MagicMock(), "acme", "2",
+            user_role="", user_domain_role=ROLE_BUILDER,
+        )
+
+
+_APPLIED_NEO4J = {
+    "graph_backend": "neo4j",
+    "neo4j_connection": "prod",
+    "build_mode": "view",
+    "serve_config": {"backend": "neo4j", "overrides": {"connection": "prod"}},
+}
+
+
+def test_review_detail_shows_applied_session_backend_for_draft():
+    """Apply only touches the session: the review page must still show it."""
+    svc, _, _ = _make_svc(status="DRAFT")
+    detail = _detail_with_session(svc, session_info=_APPLIED_NEO4J)
+    assert detail["serve_config"]["backend"] == "neo4j"
+    assert detail["serve_config"]["overrides"] == {"connection": "prod"}
+
+
+def test_review_detail_ignores_session_backend_of_another_version():
+    svc, _, _ = _make_svc(status="DRAFT")
+    detail = _detail_with_session(
+        svc, version="9", session_info=_APPLIED_NEO4J
+    )
+    assert detail["serve_config"]["backend"] == "lakehouse"
+
+
+def test_review_detail_keeps_registry_backend_when_not_draft():
+    svc, _, _ = _make_svc(status="IN-REVIEW")
+    detail = _detail_with_session(svc, session_info=_APPLIED_NEO4J)
+    assert detail["serve_config"]["backend"] == "lakehouse"
+
+
+def _submit_with_session(svc, *, version="2", session_info=None, dirty=False, saver=None):
+    domain = MagicMock()
+    domain.domain_folder = "acme"
+    domain.current_version = version
+    domain.info = dict(session_info or {})
+    domain.ontology_changed = dirty
+    domain.assignment_changed = False
+    with patch.multiple(
+        _mod,
+        get_domain=MagicMock(return_value=domain),
+        invalidate_registry_cache=MagicMock(),
+    ), patch.object(_mod.RegistryService, "from_context", return_value=svc), patch.object(
+        _sp, "get_domain", return_value=domain
+    ), patch("back.objects.domain.Domain.Domain", saver or MagicMock()):
+        return ReviewService.submit(
+            _request(), MagicMock(), MagicMock(), "acme", "2",
+            comment="", user_role="", user_domain_role=ROLE_BUILDER,
+        )
+
+
+def test_submit_persists_the_applied_backend_to_the_registry():
+    """The backend shown in DRAFT must survive the submit (no silent revert)."""
+    svc, _, _ = _make_svc(status="DRAFT")
+    svc.write_version.return_value = (True, "")
+    result = _submit_with_session(svc, session_info=_APPLIED_NEO4J)
+    assert result["status"] == "IN-REVIEW"
+    written = svc.write_version.call_args.args[2]["info"]
+    assert written["serve_config"]["backend"] == "neo4j"
+    assert written["graph_backend"] == "neo4j"
+    # In review the registry now agrees with what the author configured.
+    assert result["serve_config"]["backend"] == "neo4j"
+
+
+def test_submit_skips_the_write_when_the_registry_already_matches():
+    svc, info, _ = _make_svc(status="DRAFT")
+    svc.write_version.return_value = (True, "")
+    _submit_with_session(svc, session_info={"graph_backend": info["graph_backend"]})
+    svc.write_version.assert_not_called()
+
+
+def test_submit_saves_unsaved_session_edits_first():
+    """Bridges / class edits that only live in the session must reach the registry."""
+    svc, _, _ = _make_svc(status="DRAFT")
+    saver = MagicMock()
+    result = _submit_with_session(svc, dirty=True, saver=saver)
+    saver.return_value.save_domain_to_uc.assert_called_once()
+    assert result["status"] == "IN-REVIEW"
+
+
+def test_submit_does_not_save_a_clean_session():
+    svc, _, _ = _make_svc(status="DRAFT")
+    saver = MagicMock()
+    _submit_with_session(svc, dirty=False, saver=saver)
+    saver.return_value.save_domain_to_uc.assert_not_called()
+
+
+def test_submit_does_not_save_the_session_of_another_version():
+    svc, _, _ = _make_svc(status="DRAFT")
+    saver = MagicMock()
+    _submit_with_session(svc, version="9", dirty=True, saver=saver)
+    saver.return_value.save_domain_to_uc.assert_not_called()
+
+
+def test_submit_stops_when_the_session_cannot_be_saved():
+    svc, _, _ = _make_svc(status="DRAFT")
+    saver = MagicMock()
+    saver.return_value.save_domain_to_uc.side_effect = ConflictError("read-only")
+    with pytest.raises(ConflictError):
+        _submit_with_session(svc, dirty=True, saver=saver)
+    svc.set_version_status.assert_not_called()
+
+
+def test_submit_ignores_the_session_of_another_version():
+    svc, _, _ = _make_svc(status="DRAFT")
+    _submit_with_session(svc, version="9", session_info=_APPLIED_NEO4J)
+    svc.write_version.assert_not_called()
+
+
+def test_submit_fails_when_the_backend_cannot_be_persisted():
+    svc, info, _ = _make_svc(status="DRAFT")
+    svc.write_version.return_value = (False, "boom")
+    with pytest.raises(InfrastructureError):
+        _submit_with_session(svc, session_info=_APPLIED_NEO4J)
+    assert info["status"] == "DRAFT"
 
 
 # ----------------------------------------------------------------------

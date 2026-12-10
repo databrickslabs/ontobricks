@@ -45,7 +45,7 @@ def test_preflight_requires_a_non_empty_data_table(monkeypatch):
 
     ok, reason = preflight.analytics_job_status(object(), object())
     assert ok is False
-    assert "Build" in reason
+    assert "Prepare" in reason
 
 
 def test_data_table_probe_uses_delta_sql_client_builder(monkeypatch):

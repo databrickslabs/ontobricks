@@ -162,6 +162,15 @@ html:has(.sidebar-layout) {
     font-weight: 500;
 }
 
+/* A published version reads from its serve backend only: the sections that
+   compute on the prepared graph (Data Quality, Business rules) are disabled. */
+body.version-published .sidebar-nav .nav-link.disabled-when-published {
+    opacity: 0.4;
+    pointer-events: none;
+    cursor: not-allowed;
+    color: var(--db-text-muted);
+}
+
 .sidebar-nav .nav-link i {
     font-size: 0.95rem;
     width: 20px;

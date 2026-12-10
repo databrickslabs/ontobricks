@@ -210,21 +210,31 @@ class SQLHelpers:
         *,
         include_inferred: bool = True,
         store=None,
+        plane: str = "read",
     ) -> str:
         """Physical table/view for graph read queries (Explorer, filter, stats, …).
+
+        *plane* ``"read"`` follows where the version is currently read from
+        (an online serve store or the Lakehouse); ``"build"`` always names the
+        Lakehouse relation — what simulations and other compute steps overlay.
 
         * **databricks** — the effective-graph VIEW ``…_graph`` (``_data`` plus the
           ``_overrides`` rows, minus the hidden ones) when *include_inferred* is
           true; otherwise the asserted relation (mapped triples plus user
           overrides, no derived triples) via *store.synced_table_name*, falling
           back to the ``…_data`` relation without a store.
-        * **lakebase** — union view (``Domain_V<n>``) when *include_inferred* is true,
-          otherwise the asserted relation via *store.synced_table_name*.
+        * **lakebase** (an online serve store) — the reader view
+          (``Domain_V<n>``) when *include_inferred* is true, otherwise the
+          asserted view via *store.synced_table_name*.
         """
         from back.core.errors import ValidationError
         from back.core.graphdb.GraphDBFactory import GraphDBFactory
 
-        backend = GraphDBFactory._resolve_triple_store_backend(domain, settings)
+        backend = (
+            "databricks"
+            if plane == "build"
+            else GraphDBFactory.resolve_read_backend(domain)
+        )
         if backend == "databricks":
             if include_inferred:
                 from back.core.graphdb.GraphDBFactory import GraphDBFactory

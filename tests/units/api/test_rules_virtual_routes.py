@@ -1,4 +1,4 @@
-"""Routes refuse attribute use on a virtual entity, whatever the write path."""
+"""Routes accept attribute reads on a virtual entity and refuse writes to it."""
 
 import asyncio
 
@@ -8,15 +8,23 @@ from back.core.errors import ValidationError
 
 pytestmark = pytest.mark.unit
 
-ATTRIBUTE_RULE = {
+# Reads the virtual Customer's attribute: allowed.
+READ_RULE = {
     "name": "VipCustomer",
-    "antecedent": "Customer(?c) ^ loyaltyPoints(?c, ?lp) ^ builtin:greaterThanOrEqual(?lp, 1000)",
-    "consequent": "Vip(?c)",
+    "antecedent": "Customer(?c) ^ placedOrder(?c, ?o) ^ loyaltyPoints(?c, ?lp) "
+                  "^ builtin:greaterThanOrEqual(?lp, 1000)",
+    "consequent": "Vip(?o)",
+}
+# Sets an attribute on the virtual Customer: refused.
+WRITE_RULE = {
+    "name": "TagCustomer",
+    "antecedent": "Customer(?c)",
+    "consequent": 'priority(?c, "high")',
 }
 RELATION_RULE = {
     "name": "HasOrder",
     "antecedent": "Customer(?c) ^ placedOrder(?c, ?o)",
-    "consequent": "Vip(?c)",
+    "consequent": "Vip(?o)",
 }
 
 
@@ -46,54 +54,79 @@ def ctx(monkeypatch, domain_session):
     return routes
 
 
-def test_save_if_then_refuses_attribute_condition_on_virtual(ctx, domain_session):
-    req = _Request({"rule": ATTRIBUTE_RULE, "index": -1})
-    with pytest.raises(ValidationError, match="loyaltyPoints"):
-        asyncio.run(ctx.save_if_then_rule(req, session_mgr=None))
+def test_save_if_then_accepts_attribute_read_on_virtual(ctx, domain_session):
+    asyncio.run(ctx.save_if_then_rule(_Request({"rule": READ_RULE, "index": -1}), session_mgr=None))
+    assert [r["name"] for r in domain_session.if_then_rules] == ["VipCustomer"]
+
+
+def test_save_if_then_refuses_write_to_virtual(ctx, domain_session):
+    with pytest.raises(ValidationError, match="priority"):
+        asyncio.run(ctx.save_if_then_rule(_Request({"rule": WRITE_RULE, "index": -1}), session_mgr=None))
     assert domain_session.if_then_rules == []
 
 
 def test_save_if_then_accepts_relationship_from_virtual(ctx, domain_session):
-    req = _Request({"rule": RELATION_RULE, "index": -1})
-    asyncio.run(ctx.save_if_then_rule(req, session_mgr=None))
-    assert [r["name"] for r in domain_session.if_then_rules] == ["HasOrder"]
+    asyncio.run(ctx.save_if_then_rule(_Request({"rule": RELATION_RULE, "index": -1}), session_mgr=None))
+    assert "HasOrder" in [r["name"] for r in domain_session.if_then_rules]
 
 
-def test_if_then_validate_refuses_attribute_on_virtual(ctx):
-    req = _Request({"rule": ATTRIBUTE_RULE})
+def test_if_then_validate_refuses_write_to_virtual(ctx):
     with pytest.raises(ValidationError):
-        asyncio.run(ctx.validate_if_then_rule(req, session_mgr=None))
+        asyncio.run(ctx.validate_if_then_rule(_Request({"rule": WRITE_RULE}), session_mgr=None))
 
 
-def test_sparql_validate_refuses_attribute_on_virtual(ctx):
+def test_sparql_validate_refuses_construct_on_virtual(ctx):
     rule = {"name": "S", "enabled": True, "query":
-            "CONSTRUCT { ?c :flagged true } WHERE { ?c a :Customer . ?c :loyaltyPoints ?lp }"}
-    with pytest.raises(ValidationError, match="loyaltyPoints"):
+            "CONSTRUCT { ?c :tier \"gold\" } WHERE { ?c a :Customer }"}
+    with pytest.raises(ValidationError, match="tier"):
         asyncio.run(ctx.validate_rule("sparql_rules", _Request({"rule": rule}), session_mgr=None))
+
+
+def test_sparql_validate_accepts_read_of_virtual_attribute(ctx):
+    rule = {"name": "S", "enabled": True, "query":
+            "CONSTRUCT { ?o :flagged true } WHERE { ?c a :Customer . ?c :loyaltyPoints ?lp . ?o :hasCustomer ?c }"}
+    asyncio.run(ctx.validate_rule("sparql_rules", _Request({"rule": rule}), session_mgr=None))
 
 
 def test_disabled_complex_rule_is_not_checked(ctx):
     rule = {"name": "S", "enabled": False, "query":
-            "CONSTRUCT { ?c :flagged true } WHERE { ?c a :Customer . ?c :loyaltyPoints ?lp }"}
-    assert ctx._virtual_rule_errors("sparql_rules", rule, (set(), set())) == []
+            "CONSTRUCT { ?c :tier \"gold\" } WHERE { ?c a :Customer }"}
+    assert ctx._virtual_rule_errors("sparql_rules", rule, {"customer"}) == []
 
 
-def test_validate_business_rule_reports_virtual_attribute(ctx):
-    virtual, relations = ({"customer"}, {"placedorder"})
+# Links the virtual Customer to a local Order through a relationship: allowed,
+# the relationship is stored in this context.
+LINK_RULE = {
+    "name": "LinkOrder",
+    "antecedent": "Customer(?x) ^ Order(?z)",
+    "consequent": "placedOrder(?x, ?z)",
+}
+
+
+def test_save_if_then_accepts_a_relationship_on_a_virtual_entity(ctx, domain_session):
+    asyncio.run(ctx.save_if_then_rule(_Request({"rule": LINK_RULE, "index": -1}), session_mgr=None))
+    assert [r["name"] for r in domain_session.if_then_rules] == ["LinkOrder"]
+
+
+def test_relationship_names_come_from_the_object_properties(ctx, domain_session):
+    assert ctx._relationship_names(domain_session) == {"placedorder"}
+
+
+def test_validate_business_rule_reports_write_to_virtual(ctx):
     errors = ctx._validate_business_rule(
-        "if_then_rules", ATTRIBUTE_RULE, set(), set(), (virtual, relations)
+        "if_then_rules", WRITE_RULE, set(), set(), {"customer"}
     )
-    assert any("loyaltyPoints" in e for e in errors)
+    assert any("priority" in e for e in errors)
 
 
-def test_rules_import_rejects_attribute_on_virtual(ctx, domain_session):
+def test_rules_import_rejects_write_to_virtual(ctx, domain_session):
     from back.objects.ontology.RulesPackage import build_package, apply_package
 
-    package = build_package("Ctx", [ATTRIBUTE_RULE, RELATION_RULE], [])
-    virtual_sets = ctx._virtual_name_sets(domain_session)
+    package = build_package("Ctx", [WRITE_RULE, READ_RULE], [])
+    virtual_classes = ctx._virtual_class_names(domain_session)
     result = apply_package(
         package, [], [],
-        extra_errors=lambda key, rule: ctx._virtual_rule_errors(key, rule, virtual_sets),
+        extra_errors=lambda key, rule: ctx._virtual_rule_errors(key, rule, virtual_classes),
     )
-    assert [r["name"] for r in result.rejected] == ["VipCustomer"]
-    assert result.added == ["HasOrder"]
+    assert [r["name"] for r in result.rejected] == ["TagCustomer"]
+    assert result.added == ["VipCustomer"]

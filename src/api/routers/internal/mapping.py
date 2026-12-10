@@ -414,26 +414,26 @@ def _append_snapshot_rows(diagnostics: dict, rows: list) -> dict:
 async def _reference_snapshot_rows(domain, settings):
     """Stale-snapshot diagnostics for the virtual entities of *domain*.
 
-    Loads the latest ontology of each source context the virtual entities
-    point at, once per context, then compares the frozen snapshots.
+    Loads the ontology of each pinned source version the virtual entities
+    point at, once per pin, then compares the frozen snapshots.
     """
     from back.objects.ontology.EntityImport import EntityImport
     from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
 
-    names = {
-        (c.get("importedFrom") or {}).get("domain") or ""
+    pins = {
+        EntityImport.pin_of(c)
         for c in (domain.ontology or {}).get("classes") or []
         if c.get("reference")
-    }
-    names.discard("")
-    if not names:
+    } - {None}
+    if not pins:
         return []
     svc = RegistryService.from_context(domain, settings)
     sources: dict = {}
-    for name in sorted(names):
-        ok, data, _version, _msg = await run_blocking(svc.load_latest_domain_data, name)
+    for name, version in sorted(pins):
+        ok, ontology, _msg = await run_blocking(load_pinned_ontology, svc, name, version)
         if ok:
-            sources[name] = svc._extract_latest_ontology(data)
+            sources[(name, version)] = ontology
     return EntityImport.snapshot_warnings(domain.ontology, sources)
 
 

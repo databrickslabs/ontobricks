@@ -191,6 +191,37 @@ class TaskManager:
         task.progress = max(task.progress, step_progress)
         return True
 
+    def begin_step(self, task_id: str, name: str) -> bool:
+        """Make the step called *name* the running one (idempotent).
+
+        For workflows whose phases are optional or backend-specific: unlike
+        :meth:`advance_step`, the caller names the phase it enters. The running
+        step before it is completed and the ones that never started are marked
+        skipped. Unknown names and steps already behind are ignored; the task
+        message is left to :meth:`update_progress`.
+        """
+        task = self._tasks.get(task_id)
+        if not task or not task.steps:
+            return False
+        idx = next((i for i, s in enumerate(task.steps) if s.name == name), -1)
+        if idx < 0 or idx < task.current_step:
+            return False
+        now = _now_iso()
+        for step in task.steps[task.current_step : idx]:
+            if step.status == "running":
+                step.status = "completed"
+            elif step.status == "pending":
+                step.status = "skipped"
+                step.started_at = now
+            step.completed_at = now
+        step = task.steps[idx]
+        if step.status != "running":
+            step.status = "running"
+            step.started_at = now
+        task.current_step = idx
+        task.progress = max(task.progress, int(idx / len(task.steps) * 100))
+        return True
+
     def complete_current_step(self, task_id: str, message: str = None) -> bool:
         """Mark the currently *running* step as completed without starting the next.
 

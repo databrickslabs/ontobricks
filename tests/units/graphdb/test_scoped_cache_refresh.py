@@ -23,10 +23,11 @@ OWNS = "http://e/owns"
 T = {"subject": "http://e/c1", "predicate": OWNS, "object": "http://e/m1"}
 
 
-def _domain(state=GRAPH_CACHE_STATE_READY, enabled=True):
-    return SimpleNamespace(
-        info={"graph_cache_enabled": enabled, "graph_cache_state": state}
-    )
+def _domain(state=GRAPH_CACHE_STATE_READY, enabled=True, status=None):
+    info = {"graph_cache_enabled": enabled, "graph_cache_state": state}
+    if status is not None:
+        info["status"] = status
+    return SimpleNamespace(info=info)
 
 
 def _store():
@@ -68,6 +69,24 @@ class TestPolicy:
         )
         store.refresh_adjacency_for.assert_not_called()
         store.rebuild_adjacency.assert_not_called()
+
+    @pytest.mark.parametrize("was_ready", [True, False])
+    def test_unserved_version_leaves_the_companions_to_serve(self, was_ready):
+        store = _store()
+        domain = _domain(status="DRAFT")
+        assert not SearchCachePolicy.refresh_graph_cache_for_triples(
+            store, "g", domain, [T], was_ready=was_ready
+        )
+        store.refresh_adjacency_for.assert_not_called()
+        store.rebuild_adjacency.assert_not_called()
+        assert domain.info["graph_cache_state"] == GRAPH_CACHE_STATE_PENDING
+
+    def test_served_version_still_refreshes(self):
+        store = _store()
+        SearchCachePolicy.refresh_graph_cache_for_triples(
+            store, "g", _domain(status="PUBLISHED"), [T], was_ready=True
+        )
+        store.refresh_adjacency_for.assert_called_once_with("g", [T])
 
     def test_store_without_adjacency_is_skipped(self):
         store = _store()

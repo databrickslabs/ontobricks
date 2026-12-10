@@ -49,6 +49,22 @@ _TRIPLE_TABLE_COLUMNS = """
             PRIMARY KEY (subject, predicate, object_hash)
 """
 
+# Serve table: the read-only projection of the Delta ``…_served`` pivot.
+# ``origin`` is ``asserted`` or ``derived`` (see ``overrides.SERVED_ORIGIN_*``);
+# readers get the asserted graph by filtering on it, with no overrides table.
+_SERVED_TABLE_COLUMNS = """
+            subject TEXT NOT NULL,
+            predicate TEXT NOT NULL,
+            object TEXT NOT NULL,
+            object_hash BYTEA GENERATED ALWAYS AS (
+                digest(coalesce(object, ''), 'sha256')
+            ) STORED,
+            datatype TEXT,
+            lang TEXT,
+            origin TEXT NOT NULL DEFAULT 'asserted',
+            PRIMARY KEY (subject, predicate, object_hash)
+"""
+
 # Overrides table: one row per (triple, op). ``op`` is part of the key so a ``del``
 # row can coexist with a derived ``add`` row of the same triple (a user deleting a
 # reasoned triple); the stores keep user ``add`` and ``del`` rows exclusive.
@@ -111,148 +127,7 @@ def view_phy(name: str) -> str:
     return _safe(name)
 
 
-SIM_TABLE_MARKER = "__sim_"
-SIM_UNION_INFERRED_MARKER = "__smu_"
-SIM_OVERLAY_MARKER = "__smp_"
-SIM_BEFORE_MARKER = "__smb_"
-SIM_ORIGIN_MARKER = "__smo_"
 _PG_IDENTIFIER_MAX_BYTES = 63
-_SIM_FAMILY_MARKERS = (
-    SIM_TABLE_MARKER,
-    SIM_UNION_INFERRED_MARKER,
-    SIM_OVERLAY_MARKER,
-    SIM_BEFORE_MARKER,
-    SIM_ORIGIN_MARKER,
-)
-
-
-def _sim_named(name: str, sim_id: str, marker: str) -> str:
-    if not (sim_id or "").strip():
-        raise ValueError("Simulation id is required")
-    sid = safe_identifier(sim_id.strip()).lower()
-    suffix = f"{marker}{sid}"
-    budget = _PG_IDENTIFIER_MAX_BYTES - len(suffix)
-    if budget < 1:
-        raise ValueError(f"Simulation id too long: {sim_id!r}")
-    stem = _safe(name)[:budget].rstrip("_") or "g"
-    return f"{stem}{suffix}"
-
-
-def sim_phy(name: str, sim_id: str) -> str:
-    """Postgres table name for one simulation sandbox of graph *name*.
-
-    The result is its own physical identifier (``physical_table_id`` maps it
-    to itself), so it can be passed to the store as a logical table name.
-    The graph stem is trimmed so the identifier stays within Postgres's
-    63-byte limit while the ``__sim_<id>`` suffix is always preserved.
-    """
-    return _sim_named(name, sim_id, SIM_TABLE_MARKER)
-
-
-def sim_union_phy(name: str, sim_id: str) -> str:
-    """Read-only view: live inferred graph with sandbox after-picture per patched predicate."""
-    return _sim_named(name, sim_id, SIM_UNION_INFERRED_MARKER)
-
-
-def sim_overlay_phy(name: str, sim_id: str) -> str:
-    """Companion of ``(subject, predicate)`` pairs the sandbox has owned."""
-    return _sim_named(name, sim_id, SIM_OVERLAY_MARKER)
-
-
-def _swap_sim_marker(relation: str, marker: str) -> str:
-    """Replace the first sim-family marker in *relation* with *marker*."""
-    name = relation or ""
-    leaf = name.split(".")[-1].strip('"')
-    if marker in leaf:
-        return name
-    for current in _SIM_FAMILY_MARKERS:
-        if current in name:
-            return name.replace(current, marker, 1)
-    return ""
-
-
-def overlay_phy_from(relation: str) -> str:
-    """Map a ``__sim_`` / ``__smu_`` identifier to its ``__smp_`` companion."""
-    return _swap_sim_marker(relation, SIM_OVERLAY_MARKER)
-
-
-def before_phy_from(relation: str) -> str:
-    """Map a sandbox identifier to its before-picture companion (``__smb_``)."""
-    return _swap_sim_marker(relation, SIM_BEFORE_MARKER)
-
-
-def origin_phy_from(relation: str) -> str:
-    """Map a sandbox identifier to its origin companion (``__smo_``)."""
-    return _swap_sim_marker(relation, SIM_ORIGIN_MARKER)
-
-
-def is_sim_phy(table: str) -> bool:
-    """True when *table* is a simulation sandbox table name."""
-    return SIM_TABLE_MARKER in (table or "").split(".")[-1].strip('"')
-
-
-def is_sim_overlay_phy(table: str) -> bool:
-    """True when *table* is a simulation overlay-key companion."""
-    return SIM_OVERLAY_MARKER in (table or "").split(".")[-1].strip('"')
-
-
-def is_sim_before_phy(table: str) -> bool:
-    """True when *table* is a simulation before-picture companion."""
-    return SIM_BEFORE_MARKER in (table or "").split(".")[-1].strip('"')
-
-
-def is_sim_origin_phy(table: str) -> bool:
-    """True when *table* is a simulation origin companion."""
-    return SIM_ORIGIN_MARKER in (table or "").split(".")[-1].strip('"')
-
-
-def is_sim_family_phy(table: str) -> bool:
-    """True when *table* is the sandbox or any of its companions."""
-    leaf = (table or "").split(".")[-1].strip('"')
-    return any(marker in leaf for marker in _SIM_FAMILY_MARKERS)
-
-
-def ensure_sim_table(cur: Any, schema: str, table: str) -> None:
-    """Create a standalone simulation triple table + standard indexes."""
-    ensure_pgcrypto(cur)
-    _create_triple_table(cur, schema, table)
-
-
-def drop_sim_table(cur: Any, table: str) -> None:
-    cur.execute(f"DROP TABLE IF EXISTS {table}")
-
-
-def backfill_sim_overlay_keys(cur: Any, sandbox: str, overlay: str) -> None:
-    """Append-only: remember every ``(subject, predicate)`` currently in *sandbox*."""
-    cur.execute(
-        f"INSERT INTO {overlay} (subject, predicate, object) "
-        f"SELECT DISTINCT subject, predicate, '' FROM {sandbox} "
-        f"ON CONFLICT DO NOTHING"
-    )
-
-
-def ensure_sim_union_view(
-    cur: Any, view: str, live: str, sandbox: str, overlay: str
-) -> None:
-    """Original Graph UNION sandbox, overlaying predicates the sandbox has owned.
-
-    Overlay keys live in *overlay* (``__smp_``), not remaining sandbox rows, so
-    a last-value ``remove`` still hides the live triple.
-    """
-    sql = (
-        f"CREATE OR REPLACE VIEW {view} AS "
-        f"SELECT l.subject, l.predicate, l.object, "
-        f"NULL::TEXT AS datatype, NULL::TEXT AS lang "
-        f"FROM {live} l "
-        f"WHERE NOT EXISTS ("
-        f"SELECT 1 FROM {overlay} k "
-        f"WHERE k.subject = l.subject AND k.predicate = l.predicate"
-        f") "
-        f"UNION ALL "
-        f"SELECT s.subject, s.predicate, s.object, s.datatype, s.lang "
-        f"FROM {sandbox} s"
-    )
-    cur.execute(sql)
 
 
 def relation_exists(cur: Any, relation: str) -> bool:
@@ -452,6 +327,21 @@ def ensure_graph_indexes(cur: Any, table_ref: str) -> None:
         )
 
 
+def rename_graph_indexes(cur: Any, old_table: str, new_table: str) -> None:
+    """Rename the standard graph indexes of *old_table* to *new_table*'s names.
+
+    Index names derive from the table name, so a table swapped in under a new
+    name must take over the names the previous table released.
+    """
+    old = old_table.split(".")[-1].strip('"')
+    new = new_table.split(".")[-1].strip('"')
+    for sfx, _ in _TRIPLE_TABLE_INDEXES:
+        cur.execute(
+            f"ALTER INDEX IF EXISTS {_idx_name(old, sfx)} "
+            f"RENAME TO {_idx_name(new, sfx)}"
+        )
+
+
 def ensure_schema_writable(cur: Any, schema: str) -> None:
     """Fail fast when the session cannot use and create in the graph *schema*.
 
@@ -612,6 +502,39 @@ def union_view_sql(view: str, synced: str, companion: str, *, asserted: bool) ->
         f"SELECT a.subject, a.predicate, a.object, a.datatype, a.lang "
         f"FROM {companion} a WHERE {add_filter} AND {_not_hidden('a', companion)}"
     )
+
+
+def stage_phy(synced: str) -> str:
+    """Postgres name of the staging table swapped in for *synced* on a refresh."""
+    suffix = "__stage"
+    bare = synced.split(".")[-1].strip('"')
+    return f"{bare[: _PG_IDENTIFIER_MAX_BYTES - len(suffix)]}{suffix}"
+
+
+def served_view_sql(view: str, synced: str, *, asserted: bool) -> str:
+    """Reader view over the served table (no overrides table, no union).
+
+    The shape matches the legacy union view (``subject, predicate, object,
+    datatype, lang``) so every reader keeps working. With *asserted* only the
+    ``origin = 'asserted'`` rows are kept, which is what ``include_inferred=false``
+    queries.
+    """
+    where = " WHERE s.origin = 'asserted'" if asserted else ""
+    return (
+        f"CREATE OR REPLACE VIEW {view} AS "
+        "SELECT s.subject, s.predicate, s.object, "
+        "NULL::TEXT AS datatype, NULL::TEXT AS lang "
+        f"FROM {synced} s{where}"
+    )
+
+
+def ensure_served_views(
+    cur: Any, view: str, synced: str, asserted_view: str
+) -> None:
+    """``CREATE OR REPLACE`` the effective and asserted reader views."""
+    _drop_table_in_the_way(cur, view)
+    cur.execute(served_view_sql(view, synced, asserted=False))
+    cur.execute(served_view_sql(asserted_view, synced, asserted=True))
 
 
 def ensure_union_view(

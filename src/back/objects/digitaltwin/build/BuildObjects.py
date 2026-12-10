@@ -100,14 +100,33 @@ class BuildObjects:
         }
         build = builders.get(backend)
         groups = build(domain, session_mgr, settings) if build else []
+        serve = cls._serve_backend(domain)
+        serve_groups = builders[serve](domain, session_mgr, settings) if serve else []
         return {
             "success": True,
             "backend": backend,
+            "serve_backend": serve,
             "graph_name": effective_graph_name(domain),
-            "groups": groups,
+            "groups": groups + serve_groups,
             "usages": [{"key": key, "title": title} for key, title in USAGES],
             "message": "" if build else "This context has no graph backend.",
         }
+
+    @staticmethod
+    def _serve_backend(domain) -> str:
+        """External serve target holding (or having held) this version's graph.
+
+        Empty when the version is only served in place by the Lakehouse or has
+        never been served.
+        """
+        from back.core.graphdb.serve_state import SERVE_NOT_SERVED, serve_state_from_row
+
+        info = getattr(domain, "info", None) or {}
+        status = str(info.get("status") or "DRAFT")
+        if serve_state_from_row(info, status)["serve_status"] == SERVE_NOT_SERVED:
+            return ""
+        backend, _ = GraphDBFactory.resolve_serve_target(domain)
+        return backend if backend in ("lakebase", "neo4j") else ""
 
     # ------------------------------------------------------------------
     # Delta (Lakehouse)

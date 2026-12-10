@@ -46,6 +46,11 @@ from back.core.helpers import (
     resolve_warehouse_id,
     run_blocking,
 )
+from back.core.graphdb.serve_config import (
+    apply_backend_update,
+    normalize_domain_backend_info,
+    serve_materialization,
+)
 from back.core.logging import get_logger
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from back.core.mcp_tools import (
@@ -468,27 +473,9 @@ class Domain:
                         self._s.info.get("mcp_policy", {}),
                     )
                 ),
-                "graph_backend": self._coerce_graph_backend(
-                    data.get(
-                        "graph_backend",
-                        self._s.info.get("graph_backend"),
-                    )
-                ),
-                "neo4j_connection": str(
-                    data.get(
-                        "neo4j_connection",
-                        self._s.info.get("neo4j_connection", ""),
-                    )
-                    or ""
-                ).strip(),
-                "lakehouse_materialization": self._coerce_lakehouse_materialization(
-                    data.get(
-                        "lakehouse_materialization",
-                        self._s.info.get("lakehouse_materialization"),
-                    )
-                ),
             }
         )
+        apply_backend_update(self._s.info, data)
         self._apply_graph_cache_save(data)
         self._s.info.pop("neo4j_database", None)
 
@@ -501,8 +488,9 @@ class Domain:
                 self._s.info.get("mcp_policy")
             )
 
-        if self._s.info.get("graph_backend") == "neo4j" and not str(
-            self._s.info.get("neo4j_connection") or ""
+        serve_cfg = self._s.info.get("serve_config") or {}
+        if serve_cfg.get("backend") == "neo4j" and not str(
+            (serve_cfg.get("overrides") or {}).get("connection") or ""
         ).strip():
             raise ValidationError(
                 "Select a Neo4j connection (Settings → Neo4j) when Graph Backend is Neo4j."
@@ -549,14 +537,21 @@ class Domain:
 
     def _graph_settings_info(self) -> Dict[str, Any]:
         """Graph backend, cache, and curated Knowledge Pages fields of ``domain.info``."""
+        normalized = normalize_domain_backend_info(self._s.info)
         return {
             "graph_backend": self._coerce_graph_backend(
                 self._s.info.get("graph_backend")
             ),
             "neo4j_connection": str(self._s.info.get("neo4j_connection", "") or "").strip(),
-            "lakehouse_materialization": self._coerce_lakehouse_materialization(
-                self._s.info.get("lakehouse_materialization")
+            # Prepare is always virtual; the legacy key mirrors the Lakehouse
+            # *serve* materialization (``view`` unless a table was requested).
+            "lakehouse_materialization": (
+                serve_materialization(normalized["serve_config"])
+                if normalized["serve_config"]["backend"] == "lakehouse"
+                else "view"
             ),
+            "build_mode": normalized["build_mode"],
+            "serve_config": normalized["serve_config"],
             "graph_cache_enabled": self._coerce_graph_cache_enabled(
                 self._s.info.get("graph_cache_enabled")
             ),
@@ -587,17 +582,6 @@ class Domain:
         from back.core.graphdb.GraphDBFactory import normalize_graph_backend
 
         return normalize_graph_backend(raw if isinstance(raw, str) else None)
-
-    @staticmethod
-    def _coerce_lakehouse_materialization(raw: Any) -> str:
-        """Normalise the Lakehouse materialization mode (default ``table``)."""
-        from back.core.graphdb.GraphDBFactory import (
-            normalize_lakehouse_materialization,
-        )
-
-        return normalize_lakehouse_materialization(
-            raw if isinstance(raw, str) else None
-        )
 
     def get_knowledge_pages_selection(self) -> list:
         """Return the curated Knowledge Pages selection for this domain."""
@@ -892,18 +876,25 @@ class Domain:
             (self._s.ontology or {}).get("base_uri", "").rstrip("/"),
         )
 
-    async def _switch_domain_if_needed_for_resolve(self, target_domain: str) -> bool:
-        """Load *target_domain* into the session if it differs from the current one.
+    async def _switch_domain_if_needed_for_resolve(
+        self, target_domain: str, version: Optional[str] = None
+    ) -> bool:
+        """Load *target_domain* (at *version* when given) if it is not already the current one.
 
-        Returns True if the domain was switched (or was already current).
+        Returns True if the context was switched (or was already current).
         """
         current_folder = (self._s.domain_folder or "").strip().lower()
-        if current_folder == target_domain.strip().lower():
+        current_version = str(getattr(self._s, "current_version", "") or "")
+        if current_folder == target_domain.strip().lower() and (
+            not version or current_version == str(version)
+        ):
             return True
 
         try:
             svc = self.build_registry_service()
-            result = await run_blocking(self.load_domain_from_uc, svc, target_domain)
+            result = await run_blocking(
+                self.load_domain_from_uc, svc, target_domain, version or None
+            )
             logger.info(
                 "[Bridge] Server-side context switch to '%s' v%s",
                 target_domain,
@@ -950,19 +941,25 @@ class Domain:
         self,
         entity_uri: str,
         domain_hint: Optional[str] = None,
+        version: Optional[str] = None,
     ) -> str:
         """Resolve owning domain, switch session when needed, return redirect URL path/query.
 
         Used by the ``/resolve`` HTML routes: cross-domain bridges load the target
         domain server-side; the redirect omits ``&domain=`` when the switch succeeds
         and sets ``domain_switched=1`` so the client invalidates the navbar cache.
+        *version* (only with an explicit *domain_hint*) opens that exact version of
+        the context, e.g. the version a virtual entity is pinned to.
         """
         target_domain = domain_hint
         if not target_domain:
             target_domain = await self._bridge_domain_for_entity_uri(entity_uri)
+            version = None
 
         if target_domain:
-            switched = await self._switch_domain_if_needed_for_resolve(target_domain)
+            switched = await self._switch_domain_if_needed_for_resolve(
+                target_domain, version
+            )
             if switched:
                 return self._build_resolve_entity_redirect_url(
                     entity_uri, domain_switched=True

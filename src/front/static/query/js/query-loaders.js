@@ -61,28 +61,36 @@ async function loadOntologyClasses() {
         if (typeof ontologyProperties !== 'undefined') ontologyProperties = {};
         
         if (data && data.success && data.config) {
+            // A published version reads from its serve backend only: Business
+            // rules and Data Quality (which compute on the prepared graph) are
+            // not offered on its entities in the Explorer.
+            const published = !!(window.OB && window.OB.versionPublished);
             // Business rules: keep references to existing, enabled IF-THEN rules.
             const ifThenByName = {};
             let hasIfThen = false;
-            try {
-                const ifThenResp = await fetch('/ontology/if-then/list');
-                const ifThenData = await ifThenResp.json();
-                if (ifThenData && Array.isArray(ifThenData.rules)) {
-                    hasIfThen = true;
-                    ifThenData.rules.forEach(r => { if (r && r.name) ifThenByName[r.name] = r; });
+            if (!published) {
+                try {
+                    const ifThenResp = await fetch('/ontology/if-then/list');
+                    const ifThenData = await ifThenResp.json();
+                    if (ifThenData && Array.isArray(ifThenData.rules)) {
+                        hasIfThen = true;
+                        ifThenData.rules.forEach(r => { if (r && r.name) ifThenByName[r.name] = r; });
+                    }
+                } catch (e) {
+                    console.log('No IF-THEN rules loaded:', e.message);
                 }
-            } catch (e) {
-                console.log('No IF-THEN rules loaded:', e.message);
             }
             // SHACL shapes: only their count per class is needed up front, to
             // gate the "Check SHACL facets" menu item without a round-trip.
             let shaclShapes = [];
-            try {
-                const shaclResp = await fetch('/ontology/dataquality/list', { credentials: 'same-origin' });
-                const shaclData = await shaclResp.json();
-                if (shaclData && Array.isArray(shaclData.shapes)) shaclShapes = shaclData.shapes;
-            } catch (e) {
-                console.log('No SHACL shapes loaded:', e.message);
+            if (!published) {
+                try {
+                    const shaclResp = await fetch('/ontology/dataquality/list', { credentials: 'same-origin' });
+                    const shaclData = await shaclResp.json();
+                    if (shaclData && Array.isArray(shaclData.shapes)) shaclShapes = shaclData.shapes;
+                } catch (e) {
+                    console.log('No SHACL shapes loaded:', e.message);
+                }
             }
             const allClasses = data.config.classes || [];
             // Load classes
@@ -94,6 +102,8 @@ async function loadOntologyClasses() {
                     emoji: cls.emoji || '📦',
                     // Context a reference (virtual) class is mapped in; '' for local classes.
                     sourceDomain: (cls.reference && cls.importedFrom && cls.importedFrom.domain) || '',
+                    // Version of that context the entity is pinned to ('' when unknown).
+                    sourceVersion: (cls.reference && cls.importedFrom && cls.importedFrom.version) || '',
                     dashboard: cls.dashboard || null,
                     dashboardParams: cls.dashboardParams || {},
                     bridges: cls.bridges || [],
@@ -104,7 +114,7 @@ async function loadOntologyClasses() {
                         || cls.dataset
                         || null,
                     actions: cls.actions || [],
-                    businessRules: (cls.business_rules || [])
+                    businessRules: (published ? [] : (cls.business_rules || []))
                         .filter(ref => ref && ref.name && (!hasIfThen
                             || (ifThenByName[ref.name] && ifThenByName[ref.name].enabled !== false)))
                         .map(ref => ({ name: ref.name, description: (ifThenByName[ref.name] || {}).description || '' })),
@@ -129,6 +139,7 @@ async function loadOntologyClasses() {
                     if (localPart) ontologyClasses[localPart.toLowerCase()] = classInfo;
                 }
             }
+            if (allClasses.some(c => c.reference)) await mergeInheritedBridges();
             console.log('Loaded ontology classes:', Object.keys(ontologyClasses).length, 'keys for', (data.config.classes || []).length, 'classes');
 
             // Load properties (for label lookup in the graph viewer)
@@ -148,6 +159,25 @@ async function loadOntologyClasses() {
         }
     } catch (error) {
         console.log('No ontology classes loaded:', error.message);
+    }
+}
+
+// Reference classes also carry the bridges their source context declared on
+// the entity. They are derived server-side and never part of the ontology.
+async function mergeInheritedBridges() {
+    try {
+        const resp = await fetch('/ontology/bridges/inherited', { credentials: 'same-origin' });
+        const data = await resp.json();
+        if (!data || !data.success) return;
+        for (const [name, extra] of Object.entries(data.classes || {})) {
+            const classInfo = ontologyClasses[name.toLowerCase()];
+            if (!classInfo || !extra.length) continue;
+            const key = b => `${b.target_domain || b.target_project || ''}|${b.target_class_name || ''}`;
+            const seen = new Set(classInfo.bridges.map(key));
+            classInfo.bridges = classInfo.bridges.concat(extra.filter(b => !seen.has(key(b))));
+        }
+    } catch (error) {
+        console.log('No inherited bridges loaded:', error.message);
     }
 }
 

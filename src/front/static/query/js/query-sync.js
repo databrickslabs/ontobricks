@@ -80,7 +80,7 @@ async function loadSyncInfo() {
         // Cache miss: status was served as a non-blocking "pending" skeleton to
         // keep the ~4-8s COUNT(*) probe off the first paint. Show a "checking"
         // state and confirm the live count in the background — do NOT decide
-        // hasData / unknown yet, or the badge would flash "Graph not built".
+        // hasData / unknown yet, or the badge would flash "Graph not prepared".
         // The rest of loadSyncInfo (rebuild warning, dt_existence, menus) still
         // runs below; only the status verdict is deferred.
         var statusPending = !!(payload.triplestore_status_pending || tsStatus.pending);
@@ -105,7 +105,7 @@ async function loadSyncInfo() {
         //
         // Only a *definite* false may do this. A null has_data means the probe
         // never reached the engine, which is no reason to erase a graph that
-        // dt_existence found; that asymmetry is what showed "Graph not built" on
+        // dt_existence found; that asymmetry is what showed "Graph not prepared" on
         // Analytics while the Build page listed the graph as present.
         if (tsStatus.has_data === false && payload.dt_existence) {
             if (payload.dt_existence.graph_has_data) {
@@ -487,7 +487,7 @@ function _applyDtExistence(data) {
             } else if (graphExists === true) {
                 neoBadge.innerHTML = _badge(true, 'Exists', 'Not found', 'N/A');
             } else if (graphExists === false) {
-                neoBadge.innerHTML = _badge(false, 'Exists', 'Not built', 'N/A');
+                neoBadge.innerHTML = _badge(false, 'Exists', 'Not prepared', 'N/A');
             } else {
                 neoBadge.innerHTML = '<span class="badge bg-warning bg-opacity-10 text-warning border border-warning" style="font-size:.65rem;"><i class="bi bi-question-circle me-1"></i>Unable to check</span>';
                 var nsp = neoBadge.querySelector('span');
@@ -795,7 +795,7 @@ function renderTripleStoreStatus(data) {
         const reason = data.reason || '';
         let msg;
         if (reason.toLowerCase().includes('does not exist')) {
-            msg = 'Knowledge Graph not built yet. Click <strong>Build</strong> to create the VIEW and graph.';
+            msg = 'Knowledge Graph not prepared yet. Click <strong>Prepare</strong> to create the VIEW and graph.';
         } else if (reason.toLowerCase().includes('not configured')) {
             msg = 'Knowledge Graph is not configured. Set it in <a href="/domain/#information">Context Settings</a>.';
         } else {
@@ -890,7 +890,7 @@ function updateDataMenus() {
  * Badge states, driven by the shared triple-store status:
  *   - building  -> a "Building…" badge while a sync/build task is running;
  *   - ready     -> a green "Graph ready" badge once the graph has data;
- *   - not built -> a message + a "Go to Build" button that jumps to the
+ *   - not prepared -> a message + a "Go to Prepare" button that jumps to the
  *                  Build sub-page.
  *
  * When the graph is definitely not built, each KG sub-page also shows a
@@ -902,6 +902,12 @@ function updateDataMenus() {
  * injected triplestore-config: "Lakehouse" (Delta), "Neo4j", or "Lakebase".
  */
 function _kgBackendKey() {
+    // A published version reads its serve backend, not the build store.
+    var oneb = window.OB || {};
+    if (oneb.versionPublished) {
+        var served = String(oneb.readBackend || '').toLowerCase();
+        if (served === 'databricks' || served === 'lakebase' || served === 'neo4j') return served;
+    }
     var cfg = window.__TRIPLESTORE_CONFIG || {};
     var backend = String(cfg.triple_store_backend || 'lakebase').toLowerCase();
     var engine = String(cfg.graph_engine || 'lakebase').toLowerCase();
@@ -952,7 +958,7 @@ function updateKgReadyIndicators() {
             + '<span class="ms-1">·' + _kgBackendIconMarkup() + backend + '</span></span>';
     } else if (tripleStoreStatusUnknown) {
         // The probe could not reach the engine, so we do not know either way.
-        // Offering "Go to Build" here would invite a needless rebuild.
+        // Offering "Go to Prepare" here would invite a needless rebuild.
         html = '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-medium" '
             + 'title="Could not reach the ' + backend + ' backend to check the graph. '
             + 'This is a connection problem, not a missing graph — retry in a moment.">'
@@ -961,9 +967,9 @@ function updateKgReadyIndicators() {
     } else {
         html = '<span class="kg-not-built d-inline-flex align-items-center gap-2">'
             + '<span class="badge bg-secondary-subtle text-secondary-emphasis border fw-medium">'
-            + '<i class="bi bi-slash-circle me-1"></i>Graph not built</span>'
+            + '<i class="bi bi-slash-circle me-1"></i>Graph not prepared</span>'
             + '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 kg-go-build-btn">'
-            + '<i class="bi bi-hammer me-1"></i>Go to Build</button>'
+            + '<i class="bi bi-hammer me-1"></i>Go to Prepare</button>'
             + '</span>';
     }
 
@@ -1008,11 +1014,11 @@ function _kgGateBodyHtml() {
         +   '<i class="bi bi-exclamation-triangle text-warning kg-gate-icon d-block mb-3" aria-hidden="true"></i>'
         +   '<h5 class="fw-semibold mb-2">Knowledge Graph not ready</h5>'
         +   '<p class="text-muted mb-3 kg-gate-copy">'
-        +     'This page needs a built Knowledge Graph. Run <strong>Build</strong> to '
-        +     'materialise mapped triples, then return here.'
+        +     'This page needs a prepared Knowledge Graph. Run <strong>Prepare</strong> to '
+        +     'expose mapped triples, then return here.'
         +   '</p>'
         +   '<button type="button" class="btn btn-sm btn-primary kg-go-build-btn">'
-        +     '<i class="bi bi-hammer me-1"></i>Go to Build'
+        +     '<i class="bi bi-hammer me-1"></i>Go to Prepare'
         +   '</button>'
         + '</div>';
 }
@@ -1069,7 +1075,7 @@ function _kgSiblingIsModalHost(sib) {
         && sib.children[0].classList.contains('modal'));
 }
 
-// One-time delegated handler: any "Go to Build" button jumps to the Build
+// One-time delegated handler: any "Go to Prepare" button jumps to the Build
 // sub-page by triggering its sidebar nav link (data-section="sync").
 if (!window.__kgGoBuildWired) {
     window.__kgGoBuildWired = true;
@@ -2021,7 +2027,7 @@ function _escHtml(str) {
  * cache, whereas `/dtwin/sync/dt-existence` is fetched with force_refresh and so
  * carries the current truth. Without this the two never met: the Build page
  * showed the graph as present from this payload while every KG sub-page kept
- * rendering "Graph not built" from the cached status.
+ * rendering "Graph not prepared" from the cached status.
  *
  * Only an affirmative live result promotes the badge — a probe that came back
  * unknown leaves the existing state alone.

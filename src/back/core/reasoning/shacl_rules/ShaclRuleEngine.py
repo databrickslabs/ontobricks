@@ -24,6 +24,7 @@ from back.core.reasoning.shacl_rules.ShaclRuleSqlTranslator import (
     ShaclRuleSqlTranslator,
 )
 from back.core.reasoning.shacl_rules.IfThenToShaclTranspiler import IfThenToShaclTranspiler
+from back.core.reasoning.virtual_guard import relationship_names, virtual_prefixes
 
 logger = get_logger(__name__)
 
@@ -59,7 +60,12 @@ class ShaclRuleEngine:
 
         base_uri = self._ontology.get("base_uri", "")
         uri_map = self._build_uri_map()
-        ctx = {"base_uri": base_uri, "uri_map": uri_map}
+        ctx = {
+            "base_uri": base_uri,
+            "uri_map": uri_map,
+            "virtual_prefixes": virtual_prefixes(self._ontology),
+            "relationship_names": relationship_names(self._ontology),
+        }
         if focus:
             ctx["focus"] = focus
 

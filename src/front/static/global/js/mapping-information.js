@@ -23,30 +23,52 @@ function filterObjectProperties(allProperties) {
     });
 }
 
+// Data Assets / Ontology prerequisites: two small lines in the Readiness Status card
+// (every `[data-mapping-prereq]` container). The card is re-rendered by the build
+// pages, so the last state is kept here and replayed by renderMappingPrereqLines().
+var _mappingPrereqState = {
+    metadata: { level: 'pending', text: 'Checking...' },
+    ontology: { level: 'pending', text: 'Checking...' },
+};
+
+var _MAPPING_PREREQ_ICONS = {
+    ok: 'bi-check-circle-fill text-success',
+    warn: 'bi-exclamation-triangle-fill text-warning',
+    error: 'bi-x-circle-fill text-danger',
+    pending: 'bi-hourglass-split text-muted',
+};
+
+function _prereqLine(label, href, state) {
+    const icon = _MAPPING_PREREQ_ICONS[state.level] || _MAPPING_PREREQ_ICONS.pending;
+    const text = String(state.text).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    return '<div class="small text-muted"><i class="bi ' + icon + ' me-1"></i>'
+        + '<a href="' + href + '" class="text-reset">' + label + '</a>: ' + text + '</div>';
+}
+
+function renderMappingPrereqLines() {
+    const html = _prereqLine('Data Assets', '/domain/?section=metadata', _mappingPrereqState.metadata)
+        + _prereqLine('Ontology', '/ontology/', _mappingPrereqState.ontology);
+    document.querySelectorAll('[data-mapping-prereq]').forEach(el => { el.innerHTML = html; });
+}
+
+function _setMappingPrereq(key, level, text) {
+    _mappingPrereqState[key] = { level: level, text: text };
+    renderMappingPrereqLines();
+}
+
 // Update metadata prerequisite status
 async function updateMetadataStatus() {
-    const prereqAlerts = document.querySelectorAll('#metadataPrerequisite');
-    const checkIcons = document.querySelectorAll('#metadataCheckIcon');
-    const checkStatuses = document.querySelectorAll('#metadataCheckStatus');
-    if (!prereqAlerts.length) return;
-
     try {
         const response = await fetch('/domain/metadata', { credentials: 'same-origin' });
         const data = await response.json();
 
         if (data.success && data.has_metadata && data.metadata?.tables?.length) {
-            prereqAlerts.forEach(el => el.className = 'alert alert-success');
-            checkIcons.forEach(el => el.innerHTML = '<i class="bi bi-check-circle-fill me-2"></i>');
-            checkStatuses.forEach(el => el.textContent = `${data.metadata.tables.length} table(s) loaded`);
+            _setMappingPrereq('metadata', 'ok', `${data.metadata.tables.length} table(s) loaded`);
         } else {
-            prereqAlerts.forEach(el => el.className = 'alert alert-warning');
-            checkIcons.forEach(el => el.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-2"></i>');
-            checkStatuses.forEach(el => el.innerHTML = '<strong>No data assets loaded</strong> — Data assets are required before creating mappings. Please load data assets first.');
+            _setMappingPrereq('metadata', 'warn', 'No data assets loaded - load data assets before creating mappings');
         }
     } catch (e) {
-        prereqAlerts.forEach(el => el.className = 'alert alert-danger');
-        checkIcons.forEach(el => el.innerHTML = '<i class="bi bi-x-circle-fill me-2"></i>');
-        checkStatuses.forEach(el => el.textContent = 'Error checking data assets status');
+        _setMappingPrereq('metadata', 'error', 'Error checking data assets status');
     }
 }
 
@@ -59,24 +81,17 @@ function updateTaxonomyStatus() {
 
     updateMetadataStatus();
 
-    const prereqAlerts = document.querySelectorAll('#ontologyPrerequisite');
-    const checkIcons = document.querySelectorAll('#ontologyCheckIcon');
-    const checkStatuses = document.querySelectorAll('#ontologyCheckStatus');
-    
     if (MappingState.loadedOntology) {
-        prereqAlerts.forEach(el => el.className = 'alert alert-success');
-        checkIcons.forEach(el => el.innerHTML = '<i class="bi bi-check-circle-fill me-2"></i>');
         const classCount = MappingState.loadedOntology.classes?.length || 0;
         const propCount = filterObjectProperties(MappingState.loadedOntology.properties).length;
-        checkStatuses.forEach(el => el.textContent = `${MappingState.loadedOntology.info?.label || 'Loaded'} (${classCount} classes, ${propCount} relationships)`);
-        
+        _setMappingPrereq('ontology', 'ok',
+            `${MappingState.loadedOntology.info?.label || 'Loaded'} (${classCount} classes, ${propCount} relationships)`);
+
         // Enable menu items
         updateMenuState(true);
     } else {
-        prereqAlerts.forEach(el => el.className = 'alert alert-warning');
-        checkIcons.forEach(el => el.innerHTML = '<i class="bi bi-exclamation-triangle me-2"></i>');
-        checkStatuses.forEach(el => el.textContent = 'No ontology loaded - Please load an ontology first');
-        
+        _setMappingPrereq('ontology', 'warn', 'No ontology loaded - load an ontology first');
+
         // Disable menu items
         updateMenuState(false);
     }
@@ -190,7 +205,9 @@ function updateMappingCompletionStatus() {
     
     // Filter out excluded classes and properties
     const allClasses = MappingState.loadedOntology.classes || [];
-    const activeClasses = allClasses.filter(c => !c.excluded);
+    // Reference (virtual) classes are mapped in their source context: they are
+    // not counted here, same as the backend completeness check and Auto-Map.
+    const activeClasses = allClasses.filter(c => !c.excluded && !c.reference);
     const excludedClassUris = new Set(allClasses.filter(c => c.excluded).map(c => c.uri));
     const excludedClassNames = new Set(
         allClasses.filter(c => c.excluded).map(c => c.name || c.localName)
@@ -231,21 +248,25 @@ function updateMappingCompletionStatus() {
     const mappedProperties = activeProperties.filter(p => assignedRelUris.has(p.uri)).length;
     
     // Count attribute mappings across all mapped non-excluded entities.
-    // Excluded attributes (excluded_attributes in the mapping) are not counted.
+    // Excluded attributes (excluded_attributes in the mapping) are not counted,
+    // nor are the attributes of excluded entities: both feed the "N excl." badge.
     let totalAttributes = 0;
     let mappedAttributes = 0;
     let excludedAttrCount = 0;
+    for (const cls of allClasses) {
+        if (!cls.excluded) continue;
+        excludedAttrCount += (cls.dataProperties || []).filter(dp => dp.name || dp.localName).length;
+    }
     for (const cls of activeClasses) {
         const dataProps = cls.dataProperties || [];
         if (dataProps.length === 0) continue;
         const em = mappingByClass[cls.uri];
         const exclAttrs = new Set((em && em.excluded_attributes) || []);
-        excludedAttrCount += exclAttrs.size;
         const attrMap = (em && em.attribute_mappings) || {};
         for (const dp of dataProps) {
             const attrName = dp.name || dp.localName || '';
             if (!attrName) continue;
-            if (exclAttrs.has(attrName)) continue;   // excluded — skip
+            if (exclAttrs.has(attrName)) { excludedAttrCount++; continue; }   // excluded — skip
             totalAttributes++;
             if (attrMap[attrName]) mappedAttributes++;
         }
@@ -523,7 +544,7 @@ async function resetAllMappings() {
 }
 
 function _initMappingInformationButtons() {
-    // "Unmap all" lives in the Mapping Studio header (#resetMappingsDesignBtn);
+    // "Unmap all" lives in the Prepare mapping toolbar (#resetMappingsDesignBtn);
     // it opens the confirm dialog before clearing mappings.
     var _btn = document.getElementById('resetMappingsDesignBtn');
     if (_btn && !_btn.dataset.obResetWired) {

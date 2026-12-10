@@ -53,7 +53,7 @@ class GlobalConfig:
                 data.pop(legacy, None)
             return data
         except Exception as exc:  # noqa: BLE001
-            logger.debug("load_global_config failed: %s", exc)
+            logger.warning("load_global_config failed: %s", exc)
             return {}
 
     def save_global_config(self, updates: Dict[str, Any]) -> Tuple[bool, str]:

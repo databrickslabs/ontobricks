@@ -1,0 +1,27 @@
+<!-- Prepare → mapping actions (Visual and List tabs only): Unmap all, Auto-Map, R2RML Import / Export,
+     mappings discussion. Hidden (d-none) by MappingStudioTabs on the other tabs.
+     CSS: /static/mapping/css/mapping-design.css (.mapping-actions-bar)
+     JS:  /static/mapping/js/mapping-import.js, mapping-r2rml.js, mapping-autoassign.js -->
+<div class="mapping-actions-bar d-none flex-shrink-0 px-3 py-2 border-bottom" id="mappingStudioActions"
+     role="toolbar" aria-label="Mapping actions">
+    <button type="button" class="btn btn-sm btn-outline-danger" id="resetMappingsDesignBtn" title="Delete all entity and relationship mappings">
+        <i class="bi bi-arrow-counterclockwise me-1"></i> Unmap all
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-primary" id="openAutoAssignModalBtn"
+            data-requires-llm
+            title="Batch Auto-Map all unmapped entities and relationships"
+            onclick="AutoAssignModule.open()">
+        <i class="bi bi-lightning-charge me-1"></i> Auto-Map
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="mappingImportR2RMLBtn" title="Import an R2RML file (.ttl / .rdf) — replaces current mappings" aria-label="Import R2RML">
+        <i class="bi bi-box-arrow-in-down me-1"></i> Import
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="mappingExportR2RMLBtn" title="Export the generated R2RML mapping" aria-label="Export R2RML">
+        <i class="bi bi-download me-1"></i> Export
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-primary onto-discuss-btn"
+            title="Open the mappings discussion" aria-label="Open the mappings discussion" onclick="openMappingDiscussion()">
+        <i class="bi bi-chat-dots"></i>
+    </button>
+</div>
+<input type="file" id="mappingStudioImportR2rmlFileInput" accept=".ttl,.rdf,.xml" class="d-none">

@@ -6,28 +6,23 @@ from types import SimpleNamespace
 
 import pytest
 
-from back.core.graphdb.lakebase import _companion_ddl
 from back.objects.intelligence import Artifacts
 
 pytestmark = pytest.mark.unit
 
 
 class TestArtifacts:
-    def test_lakebase_expected_names(self):
+    def test_legacy_lakebase_scenarios_are_named_like_a_lakehouse_sandbox(self):
         objects = Artifacts.expected("lakebase", "Dom_V1", "sAbc")
-        kinds = {o["role"]: o for o in objects}
-        assert kinds["sandbox"]["kind"] == "table"
-        assert kinds["sandbox"]["name"] == _companion_ddl.sim_phy("Dom_V1", "sAbc")
-        assert kinds["before_picture"]["name"] == _companion_ddl.before_phy_from(
-            kinds["sandbox"]["name"]
-        )
-        assert kinds["origin"]["name"] == _companion_ddl.origin_phy_from(
-            kinds["sandbox"]["name"]
-        )
-        assert kinds["explorer_inferred"]["name"] == _companion_ddl.sim_union_phy(
-            "Dom_V1", "sAbc"
-        )
-        assert "explorer_asserted" not in kinds
+        assert [o["role"] for o in objects] == [
+            "sandbox",
+            "before_picture",
+            "origin",
+            "explorer_inferred",
+        ]
+        assert objects[0]["kind"] == "table"
+        assert objects[0]["name"].endswith("__sim_sAbc")
+        assert objects[-1]["name"].endswith("__smu_sAbc")
 
     def test_delta_and_neo4j_expected_names(self):
         delta = Artifacts.expected(
@@ -42,10 +37,11 @@ class TestArtifacts:
 
     def test_describe_draft_has_names_without_counts(self):
         row = {"id": "s1", "status": "draft", "diff_summary": {}}
-        domain = SimpleNamespace(info={"name": "Dom", "graph_backend": "lakebase"}, current_version="1")
+        domain = SimpleNamespace(info={"name": "Dom", "graph_backend": "databricks"}, current_version="1")
         out = Artifacts.describe(domain, row)
         assert out["counts"] == {}
-        assert out["objects"][0]["name"] == _companion_ddl.sim_phy("Dom_V1", "s1")
+        assert out["backend"] == "databricks"
+        assert out["objects"][0]["name"] == Artifacts.expected("databricks", "Dom_V1", "s1")[0]["name"]
 
     def test_describe_ready_uses_run_summary(self):
         objects = [{"kind": "table", "role": "sandbox", "name": "g__sim_s1"}]

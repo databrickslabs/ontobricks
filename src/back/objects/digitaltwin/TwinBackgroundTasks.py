@@ -16,6 +16,15 @@ from back.objects.digitaltwin.models import DomainSnapshot
 logger = get_logger(__name__)
 
 
+def _reasoning_service(domain: Any, store: Any, settings: Any):
+    """ReasoningService over *domain*, whose rules also read its virtual entities' attributes."""
+    from back.core.reasoning import ReasoningService
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+    rule_ontology = VirtualEntityService.rule_ontology(domain, settings)
+    return ReasoningService(domain, store, rule_ontology=rule_ontology)
+
+
 def _error_text(exc: Exception) -> str:
     """Task failure text: the error message plus its detail, when any."""
     detail = getattr(exc, "detail", None)
@@ -60,56 +69,6 @@ class TwinBackgroundTasks:
                 f"{failed} failed, {warnings} warnings"
             ),
         )
-
-    @staticmethod
-    def run_build_task(
-        tm,
-        task_id: str,
-        domain,
-        settings,
-        domain_snap: DomainSnapshot,
-        host: str,
-        token: str,
-        warehouse_id: str,
-        view_table: str,
-        graph_name: str,
-        r2rml_content: str,
-        base_uri: str,
-        mapping_config,
-        ontology_config,
-        delta_cfg: dict,
-        *,
-        build_kind: str = "session",
-    ) -> None:
-        """Execute Knowledge Graph build/sync in a worker thread.
-
-        ``build_kind``:
-          * ``"session"`` — UI/internal build (diagnostics, progress callbacks,
-            session cache, volume archive, phase timings).
-          * ``"api"`` — external REST build (matches legacy ``digitaltwin.dt_build``).
-
-        Implementation lives in :class:`_BuildPipeline`.
-        """
-        from back.objects.digitaltwin.build._build_pipeline import _BuildPipeline
-
-        _BuildPipeline(
-            tm,
-            task_id,
-            domain,
-            settings,
-            domain_snap,
-            host,
-            token,
-            warehouse_id,
-            view_table,
-            graph_name,
-            r2rml_content,
-            base_uri,
-            mapping_config,
-            ontology_config,
-            delta_cfg,
-            build_kind=build_kind,
-        ).run()
 
     @staticmethod
     def run_adjacency_refresh_task(
@@ -187,6 +146,39 @@ class TwinBackgroundTasks:
         except Exception as exc:  # noqa: BLE001
             logger.exception("Adjacency refresh task failed: %s", exc)
             tm.fail_task(task_id, f"Adjacency refresh failed: {exc}")
+
+    @staticmethod
+    def run_purge_overrides_task(
+        tm, task_id: str, settings, domain_snap: DomainSnapshot
+    ) -> None:
+        """Delete the derived overrides of the graph; mapped and user triples stay."""
+        from back.core.graphdb import get_graphdb
+        from back.core.helpers import effective_graph_name
+
+        try:
+            tm.start_task(task_id, "Starting overrides purge...")
+            tm.update_progress(task_id, 20, "Opening graph backend")
+            # The read warehouse may be Lakehouse/RT, which rejects DML and DDL.
+            store = get_graphdb(domain_snap, settings, for_write=True)
+            if not store:
+                tm.fail_task(task_id, "Purge failed: graph backend is not configured.")
+                return
+            graph_name = effective_graph_name(domain_snap)
+            tm.update_progress(task_id, 50, f"Purging derived overrides of {graph_name}")
+            purged = store.purge_materialized_triples(graph_name)
+            tm.complete_task(
+                task_id,
+                result={"graph_name": graph_name, "purged_count": purged},
+                message=f"Purged {purged} derived overrides",
+            )
+        except NotImplementedError as exc:
+            tm.fail_task(
+                task_id,
+                f"The active graph backend cannot safely purge overrides: {exc}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Overrides purge task failed: %s", exc)
+            tm.fail_task(task_id, f"Purge failed: {_error_text(exc)}")
 
     @staticmethod
     def run_data_quality_task(
@@ -618,7 +610,7 @@ class TwinBackgroundTasks:
                 type(store).__name__ if store else "None",
             )
 
-            svc = ReasoningService(domain_snap, store)
+            svc = _reasoning_service(domain_snap, store, settings)
             tm.update_progress(task_id, 30, "Running inference phases")
 
             logger.info(

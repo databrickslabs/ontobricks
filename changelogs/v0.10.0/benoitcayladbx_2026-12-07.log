@@ -1,3 +1,1625 @@
+## Skip the graph-index refresh after Materialize on an unserved version
+
+### Context
+Materializing business-rule results (Graph menu) on a DRAFT version took about
+66 s for 494 inferred triples. Most of it (36 s) was a full CTAS + OPTIMIZE
+rebuild of the 8 graph-index companions (adjacency, entity search, props and
+their asserted variants). Reads of an unserved version never use these
+companions (search cache mode is forced off until the version is PUBLISHED),
+and Serve rebuilds them anyway, so the rebuild was pure overhead. Because the
+cache state of a DRAFT is never "ready", every Materialize took the full
+rebuild path instead of the scoped one.
+
+### Changes
+1. `src/back/core/graphdb/SearchCachePolicy.py` - new
+   `SearchCachePolicy.graph_cache_served(domain)`: True when the loaded version
+   is PUBLISHED (or has no status). `resolve_search_cache_mode` now uses it
+   instead of its inline status check.
+2. `src/back/core/graphdb/SearchCachePolicy.py` -
+   `refresh_graph_cache_for_triples` skips the scoped refresh / full rebuild on
+   an unserved version and only marks the cache pending; Serve rebuilds the
+   companions. Served versions keep the scoped or full refresh.
+3. `tests/units/graphdb/test_scoped_cache_refresh.py` - an unserved (DRAFT)
+   version neither refreshes nor rebuilds and leaves the cache pending; a
+   PUBLISHED version still takes the scoped refresh.
+4. `docs/architecture.md` - "Updates after a write" documents that an
+   unserved version is not refreshed.
+
+### Modified files
+- src/back/core/graphdb/SearchCachePolicy.py
+- tests/units/graphdb/test_scoped_cache_refresh.py
+- docs/architecture.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13648 passed, 335 skipped,
+8 deselected, 1 xfailed.
+
+## Cut the fixed per-Materialize overhead on the Lakehouse engine
+
+### Context
+With the companion rebuild gone, a Materialize of a few hundred inferred
+triples still cost about 30 s of fixed work: five DDL statements re-ensuring
+the overrides table and the `_virtual` / `_graph` / `_asserted` views (the
+"ensured" memo lived on the store instance, which is new for every request),
+a fresh Thrift connection opened for the INSERT instead of the pooled one,
+and an `OPTIMIZE` of the overrides table after every insert.
+
+### Changes
+1. `src/back/core/reasoning/ReasoningService.py` - new
+   `OVERRIDES_OPTIMIZE_MIN_TRIPLES` (10 000): `_insert_inferred` only runs
+   `optimize_inferred_companion` after an insert of at least that many rows.
+2. `src/back/core/graphdb/delta/MaterializedStore.py` - the memo of ensured
+   companions is process-wide (`_ENSURED_COMPANIONS`,
+   `forget_ensured_companions()`), replacing the per-instance
+   `_companions_ready`. New `_companion_writes` context manager, used by
+   `insert_triples`, `insert_triples_from_select`, `add_triples` and
+   `delete_triples`: a failed write forgets the table so the next write
+   ensures its objects again.
+3. `src/back/core/graphdb/delta/MaterializedStore.py` -
+   `_execute_insert_triples` always batches through `client.execute_statement`
+   (pooled connections, transient-error retry, Kernel fallback). Removed the
+   dedicated `sql.connect` path, `_uses_inline_sql` and
+   `_execute_insert_triples_inline`.
+4. `src/back/core/databricks/StatementExecutionWarehouse.py` - removed the
+   now unread `uses_inline_statements` flag (also from the SQLite test double
+   in `tests/fixtures/sqlite_graph_backends.py`).
+5. `tests/conftest.py` - autouse fixture resetting the companion memo.
+6. Tests: `tests/units/ontology/test_reasoning_service.py` (large insert
+   optimizes, small insert does not), `tests/units/graphdb/delta/
+   test_delta_overrides.py` (companions ensured once across store instances;
+   a failed write ensures them again), `tests/units/graphdb/delta/
+   test_delta_flat_store.py` (inserts never open their own session).
+7. Docs: `docs/backend.md` (post-write maintenance), `docs/architecture.md`
+   (reasoning row of the feature table).
+
+### Modified files
+- src/back/core/reasoning/ReasoningService.py
+- src/back/core/graphdb/delta/MaterializedStore.py
+- src/back/core/databricks/StatementExecutionWarehouse.py
+- tests/conftest.py
+- tests/fixtures/sqlite_graph_backends.py
+- tests/units/ontology/test_reasoning_service.py
+- tests/units/graphdb/delta/test_delta_overrides.py
+- tests/units/graphdb/delta/test_delta_flat_store.py
+- docs/backend.md
+- docs/architecture.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13650 passed, 335 skipped,
+8 deselected, 1 xfailed.
+
+## Publication page: Serve card shows the served graph's build status
+
+### Context
+The Serve card of Context → Publication mixed configuration (backend select,
+non-secret overrides, Test target, Refresh) with status. The build progress of
+a running Serve was only visible in the Activity Center. The card now shows
+the target as read-only (backend + icon) and the live build status of the
+served graph. Target and overrides are configured on Context → Serve, and
+Publish no longer sends a `serve_config`.
+
+### Changes
+1. `src/back/objects/registry/ServeRun.py` - new
+   `ServeRun.active_task_id(folder, version)`: TaskManager id of the running
+   Serve ("" when none).
+2. `src/back/objects/registry/collab/ServePublication.py` - the `serve` block of
+   the review detail carries `task_id` while a Serve runs, so the page can read
+   its progress from `/tasks/{id}`.
+3. `src/front/static/domain/js/domain-review-serve.js` - the card renders the
+   target (read-only, icon + label), the state badge, a progress bar and the
+   current step while serving, the last served time or the error, and Refresh.
+   Removed the backend select, overrides, Test target, `serveConfig()` and
+   their helpers. `watch()` repaints the progress on every tick.
+4. `src/front/static/domain/js/domain-review.js` - Publish no longer sends
+   `serve_config`; the stored target is used.
+5. `src/front/templates/partials/domain/_domain_review.html` - Serve card
+   description shortened; points to Context → Serve for the target.
+6. `src/front/static/domain/css/domain-review.css` - `.review-serve-progress`
+   (thin progress bar, Bootstrap token).
+7. `tests/units/registry/test_serve_publication.py` - test for
+   `ServeRun.active_task_id`.
+8. `docs/user-guide.md` - Serve (Publish & Serve) section: target chosen on
+   Context → Serve; the card shows target and progress; Test target removed
+   from the Publication page.
+
+### Notes
+- `POST /review/{folder}/{version}/test-serve-target` has no caller in the UI
+  anymore. It is kept for now (proposed follow-up: remove the route and
+  `ReviewService.test_serve_target` if nothing else uses them).
+- Progress is read from `/tasks/{id}`, which is owner-scoped: a Serve started
+  by another user is not visible to a non-admin reader, and the bar then keeps
+  its default message (status and badge stay correct).
+
+### Modified files
+- src/back/objects/registry/ServeRun.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/css/domain-review.css
+- src/front/templates/partials/domain/_domain_review.html
+- tests/units/registry/test_serve_publication.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13651 passed, 335 skipped,
+8 deselected, 1 xfailed. `node --check` passes on the two modified JS files.
+Browser rendering was not checked in a running app.
+
+## Serve pivot: do not copy virtual entities' data into the served graph
+
+### Context
+A PUBLISHED version projects its graph to Lakebase or Neo4j through the
+`…_served` pivot. The pivot was built from `…_graph` and `…_asserted`, which
+both include the `…_virtual` branch. The attributes and relations of virtual
+entities were therefore copied into the serving store, while they must stay in
+their source context. The served graph should keep only the IRIs that point to
+other contexts, so that navigation to those contexts still works.
+
+### Changes
+1. `src/back/core/graphdb/delta/materialize.py` -
+   `build_served_ctas_sql(data_fqn, overrides_fqn, served_fqn)` now builds the
+   effective graph and its asserted subset from this context's `…_data` and
+   `…_overrides` only (`_merged_select`, no `_graph` / `_asserted`, so no
+   `…_virtual`). The `origin` tagging is unchanged.
+2. `src/back/core/graphdb/delta/materialize.py` -
+   `materialize_served(client, data_fqn, overrides_fqn, served_fqn)`, same
+   signature change.
+3. `src/back/core/graphdb/delta/Builder.py` - `materialize_served()` passes
+   `data_table_fqn()` and `overrides_fqn()`.
+4. `tests/units/graphdb/delta/test_materialize_served.py` - rewritten for the
+   new inputs; new test asserting the pivot never reads `_virtual`, `_graph`
+   or `_asserted`.
+5. `docs/backend.md` - "Serving" paragraph: the pivot holds this context's own
+   graph; virtual attributes and relations are not copied and the served graph
+   keeps the IRIs that point to their source contexts.
+
+### Notes
+- Served versions keep their existing copies until the next Refresh serve
+  (or re-publish), which rebuilds the pivot.
+- Type and label triples of a virtual entity, and relationships mapped in this
+  context, still come from `…_data` and are served (they are the IRI links).
+- Inferences stored in `…_overrides` (derived origin) are still served, even
+  when a rule derived them from virtual data: they are results stored in this
+  context.
+- Not verified: whether any read on the Lakebase or Neo4j store (Explorer, MCP)
+  relied on the virtual attributes that were previously copied there. Virtual
+  attributes are read on the Lakehouse through `…_virtual` or the source
+  context, so this needs a check on a served version.
+
+### Modified files
+- src/back/core/graphdb/delta/materialize.py
+- src/back/core/graphdb/delta/Builder.py
+- tests/units/graphdb/delta/test_materialize_served.py
+- docs/backend.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13657 passed, 335 skipped,
+8 deselected, 1 xfailed.
+
+## Fix the internal error when purging the overrides on a Lakehouse/RT read warehouse
+
+### Context
+`DELETE /dtwin/reasoning/inferred` (purge the generated overrides) returned a
+500. The route took the read store, which runs on the read SQL warehouse; when
+that warehouse is Lakehouse/RT it rejects every write (`DELETE FROM`,
+`DROP VIEW`, `CREATE OR REPLACE TABLE`), so the derived rows were not cleared
+(the failure was swallowed by `clear_derived`) and the graph-index rebuild then
+raised. Materialize already used the write store (build warehouse).
+
+### Changes
+1. `src/back/objects/digitaltwin/TwinGraphAccess.py` - `require_graph_store`
+   takes `for_write` and forwards it to the store lookup.
+2. `src/api/routers/internal/dtwin.py` - `_require_graph_store` forwards
+   `for_write`; `purge_materialized_inferences` asks for the write store.
+3. `tests/units/dtwin/test_purge_materialized_inferences.py` - the purge
+   requests the store with `for_write=True`.
+4. `tests/units/graphdb/test_graph_access_twin_helpers.py` - store lookups
+   accept the `for_write` keyword.
+
+### Modified files
+- src/back/objects/digitaltwin/TwinGraphAccess.py
+- src/api/routers/internal/dtwin.py
+- tests/units/dtwin/test_purge_materialized_inferences.py
+- tests/units/graphdb/test_graph_access_twin_helpers.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13652 passed, 335 skipped,
+8 deselected, 1 xfailed.
+
+## Run the overrides purge as a background task
+
+### Context
+Purge overrides cleared the derived rows and rebuilt the graph-index
+companions inside the HTTP request, which could take tens of seconds. Like
+Materialize and Refresh cache, it now runs as a TaskManager task that shows up
+in the task tracker.
+
+### Changes
+1. `src/back/objects/digitaltwin/TwinBackgroundTasks.py` - new
+   `run_purge_overrides_task`: opens the write store (`for_write=True`), purges
+   the derived overrides and completes with
+   `result = {graph_name, purged_count}`; an unsafe backend, a missing backend
+   or a warehouse error fails the task with its message.
+2. `src/back/objects/digitaltwin/DigitalTwin.py` - one-line delegator.
+3. `src/api/routers/internal/dtwin.py` - `DELETE /dtwin/reasoning/inferred`
+   creates a `purge_overrides` task, starts it on a thread over a
+   `DomainSnapshot` and returns its `task_id`. `_require_graph_store` loses the
+   `for_write` keyword added earlier today (no caller left).
+4. `src/back/objects/digitaltwin/TwinGraphAccess.py` - `require_graph_store`
+   back to its read-only signature.
+5. `src/front/static/query/js/query-purge-inferences.js` - refreshes the task
+   tracker, waits for the task (`waitForTask`) and reports
+   `task.result.purged_count`.
+6. Tests: `tests/units/dtwin/test_purge_materialized_inferences.py` (route
+   starts the task; runner uses the write store, reports the count, fails on
+   unsafe / missing backend and warehouse errors),
+   `tests/units/front/test_purge_inferences_ui.py` (the UI waits for the task),
+   `tests/units/graphdb/test_graph_access_twin_helpers.py` (lookups back to
+   two arguments).
+7. Docs: `docs/api.md` (Purge Overrides endpoint), `docs/architecture.md`
+   (DELETE contract).
+
+### Modified files
+- src/back/objects/digitaltwin/TwinBackgroundTasks.py
+- src/back/objects/digitaltwin/DigitalTwin.py
+- src/back/objects/digitaltwin/TwinGraphAccess.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/query/js/query-purge-inferences.js
+- tests/units/dtwin/test_purge_materialized_inferences.py
+- tests/units/front/test_purge_inferences_ui.py
+- tests/units/graphdb/test_graph_access_twin_helpers.py
+- docs/api.md
+- docs/architecture.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13655 passed, 335 skipped,
+8 deselected, 1 xfailed.
+
+## One PUBLISHED version per context (automatic demotion to DRAFT)
+
+### Context
+A context could hold several PUBLISHED versions at once
+(`find_published_version` even documented it). Publishing a version now
+atomically sends the previously published one back to DRAFT, whichever route
+leads to PUBLISHED (Publish workflow or direct lifecycle transition).
+
+### Changes
+1. `src/back/objects/registry/store/VersionPublishing.py` (new, mixed into
+   `RegistryStore`) - default sequential `publish_exclusive(folder, version)
+   -> (ok, message, demoted)`.
+2. `src/back/objects/registry/store/lakebase/VersionPublish.py` (new, mixed
+   into `LakebaseRegistryStore`) - atomic `publish_exclusive`: one
+   `conn.transaction()`, the `domains` row locked with `FOR UPDATE` (concurrent
+   publishes of a context queue up), other PUBLISHED versions set to DRAFT
+   (`RETURNING version`, `info.status` mirrored), then the version is
+   published; an unknown version rolls the demotions back.
+3. `src/back/objects/registry/PublishExclusivity.py` (new) - `set_status`
+   (PUBLISHED goes through `publish_exclusive`), `others`, and best-effort
+   `_record_superseded`: serve state reset to `not_served` plus a `reopened`
+   audit event ("Superseded by version N", `meta.source = "superseded"`) for
+   each demoted version.
+4. `src/back/objects/registry/RegistryService.py` - `set_version_status`
+   delegates to `PublishExclusivity.set_status`; `find_published_version`
+   docstring no longer says versions may coexist.
+5. `src/back/objects/registry/gitsync/GitHubMirrorHooks.py` - mirrors the
+   published and every demoted version.
+6. `src/back/objects/registry/collab/ServePublication.py` - `publish` refuses
+   (409) while a Serve runs on the currently published version;
+   `complete_publish` records `meta.superseded` in the publish audit event and
+   syncs the loaded session domain of a superseded version back to DRAFT.
+7. `src/back/objects/registry/collab/ReviewService.py` - session status sync
+   extracted into `_sync_session_status`.
+8. `src/back/objects/domain/settings/RegistryDomainSettings.py` - the direct
+   lifecycle transition (IN-REVIEW -> PUBLISHED) syncs a loaded superseded
+   version back to DRAFT too (`_superseded_by`, `_sync_loaded_status`).
+9. Package re-exports: `registry/__init__.py`, `registry/store/__init__.py`,
+   `registry/store/lakebase/__init__.py` (+ module docstring).
+10. Tests: `test_registry_published.py` (demotion, legacy multi-PUBLISHED heal,
+   other contexts untouched, audit + serve-state reset, best-effort failures),
+   `test_lakebase_catalog.py` (SQL: lock, demotion, publish, rollback, errors),
+   `test_serve_publication.py` (refused during a Serve, audit meta, session
+   sync), `test_settings_version_status.py`, `test_github_sync.py`.
+11. Docs: `docs/user-guide.md` (Publication Workflow), `docs/backend.md`.
+
+### Modified files
+- src/back/objects/registry/PublishExclusivity.py
+- src/back/objects/registry/RegistryService.py
+- src/back/objects/registry/__init__.py
+- src/back/objects/registry/store/VersionPublishing.py
+- src/back/objects/registry/store/__init__.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/VersionPublish.py
+- src/back/objects/registry/store/lakebase/__init__.py
+- src/back/objects/registry/store/lakebase/store.py
+- src/back/objects/registry/gitsync/GitHubMirrorHooks.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/registry/collab/ReviewService.py
+- src/back/objects/domain/settings/RegistryDomainSettings.py
+- tests/units/registry/test_registry_published.py
+- tests/units/registry/test_lakebase_catalog.py
+- tests/units/registry/test_serve_publication.py
+- tests/units/registry/test_github_sync.py
+- tests/units/settings/test_settings_version_status.py
+- docs/user-guide.md
+- docs/backend.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13677 passed, 335 skipped,
+8 deselected, 1 xfailed.
+
+## Stop TaskManager cleanup from popping an exhausted list (2026-12-07)
+
+### Context
+`TaskManager._cleanup_old_tasks` looped `while len(self._tasks) > self._max_tasks`
+but only removed a popped task when it was in a terminal state. When more than
+100 tasks existed and all of them were PENDING/RUNNING (for example a burst of
+`create_task` calls), the sorted candidate list drained and `sorted_tasks.pop(0)`
+raised `IndexError: pop from empty list`. Every later task creation then failed.
+Same fix as on 0.9.5 (PR #337), ported to this branch.
+
+### Changes
+1. `src/back/core/task_manager/TaskManager.py` — bound the eviction loop by the
+   remaining candidates: `while sorted_tasks and len(self._tasks) > self._max_tasks`.
+   Active tasks are never evicted and the loop exits cleanly when nothing is
+   removable.
+2. `tests/units/core/test_task_manager.py` — regression tests:
+   `test_cleanup_with_cap_of_active_tasks_does_not_raise` (overflow of all-active
+   tasks no longer raises) and `test_cleanup_evicts_again_once_active_tasks_finish`
+   (eviction resumes once tasks reach a terminal state).
+
+### Modified files
+- src/back/core/task_manager/TaskManager.py
+- tests/units/core/test_task_manager.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q tests/units/core/test_task_manager.py` → 61 passed.
+- `uv run --frozen pytest -q -m "not scenario"` → 13646 passed, 336 skipped,
+  8 deselected, 1 xfailed.
+
+## Publication Workflow: Workflow / Objects tabs (Objects moved out of Prepare) (2026-12-07)
+
+### Context
+The Objects inventory (physical objects built by the version in its graph
+backend) lived in Graph → Prepare → Objects. It belongs with publication, so
+Context → Publication Workflow now has page tabs: **Workflow** (the previous
+page content) and **Objects** (the moved content). Prepare keeps Prepare | Runs |
+Overrides.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_review.html` — card-integrated
+   `ob-tabs` navigation (`reviewPageTabs`): Workflow tab wraps the previous
+   content (`#reviewBody`), Objects tab includes the moved partial.
+2. `src/front/templates/partials/domain/_domain_review_objects.html` — moved
+   from `partials/dtwin/_build_objects.html`; ids renamed `buildObjects*` →
+   `reviewObjects*`.
+3. `src/front/static/domain/js/domain-review-objects.js` — moved from
+   `static/query/js/query-build-objects.js`; module `ReviewObjectsModule`
+   loads on the Objects tab `shown.bs.tab`.
+4. `src/front/static/domain/js/domain-review.js` — tab logic (`?tab=` URL sync,
+   open from URL on section change, header Refresh hidden on Objects).
+5. `src/front/templates/domain.html` — load `domain-review-objects.js` before
+   `domain-review.js`.
+6. `src/front/templates/partials/dtwin/_query_build.html`,
+   `src/front/templates/dtwin.html`, `src/front/static/domain/js/domain-runs.js`
+   — removed the Objects tab/pane, script tag and tab handling from Prepare.
+7. `tests/units/front/test_review_objects_tab_contract.py` (renamed from
+   `test_build_objects_tab_contract.py`) — contract tests for the new tabs, the
+   moved partial/script, script order and Objects removal from Prepare.
+8. `src/front/templates/partials/layout/help_modal.html`, `docs/user-guide.md`
+   — help and documentation updated.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/templates/partials/domain/_domain_review_objects.html (moved)
+- src/front/static/domain/js/domain-review-objects.js (moved)
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/js/domain-runs.js
+- src/front/templates/domain.html
+- src/front/templates/dtwin.html
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/layout/help_modal.html
+- tests/units/front/test_review_objects_tab_contract.py (renamed)
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario" tests/units/front tests/units/architecture` → 2953 passed, 1 skipped.
+- `uv run --frozen pytest -q -m "not scenario"` → 13682 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publication Workflow: lifecycle actions and discussion in the page header (2026-12-07)
+
+### Context
+The status banner (`reviewBannerSlot`) carried the lifecycle buttons and a
+labelled Discussion button inside the Workflow tab. The actions now live in the
+page header above the tabs, with Submit for review / Publish as the filled
+primary button (right-most) and the discussion as an icon-only button next to
+it. The banner is removed.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_review.html` — header now holds
+   Refresh, the icon-only discussion button (`onto-discuss-btn`,
+   `openDomainDiscussion()`) and the `#reviewActions` slot; removed
+   `#reviewBannerSlot`.
+2. `src/front/static/domain/js/domain-review.js` — removed the status banner and
+   `statusBadge`; `renderReviewActions` fills the header slot; Submit and
+   Publish use `btn-primary` (secondary actions first so the primary stays
+   right-most); action notes (blocked submit, quorum override, sign-off hint)
+   render under the Lifecycle diagram; errors/not-saved states render in the
+   Lifecycle slot and clear the actions.
+3. `src/front/static/domain/css/domain-review.css` — removed the unused
+   `.review-banner*` rules.
+4. `tests/units/front/test_review_progressive_load.py`,
+   `tests/units/front/test_review_objects_tab_contract.py` — updated for the
+   removed slot; new contract tests for the header actions/discussion.
+5. `docs/user-guide.md` — "Your actions" description updated.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/css/domain-review.css
+- tests/units/front/test_review_progressive_load.py
+- tests/units/front/test_review_objects_tab_contract.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13684 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Serve card: backend brand icon and objects the Serve creates (2026-12-07)
+
+### Context
+The Serve card of Context → Publication Workflow showed the target with a
+generic Bootstrap icon and no hint of what a Serve produces. It now shows the
+backend brand mark (the same as the Context → Serve backend cards) and lists the
+objects the next Serve will create, per backend.
+
+### Changes
+1. `src/back/core/graphdb/serve/ServePlan.py` (new) — read-only preview of the
+   objects a Serve creates, derived from the persisted serve target and
+   overrides without opening any backend connection: Lakehouse (in place; Delta
+   `_data` table when materialized; search companions), Lakebase (`_served`
+   pivot, Lakeflow synced table or app-managed served table, reader views,
+   Postgres companions), Neo4j (`_served` pivot, graph in the chosen database).
+   Search-cache switch follows the Serve override, then the domain setting.
+   Re-exported from `back/core/graphdb/serve/__init__.py`.
+2. `src/api/routers/internal/dtwin.py` — `GET /dtwin/serve/plan`.
+3. `src/front/static/domain/js/domain-review-serve.js` — brand icon
+   (`ob-brand-icon`) for the target; "Objects to be created" / "Objects created
+   by this Serve" list (grouped, icon per kind). A failed fetch only hides the list.
+4. `src/front/static/domain/css/domain-review.css` — styles for the list.
+5. Tests: `tests/units/graphdb/serve/test_serve_plan.py`,
+   `tests/units/api/test_serve_plan_endpoint.py`,
+   `tests/units/front/test_review_serve_card_contract.py`.
+6. `docs/user-guide.md` — Serve card description.
+
+### Modified files
+- src/back/core/graphdb/serve/ServePlan.py (new)
+- src/back/core/graphdb/serve/__init__.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/css/domain-review.css
+- tests/units/graphdb/serve/test_serve_plan.py (new)
+- tests/units/api/test_serve_plan_endpoint.py (new)
+- tests/units/front/test_review_serve_card_contract.py (new)
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13700 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publication Workflow: Audit trail moved to the left column (2026-12-07)
+
+### Context
+The Serve card grew with its list of objects, pushing the Audit trail far down
+the right column. The Audit trail now sits at the bottom of the left column,
+under Context access; Serve is alone in the right column.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_review.html` — moved the Audit
+   trail card from the right column to the left column (after Context access).
+2. `tests/units/front/test_review_objects_tab_contract.py` — layout contract test.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_review.html
+- tests/units/front/test_review_objects_tab_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13701 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publication Workflow: lifecycle actions stay on the title row (2026-12-07)
+
+### Context
+In the IN-REVIEW state the header carries six controls (Refresh, Discussion,
+Back to Draft, Request changes, Approve, Publish). The global rule
+`.section-header.d-flex { flex-wrap: wrap }` wrapped the action cluster under
+the title, left-aligned. The cluster must stay on the title's row, right-aligned,
+as in DRAFT.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_review.html` — header carries
+   `review-page-header`; the title block is `review-page-title`; Refresh,
+   Discussion and the lifecycle slot (`review-page-action-slot`) form one
+   right-aligned wrapping cluster (`ms-auto`).
+2. `src/front/static/domain/css/domain-review.css` — the header stays single-row
+   above 768 px (`.section-header.d-flex.review-page-header`, higher specificity
+   than the global rule); the title keeps a 16rem minimum and the cluster
+   compresses and wraps its own buttons; the action slot is `display: contents`.
+   Phones keep the global wrap.
+3. `tests/units/front/test_review_objects_tab_contract.py` — header layout contract.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/static/domain/css/domain-review.css
+- tests/units/front/test_review_objects_tab_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Visual check
+Playwright (Chromium) against the local server, finance v1 (IN-REVIEW), at
+1400, 1000, 800 and 420 px: one row at 1400 px with the cluster right-aligned;
+the cluster wraps right-aligned at narrower widths; phones use the wrap.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13702 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publish: Serve fails with "'DomainSnapshot' object has no attribute 'resolve_serve_target'" (2026-12-07)
+
+### Context
+Publishing a version whose serve target is Lakebase or Neo4j (or any Lakehouse
+Serve) started a background Serve that crashed at once. `ServePipeline` called the
+instance methods `GraphDBFactory.get_serve_store` and `GraphDBFactory.get_build_store`
+on the class. Python then bound the domain snapshot to `self`, and the lookup of
+`resolve_serve_target` failed on the `DomainSnapshot`.
+
+### Changes
+1. `src/back/core/graphdb/serve/ServePipeline.py` — call both methods on a factory
+   instance (`GraphDBFactory().get_serve_store(...)`, `GraphDBFactory().get_build_store(...)`),
+   the same pattern `ServePublication` already uses.
+2. `tests/units/graphdb/serve/test_serve_pipeline.py` — regression test: the Lakebase
+   serve gets its store through a factory instance. It fails without the fix.
+
+### Modified files
+- src/back/core/graphdb/serve/ServePipeline.py
+- tests/units/graphdb/serve/test_serve_pipeline.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13703 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publish: Serve steps under the progress bar + Lakeflow "Pipeline update … ended with FAILED" (2026-12-07)
+
+### Context
+Two issues on the Serve card of the Publication Workflow:
+1. A running Serve only showed a bar and one message. The former Build page listed
+   its stages (status icon, duration, live detail); the Serve must do the same.
+2. A Lakebase (managed_synced) Serve failed with "Pipeline update <id> for <pipeline>
+   ended with FAILED". Root cause: `SyncedTableManager.ensure()` reuses an existing
+   synced table whenever its state is not a terminal failure, without checking what it
+   points at. A synced table registered against an older source (a build view without
+   `object_hash`, from before the `…_served` pivot) was reused, and Lakeflow rejected it
+   with `SYNCED_TABLE_USER_ERROR.MIS_CONFIGURED_PRIMARY_KEY`. The error carried no cause.
+
+### Changes
+1. `src/back/core/graphdb/lakebase/_sync_registration.py` (new) — `registration_is_stale`
+   (existing synced table bound to another source or primary key) and `drop_registration`
+   (delete + confirm; False means "use a fallback name").
+2. `src/back/core/graphdb/lakebase/_sync_diagnostics.py` (new) — `pipeline_failure_reason`
+   reads the pipeline's ERROR events (best effort, never masks the failure).
+3. `src/back/core/graphdb/lakebase/SyncedTableManager.py` — `ensure()` replaces a stale
+   registration instead of reusing it (the delete block moved to `drop_registration`);
+   a failed pipeline update now ends with the pipeline's error message. The class and
+   `ensure` shrink (no oversized growth).
+4. `src/back/core/task_manager/TaskManager.py` — `begin_step(task_id, name)`: enter a named
+   phase; the running step before it is completed, never-started ones are skipped.
+5. `src/back/core/graphdb/serve/serve_steps.py` (new) — the Serve phases per backend
+   (lakehouse: check/shape/companions; lakebase: pivot/project/views/companions;
+   neo4j: pivot/project).
+6. `src/back/core/graphdb/serve/ServeContext.py`, `ServePipeline.py`,
+   `LakebaseServeTarget.py`, `Neo4jServeTarget.py`, `src/back/objects/registry/ServeRun.py`,
+   `src/back/objects/registry/schedule/TaskContext.py` — `report(pct, message, step=…)`
+   enters the phase; the Serve task is created with the backend's steps (replaces the
+   single generic step).
+7. `src/front/static/domain/js/domain-review-serve.js` — the progress bar is followed by the
+   steps (shared `TimedTaskLog`, same look as the former Build page).
+8. `docs/user-guide.md` — Serve card description.
+9. `tests/units/architecture/baseline.json` — size ratchet shrunk (`SyncedTableManager`
+   class under budget, `ensure` 299 → 283).
+10. Tests: `tests/units/core/test_synced_table_manager.py` (stale source replaced, matching
+    source reused, pipeline error surfaced, unreadable events tolerated),
+    `tests/units/core/test_task_manager.py` (`begin_step`),
+    `tests/units/graphdb/serve/test_serve_steps.py` (new),
+    `tests/units/graphdb/serve/test_serve_pipeline.py` (phase order, cache-off message).
+
+### Modified files
+- src/back/core/graphdb/lakebase/_sync_registration.py (new)
+- src/back/core/graphdb/lakebase/_sync_diagnostics.py (new)
+- src/back/core/graphdb/lakebase/SyncedTableManager.py
+- src/back/core/graphdb/serve/serve_steps.py (new)
+- src/back/core/graphdb/serve/ServeContext.py
+- src/back/core/graphdb/serve/ServePipeline.py
+- src/back/core/graphdb/serve/LakebaseServeTarget.py
+- src/back/core/graphdb/serve/Neo4jServeTarget.py
+- src/back/core/task_manager/TaskManager.py
+- src/back/objects/registry/ServeRun.py
+- src/back/objects/registry/schedule/TaskContext.py
+- src/front/static/domain/js/domain-review-serve.js
+- docs/user-guide.md
+- tests/units/architecture/baseline.json
+- tests/units/core/test_synced_table_manager.py
+- tests/units/core/test_task_manager.py
+- tests/units/graphdb/serve/test_serve_steps.py (new)
+- tests/units/graphdb/serve/test_serve_pipeline.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Visual check
+Playwright (Chromium), finance v1: the Serve card with a simulated running Lakebase
+task shows the bar, then the four steps (completed / running with live detail / pending).
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13718 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publication Workflow: Audit tab, wider Serve card, collapsed object list; stale synced table fix (2026-12-07)
+
+### Context
+1. The "Objects to be created" list of the Serve card must be collapsed by default.
+2. The audit trail moves to its own **Audit** tab.
+3. The Serve card takes the left two thirds of the Workflow tab; checks and access sit
+   in the right third.
+4. Re-testing the previous fix showed `ensure()` still reused the stale synced table:
+   the manager can hold a plain REST dict, and `registration_is_stale` only read
+   attributes (`getattr(dict, "spec")` is None). It now reads dicts, SDK objects and
+   attribute wrappers alike (checked on the real synced table JSON).
+
+### Changes
+1. `src/front/static/domain/js/domain-review-serve.js` — plan `<details>` no longer `open`.
+2. `src/front/templates/partials/domain/_domain_review.html` — new **Audit** tab
+   (`reviewTabAuditBtn` / `reviewPaneAudit`) hosting `#reviewTimelineSlot`; Workflow row is
+   `col-lg-8` (Serve) + `col-lg-4` (consistency checks, context access).
+3. `src/front/static/domain/js/domain-review.js` — tab registry (`workflow`/`objects`/`audit`),
+   URL sync for `?tab=audit`.
+4. `src/front/static/global/js/sidebar-nav.js` — `review` owns the `workflow|objects|audit` tabs.
+5. `src/back/core/graphdb/lakebase/_sync_registration.py` — `_spec_fields` handles dict /
+   SDK / wrapper responses.
+6. `docs/user-guide.md` — page tabs, Serve card layout, collapsed list.
+7. Tests: `tests/units/front/test_review_objects_tab_contract.py` (Audit tab, 2/3 + 1/3
+   layout, collapsed list), `tests/units/core/test_synced_table_manager.py` (dict-shaped
+   stale table replaced).
+
+### Modified files
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/static/domain/js/domain-review.js
+- src/front/static/global/js/sidebar-nav.js
+- src/back/core/graphdb/lakebase/_sync_registration.py
+- docs/user-guide.md
+- tests/units/front/test_review_objects_tab_contract.py
+- tests/units/core/test_synced_table_manager.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Visual check
+Playwright (Chromium), finance v1: Serve 808 px (left) beside a 383 px column; plan
+collapsed; the Audit tab shows the timeline and sets `?tab=audit`.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13721 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Lakebase Serve: stale synced table still reused — REST response shape (2026-12-07)
+
+### Context
+After the previous fix the Serve still failed with `MIS_CONFIGURED_PRIMARY_KEY`:
+`ensure()` logged "already exists — reusing". Probing the real object showed that the
+manager's REST path (`_DictNamespace`) reports `source_table_full_name` and
+`primary_key_columns` flat under `status` (and `data_synchronization_status`), not under
+`spec` as the SDK dataclass does — so the stale check saw no source and never fired.
+
+### Changes
+1. `src/back/core/graphdb/lakebase/_sync_registration.py` — `_spec_fields` reads `spec`,
+   then `status`, then `data_synchronization_status`. Verified on the real synced table:
+   stale against `…_served`, not stale against its own source.
+2. `tests/units/core/test_synced_table_manager.py` — stale table in the REST shape is replaced.
+
+### Modified files
+- src/back/core/graphdb/lakebase/_sync_registration.py
+- tests/units/core/test_synced_table_manager.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13722 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Publish: the publisher's comment is lost when the Serve fails (2026-12-07)
+
+### Context
+The comment typed on Publish was only recorded with the PUBLISHED audit event. When the
+Serve fails the version stays IN-REVIEW and no PUBLISHED event exists, so the comment
+never reached the audit trail — only "Serve to <backend> failed: …" did.
+
+### Changes
+1. `src/back/objects/registry/collab/ServePublication.py` — on a Serve failure, record the
+   publisher's comment verbatim as a COMMENTED event (if any), then the failure event.
+2. `tests/units/registry/test_serve_publication.py` — comment kept before the failure
+   event; no extra event when the comment is empty.
+
+### Modified files
+- src/back/objects/registry/collab/ServePublication.py
+- tests/units/registry/test_serve_publication.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13724 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Published versions read from the backend only; Data Quality and Business rules disabled (2026-12-07)
+
+### Context
+Once a version is PUBLISHED, Graph → Overview, Explorer, Query and Chat must read the serve
+backend and never the prepared Lakehouse graph, and the graph-compute sections (Data Quality,
+Business rules) must be disabled, in the menus and in the Explorer. Until now a PUBLISHED
+version fell back to the Lakehouse whenever its session `serve_status` was not `online` (the
+session copy lags the registry) or when the serve store could not be opened, and SPARQL in
+Query always compiled to SQL on the prepared graph.
+
+### Changes
+1. `src/back/core/graphdb/GraphDBFactory.py` — new `is_published()`; `serves_from_external_store()`
+   no longer depends on `serve_status` (a running / failed refresh keeps the previous served
+   snapshot); `_create_auto()` returns no store instead of falling back to the Lakehouse build
+   store when the serve store is unavailable.
+2. `src/back/objects/digitaltwin/TwinGraphAccess.py` — `assert_not_published()` (409); sandbox
+   relations are refused when the version is served from Lakebase / Neo4j.
+3. `src/api/routers/internal/dtwin.py` — Data quality (`/dataquality/execute|start`,
+   `/nodes/shacl`, `/nodes/shacl/start`) and Business rules (`/reasoning/start|materialize`,
+   `/nodes/business-rule/request|confirm`) refuse a published version; `/execute` (SPARQL) runs
+   over the served graph when the version is served externally.
+4. `src/back/objects/digitaltwin/query/TwinSandboxSparql.py` — `execute_served()`: in-memory SPARQL
+   over the serve store (shares the load / run / size-cap path with the sandbox query).
+5. `src/back/objects/digitaltwin/cache/TwinStoreCache.py` — cached sections are stamped with the read
+   backend; an entry computed on the prepared graph is dropped once the version is served.
+6. `src/front/routes/dtwin.py`, `src/front/templates/dtwin.html` — the page exposes
+   `window.OB.versionPublished` / `readBackend` and the `version-published` body class; deep links to
+   the Data Quality / Business rules sections redirect to the Graph home.
+7. `src/front/config/menu_config.json`, `_sidebar_nav.html`, `_workspace_home.html`,
+   `sidebar-layout.css`, `main.css` — `disabled_when_published` items are greyed out and inert in the
+   sidebar and on the Home tiles.
+8. `src/front/static/global/js/version-check.js` — keeps `version-published` in sync with the
+   lifecycle status.
+9. `src/front/static/query/js/query-loaders.js`, `query-sigmagraph.css` — the Explorer no longer
+   offers business rules or data-quality checks on entities (and hides the quality-rings toggle).
+10. `src/front/static/query/js/query-graph-source.js` — simulation sandboxes are not offered when the
+    published version is served from Lakebase / Neo4j.
+11. `docs/user-guide.md` — documents the published-version behaviour.
+
+### Modified files
+- src/back/core/graphdb/GraphDBFactory.py
+- src/back/objects/digitaltwin/TwinGraphAccess.py
+- src/back/objects/digitaltwin/cache/TwinStoreCache.py
+- src/back/objects/digitaltwin/query/TwinSandboxSparql.py
+- src/api/routers/internal/dtwin.py
+- src/front/routes/dtwin.py
+- src/front/templates/dtwin.html
+- src/front/templates/partials/layout/_sidebar_nav.html
+- src/front/templates/partials/layout/_workspace_home.html
+- src/front/config/menu_config.json
+- src/front/static/global/css/sidebar-layout.css
+- src/front/static/global/css/main.css
+- src/front/static/global/js/version-check.js
+- src/front/static/query/css/query-sigmagraph.css
+- src/front/static/query/js/query-loaders.js
+- src/front/static/query/js/query-graph-source.js
+- tests/units/graphdb/test_factory_build_serve_routing.py
+- tests/units/graphdb/test_published_serve_only.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13746 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+
+## Published Explorer: serve-backend badge, no Graph picker
+
+### Context
+Follow-up on "Published versions read from the backend only". On a PUBLISHED version the Explorer
+badge still read "Graph ready · Lakehouse" and the Graph source dropdown (Certified / Original /
+sandboxes) was still offered, although only the certified serve graph can be read.
+
+### Changes
+1. `src/front/static/query/js/query-sync.js` — `_kgBackendKey()` uses `window.OB.readBackend` when the
+   version is published, so the badge names the serve backend (Lakebase, Neo4j or Lakehouse).
+2. `src/front/static/query/js/query-graph-source.js` — when published, `current()` is pinned to the
+   certified graph (stale sessionStorage / URL values ignored) and `populate()` offers it alone
+   without listing sandboxes.
+3. `src/front/templates/partials/dtwin/_kg_graph_source.html`, `query-sigmagraph.css` — the picker is
+   wrapped in `kg-graph-source-wrap` and hidden under `body.version-published`.
+4. `tests/units/graphdb/test_published_serve_only.py` — two static tests for the badge and the picker.
+
+### Modified files
+- src/front/static/query/js/query-sync.js
+- src/front/static/query/js/query-graph-source.js
+- src/front/templates/partials/dtwin/_kg_graph_source.html
+- src/front/static/query/css/query-sigmagraph.css
+- tests/units/graphdb/test_published_serve_only.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 13748 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+
+## Context → Serve renamed to "Context Backend"
+
+### Context
+The Serve page (Context group) is now named "Context Backend" everywhere the user sees it: page title,
+sidebar/menu label, workspace home tile, help modal, publication and information links, and docs.
+The menu icon changes from `bi-broadcast-pin` to `bi-hdd-rack`, which matches the backend role. The
+internal section id (`section=serve`), the API routes and the Publication card heading "Serve" are
+unchanged.
+
+### Changes
+1. `src/front/config/menu_config.json` — serve item label "Context Backend", icon `bi-hdd-rack`.
+2. `src/front/templates/partials/domain/_domain_serve.html` — page heading "Context Backend" with the new icon.
+3. `src/front/templates/partials/domain/_domain_information.html`, `_domain_review.html` — link texts "Context Backend".
+4. `src/front/templates/partials/layout/help_modal.html`, `src/front/templates/partials/dtwin/_query_build.html`,
+   `_query_databricks_build.html`, `_build_more_actions.html` — help and action texts.
+5. `src/front/static/domain/js/domain-serve.js`, `domain-review-serve.js`, `domain-information.js`,
+   `src/front/static/query/js/query-databricks-build.js` — user-facing strings and comments.
+6. `README.md`, `docs/backend.md`, `docs/architecture.md`, `docs/user-guide.md` — page name in the docs.
+7. `tests/units/front/test_serve_page_contract.py` — new contract test: page heading and menu label/icon.
+8. `tests/units/front/test_review_serve_card_contract.py`, `test_kg_access_info.py`,
+   `tests/units/graphdb/test_serve_config.py` — docstrings/comments.
+
+### Modified files
+- src/front/config/menu_config.json
+- src/front/templates/partials/domain/_domain_serve.html
+- src/front/templates/partials/domain/_domain_information.html
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/templates/partials/layout/help_modal.html
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/dtwin/_query_databricks_build.html
+- src/front/templates/partials/dtwin/_build_more_actions.html
+- src/front/static/domain/js/domain-serve.js
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/js/domain-information.js
+- src/front/static/query/js/query-databricks-build.js
+- README.md
+- docs/backend.md
+- docs/architecture.md
+- docs/user-guide.md
+- tests/units/front/test_serve_page_contract.py
+- tests/units/front/test_review_serve_card_contract.py
+- tests/units/front/test_kg_access_info.py
+- tests/units/graphdb/test_serve_config.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-07.log
+
+### Verification
+- Browser check on `/domain/?section=serve`: heading "Context Backend", sidebar entry "Context Backend" with `bi-hdd-rack`.
+- `tests/units/front/test_serve_page_contract.py`, `test_review_serve_card_contract.py` → pass.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` → 6 failed, 13743 passed, 335 skipped, 8 deselected, 1 xfailed.
+  Failures are outside this change: `test_size_budget.py` (RegistryService.py and mcp-server `register_tools` grew)
+  and MCP tests (`tests/mcp/...`, `tests/units/mcp/test_domain_policy_gating.py`) on files with uncommitted work from another session.
+  The count varied between runs (51 then 6), so the other session's in-progress edits are the likely cause.
+
+## MCP serves published contexts only
+
+### Context
+The MCP server must only read contexts that have a PUBLISHED version. Before this change, `list_domains`
+listed every API/MCP-enabled context, and every MCP read fell back to the numeric-latest version, so a
+DRAFT (or IN-REVIEW) version could be queried through MCP. Business rules and SHACL checks (data quality)
+also ran on the prepared graph, which a published version no longer exposes.
+
+### Changes
+1. `src/back/objects/registry/mcp_domains.py` (new) — `list_mcp_domain_entries`: builds the MCP domain
+   records. Each record carries `published_version` (highest PUBLISHED). With `published_only`, contexts
+   without a PUBLISHED version are dropped and `has_graph` / `graph_backend` describe the published version.
+   Without it, the listing is unchanged for the UI GraphQL picker.
+2. `src/back/objects/registry/RegistryService.py` — `list_mcp_domains(published_only=...)` delegates to the
+   helper above.
+3. `src/api/routers/domains.py` — `GET /api/v1/domains?published_only=true`; `DomainInfo.published_version`.
+4. `src/mcp-server/server/constants.py` — `PUBLISHED_BLOCKED_TOOLS` (`run_entity_business_rule`,
+   `check_entity_shacl_facets`).
+5. `src/mcp-server/server/session.py` — the published listing is the only source of truth: `ingest_domains`,
+   `refresh_domains` (fails closed), `published_version_of` (re-read after 30 s), `pin_version` (adds
+   `domain_version` to every query or body). `require_domain` refuses a context without a PUBLISHED version;
+   `ensure_tool_allowed` / `hidden_for` hide and refuse the prepared-graph tools on a published context.
+6. `src/mcp-server/server/tools.py` — `list_domains` requests published contexts only (`_format_domain_listing`);
+   `select_domain`, `get_design_status`, `list_domain_versions` refuse unpublished contexts; every read is
+   pinned to the published version (`describe_ontology`, `query_graphql`, node action, business rule).
+7. `src/mcp-server/server/resources.py` — `ontobricks://domains` lists published contexts; `status`, `stats`
+   and `graphql-schema` go through the same guard and pin.
+8. `src/mcp-server/server/factory.py` — server instructions say only published domains are served.
+9. `docs/mcp.md` — new section "Published contexts only"; workflow and tool table updated.
+   `docs/user-guide.md`, `docs/architecture.md` — `list_domains` and `published_only` updated.
+
+### Modified files
+- src/back/objects/registry/mcp_domains.py (new)
+- src/back/objects/registry/RegistryService.py
+- src/api/routers/domains.py
+- src/mcp-server/server/constants.py
+- src/mcp-server/server/session.py
+- src/mcp-server/server/tools.py
+- src/mcp-server/server/resources.py
+- src/mcp-server/server/factory.py
+- docs/mcp.md
+- docs/user-guide.md (the `list_domains` row only)
+- docs/architecture.md (the `/api/v1/domains` row only)
+- tests/units/mcp/test_published_only.py (new)
+- tests/units/registry/test_list_mcp_domains_published.py (new)
+- tests/units/mcp/test_domain_policy_gating.py
+- tests/units/mcp/test_business_rule_tool.py
+- tests/mcp/test_tool_http_boundary.py
+- tests/mcp/integration/test_smoke_tools.py
+- tests/mcp/integration/test_more_smoke_tools.py
+- tests/mcp/integration/test_dataset_context_tools.py
+
+### Tests
+- `tests/units/mcp`, `tests/mcp`, `tests/units/registry`, `tests/units/api`, `tests/units/architecture` → pass.
+- `uv run --frozen pytest -q -m "not scenario"` → 13762 passed, 335 skipped, 8 deselected, 1 xfailed.
+
+## Merge Graph → Mapping into Graph → Prepare (Visual / List tabs)
+
+### Context
+The Graph sidebar had a separate **Mapping** page (Informations / Visual / List tabs) next to **Prepare**.
+Mapping is now part of Prepare: the former Mapping → Informations content is appended to the **Prepare** tab and
+**Visual** and **List** become Prepare tabs, placed before **Runs**. The Prepare tabs are now
+Prepare | Visual | List | Runs | Overrides. The mapping toolbar (Unmap all, Auto-Map, Import / Export R2RML,
+Discuss) and the shared bottom mapping panel are shown on Visual / List only. Legacy URLs keep working through redirects.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — Prepare page rebuilt as a fixed-height card with five tabs
+   (`buildTabBuildBtn`, `buildTabVisualBtn`, `buildTabListBtn`, `buildTabRunsBtn`, `buildTabInferredBtn`); the Prepare pane
+   keeps the graph status panels and appends the mapping summary (`_mapping_information_content.html`); Visual / List panes
+   host the canvas / tree; one split shell shares the toolbar and the bottom panel.
+2. `src/front/templates/partials/mapping/_mapping_toolbar.html`, `_mapping_visual.html`, `_mapping_right_panel.html` (new) —
+   pieces extracted from the former `_mapping_design.html` (deleted).
+3. `src/front/templates/dtwin.html` — `design-section` removed; d3 loaded for the Visual canvas.
+4. `src/front/config/menu_config.json` — Mapping (`design`) sidebar item removed; Prepare description updated.
+5. `src/front/static/domain/js/domain-runs.js` — Prepare tab helpers handle `visual` / `list` (`manual` → `list`), keep the
+   active tab on section return and dispatch `buildPageTabReentered` when the tab is already active.
+6. `src/front/static/mapping/js/mapping-design.js` — `MappingStudioTabs` now only reacts to the Prepare tab bar (toolbar and
+   panel visibility, Visual init, List init, Prepare summary refresh); URL sync is owned by `domain-runs.js`.
+7. `src/front/static/global/js/sidebar-nav.js` — `_TAB_OWNERS.sync` owns `build|visual|list|runs|inferred`; `design` removed.
+8. `src/front/static/mapping/js/mapping-init-section.js`, `mapping-init.js`, `mapping-manual.js`, `query-databricks-build.js`,
+   `ontology-shared-panels.js`, `domain-validation.js` — legacy sections remapped, navigation/autosave bound to `sync`,
+   deep links updated to `/dtwin/?section=sync&tab=visual`.
+9. `src/front/routes/mapping.py`, `src/front/routes/dtwin.py` — `legacy_prepare_url()`: `/mapping/` and
+   `section=design|information|import|manual` (+ `tab`) redirect (303) to `section=sync&tab=build|visual|list`.
+10. `src/front/static/global/css/mapping.css`, `src/front/static/mapping/css/mapping-design.css` — selectors retargeted to
+    `#sync-section`; inner-scroll panes on desktop, flowing layout and a taller canvas on phones.
+11. Help center (`help_modal.html`), `README.md`, `docs/user-guide.md`, `docs/getting-started.md`, `docs/examples.md`,
+    `docs/api.md`, `docs/architecture.md`, `docs/development.md` — Mapping instructions now point to Graph → Prepare → Visual / List.
+12. Tests — `tests/units/front/test_mapping_studio_tabs.py` rewritten for the merged structure; 17 other front/API contract
+    tests retargeted; redirect matrix added to `test_unloaded_workspace_redirect.py`; e2e `test_mapping_flows.py` and
+    navigation / scenario tests updated, `tests/e2e/README.md` refreshed.
+
+### Modified files
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/mapping/_mapping_toolbar.html (new)
+- src/front/templates/partials/mapping/_mapping_visual.html (new)
+- src/front/templates/partials/mapping/_mapping_right_panel.html (new)
+- src/front/templates/partials/mapping/_mapping_design.html (deleted)
+- src/front/templates/partials/mapping/_mapping_information_content.html
+- src/front/templates/partials/mapping/_mapping_manual.html
+- src/front/templates/partials/mapping/_mapping_autoassign_modal.html
+- src/front/templates/partials/mapping/_mapping_diagnostics_modal.html
+- src/front/templates/partials/dtwin/_query_sync.html
+- src/front/templates/partials/layout/help_modal.html
+- src/front/templates/dtwin.html
+- src/front/config/menu_config.json
+- src/front/routes/mapping.py
+- src/front/routes/dtwin.py
+- src/front/static/domain/js/domain-runs.js
+- src/front/static/domain/js/domain-validation.js
+- src/front/static/global/js/sidebar-nav.js
+- src/front/static/global/js/mapping-information.js
+- src/front/static/global/css/mapping.css
+- src/front/static/mapping/css/mapping-design.css
+- src/front/static/mapping/js/mapping-design.js
+- src/front/static/mapping/js/mapping-init.js
+- src/front/static/mapping/js/mapping-init-section.js
+- src/front/static/mapping/js/mapping-manual.js
+- src/front/static/mapping/js/mapping-import.js
+- src/front/static/mapping/js/mapping-r2rml.js
+- src/front/static/ontology/js/ontology-shared-panels.js
+- src/front/static/query/js/query-databricks-build.js
+- README.md, docs/user-guide.md, docs/getting-started.md, docs/examples.md, docs/api.md, docs/architecture.md, docs/development.md
+- tests/units/front/ (test_mapping_studio_tabs, test_mapping_designer_split_layout, test_mapping_visual_spinner_hang,
+  test_manual_mapping_panel_host, test_help_center_menu_sync, test_sidebar_content_stretch_contract,
+  test_unloaded_workspace_redirect, test_build_automap_cta, test_build_inferred_tab_contract, test_clarity_design_contract,
+  test_databricks_page_panel_contract, test_mapping_automap_modal, test_mapping_diagnostics_modal,
+  test_mapping_r2rml_import_tab, test_no_llm_ui_gate, test_runs_page, test_unmap_all_ui, test_view_mode_write_gates,
+  test_workspace_map_modal)
+- tests/units/api/test_ui_rendering.py
+- tests/e2e/ (mapping/test_mapping_flows.py, navigation/*, scenarios/test_full_lifecycle.py, scenarios/test_scenario_01_generate_live.py, README.md)
+
+### Tests
+- Browser check (Playwright, desktop + 390 px mobile): tab switching, toolbar/panel visibility, Visual canvas init (26 nodes),
+  List panel selection, section round trip, legacy redirects.
+- `uv run --frozen pytest -q -m "not scenario"` → 13779 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Prepare page: first tab renamed to Informations, prerequisites folded into Readiness Status
+
+### Context
+After the Mapping → Prepare merge, the first tab of the Prepare page is renamed **Informations** (icon `bi-info-circle`
+instead of `bi-hammer`). The two Data Assets / Ontology prerequisite alert boxes (`#metadataPrerequisite`,
+`#ontologyPrerequisite`) are removed; the same information is shown as two small lines below the **Mapping** row of the
+Readiness Status card. The `?tab=build` URL value and the `Prepare` action button are unchanged.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — first tab label "Informations" + `bi-info-circle` icon.
+2. `src/front/templates/partials/mapping/_mapping_information_content.html` — prerequisite alert boxes removed.
+3. `src/front/static/global/js/mapping-information.js` — `updateMetadataStatus()` / `updateTaxonomyStatus()` now store the
+   state and call the new `renderMappingPrereqLines()`, which fills every `[data-mapping-prereq]` container with
+   "Data Assets: N table(s) loaded" and "Ontology: label (n classes, m relationships)" (icon colored by state, linked to the
+   Data Assets / Ontology pages); the state is replayed after each card re-render.
+4. `src/front/templates/partials/dtwin/_query_sync.html`, `src/front/static/query/js/query-databricks-build.js` —
+   `data-mapping-prereq` placeholder right below the Mapping row (both Readiness Status flavours).
+5. `src/front/templates/partials/layout/help_modal.html`, `docs/user-guide.md` — wording updated.
+6. Tests — `test_mapping_studio_tabs.py` (tab label/icon, no prerequisite boxes, placeholder placement),
+   `tests/e2e/mapping/test_mapping_flows.py`, `tests/e2e/README.md`.
+
+### Modified files
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/dtwin/_query_sync.html
+- src/front/templates/partials/mapping/_mapping_information_content.html
+- src/front/templates/partials/layout/help_modal.html
+- src/front/static/global/js/mapping-information.js
+- src/front/static/query/js/query-databricks-build.js
+- docs/user-guide.md
+- tests/units/front/test_mapping_studio_tabs.py
+- tests/e2e/mapping/test_mapping_flows.py
+- tests/e2e/README.md
+
+### Tests
+- Browser check (Playwright): tab shows "Informations" with the info icon; no prerequisite boxes; Readiness Status shows
+  "Data Assets: 14 table(s) loaded" and "Ontology: Loaded (9 classes, 7 relationships)" under Mapping; no page errors.
+- `uv run --frozen pytest -q -m "not scenario"` → 13781 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Prepare tabs renamed: Visual → Mapping, List → Status
+
+### Context
+On the Graph → Management → Prepare page the two mapping tabs are renamed for clarity: **Visual** becomes **Mapping**
+(the canvas) and **List** becomes **Status** (the tree by mapping status). Tab order: Informations | Mapping | Status | Runs |
+Overrides. Only the visible labels change; the tab ids (`buildTabVisualBtn`, `buildTabListBtn`, `data-build-tab="visual|list"`)
+and the URL values `?tab=visual` / `?tab=list` are kept, so existing links, redirects and deep links keep working.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — tab labels "Mapping" (`bi-share`) and "Status" (`bi-list-nested`).
+2. `src/front/templates/partials/dtwin/_query_sync.html`, `src/front/static/query/js/query-databricks-build.js` — Readiness Status
+   link text "Mapping tab" (href unchanged).
+3. `src/front/templates/partials/layout/help_modal.html` — tab names in the Graph walkthrough.
+4. `src/front/templates/dtwin.html` — section comments.
+5. `README.md`, `docs/user-guide.md`, `docs/getting-started.md`, `docs/examples.md`, `docs/development.md`,
+   `docs/architecture.md` — tab names and paths (`Prepare → Mapping / Status`).
+6. Tests — `tests/units/front/test_mapping_studio_tabs.py` (labels and the unchanged id/URL contract),
+   `test_help_center_menu_sync.py`, `test_build_automap_cta.py`.
+
+### Modified files
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/templates/partials/dtwin/_query_sync.html
+- src/front/templates/partials/layout/help_modal.html
+- src/front/templates/dtwin.html
+- src/front/static/query/js/query-databricks-build.js
+- README.md, docs/user-guide.md, docs/getting-started.md, docs/examples.md, docs/development.md, docs/architecture.md
+- tests/units/front/test_mapping_studio_tabs.py
+- tests/units/front/test_help_center_menu_sync.py
+- tests/units/front/test_build_automap_cta.py
+
+### Tests
+- Browser check (Playwright): tab bar reads Informations | Mapping | Status | Runs | Overrides; `?tab=visual` selects Mapping
+  with the toolbar shown; clicking Status switches to `?tab=list`; no page errors.
+- `uv run --frozen pytest -q tests/units/front tests/units/api -m "not scenario"` → 3772 passed, 1 skipped.
+- `uv run --frozen pytest -q -m "not scenario"` → 13782 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Informations tab: branded spinner on "Loading graph information..."
+
+### Context
+On the Prepare → Informations tab, the Lakehouse variant of the loading state showed only the text
+"Loading graph information...". It now shows the same OntoBricks branded spinner as the Lakebase variant.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_databricks_build.html` — the `#dbxBuildLoadingState` block gets the
+   `ob-spinner-svg` markup (same as `_query_sync.html`) above the existing label. The show/hide logic
+   (`_setDbxBuildInitialState`) is unchanged.
+2. `tests/units/front/test_mapping_studio_tabs.py` — contract test for the spinner in the loading block.
+
+### Modified files
+- src/front/templates/partials/dtwin/_query_databricks_build.html
+- tests/units/front/test_mapping_studio_tabs.py
+
+### Tests
+- Browser check (Playwright): forcing the loading state shows the spinner above "Loading graph information..."; no page errors.
+- `uv run --frozen pytest -q -m "not scenario"` → 13783 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Attributes Mapped tile: report excluded attributes
+
+### Context
+On Digital Twin > Build > Informations, the "Attributes Mapped" tile showed a
+percentage without any "· N excl." badge, unlike Entities and Relationships,
+even when attributes were excluded (attributes of excluded entities were
+silently dropped from the count).
+
+### Changes
+1. `src/front/static/global/js/mapping-information.js` - the excluded-attribute
+   count now includes all attributes of excluded entities, plus the
+   `excluded_attributes` of active entities (counted per matching ontology
+   attribute), and is rendered as "· N excl." like the other tiles.
+2. `src/front/static/mapping/js/mapping-autoassign.js` - same counting in the
+   Auto-Map modal tiles.
+
+### Modified files
+- src/front/static/global/js/mapping-information.js
+- src/front/static/mapping/js/mapping-autoassign.js
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: 13786 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Graph status wording: "not built" -> "not prepared"
+
+### Context
+The Build tab is now called Prepare, but the Knowledge Graph status badges
+still read "Graph not built" (and the matching button said "Go to Prepare").
+The user-facing graph state labels are aligned on "prepared".
+
+### Changes
+1. `src/front/static/query/js/query-sync.js` - KG sub-page badge (Overview,
+   Explorer, Chat, ...) now reads "Graph not prepared"; Neo4j "Exists" badge
+   reads "Not prepared"; button label and comment aligned on "Prepare".
+2. `src/front/static/domain/js/domain-validation.js` - validation issue
+   "Knowledge Graph not prepared", Digital Twin tile "Not prepared", and
+   validation card "Not Prepared".
+3. `src/front/templates/partials/dtwin/_kg_status_indicator.html` - template
+   comment aligned.
+4. `tests/units/front/test_kg_readiness_indicator.py` and
+   `tests/units/dtwin/test_graph_status_probe_failure.py` - assertions and
+   docstring updated to the new wording.
+5. `docs/user-guide.md`, `docs/intelligence.md` - badge wording and
+   "Go to Prepare" shortcut.
+
+### Modified files
+- src/front/static/query/js/query-sync.js
+- src/front/static/domain/js/domain-validation.js
+- src/front/templates/partials/dtwin/_kg_status_indicator.html
+- tests/units/front/test_kg_readiness_indicator.py
+- tests/units/dtwin/test_graph_status_probe_failure.py
+- docs/user-guide.md
+- docs/intelligence.md
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: all passing (13786 passed, 338 skipped, 8 deselected, 1 xfailed).
+
+## Informations tab: "Mapping in progress" while all mappings are green
+
+### Context
+The Informations tab reported "Mapping in progress. Still need: N attributes"
+while the graph showed every entity as mapped. The JS completeness count
+included reference (virtual) entities, whose attributes are mapped in their
+source context. The backend completeness check (`Mapping.py`, unmapped
+attributes) and the Auto-Map modal already skip them.
+
+### Changes
+1. `src/front/static/global/js/mapping-information.js` - the active entity
+   set used for the entity/attribute/status counts now excludes reference
+   classes (`!c.excluded && !c.reference`), aligning the Informations tab with
+   the backend and the Auto-Map modal.
+
+### Modified files
+- src/front/static/global/js/mapping-information.js
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: 13786 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Explorer shows "Knowledge Graph not ready" right after a Lakehouse Prepare
+
+### Context
+On the Lakehouse backend, Prepare runs through `query-databricks-build.js`. When
+it finished, only the Build panel reloaded. The shared graph status held by
+`query-sync.js` (which drives the KG gates on Explorer, Query, etc.) kept the
+value read before the build, so Explorer showed "Knowledge Graph not ready"
+until the page was reloaded. The Neo4j/Lakebase path in `query-sync.js` already
+refreshes this state on completion.
+
+### Changes
+1. `src/front/static/query/js/query-databricks-build.js` - `_finishDbxBuild`
+   calls `checkTripleStoreStatus(true)` once the task completed (not on
+   failure or cancel), re-probing the graph and refreshing the gates.
+2. `tests/units/front/test_kg_readiness_indicator.py` - regression test
+   asserting the refresh runs in `_finishDbxBuild` before the result is shown.
+
+### Modified files
+- src/front/static/query/js/query-databricks-build.js
+- tests/units/front/test_kg_readiness_indicator.py
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: 13787 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Apply button on Configuration and Context Backend pages
+
+### Context
+Edits on `/domain/?section=information` and `/domain/?section=serve` were only
+persisted by the top-bar Save (or implicitly before a registry save). Both
+pages now have an Apply button at the top right that pushes the form to the
+context right away.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_information.html` - header is
+   now a flex row with an Apply button (top right).
+2. `src/front/templates/partials/domain/_domain_serve.html` - Apply button in
+   the header actions (right of Refresh serve); footer note explains Apply vs
+   the top-bar Save.
+3. `src/front/static/domain/js/domain.js` - `saveDomainInfo()` now returns
+   true/false; new `applyDomainChanges()` shared by both buttons
+   (`.js-domain-apply`): saves via `POST /domain/info`, then reloads the serve
+   state. Both pages share one form payload, so either button applies both.
+   The buttons carry `domain-editable`, so they are disabled on read-only
+   (non-latest) versions like the other fields.
+4. `tests/units/front/test_domain_apply_button.py` - contract tests.
+
+### Modified files
+- src/front/templates/partials/domain/_domain_information.html
+- src/front/templates/partials/domain/_domain_serve.html
+- src/front/static/domain/js/domain.js
+- tests/units/front/test_domain_apply_button.py
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: 13789 passed, 338 skipped, 8 deselected, 1 xfailed.
+
+## Review workflow shows the applied (unsaved) backend
+
+### Context
+After Apply on the Context Backend page, the Publication Workflow
+(`/domain/?section=review&tab=workflow`) still showed the previously saved
+backend: Apply updates the session only, while the review detail is built from
+the registry copy of the version (refreshed at the next Save).
+
+### Changes
+1. `src/back/objects/registry/collab/ReviewService.py` - new
+   `_with_session_backend()`; `review_detail()` overlays the backend keys
+   (`graph_backend`, `build_mode`, `serve_config`, `neo4j_connection`,
+   `lakehouse_materialization`) of the loaded session onto the registry info
+   when the session holds the same context + version and the version is DRAFT.
+   IN-REVIEW / PUBLISHED versions keep the registry as source of truth.
+2. `tests/units/registry/test_review_service.py` - tests for the overlay
+   (applied backend shown, other version ignored, non-DRAFT unchanged).
+
+### Modified files
+- src/back/objects/registry/collab/ReviewService.py
+- tests/units/registry/test_review_service.py
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario" tests/units/registry tests/units/front tests/units/api`: 4750 passed, 1 skipped.
+
+## Submit for review keeps the backend shown in DRAFT
+
+### Context
+On MasterOntology the review page showed Lakebase while the version was DRAFT,
+then showed Lakehouse right after "Submit for review". Apply only updates the
+session; the DRAFT review page showed that value through the session overlay
+added earlier today, but submit only flipped the status in the registry, which
+still held the older saved backend. Once IN-REVIEW the overlay is off, so the
+saved Lakehouse value appeared: the backend silently reverted at submit.
+
+### Changes
+1. `src/back/objects/registry/collab/ReviewService.py` - `submit()` now calls
+   the new `_persist_session_backend()`: when the loaded session holds the same
+   context + version and its backend keys differ from the registry copy, they
+   are written to the registry (only those keys) before the status flip. A
+   write failure aborts the submit and the version stays DRAFT. The session
+   read is shared with the review overlay via `_session_backend()`.
+2. `tests/units/registry/test_review_service.py` - submit persists the applied
+   backend, skips the write when equal, ignores another version's session,
+   and fails without flipping the status when the write fails.
+
+### Modified files
+- src/back/objects/registry/collab/ReviewService.py
+- tests/units/registry/test_review_service.py
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario" tests/units/registry tests/units/front tests/units/api`: 4754 passed, 1 skipped.
+
+## Reference entities inherit the bridges of their source context
+
+### Context
+Bridges declared on `MasterOntology.Customer` could not be used from the
+Finance context: Finance only holds a virtual (reference) `Customer`, and
+authored bridges are domain-bound, so they were never copied. A reference class
+now inherits, on read, the bridges its source context declared on the entity.
+Nothing is stored. While fixing the size-budget ratchet, the review-page backend
+overlay helpers moved from `ReviewService` to `ServePublication`.
+
+### Changes
+1. `src/back/objects/digitaltwin/node/NodeBridgeRegistry.py` - new class:
+   `registry_service`, `source_index` (reads `list_all_bridges()` only when
+   reference classes exist, soft-fails to `{}`), `inherited` (same source class,
+   skips bridges back to the current context), `for_classes`, `merge` (dedupes
+   by target domain + class).
+2. `src/back/objects/digitaltwin/node/NodeContextService.py` -
+   `class_bridge_entries` / `bridges_for_entity` accept the inherited bridges;
+   `resolve_context` (node context, `follow_bridges`) uses `_entity_bridges`;
+   `_unmatched_payload` extracted to keep `resolve_context` within its budget.
+3. `src/api/routers/domains.py`, `src/api/routers/internal/dtwin.py` - the
+   class listings (`/domain/classes`, `/dtwin/classes`) include inherited bridges
+   (skipped when the MCP context policy disables bridges).
+4. `src/back/objects/digitaltwin/__init__.py`, `node/__init__.py` - re-export
+   `NodeBridgeRegistry`.
+5. `src/back/objects/registry/collab/ServePublication.py`,
+   `ReviewService.py` - `overlay_session` / `session_backend` /
+   `persist_session` moved out of `ReviewService` (back under the 800 LOC class
+   budget).
+6. `tests/units/dtwin/test_reference_bridge.py`,
+   `tests/units/registry/test_review_service.py` - inheritance, index and
+   `for_classes` tests; review tests patch `get_domain` in `ServePublication`.
+
+### Modified files
+- src/back/objects/digitaltwin/node/NodeBridgeRegistry.py (new)
+- src/back/objects/digitaltwin/node/NodeContextService.py
+- src/back/objects/digitaltwin/node/__init__.py
+- src/back/objects/digitaltwin/__init__.py
+- src/api/routers/domains.py
+- src/api/routers/internal/dtwin.py
+- src/back/objects/registry/collab/ReviewService.py
+- src/back/objects/registry/collab/ServePublication.py
+- tests/units/dtwin/test_reference_bridge.py
+- tests/units/registry/test_review_service.py
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13810 passed, 338 skipped, 1 xfailed (incl.
+architecture size budgets).
+
+## Graph Explorer shows the inherited bridges of reference entities
+
+### Context
+The Graph Explorer (dtwin page) builds its entity bridge list from the raw
+`/ontology/load` classes, so the bridges a reference class inherits from its
+source context (previous section) never reached it. Inherited bridges are
+derived and must not enter the authoring payload (they would be saved back
+into the ontology), so the Explorer fetches them separately.
+
+### Changes
+1. `src/api/routers/internal/ontology.py` - new `GET /ontology/bridges/inherited`
+   returning `{class_name: bridges}` for the loaded context's reference classes
+   (`NodeBridgeRegistry.for_classes`).
+2. `src/front/static/query/js/query-loaders.js` - `mergeInheritedBridges()`
+   merges them into the class info (deduped by target context + class) when
+   the ontology has reference classes; the node panel and context menu then
+   list them with the authored bridges.
+
+### Modified files
+- src/api/routers/internal/ontology.py
+- src/front/static/query/js/query-loaders.js
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13810 passed, 338 skipped,
+1 xfailed.
+
+## Registry bridge listing reads the latest PUBLISHED version of each context
+
+### Context
+`RegistryStore.list_latest_ontologies` (behind `RegistryService.list_all_bridges`:
+Home "Context ecosystem", Settings bridges, bridge inheritance of reference
+entities) picked each context's numeric-latest version whatever its status. A
+context consuming another one should see what that context published, not an
+in-progress draft. The latest PUBLISHED version now wins; a context that was
+never published still falls back to its numeric-latest version so it stays
+listed.
+
+### Changes
+1. `src/back/objects/registry/store/lakebase/Catalog.py` -
+   `list_latest_ontologies` orders by `(v.status = 'PUBLISHED') DESC` before the
+   numeric version.
+2. `src/back/objects/registry/store/base.py`,
+   `src/back/objects/registry/RegistryService.py` - docstrings updated.
+3. `tests/units/registry/test_lakebase_catalog.py` - asserts the new ordering.
+
+### Modified files
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/RegistryService.py
+- tests/units/registry/test_lakebase_catalog.py
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13810 passed, 338 skipped,
+1 xfailed.
+
+## Submit for review saves the unsaved session edits (bridges were lost)
+
+### Context
+Bridges added to MasterOntology.Customer disappeared after Submit / Publish.
+Registry history showed why: the `class_updated` edits were only flushed at
+the next Save, after the version had already been submitted and published.
+Ontology / mapping edits live in the working session until the top-bar Save,
+while Submit for review and Publish operate on the registry copy and freeze it
+(IN-REVIEW is read-only); the next reload or "Back to Draft" then replaced the
+session with the registry copy, silently dropping the edits.
+
+### Changes
+1. `src/back/objects/registry/collab/ServePublication.py` - new
+   `save_unsaved_session`: when the loaded session is this folder / version and
+   has unsaved ontology or mapping changes, it is saved to the registry
+   (`Domain.save_domain_to_uc`, same lock and DRAFT checks as the top-bar Save).
+2. `src/back/objects/registry/collab/ReviewService.py` - `submit` calls it
+   after the builder / DRAFT checks and re-reads the version before validating
+   and freezing it; a failing save aborts the submit (version stays DRAFT).
+3. `tests/units/registry/test_review_service.py` - saves a dirty session first,
+   skips a clean one or another version's, and stops when the save fails.
+
+### Modified files
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/registry/collab/ReviewService.py
+- tests/units/registry/test_review_service.py
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
+1 xfailed.
+
+## Inherited bridges no longer get a "Via <source>" label
+
+### Context
+In the Graph Explorer, the right-click menu listed an inherited bridge as
+"Via MasterOntology" (a label invented by the inheritance), while the side panel
+showed the clearer "<target class> - <target context>". An inherited bridge now
+only carries the label its author gave it, so both places read
+"Customer - contactcenter" by default.
+
+### Changes
+1. `src/back/objects/digitaltwin/node/NodeBridgeRegistry.py` - `inherited` keeps
+   the authored label (empty when none) instead of falling back to
+   `Via <source>`.
+2. `tests/units/dtwin/test_reference_bridge.py` - expects the empty label.
+
+### Modified files
+- src/back/objects/digitaltwin/node/NodeBridgeRegistry.py
+- tests/units/dtwin/test_reference_bridge.py
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
+1 xfailed.
+
+## Bridge jump finds the target entity (id fallback)
+
+### Context
+Following a bridge (Finance Customer to contactcenter Customer) opened the
+target Graph Explorer with the search field filled with
+`<target class URI>#<id>` (e.g. `.../ContactCenter#Customer#CUST0000102`) and
+no result: that is an exact search on an IRI that does not exist, since
+instances are minted as `{base}{Class}/{id}`.
+
+### Changes
+1. `src/front/static/query/js/query-sigmagraph.js` - `focusEntityByUri`: when
+   the exact IRI search returns nothing, it retries with a "contains" search on
+   the id, narrowed to the class named in the `<class URI>#<id>` form, and
+   selects the node whose IRI ends with `/<id>`.
+
+### Modified files
+- src/front/static/query/js/query-sigmagraph.js
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
+1 xfailed.
+
+## Bridge jump: typed id lookup, straight to the canvas (fix of the previous fallback)
+
+### Context
+The id fallback added for bridge jumps sent the bare class name as the
+Explorer preview `entity_type`, but the preview filter matches a full class URI
+(`type_uri = ...`). The lookup found nothing, the canvas stayed empty, and the
+user had to run the manual search, which lists several matches in the seed
+selection modal.
+
+### Changes
+1. `src/front/static/query/js/query-sigmagraph.js` - `focusEntityByUri` fallback
+   now looks the entity up with `field=id`, `match=ends` on `/<id>`, typed by the
+   class URI taken from the `<class URI>#<id>` jump (then untyped if that finds
+   nothing), and expands the matches directly (no selection modal). When nothing
+   matches, an info notification says so instead of leaving an empty canvas.
+
+### Modified files
+- src/front/static/query/js/query-sigmagraph.js
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13814 passed, 338 skipped,
+1 xfailed.
+
+================================================================================
+Code review of the lakehouse-serve bridge / submit work
+================================================================================
+
+Context
+-------
+Full review (rules, duplication, dead code, session data, tests, docs) of the
+changes since the Apply button commit. Small, safe findings were fixed; larger
+ones are listed as plans in the review report.
+
+Changes
+-------
+1. src/back/objects/registry/collab/ServePublication.py - save_unsaved_session
+   takes the actor email instead of the request, so the registry layer no
+   longer imports ReviewService and calls its private _email (inappropriate
+   intimacy / import cycle). session_backend is private again (_session_backend):
+   it has no caller outside the class.
+2. src/back/objects/registry/collab/ReviewService.py - submit computes the
+   actor email once and reuses it for the save and the review event.
+3. tests/units/api/test_inherited_bridges_endpoint.py (new) - covers
+   GET /ontology/bridges/inherited (payload and error path), which had no test.
+4. docs/architecture.md, docs/api.md, docs/mcp.md, docs/user-guide.md - document
+   inherited bridges (published-version source, merge rules, new endpoint,
+   Explorer jump).
+
+Modified files
+--------------
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/registry/collab/ReviewService.py
+- tests/units/api/test_inherited_bridges_endpoint.py
+- docs/architecture.md
+- docs/api.md
+- docs/mcp.md
+- docs/user-guide.md
+
+Test result
+-----------
+uv run --frozen pytest -q -m "not scenario": 13816 passed, 338 skipped,
+8 deselected, 1 xfailed. tests/units/architecture: green.
+
+================================================================================
+Fix "Graph <name> does not exist" (empty global config cached) + targeted bridge read
+================================================================================
+
+Context
+-------
+Explorer search failed with "Graph Finance_V1 does not exist. Run Build first."
+The server log showed "Lakebase graph schema=ontobricks_dev_repository ...
+(graph_engine_config.schema was not set)". Root cause: the Lakebase
+global_config read swallowed a connection error ("Operation timed out") and
+returned {}; GlobalConfigService.load then cached the empty template for the
+full 300 s TTL, so every consumer saw an empty graph_engine_config and resolved
+the registry Volume schema instead of the configured Lakebase schema.
+Second part (review plan item): resolving inherited bridges read the latest
+ontology of every context in the registry on each call.
+
+Changes
+-------
+1. src/back/objects/session/GlobalConfigService.py - a read that fails or comes
+   back empty is no longer cached: it is retried after _EMPTY_RETRY_S (15 s),
+   serving the last good config while it is within the stale window (30 min)
+   and defaults otherwise. force=True bypasses the retry window. New
+   _fallback helper replaces the duplicated stale logic.
+2. src/back/objects/registry/store/lakebase/GlobalConfig.py - a failed read is
+   logged at WARNING instead of DEBUG (it was invisible in the logs).
+3. src/back/objects/registry/store/base.py, store/lakebase/Catalog.py,
+   RegistryService.py - list_latest_ontologies(folders=None) and
+   list_all_bridges(domains=None) can be limited to some contexts
+   (WHERE d.folder = ANY(...)).
+4. src/back/objects/digitaltwin/node/NodeBridgeRegistry.py - source_index asks
+   the registry only for the source contexts named by the reference classes.
+5. docs/architecture.md - describes the targeted read.
+6. tests - new tests/units/settings/test_global_config_cache.py; filter tests in
+   test_lakebase_catalog.py, test_registry.py, test_reference_bridge.py; the
+   in-memory store stub honours folders.
+
+Modified files
+--------------
+- src/back/objects/session/GlobalConfigService.py
+- src/back/objects/registry/store/lakebase/GlobalConfig.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/back/objects/registry/RegistryService.py
+- src/back/objects/digitaltwin/node/NodeBridgeRegistry.py
+- docs/architecture.md
+- tests/units/settings/test_global_config_cache.py
+- tests/units/registry/test_lakebase_catalog.py
+- tests/units/registry/test_registry.py
+- tests/units/registry/test_registry_store.py
+- tests/units/dtwin/test_reference_bridge.py
+
+Test result
+-----------
+uv run --frozen pytest -q -m "not scenario": 13822 passed, 338 skipped,
+8 deselected, 1 xfailed. tests/units/architecture: green.
+
 ## Stop TaskManager cleanup from popping an exhausted list (2026-12-07)
 
 ### Context

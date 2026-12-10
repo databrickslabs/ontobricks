@@ -37,6 +37,7 @@ from back.core.helpers import (
     get_triplestore_sql_credentials,
     get_databricks_client,
     sql_escape,
+    effective_databricks_table,
     effective_view_table,
     effective_graph_name,
     effective_graph_query_table,
@@ -49,6 +50,7 @@ from back.objects.digitaltwin import (
     NodeContextService,
     NodeShaclResponse,
     NodeShaclService,
+    VirtualEntityService,
 )
 from back.objects.digitaltwin.TwinGraphAccess import TwinGraphAccess
 
@@ -682,6 +684,39 @@ async def dt_stats(
 # ---------------------------------------------------------------------------
 
 
+def _validate_api_build(domain, settings):
+    """Resolve and validate everything an API build needs before it is queued."""
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+    if GraphDBFactory.resolve_build_mode(domain) == "none":
+        raise ValidationError(
+            "This version is ontology-only (build mode 'none'): "
+            "there is no graph to build"
+        )
+    view_table = effective_view_table(domain, settings).strip()
+    data_table = effective_databricks_table(domain, settings)
+    if not view_table:
+        raise ValidationError("View location not configured")
+    if len(view_table.split(".")) != 3:
+        raise ValidationError("View must be fully qualified: catalog.schema.view_name")
+    if len((data_table or "").split(".")) != 3:
+        raise ValidationError("Delta data table FQN could not be resolved")
+
+    domain.ensure_generated_content()
+    r2rml = domain.get_r2rml()
+    if not r2rml:
+        raise ValidationError("No R2RML mapping available")
+
+    host, token, warehouse_id = get_triplestore_sql_credentials(domain, settings)
+    if not host or not token:
+        raise ValidationError("Databricks not configured")
+    if not warehouse_id:
+        raise ValidationError("No SQL warehouse configured")
+
+    base_uri = domain.ontology.get("base_uri", DEFAULT_BASE_URI)
+    return view_table, data_table, r2rml, base_uri, host, token, warehouse_id
+
+
 @router.post(
     "/build",
     response_model=BuildStartedResponse,
@@ -726,46 +761,36 @@ async def dt_build(
         registry_volume,
         domain_version,
     )
-    view_table = effective_view_table(domain, settings).strip()
-    graph_name = effective_graph_name(domain)
-    if not view_table:
-        raise ValidationError("View location not configured")
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+    from back.objects.digitaltwin.build._databricks_triplestore_build import (
+        run_databricks_triplestore_build,
+    )
 
-    parts = view_table.split(".")
-    if len(parts) != 3:
-        raise ValidationError("View must be fully qualified: catalog.schema.view_name")
-
-    domain.ensure_generated_content()
-    r2rml = domain.get_r2rml()
-    if not r2rml:
-        raise ValidationError("No R2RML mapping available")
-
-    host, token, warehouse_id = get_triplestore_sql_credentials(domain, settings)
-    if not host or not token:
-        raise ValidationError("Databricks not configured")
-    if not warehouse_id:
-        raise ValidationError("No SQL warehouse configured")
-
-    base_uri = domain.ontology.get("base_uri", DEFAULT_BASE_URI)
-    mapping_config = domain.assignment
-    ontology_config = domain.ontology
-
+    view_table, data_table, r2rml, base_uri, host, token, warehouse_id = (
+        _validate_api_build(domain, settings)
+    )
     snap = DomainSnapshot(domain)
-    delta_cfg = domain.delta or {}
+    virtual_sources = await run_blocking(
+        VirtualEntityService.resolve_sources,
+        domain,
+        settings,
+        load_source=lambda name: DigitalTwin.load_detached_domain(
+            name, session_mgr, settings
+        ),
+    )
 
+    builder = GraphDBFactory.get_builder(domain, settings, engine="delta")
     tm = get_task_manager()
     task = tm.create_task(
         name="Knowledge Graph Build (API)",
         task_type="triplestore_sync",
-        steps=[
-            {"name": "prepare", "description": "Preparing"},
-            {"name": "view", "description": "Creating VIEW"},
-            {"name": "graph", "description": "Applying to graph"},
-        ],
+        steps=builder.build_steps(
+            GraphDBFactory.resolve_lakehouse_materialization(domain, settings)
+        ),
     )
 
     def _run():
-        DigitalTwin.run_build_task(
+        run_databricks_triplestore_build(
             tm,
             task.id,
             domain,
@@ -775,13 +800,13 @@ async def dt_build(
             token,
             warehouse_id,
             view_table,
-            graph_name,
+            data_table,
             r2rml,
+            domain.assignment,
+            domain.ontology,
             base_uri,
-            mapping_config,
-            ontology_config,
-            delta_cfg,
             build_kind="api",
+            virtual_sources=virtual_sources,
         )
 
     threading.Thread(target=_run, daemon=True).start()

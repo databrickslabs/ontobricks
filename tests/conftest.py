@@ -64,6 +64,16 @@ def reset_lakebase_store_shared_state():
 
 
 @pytest.fixture(autouse=True)
+def reset_ensured_delta_companions():
+    """Isolate the process-wide memo of ensured Delta overrides companions."""
+    from back.core.graphdb.delta.MaterializedStore import forget_ensured_companions
+
+    forget_ensured_companions()
+    yield
+    forget_ensured_companions()
+
+
+@pytest.fixture(autouse=True)
 def isolate_databricks_cli_auth(request):
     """Prevent accidental ``~/.databrickscfg`` resolution in unit tests."""
     if request.node.get_closest_marker("allow_cli_resolve"):

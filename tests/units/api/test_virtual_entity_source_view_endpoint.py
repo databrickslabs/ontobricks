@@ -35,7 +35,7 @@ def domain(monkeypatch):
     session = MagicMock()
     session.get_classes.return_value = [
         {"name": "Customer", "uri": "http://tgt.org/onto#Customer", "reference": True,
-         "importedFrom": {"domain": "Sales", "uri": SRC_URI}, "dataProperties": []},
+         "importedFrom": {"domain": "Sales", "version": "3", "uri": SRC_URI}, "dataProperties": []},
         {"name": "Address", "uri": "http://tgt.org/onto#Address", "dataProperties": []},
     ]
     monkeypatch.setattr(ontology, "get_domain", lambda _mgr: session)
@@ -59,7 +59,7 @@ def test_returns_the_source_content_of_a_virtual_entity(client, domain, monkeypa
     assert body["entity"]["bridges"] == [{"domain": "Ops", "class": "Client"}]
     assert body["constraints"][0]["disjointClasses"] == ["Order"]
     load.assert_awaited_once()
-    assert load.await_args.args[2] == "Sales"
+    assert load.await_args.args[2:4] == ("Sales", "3")
 
 
 def test_a_local_entity_has_no_source_view(client, domain):

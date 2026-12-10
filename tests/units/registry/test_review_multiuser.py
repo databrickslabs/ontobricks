@@ -53,7 +53,13 @@ def _request(email="alice@acme.com"):
 
 def _make_svc(*, status="DRAFT", last_build="2026-01-01", quorum=1,
               versions=("1", "2"), initial_events=None, configured=True):
-    info = {"status": status, "last_build": last_build}
+    info = {
+        "status": status,
+        "last_build": last_build,
+        "graph_backend": "databricks",
+        # Cache off + virtual Lakehouse: publishing is a pure status flip.
+        "graph_cache_enabled": False,
+    }
     events = [dict(e) for e in (initial_events or [])]
 
     svc = MagicMock()

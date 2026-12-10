@@ -540,7 +540,8 @@ function showConfirmDialog(options = {}) {
             size = '',
             headerClass = '',
             checkboxLabel = '',
-            checkboxChecked = false
+            checkboxChecked = false,
+            hideCancel = false
         } = options;
 
         const modalId = 'confirmDialog_' + Date.now();
@@ -571,9 +572,9 @@ function showConfirmDialog(options = {}) {
                             ${detailBlock}
                         </div>
                         <div class="modal-footer">
-                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="${modalId}_cancel">
+                            ${hideCancel ? '' : `<button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="${modalId}_cancel">
                                 ${cancelText}
-                            </button>
+                            </button>`}
                             <button type="button" class="btn ${confirmClass}" id="${modalId}_confirm">
                                 ${confirmText}
                             </button>

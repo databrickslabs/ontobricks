@@ -46,10 +46,11 @@ def test_condition_subjects_are_not_filtered_by_attributes():
     )
 
 
-def test_virtual_entities_are_never_attribute_subjects():
+def test_virtual_entities_can_be_attribute_condition_subjects():
+    # Rules read a virtual entity's attributes: conditions accept every IF entity.
     subjects = _method_body("_attributeSubjects")
-    assert "_isVirtualClass(id)" in subjects, (
-        "attribute subjects must exclude virtual entities"
+    assert "[...this.ifNodes]" in subjects, (
+        "attribute condition subjects include virtual entities (read-only)"
     )
     is_virtual = _method_body("_isVirtualClass")
     assert "c.reference" in is_virtual, (
@@ -57,12 +58,20 @@ def test_virtual_entities_are_never_attribute_subjects():
     )
 
 
-def test_set_attribute_subjects_exclude_virtual_entities():
-    body = _method_body("_renderAssignments")
-    assert "const entIds = this._attributeSubjects();" in body, (
-        "set-attribute actions must use the same non-virtual subjects"
+def test_virtual_entities_are_never_set_attribute_subjects():
+    # A set-attribute action writes: a virtual entity can never be its subject.
+    subjects = _method_body("_assignmentSubjects")
+    assert "_isVirtualClass(id)" in subjects, (
+        "set-attribute subjects must exclude virtual entities"
     )
-    assert "const ifIds = this._attributeSubjects();" in _method_body("addAssignmentRow")
+
+
+def test_set_attribute_actions_use_local_subjects_only():
+    body = _method_body("_renderAssignments")
+    assert "const entIds = this._assignmentSubjects();" in body, (
+        "set-attribute actions must use the local-only subjects"
+    )
+    assert "const ifIds = this._assignmentSubjects();" in _method_body("addAssignmentRow")
 
 
 def test_new_condition_row_falls_back_to_any_if_entity():
@@ -85,11 +94,17 @@ def test_attribute_lookup_walks_parent_chain():
     )
 
 
-def test_editor_reseeds_raw_classes_from_graph_config():
+def test_editor_reseeds_raw_classes_with_virtual_attributes():
     body = _method_body("_openEditor")
-    assert "this._rawClasses = config.classes" in body, (
-        "editor must re-seed _rawClasses from the graph config"
+    assert "await this._fetchRuleOntology()" in body, (
+        "editor must read the ontology with the virtual entities' attributes"
     )
-    assert "this._rawProperties = config.properties" in body, (
-        "editor must re-seed _rawProperties from the graph config"
+    assert "this._rawClasses = source.classes" in body, (
+        "editor must re-seed _rawClasses from that ontology"
+    )
+    assert "this._rawProperties = source.properties" in body, (
+        "editor must re-seed _rawProperties from that ontology"
+    )
+    assert "get-loaded-ontology?rules=true" in _method_body("_fetchRuleOntology"), (
+        "the rules view asks for the virtual attributes explicitly"
     )

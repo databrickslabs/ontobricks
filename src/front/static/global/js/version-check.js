@@ -76,6 +76,14 @@ async function checkVersionStatus() {
             window.isActiveVersion = editable;
             renderVersionStatusBadges(window.versionStatus);
 
+            // A published version reads from its serve backend only; the
+            // Graph sections that compute on the prepared graph (Data
+            // Quality, Business rules) key off this class.
+            const published = window.versionStatus === 'PUBLISHED';
+            window.OB = window.OB || {};
+            window.OB.versionPublished = published;
+            document.body.classList.toggle('version-published', published);
+
             document.body.classList.toggle('read-only-version', !editable);
             if (!editable) {
                 // ``read-only-version`` is the generic gate every selector

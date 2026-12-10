@@ -83,14 +83,6 @@ class MaterializedGraphBackend(GraphBackend):
         self.drop_table(table_name)
         self.create_table(table_name)
 
-    def replay_overrides(self, table_name: str) -> int:
-        """Re-apply user edits after the mapped triples were loaded (default: none).
-
-        Engines whose Build rewrites the whole graph (Neo4j) keep a journal of the
-        user's edits and replay it here; the others apply overrides at read time.
-        """
-        return 0
-
     def _mark_cache_stale(self) -> None:
         """Flag the search cache as out of date: reads fall back to the Original Graph."""
         from back.core.graphdb.SearchCachePolicy import SearchCachePolicy

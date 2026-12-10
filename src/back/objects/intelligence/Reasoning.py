@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Dict, Optional
 
 from back.core.reasoning.ReasoningService import ReasoningService
 
@@ -16,8 +16,15 @@ class Reasoning(ReasoningService):
     and materialise inside the sandbox only.
     """
 
-    def __init__(self, domain_session: Any, sandbox_store: Any, sandbox_table: str) -> None:
-        super().__init__(domain_session, sandbox_store)
+    def __init__(
+        self,
+        domain_session: Any,
+        sandbox_store: Any,
+        sandbox_table: str,
+        *,
+        rule_ontology: Optional[Dict] = None,
+    ) -> None:
+        super().__init__(domain_session, sandbox_store, rule_ontology=rule_ontology)
         self._sandbox_table = sandbox_table
 
     def _get_graph_name(self) -> str:

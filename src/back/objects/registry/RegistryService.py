@@ -33,11 +33,10 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from back.core.errors import InfrastructureError
 from back.core.logging import get_logger
-from back.core.mcp_tools import coerce_mcp_policy
 from back.core.databricks import VolumeFileService
 from back.objects.registry.registry_cache import (
     get_cached_registry_details,
@@ -49,6 +48,8 @@ from back.objects.registry.registry_cache import (
     invalidate_registry_cache,
 )
 from back.objects.registry.ontology_links import extract_domain_links
+from back.objects.registry.PublishExclusivity import PublishExclusivity
+from back.objects.registry.mcp_domains import list_mcp_domain_entries
 from back.objects.registry.RegistryCfg import RegistryCfg
 
 logger = get_logger(__name__)
@@ -404,62 +405,26 @@ class RegistryService:
         return doc.get("ontology", {})
 
     def list_mcp_domains(
-        self, require_ontology: bool = False
+        self, require_ontology: bool = False, published_only: bool = False
     ) -> Tuple[bool, List[Dict[str, Any]], str]:
         """List domains that have at least one registry version.
 
-        Returns ``(ok, domains, message)`` where each domain includes its name,
-        description, MCP policy, configured graph backend, and graph
-        availability. When *require_ontology* is ``True`` only domains whose
-        numeric-latest version has a non-empty ``classes`` list are included.
+        Returns ``(ok, domains, message)``; each domain carries its name,
+        description, MCP policy, graph backend, graph availability and
+        ``published_version``. *published_only* keeps the PUBLISHED contexts
+        only (the MCP surface); *require_ontology* keeps those whose served
+        version declares a class. See :mod:`back.objects.registry.mcp_domains`.
         """
-        # Fast path: the cached two-query metadata listing already carries
-        # per-version ``status`` + description, so membership can be decided
-        # without the O(domains × versions) full-document scan.
         ok, details, msg = self.list_domain_details_cached()
         if not ok:
             return False, [], msg
-
-        result: List[Dict[str, Any]] = []
-        for d in details:
-            name = d.get("name", "")
-            versions = list(d.get("versions") or [])
-            if not versions:
-                continue
-            # ``has_graph`` reflects the numeric-latest version (any
-            # lifecycle status) — the one the external API/MCP serves
-            # when ``domain_version`` is omitted.
-            latest = max(versions, key=RegistryService._version_sort_key)
-            from back.core.graphdb.GraphDBFactory import normalize_graph_backend
-
-            graph_backend = normalize_graph_backend(
-                latest.get("graph_backend")
-            )
-            has_graph = bool(latest.get("last_build"))
-            if require_ontology:
-                try:
-                    ok_latest, mcp_data, mcp_ver, _err = self.load_latest_domain_data(
-                        name
-                    )
-                    if not ok_latest:
-                        continue
-                    ver_data = mcp_data.get("versions", {}).get(mcp_ver, {})
-                    ont = ver_data.get("ontology", mcp_data.get("ontology", {}))
-                    if not ont.get("classes"):
-                        continue
-                except Exception:
-                    logger.debug("Could not inspect ontology for domain %s", name)
-                    continue
-            result.append(
-                {
-                    "name": name,
-                    "description": d.get("description", ""),
-                    "mcp_policy": coerce_mcp_policy(d.get("mcp_policy")),
-                    "graph_backend": graph_backend,
-                    "has_graph": has_graph,
-                }
-            )
-        return True, result, ""
+        entries = list_mcp_domain_entries(
+            self,
+            details,
+            published_only=published_only,
+            require_ontology=require_ontology,
+        )
+        return True, entries, ""
 
     def delete_domain(self, folder: str) -> List[str]:
         """Delete a domain (rows + binary directory) and return any errors."""
@@ -784,8 +749,8 @@ class RegistryService:
         """Find the numeric-latest ``PUBLISHED`` version for *folder*.
 
         The API/MCP surface serves the highest-numbered version whose
-        lifecycle ``status`` is ``PUBLISHED``. Multiple PUBLISHED versions
-        may coexist; this returns the most recent one.
+        lifecycle ``status`` is ``PUBLISHED`` (at most one per context, see
+        :class:`PublishExclusivity`; legacy data holding several: latest wins).
 
         Returns ``(version_str, data_dict)`` or ``(None, {})`` when no
         version is PUBLISHED.
@@ -847,8 +812,8 @@ class RegistryService:
     def set_version_status(
         self, folder: str, version: str, status: str
     ) -> Tuple[bool, str]:
-        """Set the lifecycle ``status`` of a single (domain, version)."""
-        ok, msg = self._store.update_version_status(folder, version, status)
+        """Set a version's lifecycle ``status`` (PUBLISHED is exclusive per context)."""
+        ok, msg = PublishExclusivity.set_status(self, folder, version, status)
         if ok:
             invalidate_registry_cache(self.cache_key)
         return ok, msg
@@ -1016,10 +981,15 @@ class RegistryService:
 
     # -- bridge aggregation ---------------------------------------------
 
-    def list_all_bridges(self) -> Tuple[bool, List[Dict[str, Any]], str]:
-        """Collect the bridges and virtual links of every domain in the registry.
+    def list_all_bridges(
+        self, domains: Optional[Sequence[str]] = None
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """Collect the bridges and virtual links of the domains in the registry.
 
-        Reads the latest ontology of every domain in one store call
+        *domains* limits the read to those folders (default: every domain).
+
+        Reads the latest PUBLISHED ontology of every domain (numeric-latest
+        for a never-published one) in one store call
         (:meth:`RegistryStore.list_latest_ontologies`) and extracts
         bridges from ``ontology.classes[].bridges`` and virtual links from
         the reference classes (``reference`` + ``importedFrom.domain``).
@@ -1033,13 +1003,16 @@ class RegistryService:
         ``source_class_uri``). Every domain with a version is listed, links
         or not.
         """
-        ok, rows, msg = self._store.list_latest_ontologies()
+        ok, rows, msg = self._store.list_latest_ontologies(folders=domains)
         if not ok:
             return False, [], msg
 
         entries = (
             self._domain_links_entry(
-                row["name"], row["ontology"], row.get("graph_backend", "")
+                row["name"],
+                row["ontology"],
+                row.get("graph_backend", ""),
+                row.get("version", ""),
             )
             for row in sorted(rows, key=lambda r: r["name"])
             if not row["name"].startswith(".")
@@ -1048,7 +1021,10 @@ class RegistryService:
 
     @staticmethod
     def _domain_links_entry(
-        name: str, ontology: Dict[str, Any], graph_backend: str = ""
+        name: str,
+        ontology: Dict[str, Any],
+        graph_backend: str = "",
+        version: str = "",
     ) -> Optional[Dict[str, Any]]:
         """Bridges and virtual links of one domain (``None`` if unreadable)."""
         from back.core.graphdb.GraphDBFactory import normalize_graph_backend
@@ -1057,6 +1033,7 @@ class RegistryService:
             bridges, virtual_links = extract_domain_links(ontology)
             return {
                 "name": name,
+                "version": version,
                 "base_uri": ontology.get("base_uri", ""),
                 "graph_backend": normalize_graph_backend(graph_backend),
                 "bridges": bridges,

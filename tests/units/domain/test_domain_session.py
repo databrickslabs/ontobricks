@@ -623,8 +623,8 @@ class TestExportImport:
         assert domain_session.info["graph_cache_enabled"] is True
         assert domain_session.info["graph_cache_state"] == "ready"
 
-    def test_lakehouse_materialization_defaults_to_table_on_import(self, domain_session):
-        """A domain exported before the option existed keeps materialising."""
+    def test_lakehouse_materialization_defaults_to_view_on_import(self, domain_session):
+        """A domain exported before the option existed stays virtual."""
         domain_data = {
             "info": {"name": "Legacy", "graph_backend": "databricks"},
             "versions": {
@@ -640,7 +640,7 @@ class TestExportImport:
             },
         }
         domain_session.import_from_file(domain_data)
-        assert domain_session.info["lakehouse_materialization"] == "table"
+        assert domain_session.info["lakehouse_materialization"] == "view"
 
     def test_neo4j_connection_defaults_empty_on_import(self, domain_session):
         """A legacy export without neo4j_connection imports as empty (no crash)."""

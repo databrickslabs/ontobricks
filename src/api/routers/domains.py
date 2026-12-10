@@ -18,6 +18,7 @@ from back.core.errors import (
 )
 from back.core.logging import get_logger
 from back.objects.digitaltwin import DigitalTwin
+from back.objects.digitaltwin.node.NodeBridgeRegistry import NodeBridgeRegistry
 from back.objects.digitaltwin.node.NodeContextService import NodeContextService
 from back.objects.digitaltwin.node.NodeBusinessRuleService import (
     BUSINESS_RULES_FEATURE,
@@ -78,6 +79,9 @@ class DomainInfo(BaseModel):
     # Per-domain MCP surface policy. Empty means "every tool exposed, every
     # ontology attachment surfaced normally".
     mcp_policy: Dict[str, Any] = Field(default_factory=dict)
+    # Highest PUBLISHED version (None when the context has none). The MCP
+    # surface reads only this version, pinned on every call.
+    published_version: Optional[str] = None
     # False when the numeric-latest version has never been built:
     # the domain is ontology-only, so the MCP surface exposes describe_ontology
     # (plus the registry tools) and hides every graph tool. Defaults True so a
@@ -174,6 +178,11 @@ class ClassActionsResponse(BaseModel):
     description="Return all contexts stored in the registry with their name and description.",
 )
 async def list_registry_domains(
+    published_only: bool = Query(
+        False,
+        description="Only contexts with a PUBLISHED version (the MCP surface); "
+        "graph availability then describes that published version",
+    ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
     ),
@@ -199,7 +208,7 @@ async def list_registry_domains(
         raise ValidationError("Registry not configured")
 
     svc = RegistryService(cfg, DigitalTwin.uc_from_domain(domain, settings))
-    ok, items, msg = svc.list_mcp_domains()
+    ok, items, msg = svc.list_mcp_domains(published_only=published_only)
     if not ok:
         raise InfrastructureError(msg or "Failed to list contexts")
     return DomainsResponse(
@@ -211,6 +220,7 @@ async def list_registry_domains(
                 graph_backend=p.get("graph_backend", "lakebase"),
                 mcp_policy=p.get("mcp_policy") or {},
                 has_graph=p.get("has_graph", True),
+                published_version=p.get("published_version"),
             )
             for p in items
         ],
@@ -527,21 +537,34 @@ async def get_domain_classes(
     disabled = NodeContextService.context_feature_disabled
     if_then_rules = NodeBusinessRuleService.domain_if_then_rules(domain)
 
+    inherited = (
+        {}
+        if disabled(policy, "bridges")
+        else NodeBridgeRegistry.for_classes(
+            raw_classes,
+            dname,
+            session_mgr=session_mgr,
+            settings=settings,
+            registry_catalog=registry_catalog,
+            registry_schema=registry_schema,
+            registry_volume=registry_volume,
+        )
+    )
+
     items: List[ClassActionsItem] = []
     for cls in raw_classes:
-        datasets = (
-            []
-            if disabled(policy, "dataset")
-            else ClassModel.normalize_datasets(cls)
-        )
+        datasets = [] if disabled(policy, "dataset") else ClassModel.normalize_datasets(cls)
         dataset = datasets[0] if datasets else None
         bridges = (
             []
             if disabled(policy, "bridges")
             else NodeContextService.enrich_bridge_targets(
-                # Authored bridges plus the derived "Mapped in" bridge of a
-                # virtual (reference) class, which is never stored.
-                NodeContextService.class_bridge_entries(cls),
+                # Authored bridges plus, for a virtual (reference) class, the
+                # derived "Mapped in" bridge and the ones its source context
+                # declared on the entity; none of them is stored.
+                NodeContextService.class_bridge_entries(
+                    cls, inherited.get(cls.get("name", ""))
+                ),
                 session_mgr=session_mgr,
                 settings=settings,
                 registry_catalog=registry_catalog,

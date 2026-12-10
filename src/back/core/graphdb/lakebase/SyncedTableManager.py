@@ -37,6 +37,11 @@ from back.core.errors import (
     OperationCancelledError,
     ValidationError,
 )
+from back.core.graphdb.lakebase._sync_diagnostics import pipeline_failure_reason
+from back.core.graphdb.lakebase._sync_registration import (
+    drop_registration,
+    registration_is_stale,
+)
 from back.core.logging import get_logger
 from shared.config.constants import HTTP_USER_AGENT
 
@@ -675,37 +680,21 @@ class SyncedTableManager:
         existing = self.get(name)
         if existing is not None:
             existing_state = self._extract_state(existing)
-            if existing_state not in _TERMINAL_FAIL:
+            stale = registration_is_stale(
+                existing, source_table_full_name, primary_key_columns
+            )
+            if existing_state not in _TERMINAL_FAIL and not stale:
                 logger.info("Synced table %s already exists — reusing", name)
                 return existing
             logger.warning(
-                "Synced table %s is in terminal state %s (%s) — attempting "
-                "to replace the broken registration",
+                "Synced table %s is %s (state %s: %s) — replacing the registration",
                 name,
+                "bound to another source or primary key" if stale else "broken",
                 existing_state,
                 self._extract_status_message(existing) or "no status message",
             )
-            try:
-                self._w().database.delete_synced_database_table(
-                    name=name, purge_data=True
-                )
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "Could not delete broken synced table %s (%s) — "
-                    "trying a fallback registration name",
-                    name,
-                    exc,
-                )
-            else:
-                if self.get(name) is None:
-                    logger.info("Deleted broken synced table %s", name)
-                    existing = None
-                else:
-                    logger.warning(
-                        "Broken synced table %s is still visible after DELETE — "
-                        "trying a fallback registration name",
-                        name,
-                    )
+            if drop_registration(self, name):
+                existing = None
 
         # ── Candidate names: primary first, then ghost-state fallbacks ────────
         fallback_candidates = [
@@ -1223,6 +1212,7 @@ class SyncedTableManager:
             if name_st in terminal_bad:
                 raise InfrastructureError(
                     f"Pipeline update {update_id} for {pipeline_id} ended with {name_st}"
+                    + pipeline_failure_reason(self._w(), pipeline_id, update_id)
                 )
             self._sleep(_POLL_INTERVAL_S)
         raise InfrastructureError(

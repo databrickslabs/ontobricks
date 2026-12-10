@@ -33,6 +33,8 @@ Submodules
   :mod:`~.EvolutionSchema` (DDL, row mapping).
 - :mod:`back.objects.registry.store.lakebase.Catalog`
   — domain folders, versions, and permissions mixin.
+- :mod:`back.objects.registry.store.lakebase.VersionPublish`
+  — atomic exclusive publish (one PUBLISHED version per context) mixin.
 - :mod:`back.objects.registry.store.lakebase.Schedules`
   — scheduled tasks and history mixin.
 - :mod:`back.objects.registry.store.lakebase.Bootstrap`
@@ -66,6 +68,7 @@ from .GlobalConfig import GlobalConfig
 from .ReviewEvents import ReviewEvents
 from .Schedules import Schedules
 from .Simulations import Simulations
+from .VersionPublish import VersionPublish
 from .store import LakebaseRegistryStore
 
 __all__ = [
@@ -85,5 +88,6 @@ __all__ = [
     "ReviewEvents",
     "Schedules",
     "Simulations",
+    "VersionPublish",
     "LakebaseRegistryStore",
 ]

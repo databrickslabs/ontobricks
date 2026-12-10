@@ -173,11 +173,11 @@ class TestCompareToLive:
         _Sb.rows = _sandbox()
         _Sb.patch = {(EX + "a", EX + "score", "300")}
         sandbox_mod = importlib.import_module("back.objects.intelligence.Sandbox")
-        monkeypatch.setattr("back.core.graphdb.get_graphdb", lambda *a, **k: store)
+        monkeypatch.setattr("back.core.graphdb.get_build_graphdb", lambda *a, **k: store)
         monkeypatch.setattr(sandbox_mod, "Sandbox", _Sb)
         seen = {}
 
-        def _table(domain, settings, *, include_inferred=True, store=None):
+        def _table(domain, settings, *, include_inferred=True, store=None, plane="read"):
             seen["include_inferred"] = include_inferred
             return "live_inferred" if include_inferred else "live_asserted"
 

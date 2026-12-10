@@ -30,7 +30,7 @@ def test_lakebase_not_ready_alert_lists_automap_then_build():
     alert = html[html.index("syncNotReadyAlert") : html.index("<!-- Knowledge Graph Target -->")]
     assert "<ol" in alert
     assert "Auto-Map" in alert
-    assert 'href="/dtwin/?section=design">Mapping</a>' in alert
+    assert 'href="/dtwin/?section=sync&amp;tab=visual">Mapping</a>' in alert
     assert alert.index("Auto-Map") < alert.index("Build")
     assert "materialize the graph" in alert
 
@@ -48,8 +48,8 @@ def test_databricks_readiness_offers_automap_when_not_ready():
     js = _read(DBX_JS)
     assert "dbxBuildAutoMapBtn" in js
     assert "AutoAssignModule.runFromPage" in js
-    assert 'href="/dtwin/?section=design">Mapping</a>' in js
-    assert "Click <strong>Build</strong>" in js
+    assert 'href="/dtwin/?section=sync&amp;tab=visual">Mapping</a>' in js
+    assert "Click <strong>Prepare</strong>" in js
     # Button sits on the Mapping row, not only in the alert.
     assert "Mapping</span>" in js or "bi-diagram-2" in js
-    assert js.index("dbxBuildAutoMapBtn") < js.index("Click <strong>Build</strong>")
+    assert js.index("dbxBuildAutoMapBtn") < js.index("Click <strong>Prepare</strong>")

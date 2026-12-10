@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import concurrent.futures
 import time
-from typing import Any, Callable, Dict, List, Optional
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from back.core.errors import ValidationError
 from back.core.graphdb.interfaces.MaterializedGraphBackend import MaterializedGraphBackend
@@ -42,6 +43,16 @@ from back.core.logging import get_logger
 
 logger = get_logger(__name__)
 
+# Overrides tables whose companion objects were ensured in this process. Build
+# and Prepare create the same objects themselves; a failed write forgets its
+# table so the next write ensures the objects again.
+_ENSURED_COMPANIONS: set[str] = set()
+
+
+def forget_ensured_companions() -> None:
+    """Make the next write of every overrides table ensure its companions again."""
+    _ENSURED_COMPANIONS.clear()
+
 
 class MaterializedStore(ReadStore, MaterializedGraphBackend):
     """GraphDB backend that queries materialized Delta triple tables in UC.
@@ -58,14 +69,6 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
     supports_entity_search = True
     supports_props = True
     supports_overrides = True
-
-    def __init__(
-        self, client: Any, domain: Any = None, settings: Any = None
-    ) -> None:
-        super().__init__(client, domain, settings)
-        # Overrides tables whose companion objects were ensured by this instance:
-        # a batch loop must not re-issue the DDL for every batch.
-        self._companions_ready: set[str] = set()
 
     # ------------------------------------------------------------------
     # Companion rebuild (adjacency / entity-search / props)
@@ -209,7 +212,7 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
         table first, so no derived triple disappears when the views are replaced.
         """
         overrides = self._writable_table_fqn(table_name)
-        if overrides in self._companions_ready:
+        if overrides in _ENSURED_COMPANIONS:
             return overrides
         created = materialize.ensure_overrides_table(self._client, overrides)
         if created:
@@ -218,14 +221,29 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
             data = _table_naming.data_table_fqn(self._domain, self._settings)
             graph = _table_naming.graph_view_fqn(self._domain, self._settings)
             asserted = _table_naming.asserted_view_fqn(self._domain, self._settings)
-            if data and graph:
-                materialize.ensure_graph_view(self._client, graph, data, overrides)
-            if data and asserted:
-                materialize.ensure_asserted_view(
-                    self._client, asserted, data, overrides
+            virtual = _table_naming.virtual_view_fqn(self._domain, self._settings)
+            if data and graph and virtual:
+                # Both views read ``…_virtual``: it must exist first (kept if built).
+                materialize.ensure_virtual_placeholder(self._client, virtual)
+                materialize.ensure_graph_view(
+                    self._client, graph, data, overrides, virtual
                 )
-        self._companions_ready.add(overrides)
+            if data and asserted and virtual:
+                materialize.ensure_asserted_view(
+                    self._client, asserted, data, overrides, virtual
+                )
+        _ENSURED_COMPANIONS.add(overrides)
         return overrides
+
+    @contextmanager
+    def _companion_writes(self, table_name: str) -> Iterator[str]:
+        """Yield the ensured overrides table; forget it when a write fails."""
+        overrides = self._ensure_companion_objects(table_name)
+        try:
+            yield overrides
+        except Exception:
+            _ENSURED_COMPANIONS.discard(overrides)
+            raise
 
     # ------------------------------------------------------------------
     # Raw SQL CRUD against Databricks Delta tables (operate on the exact
@@ -249,11 +267,6 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
         query = f"DROP TABLE IF EXISTS {table_name}"
         logger.info("Dropping Delta table: %s", table_name)
         self._client.execute_statement(query)
-
-    def _uses_inline_sql(self) -> bool:
-        """True when the warehouse is Apps INLINE Statement Execution."""
-        transport = getattr(self._client, "sql", self._client)
-        return getattr(type(transport), "uses_inline_statements", False) is True
 
     @staticmethod
     def _insert_sql(
@@ -301,47 +314,14 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
         on_progress: Optional[Callable[[int, int], None]],
         origin: Optional[str] = None,
     ) -> int:
-        """Batch insert triples into *table_name* using one persistent connection."""
+        """Batch insert triples into *table_name* on the client's pooled connections.
+
+        No dedicated session: on Databricks Apps the client is INLINE Statement
+        Execution, which cannot open a Thrift session.
+        """
         validate_table_name(table_name)
         if not triples:
             return 0
-
-        if self._uses_inline_sql():
-            return self._execute_insert_triples_inline(
-                table_name, triples, batch_size, on_progress, origin
-            )
-
-        from databricks import sql
-
-        total = 0
-        conn_params = self._client.get_sql_connection_params()
-        with sql.connect(**conn_params) as connection:
-            with connection.cursor() as cursor:
-                for i in range(0, len(triples), batch_size):
-                    batch = triples[i : i + batch_size]
-                    cursor.execute(self._insert_sql(table_name, batch, origin))
-                    total += len(batch)
-                    if on_progress:
-                        on_progress(total, len(triples))
-                    logger.debug(
-                        "Inserted batch %d-%d of %d",
-                        i + 1,
-                        i + len(batch),
-                        len(triples),
-                    )
-
-        logger.info("Inserted %d triples into %s", total, table_name)
-        return total
-
-    def _execute_insert_triples_inline(
-        self,
-        table_name: str,
-        triples: List[Dict[str, str]],
-        batch_size: int,
-        on_progress: Optional[Callable[[int, int], None]],
-        origin: Optional[str] = None,
-    ) -> int:
-        """INSERT via Statement Execution (no Thrift session in Databricks Apps)."""
         total = 0
         for i in range(0, len(triples), batch_size):
             batch = triples[i : i + batch_size]
@@ -349,9 +329,7 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
             total += len(batch)
             if on_progress:
                 on_progress(total, len(triples))
-        logger.info(
-            "Inserted %d triples into %s via Statement Execution", total, table_name
-        )
+        logger.info("Inserted %d triples into %s", total, table_name)
         return total
 
     def insert_triples(
@@ -374,10 +352,10 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
                 table_name, triples, batch_size, on_progress
             )
         validate_derived_origin(origin)
-        target = self._ensure_companion_objects(table_name)
-        return self._execute_insert_triples(
-            target, triples, batch_size, on_progress, origin
-        )
+        with self._companion_writes(table_name) as target:
+            return self._execute_insert_triples(
+                target, triples, batch_size, on_progress, origin
+            )
 
     def insert_triples_from_select(
         self, table_name: str, select_sql: str, origin: str = ORIGIN_REASONING
@@ -395,14 +373,14 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
             )
             return
         validate_derived_origin(origin)
-        target = self._ensure_companion_objects(table_name)
-        validate_table_name(target)
-        self._client.execute_statement(
-            f"INSERT INTO {target} ({materialize.OVERRIDE_COLUMNS})\n"
-            f"SELECT subject, predicate, object, '{OP_ADD}', '{origin}', "
-            "NULL, NULL, current_timestamp() "
-            f"FROM ({select_sql}) AS derived"
-        )
+        with self._companion_writes(table_name) as target:
+            validate_table_name(target)
+            self._client.execute_statement(
+                f"INSERT INTO {target} ({materialize.OVERRIDE_COLUMNS})\n"
+                f"SELECT subject, predicate, object, '{OP_ADD}', '{origin}', "
+                "NULL, NULL, current_timestamp() "
+                f"FROM ({select_sql}) AS derived"
+            )
 
     # ------------------------------------------------------------------
     # User overrides: add / delete / modify triples over the mapped graph
@@ -445,18 +423,18 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
         number of triples handled.
         """
         self._require_domain("add_triples")
-        overrides = self._ensure_companion_objects(table_name)
         graph = _table_naming.graph_view_fqn(self._domain, self._settings)
+        with self._companion_writes(table_name) as overrides:
 
-        def statements(batch: List[Dict[str, str]]) -> List[str]:
-            return [
-                materialize.build_restore_sql(overrides, batch),
-                materialize.build_add_user_sql(
-                    overrides, graph, batch, author=author, change_id=change_id
-                ),
-            ]
+            def statements(batch: List[Dict[str, str]]) -> List[str]:
+                return [
+                    materialize.build_restore_sql(overrides, batch),
+                    materialize.build_add_user_sql(
+                        overrides, graph, batch, author=author, change_id=change_id
+                    ),
+                ]
 
-        handled = self._run_batches(triples, batch_size, on_progress, statements)
+            handled = self._run_batches(triples, batch_size, on_progress, statements)
         if handled:
             self._mark_cache_stale()
         return handled
@@ -487,16 +465,16 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
             return self._delete_raw_triples(
                 table_name, triples, batch_size, on_progress
             )
-        overrides = self._ensure_companion_objects(table_name)
         data = _table_naming.data_table_fqn(self._domain, self._settings)
+        with self._companion_writes(table_name) as overrides:
 
-        def statements(batch: List[Dict[str, str]]) -> List[str]:
-            return materialize.build_hide_statements(
-                overrides, data, batch,
-                author=author, change_id=change_id, origin=origin,
-            )
+            def statements(batch: List[Dict[str, str]]) -> List[str]:
+                return materialize.build_hide_statements(
+                    overrides, data, batch,
+                    author=author, change_id=change_id, origin=origin,
+                )
 
-        handled = self._run_batches(triples, batch_size, on_progress, statements)
+            handled = self._run_batches(triples, batch_size, on_progress, statements)
         if handled:
             self._mark_cache_stale()
         return handled

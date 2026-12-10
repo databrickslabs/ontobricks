@@ -8,6 +8,7 @@ from back.objects.registry.collab.EditLockService import (
     MODE_VIEW,
 )
 from back.objects.registry.collab.ReviewService import ReviewService
+from back.objects.registry.collab.ServePublication import ServePublication
 
 __all__ = [
     "CommentService",
@@ -16,4 +17,5 @@ __all__ = [
     "MODE_NONE",
     "MODE_VIEW",
     "ReviewService",
+    "ServePublication",
 ]

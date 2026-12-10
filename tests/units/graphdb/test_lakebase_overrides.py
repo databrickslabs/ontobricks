@@ -17,7 +17,6 @@ pytest.importorskip("psycopg")
 from back.core.errors import ValidationError
 from back.core.graphdb.lakebase import _companion_ddl
 from back.core.graphdb.lakebase.FlatStore import FlatStore
-from back.core.graphdb.lakebase.SimulationStore import SimulationStore
 
 pytestmark = pytest.mark.unit
 
@@ -215,10 +214,6 @@ class TestDeleteTriples:
             assert store.delete_triples("G_V1", [T1]) == 1
         phys.assert_called_once()
 
-    def test_the_simulation_store_has_no_overrides_layer(self):
-        assert SimulationStore.supports_overrides is False
-        assert FlatStore.supports_overrides is True
-
 
 class TestModify:
     def test_adds_the_new_value_before_deleting_the_old_one(self, store):
@@ -357,14 +352,3 @@ class TestLayout:
     def test_a_probe_failure_falls_back_to_the_sync_table(self, store):
         with patch.object(store, "_cursor", side_effect=RuntimeError("down")):
             assert store.synced_table_name("G_V1") == "g_v1_sync"
-
-
-class TestBuildPaths:
-    def test_scheduled_builds_load_mapped_data_into_the_sync_table(self):
-        from back.objects.registry.schedule.build import _stream_into_store
-
-        fake_store = MagicMock()
-        fake_store.bulk_load_into_sync.return_value = 5
-        src = MagicMock()
-        assert _stream_into_store(fake_store, src, "G_V1", "SELECT 1") == 5
-        fake_store.bulk_insert_iter.assert_not_called()

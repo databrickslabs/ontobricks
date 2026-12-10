@@ -933,6 +933,16 @@ target traversal starts from the entity's exact IRI in the source graph. The
 node-context response carries no `auto` flag; the derived entry of
 [`GET /api/v1/domain/classes`](#get-apiv1domainclasses) carries `auto: true`.
 
+**Inherited bridges.** For a virtual entity, `bridges` also carries the bridges
+its source context authored on the same class (read from the source's latest
+published version). They keep the authored `label`; an authored bridge of the
+context to the same target replaces them.
+
+`GET /ontology/bridges/inherited` (internal UI route) returns
+`{"success": true, "classes": {"<class name>": [bridge, ...]}}` for the
+loaded context's virtual classes; the Graph Explorer merges it into its
+right-click and entity-panel bridge lists.
+
 #### `POST /api/v1/digitaltwin/nodes/action`
 
 Invoke a class action on a node: a Unity Catalog function or a Databricks Job
@@ -1755,7 +1765,7 @@ GET /ontology/get-loaded-ontology
 
 #### Import entities from another context
 
-Backs the Studio **Import entity** modal ([Virtual entities](user-guide.md#virtual-entities),
+Backs the Studio **+ Entity** modal ([Virtual entities](user-guide.md#virtual-entities),
 [architecture](architecture.md#virtual-entities-reference-classes)). The source is the
 latest registry version of another context; the loaded context is refused.
 
@@ -2381,9 +2391,10 @@ GET /ontology/axioms/get-by-type/<axiom_type>
 GET /mapping/
 ```
 
-Legacy HTML entry point. Redirects (303) into **Graph → Management → Mapping**
-(`/dtwin/?section=design&tab=informations` by default, preserving query string such as
-`?open=automap`). Mapping JSON APIs remain under
+Legacy HTML entry point. Redirects (303) into **Graph → Management → Prepare**
+(`/dtwin/?section=sync&tab=build` by default; `section=design&tab=visual|list` and
+`section=manual` map to the matching Prepare tab; the rest of the query string, such as
+`?open=automap`, is preserved). Mapping JSON APIs remain under
 `/mapping/*` (see below).
 
 #### Get Tables
@@ -2873,6 +2884,16 @@ GET /dtwin/reasoning/inferred
   ]
 }
 ```
+
+#### Purge Overrides
+
+```http
+DELETE /dtwin/reasoning/inferred
+```
+
+Starts a background task that deletes the derived overrides (reasoning, cohorts,
+communities); mapped source triples and user overrides are kept. Returns a
+`task_id`; the completed task's `result` is `{"graph_name", "purged_count"}`.
 
 ---
 

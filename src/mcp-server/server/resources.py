@@ -42,14 +42,20 @@ def register_resources(mcp: FastMCP, session: MCPServerSession) -> None:
 
     @mcp.resource("ontobricks://domains")
     async def resource_domains() -> str:
-        """List of domains in the registry (raw JSON from GET /api/v1/domains)."""
+        """Published domains in the registry (raw JSON from GET /api/v1/domains)."""
         return await _fetch_json(
-            session, API_V1_DOMAINS, session.registry_params(), "list the domains"
+            session,
+            API_V1_DOMAINS,
+            {**session.registry_params(), "published_only": "true"},
+            "list the domains",
         )
 
     @mcp.resource("ontobricks://status")
     async def resource_status() -> str:
         """Current triple store configuration and status."""
+        blocked = await session.require_domain("get_status")
+        if blocked:
+            return json.dumps({"error": blocked})
         return await _fetch_json(
             session, API_V1_DT_STATUS, session.domain_params(), "read the graph status"
         )
@@ -57,6 +63,9 @@ def register_resources(mcp: FastMCP, session: MCPServerSession) -> None:
     @mcp.resource("ontobricks://stats")
     async def resource_stats() -> str:
         """Triple store content statistics."""
+        blocked = await session.require_domain("list_entity_types")
+        if blocked:
+            return json.dumps({"error": blocked})
         return await _fetch_json(
             session, API_V1_DT_STATS, session.domain_params(), "read the graph statistics"
         )
@@ -64,12 +73,13 @@ def register_resources(mcp: FastMCP, session: MCPServerSession) -> None:
     @mcp.resource("ontobricks://graphql-schema")
     async def resource_graphql_schema() -> str:
         """GraphQL schema (SDL) for the selected domain."""
+        blocked = await session.require_domain("get_graphql_schema")
+        if blocked:
+            return json.dumps({"error": blocked})
         domain_name = session.selected_domain_name
-        if not domain_name:
-            return json.dumps({"error": "No domain selected"})
         return await _fetch_json(
             session,
             _http._graphql_path(domain_name, "/schema"),
-            session.registry_params(),
+            session.pin_version(session.registry_params(), domain_name),
             "retrieve the GraphQL schema",
         )

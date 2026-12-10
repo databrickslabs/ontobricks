@@ -259,7 +259,7 @@ class TestSnapshotDrift:
 
     def test_switching_the_source_to_hierarchy_scope_is_reported(self):
         ontology = {"classes": [self._virtual()]}
-        rows = EntityImport.snapshot_warnings(ontology, {"Sales": _source("hierarchy")})
+        rows = EntityImport.snapshot_warnings(ontology, {("Sales", "3"): _source("hierarchy")})
         assert len(rows) == 1
         detail = rows[0]["checks"][0]["detail"]
         assert "http://src.org/onto/Person/" in detail
@@ -269,7 +269,7 @@ class TestSnapshotDrift:
         renamed = _source()
         next(c for c in renamed["classes"] if c["name"] == "Customer")["name"] = "Client"
         ontology = {"classes": [self._virtual()]}
-        assert EntityImport.snapshot_warnings(ontology, {"Sales": renamed}) == []
+        assert EntityImport.snapshot_warnings(ontology, {("Sales", "3"): renamed}) == []
 
     def test_each_stale_entity_gets_its_own_row_in_class_order(self):
         customer = self._virtual("Customer")
@@ -278,7 +278,7 @@ class TestSnapshotDrift:
         order["importedFrom"]["segment"] = "Purchase"
         fresh = self._virtual("Person", f"{SRC}Person")
         rows = EntityImport.snapshot_warnings(
-            {"classes": [customer, fresh, order]}, {"Sales": _source()}
+            {"classes": [customer, fresh, order]}, {("Sales", "3"): _source()}
         )
         assert [r["label"] for r in rows] == ["Customer", "Order"]
 
@@ -290,7 +290,7 @@ class TestSnapshotDrift:
     def test_only_the_missing_source_is_reported_unreadable(self):
         ops = self._virtual("Order", f"{SRC}Order", domain="Ops")
         ontology = {"classes": [self._virtual(), ops]}
-        rows = EntityImport.snapshot_warnings(ontology, {"Sales": _source()})
+        rows = EntityImport.snapshot_warnings(ontology, {("Sales", "3"): _source()})
         assert [r["source"] for r in rows] == ["Virtual: Ops"]
         assert "Could not read context 'Ops'" in rows[0]["checks"][0]["detail"]
 

@@ -9,10 +9,20 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, Optional
 
-from back.core.errors import InfrastructureError
+from back.core.errors import InfrastructureError, ValidationError
 from back.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def _graph_table_or_empty(domain: Any, settings: Any) -> str:
+    """Graph relation for status probes; ``""`` while no UC target is configured."""
+    from back.core.helpers import effective_graph_query_table
+
+    try:
+        return effective_graph_query_table(domain, settings)
+    except ValidationError:
+        return ""
 
 # Session TTL for ``domain.triplestore.stats`` sections (status, dt_existence, aggregate stats).
 _TS_STATS_CACHE_TTL_SECONDS = 300
@@ -24,11 +34,21 @@ def _digital_twin():
     return DigitalTwin
 
 
+# Key stamping the read backend a cached section was computed against.
+_READ_BACKEND_KEY = "_read_backend"
+
+
 class TwinStoreCache:
     """Per-section TTL cache plus Original Graph / Lakebase / Neo4j existence probes."""
 
     def __init__(self, domain) -> None:
         self._domain = domain
+
+    def _read_backend(self) -> str:
+        """Backend the domain's reads currently hit (see ``resolve_read_backend``)."""
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        return GraphDBFactory.resolve_read_backend(self._domain)
 
     def get_ts_cache(self, section: str) -> Optional[dict]:
         """Read a cached triplestore section (e.g. ``'stats'``, ``'status'``) from the domain.
@@ -49,12 +69,23 @@ class TwinStoreCache:
         if not isinstance(entry, dict):
             return None
 
+        # An entry computed against another backend (e.g. the prepared
+        # Lakehouse graph, before the version was published and served) must
+        # not answer for the current one.
+        stamped = entry.get(_READ_BACKEND_KEY)
+        if stamped and stamped != self._read_backend():
+            return None
+
         # Per-section timestamp (preferred).
         section_ts = entry.get("_ts")
         if section_ts is not None:
             if (time.time() - float(section_ts)) > _TS_STATS_CACHE_TTL_SECONDS:
                 return None
-            return {k: v for k, v in entry.items() if k != "_ts"}
+            return {
+                k: v
+                for k, v in entry.items()
+                if k not in ("_ts", _READ_BACKEND_KEY)
+            }
 
         # Fallback: shared timestamp written by older code paths.
         shared_ts = ts.get("_ts_cache_timestamp")
@@ -74,7 +105,11 @@ class TwinStoreCache:
         ts = self._domain.triplestore
         if "stats" not in ts:
             ts["stats"] = {}
-        ts["stats"][section] = {**data, "_ts": time.time()}
+        ts["stats"][section] = {
+            **data,
+            "_ts": time.time(),
+            _READ_BACKEND_KEY: self._read_backend(),
+        }
         # Keep the shared key for any legacy readers.
         ts["_ts_cache_timestamp"] = time.time()
         self._domain.save()
@@ -179,7 +214,7 @@ class TwinStoreCache:
         domain = self._domain
         graph_engine = _digital_twin().resolve_graph_engine(domain, settings)
         view_table = effective_view_table(domain)
-        graph_name = effective_graph_query_table(domain, settings)
+        graph_name = _graph_table_or_empty(domain, settings)
 
         result: Dict[str, Any] = {
             "view_exists": None,
@@ -295,7 +330,19 @@ class TwinStoreCache:
 
         domain = self._domain
         try:
-            graph_name = effective_graph_query_table(domain, settings)
+            graph_name = _graph_table_or_empty(domain, settings)
+            if not graph_name:
+                # No Unity Catalog target configured yet: nothing can have
+                # been built, which is an answer rather than a failure.
+                return {
+                    "success": True,
+                    "has_data": False,
+                    "count": 0,
+                    "view_table": effective_view_table(domain),
+                    "graph_name": None,
+                    "graph_check_error": None,
+                    "reason": "Graph does not exist yet",
+                }
             view_table = effective_view_table(domain)
             graph_store = get_graphdb(domain, settings)
             graph_exists = False
@@ -374,7 +421,7 @@ class TwinStoreCache:
         domain = self._domain
         graph_engine = _digital_twin().resolve_graph_engine(domain, settings)
         view_table = effective_view_table(domain)
-        graph_name = effective_graph_query_table(domain, settings)
+        graph_name = _graph_table_or_empty(domain, settings)
         last_built = domain.last_build or None
         last_update = domain.last_update or None
 

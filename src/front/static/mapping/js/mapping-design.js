@@ -4200,48 +4200,29 @@ window.autoExcludeAll = autoExcludeAll;
 window.includeAllExcluded = includeAllExcluded;
 
 /**
- * Mapping Studio Visual | List tabs — URL ``?section=design&tab=visual|list``.
+ * Prepare tab bar → mapping editor glue. Visual and List are tabs of the Prepare page
+ * (``?section=sync&tab=visual|list``); the URL / history sync of every tab is owned by
+ * domain-runs.js (_syncBuildPageTab). This object only reacts to tab changes: it shows the
+ * mapping toolbar and the shared bottom panel on Visual / List, refreshes the mapping summary
+ * on Prepare, and initialises the canvas / tree.
  */
 const MappingStudioTabs = {
     _bound: false,
 
-    current: function () {
-        const infoBtn = document.getElementById('mappingStudioTabInformations');
-        if (infoBtn && infoBtn.classList.contains('active')) return 'informations';
-        const listBtn = document.getElementById('mappingStudioTabList');
-        if (listBtn && listBtn.classList.contains('active')) return 'list';
-        return 'visual';
+    _normalize: function (tab) {
+        if (tab === 'visual' || tab === 'list' || tab === 'runs' || tab === 'inferred') return tab;
+        if (tab === 'manual') return 'list';
+        return 'build';
     },
 
-    _syncUrl: function (tab) {
-        const name = (tab === 'list' || tab === 'visual') ? tab : 'informations';
-        const url = new URL(window.location.href);
-        if (url.searchParams.get('section') !== 'design'
-                && url.searchParams.get('section') !== 'manual') {
-            return;
-        }
-        if (url.searchParams.get('section') === 'manual') {
-            url.searchParams.set('section', 'design');
-        }
-        if (url.searchParams.get('tab') !== name) {
-            url.searchParams.set('tab', name);
-            window.history.replaceState(
-                Object.assign({}, window.history.state || {}, { section: 'design', tab: name }),
-                '',
-                url
-            );
-        }
+    current: function () {
+        const active = document.querySelector('#buildPageTabs .nav-link.active[data-build-tab]');
+        return MappingStudioTabs._normalize(active && active.dataset.buildTab);
     },
 
     show: function (tab) {
-        let name = 'informations';
-        if (tab === 'visual') name = 'visual';
-        else if (tab === 'list') name = 'list';
-        const btnId = name === 'list'
-            ? 'mappingStudioTabList'
-            : (name === 'visual' ? 'mappingStudioTabVisual' : 'mappingStudioTabInformations');
-        const btn = document.getElementById(btnId);
-        MappingStudioTabs._syncUrl(name);
+        const name = MappingStudioTabs._normalize(tab);
+        const btn = document.querySelector('#buildPageTabs [data-build-tab="' + name + '"]');
         // Bootstrap Tab.show() fires shown.bs.tab → _onShown. Calling _onShown
         // here as well used to schedule two concurrent Visual inits and leave a
         // ghost SVG of duplicate "Not Mapped" relationship paths.
@@ -4260,37 +4241,47 @@ const MappingStudioTabs = {
         }
     },
 
-    _onShown: function (tab) {
-        let name = 'informations';
-        if (tab === 'visual') name = 'visual';
-        else if (tab === 'list') name = 'list';
-        MappingStudioTabs._syncUrl(name);
-
+    /** Toolbar + shared bottom panel exist for Visual / List only. */
+    _applyChrome: function (name) {
+        const isMapping = name === 'visual' || name === 'list';
         const container = document.getElementById('mappingDesignerContainer');
         const resizeHandle = container?.querySelector('.detail-panel-resize-handle');
         const rightPanel = document.getElementById('mappingRightPanel');
-        const isInfo = name === 'informations';
-        if (resizeHandle) resizeHandle.classList.toggle('d-none', isInfo);
-        if (rightPanel) rightPanel.classList.toggle('d-none', isInfo);
+        document.getElementById('mappingStudioActions')?.classList.toggle('d-none', !isMapping);
+        if (resizeHandle) resizeHandle.classList.toggle('d-none', !isMapping);
+        if (rightPanel) rightPanel.classList.toggle('d-none', !isMapping);
+    },
 
-        if (isInfo && typeof updateTaxonomyStatus === 'function') {
+    _onShown: function (tab) {
+        const name = MappingStudioTabs._normalize(tab);
+        MappingStudioTabs._applyChrome(name);
+
+        if (name === 'build' && typeof updateTaxonomyStatus === 'function') {
             setTimeout(function() {
                 try { updateTaxonomyStatus(); } catch (e) {
-                    console.warn('Mapping Studio: updateTaxonomyStatus failed', e);
+                    console.warn('Prepare mapping summary: updateTaxonomyStatus failed', e);
                 }
             }, 30);
         }
         if (name === 'list' && typeof ManualModule !== 'undefined') {
-            setTimeout(function () {
+            // Deep-linked ?tab=list can fire before MappingState has loaded — wait for it.
+            const initList = function (attempt) {
+                if (typeof MappingState !== 'undefined'
+                        && !(MappingState.initialized && MappingState.loadedOntology)
+                        && attempt < 50) {
+                    setTimeout(function () { initList(attempt + 1); }, 100);
+                    return;
+                }
                 try { ManualModule.init(); } catch (e) {
-                    console.warn('Mapping Studio List: ManualModule.init failed', e);
+                    console.warn('Prepare List: ManualModule.init failed', e);
                 }
                 // Tree rebuild clears selection — restore from the open panel.
                 if (currentPanelType && currentPanelUri
                         && typeof highlightMappingListSelection === 'function') {
                     highlightMappingListSelection(currentPanelType, currentPanelUri, null);
                 }
-            }, 50);
+            };
+            setTimeout(function () { initList(0); }, 50);
         }
         if (name === 'visual') {
             if (typeof mappingMapInitialized !== 'undefined' && mappingMapInitialized) {
@@ -4318,29 +4309,25 @@ const MappingStudioTabs = {
     },
 
     init: function () {
-        if (MappingStudioTabs._bound || !document.getElementById('mappingStudioTabs')) return;
+        if (MappingStudioTabs._bound || !document.getElementById('buildPageTabs')) return;
         MappingStudioTabs._bound = true;
-        document.getElementById('mappingStudioTabInformations')?.addEventListener(
-            'shown.bs.tab', function () { MappingStudioTabs._onShown('informations'); }
-        );
-        document.getElementById('mappingStudioTabVisual')?.addEventListener(
-            'shown.bs.tab', function () { MappingStudioTabs._onShown('visual'); }
-        );
-        document.getElementById('mappingStudioTabList')?.addEventListener(
-            'shown.bs.tab', function () { MappingStudioTabs._onShown('list'); }
-        );
-        let requested = window.__OB_MAPPING_STUDIO_TAB
-            || new URLSearchParams(window.location.search).get('tab');
-        window.__OB_MAPPING_STUDIO_TAB = null;
-        if (requested === 'manual') requested = 'list';
-        if (requested === 'list' || requested === 'visual' || requested === 'informations') {
-            MappingStudioTabs.show(requested);
-        } else {
-            MappingStudioTabs._onShown('informations');
-        }
+        // Delegated on the document: Bootstrap bubbles shown.bs.tab up, and binding at script
+        // load means a deep-linked tab's event (fired after its fade) cannot be missed.
+        document.addEventListener('shown.bs.tab', function (e) {
+            const btn = e.target;
+            if (!btn || !btn.closest || !btn.closest('#buildPageTabs')) return;
+            MappingStudioTabs._onShown(btn.dataset.buildTab);
+        });
+        // Re-entering the section with the same tab still active fires no Bootstrap event
+        // (see _showBuildPageTab in domain-runs.js) — the canvas still needs a resize.
+        document.addEventListener('buildPageTabReentered', function (e) {
+            MappingStudioTabs._onShown(e.detail && e.detail.tab);
+        });
+        MappingStudioTabs._applyChrome(MappingStudioTabs.current());
     }
 };
 window.MappingStudioTabs = MappingStudioTabs;
+MappingStudioTabs.init();
 
 // Initialize panel close/save buttons
 document.addEventListener('DOMContentLoaded', function() {
@@ -4357,8 +4344,6 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         });
     }
-
-    MappingStudioTabs.init();
 });
 
 // Expose functions globally

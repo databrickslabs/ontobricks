@@ -13,19 +13,11 @@ try:
 
     _require_psycopg()
     from back.core.graphdb.lakebase.FlatStore import FlatStore  # noqa: F401
-    from back.core.graphdb.lakebase.SimulationStore import (  # noqa: F401
-        SimulationStore,
-    )
-    from back.core.graphdb.lakebase.SimulationUnion import (  # noqa: F401
-        SimulationUnion,
-    )
 
     LAKEBASE_AVAILABLE = True
 except ImportError:  # pragma: no cover
     LAKEBASE_AVAILABLE = False
     FlatStore = None  # type: ignore[misc, assignment]
-    SimulationStore = None  # type: ignore[misc, assignment]
-    SimulationUnion = None  # type: ignore[misc, assignment]
 
 from back.core.graphdb.lakebase.SyncedTableManager import SyncedTableManager  # noqa: E402
 
@@ -33,8 +25,6 @@ __all__ = [
     "DEFAULT_GRAPH_SCHEMA",
     "LAKEBASE_AVAILABLE",
     "FlatStore",
-    "SimulationStore",
-    "SimulationUnion",
     "SyncedTableManager",
     "default_schema",
     "normalize_sync_table_mode",

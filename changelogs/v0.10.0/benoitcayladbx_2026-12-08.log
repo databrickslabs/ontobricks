@@ -1,0 +1,193 @@
+# Clickable Source Context Link on Virtual Entity Panel
+
+## Context
+In Ontology Studio, clicking a virtual entity displays a read-only banner in the right-hand detail panel ("Virtual entity: it belongs to <context> v<version> and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally."). Users had to manually navigate to the referenced context/ontology to inspect or edit the source entity.
+
+## Changes
+1. `src/front/static/ontology/js/ontology-shared-panels.js`: Added `_virtualOriginHtml(cls)` to render the referenced context/version in the virtual entity banner as a clickable link (when `importedFrom.domain` is present), and added `openVirtualEntitySource(domainName, version)` to confirm, load the referenced context/version via `POST /domain/load-from-uc`, and open it in Ontology Studio (`/ontology/`).
+2. `tests/units/front/test_virtual_entity_panel_ui.py`: Added `test_virtual_origin_label_is_clickable_to_open_source_context` covering the clickable link rendering and source context load flow.
+
+## Modified Files
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_virtual_entity_panel_ui.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13823 passed, 338 skipped, 8 deselected, 1 xfailed (83.19s).
+
+---
+
+# Ontology Overview Panel on Canvas Click (Dependencies & Cross-Context Usages)
+
+## Context
+Clicking on the empty canvas in Ontology Studio previously reset the right-hand detail panel to an empty "Select Item" placeholder. Users wanted general ontology information instead: entity/virtual/relationship counts, outgoing virtual entity dependencies (with clickable `<context> v<version>` links), and incoming cross-context usages showing where entities of the current ontology are referenced by other contexts (also with clickable `<context> v<version>` links).
+
+## Changes
+1. `src/back/objects/registry/store/lakebase/Catalog.py`: Included `v.version` in `list_latest_ontologies` query and returned dicts.
+2. `src/back/objects/registry/ontology_links.py`: Included `source_version` in `extract_domain_links` virtual link entries.
+3. `src/back/objects/registry/RegistryService.py`: Passed `version` through `_domain_links_entry` so `GET /settings/registry/bridges` exposes each domain's version.
+4. `src/front/static/ontology/js/ontology-shared-panels.js`: Replaced the empty "Select Item" placeholder in `renderPanelPlaceholder` with an Ontology Overview (`_renderOntologyOverviewBody`, `_fetchOntologyIncomingUsages`, `_contextLinkHtml`, `refreshEmptyOntologyPanels`) displaying ontology name/URI, entity/virtual/relationship counts, outgoing virtual entities with clickable `<context> v<version>` links, and incoming cross-context usages from `/settings/registry/bridges`.
+5. `tests/units/front/test_ontology_split_panel_layout.py`, `tests/units/front/test_virtual_entity_panel_ui.py`, `tests/units/dtwin/test_virtual_entity_graph_checks.py`, `tests/units/registry/test_lakebase_catalog.py`, `tests/units/registry/test_registry.py`: Updated and added unit tests covering the Ontology Overview panel and the `version` / `source_version` fields.
+
+## Modified Files
+- `src/back/objects/registry/store/lakebase/Catalog.py`
+- `src/back/objects/registry/ontology_links.py`
+- `src/back/objects/registry/RegistryService.py`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_ontology_split_panel_layout.py`
+- `tests/units/front/test_virtual_entity_panel_ui.py`
+- `tests/units/dtwin/test_virtual_entity_graph_checks.py`
+- `tests/units/registry/test_lakebase_catalog.py`
+- `tests/units/registry/test_registry.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13824 passed, 338 skipped, 8 deselected, 1 xfailed (89.98s).
+
+---
+
+# Move Context "My Tasks" Menu Item Under Top Navbar User Menu
+
+## Context
+The "My Tasks" entry previously lived in the Context sidebar under Collaboration. It was requested to move it under the top navbar user avatar dropdown, directly above Settings.
+
+## Changes
+1. `src/front/config/menu_config.json`: Removed the `mytasks` item from the Context → Collaboration sidebar group.
+2. `src/front/templates/base.html`: Added `My Tasks` (`#navMyTasksLink`, `href="/domain/?section=mytasks"`, `bi-inbox`) inside the `#userMenuDropdown` menu right before Settings (`#navSettingsLink`).
+3. `src/front/static/domain/js/domain.js`: Added `SidebarNav.switchTo(initialSection)` fallback when `?section=<name>` targets a section that no longer has a sidebar link (such as `mytasks`).
+4. `tests/units/api/test_ui_rendering.py`: Removed `mytasks` from the Context sidebar link parametrization.
+5. `tests/units/front/test_user_menu_contract.py`: Added `test_my_tasks_lives_in_user_dropdown_before_settings` (including the `SidebarNav.switchTo(initialSection)` fallback).
+
+## Modified Files
+- `src/front/config/menu_config.json`
+- `src/front/templates/base.html`
+- `src/front/static/domain/js/domain.js`
+- `tests/units/api/test_ui_rendering.py`
+- `tests/units/front/test_user_menu_contract.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13824 passed, 338 skipped, 8 deselected, 1 xfailed (90.27s).
+
+---
+
+# Prevent Deletion of Entities Referenced in Another Context
+
+## Context
+Deleting an entity in Ontology Studio that is referenced by another context (as a virtual entity or bridge) could break cross-context links. Deletion must be blocked with an English information popup listing the referencing contexts.
+
+## Changes
+1. `src/front/static/global/js/utils.js`: Added optional `hideCancel` flag to `showConfirmDialog` so informational dialogs can display a single `OK` button.
+2. `src/front/static/ontology/js/ontology-shared-panels.js`: Added `guardEntityDeletionForCrossContextUsages(entityNames)` checking cross-context usages via `_fetchOntologyIncomingUsages()` and displaying an English "Cannot Delete Entity" info popup listing the referencing contexts and versions.
+3. `src/front/static/ontology/js/ontology-map.js`: Wired `guardEntityDeletionForCrossContextUsages` into `deleteEntityFromMap` and `deleteEntitiesFromMap`.
+4. `src/front/static/ontology/js/ontology-entities.js`: Wired `guardEntityDeletionForCrossContextUsages` into `removeClass`.
+5. `tests/units/front/test_virtual_entity_panel_ui.py`: Added `test_entity_deletion_is_blocked_when_used_in_another_context`.
+
+## Modified Files
+- `src/front/static/global/js/utils.js`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `src/front/static/ontology/js/ontology-map.js`
+- `src/front/static/ontology/js/ontology-entities.js`
+- `tests/units/front/test_virtual_entity_panel_ui.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13825 passed, 338 skipped, 8 deselected, 1 xfailed (91.10s).
+
+---
+
+# Change Target Context Version for Virtual Entities in Ontology Studio
+
+## Context
+Virtual entities in Ontology Studio are pinned to a specific version of their source context (`importedFrom.version`). Editors needed a direct way in the right-hand detail panel to switch the targeted version of the source context without unlinking and re-importing the entity.
+
+## Changes
+1. `src/back/objects/ontology/EntityImport.py`: Added `repin_reference(name, source, target_version)` to validate that the entity exists in the target source version, update `importedFrom.version`, `uri`, and `snapshot`, record the change, and save the session.
+2. `src/api/routers/internal/ontology.py`: Added `POST /ontology/entity-import/repin` endpoint accepting `{entity, version}` and delegating to `EntityImport.repin_reference`.
+3. `src/front/static/ontology/js/ontology-shared-panels.js`: Added an inline `Target version` `<select>` (`#virtualEntityVersionSelect`) inside the virtual entity banner for editors, populated via `GET /ontology/entity-import/domains/{domain}/versions` (`_populateVirtualVersionSelect`), and wired `repinVirtualEntityVersion` to call `POST /ontology/entity-import/repin` and refresh the panel.
+4. `tests/units/front/test_virtual_entity_panel_ui.py`: Added `test_virtual_entity_panel_allows_changing_target_version`.
+
+## Modified Files
+- `src/back/objects/ontology/EntityImport.py`
+- `src/api/routers/internal/ontology.py`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_virtual_entity_panel_ui.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13826 passed, 338 skipped, 8 deselected, 1 xfailed (88.69s).
+
+---
+
+# Studio Toolbar: "Import entity" Renamed to "+ Entity"
+
+## Context
+The Studio header button that imports entities from another context was labelled "Import entity" with a box-arrow icon. It is now labelled "Entity" with a plus icon, matching the "+" action it performs. Help content and documentation that named the button are updated to match.
+
+## Changes
+1. `src/front/templates/partials/ontology/_ontology_map.html`: button label changed to `Entity`, icon changed from `bi-box-arrow-in-down` to `bi-plus-lg`.
+2. `src/front/templates/partials/layout/help_modal.html`: three in-app help references to the button now read `+ Entity`.
+3. `docs/user-guide.md`, `docs/architecture.md`, `docs/api.md`, `docs/development.md`, `docs/advanced_features.md`: references to the button renamed to `+ Entity`.
+4. `tests/units/front/test_entity_import_ui.py`: toolbar assertion now checks the `bi-plus-lg` icon and `Entity` label.
+
+## Modified Files
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_entity_import_ui.py`
+- `docs/user-guide.md`
+- `docs/architecture.md`
+- `docs/api.md`
+- `docs/development.md`
+- `docs/advanced_features.md`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13826 passed, 338 skipped, 8 deselected, 1 xfailed (~84s).
+
+---
+
+# Ontology Sidebar: Merge Entities and Relationships into Semantic Sub-Menu
+
+## Context
+The Ontology sidebar previously exposed Entities (`?section=entities`) and Relationships (`?section=relationships`) as two separate menu items. They are now merged into a single **Semantic** sub-menu (`?section=semantic`) with two tabs (**Entities** and **Relationships**), while preserving backward compatibility for legacy `?section=entities` and `?section=relationships` links (including `&select=...`).
+
+## Changes
+1. `src/front/config/menu_config.json`: replaced the `entities` and `relationships` items in the `ontology` sidebar menu with a single `semantic` item (`Semantic`).
+2. `src/front/templates/partials/ontology/_ontology_semantic.html`: added the tabbed Semantic partial (`#semanticTabs` with **Entities** and **Relationships** panes) hosting `#ontology-entities-container` and `#ontology-relationships-container` with context-aware header actions.
+3. `src/front/templates/ontology.html`: replaced `#entities-section` and `#relationships-section` with `#semantic-section` including `_ontology_semantic.html`.
+4. `src/front/static/global/css/ontology.css`: updated flex-height rules from `#entities-section.active` / `#relationships-section.active` to `#semantic-section.active` and added flex column sizing on `#semantic-section > .content-section`, `.ob-ontology-panel-card`, `.ob-ontology-panel-card-body`, `#semanticTabContent`, and its active panes so the tab content does not collapse to zero height.
+5. `src/front/static/ontology/js/ontology-shared-panels.js`: updated `getOrCreateDetailPanel()` to resolve `#semantic-section.active` to either `#ontology-entities-container` or `#ontology-relationships-container` based on the active tab pane, and scoped `sharedPanelCurrentSection` to `panelContainer` so relationship panel opens/edits target the Relationships tab's `.shared-detail-panel` instead of the first one in `#semantic-section`.
+6. `src/front/static/ontology/js/ontology-init.js`: added `getActiveSemanticTab()`, `activateSemanticTab()`, `semanticAddForActiveTab()`, tab-switch listeners, and backward-compatible routing for `?section=entities`, `?section=relationships`, and `?section=semantic&tab=...` (with `&select=...`).
+7. `src/front/static/ontology/js/ontology-entities.js`, `src/front/static/ontology/js/ontology-relationships.js`, `src/front/static/global/css/ontology.css`: grouped entities and relationships by context at the first tree level by default (local context first, followed by external/virtual contexts alphabetically), tightened nested tree indentation (`0.85rem` padding / `0.35rem` margin / `12px` spacer), and switched expand/collapse icons to `+` / `-` (`bi-plus-square` / `bi-dash-square`).
+8. `tests/units/api/test_ui_rendering.py`, `tests/units/front/test_ontology_split_panel_layout.py`, `tests/units/front/test_help_center_menu_sync.py`, `tests/units/front/test_sidebar_content_stretch_contract.py`: updated UI rendering and layout contract tests for the merged `semantic` section.
+
+## Modified Files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/ontology/_ontology_semantic.html`
+- `src/front/templates/ontology.html`
+- `src/front/static/global/css/ontology.css`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `src/front/static/ontology/js/ontology-init.js`
+- `src/front/static/ontology/js/ontology-entities.js`
+- `src/front/static/ontology/js/ontology-relationships.js`
+- `tests/units/api/test_ui_rendering.py`
+- `tests/units/front/test_ontology_split_panel_layout.py`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `tests/units/front/test_sidebar_content_stretch_contract.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13823 passed, 338 skipped, 8 deselected, 1 xfailed (80.30s).
+
+---
+
+# Workspace Sub-Menu Home Labels Prefixed with Menu Name
+
+## Context
+Each top-level workspace menu exposed a first sub-menu labelled "Home", which made the sidebar ambiguous when several Home entries were visible. Each label is now prefixed with its parent menu name (e.g. Ontology → "Ontology Home"). Menu ids, routes and the Home landing behaviour are unchanged.
+
+## Changes
+1. `src/front/config/menu_config.json`: `domain-home` item label `Home` → `Context Home`.
+2. `src/front/config/menu_config.json`: `ontology-home` item label `Home` → `Ontology Home`.
+3. `src/front/config/menu_config.json`: `settings-home` item label `Home` → `Settings Home`.
+4. `src/front/config/menu_config.json`: `digitaltwin-home` item label `Home` → `Graph Home` (parent menu "Graph").
+5. `src/front/config/menu_config.json`: `intelligence-home` item label `Home` → `Intelligence Home`.
+
+## Modified Files
+- `src/front/config/menu_config.json`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"` — 13823 passed, 338 skipped, 8 deselected, 1 xfailed (89.31s).

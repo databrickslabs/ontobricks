@@ -42,7 +42,7 @@ from server.formatting import (
     _format_shacl_facets_response,
     _format_virtual_attributes_response,
 )
-from server.session import MCPServerSession
+from server.session import MCPServerSession, unpublished_message
 from server.uri_helpers import _local_name, _pretty_predicate
 
 logger = logging.getLogger(__name__)
@@ -78,6 +78,26 @@ def _class_inventory_tags(cls: dict) -> list[str]:
     return tags
 
 
+def _format_domain_listing(domains: list, current: Optional[str]) -> str:
+    """Text listing of the published domains, with the selected one."""
+    lines: list[str] = [f"Available Domains ({len(domains)})", "=" * 40]
+    for d in domains:
+        name = d.get("name", "")
+        desc = d.get("description", "")
+        tag = "" if d.get("has_graph", True) else "  (ontology-only)"
+        pub = d.get("published_version")
+        tag += f"  (published v{pub})" if pub else ""
+        lines.append(f"  • {name}{tag}")
+        if desc:
+            lines.append(f"    {desc}")
+    lines.append("")
+    if current:
+        lines.append(f"Currently selected: {current}")
+    else:
+        lines.append("No domain selected yet — call select_domain(<name>) next.")
+    return "\n".join(lines)
+
+
 def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
     """Register every OntoBricks MCP tool on *mcp*, bound to *session*."""
 
@@ -86,16 +106,17 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
     @mcp.tool()
     @_http.http_errors_as_text("list the domains")
     async def list_domains() -> str:
-        """List all domains (knowledge graphs) available in the registry.
+        """List the published domains (knowledge graphs) in the registry.
 
-        Returns each domain's name and description so you can choose
-        the right one for the user's question.
+        Only contexts with a PUBLISHED version are served: a draft context is
+        not listed. Returns each domain's name and description so you can
+        choose the right one for the user's question.
 
         Always call this first before any other tool.
         """
         logger.info("Tool list_domains called")
         await session.ensure_registry()
-        params = session.registry_params()
+        params = {**session.registry_params(), "published_only": "true"}
         logger.info(
             "list_domains → calling %s%s with override params=%s",
             session.base,
@@ -110,35 +131,11 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             return data.get("message", "Could not retrieve domains.")
 
         domains = data.get("domains", [])
+        session.ingest_domains(domains)
         if not domains:
-            return "No domains found in the registry."
+            return "No published domains found in the registry."
 
-        session.domain_policy.clear()
-        session.domain_has_graph.clear()
-        for d in domains:
-            if d.get("name"):
-                session.domain_policy[d["name"]] = d.get("mcp_policy") or {}
-                session.domain_has_graph[d["name"]] = bool(d.get("has_graph", True))
-
-        lines: list[str] = []
-        lines.append(f"Available Domains ({len(domains)})")
-        lines.append("=" * 40)
-        for d in domains:
-            name = d.get("name", "")
-            desc = d.get("description", "")
-            tag = "" if d.get("has_graph", True) else "  (ontology-only)"
-            lines.append(f"  • {name}{tag}")
-            if desc:
-                lines.append(f"    {desc}")
-        lines.append("")
-
-        current = session.selected_domain_name
-        if current:
-            lines.append(f"Currently selected: {current}")
-        else:
-            lines.append("No domain selected yet — call select_domain(<name>) next.")
-
-        return "\n".join(lines)
+        return _format_domain_listing(domains, session.selected_domain_name)
 
     @mcp.tool()
     @_http.http_errors_as_text("list the domain versions")
@@ -152,6 +149,8 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             domain_name: Exact domain name as returned by ``list_domains``.
         """
         await session.ensure_registry()
+        if not await session.published_version_of(domain_name):
+            return unpublished_message(domain_name)
         params = session.registry_params()
         params["domain_name"] = domain_name
 
@@ -199,7 +198,9 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
                 "Provide domain_name or call select_domain first "
                 "to set the active domain."
             )
-        params = session.registry_params()
+        if not await session.published_version_of(name):
+            return unpublished_message(name)
+        params = session.pin_version(session.registry_params(), name)
         params["domain_name"] = name
 
         async with session.client() as client:
@@ -259,8 +260,10 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         """
         await session.ensure_registry()
         await session.ensure_domain_policies()
+        if not await session.published_version_of(domain_name):
+            return unpublished_message(domain_name)
 
-        params = session.registry_params()
+        params = session.pin_version(session.registry_params(), domain_name)
         params["domain_name"] = domain_name
 
         async with session.client() as client:
@@ -281,7 +284,10 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
                 cls_data = await _http._get(
                     client,
                     API_V1_DOMAIN_CLASSES,
-                    params={**session.registry_params(), "domain_name": domain_name},
+                    params=session.pin_version(
+                        {**session.registry_params(), "domain_name": domain_name},
+                        domain_name,
+                    ),
                 )
                 session._ingest_class_actions(cls_data.get("classes") or [])
                 logger.info(
@@ -352,7 +358,9 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             return blocked
         name = session.selected_domain_name
         await session.ensure_registry()
-        params = {**session.registry_params(), "domain_name": name, "format": "json-ld"}
+        params = session.pin_version(
+            {**session.registry_params(), "domain_name": name, "format": "json-ld"}, name
+        )
 
         async with session.client() as client:
             owl_data = await _http._get(client, API_V1_DOMAIN_ONTOLOGY, params=params)
@@ -707,7 +715,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
                     client,
                     _http._graphql_path(domain_name),
                     json=body,
-                    params=session.registry_params(),
+                    params=session.pin_version(session.registry_params(), domain_name),
                 )
         except httpx.HTTPStatusError as exc:
             # A query error is a 400 whose ``errors`` the model needs to fix it.
@@ -885,6 +893,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         body: dict = {"entity_uri": entity_uri, "action_full_name": action}
         body.update(session.registry_params())
         body["domain_name"] = session.selected_domain_name
+        session.pin_version(body)
 
         async with session.client() as client:
             data = await _http._post(client, API_V1_DT_NODE_ACTION, json=body)
@@ -925,6 +934,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         body: dict = {"entity_uri": entity_uri, "rule": rule}
         body.update(session.registry_params())
         body["domain_name"] = session.selected_domain_name
+        session.pin_version(body)
 
         async with session.client() as client:
             data = await _http._post(client, API_V1_DT_NODE_BUSINESS_RULE, json=body)

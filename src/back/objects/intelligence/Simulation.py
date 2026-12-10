@@ -6,7 +6,7 @@ import threading
 from typing import Any, Dict, List, Optional
 
 from back.core.errors import InfrastructureError, NotFoundError, ValidationError
-from back.core.graphdb.GraphDBFactory import normalize_graph_backend
+from back.core.graphdb.GraphDBFactory import GraphDBFactory
 from back.core.helpers import effective_graph_name, effective_graph_query_table
 from back.core.logging import get_logger
 from back.objects.intelligence.Artifacts import Artifacts
@@ -27,7 +27,8 @@ class Simulation:
 
     DEFAULT_HOPS = 2
     DEFAULT_ENTITY_CAP = 5000
-    SUPPORTED_BACKENDS = frozenset({"lakebase", "databricks", "neo4j"})
+    # Simulations always run on the Lakehouse build plane.
+    SUPPORTED_BACKENDS = frozenset({"databricks"})
 
     def __init__(self, domain: Any, settings: Any, *, registry: Any = None) -> None:
         self._domain = domain
@@ -38,8 +39,7 @@ class Simulation:
 
     @classmethod
     def is_backend_supported(cls, domain: Any) -> bool:
-        info = getattr(domain, "info", None) or {}
-        return normalize_graph_backend(info.get("graph_backend")) in cls.SUPPORTED_BACKENDS
+        return GraphDBFactory._resolve_graph_backend(domain) in cls.SUPPORTED_BACKENDS
 
     @property
     def supported(self) -> bool:
@@ -48,7 +48,7 @@ class Simulation:
     def require_supported(self) -> None:
         if not self.supported:
             raise ValidationError(
-                "Simulations require a Lakebase, Databricks Delta, or Neo4j graph backend"
+                "Simulations need a Lakehouse graph; this version is ontology-only"
             )
 
     # -- Context ------------------------------------------------------------
@@ -113,21 +113,12 @@ class Simulation:
             raise ValidationError(
                 "Run the simulation before exploring its sandbox"
             )
-        backend = normalize_graph_backend(
-            (getattr(self._domain, "info", None) or {}).get("graph_backend")
-        )
-        if backend == "lakebase":
-            from back.core.graphdb import GraphDBFactory
-
-            return GraphDBFactory.get_simulation("lakebase").sandbox_table_name(
-                effective_graph_name(self._domain), sim_id
-            )
         from back.objects.intelligence.Sandbox import Sandbox
 
         if store is None:
-            from back.core.graphdb import get_graphdb
+            from back.core.graphdb import get_build_graphdb
 
-            store = get_graphdb(self._domain, self._settings)
+            store = get_build_graphdb(self._domain, self._settings)
         if store is None:
             raise InfrastructureError("Graph backend is not configured")
         return Sandbox(store, effective_graph_name(self._domain), sim_id).table
@@ -147,41 +138,23 @@ class Simulation:
         graph_name = effective_graph_name(self._domain)
         graph_store = store
         if graph_store is None:
-            from back.core.graphdb import get_graphdb
+            from back.core.graphdb import get_build_graphdb
 
-            graph_store = get_graphdb(self._domain, self._settings)
+            graph_store = get_build_graphdb(self._domain, self._settings)
         if graph_store is None:
             raise InfrastructureError("Graph backend is not configured")
-        backend = normalize_graph_backend(
-            (getattr(self._domain, "info", None) or {}).get("graph_backend")
-        )
         live_union = effective_graph_query_table(
             self._domain,
             self._settings,
             include_inferred=True,
             store=graph_store,
+            plane="build",
         )
-        if backend == "lakebase":
-            from back.core.graphdb import GraphDBFactory
-
-            sim = GraphDBFactory.get_simulation("lakebase")
-            view = sim.sim_union_view_name(graph_name, sim_id)
-            sim.ensure_union(
-                graph_store,
-                view,
-                live_union,
-                self.sandbox_relation(sim_id, store=graph_store),
-            )
-            return view
         sandbox = self.sandbox_relation(sim_id, store=graph_store)
         from back.objects.intelligence.Sandbox import Sandbox
 
         simulation_sandbox = Sandbox(graph_store, graph_name, sim_id)
         simulation_sandbox.ensure_explorer_views(live_union)
-        # Neo4j does not have SQL views. Its Explorer overlay is performed by
-        # GraphFilter from the sandbox marker graph.
-        if backend == "neo4j":
-            return sandbox
         view_name = getattr(simulation_sandbox, "_view_name", None)
         if callable(view_name):
             return view_name()
@@ -283,10 +256,10 @@ class Simulation:
         if not self.is_backend_supported(self._domain):
             return
         try:
-            from back.core.graphdb import get_graphdb
+            from back.core.graphdb import get_build_graphdb
             from back.objects.intelligence.Sandbox import Sandbox
 
-            store = get_graphdb(self._domain, self._settings)
+            store = get_build_graphdb(self._domain, self._settings)
             if store is not None:
                 Sandbox(store, effective_graph_name(self._domain), sim_id).drop()
         except Exception as exc:  # noqa: BLE001
@@ -429,10 +402,10 @@ class Simulation:
             empty["summary"] = row.get("diff_summary") or {}
             return empty
         try:
-            from back.core.graphdb import get_graphdb
+            from back.core.graphdb import get_build_graphdb
             from back.objects.intelligence.Sandbox import Sandbox
 
-            store = get_graphdb(self._domain, self._settings)
+            store = get_build_graphdb(self._domain, self._settings)
             if store is None:
                 raise InfrastructureError("Graph backend is not configured")
             sandbox = Sandbox(store, effective_graph_name(self._domain), sim_id)
@@ -504,10 +477,10 @@ class Simulation:
                 "summary": CompareGraph.empty_summary(),
             }
         self.require_supported()
-        from back.core.graphdb import get_graphdb
+        from back.core.graphdb import get_build_graphdb
         from back.objects.intelligence.Sandbox import Sandbox
 
-        store = get_graphdb(self._domain, self._settings)
+        store = get_build_graphdb(self._domain, self._settings)
         if store is None:
             raise InfrastructureError("Graph backend is not configured")
         sandbox = Sandbox(store, effective_graph_name(self._domain), sim_id)
@@ -541,6 +514,7 @@ class Simulation:
             self._settings,
             include_inferred=include_inferred,
             store=store,
+            plane="build",
         )
         rows: List[Dict[str, Any]] = []
         for i in range(0, len(subjects), self.COMPARE_BATCH):

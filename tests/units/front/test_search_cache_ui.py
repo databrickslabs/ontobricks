@@ -1,4 +1,4 @@
-"""UI contracts for Domain → General → Backend Search cache."""
+"""UI contracts for Domain → Serve Search cache."""
 
 from pathlib import Path
 
@@ -7,7 +7,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_information.html"
+INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_serve.html"
 INFO_JS = REPO_ROOT / "src/front/static/domain/js/domain-information.js"
 NAVBAR_JS = REPO_ROOT / "src/front/static/global/js/navbar.js"
 DOMAIN_JS = REPO_ROOT / "src/front/static/domain/js/domain.js"
@@ -77,30 +77,23 @@ class TestWiring:
         assert FIELD in _read(DOMAIN_JS)
 
 
-class TestVirtualLakehouseDefault:
-    """Lakehouse + Virtual Graph (no copy): cache off by default, warn on enable."""
+class TestCacheIsAServeConcern:
+    """The cache is built at Serve: no virtual-Lakehouse special case any more."""
 
-    def test_virtual_lakehouse_helper(self):
+    def test_the_virtual_lakehouse_special_case_is_gone(self):
         js = _read(INFO_JS)
-        assert "function isVirtualLakehouse()" in js
-        assert "backend === 'databricks'" in js
-        assert "materialization !== 'table'" in js
+        assert "isVirtualLakehouse" not in js
+        assert "applyVirtualLakehouseCacheDefault" not in js
+        assert "not automatic" not in js
 
-    def test_cache_defaults_off_when_entering_virtual_lakehouse(self):
+    def test_the_status_line_says_when_the_cache_is_built(self):
         js = _read(INFO_JS)
-        assert "function applyVirtualLakehouseCacheDefault()" in js
-        assert "graphBackendEl.addEventListener('change', applyVirtualLakehouseCacheDefault);" in js
-        init = js[js.index("const materializationElInit"):]
-        assert "applyVirtualLakehouseCacheDefault()" in init.split("const cacheElInit")[0]
+        assert "built at the next publish or Refresh serve" in js
 
-    def test_enabling_cache_warns_about_manual_refresh(self):
-        js = _read(INFO_JS)
-        listener = js[js.index("cacheElInit.addEventListener('change'"):]
-        listener = listener.split("initGraphBackendCards();")[0]
-        assert "isVirtualLakehouse()" in listener
-        assert "showConfirmDialog" in listener
-        assert "not automatic" in listener
-        assert "cacheElInit.checked = false" in listener
+    def test_the_help_text_ties_the_cache_to_serve(self):
+        html = _read(INFO_HTML)
+        block = html[html.index(f'id="{SECTION_ID}"') :][:2600]
+        assert "<strong>Refresh serve</strong>" in block
 
 
 class TestGraphPages:

@@ -6,7 +6,7 @@
  * (quorum-gated publish), and the full audit trail.
  *
  * Progressive load: the page paints a per-section skeleton immediately,
- * then fills banner / lifecycle / timeline / readiness / team as each
+ * then fills actions / lifecycle / timeline / readiness / team as each
  * fetch resolves (same pattern as Context → General).
  *
  * Data sources:
@@ -22,10 +22,64 @@
 
     window.loadDomainReview = loadReview;
 
+    // ---- Page tabs (Workflow | Objects | Audit) -------------------------
+    // The Objects tab loads itself (domain-review-objects.js). The header
+    // Refresh reloads the review status, so it is hidden on Objects.
+
+    const REVIEW_TABS = {
+        workflow: 'reviewTabWorkflowBtn',
+        objects: 'reviewTabObjectsBtn',
+        audit: 'reviewTabAuditBtn',
+    };
+
+    function normalizeReviewTab(tab) {
+        return Object.prototype.hasOwnProperty.call(REVIEW_TABS, tab) ? tab : 'workflow';
+    }
+
+    function syncReviewTab(tab) {
+        const name = normalizeReviewTab(tab);
+        document.getElementById('btnRefreshReview')?.classList.toggle('d-none', name === 'objects');
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('section') === 'review' && url.searchParams.get('tab') !== name) {
+            url.searchParams.set('tab', name);
+            window.history.replaceState(window.history.state, '', url);
+        }
+    }
+
+    function showReviewTab(tab) {
+        const name = normalizeReviewTab(tab);
+        const btn = document.getElementById(REVIEW_TABS[name]);
+        if (btn && typeof bootstrap !== 'undefined' && bootstrap.Tab) {
+            try { bootstrap.Tab.getOrCreateInstance(btn).show(); } catch (_) { /* noop */ }
+        }
+        syncReviewTab(name);
+    }
+
+    function initReviewTabs() {
+        if (!document.getElementById('reviewPageTabs')) return;
+        Object.entries(REVIEW_TABS).forEach(([name, id]) => {
+            document.getElementById(id)?.addEventListener(
+                'shown.bs.tab', () => syncReviewTab(name)
+            );
+        });
+    }
+
+    document.addEventListener('sidebarSectionChanged', (e) => {
+        if (e.detail && e.detail.section === 'review') {
+            showReviewTab(new URLSearchParams(window.location.search).get('tab'));
+        }
+    });
+
     document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('btnRefreshReview')?.addEventListener(
             'click', loadReview
         );
+        initReviewTabs();
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('section') === 'review'
+                || document.getElementById('review-section')?.classList.contains('active')) {
+            showReviewTab(params.get('tab'));
+        }
     });
 
     function slotSpinner(text) {
@@ -35,12 +89,11 @@
     }
 
     function paintReviewSkeleton() {
-        const banner = document.getElementById('reviewBannerSlot');
         const life = document.getElementById('reviewLifecycleSlot');
         const ready = document.getElementById('reviewReadiness');
         const team = document.getElementById('reviewTeam');
         const timeline = document.getElementById('reviewTimelineSlot');
-        if (banner) banner.innerHTML = slotSpinner('Loading status…');
+        clearReviewActions();
         if (life) {
             life.innerHTML =
                 '<div class="card review-card review-flow-card mb-0"><div class="card-body">' +
@@ -51,6 +104,20 @@
         if (ready) ready.innerHTML = slotSpinner('Checking…');
         if (team) team.innerHTML = slotSpinner('Loading members…');
         if (timeline) timeline.innerHTML = slotSpinner('Loading audit trail…');
+    }
+
+    function clearReviewActions() {
+        const actions = document.getElementById('reviewActions');
+        if (actions) actions.innerHTML = '';
+    }
+
+    function showReviewError(message) {
+        clearReviewActions();
+        const life = document.getElementById('reviewLifecycleSlot');
+        if (life) {
+            life.innerHTML =
+                '<div class="alert alert-danger small mb-0">' + escapeHtml(message) + '</div>';
+        }
     }
 
     function paintLifecyclePreview(status) {
@@ -85,15 +152,8 @@
             await Promise.all([
                 loadReviewDetail().catch((err) => {
                     console.error('loadReviewDetail error:', err);
-                    const banner = document.getElementById('reviewBannerSlot');
-                    const life = document.getElementById('reviewLifecycleSlot');
                     const timeline = document.getElementById('reviewTimelineSlot');
-                    if (banner) {
-                        banner.innerHTML =
-                            '<div class="alert alert-danger small mb-0">Network error: ' +
-                            escapeHtml(String(err)) + '</div>';
-                    }
-                    if (life) life.innerHTML = '';
+                    showReviewError('Network error: ' + String(err));
                     if (timeline) {
                         timeline.innerHTML =
                             '<div class="text-muted small">Audit trail unavailable.</div>';
@@ -105,12 +165,7 @@
         } catch (err) {
             console.error('loadReview error:', err);
             showNotification('Could not load review status: ' + err.message, 'error');
-            const banner = document.getElementById('reviewBannerSlot');
-            if (banner) {
-                banner.innerHTML =
-                    '<div class="alert alert-danger small mb-0">Network error: ' +
-                    escapeHtml(String(err)) + '</div>';
-            }
+            showReviewError('Network error: ' + String(err));
         }
     }
 
@@ -120,13 +175,12 @@
             '<i class="bi bi-info-circle me-1"></i>' +
             'Save this context to the registry to start the review workflow.' +
             '</div>';
-        const banner = document.getElementById('reviewBannerSlot');
         const life = document.getElementById('reviewLifecycleSlot');
         const ready = document.getElementById('reviewReadiness');
         const team = document.getElementById('reviewTeam');
         const timeline = document.getElementById('reviewTimelineSlot');
-        if (banner) banner.innerHTML = msg;
-        if (life) life.innerHTML = '';
+        clearReviewActions();
+        if (life) life.innerHTML = msg;
         if (ready) ready.innerHTML = '<div class="text-muted small">Unavailable until the context is saved.</div>';
         if (team) team.innerHTML = '<div class="text-muted small">Unavailable until the context is saved.</div>';
         if (timeline) timeline.innerHTML = '<div class="text-muted small">No activity yet.</div>';
@@ -140,16 +194,8 @@
         )).json();
 
         if (!detail.success) {
-            const banner = document.getElementById('reviewBannerSlot');
-            const life = document.getElementById('reviewLifecycleSlot');
             const timeline = document.getElementById('reviewTimelineSlot');
-            if (banner) {
-                banner.innerHTML =
-                    '<div class="alert alert-danger small mb-0">' +
-                    escapeHtml(detail.message || 'Failed to load review status') +
-                    '</div>';
-            }
-            if (life) life.innerHTML = '';
+            showReviewError(detail.message || 'Failed to load review status');
             if (timeline) {
                 timeline.innerHTML =
                     '<div class="text-muted small">Audit trail unavailable.</div>';
@@ -161,38 +207,26 @@
     }
 
     function render(d) {
-        const banner = document.getElementById('reviewBannerSlot');
         const life = document.getElementById('reviewLifecycleSlot');
         const timeline = document.getElementById('reviewTimelineSlot');
-        if (banner) banner.innerHTML = statusBanner(d);
+        renderReviewActions(d);
         if (life) life.innerHTML = lifecycleDiagram(d);
         if (timeline) timeline.innerHTML = timelineContent(d);
         wireActions(d);
+        if (window.ReviewServe) {
+            ReviewServe.render(d, {
+                folder: state.folder,
+                version: state.version,
+                reload: loadReview,
+                settle: () => window.location.reload(),
+            });
+        }
     }
 
-    /* ── Status banner (header: status + actions + notes) ── */
-    function statusBanner(d) {
-        const buttons = actionButtons(d);
-        const notes = actionNotes(d);
-        const discussBtn =
-            '<button type="button" class="btn btn-sm btn-outline-secondary" ' +
-            'data-review-discuss="1" title="Open the context discussion">' +
-            '<i class="bi bi-chat-dots me-1"></i>Discussion</button>';
-        const right =
-            '<div class="review-actions d-flex flex-wrap gap-2 justify-content-end">' +
-            buttons.join('') + discussBtn + '</div>';
-        const notesHtml = notes.length
-            ? '<div class="review-banner-notes d-flex flex-column gap-2 mt-2">' +
-              notes.join('') + '</div>'
-            : '';
-        return '<div class="review-banner review-banner-' +
-            d.status.toLowerCase().replace('-', '') + ' mb-3">' +
-            '<div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">' +
-            '<div class="d-flex align-items-center gap-3">' +
-            statusBadge(d.status) +
-            '<div><strong>' + escapeHtml(d.domain) + '</strong> ' +
-            '<span class="text-muted">v' + escapeHtml(d.version) + '</span></div>' +
-            '</div>' + right + '</div>' + notesHtml + '</div>';
+    /* ── Header actions (primary CTA sits right-most, above the tabs) ── */
+    function renderReviewActions(d) {
+        const actions = document.getElementById('reviewActions');
+        if (actions) actions.innerHTML = actionButtons(d).join('');
     }
 
     /* ── Lifecycle diagram ─────────────────────────── */
@@ -289,11 +323,17 @@
                 desc: 'Live on API / MCP', footer: pubFooter,
             });
 
+        const notes = pending ? [] : actionNotes(d);
+        const notesHtml = notes.length
+            ? '<div class="review-action-notes d-flex flex-column gap-2 mt-3">' +
+              notes.join('') + '</div>'
+            : '';
         return '<div class="card review-card review-flow-card mb-0">' +
             '<div class="card-body">' +
             '<h6 class="card-title"><i class="bi bi-diagram-3 me-2"></i>' +
             'Lifecycle</h6>' +
             '<div class="review-flow">' + boxes + '</div>' +
+            notesHtml +
             '<div class="review-flow-note text-muted small mt-2">' +
             '<i class="bi bi-arrow-return-left me-1"></i>' +
             'An administrator can send an In&nbsp;Review or Published version ' +
@@ -540,25 +580,26 @@
     function actionButtons(d) {
         const a = d.actions || {};
         const buttons = [];
-        if (a.can_submit) {
-            buttons.push(btn('submit', 'btn-info', 'eye', 'Submit for review'));
-        }
-        if (a.can_approve) {
-            buttons.push(btn('approve', 'btn-success', 'hand-thumbs-up', 'Approve'));
+        // Secondary actions first: the filled primary CTA stays right-most.
+        if (a.can_reopen) {
+            buttons.push(btn('reopen', 'btn-outline-secondary',
+                'arrow-counterclockwise', 'Back to Draft'));
         }
         if (a.can_request_changes) {
             buttons.push(btn('request_changes', 'btn-outline-danger',
                 'arrow-counterclockwise', 'Request changes'));
         }
+        if (a.can_approve) {
+            buttons.push(btn('approve', 'btn-outline-success', 'hand-thumbs-up', 'Approve'));
+        }
+        if (a.can_submit) {
+            buttons.push(btn('submit', 'btn-primary', 'eye', 'Submit for review'));
+        }
         if (a.can_publish && d.publish_override) {
-            buttons.push(btn('publish', 'btn-warning', 'broadcast',
+            buttons.push(btn('publish', 'btn-primary', 'broadcast',
                 'Publish (override quorum)'));
         } else if (a.can_publish) {
-            buttons.push(btn('publish', 'btn-success', 'broadcast', 'Publish'));
-        }
-        if (a.can_reopen) {
-            buttons.push(btn('reopen', 'btn-outline-secondary',
-                'arrow-counterclockwise', 'Back to Draft'));
+            buttons.push(btn('publish', 'btn-primary', 'broadcast', 'Publish'));
         }
         return buttons;
     }
@@ -601,15 +642,6 @@
         document.querySelectorAll('[data-review-action]').forEach((b) => {
             b.addEventListener('click', () => onAction(b.dataset.reviewAction));
         });
-        document.querySelector('[data-review-discuss]')?.addEventListener(
-            'click', () => {
-                if (!window.OntoComments) return;
-                OntoComments.openThread({
-                    folder: state.folder,
-                    version: state.version,
-                });
-            }
-        );
     }
 
     async function onAction(action) {
@@ -650,7 +682,8 @@
             publish: {
                 title: 'Publish version', confirmText: 'Publish', icon: 'broadcast',
                 message: 'Publish v' + escapeHtml(state.version) +
-                    '? It becomes the live version on the API/MCP surface.',
+                    '? The graph is served from the target chosen in the Serve card, ' +
+                    'then the version becomes live on the API/MCP surface.',
             },
             reopen: {
                 title: 'Back to Draft', confirmText: 'Back to Draft',
@@ -666,7 +699,8 @@
             confirmText: dlg.confirmText, confirmClass: 'btn-primary', icon: dlg.icon,
         });
         if (!r.confirmed) return;
-        await postAction(action, { comment: r.comment }, true);
+        const payload = { comment: r.comment };
+        await postAction(action, payload, true);
     }
 
     async function postAction(endpoint, payload, statusChanging) {
@@ -686,10 +720,17 @@
                 showNotification(data.message || 'Action failed', 'error');
                 return;
             }
-            showNotification('Done — version is now ' + (data.status || '') + '.', 'success');
             if (typeof fetchCachedInvalidate === 'function') {
                 fetchCachedInvalidate('/navbar/state');
             }
+            if (data.serve_task_id) {
+                // A Lakebase / Neo4j Serve runs in the background: the version
+                // only becomes Published when it succeeds.
+                showNotification('Serving the graph…', 'info');
+                loadReview();
+                return;
+            }
+            showNotification('Done — version is now ' + (data.status || '') + '.', 'success');
             if (statusChanging) {
                 // Status drives the edit-lock body class; reload to re-apply it.
                 setTimeout(() => window.location.reload(), 700);
@@ -743,20 +784,6 @@
     };
 
     /* ── Helpers ───────────────────────────────────── */
-    function statusBadge(status) {
-        const map = {
-            'DRAFT': 'bg-warning-subtle text-dark border-warning',
-            'IN-REVIEW': 'bg-info-subtle text-dark border-info',
-            'PUBLISHED': 'bg-success-subtle text-dark border-success',
-        };
-        const cls = map[status] || map['DRAFT'];
-        const label = status === 'IN-REVIEW' ? 'In Review'
-            : ((status || 'DRAFT').charAt(0) +
-               (status || 'DRAFT').slice(1).toLowerCase());
-        return '<span class="badge border ' + cls + '">' +
-            escapeHtml(label) + '</span>';
-    }
-
     function formatTime(iso) {
         if (!iso) return '';
         return '<span class="text-muted small">' +

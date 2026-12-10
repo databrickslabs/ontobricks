@@ -30,6 +30,7 @@ def extract_domain_links(
                     "class_uri": cls.get("uri", ""),
                     "emoji": cls.get("emoji", "📦"),
                     "source_domain": imported["domain"],
+                    "source_version": imported.get("version", ""),
                     # A linked class keeps the name of its source entity.
                     "source_class_name": cls.get("name", ""),
                     "source_class_uri": imported.get("uri", ""),

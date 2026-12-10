@@ -1,0 +1,141 @@
+"""Project a PUBLISHED version's Lakehouse graph to its serving backend.
+
+Steps: materialize the ``…_served`` pivot on the build warehouse, then hand it
+to the backend's target. ``lakehouse`` serves in place (the pivot is skipped).
+The pipeline never touches governance status — callers stamp the serve state
+around :meth:`run`.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Optional
+
+from back.core.errors import InfrastructureError, ValidationError
+from back.core.graphdb.serve.LakebaseServeTarget import LakebaseServeTarget
+from back.core.graphdb.serve.Neo4jServeTarget import Neo4jServeTarget
+from back.core.graphdb.serve.ServeContext import ServeContext
+from back.core.graphdb.serve.serve_steps import (
+    STEP_CHECK,
+    STEP_COMPANIONS,
+    STEP_PIVOT,
+    STEP_SHAPE,
+)
+from back.core.graphdb.serve_config import serve_materialization
+from back.core.graphdb.serve._companions import rebuild_companions
+from back.core.logging import get_logger
+
+logger = get_logger(__name__)
+
+_EXTERNAL_TARGETS = {
+    "lakebase": LakebaseServeTarget,
+    "neo4j": Neo4jServeTarget,
+}
+
+
+class ServePipeline:
+    """Run one Serve for *domain* against ``(backend, overrides)``."""
+
+    def __init__(
+        self,
+        domain: Any,
+        settings: Any,
+        *,
+        backend: str,
+        overrides: Optional[Dict[str, Any]] = None,
+        progress: Optional[Callable[[int, str], None]] = None,
+        cancel_check: Optional[Callable[[], bool]] = None,
+        client: Any = None,
+        store: Any = None,
+    ) -> None:
+        self._domain = domain
+        self._settings = settings
+        self._backend = backend
+        self._overrides = dict(overrides or {})
+        self._progress = progress
+        self._cancel_check = cancel_check
+        self._client = client
+        self._store = store
+
+    def run(self) -> Dict[str, Any]:
+        """Serve the version; returns a small result dict. Raises on failure."""
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+        from back.core.helpers import effective_graph_name
+
+        if self._backend not in ("lakehouse", *_EXTERNAL_TARGETS):
+            raise ValidationError(f"Cannot serve from backend {self._backend!r}")
+        if GraphDBFactory.resolve_build_mode(self._domain) == "none":
+            raise ValidationError("An ontology-only version has no graph to serve")
+
+        builder = GraphDBFactory.get_builder(
+            self._domain, self._settings, engine="delta", client=self._client
+        )
+        if not builder.has_client():
+            raise InfrastructureError(
+                "No SQL warehouse is configured for the Lakehouse build"
+            )
+        ctx = ServeContext(
+            domain=self._domain,
+            settings=self._settings,
+            backend=self._backend,
+            overrides=self._overrides,
+            graph_name=effective_graph_name(self._domain),
+            served_fqn="",
+            client=builder._get_client(),
+            progress=self._progress,
+            cancel_check=self._cancel_check,
+        )
+        ctx.check_cancelled()
+
+        if self._backend == "lakehouse":
+            return self._serve_in_place(ctx, builder)
+
+        ctx.report(5, "Preparing the served pivot on the Lakehouse…", step=STEP_PIVOT)
+        ctx.served_fqn = builder.materialize_served()
+        ctx.check_cancelled()
+
+        ctx.store = self._store or GraphDBFactory().get_serve_store(
+            self._domain, self._settings
+        )
+        if ctx.store is None:
+            raise InfrastructureError(
+                f"Could not open the {self._backend} serve store — check "
+                "Settings → Back end and the Serve overrides"
+            )
+        result = _EXTERNAL_TARGETS[self._backend]().serve(ctx)
+        ctx.report(100, "Serve complete")
+        return {"backend": self._backend, **ctx.stats, **result}
+
+    def _serve_in_place(self, ctx: ServeContext, builder: Any) -> Dict[str, Any]:
+        """The Lakehouse graph is already the served graph: verify and refresh."""
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        ctx.report(20, "Checking the Lakehouse graph…", step=STEP_CHECK)
+        store = self._store or GraphDBFactory().get_build_store(
+            self._domain, self._settings, for_write=True
+        )
+        if store is None:
+            raise InfrastructureError("The Lakehouse graph store is not available")
+        graph_view = builder.graph_view_fqn()
+        if not graph_view or not store.table_exists(graph_view):
+            raise ValidationError("The Lakehouse graph has not been built yet — run Prepare first")
+        ctx.store = store
+
+        materialization = serve_materialization({"overrides": self._overrides})
+        ctx.report(
+            30,
+            "Materializing the graph into a Delta table…"
+            if materialization == "table"
+            else "Keeping the graph virtual (no copy)…",
+            step=STEP_SHAPE,
+        )
+        builder.shape_data_relation(materialization)
+        ctx.check_cancelled()
+
+        ctx.report(70, "Refreshing search companions…", step=STEP_COMPANIONS)
+        rebuilt = rebuild_companions(ctx)
+        ctx.report(100, "Serve complete")
+        return {
+            "backend": "lakehouse",
+            "materialization": materialization,
+            "companions_rebuilt": rebuilt,
+        }

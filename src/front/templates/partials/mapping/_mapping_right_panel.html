@@ -1,0 +1,32 @@
+<!-- Prepare → shared mapping bottom panel (Visual and List tabs): resize handle + item mapping editor.
+     Hidden by MappingStudioTabs on the other tabs. JS: /static/mapping/js/mapping-design.js -->
+<div class="detail-panel-resize-handle d-none" title="Drag to resize panels">
+    <div class="resize-handle-bar"></div>
+</div>
+
+<div class="mapping-right-panel ob-split-pane d-none" id="mappingRightPanel">
+    <div class="panel-header">
+        <h6 id="panelTitle"><span id="panelItemName">Select Item</span></h6>
+    </div>
+    <div class="panel-body" id="panelBody">
+        <div class="panel-placeholder">
+            <i class="bi bi-cursor"></i>
+            <p class="mb-0">Click on an entity or relationship to configure its mapping.</p>
+        </div>
+    </div>
+    <div class="panel-footer" id="panelFooter">
+        <div class="d-flex flex-column justify-content-between h-100">
+            <div class="d-flex flex-column gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm panel-action-btn" id="resetPanelBtn" title="Remove mapping">
+                    <i class="bi bi-arrow-counterclockwise"></i> Unmap
+                </button>
+                <button type="button" class="btn btn-outline-primary btn-sm panel-action-btn"
+                        id="autoMapPanelBtn" data-requires-llm
+                        title="Generate SQL, execute, and auto-map columns">
+                    <span class="spinner-border spinner-border-sm d-none me-1" role="status"></span>
+                    <i class="bi bi-lightning-charge"></i> Auto-Map
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
