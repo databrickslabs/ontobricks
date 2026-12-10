@@ -25,6 +25,8 @@ Product direction: [Roadmap December 2026](../releases/Roadmap_2026-12.md).
 | Deploy restores app self-permissions before the apps start | [Deployment](deployment.md) |
 | Explorer expand cap keeps searched entities; Find defaults to *Contains* | [User Guide](user-guide.md) |
 | `DESCRIBE` clustering and partition sections no longer read as columns | [Release notes](../releases/ReleaseNotes_V0.9.5.md) |
+| Global-config read resilience on Lakebase wake-up; saves refuse failed reads (#313 / #319) | [Release notes](../releases/ReleaseNotes_V0.9.5.md) |
+| `TaskManager` cleanup safe under active-task bursts (#337) | [Release notes](../releases/ReleaseNotes_V0.9.5.md) |
 
 ## What's new in 0.9.4
 

@@ -1,0 +1,83 @@
+## Docs: refresh 0.9.5 Release Notes, README, docs hub and contributors after #313 and #337
+
+Context: PR #337 (TaskManager active-task overflow fix) and PR #313 / issue #319
+(global-config read resilience on Lakebase wake-up) landed on 0.9.5 after the
+initial 0.9.5 release notes commit. Refreshed the release notes, README, docs
+hub and CONTRIBUTORS.md to cover both fixes and verified third-party licenses
+(no dependency changes since 0.9.4). Followed by a global code review of the
+0.9.5 branch (guardrails, rule compliance, duplication, dead code, session-data
+audit).
+
+Changes:
+
+1. releases/ReleaseNotes_V0.9.5.md
+   Added #313/#319 (global-config read resilience) and #337 (TaskManager cleanup
+   overflow) to Highlights, added a "Registry and Task Manager" section, updated
+   the Contributors section and refreshed the test status line.
+2. README.md
+   Added bullets for #313/#319 and #337 under "What's new in 0.9.5".
+3. docs/README.md
+   Added rows for #313/#319 and #337 to the "What's new in 0.9.5" table.
+4. CONTRIBUTORS.md
+   Updated Simyung Yang (#313), Amine Kerboute (#337), Diego Antonelli (#344,
+   #345) and Praneeth Paikray (#328).
+
+Modified files:
+- releases/ReleaseNotes_V0.9.5.md
+- README.md
+- docs/README.md
+- CONTRIBUTORS.md
+- changelogs/v0.9.5/benoitcayladbx_2026-12-10.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" -> 9920 passed, 337 skipped, 8 deselected in 50.55s
+
+## Fix: resolve global code-review lint & bug findings (B039, F821, B023, F841)
+
+Context: Follow-up to the 0.9.5 global code review. Fixed a mutable ContextVar
+default in the MCP HTTP client, three undefined-name/forward-reference issues
+(including a real logging bug where `test_sql_query` always logged `"?"` as
+warehouse_id), three unbound loop variables in closures, and seven unused local
+variables across `src/`.
+
+Changes:
+
+1. src/mcp-server/server/http_client.py
+   Replaced mutable `default={}` on `_FWD` ContextVar with `default=None` and
+   guarded `_merged_headers()` (`B039`).
+2. src/api/routers/internal/mapping.py
+   Initialized `warehouse_id` before `try:` and captured `client.warehouse_id`
+   so error logs report the actual warehouse instead of `"?"` (`F821`).
+3. src/back/objects/ontology/Ontology.py
+   Added `TYPE_CHECKING` import for `ConflictReport` (`F821`).
+4. src/back/objects/session/DomainSession.py
+   Added `TYPE_CHECKING` import for `GenerateDraftStore` (`F821`).
+5. src/back/core/industry/iof/IofImportService.py
+   Bound loop variable `cls_name` in the `_walk_rdf_list` lambda (`B023`).
+6. src/back/objects/mapping/Mapping.py
+   Bound loop variables `chunk_idx` and `chunk_num` in `on_step` (`B023`).
+7. src/agents/agent_ontology_assistant/engine.py
+   Removed unused `t0` and `elapsed` local variables (`F841`).
+8. src/back/core/sqlwizard/SQLWizardService.py
+   Removed unused `is_mapping` local variable (`F841`).
+9. src/back/core/w3c/r2rml/R2RMLGenerator.py
+   Removed unused `attribute_mappings`, `source_id`, and `target_id` locals (`F841`).
+10. src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+    Removed unused `spec` local variable (`F841`).
+11. src/shared/fastapi/health.py
+    Removed unused `pghost_present` local variable (`F841`).
+
+Modified files:
+- src/mcp-server/server/http_client.py
+- src/api/routers/internal/mapping.py
+- src/back/objects/ontology/Ontology.py
+- src/back/objects/session/DomainSession.py
+- src/back/core/industry/iof/IofImportService.py
+- src/back/objects/mapping/Mapping.py
+- src/agents/agent_ontology_assistant/engine.py
+- src/back/core/sqlwizard/SQLWizardService.py
+- src/back/core/w3c/r2rml/R2RMLGenerator.py
+- src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+- src/shared/fastapi/health.py
+- changelogs/v0.9.5/benoitcayladbx_2026-12-10.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" -> 9920 passed, 337 skipped, 8 deselected in 50.70s
