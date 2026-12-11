@@ -876,10 +876,14 @@ function _resolveLinkEndpoint(endpoint) {
     return (endpoint && typeof endpoint === 'object') ? endpoint.name : endpoint;
 }
 
+/**
+ * ⚡ badge: Dashboard, Dataset, or Bridges configured. Actions and IF-THEN
+ * rules are behaviours and are shown by OntologyEntityInfo.renderBadges.
+ */
 function _classHasExternalConfig(cls) {
     const hasDatasets = (Array.isArray(cls.datasets) && cls.datasets.length)
         || !!cls.dataset;
-    return !!(cls.dashboard || hasDatasets || (cls.actions || []).length || (cls.bridges || []).length);
+    return !!(cls.dashboard || hasDatasets || (cls.bridges || []).length);
 }
 
 function _appendMapExternalBadge(nodeSelection) {
@@ -897,26 +901,6 @@ function _appendMapExternalBadge(nodeSelection) {
         .attr('y', -16)
         .attr('aria-hidden', 'true')
         .text('\uf46d');
-}
-
-/**
- * Top-right badge: the class is linked to another context (mapped there).
- */
-function _appendMapReferenceBadge(nodeSelection) {
-    nodeSelection.append('circle')
-        .attr('class', 'map-node-reference-badge-bg')
-        .attr('cx', 16)
-        .attr('cy', -16)
-        .attr('r', 9)
-        .attr('role', 'img')
-        .attr('aria-label', 'Mapped in another context');
-
-    nodeSelection.append('text')
-        .attr('class', 'map-node-reference-badge-icon')
-        .attr('x', 16)
-        .attr('y', -16)
-        .attr('aria-hidden', 'true')
-        .text('\u2197');
 }
 
 /**
@@ -1193,10 +1177,11 @@ async function initOntologyMap() {
             name: cls.name,
             label: cls.label || cls.name,
             icon: cls.emoji || OntologyState.defaultClassEmoji || '📦',
-            // True when the backing class has a Dashboard, Dataset, Actions, or
-            // Bridges configured (entity panel's Links / Behaviour / Model tabs).
+            // True when the backing class has a Dashboard, Dataset, or Bridges
+            // configured (entity panel's Links / Model tabs).
             hasExternal: _classHasExternalConfig(cls),
-            isReference: !!cls.reference,
+            // Backing class config, read by OntologyEntityInfo (badges, hover card).
+            cls: cls,
             parent: cls.parent,
             x: fallbackX,
             y: fallbackY,
@@ -1818,11 +1803,13 @@ async function initOntologyMap() {
 
     _appendMapExternalBadge(externalBadgeNodes);
 
-    // Top-left badge for classes linked to another context (see _appendMapReferenceBadge).
-    _appendMapReferenceBadge(entityNodeElements.filter(d => d.isReference));
+    // Top-left ↗ for virtual entities, bottom-right behaviours count (shared with the Explorer viewer).
+    OntologyEntityInfo.renderBadges(entityNodeElements, d => d.cls);
 
-    // Tooltip on hover
-    nodeElements.append('title')
+    // Tooltip on hover: entity card (virtual origin, attributes, behaviours).
+    // Groups keep the native title since they have no class config.
+    OntologyEntityInfo.attachTooltip(entityNodeElements, d => d.cls);
+    groupNodeElements.append('title')
         .text(d => d.label || d.name);
 
     // ── Neighborhood highlight helpers ──────────────────────────────────
@@ -4425,20 +4412,17 @@ function refreshMapNodeFromConfig(name) {
     node.label = classData.label || classData.name;
     node.icon = classData.emoji || OntologyState.defaultClassEmoji || '📦';
     node.hasExternal = _classHasExternalConfig(classData);
-    node.isReference = !!classData.reference;
+    node.cls = classData;
 
     const nodeSelection = d3.selectAll('.map-node').filter(d => d && d.name === name);
     if (nodeSelection.empty()) return false;
 
     nodeSelection.select('.map-node-icon').text(node.icon);
     nodeSelection.select('.map-node-label').text(node.label || node.name);
-    nodeSelection.select('title').text(node.label || node.name);
     nodeSelection.selectAll('.map-node-external-badge-bg').remove();
     nodeSelection.selectAll('.map-node-external-badge-icon').remove();
     if (node.hasExternal) _appendMapExternalBadge(nodeSelection);
-    nodeSelection.selectAll('.map-node-reference-badge-bg').remove();
-    nodeSelection.selectAll('.map-node-reference-badge-icon').remove();
-    if (node.isReference) _appendMapReferenceBadge(nodeSelection);
+    OntologyEntityInfo.renderBadges(nodeSelection, d => d.cls);
 
     return true;
 }

@@ -28,3 +28,83 @@ zero results. Reference classes have no local entity mapping in `…_data`, and
 
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13875 passed, 338 skipped, 8 deselected, 1 xfailed, 0 failures.
+
+## Lakebase bootstrap: add domain_versions serve-state columns migration
+
+### Context
+Opening a context in a deployed app upgraded to 0.10.0 failed with `InfrastructureError [502]:
+Failed to load context from registry (detail=column v.serve_backend does not exist)`. The
+app's lazy migration failed with `must be owner of table domain_versions`, while
+`scripts/bootstrap/lakebase-perms.sh` and `scripts/_internal/_lakebase_preflight.py` did not
+yet include the 0.10.0 `domain_versions` serve-state columns (`serve_backend`, `serve_status`,
+`last_served`, `serve_error`), causing `make bootstrap-lakebase` to skip DDL.
+
+### Changes
+1. `scripts/_internal/_lakebase_preflight.py` — added `serve_backend`, `serve_status`,
+   `last_served`, and `serve_error` on `domain_versions` to `EXPECTED_COLUMNS`.
+2. `scripts/bootstrap/lakebase-perms.sh` — added idempotent `ALTER TABLE domain_versions ADD
+   COLUMN IF NOT EXISTS` statements for the four serve-state columns in Step 2b.
+3. `tests/units/scripts/test_lakebase_preflight.py` — asserted all four serve-state columns
+   are tracked in `EXPECTED_COLUMNS`.
+
+### Modified files
+- `scripts/_internal/_lakebase_preflight.py`
+- `scripts/bootstrap/lakebase-perms.sh`
+- `scripts/migrations/upgrade_0.9_to_0.10.sql`
+- `update_to_0.10.0.md`
+- `tests/units/scripts/test_lakebase_preflight.py`
+
+### Test result
+`uv run --frozen pytest tests/units/scripts/test_lakebase_preflight.py -q`: 6 passed, 0 failed.
+Applied live via `make bootstrap-lakebase` on `ontobricks_demo_10_registry_sc`.
+
+---
+
+## Ontology static view: behaviour and virtual-entity badges with hover card
+
+### Context
+The static ontology model (Explorer → Ontology button, `OntologyViewer`) and the Ontology
+Studio map showed no per-entity information beyond the name. The Studio already had an
+external-configuration badge and a virtual-entity badge, but the Explorer view had none, and
+behaviours (actions and IF-THEN rules) were not visible on the graph at all. Both graphs now
+share one visual layer: small badges on each node and a hover card with the entity details.
+
+### Changes
+1. `src/front/static/ontology/js/ontology-entity-info.js` (new) — shared `OntologyEntityInfo`
+   module: `renderBadges()` draws the virtual-entity badge (↗, top-left) and, for local
+   entities, the behaviour badge (play icon, bottom-right, count = actions + IF-THEN rules);
+   `attachTooltip()` shows a hover card with the target context and version first for virtual
+   entities (omitting behaviours on virtual entities), attributes as compact wrapping chips
+   (first 12, then "+N more"), and behaviours (action/rule tags) on local entities. Text is
+   HTML-escaped.
+2. `src/front/static/ontology/js/ontology-map.js` — Studio map now uses the shared module.
+   The ⚡ external badge no longer counts actions (they have their own badge); the virtual badge
+   moved from top-right to top-left, the position the code comment already documented (it
+   overlapped the ⚡ badge before). Entity nodes use the hover card instead of the native SVG
+   title; group nodes keep the title. The local `_appendMapReferenceBadge` is removed.
+3. `src/front/static/query/js/query-ontology-viewer.js` — Explorer ontology modal renders the
+   same badges and hover card; the native title is replaced; the card hides when the modal closes.
+4. `src/front/static/ontology/css/ontology-map.css` — styles for the behaviour badge (dimmed
+   with the neighbourhood highlight), and the hover card (`.ob-entity-info`), using design tokens.
+5. `src/front/templates/dtwin.html`, `src/front/templates/ontology.html` — load
+   `ontology-entity-info.js` before the consumers.
+6. `tests/units/front/test_ontology_entity_info.py` (new) — contract tests for the shared module,
+   the badge placement, the escaping, and the wiring in both graphs.
+7. `tests/units/front/test_ontology_map_external_badge.py`, `tests/units/front/test_entity_import_ui.py`,
+   `tests/units/front/test_ontology_map_incremental_refresh.py` — updated for the new wiring
+   (actions no longer in the ⚡ flag, reference badge in the shared module, no entity `<title>`).
+
+### Modified files
+- `src/front/static/ontology/js/ontology-entity-info.js` (new)
+- `src/front/static/ontology/js/ontology-map.js`
+- `src/front/static/query/js/query-ontology-viewer.js`
+- `src/front/static/ontology/css/ontology-map.css`
+- `src/front/templates/dtwin.html`
+- `src/front/templates/ontology.html`
+- `tests/units/front/test_ontology_entity_info.py` (new)
+- `tests/units/front/test_ontology_map_external_badge.py`
+- `tests/units/front/test_entity_import_ui.py`
+- `tests/units/front/test_ontology_map_incremental_refresh.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13887 passed, 338 skipped, 8 deselected, 1 xfailed, 0 failures.

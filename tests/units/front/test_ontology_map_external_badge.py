@@ -19,7 +19,8 @@ def test_node_data_computes_has_external_flag():
     assert "function _classHasExternalConfig" in js
     assert "cls.datasets" in js
     assert "cls.dataset" in js
-    assert "(cls.actions || []).length" in js
+    # Actions are behaviours now: they get their own badge (OntologyEntityInfo), not the ⚡ one.
+    assert "(cls.actions || []).length" not in js
     assert "(cls.bridges || []).length" in js
     assert "hasExternal: _classHasExternalConfig(cls)" in js
 

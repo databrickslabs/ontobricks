@@ -59,6 +59,8 @@ const OntologyViewer = (() => {
             </div>
         </div>`;
         document.body.insertAdjacentHTML('beforeend', html);
+        document.getElementById(MODAL_ID)
+            .addEventListener('hide.bs.modal', () => OntologyEntityInfo.hideTooltip());
     }
 
     async function _fetchOntology() {
@@ -87,6 +89,7 @@ const OntologyViewer = (() => {
                 id: cls.name,
                 label: cls.label || cls.name,
                 icon: cls.emoji || '📦',
+                cls: cls,
                 parent: cls.parent,
                 x: saved?.x ?? (100 + (idx % 5) * 150),
                 y: saved?.y ?? (100 + Math.floor(idx / 5) * 120),
@@ -191,7 +194,8 @@ const OntologyViewer = (() => {
         nodeEls.append('circle').attr('class', 'map-node-hitarea').attr('r', 25);
         nodeEls.append('text').attr('class', 'map-node-icon').text(d => d.icon);
         nodeEls.append('text').attr('class', 'map-node-label').attr('dy', 35).text(d => d.label);
-        nodeEls.append('title').text(d => d.id);
+        OntologyEntityInfo.renderBadges(nodeEls, d => d.cls);
+        OntologyEntityInfo.attachTooltip(nodeEls, d => d.cls);
 
         simulation.on('tick', () => {
             relLinks.attr('d', d => {

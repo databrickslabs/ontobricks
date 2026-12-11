@@ -29,8 +29,8 @@ def test_incremental_node_refresh_updates_visible_metadata_and_badge():
     assert "function refreshMapNodeFromConfig(name)" in js
     assert "nodeSelection.select('.map-node-icon').text(node.icon)" in js
     assert "nodeSelection.select('.map-node-label').text(node.label || node.name)" in js
-    assert "nodeSelection.select('title').text(node.label || node.name)" in js
     assert "nodeSelection.selectAll('.map-node-external-badge-bg').remove()" in js
+    assert "OntologyEntityInfo.renderBadges(nodeSelection, d => d.cls)" in js
     assert "window.refreshMapNodeFromConfig = refreshMapNodeFromConfig" in js
 
 

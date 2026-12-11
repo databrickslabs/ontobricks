@@ -164,8 +164,9 @@ def test_panel_derived_bridge_is_read_only_with_unlink():
 
 def test_map_shows_reference_badge_top_left():
     js = (REPO_ROOT / "src/front/static/ontology/js/ontology-map.js").read_text(encoding="utf-8")
-    assert "function _appendMapReferenceBadge" in js
-    assert "entityNodeElements.filter(d => d.isReference)" in js
+    shared = (REPO_ROOT / "src/front/static/ontology/js/ontology-entity-info.js").read_text(encoding="utf-8")
+    assert "OntologyEntityInfo.renderBadges(entityNodeElements, d => d.cls)" in js
+    assert "_appendBadge(group, 'reference', -16, -16" in shared
     css = (REPO_ROOT / "src/front/static/ontology/css/ontology-map.css").read_text(encoding="utf-8")
     assert ".map-node-reference-badge-bg {" in css
 
