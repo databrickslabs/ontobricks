@@ -41,6 +41,7 @@ from server.formatting import (
     _format_node_context_response,
     _format_shacl_facets_response,
     _format_virtual_attributes_response,
+    _virtual_source_label,
 )
 from server.session import MCPServerSession, unpublished_message
 from server.uri_helpers import _local_name, _pretty_predicate
@@ -60,6 +61,8 @@ def _triples_label(status: dict) -> str:
 def _class_inventory_tags(cls: dict) -> list[str]:
     """Build describe_ontology inventory tags for one class."""
     tags: list[str] = []
+    if cls.get("reference"):
+        tags.append(_virtual_source_label(cls))
     n_datasets = len(
         cls.get("datasets") or ([cls["dataset"]] if cls.get("dataset") else [])
     )

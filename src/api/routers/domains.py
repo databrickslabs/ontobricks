@@ -157,6 +157,22 @@ class ClassActionsItem(BaseModel):
     business_rules: List[dict] = Field(default_factory=list)
     virtualAttributes: List[dict] = Field(default_factory=list)
     shacl_shape_count: int = 0
+    # Virtual entity (reference class): True, and its source {domain, version}.
+    reference: bool = False
+    importedFrom: Optional[dict] = None
+
+
+def _virtual_fields(cls: dict) -> dict:
+    """``reference`` flag and source ``{domain, version}`` of a virtual class.
+
+    Only these two keys leave the backend: the URI and segment of the source
+    are internal bookkeeping. Local classes get ``reference=False``, no origin.
+    """
+    origin = (cls.get("importedFrom") or {}) if cls.get("reference") else {}
+    return {
+        "reference": bool(cls.get("reference")),
+        "importedFrom": {k: origin[k] for k in ("domain", "version") if origin.get(k)} or None,
+    }
 
 
 class ClassActionsResponse(BaseModel):
@@ -553,6 +569,7 @@ async def get_domain_classes(
 
     items: List[ClassActionsItem] = []
     for cls in raw_classes:
+        name = cls.get("name", "")
         datasets = [] if disabled(policy, "dataset") else ClassModel.normalize_datasets(cls)
         dataset = datasets[0] if datasets else None
         bridges = (
@@ -585,7 +602,7 @@ async def get_domain_classes(
         )
         items.append(
             ClassActionsItem(
-                name=cls.get("name", ""),
+                name=name,
                 uri=cls.get("uri", ""),
                 datasets=datasets,
                 dataset=dataset,
@@ -593,9 +610,8 @@ async def get_domain_classes(
                 actions=actions,
                 business_rules=business_rules,
                 virtualAttributes=virtual_attributes,
-                shacl_shape_count=NodeShaclService.count_applicable(
-                    domain, cls.get("name", "")
-                ),
+                shacl_shape_count=NodeShaclService.count_applicable(domain, name),
+                **_virtual_fields(cls),
             )
         )
 

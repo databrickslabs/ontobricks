@@ -108,3 +108,40 @@ share one visual layer: small badges on each node and a hover card with the enti
 
 ### Test result
 `uv run --frozen pytest -q -m "not scenario"`: 13887 passed, 338 skipped, 8 deselected, 1 xfailed, 0 failures.
+
+---
+
+## MCP: label virtual entities with their source context and version
+
+### Context
+Virtual entities (reference classes) live in another context. The MCP tools did not say so:
+`describe_ontology` gave no tag for them, and the `[Context]` block of `describe_entity` /
+`get_entity_context` did not show where the entity is defined. The MCP must surface the source
+`domain` and `version` so an LLM knows where to go to act on the entity.
+
+### Changes
+1. `src/api/routers/domains.py` — `ClassActionsItem` (served by `GET /domain/classes`) now carries
+   `reference` and `importedFrom`, reduced to `{domain, version}` by the new `_virtual_fields(cls)`
+   helper. The URI and segment of the source stay internal. `get_domain_classes` was compacted
+   (`name` local, `shacl_shape_count` on one line) to stay within the 100-LOC function budget.
+2. `src/mcp-server/server/session.py` — `_ingest_class_actions` stores `reference` and
+   `importedFrom` in the per-class cache used by `describe_entity` / `get_entity_context`.
+3. `src/mcp-server/server/formatting.py` — new `_virtual_source_label(cls)` returns
+   `virtual → <domain> v<version>` (fallback `another context`). `_format_class_context_block`
+   renders it as the first line of the `[Context]` block, even when the class has no other
+   metadata, with the note "defined in its source context, read-only here".
+4. `src/mcp-server/server/tools.py` — `_class_inventory_tags` (used by `describe_ontology`) adds
+   the same label as the first tag of a virtual class.
+5. `tests/units/mcp/test_virtual_entity_mcp_context.py` (new) — covers the inventory tag, the
+   context block (virtual and local classes), the session ingestion, and the API field
+   projection (only `domain` and `version` exposed).
+
+### Modified files
+- `src/api/routers/domains.py`
+- `src/mcp-server/server/session.py`
+- `src/mcp-server/server/formatting.py`
+- `src/mcp-server/server/tools.py`
+- `tests/units/mcp/test_virtual_entity_mcp_context.py` (new)
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13894 passed, 338 skipped, 8 deselected, 1 xfailed, 0 failures.

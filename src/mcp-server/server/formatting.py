@@ -153,6 +153,14 @@ def _node_dataset_lines(local_id: str, datasets: list) -> list[str]:
     return lines
 
 
+def _virtual_source_label(cls: dict) -> str:
+    """``virtual → <domain> v<version>`` for a reference (virtual) class."""
+    origin = cls.get("importedFrom") or {}
+    domain = origin.get("domain") or "another context"
+    version = origin.get("version")
+    return f"virtual → {domain}" + (f" v{version}" if version else "")
+
+
 def _format_class_context_block(
     local_id: str, cls_actions: dict, context_policy: Optional[dict] = None
 ) -> str:
@@ -163,10 +171,18 @@ def _format_class_context_block(
     business_rules = cls_actions.get("business_rules") or []
     virtual = cls_actions.get("virtualAttributes") or []
     shacl_count = cls_actions.get("shacl_shape_count") or 0
-    if not (datasets or bridges or actions or business_rules or virtual or shacl_count):
+    is_virtual = bool(cls_actions.get("reference"))
+    if not (
+        is_virtual or datasets or bridges or actions or business_rules or virtual or shacl_count
+    ):
         return ""
 
     lines: list[str] = [f"  [Context — class: {cls_actions.get('name', '')}]"]
+    if is_virtual:
+        lines.append(
+            f"  {_virtual_source_label(cls_actions)} — defined in its source "
+            "context, read-only here"
+        )
     lines.extend(_class_dataset_lines(local_id, datasets, context_policy))
 
     if bridges:

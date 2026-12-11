@@ -459,6 +459,8 @@ class MCPServerSession:
                 "shacl_shape_count": (
                     (cls.get("shacl_shape_count") or 0) if shacl_on else 0
                 ),
+                "reference": bool(cls.get("reference")),
+                "importedFrom": cls.get("importedFrom") or None,
             }
         self._state().class_actions_loaded = True
 
