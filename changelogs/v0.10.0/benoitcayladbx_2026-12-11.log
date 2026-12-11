@@ -1,0 +1,30 @@
+## Virtual view: keep rdf:type and rdfs:label so Explorer search finds virtual entities
+
+### Context
+Searching for a virtual entity by label (e.g. "Jacob Martin" for a virtual `Customer`
+referenced from `masterontology`) or filtering by its type in Graph Explorer returned
+zero results. Reference classes have no local entity mapping in `…_data`, and
+`_virtual_branch` in `delta/materialize.py` previously excluded both `rdf:type` and
+`rdfs:label` from `…_virtual`, leaving virtual instances without labels or types in
+`…_graph` and `…_entity_search`.
+
+### Changes
+1. `src/back/core/graphdb/delta/materialize.py` — updated `_virtual_predicate` to keep
+   `rdf:type` and `rdfs:label` verbatim (instead of rewriting them into the local data
+   namespace), and updated `_virtual_branch` (both the prefix-filtered path and the
+   non-prefix fallback path) to include `rdf:type` and `rdfs:label` triples from the
+   source context.
+2. `src/front/static/query/js/query-sigmagraph.js` — sorted the Explorer Entity filter
+   dropdown (`_renderStatsDropdown`) alphabetically by entity display name
+   (case-insensitive).
+3. `tests/units/graphdb/delta/test_virtual_view_sql.py` — updated unit tests to assert
+   that `rdf:type` and `rdfs:label` are retained and not rewritten into the local data
+   namespace.
+
+### Modified files
+- `src/back/core/graphdb/delta/materialize.py`
+- `src/front/static/query/js/query-sigmagraph.js`
+- `tests/units/graphdb/delta/test_virtual_view_sql.py`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"`: 13875 passed, 338 skipped, 8 deselected, 1 xfailed, 0 failures.

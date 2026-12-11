@@ -256,10 +256,16 @@ def _virtual_predicate(alias: str, ns: str) -> str:
 
     The source's predicates keep their local name: a business rule reads a
     virtual attribute under the predicate it would use for its own.
+    ``rdf:type`` and ``rdfs:label`` are kept verbatim so Explorer search,
+    ``…_entity_search`` and type filters see virtual entities.
     """
     if not ns:
         return f"{alias}.predicate"
-    return f"CONCAT({_lit(ns)}, REGEXP_EXTRACT({alias}.predicate, '[^/#]+$', 0))"
+    return (
+        f"CASE WHEN {alias}.predicate IN ({_lit(_RDF_TYPE)}, {_lit(_RDFS_LABEL)}) "
+        f"THEN {alias}.predicate "
+        f"ELSE CONCAT({_lit(ns)}, REGEXP_EXTRACT({alias}.predicate, '[^/#]+$', 0)) END"
+    )
 
 
 def _prefix_match(expr: str, prefixes: list) -> str:
@@ -275,10 +281,11 @@ def _virtual_branch(source: dict) -> str:
     ``…_graph``: that one now includes its own virtual branch, so chaining would
     create view cycles between two contexts that reference each other.
 
-    Kept: the literal attributes of the referenced instances, and the
-    relationships whose subject and object are both such instances (no dangling
-    node). ``rdf:type`` and ``rdfs:label`` are never kept: they are emitted here
-    for the reference class.
+    Kept: ``rdf:type``, ``rdfs:label``, the literal attributes of the
+    referenced instances, and the relationships whose subject and object are
+    both such instances (no dangling node). Reference classes have no local
+    entity mapping in ``…_data``, so keeping ``rdf:type`` and ``rdfs:label``
+    here lets Explorer search, ``…_entity_search``, and type filters find them.
 
     Every Explorer hop and rule scan re-reads this view, so the source is read
     once: the referenced instances are recognised by their IRI prefix
@@ -300,8 +307,7 @@ def _virtual_branch(source: dict) -> str:
         return (
             f"SELECT g.subject, {_virtual_predicate('g', ns)} AS predicate, g.object FROM ("
             f"{local}) g WHERE {_prefix_match('g.subject', prefixes)} "
-            f"AND g.predicate {structural} "
-            f"AND ({literal} OR {_prefix_match('g.object', prefixes)})"
+            f"AND (g.predicate = {_lit(_RDF_TYPE)} OR {literal} OR {_prefix_match('g.object', prefixes)})"
         )
     classes = ", ".join(_lit(uri) for uri in source["class_uris"])
     typed = (
@@ -312,7 +318,7 @@ def _virtual_branch(source: dict) -> str:
         f"SELECT g.subject, {_virtual_predicate('g', ns)} AS predicate, g.object FROM ("
         f"{local}) g "
         f"LEFT SEMI JOIN ({typed}) t ON g.subject = t.subject "
-        f"WHERE g.predicate {structural} AND {literal}"
+        f"WHERE (g.predicate = {_lit(_RDF_TYPE)} OR {literal})"
     )
     relations = (
         f"SELECT r.subject, {_virtual_predicate('r', ns)} AS predicate, r.object FROM ("

@@ -2250,11 +2250,16 @@ var SigmaGraph = (function () {
         // Re-rendered when the stats arrive: keep what the user already picked.
         var previous = sel.value;
         var html = '<option value="">All</option>';
-        entityTypes.forEach(function (et) {
-            var uri = et.uri || '';
+        var sorted = (entityTypes || []).map(function (et) {
+            var uri = (et && et.uri) || '';
             var shortName = uri.indexOf('#') >= 0 ? uri.split('#').pop() :
                             uri.indexOf('/') >= 0 ? uri.split('/').pop() : uri;
-            html += '<option value="' + _esc(uri) + '">' + _iconForType(uri) + ' ' + _esc(shortName) + '</option>';
+            return { uri: uri, shortName: shortName };
+        }).sort(function (a, b) {
+            return a.shortName.localeCompare(b.shortName, undefined, { sensitivity: 'base' });
+        });
+        sorted.forEach(function (item) {
+            html += '<option value="' + _esc(item.uri) + '">' + _iconForType(item.uri) + ' ' + _esc(item.shortName) + '</option>';
         });
         sel.innerHTML = html;
         if (previous && Array.prototype.some.call(sel.options, function (o) { return o.value === previous; })) {

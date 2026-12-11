@@ -50,11 +50,10 @@ class TestBuildVirtualViewSql:
         sql = build_virtual_view_sql(VIRTUAL, [SRC_A])
         assert "NOT (g.object LIKE 'http://%' OR g.object LIKE 'https://%')" in sql
 
-    def test_drops_the_type_and_label_already_emitted_here(self):
+    def test_keeps_type_and_label_from_source(self):
         sql = build_virtual_view_sql(VIRTUAL, [SRC_A])
-        assert "rdf-syntax-ns#type" in sql
-        assert "rdf-schema#label" in sql
-        assert "g.predicate NOT IN" in sql
+        assert "g.predicate = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'" in sql
+        assert "g.predicate NOT IN" not in sql
 
     def test_applies_the_source_overrides_adds_and_dels(self):
         sql = build_virtual_view_sql(VIRTUAL, [SRC_A])
@@ -189,9 +188,16 @@ class TestInstancePrefixes:
         assert "NOT (g.object LIKE 'http://%' OR g.object LIKE 'https://%') OR (" in sql
         assert "SUBSTRING(g.object, 1, 23) = 'http://a/data/Customer/'" in sql
 
-    def test_type_and_label_are_dropped(self):
+    def test_type_and_label_are_kept_without_rewriting_their_predicates(self):
         sql = self._sql()
-        assert "g.predicate NOT IN ('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'" in sql
+        assert "g.predicate = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'" in sql
+        assert "g.predicate NOT IN" not in sql
+        assert (
+            "CASE WHEN g.predicate IN ("
+            "'http://www.w3.org/1999/02/22-rdf-syntax-ns#type', "
+            "'http://www.w3.org/2000/01/rdf-schema#label') "
+            "THEN g.predicate ELSE"
+        ) in sql
 
     def test_predicates_are_rewritten_into_the_local_namespace(self):
         assert "CONCAT('http://tgt.org/onto/', REGEXP_EXTRACT(g.predicate" in self._sql()
