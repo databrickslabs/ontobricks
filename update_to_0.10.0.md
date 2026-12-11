@@ -4,12 +4,11 @@ This guide covers a fresh 0.10.0 install and an in-place upgrade from 0.9.x.
 Older lines must reach 0.9 first (`releases/ReleaseNotes_V0.9.0.md` and, for
 pre-0.8 registries, `scripts/migrations/upgrade_0.7_to_0.8.sql`).
 
-The only **0.9 → 0.10 registry addition** is two Lakebase tables for Detect run
-history: `community_runs` and `pattern_runs` (see
-[Registry changes in 0.10.0](#registry-changes-in-0100)). Schema migrations and
-service-principal grants are applied automatically by the deployment path
-(`make deploy` / `scripts/update-deployed-app.sh` → Lakebase bootstrap). Any
-pending pre-0.9 objects are still created idempotently when missing.
+For an explicit, auditable one-shot SQL migration of the Lakebase registry from
+0.9.x to 0.10.0, use **`scripts/migrations/upgrade_0.9_to_0.10.sql`**. Schema
+migrations and service-principal grants are also applied automatically by the
+deployment path (`make deploy` / `make bootstrap-lakebase` /
+`scripts/update-deployed-app.sh`).
 
 ## Supported paths
 
@@ -74,10 +73,29 @@ Lakebase project/branch/database/schema, and DAB target. Changing
 `DEFAULT_INSTANCE_ID` to `10x` creates `ontobricks-10x` /
 `mcp-ontobricks-10x` — a parallel install, not an in-place upgrade.
 
-### Recommended automatic migration
+### Option A — Explicit one-shot SQL migration (recommended for DBAs / manual upgrades)
 
-Redeploy with the existing apps. The deployment scripts apply code and any
-pending registry SQL automatically (including the 0.10.0 tables below):
+Run `scripts/migrations/upgrade_0.9_to_0.10.sql` as the Lakebase schema/table
+owner before or right after deploying 0.10.0:
+
+```bash
+# Default schema (ontobricks_registry):
+psql "$PGURL" -f scripts/migrations/upgrade_0.9_to_0.10.sql
+
+# Custom registry schema (matches LAKEBASE_SCHEMA / REGISTRY_SCHEMA):
+psql "$PGURL" -v reg_schema=<LAKEBASE_SCHEMA> \
+     -f scripts/migrations/upgrade_0.9_to_0.10.sql
+```
+
+The script is wrapped in a transaction (`ON_ERROR_STOP on`), is idempotent
+(`ADD COLUMN IF NOT EXISTS` / `CREATE TABLE IF NOT EXISTS`), requires no data
+backfill, and runs a built-in sanity check before committing. After running it,
+ensure app service-principal grants are up to date with `make bootstrap-lakebase`.
+
+### Option B — Automatic migration during deploy
+
+Redeploy with the existing apps. The deployment scripts apply code and pending
+registry DDL automatically via Lakebase bootstrap:
 
 ```bash
 scripts/update-deployed-app.sh <UI_APP_NAME> <MCP_APP_NAME>
@@ -91,9 +109,7 @@ make deploy
 
 `scripts/update-deployed-app.sh` does not rewrite `deploy.config.sh`. It reads
 warehouse, Lakebase, and `app.yaml` from the live apps, redeploys both, and
-runs Lakebase bootstrap. Bootstrap re-grants the app service principals and
-applies pending idempotent registry DDL when needed. The 0.10-specific registry
-work is creating `community_runs` and `pattern_runs`.
+runs Lakebase bootstrap as the schema owner.
 
 Do not change app names or DAB target. App names are immutable; a rename
 under the same Terraform state replaces the app.
@@ -102,28 +118,36 @@ under the same Terraform state replaces the app.
 
 | Object | Type | Purpose |
 |--------|------|---------|
-| `community_runs` | table + index `idx_community_runs_domain_version` | One row per community-detection (Detect) run that finished, completed or failed. Backs **Settings → Automation → Runs → Community runs**. |
-| `pattern_runs` | table + index `idx_pattern_runs_domain_version` | One row per pattern-detection (Detect) run that finished, completed or failed. Backs **Settings → Automation → Runs → Pattern runs**. |
-
-Both tables are created by Step 2b of `scripts/bootstrap/lakebase-perms.sh`
-(`CREATE TABLE IF NOT EXISTS`, so re-running is safe). The app service principal
-receives its grants from the same bootstrap run. The app also creates the tables
-lazily on first use, so a missing table never breaks a Detect run. It only
-leaves the Runs tabs empty until the table exists.
+| `domain_versions.serve_backend` | column (`text NOT NULL DEFAULT ''`) | Active serving backend (`lakehouse`, `lakebase`, `neo4j`, `none`) for Lakehouse-first Prepare & Serve-on-Publish. |
+| `domain_versions.serve_status` | column (`text NOT NULL DEFAULT 'not_served'` + `CHECK`) | Operational serving state (`not_served`, `serving`, `online`, `failed`). Pre-existing `PUBLISHED` rows with `not_served` are normalized at read time as `online`. |
+| `domain_versions.last_served` | column (`text NOT NULL DEFAULT ''`) | Timestamp of the last completed Serve run. |
+| `domain_versions.serve_error` | column (`text NOT NULL DEFAULT ''`) | Last Serve error message (if `serve_status = 'failed'`). |
+| `simulations` | table | Named what-if simulation sandboxes per `(domain_id, version)`. |
+| `simulation_runs` | table + index `idx_simulation_runs_domain_version` | Append-only history of what-if simulation runs. |
+| `evolution_runs` | table + index `idx_evolution_runs_domain_parent` | Ontology Evolve run state (compare-and-swap guarded by `revision`). |
+| `evolution_results` | table + index `idx_evolution_results_run` | Append-only per-question evaluation log for Ontology Evolve. |
+| `community_runs` | table + index `idx_community_runs_domain_version` | One row per Community Detection run that finished. Backs **Settings → Automation → Runs → Community runs**. |
+| `pattern_runs` | table + index `idx_pattern_runs_domain_version` | One row per Pattern Detection run that finished. Backs **Settings → Automation → Runs → Pattern runs**. |
 
 Verify after the upgrade (read-only):
 
 ```bash
+psql "$PGURL" -tAc "SELECT column_name FROM information_schema.columns
+  WHERE table_schema = '<LAKEBASE_SCHEMA>'
+    AND table_name = 'domain_versions'
+    AND column_name IN ('serve_backend', 'serve_status', 'last_served', 'serve_error')
+  ORDER BY 1"
+
 psql "$PGURL" -tAc "SELECT table_name FROM information_schema.tables
   WHERE table_schema = '<LAKEBASE_SCHEMA>'
-    AND table_name IN ('community_runs', 'pattern_runs') ORDER BY 1"
+    AND table_name IN ('simulations', 'simulation_runs', 'evolution_runs',
+                       'evolution_results', 'community_runs', 'pattern_runs')
+  ORDER BY 1"
 ```
 
-Both names must be listed. If one is missing, run `make bootstrap-lakebase` as
-the schema owner (see Troubleshooting).
-
-Existing Detect runs from before the upgrade are not backfilled. Their history
-starts at the first Detect run on 0.10.0.
+All 4 columns and all 6 tables must be listed. If any are missing, run
+`scripts/migrations/upgrade_0.9_to_0.10.sql` or `make bootstrap-lakebase` as
+the schema owner.
 
 ### After the code is live
 
@@ -136,6 +160,8 @@ starts at the first Detect run on 0.10.0.
   `GET /settings/diagnostics/readiness`. HTTP 200 liveness is unchanged.
 - Non-browser clients posting to internal web routes need `/api/v1/` or
   `/graphql/` (CSRF).
+- **MCP serves published contexts only** in 0.10.0; verify that contexts
+  expected by MCP clients have a `PUBLISHED` version.
 
 ## Post-upgrade verification
 
@@ -151,10 +177,11 @@ starts at the first Detect run on 0.10.0.
 
 2. Resource bindings (SQL warehouse, postgres) unchanged.
 3. `https://<UI_APP_URL>/healthz`.
-3a. `community_runs` and `pattern_runs` exist (query under
-   [Registry changes in 0.10.0](#registry-changes-in-0100)).
-4. Open an existing domain. Confirm MCP policy still loads, then a read-only
-   MCP tool. UC reads should fail closed for users without table grants.
+4. All 4 `domain_versions` serve columns and all 6 new tables exist (queries
+   under [Registry changes in 0.10.0](#registry-changes-in-0100)).
+5. Open an existing context. Confirm it loads cleanly (no `column
+   v.serve_backend does not exist` error), MCP policy still loads, and a
+   read-only MCP tool succeeds.
 
 ## Rollback
 
@@ -163,11 +190,17 @@ starts at the first Detect run on 0.10.0.
 3. Redeploy with the same app names (`scripts/update-deployed-app.sh` or
    `make deploy`).
 
+The 0.10.0 additive columns and tables are backwards-compatible with 0.9.x.
 Restore the database dump only if registry data was damaged for a reason
 unrelated to this upgrade.
 
 ## Troubleshooting
 
+- **`Failed to load context from registry` / `column v.serve_backend does not exist`:**
+  the `domain_versions` serve-state columns were not yet added (the app SP
+  cannot `ALTER TABLE` on human-owned tables). Run
+  `scripts/migrations/upgrade_0.9_to_0.10.sql` or `make bootstrap-lakebase` as
+  the schema/table owner.
 - **New apps (`ontobricks-10x`):** restore `deploy.config.sh.pre-0.10` (or set
   `DEFAULT_INSTANCE_ID` to the live suffix) and redeploy. Leave accidental 10x
   apps stopped if unused.
@@ -175,12 +208,10 @@ unrelated to this upgrade.
   UC grants (OBO). The app SP grant is not enough for reads.
 - **Broken SWRL API clients:** retarget to `/ontology/if-then/*` and the
   `if_then` inference field/phase.
-- **`must be owner of table …`:** run bootstrap as the schema owner, or let
-  the app SP perform ownership-aware DDL.
-- **Community or Pattern runs tab is empty after the upgrade:** check that
-  `community_runs` and `pattern_runs` exist (see
-  [Registry changes in 0.10.0](#registry-changes-in-0100)). If not, run
-  `make bootstrap-lakebase` as the schema owner, then run a Detect task. Runs
-  before the upgrade are not recorded.
+- **`must be owner of table …`:** run `upgrade_0.9_to_0.10.sql` /
+  `make bootstrap-lakebase` as the schema/table owner.
+- **Community or Pattern runs tab is empty after the upgrade:** verify
+  `community_runs` and `pattern_runs` exist and run a Detect task. Runs before
+  the upgrade are not backfilled.
 - **MCP cannot reach the UI:** redeploy once the UI URL is available so
   `ONTOBRICKS_URL` is rewritten into the MCP `app.yaml`.

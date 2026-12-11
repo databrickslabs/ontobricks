@@ -22,6 +22,8 @@ UPDATE_SCRIPT = ROOT / "scripts" / "update-deployed-app.sh"
 def test_registry_migration_expectations_cover_bootstrap_ddl() -> None:
     """Keep preflight objects aligned with bootstrap-lakebase-perms Step 2b."""
     assert ("domain_versions", "status") in EXPECTED_COLUMNS
+    for col in ("serve_backend", "serve_status", "last_served", "serve_error"):
+        assert ("domain_versions", col) in EXPECTED_COLUMNS
     assert ("domains", "review_quorum") in EXPECTED_COLUMNS
     assert ("domains", "mcp_policy") in EXPECTED_COLUMNS
     assert ("schedules", "task_type") in EXPECTED_COLUMNS

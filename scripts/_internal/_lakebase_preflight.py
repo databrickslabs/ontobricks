@@ -25,6 +25,11 @@ from typing import Any
 # upgrade_0.7_to_0.8.sql scripts.
 EXPECTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("domain_versions", "status"),
+    # v0.10.0 Lakehouse build + Serve-on-Publish state columns.
+    ("domain_versions", "serve_backend"),
+    ("domain_versions", "serve_status"),
+    ("domain_versions", "last_served"),
+    ("domain_versions", "serve_error"),
     ("domains", "review_quorum"),
     # v0.8 per-domain MCP policy (see upgrade_0.7_to_0.8.sql).
     ("domains", "mcp_policy"),

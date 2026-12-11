@@ -408,6 +408,13 @@ ALTER TABLE "${SCHEMA}".domain_versions
 CREATE INDEX IF NOT EXISTS idx_domain_versions_status
     ON "${SCHEMA}".domain_versions(domain_id, status);
 
+-- domain_versions serve-state columns (v0.10.0 Lakehouse build + Serve-on-Publish)
+ALTER TABLE "${SCHEMA}".domain_versions
+    ADD COLUMN IF NOT EXISTS serve_backend text NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS serve_status text NOT NULL DEFAULT 'not_served',
+    ADD COLUMN IF NOT EXISTS last_served text NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS serve_error text NOT NULL DEFAULT '';
+
 -- domains.review_quorum (per-domain sign-off quorum added after initial release)
 ALTER TABLE "${SCHEMA}".domains
     ADD COLUMN IF NOT EXISTS review_quorum integer NOT NULL DEFAULT 1;
