@@ -629,6 +629,31 @@
                 'Publishing unlocks once ' + d.quorum +
                 ' sign-off(s) are collected.</div>');
         }
+        if ((d.status === 'PUBLISHED' || d.status === 'IN-REVIEW') &&
+            a.reopen_blocked_reason) {
+            const consumers = Array.isArray(d.shared_entity_consumers)
+                ? d.shared_entity_consumers
+                : [];
+            const itemsHtml = consumers.length
+                ? '<ul class="mb-1 mt-1 ps-3">' + consumers.map((c) => {
+                    const ctx = c.consumer_version
+                        ? c.consumer_domain + ' v' + c.consumer_version
+                        : (c.consumer_domain || '');
+                    return '<li><strong>' + escapeHtml(c.entity || '') +
+                        '</strong> &mdash; used as virtual entity in <strong>' +
+                        escapeHtml(ctx) + '</strong></li>';
+                }).join('') + '</ul>'
+                : '';
+            notes.push(
+                '<div class="alert alert-warning small mb-0 py-2" id="reviewReopenBlockedNote">' +
+                '<div class="fw-semibold mb-1">' +
+                '<i class="bi bi-lock-fill me-1"></i>' +
+                'Back to Draft is disabled (even for administrators)</div>' +
+                '<div>' + escapeHtml(a.reopen_blocked_reason) + '</div>' +
+                itemsHtml +
+                '</div>'
+            );
+        }
         return notes;
     }
 

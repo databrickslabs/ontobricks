@@ -235,6 +235,13 @@
     min-height: 0;
 }
 
+#bridgesCanvasFilter {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 2;
+}
+
 #bridgesCanvasTools {
     position: absolute;
     top: 0.5rem;
@@ -243,13 +250,22 @@
 }
 
 /* Opaque so the diagram never shows through the buttons */
+#bridgesCanvasFilter .btn,
 #bridgesCanvasTools .btn {
     background: #ffffff;
 }
 
+#bridgesCanvasFilter .btn:hover,
+#bridgesCanvasFilter .btn:focus-visible,
 #bridgesCanvasTools .btn:hover,
 #bridgesCanvasTools .btn:focus-visible {
     background: var(--bs-secondary-bg, #e9ecef);
+}
+
+#bridgesCanvasFilter .btn.active {
+    background: var(--bs-primary, #0d6efd);
+    border-color: var(--bs-primary, #0d6efd);
+    color: #ffffff;
 }
 
 #bridgesGraph {

@@ -67,6 +67,14 @@
                             <i class="bi bi-arrows-angle-expand" aria-hidden="true"></i>
                         </button>
                     </div>
+                    <!-- Top left of the canvas: toggle unpublished contexts (hidden by default). -->
+                    <div id="bridgesCanvasFilter" class="btn-group btn-group-sm" role="group" aria-label="Canvas filter">
+                        <button type="button" class="btn btn-outline-secondary" id="btnToggleUnpublishedContexts"
+                                aria-pressed="false"
+                                title="Show or hide unpublished contexts (DRAFT / IN-REVIEW)">
+                            <i class="bi bi-eye-slash me-1" aria-hidden="true"></i><span id="btnToggleUnpublishedLabel">View unpublished</span>
+                        </button>
+                    </div>
                 </div>
                 <div id="bridgesResizeHandle" class="bridges-resize-handle" role="separator"
                      aria-orientation="horizontal" tabindex="0"

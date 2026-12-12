@@ -458,3 +458,14 @@ def test_missing_context_bubbles_are_flagged_and_not_clickable():
     label = label[:label.index("const count = domain.entities.length")]
     assert "domain.missing ? '' : ' clickable'" in label
     assert ".bridges-domain-group.missing" in _read(_REGISTRY_CSS)
+
+
+def test_unpublished_toggle_label_follows_its_state():
+    """Hidden by default: the button offers "View unpublished"; shown: "View all"."""
+    partial = _read(_PARTIAL)
+    js = _read(_REGISTRY_JS)
+    assert 'id="btnToggleUnpublishedLabel">View unpublished<' in partial
+    handler = js[js.index("getElementById('btnToggleUnpublishedContexts')?.addEventListener"):]
+    handler = handler[:handler.index("// --- Layout")]
+    assert "getElementById('btnToggleUnpublishedLabel')" in handler
+    assert "bridgesShowUnpublished ? 'View all' : 'View unpublished'" in handler

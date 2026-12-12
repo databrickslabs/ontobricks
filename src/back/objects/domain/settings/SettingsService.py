@@ -386,12 +386,10 @@ class SettingsService:
 
 
     @staticmethod
-    def list_registry_bridges_result(
-        session_mgr: SessionManager, settings: Settings
-    ) -> Dict[str, Any]:
+    def list_registry_bridges_result(*args, **kwargs) -> Dict[str, Any]:
         from back.objects.domain.settings.RegistryDomainSettings import RegistryDomainSettings
 
-        return RegistryDomainSettings.list_registry_bridges_result(session_mgr, settings)
+        return RegistryDomainSettings.list_registry_bridges_result(*args, **kwargs)
 
 
     @staticmethod

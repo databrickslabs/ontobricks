@@ -47,7 +47,10 @@ from back.objects.registry.registry_cache import (
     set_cached_published_domain,
     invalidate_registry_cache,
 )
-from back.objects.registry.ontology_links import extract_domain_links
+from back.objects.registry.ontology_links import (
+    extract_domain_links,
+    restrict_to_published,
+)
 from back.objects.registry.PublishExclusivity import PublishExclusivity
 from back.objects.registry.mcp_domains import list_mcp_domain_entries
 from back.objects.registry.RegistryCfg import RegistryCfg
@@ -982,11 +985,17 @@ class RegistryService:
     # -- bridge aggregation ---------------------------------------------
 
     def list_all_bridges(
-        self, domains: Optional[Sequence[str]] = None
+        self,
+        domains: Optional[Sequence[str]] = None,
+        *,
+        published_only: bool = False,
     ) -> Tuple[bool, List[Dict[str, Any]], str]:
         """Collect the bridges and virtual links of the domains in the registry.
 
         *domains* limits the read to those folders (default: every domain).
+        When *published_only* is True, only bridges and virtual links between
+        PUBLISHED contexts are kept (unpublished contexts remain listed with
+        empty link lists).
 
         Reads the latest PUBLISHED ontology of every domain (numeric-latest
         for a never-published one) in one store call
@@ -1007,17 +1016,24 @@ class RegistryService:
         if not ok:
             return False, [], msg
 
-        entries = (
-            self._domain_links_entry(
-                row["name"],
-                row["ontology"],
-                row.get("graph_backend", ""),
-                row.get("version", ""),
-            )
+        entries = [
+            e
             for row in sorted(rows, key=lambda r: r["name"])
             if not row["name"].startswith(".")
-        )
-        return True, [e for e in entries if e is not None], ""
+            and (
+                e := self._domain_links_entry(
+                    row["name"],
+                    row["ontology"],
+                    row.get("graph_backend", ""),
+                    row.get("version", ""),
+                    row.get("status", ""),
+                )
+            )
+            is not None
+        ]
+        if published_only:
+            restrict_to_published(entries)
+        return True, entries, ""
 
     @staticmethod
     def _domain_links_entry(
@@ -1025,6 +1041,7 @@ class RegistryService:
         ontology: Dict[str, Any],
         graph_backend: str = "",
         version: str = "",
+        status: str = "",
     ) -> Optional[Dict[str, Any]]:
         """Bridges and virtual links of one domain (``None`` if unreadable)."""
         from back.core.graphdb.GraphDBFactory import normalize_graph_backend
@@ -1034,6 +1051,7 @@ class RegistryService:
             return {
                 "name": name,
                 "version": version,
+                "status": status,
                 "base_uri": ontology.get("base_uri", ""),
                 "graph_backend": normalize_graph_backend(graph_backend),
                 "bridges": bridges,

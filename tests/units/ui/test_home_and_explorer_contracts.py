@@ -157,7 +157,7 @@ def test_home_bridges_card_shows_a_brand_spinner_while_loading():
     body = body[:body.index("document.getElementById('btnInitRegistry')")]
     assert "getElementById('bridgesLoading')" in js
     # The spinner is shown before the request and hidden on every exit path.
-    assert body.index("_setBridgesLoading(true)") < body.index("fetch('/settings/registry/bridges'")
+    assert body.index("_setBridgesLoading(true)") < body.index("fetch('/settings/registry/bridges")
     assert body.count("_setBridgesLoading(false)") >= 4
     assert "homeCountBridges" not in js
 

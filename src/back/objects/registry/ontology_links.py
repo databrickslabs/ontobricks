@@ -50,3 +50,22 @@ def extract_domain_links(
                 }
             )
     return bridges, virtual_links
+
+
+def restrict_to_published(entries: List[Dict[str, Any]]) -> None:
+    """Keep only the links between PUBLISHED contexts, in place.
+
+    *entries* are the per-domain dicts built by ``RegistryService`` (``name``,
+    ``status``, ``bridges``, ``virtual_links``). Unpublished contexts keep their
+    entry but lose every link; a link to an unpublished target/source is dropped.
+    """
+    published = {e["name"] for e in entries if e.get("status") == "PUBLISHED"}
+    for e in entries:
+        if e["name"] not in published:
+            e["bridges"] = []
+            e["virtual_links"] = []
+            continue
+        e["bridges"] = [b for b in e["bridges"] if b.get("target_domain") in published]
+        e["virtual_links"] = [
+            v for v in e["virtual_links"] if v.get("source_domain") in published
+        ]

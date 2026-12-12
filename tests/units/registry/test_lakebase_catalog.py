@@ -152,9 +152,9 @@ def test_list_latest_ontologies_reads_every_domain_in_one_statement(fake_psycopg
 
     assert (ok, err) == (True, "")
     assert rows == [
-        {"name": "acme", "version": "", "graph_backend": "databricks",
+        {"name": "acme", "version": "", "status": "", "graph_backend": "databricks",
          "ontology": {"base_uri": "http://acme/", "classes": [{"name": "C"}]}},
-        {"name": "empty", "version": "", "graph_backend": "lakebase",
+        {"name": "empty", "version": "", "status": "", "graph_backend": "lakebase",
          "ontology": {"base_uri": "", "classes": []}},
     ]
     assert len(db.calls) == 1, "one round trip for the whole registry"

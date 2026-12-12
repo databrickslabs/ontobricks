@@ -12,7 +12,13 @@ from contextlib import nullcontext
 from typing import Any, Dict
 
 from back.core.databricks.request_identity import get_request_identity
-from back.core.errors import InfrastructureError, NotFoundError, OntoBricksError, ValidationError
+from back.core.errors import (
+    ConflictError,
+    InfrastructureError,
+    NotFoundError,
+    OntoBricksError,
+    ValidationError,
+)
 from shared.config.settings import Settings
 from back.core.logging import get_logger
 from back.objects.registry.PublishExclusivity import PublishExclusivity
@@ -104,7 +110,10 @@ class RegistryDomainSettings:
 
     @staticmethod
     def list_registry_bridges_result(
-        session_mgr: SessionManager, settings: Settings
+        session_mgr: SessionManager,
+        settings: Settings,
+        *,
+        published_only: bool = False,
     ) -> Dict[str, Any]:
         """Return all bridges across every domain in the registry."""
         try:
@@ -113,7 +122,11 @@ class RegistryDomainSettings:
             if not svc.cfg.is_configured:
                 raise ValidationError("Registry not configured")
 
-            ok, result, msg = svc.list_all_bridges()
+            ok, result, msg = (
+                svc.list_all_bridges(published_only=True)
+                if published_only
+                else svc.list_all_bridges()
+            )
             if not ok:
                 raise InfrastructureError("Failed to list registry bridges", detail=msg)
             return {"success": True, "domains": result}
@@ -427,13 +440,12 @@ class RegistryDomainSettings:
             )
 
             _ss.check_status_transition(
-                current_status,
-                new_status,
-                user_role=user_role,
-                user_domain_role=user_domain_role,
-                last_build=last_build,
-                has_ontology=has_ontology,
+                current_status, new_status, user_role=user_role,
+                user_domain_role=user_domain_role, last_build=last_build, has_ontology=has_ontology,
             )
+            if new_status == _ss.STATUS_DRAFT and current_status != _ss.STATUS_DRAFT:
+                from back.objects.registry.collab.shared_entity_guard import assert_reopen_allowed
+                assert_reopen_allowed(svc, domain_name, version)
 
             superseded = RegistryDomainSettings._superseded_by(
                 svc, domain_name, version, new_status

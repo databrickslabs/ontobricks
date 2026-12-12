@@ -679,6 +679,56 @@ class TestListAllBridgesVirtualLinks:
         assert [b["target_domain"] for b in result[0]["bridges"]] == ["crm"]
         assert [v["source_domain"] for v in result[0]["virtual_links"]] == ["sales"]
 
+    def test_published_only_keeps_links_only_between_published_contexts(self):
+        store = MagicMock()
+        store.list_latest_ontologies.return_value = (True, [
+            {
+                "name": "sales",
+                "status": "PUBLISHED",
+                "ontology": {"base_uri": "http://sales#", "classes": [
+                    {
+                        "name": "Order", "uri": "u1",
+                        "bridges": [
+                            {"target_domain": "billing", "target_class_name": "Invoice", "target_class_uri": "u2", "label": "billed"},
+                            {"target_domain": "sandbox", "target_class_name": "Draft", "target_class_uri": "u3", "label": "draft"},
+                        ],
+                    },
+                    {
+                        "name": "Client", "uri": "u4", "reference": True,
+                        "importedFrom": {"domain": "billing", "uri": "u5"},
+                    },
+                    {
+                        "name": "Tmp", "uri": "u6", "reference": True,
+                        "importedFrom": {"domain": "sandbox", "uri": "u7"},
+                    },
+                ]},
+            },
+            {
+                "name": "billing",
+                "status": "PUBLISHED",
+                "ontology": {"base_uri": "http://billing#", "classes": []},
+            },
+            {
+                "name": "sandbox",
+                "status": "DRAFT",
+                "ontology": {"base_uri": "http://sandbox#", "classes": [
+                    {
+                        "name": "Draft", "uri": "u3", "reference": True,
+                        "importedFrom": {"domain": "sales", "uri": "u1"},
+                        "bridges": [{"target_domain": "sales", "target_class_name": "Order", "target_class_uri": "u1", "label": "from draft"}],
+                    },
+                ]},
+            },
+        ], "")
+        ok, result, _ = _make_svc(store=store).list_all_bridges(published_only=True)
+        assert ok is True
+        by_name = {d["name"]: d for d in result}
+        assert set(by_name) == {"sales", "billing", "sandbox"}
+        assert [b["target_domain"] for b in by_name["sales"]["bridges"]] == ["billing"]
+        assert [v["source_domain"] for v in by_name["sales"]["virtual_links"]] == ["billing"]
+        assert by_name["sandbox"]["bridges"] == []
+        assert by_name["sandbox"]["virtual_links"] == []
+
 
 class TestDeleteDomain:
     def test_delegates_to_store_and_volume(self):

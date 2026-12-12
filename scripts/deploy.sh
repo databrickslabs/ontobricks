@@ -867,6 +867,7 @@ _CRITICAL_SYNCED_FILES=(
     "src/back/objects/registry/collab/EditLockService.py"
     "src/back/objects/registry/collab/ReviewService.py"
     "src/back/objects/registry/collab/ServePublication.py"
+    "src/back/objects/registry/collab/shared_entity_guard.py"
     "src/back/objects/registry/ServeRun.py"
     "src/back/objects/digitaltwin/build/__init__.py"
 )

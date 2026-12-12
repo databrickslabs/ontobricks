@@ -1520,6 +1520,52 @@ document.addEventListener('DOMContentLoaded', function () {
         else svg.transition().duration(200).call(zoom.scaleBy, action === 'in' ? 1.3 : 1 / 1.3);
     });
 
+    // Show/hide unpublished contexts toggle at the top left of the canvas (hidden by default).
+    let bridgesShowUnpublished = false;
+
+    function _filteredBridgesDomains(domains) {
+        const list = domains || [];
+        if (bridgesShowUnpublished) return list;
+        return list.filter(d => !d.status || d.status === 'PUBLISHED');
+    }
+
+    function _updateBridgesSummary(visibleDomains) {
+        const summaryEl = document.getElementById('bridgesSummary');
+        if (!summaryEl) return;
+        const totalBridges = visibleDomains.reduce((sum, d) => sum + (d.bridges || []).length, 0);
+        const totalVirtual = visibleDomains.reduce((sum, d) => sum + (d.virtual_links || []).length, 0);
+        summaryEl.innerHTML = '<div class="bridges-summary-bar">' +
+            '<div class="summary-item"><i class="bi bi-globe text-secondary"></i> ' +
+                '<span class="summary-value">' + visibleDomains.length + '</span> context' + (visibleDomains.length !== 1 ? 's' : '') + '</div>' +
+            '<div class="summary-item"><i class="bi bi-signpost-split text-primary"></i> ' +
+                '<span class="summary-value">' + totalBridges + '</span> bridge' + (totalBridges !== 1 ? 's' : '') + '</div>' +
+            '<div class="summary-item"><i class="bi bi-box-arrow-up-right text-success"></i> ' +
+                '<span class="summary-value">' + totalVirtual + '</span> virtual link' + (totalVirtual !== 1 ? 's' : '') + '</div>' +
+        '</div>';
+        summaryEl.style.display = '';
+    }
+
+    document.getElementById('btnToggleUnpublishedContexts')?.addEventListener('click', () => {
+        bridgesShowUnpublished = !bridgesShowUnpublished;
+        const btn = document.getElementById('btnToggleUnpublishedContexts');
+        if (btn) {
+            btn.classList.toggle('active', bridgesShowUnpublished);
+            btn.setAttribute('aria-pressed', bridgesShowUnpublished ? 'true' : 'false');
+            const icon = btn.querySelector('i');
+            if (icon) {
+                icon.className = (bridgesShowUnpublished ? 'bi bi-eye' : 'bi bi-eye-slash') + ' me-1';
+            }
+            const label = document.getElementById('btnToggleUnpublishedLabel');
+            if (label) {
+                label.textContent = bridgesShowUnpublished ? 'View all' : 'View unpublished';
+            }
+        }
+        const visible = _filteredBridgesDomains(bridgesData);
+        bridgesGraphModel = window.RegistryBridgesModel.buildGraphModel(visible);
+        _updateBridgesSummary(visible);
+        if (bridgesGraphModel) _renderBridgesGraph(bridgesGraphModel);
+    });
+
     // --- Layout: linked contexts cluster, isolated ones stay clear of each other ---
 
     function _layoutContexts(groups, links, width, height) {
@@ -2067,7 +2113,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (summaryEl) summaryEl.style.display = 'none';
 
         try {
-            const resp = await fetch('/settings/registry/bridges', { credentials: 'same-origin' });
+            const resp = await fetch('/settings/registry/bridges?published_only=true', { credentials: 'same-origin' });
             const data = await resp.json();
 
             if (!data.success) {
@@ -2080,10 +2126,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const domains = data.domains || [];
             bridgesData = domains;
-            // Every context is drawn, with or without links.
-            bridgesGraphModel = window.RegistryBridgesModel.buildGraphModel(domains);
-            const totalBridges = domains.reduce((sum, d) => sum + (d.bridges || []).length, 0);
-            const totalVirtual = domains.reduce((sum, d) => sum + (d.virtual_links || []).length, 0);
+            const visibleDomains = _filteredBridgesDomains(domains);
+            bridgesGraphModel = window.RegistryBridgesModel.buildGraphModel(visibleDomains);
 
             if (domains.length === 0) {
                 _setBridgesLoading(false);
@@ -2098,17 +2142,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (toggle) toggle.style.display = '';
 
             // Populate shared summary bar (visible in both views)
-            if (summaryEl) {
-                summaryEl.innerHTML = '<div class="bridges-summary-bar">' +
-                    '<div class="summary-item"><i class="bi bi-globe text-secondary"></i> ' +
-                        '<span class="summary-value">' + domains.length + '</span> context' + (domains.length !== 1 ? 's' : '') + '</div>' +
-                    '<div class="summary-item"><i class="bi bi-signpost-split text-primary"></i> ' +
-                        '<span class="summary-value">' + totalBridges + '</span> bridge' + (totalBridges !== 1 ? 's' : '') + '</div>' +
-                    '<div class="summary-item"><i class="bi bi-box-arrow-up-right text-success"></i> ' +
-                        '<span class="summary-value">' + totalVirtual + '</span> virtual link' + (totalVirtual !== 1 ? 's' : '') + '</div>' +
-                '</div>';
-                summaryEl.style.display = '';
-            }
+            _updateBridgesSummary(visibleDomains);
 
             // Build table HTML
             let html = '';

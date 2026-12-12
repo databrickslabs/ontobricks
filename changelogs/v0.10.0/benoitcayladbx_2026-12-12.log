@@ -1,0 +1,179 @@
+## Home Context Ecosystem: show bridges and virtual links only between published contexts
+
+### Context
+The Home page Context ecosystem previously displayed bridges and virtual relationships
+from/to unpublished (`DRAFT` / `IN-REVIEW`) contexts as well. It should only show
+cross-context bridges and virtual relationships between `PUBLISHED` contexts, while
+keeping Ontology Studio's cross-context overview panel unaffected.
+
+### Changes
+1. `src/back/objects/registry/store/lakebase/Catalog.py` — included `v.status` in
+   `list_latest_ontologies` results.
+2. `src/back/objects/registry/RegistryService.py` — added `published_only: bool = False`
+   to `list_all_bridges` and exposed `status` on each domain entry; when `published_only`
+   is True, clears `bridges` and `virtual_links` on unpublished contexts and filters
+   remaining links to targets/sources that are also `PUBLISHED`.
+3. `src/back/objects/domain/settings/RegistryDomainSettings.py`,
+   `src/back/objects/domain/settings/SettingsService.py`,
+   `src/api/routers/internal/settings.py` — threaded `published_only: bool = Query(False)`
+   through `GET /settings/registry/bridges`.
+4. `src/front/static/registry/js/registry.js` — Home Context ecosystem now fetches
+   `/settings/registry/bridges?published_only=true`.
+5. `tests/units/registry/test_registry.py` — added
+   `test_published_only_keeps_links_only_between_published_contexts`.
+
+### Modified files
+- `src/back/objects/registry/store/lakebase/Catalog.py`
+- `src/back/objects/registry/RegistryService.py`
+- `src/back/objects/domain/settings/RegistryDomainSettings.py`
+- `src/back/objects/domain/settings/SettingsService.py`
+- `src/api/routers/internal/settings.py`
+- `src/front/static/registry/js/registry.js`
+- `tests/units/registry/test_registry.py`
+
+### Test result
+`uv run --frozen pytest tests/units/registry/test_registry.py tests/units/settings/test_settings_registry_domains.py tests/units/ui/test_home_context_ecosystem.py tests/units/dtwin/test_reference_bridge.py -q`: 152 passed, 0 failed.
+
+## Home Context Ecosystem: top-left toggle to show/hide unpublished contexts
+
+### Context
+Users viewing the Home Context ecosystem canvas should see only `PUBLISHED` contexts
+by default, with a quick toggle button in the top-left corner of the canvas to show or
+hide unpublished (`DRAFT` / `IN-REVIEW`) contexts.
+
+### Changes
+1. `src/front/templates/partials/registry/_registry_bridges.html` — added
+   `#bridgesCanvasFilter` with `#btnToggleUnpublishedContexts` (`aria-pressed="false"`)
+   at the top left of `.bridges-canvas-wrap`.
+2. `src/front/static/registry/css/registry.css` — positioned `#bridgesCanvasFilter` at
+   the top left (`top: 0.5rem; left: 0.5rem; z-index: 2`) with opaque white background
+   and active primary styling.
+3. `src/front/static/registry/js/registry.js` — added `bridgesShowUnpublished` (default
+   `false`), `_filteredBridgesDomains`, `_updateBridgesSummary`, and click handler on
+   `#btnToggleUnpublishedContexts` to toggle unpublished contexts and re-render the
+   canvas and summary bar.
+
+### Modified files
+- `src/front/templates/partials/registry/_registry_bridges.html`
+- `src/front/static/registry/css/registry.css`
+- `src/front/static/registry/js/registry.js`
+
+### Test result
+`uv run --frozen pytest tests/units/ui/test_home_context_ecosystem.py -q`: 33 passed, 0 failed.
+
+---
+
+## Publication Workflow: block Back to Draft when a context shares virtual entities
+
+### Context
+When a context shares at least one entity that is used as a virtual entity in another
+context, sending that version back to Draft would break or destabilize the referencing
+context(s). Back to Draft must therefore be prevented (even for administrators), and
+the Publication Workflow page must explain why it is disabled and what to do beforehand.
+
+### Changes
+1. `src/back/objects/registry/collab/shared_entity_guard.py` (new) — added
+   `find_virtual_entity_consumers`, `reopen_blocked_reason`, and
+   `assert_reopen_allowed` to detect cross-context virtual-entity references pointing at
+   a context version and build the remediation message.
+2. `src/back/objects/registry/collab/ReviewService.py` — `review_detail` now sets
+   `actions.can_reopen = False` (even for admins), exposes
+   `actions.reopen_blocked_reason` and `shared_entity_consumers`; `reopen` enforces
+   `assert_reopen_allowed` and raises `ConflictError`.
+3. `src/back/objects/domain/settings/RegistryDomainSettings.py` —
+   `set_registry_version_status_result` also enforces `assert_reopen_allowed` when
+   transitioning a non-Draft version back to `DRAFT`.
+4. `src/front/static/domain/js/domain-review.js` — renders a warning banner
+   (`#reviewReopenBlockedNote`) in the Publication Workflow Lifecycle card listing the
+   shared entities, referencing contexts, and the steps to take beforehand (unlink or
+   retarget the virtual entity in Ontology Studio).
+5. `tests/units/registry/test_reopen_blocked_shared_entity.py` (new) — unit tests for
+   consumer detection, `ReviewService.review_detail`, `ReviewService.reopen`,
+   `SettingsService.set_registry_version_status_result`, and the frontend contract.
+6. Architecture budget (`tests/units/architecture/test_size_budget.py`) brought back
+   within baseline after the `published_only` work pushed `RegistryService` and
+   `SettingsService` over it: the published-only filter moved into the pure helper
+   `restrict_to_published` (`src/back/objects/registry/ontology_links.py`), and the
+   `SettingsService.list_registry_bridges_result` delegator uses `*args, **kwargs` like
+   its neighbours.
+7. `scripts/deploy.sh` — added `shared_entity_guard.py` to `_CRITICAL_SYNCED_FILES`
+   (step 6b re-checks every `collab/` module).
+8. Stale test expectations updated for the `published_only` change:
+   `tests/units/registry/test_lakebase_catalog.py` (rows now carry `status`) and
+   `tests/units/ui/test_home_and_explorer_contracts.py` (Home fetches
+   `/settings/registry/bridges?published_only=true`).
+
+### Modified files
+- `src/back/objects/registry/collab/shared_entity_guard.py` (new)
+- `src/back/objects/registry/collab/ReviewService.py`
+- `src/back/objects/domain/settings/RegistryDomainSettings.py`
+- `src/back/objects/domain/settings/SettingsService.py`
+- `src/back/objects/registry/RegistryService.py`
+- `src/back/objects/registry/ontology_links.py`
+- `src/front/static/domain/js/domain-review.js`
+- `scripts/deploy.sh`
+- `tests/units/registry/test_reopen_blocked_shared_entity.py` (new)
+- `tests/units/registry/test_lakebase_catalog.py`
+- `tests/units/ui/test_home_and_explorer_contracts.py`
+
+### Test result
+- Full non-scenario suite: `uv run --frozen pytest -q -m "not scenario"` — 13,900 passed,
+  338 skipped, 0 failed (includes `tests/units/architecture`, `tests/units/api/test_help_api.py`).
+
+---
+
+## Deps: bump filelock to >=4.3.0 to clear 30 Dependabot alerts
+
+### Context
+GitHub Dependabot reported 30 open alerts (5 moderate, 25 low) on `filelock`, all
+transitive (via `torch`, `huggingface-hub`, `transformers`, `tokenizers`,
+`sentence-transformers` in the `pitfalls` extra and `cachecontrol[filecache]` via
+`pip-audit` in the dev group). They cover SoftFileLock / ReadWriteLock /
+StrictSoftFileLock races, planted-file and oplock stalls. Fixed in 4.3.0
+(GHSA-jcf5-mpj4-xfg8 and related). The previous 4.2.1 floor is superseded.
+
+### Changes
+1. `pyproject.toml` — raised the transitive constraint from `filelock>=4.2.1` to
+   `filelock>=4.3.0`; kept the advisory history in the comment.
+2. `uv.lock` — manifest specifier `filelock>=4.3.0` and the `filelock` package block
+   updated from 4.2.4 to 4.3.3 (public PyPI source and files.pythonhosted.org URLs;
+   sdist and wheel SHA-256 checked against the public CDN). No other package changed.
+
+### Modified files
+- `pyproject.toml`
+- `uv.lock`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"` — 13,896 passed, 338 skipped, 8 deselected,
+1 xfailed, 4 failed. The 4 failures are the same uncommitted in-progress items listed above
+(`test_help_api.py` deploy-bundle check, `test_size_budget.py` on `SettingsService` /
+`RegistryService`, `test_lakebase_catalog.py`, `test_home_and_explorer_contracts.py`);
+none of them relates to the filelock bump.
+
+---
+
+## Home ecosystem: context-dependent label on the unpublished toggle
+
+### Context
+The top-left toggle of the Home "Context ecosystem" canvas now reflects its state:
+the button describes what a click will show.
+
+### Changes
+1. `src/front/templates/partials/registry/_registry_bridges.html` — the button label is
+   a dedicated `<span id="btnToggleUnpublishedLabel">` (initially "View unpublished",
+   since unpublished contexts are hidden by default).
+2. `src/front/static/registry/js/registry.js` — the toggle handler sets the label to
+   "View all" when unpublished contexts are shown and back to "View unpublished" when
+   they are hidden.
+3. `tests/units/ui/test_home_context_ecosystem.py` — contract test
+   `test_unpublished_toggle_label_follows_its_state`.
+
+### Modified files
+- `src/front/templates/partials/registry/_registry_bridges.html`
+- `src/front/static/registry/js/registry.js`
+- `tests/units/ui/test_home_context_ecosystem.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/ui/test_home_context_ecosystem.py tests/units/ui/test_home_and_explorer_contracts.py` — 47 passed.

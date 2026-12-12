@@ -216,6 +216,11 @@ class ReviewService:
             already = email.lower() in {a.lower() for a in summary["approvers"]}
             quorum_met = summary["approvals"] >= quorum
             serve_fields = ServePublication.detail_fields(info, status, folder, version, is_builder)
+            from back.objects.registry.collab.shared_entity_guard import (
+                find_virtual_entity_consumers,
+                reopen_blocked_reason as _reopen_reason,
+            )
+            shared = find_virtual_entity_consumers(svc, folder, version) if status in (STATUS_IN_REVIEW, STATUS_PUBLISHED) else []
             return {
                 "success": True,
                 "domain": folder,
@@ -227,42 +232,23 @@ class ReviewService:
                 "approvals": summary["approvals"],
                 "approvers": summary["approvers"],
                 "quorum_met": quorum_met,
-                "publish_override": (
-                    status == STATUS_IN_REVIEW and is_admin and not quorum_met
-                ),
+                "publish_override": status == STATUS_IN_REVIEW and is_admin and not quorum_met,
                 "already_approved": already,
                 "events": events,
+                "shared_entity_consumers": shared,
                 "actions": {
-                    "can_submit": (
-                        status == STATUS_DRAFT
-                        and is_builder
-                        and can_submit_content
-                    ),
+                    "can_submit": status == STATUS_DRAFT and is_builder and can_submit_content,
                     "submit_blocked_reason": (
-                        ""
-                        if can_submit_content
-                        else (
-                            "Define an ontology first."
-                            if graphless
-                            else "This version has never been built. "
-                            "Run a Knowledge Graph build first."
+                        "" if can_submit_content else (
+                            "Define an ontology first." if graphless
+                            else "This version has never been built. Run a Knowledge Graph build first."
                         )
                     ),
-                    "can_approve": (
-                        status == STATUS_IN_REVIEW and is_member and not already
-                    ),
-                    "can_request_changes": (
-                        status == STATUS_IN_REVIEW and is_member
-                    ),
-                    "can_publish": (
-                        status == STATUS_IN_REVIEW
-                        and is_builder
-                        and (quorum_met or is_admin)
-                    ),
-                    "can_reopen": (
-                        status in (STATUS_IN_REVIEW, STATUS_PUBLISHED)
-                        and is_admin
-                    ),
+                    "can_approve": status == STATUS_IN_REVIEW and is_member and not already,
+                    "can_request_changes": status == STATUS_IN_REVIEW and is_member,
+                    "can_publish": status == STATUS_IN_REVIEW and is_builder and (quorum_met or is_admin),
+                    "can_reopen": status in (STATUS_IN_REVIEW, STATUS_PUBLISHED) and is_admin and not shared,
+                    "reopen_blocked_reason": _reopen_reason(shared),
                     "can_serve_refresh": serve_fields["can_serve_refresh"],
                 },
             }
@@ -572,6 +558,9 @@ class ReviewService:
             raise AuthorizationError("Only an administrator can reopen")
         if status not in (STATUS_IN_REVIEW, STATUS_PUBLISHED):
             raise ConflictError(f"Version is {status}, expected IN-REVIEW or PUBLISHED")
+
+        from back.objects.registry.collab.shared_entity_guard import assert_reopen_allowed
+        assert_reopen_allowed(svc, folder, version)
 
         ServePublication.on_reopen(svc, session_mgr, settings, folder, version, info, drop_served)
         ReviewService._set_status(svc, session_mgr, folder, version, STATUS_DRAFT)
