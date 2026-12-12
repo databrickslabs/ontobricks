@@ -30,3 +30,33 @@ Note: `uv lock --check` reports the lock as stale on both HEAD~1 and this commit
 local index is the internal proxy). This predates the change and was not touched.
 
 Tests: uv run --frozen pytest -q -m "not scenario" -> 9920 passed, 337 skipped, 8 deselected in 47.62s
+
+## Docs: update 0.9.5 Release Notes, README and docs hub for filelock bump & code-review fixes
+
+Context: After the global code-review fixes (`eabce1a7`) and the transitive
+`filelock>=4.3.0` bump (`598c777f`, `451d0b53`), `ReleaseNotes_V0.9.5.md` still
+stated "no dependency change" and did not list either change. Refreshed the
+release notes, root `README.md` and `docs/README.md`, and verified `/docs` and
+`/licenses/` for consistency.
+
+Changes:
+
+1. releases/ReleaseNotes_V0.9.5.md
+   Added the `filelock>=4.3.0` security floor (30 Dependabot alerts cleared) and
+   code-review hardening to Highlights, added a "Security and code quality"
+   section, and updated the intro and Upgrade notes to replace "no dependency
+   change".
+2. README.md
+   Added a bullet under "What's new in 0.9.5" for `filelock>=4.3.0` and the
+   code-review fixes.
+3. docs/README.md
+   Added a row under "What's new in 0.9.5" for the `filelock>=4.3.0` security
+   floor and code-review fixes.
+
+Modified files:
+- releases/ReleaseNotes_V0.9.5.md
+- README.md
+- docs/README.md
+- changelogs/v0.9.5/benoitcayladbx_2026-12-12.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" -> 9920 passed, 337 skipped, 8 deselected in 47.28s

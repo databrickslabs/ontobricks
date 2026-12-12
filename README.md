@@ -37,6 +37,7 @@
 - **Unity Catalog metadata is exact**: clustering and partition sections of `DESCRIBE` are no longer read as columns (#315).
 - **Failed global-config reads can't wipe saved settings**: when Lakebase compute is waking, failed reads serve the last good config, retry on cold start, and refuse saves whose own read failed (#313 / #319).
 - **`TaskManager` cleanup survives active-task bursts**: exceeding 100 concurrent active tasks no longer raises `IndexError` (#337).
+- **Security and code-quality hardening**: transitive `filelock` raised to `>=4.3.0` (`4.3.3` in `uv.lock`) to clear 30 Dependabot alerts, plus code-review fixes (MCP `ContextVar` default, SQL test `warehouse_id` logging, closure bindings).
 
 Full details are in the [Release Notes](releases/ReleaseNotes_V0.9.5.md). Product direction: [Roadmap December 2026](releases/Roadmap_2026-12.md).
 

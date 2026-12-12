@@ -9,9 +9,9 @@ This release is a patch on v0.9.4. It hardens the app on Lakebase Autoscaling
 graph schema, resilient global-config reads while compute wakes), stops the Cohort
 Builder from taking the app down, prevents `TaskManager` cleanup from crashing
 under bursts of active tasks, fixes Graph Chat for users with non-ASCII display
-names, and closes several smaller gaps in deploy, Unity Catalog metadata and
-Explorer search. No registry schema migration, no dependency change and no
-breaking MCP tool names.
+names, closes several smaller gaps in deploy, Unity Catalog metadata and
+Explorer search, and hardens dependencies (`filelock>=4.3.0`) and internal code
+quality. No registry schema migration and no breaking MCP tool names.
 
 ---
 
@@ -70,6 +70,11 @@ breaking MCP tool names.
   than 100 tasks were concurrently `PENDING`/`RUNNING`, `_cleanup_old_tasks` drained
   its candidate list and raised `IndexError: pop from empty list` on every new task.
   ([#337](https://github.com/databrickslabs/ontobricks/pull/337))
+- **Security floor and code-review hardening** — raised the transitive `filelock`
+  floor to `>=4.3.0` (`4.3.3` in `uv.lock`) to clear 30 open Dependabot alerts, and
+  resolved code-review findings (MCP HTTP client `ContextVar` mutable default,
+  `test_sql_query` `warehouse_id` logging, closure loop-variable bindings, forward
+  references and unused locals).
 
 ---
 
@@ -177,6 +182,20 @@ columns as missing descriptions.
   so active tasks are never evicted and bursts above `_max_tasks` do not raise
   `IndexError`.
 
+## Security and code quality
+
+- **Transitive `filelock>=4.3.0` (`4.3.3` in `uv.lock`).** Clears 30 open Dependabot
+  alerts (5 moderate, 25 low; GHSA-jcf5-mpj4-xfg8 and related, plus GHSA-386w-3w6q-9c53)
+  affecting `SoftFileLock` / `ReadWriteLock` / `StrictSoftFileLock` via `torch`,
+  `huggingface-hub` (`pitfalls` extra) and `pip-audit` (`cachecontrol`, dev group).
+  `filelock` is not imported directly in `src/`.
+- **Global code-review fixes.** Replaced a mutable `ContextVar` default in
+  `src/mcp-server/server/http_client.py`, fixed `test_sql_query` in
+  `src/api/routers/internal/mapping.py` so errors log the actual `warehouse_id`
+  instead of `"?"`, bound loop variables in closures (`IofImportService.py`,
+  `Mapping.py`), added missing `TYPE_CHECKING` imports (`Ontology.py`,
+  `DomainSession.py`), and removed seven unused locals.
+
 ---
 
 ## Documentation
@@ -188,7 +207,8 @@ variables), `README.md`, `docs/README.md`.
 
 ## Upgrade notes
 
-- No configuration change required, no registry schema migration, no dependency change.
+- No configuration change required and no registry schema migration. One transitive
+  dependency security floor was raised: `filelock>=4.3.0` (`4.3.3` in `uv.lock`).
 - **Deploy.** Run `make deploy` to pick up the new pre-start permission step. Use
   `--no-bootstrap` only if you restore the app permissions another way.
 - **Lakebase.** If a Build now fails with the new schema-privilege error, the app role
