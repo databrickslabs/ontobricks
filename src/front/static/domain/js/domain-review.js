@@ -93,6 +93,7 @@
         const ready = document.getElementById('reviewReadiness');
         const team = document.getElementById('reviewTeam');
         const timeline = document.getElementById('reviewTimelineSlot');
+        const ext = document.getElementById('reviewExternalContextsSlot');
         clearReviewActions();
         if (life) {
             life.innerHTML =
@@ -104,6 +105,7 @@
         if (ready) ready.innerHTML = slotSpinner('Checking…');
         if (team) team.innerHTML = slotSpinner('Loading members…');
         if (timeline) timeline.innerHTML = slotSpinner('Loading audit trail…');
+        if (ext) ext.innerHTML = slotSpinner('Checking external contexts…');
     }
 
     function clearReviewActions() {
@@ -179,11 +181,13 @@
         const ready = document.getElementById('reviewReadiness');
         const team = document.getElementById('reviewTeam');
         const timeline = document.getElementById('reviewTimelineSlot');
+        const ext = document.getElementById('reviewExternalContextsSlot');
         clearReviewActions();
         if (life) life.innerHTML = msg;
         if (ready) ready.innerHTML = '<div class="text-muted small">Unavailable until the context is saved.</div>';
         if (team) team.innerHTML = '<div class="text-muted small">Unavailable until the context is saved.</div>';
         if (timeline) timeline.innerHTML = '<div class="text-muted small">No activity yet.</div>';
+        if (ext) ext.innerHTML = '<div class="text-muted small">Unavailable until the context is saved.</div>';
     }
 
     async function loadReviewDetail() {
@@ -212,6 +216,7 @@
         renderReviewActions(d);
         if (life) life.innerHTML = lifecycleDiagram(d);
         if (timeline) timeline.innerHTML = timelineContent(d);
+        renderExternalContexts(d);
         wireActions(d);
         if (window.ReviewServe) {
             ReviewServe.render(d, {
@@ -221,6 +226,57 @@
                 settle: () => window.location.reload(),
             });
         }
+    }
+
+    function renderExternalContexts(d) {
+        const slot = document.getElementById('reviewExternalContextsSlot');
+        if (!slot) return;
+        const deps = Array.isArray(d.virtual_entity_dependencies)
+            ? d.virtual_entity_dependencies
+            : [];
+        if (!deps.length) {
+            slot.innerHTML =
+                '<div class="text-muted small">' +
+                '<i class="bi bi-check-circle me-1"></i>' +
+                'No external contexts referenced via virtual entities in this version.' +
+                '</div>';
+            return;
+        }
+        const groups = new Map();
+        deps.forEach((dep) => {
+            const key = (dep.source_domain || '') + '::' + (dep.source_version || '');
+            if (!groups.has(key)) {
+                groups.set(key, {
+                    source_domain: dep.source_domain || '',
+                    source_version: dep.source_version || '',
+                    status: dep.status || 'UNKNOWN',
+                    is_published: !!dep.is_published,
+                    entities: [],
+                });
+            }
+            if (dep.entity) groups.get(key).entities.push(dep.entity);
+        });
+        const rows = Array.from(groups.values()).map((g) => {
+            const ctxLabel = g.source_version
+                ? escapeHtml(g.source_domain) + ' <span class="text-muted">v' + escapeHtml(g.source_version) + '</span>'
+                : escapeHtml(g.source_domain);
+            const badge = g.is_published
+                ? '<span class="badge border bg-success-subtle text-success-emphasis border-success">' +
+                  '<i class="bi bi-check-circle-fill me-1"></i>Published</span>'
+                : '<span class="badge border bg-danger-subtle text-danger-emphasis border-danger">' +
+                  '<i class="bi bi-exclamation-triangle-fill me-1"></i>' +
+                  escapeHtml(g.status) + ' (Not published)</span>';
+            const entitiesHtml = g.entities.length
+                ? '<div class="text-muted small mt-1">Virtual entities: ' +
+                  g.entities.map((e) => '<code>' + escapeHtml(e) + '</code>').join(', ') +
+                  '</div>'
+                : '';
+            return '<div class="d-flex justify-content-between align-items-start gap-2 py-2 border-bottom">' +
+                '<div><div class="fw-medium small">' + ctxLabel + '</div>' + entitiesHtml + '</div>' +
+                '<div class="flex-shrink-0">' + badge + '</div>' +
+                '</div>';
+        }).join('');
+        slot.innerHTML = '<div class="review-external-contexts-list">' + rows + '</div>';
     }
 
     /* ── Header actions (primary CTA sits right-most, above the tabs) ── */
@@ -656,10 +712,37 @@
                 'Admin override: only ' + d.approvals + ' of ' + d.quorum +
                 ' sign-off(s) collected. Publishing will bypass the quorum.</div>');
         }
-        if (d.status === 'IN-REVIEW' && !a.can_publish && !d.quorum_met) {
+        if (d.status === 'IN-REVIEW' && !a.can_publish && !d.quorum_met && !a.publish_blocked_reason) {
             notes.push('<div class="text-muted small">' +
                 'Publishing unlocks once ' + d.quorum +
                 ' sign-off(s) are collected.</div>');
+        }
+        if ((d.status === 'IN-REVIEW' || d.status === 'DRAFT') && a.publish_blocked_reason) {
+            const unpublished = (d.virtual_entity_dependencies || []).filter((x) => !x.is_published);
+            const itemsHtml = unpublished.length
+                ? '<ul class="mb-1 mt-1 ps-3">' + unpublished.map((u) => {
+                    const ctx = u.source_version
+                        ? u.source_domain + ' v' + u.source_version
+                        : (u.source_domain || '');
+                    const st = u.status || 'UNPUBLISHED';
+                    return '<li><strong>' + escapeHtml(u.entity || '') +
+                        '</strong> &mdash; from <strong>' + escapeHtml(ctx) +
+                        '</strong> (' + escapeHtml(st) + ')</li>';
+                }).join('') + '</ul>'
+                : '';
+            const alertCls = d.status === 'IN-REVIEW' ? 'alert-danger' : 'alert-warning';
+            const heading = d.status === 'IN-REVIEW'
+                ? 'Publishing is blocked &mdash; unpublished external context(s)'
+                : 'Unpublished external context(s) &mdash; will block publishing';
+            notes.push(
+                '<div class="alert ' + alertCls + ' small mb-0 py-2" id="reviewPublishBlockedNote">' +
+                '<div class="fw-semibold mb-1">' +
+                '<i class="bi bi-exclamation-octagon-fill me-1"></i>' +
+                heading + '</div>' +
+                '<div>' + escapeHtml(a.publish_blocked_reason) + '</div>' +
+                itemsHtml +
+                '</div>'
+            );
         }
         if ((d.status === 'PUBLISHED' || d.status === 'IN-REVIEW') &&
             a.reopen_blocked_reason) {

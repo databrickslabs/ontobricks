@@ -901,3 +901,28 @@ The Consistency checks card still displayed "Knowledge Graph built" instead of p
 ### Test result
 `node --check src/front/static/domain/js/domain-review.js` — OK.
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_purge_inferences_ui.py tests/units/registry/test_review_service.py` — 88 passed.
+
+## Context Publication Workflow: block publishing on unpublished virtual entity contexts
+
+### Context
+Publishing a context version must require every virtual entity (reference class) to belong to a `PUBLISHED` version of its external context. On `/domain/?section=review&tab=workflow`, users must see all referenced external contexts with their publication status and a clear blocking message when any referenced version is not published.
+
+### Changes
+1. `src/back/objects/registry/collab/shared_entity_guard.py` — added `find_virtual_entity_dependencies()`, `publish_blocked_virtual_reason()`, and `assert_publish_virtual_entities_allowed()` to resolve the publication status of every external context version referenced by non-excluded virtual entities and raise `ConflictError` when any is unpublished.
+2. `src/back/objects/registry/collab/ReviewService.py` — exposed `virtual_entity_dependencies` and `actions.publish_blocked_reason` in `review_detail()`, gated `actions.can_publish` on all external context versions being `PUBLISHED`, and enforced `assert_publish_virtual_entities_allowed()` in `publish()` (moved `shared_entity_guard` imports to module level to stay within the class size budget).
+3. `src/front/templates/partials/domain/_domain_review.html` — added the "External Contexts (Virtual Entities)" card (`#reviewExternalContextsCard` / `#reviewExternalContextsSlot`) to the Workflow tab.
+4. `src/front/static/domain/js/domain-review.js` — added `renderExternalContexts()` to list all referenced external contexts with their virtual entities and Published / Not published badges, and added `#reviewPublishBlockedNote` in `actionNotes()` when publishing is blocked by unpublished external context versions.
+5. `tests/units/registry/test_publish_blocked_virtual_entity.py` — added unit and frontend contract tests for virtual entity dependency detection, `ReviewService.review_detail()` / `ReviewService.publish()` gating, and Workflow UI elements.
+
+### Modified files
+- `src/back/objects/registry/collab/shared_entity_guard.py`
+- `src/back/objects/registry/collab/ReviewService.py`
+- `src/front/templates/partials/domain/_domain_review.html`
+- `src/front/static/domain/js/domain-review.js`
+- `tests/units/registry/test_publish_blocked_virtual_entity.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-review.js` — OK.
+`uv run --frozen pytest -q tests/units/architecture/ tests/units/registry/test_publish_blocked_virtual_entity.py tests/units/registry/test_reopen_blocked_shared_entity.py tests/units/registry/test_review_service.py` — 99 passed.
+`uv run --frozen pytest -q -m "not scenario"` — 13,930 passed (prior to moving imports in `ReviewService.py` to fix the 804 LOC size budget failure; `test_size_budget.py` subsequently passed).

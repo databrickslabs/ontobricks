@@ -48,6 +48,14 @@ from back.objects.registry.PermissionService import (
     role_level,
 )
 from back.objects.registry.collab.ServePublication import ServePublication
+from back.objects.registry.collab.shared_entity_guard import (
+    assert_publish_virtual_entities_allowed,
+    assert_reopen_allowed,
+    find_virtual_entity_consumers,
+    find_virtual_entity_dependencies,
+    publish_blocked_virtual_reason,
+    reopen_blocked_reason,
+)
 from back.objects.registry.registry_cache import invalidate_registry_cache
 from back.objects.registry.version_lifecycle import (
     STATUS_DRAFT,
@@ -216,11 +224,9 @@ class ReviewService:
             already = email.lower() in {a.lower() for a in summary["approvers"]}
             quorum_met = summary["approvals"] >= quorum
             serve_fields = ServePublication.detail_fields(info, status, folder, version, is_builder)
-            from back.objects.registry.collab.shared_entity_guard import (
-                find_virtual_entity_consumers,
-                reopen_blocked_reason as _reopen_reason,
-            )
             shared = find_virtual_entity_consumers(svc, folder, version) if status in (STATUS_IN_REVIEW, STATUS_PUBLISHED) else []
+            virtual_deps = find_virtual_entity_dependencies(svc, data, version)
+            publish_virtual_reason = publish_blocked_virtual_reason(virtual_deps)
             return {
                 "success": True,
                 "domain": folder,
@@ -236,6 +242,7 @@ class ReviewService:
                 "already_approved": already,
                 "events": events,
                 "shared_entity_consumers": shared,
+                "virtual_entity_dependencies": virtual_deps,
                 "actions": {
                     "can_submit": status == STATUS_DRAFT and is_builder and can_submit_content,
                     "submit_blocked_reason": (
@@ -246,9 +253,15 @@ class ReviewService:
                     ),
                     "can_approve": status == STATUS_IN_REVIEW and is_member and not already,
                     "can_request_changes": status == STATUS_IN_REVIEW and is_member,
-                    "can_publish": status == STATUS_IN_REVIEW and is_builder and (quorum_met or is_admin),
+                    "can_publish": (
+                        status == STATUS_IN_REVIEW
+                        and is_builder
+                        and (quorum_met or is_admin)
+                        and not publish_virtual_reason
+                    ),
+                    "publish_blocked_reason": publish_virtual_reason,
                     "can_reopen": status in (STATUS_IN_REVIEW, STATUS_PUBLISHED) and is_admin and not shared,
-                    "reopen_blocked_reason": _reopen_reason(shared),
+                    "reopen_blocked_reason": reopen_blocked_reason(shared),
                     "can_serve_refresh": serve_fields["can_serve_refresh"],
                 },
             }
@@ -505,6 +518,8 @@ class ReviewService:
                 f"required sign-offs collected"
             )
 
+        assert_publish_virtual_entities_allowed(svc, data, version)
+
         return ServePublication.publish(
             request, session_mgr, settings, svc, data, folder, version,
             comment=comment,
@@ -559,7 +574,6 @@ class ReviewService:
         if status not in (STATUS_IN_REVIEW, STATUS_PUBLISHED):
             raise ConflictError(f"Version is {status}, expected IN-REVIEW or PUBLISHED")
 
-        from back.objects.registry.collab.shared_entity_guard import assert_reopen_allowed
         assert_reopen_allowed(svc, folder, version)
 
         ServePublication.on_reopen(svc, session_mgr, settings, folder, version, info, drop_served)
