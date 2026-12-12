@@ -1,0 +1,27 @@
+## Deps: bump filelock to >=4.3.0 to clear 30 Dependabot alerts
+
+Context: GitHub Dependabot reported 30 open alerts (5 moderate, 25 low) on
+`filelock`, all transitive (via `torch`, `huggingface-hub`, `transformers`,
+`tokenizers`, `sentence-transformers` in the `pitfalls` extra and
+`cachecontrol[filecache]` via `pip-audit` in the dev group). They cover
+SoftFileLock / ReadWriteLock / StrictSoftFileLock races, planted-file and
+oplock stalls. Fixed in 4.3.0 (GHSA-jcf5-mpj4-xfg8 and related); the older
+GHSA-386w-3w6q-9c53 is fixed in 4.2.12. `filelock` is not imported in `src/`.
+
+Changes:
+
+1. pyproject.toml
+   Raised the transitive constraint to `filelock>=4.3.0` with a comment
+   documenting the advisories.
+2. uv.lock
+   Updated only the `filelock` package block: 4.2.4 -> 4.3.3, with the
+   public PyPI source (`https://pypi.org/simple`) and files.pythonhosted.org
+   URLs. Sdist and wheel SHA-256 hashes were checked against the public CDN.
+   No other package entries changed.
+
+Modified files:
+- pyproject.toml
+- uv.lock
+- changelogs/v0.9.5/benoitcayladbx_2026-12-12.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" -> 9920 passed, 337 skipped, 8 deselected in 47.62s

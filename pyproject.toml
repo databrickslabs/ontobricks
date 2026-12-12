@@ -168,12 +168,12 @@ constraint-dependencies = [
     # setuptools>=84.1.0: Windows path escape via namespace_packages.txt
     # during legacy wheel installation (GHSA-xmj3-9gf7-h52w, Dependabot #264).
     "setuptools>=84.1.0",
-    # filelock>=4.2.1: three Windows-only SQLite side-file issues in
-    # ReadWriteLock — planted symlink/journal file overwrite (high,
-    # GHSA-v4x8-3wr5-3wq8), cross-user file placement (GHSA-9vhv-jxww-xfm5),
-    # and a soft-lock oplock stall (GHSA-567q-5qvw-pf92). Dependabot
-    # #267/#269/#270, transitive via uv/tox tooling.
-    "filelock>=4.2.1",
+    # filelock>=4.3.0: 30 open Dependabot alerts (5 moderate, 25 low) on
+    # SoftFileLock / ReadWriteLock / StrictSoftFileLock races, planted-file
+    # and oplock stalls (GHSA-jcf5-mpj4-xfg8 and related, fixed in 4.3.0;
+    # GHSA-386w-3w6q-9c53 fixed in 4.2.12). Transitive via torch,
+    # huggingface-hub and pip-audit (cachecontrol).
+    "filelock>=4.3.0",
     # fastmcp-slim>=3.4.10: post-transform component authorization was
     # skipped on direct calls (GHSA-7xgj-8392-5q4r, Dependabot #262).
     # Transitive alt distribution of fastmcp.
