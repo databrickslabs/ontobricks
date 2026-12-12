@@ -133,10 +133,19 @@ Installed fresh, the Marketplace way: warehouse + `sql` scope, Lakebase bound (t
 - **Error hints:** the ones in `/health` and on the access-denied page still name bootstrap scripts that aren't shipped in the bundle.
 
 ## Cutting a Marketplace release
-1. Cut the normal GitHub release `vX.Y.Z` on `main`.
-2. `make marketplace-bundle` builds `dist/marketplace/ontobricks/`.
-3. Commit that folder to the `marketplace` branch and tag it `marketplace-vX.Y.Z`. The CI workflow for this is pending open question Q2.
-4. Update the listing to the new tag in the provider workspace (SOP step 6).
+A listing points at a **`marketplace-v<version>` tag** and the **`ontobricks/`** subfolder. The `marketplace` branch holds only that folder and a short README, one commit per published version. `scripts/marketplace/publish.py` builds the folder (`assemble.py`), commits it on top of the branch, and tags it. Existing tags are never moved or overwritten, because a listing pins its tag.
+
+- **Releases:** publishing the GitHub release `vX.Y.Z` runs `.github/workflows/marketplace-publish.yml`, which pushes `marketplace-vX.Y.Z`.
+- **A test listing before a release:** package the release branch under a pre-release label. Either run the workflow from the Actions tab (`ref` = `0.10.0`, `version` = `v0.10.0-rc1`, tick `push`), or run it locally from that checkout:
+  ```bash
+  python3 scripts/marketplace/publish.py --version v0.10.0-rc1          # dry run: shows the commit, pushes nothing
+  python3 scripts/marketplace/publish.py --version v0.10.0-rc1 --push   # needs push access to the repo
+  ```
+  The version (without the `-rc` suffix) must match the checkout's `pyproject.toml`.
+
+GitHub only offers the manual workflow run once the workflow is on the default branch (`master`). Until then, run the script locally. Pushing the branch and tags needs `contents: write`; the workflow's `GITHUB_TOKEN` has it, so no extra secret is needed. Branch protection on `marketplace`, if added, must allow that.
+
+Then update the listing to the new tag in the provider workspace (SOP step 6).
 
 ## Changing app config
 Edit `app.yaml.template` **and** `marketplace/app.yaml`.
