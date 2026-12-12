@@ -642,6 +642,8 @@ async def interpret_graph_metrics(
     before producing its structured insights.
     Returns ``{ success, sections: [{ title, body | items }] }``.
     """
+    from agents.tools.loopback_http import loopback_forwarded_headers
+
     try:
         data = await request.json()
         domain = get_domain(session_mgr)
@@ -654,11 +656,7 @@ async def interpret_graph_metrics(
         app_port = os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or "8000"
         base_url = f"http://localhost:{app_port}"
         session_cookies = dict(request.cookies or {})
-        session_headers = {
-            k: v
-            for k, v in request.headers.items()
-            if k.lower().startswith("x-forwarded-") or k.lower() == "x-csrf-token"
-        }
+        session_headers = loopback_forwarded_headers(request.headers)
 
         dt = DigitalTwin(domain)
         result = await run_blocking(
@@ -825,6 +823,25 @@ async def cohort_class_stats(
         raise ValidationError("Missing class_uri")
     out = await run_blocking(
         ctx.service.class_stats, class_uri, ctx.store, ctx.graph_name
+    )
+    return {"success": True, **out}
+
+
+@router.post("/cohorts/preview/counters")
+async def cohort_counters(
+    body: dict = Depends(cohort_json_body),
+    ctx: CohortEngineContext = Depends(cohort_engine_context),
+):
+    """Live counters (class / matching / edges) from a single graph load.
+
+    Replaces firing ``class-stats`` + ``node-count`` + ``edge-count`` on
+    every rule edit.  May return a ``too_large`` or ``busy`` guard payload
+    instead of counts.
+    """
+    if not (body.get("class_uri") or "").strip():
+        raise ValidationError("Missing class_uri")
+    out = await run_blocking(
+        ctx.service.counters, body, ctx.store, ctx.graph_name
     )
     return {"success": True, **out}
 
@@ -2069,6 +2086,7 @@ async def dtwin_assistant_chat(
 
     from api.routers.internal._helpers import map_route_errors
     from agents.agent_dtwin_chat import run_agent as run_chat_agent
+    from agents.tools.loopback_http import loopback_forwarded_headers
 
     data = await request.json()
     user_message = (data.get("message") or "").strip()
@@ -2110,17 +2128,7 @@ async def dtwin_assistant_chat(
     # resolve the same user session and active domain.
     session_cookies = dict(request.cookies or {})
 
-    # Forward the Databricks-Apps identity + CSRF headers so the loopback
-    # call passes PermissionMiddleware (which otherwise 302-redirects the
-    # anonymous internal request to ``/access-denied``).
-    _FORWARDED_HEADER_PREFIXES = ("x-forwarded-", "x-real-")
-    _FORWARDED_EXTRA_HEADERS = {"x-csrf-token", "referer"}
-    session_headers = {
-        k: v
-        for k, v in request.headers.items()
-        if k.lower().startswith(_FORWARDED_HEADER_PREFIXES)
-        or k.lower() in _FORWARDED_EXTRA_HEADERS
-    }
+    session_headers = loopback_forwarded_headers(request.headers)
 
     domain_name = _chat_resolve_domain_name(domain)
 
@@ -2208,6 +2216,7 @@ async def dtwin_assistant_chat_stream(
     from api.routers.internal._helpers import map_route_errors
     from agents.agent_dtwin_chat import run_agent as run_chat_agent
     from agents.engine_base import AgentStep
+    from agents.tools.loopback_http import loopback_forwarded_headers
 
     data = await request.json()
     user_message = (data.get("message") or "").strip()
@@ -2240,14 +2249,7 @@ async def dtwin_assistant_chat_stream(
     base_url = f"http://localhost:{app_port}"
     session_cookies = dict(request.cookies or {})
 
-    _FORWARDED_HEADER_PREFIXES = ("x-forwarded-", "x-real-")
-    _FORWARDED_EXTRA_HEADERS = {"x-csrf-token", "referer"}
-    session_headers = {
-        k: v
-        for k, v in request.headers.items()
-        if k.lower().startswith(_FORWARDED_HEADER_PREFIXES)
-        or k.lower() in _FORWARDED_EXTRA_HEADERS
-    }
+    session_headers = loopback_forwarded_headers(request.headers)
 
     domain_name = _chat_resolve_domain_name(domain)
 

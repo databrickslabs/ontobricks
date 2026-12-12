@@ -1748,8 +1748,9 @@ Preview filters directly on `type_uri`, `uri_lc`, and `label_lc`, then probes
 with `LIMIT 501` (no warehouse `ORDER BY`). The extra row indicates that the
 displayed 500-result list was capped without running a separate count query.
 Rows are sorted by type then label in the app. Explorer Search defaults to
-**Starts with**; **Contains** remains available, including programmatic
-local-name lookup.
+**Contains** (like the backend), which also serves programmatic local-name
+lookup; **Starts with** remains available and is the better choice for
+selective indexed lookups.
 
 ##### Lakehouse layout
 

@@ -827,12 +827,29 @@ Endpoints (all under `/dtwin/cohorts/*`, session-scoped):
 | `POST /dry-run` | Run engine without writing. |
 | `POST /materialize` | Re-run + write outputs (BUILDER role). |
 | `GET  /preview/class-stats?class_uri=…` | Live class-instance count. |
+| `POST /preview/counters` | All live counters (class / matching / edges) from one shared graph load — what the designer calls on every edit. |
 | `POST /preview/edge-count` | Live link-edge count. |
 | `POST /preview/node-count` | Live matching-member count. |
 | `POST /preview/path-trace` | Per-hop frontier diagnostic (powers the *Trace path* button on the Preview tab). |
 | `POST /sample-values` | Distinct property values for a `value_equals` picker. |
 | `POST /explain` | Why? / Why not? for one member URI. |
 | `GET  /uc/suggest-target` | Auto-pick UC catalog/schema/table_name. |
+
+**Live-preview safeguards.** The `/preview/*`, `/sample-values` and `/explain`
+routes load the graph into app memory, so they are guarded
+(databricks-labs/ontobricks#248, #323):
+
+- Concurrent requests for the same graph share **one** triple load (single-flight,
+  ~30 s TTL, at most two graphs retained); materialising a rule drops it.
+- A cheap `COUNT` runs first. Above the cap — or if the count fails — the route
+  returns `too_large` (`size_unknown` when the count failed) instead of loading.
+- At most a few previews compute at once; extra requests wait up to 5 s, then get
+  `{"busy": true}` and the UI keeps its previous value.
+
+| Environment variable | Default | Effect |
+|---|---|---|
+| `ONTOBRICKS_COHORT_PREVIEW_MAX_TRIPLES` | `100000` | Triple cap above which live previews are disabled. |
+| `ONTOBRICKS_COHORT_PREVIEW_CONCURRENCY` | `2` | Max live-preview computations running at once per app process. |
 | `POST /uc/probe-write` | Read-only 3-step permission probe. |
 
 The JSON contract is documented inline in

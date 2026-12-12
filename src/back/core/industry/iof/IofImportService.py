@@ -322,8 +322,8 @@ class IofImportService:
                     IofImportService._walk_rdf_list(
                         graph,
                         int_list,
-                        lambda node: IofImportService._process_restriction(
-                            graph, cls_name, node, known_class_names, _try_add
+                        lambda node, _cls=cls_name: IofImportService._process_restriction(
+                            graph, _cls, node, known_class_names, _try_add
                         ),
                     )
 

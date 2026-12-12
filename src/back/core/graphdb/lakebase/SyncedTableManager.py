@@ -27,9 +27,10 @@ the module is missing the manager falls back to:
 from __future__ import annotations
 
 import concurrent.futures
+import re
 import time
 from datetime import timedelta
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, List, Optional, Tuple
 
 from back.core.errors import (
     InfrastructureError,
@@ -302,12 +303,245 @@ class _RestDatabaseAPI:
             raise
 
 
+class _RoutedSyncedTablesAPI(_RestDatabaseAPI):
+    """Synced-table client for Lakebase Autoscaling with a legacy fallback.
+
+    Autoscaling projects register synced tables under ``/api/2.0/postgres``;
+    the legacy ``/api/2.0/database`` endpoints only resolve database
+    *instances* and answer "Database instance is not found" for a project.
+    Creates go through the Postgres API (falling back to the legacy API only
+    when the Postgres API cannot serve the project/branch). Reads and deletes
+    also cover tables registered through the legacy API, so existing
+    deployments keep working. Responses are reshaped to the legacy
+    ``SyncedDatabaseTable`` form (``data_synchronization_status``) the
+    manager already reads.
+
+    With ``postgres_api=False`` (a manager bound to a Lakebase Provisioned
+    database instance) every call goes straight to the legacy API, exactly
+    as before this router existed.
+    """
+
+    _PG_PATH = "/api/2.0/postgres/synced_tables"
+    # Server error codes meaning the Postgres API is not usable here (not
+    # enabled on the workspace, or no such route), not "no such table".
+    _PG_UNAVAILABLE_CODES = frozenset(
+        {"FEATURE_DISABLED", "ENDPOINT_NOT_FOUND", "NOT_IMPLEMENTED"}
+    )
+    # Generic not-found codes. Specific ones (TABLE_DOES_NOT_EXIST, …) name
+    # another resource and must surface.
+    _NOT_FOUND_CODES = frozenset({"NOT_FOUND", "RESOURCE_DOES_NOT_EXIST"})
+
+    def __init__(self, workspace_client: Any, *, postgres_api: bool = True) -> None:
+        super().__init__(workspace_client)
+        self._postgres_api = postgres_api
+
+    @staticmethod
+    def _error_code_and_status(exc: Exception) -> Tuple[str, Optional[int]]:
+        """Return ``(error_code, http_status)`` of a failed API call.
+
+        ``api_client.do`` raises ``databricks.sdk.errors`` exceptions: the
+        server ``error_code`` plus one subclass per HTTP status. The raw
+        ``requests`` path of ``_RestDatabaseAPI._do`` raises ``HTTPError``
+        (status and JSON body on ``response``) or, for a 404, a ``ValueError``.
+        """
+        from databricks.sdk.errors import STATUS_CODE_MAPPING, DatabricksError
+
+        if isinstance(exc, DatabricksError):
+            statuses = [
+                c for c, cls in STATUS_CODE_MAPPING.items() if isinstance(exc, cls)
+            ]
+            status = statuses[0] if statuses else None
+            return (exc.error_code or "").upper(), status
+        response = getattr(exc, "response", None)
+        if isinstance(getattr(response, "status_code", None), int):
+            try:
+                code = (response.json() or {}).get("error_code") or ""
+            except ValueError:
+                code = ""
+            return str(code).upper(), response.status_code
+        if isinstance(exc, ValueError) and str(exc).startswith("404 Not Found"):
+            return "", 404
+        return "", None
+
+    @classmethod
+    def _pg_unavailable(cls, code: str, status: Optional[int]) -> bool:
+        return code in cls._PG_UNAVAILABLE_CODES or status == 501
+
+    @classmethod
+    def _legacy_may_have_it(cls, exc: Exception) -> bool:
+        """Get/delete: True when the table may be registered through the legacy API."""
+        code, status = cls._error_code_and_status(exc)
+        return (
+            cls._pg_unavailable(code, status)
+            or status == 404
+            or code in cls._NOT_FOUND_CODES
+        )
+
+    @classmethod
+    def _legacy_may_create(cls, exc: Exception, project: str, branch_path: str) -> bool:
+        """Create: True only when the Postgres API cannot serve this project/branch.
+
+        A missing source table, catalog or pipeline is also a not-found error;
+        it must surface rather than be retried on the legacy API, which would
+        only add "Database instance is not found". A generic not-found counts
+        when its message names the project or branch; a 404 without an error
+        code (raw ``requests`` path) means the route itself is missing.
+        """
+        code, status = cls._error_code_and_status(exc)
+        if cls._pg_unavailable(code, status):
+            return True
+        if status == 404 and not code:
+            return True
+        if code not in cls._NOT_FOUND_CODES:
+            return False
+        message = str(exc)
+        # The project counts only as a path (``projects/<p>``) or a quoted name,
+        # never as a bare word ("main table not found").
+        tokens = [branch_path]
+        if project:
+            tokens += [f"projects/{project}", f"'{project}'", f'"{project}"']
+        return any(
+            re.search(rf"(?<![\w.-]){re.escape(token)}(?![\w.-])", message)
+            for token in tokens
+        )
+
+    def _pg_call(self, label: str, fn: Callable[[], Any]) -> Any:
+        return _call_with_timeout(fn, _API_CALL_TIMEOUT_S, f"{label} (postgres)")
+
+    def get_synced_database_table(self, *, name: str) -> Any:
+        if not self._postgres_api:
+            return super().get_synced_database_table(name=name)
+        try:
+            data = self._pg_call(
+                f"GET synced_tables/{name}",
+                lambda: self._do("GET", f"{self._PG_PATH}/{name}"),
+            )
+        except InfrastructureError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - classified below
+            if not self._legacy_may_have_it(exc):
+                raise
+            return super().get_synced_database_table(name=name)
+        return self._as_legacy(data or {})
+
+    def create_synced_database_table(self, *, synced_table: Any) -> Any:
+        body = _to_dict(synced_table)
+        name = body.get("name", "")
+        project = body.get("database_instance_name")
+        branch = body.get("database_branch")
+        # No Postgres branch to target (Provisioned instance or unbound manager).
+        if not (self._postgres_api and project and branch):
+            return super().create_synced_database_table(synced_table=body)
+        spec = dict(body.get("spec") or {})
+        spec["branch"] = f"projects/{project}/branches/{branch}"
+        if body.get("logical_database_name"):
+            spec["postgres_database"] = body["logical_database_name"]
+        logger.info(
+            "Creating synced table via Postgres API: %s (%s)", name, spec["branch"]
+        )
+        try:
+            data = self._pg_call(
+                f"POST synced_tables/{name}",
+                lambda: self._do(
+                    "POST",
+                    self._PG_PATH,
+                    query={"synced_table_id": name},
+                    body={"spec": spec},
+                ),
+            )
+        except InfrastructureError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - classified below
+            if not self._legacy_may_create(exc, project, spec["branch"]):
+                raise
+            return self._create_on_legacy_after(exc, body)
+        return self._as_legacy((data or {}).get("response") or {"name": name})
+
+    def _create_on_legacy_after(self, pg_exc: Exception, body: dict) -> Any:
+        """Retry a create on the legacy API; report the Postgres error if that fails too."""
+        name = body.get("name", "")
+        logger.warning(
+            "Postgres synced-table API could not create %s (%s); retrying with the database API",
+            name,
+            pg_exc,
+        )
+        try:
+            return super().create_synced_database_table(synced_table=body)
+        except InfrastructureError:
+            raise
+        except Exception as legacy_exc:  # noqa: BLE001 - report the Postgres error
+            logger.warning("Database API create of %s failed too: %s", name, legacy_exc)
+            raise pg_exc from legacy_exc
+
+    def delete_synced_database_table(
+        self, *, name: str, purge_data: bool = True
+    ) -> None:
+        """Delete through the Postgres API, else through the legacy API.
+
+        The Postgres ``DELETE`` has no ``purge_data`` option: it always drops
+        the Postgres table (and the pipeline once no other synced table uses
+        it). ``purge_data=False`` is therefore honoured only for tables
+        registered through the legacy API; for a table registered through the
+        Postgres API it raises :class:`ValidationError` instead of silently
+        dropping data the caller asked to keep. The legacy call is skipped
+        once the Postgres delete succeeded.
+        """
+        if not self._postgres_api:
+            super().delete_synced_database_table(name=name, purge_data=purge_data)
+            return
+        if not purge_data:
+            self._require_legacy_table_to_keep_data(name)
+            super().delete_synced_database_table(name=name, purge_data=purge_data)
+            return
+        try:
+            self._pg_call(
+                f"DELETE synced_tables/{name}",
+                lambda: self._do("DELETE", f"{self._PG_PATH}/{name}"),
+            )
+            return
+        except InfrastructureError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - classified below
+            if not self._legacy_may_have_it(exc):
+                raise
+        super().delete_synced_database_table(name=name, purge_data=purge_data)
+
+    def _require_legacy_table_to_keep_data(self, name: str) -> None:
+        """Raise when *name* is a Postgres-API table (``purge_data=False`` unsupported)."""
+        try:
+            self._pg_call(
+                f"GET synced_tables/{name}",
+                lambda: self._do("GET", f"{self._PG_PATH}/{name}"),
+            )
+        except InfrastructureError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - classified below
+            if self._legacy_may_have_it(exc):
+                return
+            raise
+        raise ValidationError(
+            f"purge_data=False is not supported for {name}: it is registered through "
+            "the Postgres synced-table API, whose delete always drops the Postgres table"
+        )
+
+    @staticmethod
+    def _as_legacy(data: dict) -> Any:
+        out = dict(data)
+        name = str(out.get("name") or "").removeprefix("synced_tables/")
+        out["name"] = out.get("synced_table_id") or name
+        if "status" in out and "data_synchronization_status" not in out:
+            out["data_synchronization_status"] = out["status"]
+        return _DictNamespace(out)
+
+
 class _CompatWorkspaceClient:
     """Thin wrapper that injects a REST-based ``.database`` when the SDK lacks one."""
 
-    def __init__(self, workspace_client: Any) -> None:
+    def __init__(self, workspace_client: Any, *, postgres_api: bool = True) -> None:
         self._wc = workspace_client
-        self.database = _RestDatabaseAPI(workspace_client)
+        self.database = _RoutedSyncedTablesAPI(
+            workspace_client, postgres_api=postgres_api
+        )
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._wc, name)
@@ -344,8 +578,7 @@ class SyncedTableManager:
         self._client: Optional[Any] = None
         self._sleep = sleep or time.sleep
 
-    @staticmethod
-    def _default_factory() -> Any:
+    def _default_factory(self) -> Any:
         from databricks.sdk import WorkspaceClient
 
         w = WorkspaceClient()
@@ -366,7 +599,8 @@ class SyncedTableManager:
                 "for synced-table API (timeout=%ss)",
                 _API_CALL_TIMEOUT_S,
             )
-        return _CompatWorkspaceClient(w)
+        provisioned_instance = bool(self._project and not self._branch)
+        return _CompatWorkspaceClient(w, postgres_api=not provisioned_instance)
 
     def _w(self) -> Any:
         if self._client is None:

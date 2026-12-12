@@ -11,6 +11,7 @@ import os
 from typing import Any, Dict, List
 
 from back.core.errors import InfrastructureError, OntoBricksError, ValidationError
+from back.core.graphdb.engine_config import resolve_lakebase_branch_path
 from shared.config.settings import Settings
 from back.core.logging import get_logger
 from back.objects.session import SessionManager
@@ -70,7 +71,7 @@ class GraphEngineLakebaseSettings:
         if isinstance(gcfg, dict):
             db_override = resolve_postgres_database_override(gcfg)
             schema_raw = (gcfg.get("schema") or "").strip()
-            branch_path = (gcfg.get("lakebase_branch") or "").strip()
+            branch_path = resolve_lakebase_branch_path(gcfg)
 
         # Use the same auth selection as GraphDBFactory: BranchLakebaseAuth
         # when lakebase_branch is configured, else the bound auth.
@@ -542,8 +543,8 @@ class GraphEngineLakebaseSettings:
             ge = lakebase_section(
                 _ss.global_config_service.get_graph_engine_config(host, token, registry_cfg)
             )
-            if not branch_path:
-                branch_path = (ge.get("lakebase_branch") or "").strip()
+            saved = {**ge, "lakebase_branch": branch_path or ge.get("lakebase_branch")}
+            branch_path = resolve_lakebase_branch_path(saved)  # bare name + saved project
             if not database:
                 database = (ge.get("database") or "").strip()
         except Exception:  # noqa: BLE001
@@ -858,7 +859,6 @@ class GraphEngineLakebaseSettings:
                                 "source_table": "",
                             }
                         else:
-                            spec = getattr(synced, "spec", None)
                             lk_states[full_name] = {
                                 "state": SyncedTableManager._extract_state(synced) or "UNKNOWN",
                                 "pipeline_id": SyncedTableManager._extract_pipeline_id(synced),

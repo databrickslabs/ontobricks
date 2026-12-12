@@ -1410,10 +1410,20 @@ async def get_graph_engine_lakebase_pg_databases(
 async def get_graph_engine_lakebase_pg_schemas(
     database: str = "",
     branch_path: str = "",
+    project: str = "",
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """List Postgres schemas in a Lakebase database."""
+    """List Postgres schemas in a Lakebase database.
+
+    ``project`` is the project selected in the form: a bare ``branch_path``
+    is joined with it (else with the saved project, downstream).
+    """
+    from back.core.graphdb.engine_config import resolve_lakebase_branch_path
+
+    branch_path = resolve_lakebase_branch_path(
+        {"lakebase_branch": branch_path, "lakebase_project": project}
+    )
     with map_route_errors("graph engine Lakebase PG schemas", logger):
         return config_service.graph_engine_lakebase_pg_schemas_result(
             database, session_mgr, settings, branch_path=branch_path

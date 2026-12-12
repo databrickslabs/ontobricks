@@ -1,5 +1,6 @@
 """Pytest configuration and shared fixtures for OntoBricks."""
 
+import importlib
 import importlib.util
 import os
 import warnings
@@ -51,6 +52,13 @@ def setup_test_env(monkeypatch):
         "PGDATABASE",
     ):
         monkeypatch.delenv(_lakebase_var, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_global_config_cold_start_sleep(monkeypatch):
+    """Skip the global-config cold-start retry pauses (tests opt back in)."""
+    module = importlib.import_module("back.objects.session.GlobalConfigService")
+    monkeypatch.setattr(module, "_COLD_START_RETRY_DELAYS_S", ())
 
 
 @pytest.fixture(autouse=True)

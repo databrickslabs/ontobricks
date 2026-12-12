@@ -1,0 +1,23 @@
+## Lakebase synced tables: refuse purge_data=False on Postgres-API tables, tighten project matching (#316 review follow-up)
+
+Context: review remarks A and B on #316, applied after the merge.
+
+Changes:
+1. src/back/core/graphdb/lakebase/SyncedTableManager.py — `delete_synced_database_table(purge_data=False)`
+   now probes the Postgres API first (`_require_legacy_table_to_keep_data`):
+   a table registered there raises `ValidationError` instead of being dropped
+   with only a warning; a legacy table is deleted through the database API
+   with `purge_data=false` as before.
+2. src/back/core/graphdb/lakebase/SyncedTableManager.py — `_legacy_may_create`
+   matches the project only as `projects/<project>` or a quoted name, not as
+   a bare word ("main table not found").
+3. tests/units/core/test_synced_tables_rest_api.py — purge_data=False on a
+   Postgres table raises and deletes nothing; a bare project word does not
+   trigger the create fallback.
+
+Modified files:
+- src/back/core/graphdb/lakebase/SyncedTableManager.py
+- tests/units/core/test_synced_tables_rest_api.py
+- changelogs/v0.9.5/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9850 passed, 337 skipped, 8 deselected.

@@ -257,8 +257,31 @@ def ensure_graph_indexes(cur: Any, table_ref: str) -> None:
         )
 
 
+def ensure_schema_writable(cur: Any, schema: str) -> None:
+    """Fail fast when the session cannot use and create in the graph *schema*.
+
+    Postgres drops a schema without ``USAGE`` from the ``search_path``, so an
+    unqualified ``CREATE TABLE`` falls through to ``public`` and fails with a
+    misleading ``permission denied for schema public``. This happens when the
+    schema was created by another role (a local run, or the project owner).
+    """
+    # Row presence only: graph cursors may return dict rows or tuples.
+    cur.execute(
+        "SELECT 1 WHERE has_schema_privilege(%s, 'USAGE') AND has_schema_privilege(%s, 'CREATE')",
+        (schema, schema),
+    )
+    if cur.fetchone() is None:
+        raise InfrastructureError(
+            f"Postgres schema {schema!r} exists but this app's role lacks USAGE/CREATE "
+            "on it (the schema is owned by another role). As the Lakebase project owner run "
+            "`scripts/bootstrap/lakebase-perms.sh -i <project> -b <branch> -d <database> "
+            f"-s {schema} -a <app> -a <mcp-app>`, then retry the Build."
+        )
+
+
 def _create_triple_table(cur: Any, schema: str, table: str) -> None:
     cur.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+    ensure_schema_writable(cur, schema)
     cur.execute(
         f"""
         CREATE TABLE IF NOT EXISTS {table} (

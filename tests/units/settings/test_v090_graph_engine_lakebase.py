@@ -361,6 +361,42 @@ class TestLakebasePgSchemas:
         assert fake.connect_kwargs["dbname"] == "default"
 
 
+class TestLakebasePgSchemasRoute:
+    """The route joins a bare form branch with the project selected in the form."""
+
+    @staticmethod
+    def _forwarded_branch(branch_path, project):
+        import asyncio
+
+        from api.routers.internal import settings as routes
+
+        with patch.object(
+            routes.config_service,
+            "graph_engine_lakebase_pg_schemas_result",
+            return_value={"success": True, "schemas": []},
+        ) as result:
+            asyncio.run(
+                routes.get_graph_engine_lakebase_pg_schemas(
+                    database="db",
+                    branch_path=branch_path,
+                    project=project,
+                    session_mgr=MagicMock(),
+                    settings=MagicMock(),
+                )
+            )
+        return result.call_args.kwargs["branch_path"]
+
+    def test_bare_branch_is_joined_with_the_form_project(self):
+        branch = self._forwarded_branch("production", "projects/form")
+        assert branch == "projects/form/branches/production"
+
+    def test_full_branch_path_is_kept(self):
+        assert self._forwarded_branch(BRANCH, "projects/form") == BRANCH
+
+    def test_bare_branch_without_form_project_is_left_for_the_saved_project(self):
+        assert self._forwarded_branch("production", "") == "production"
+
+
 # ---------------------------------------------------------------------------
 # Provision
 # ---------------------------------------------------------------------------
@@ -524,6 +560,22 @@ class TestGraphEngineAuth:
             _, db = SettingsService._graph_engine_auth(MagicMock(), MagicMock())
         bla.assert_called_once_with(BRANCH, "saved")
         assert db == "saved"
+
+    def test_bare_form_branch_is_joined_with_the_saved_project(self, saved_cfg):
+        saved_cfg.get_graph_engine_config.return_value = {
+            "lakebase": {"lakebase_project": "projects/saved", "database": "saved"}
+        }
+        with patch.object(_lb_pkg, "BranchLakebaseAuth") as bla:
+            SettingsService._graph_engine_auth(MagicMock(), MagicMock(), "production")
+        bla.assert_called_once_with("projects/saved/branches/production", "saved")
+
+    def test_bare_saved_branch_is_joined_with_the_saved_project(self, saved_cfg):
+        saved_cfg.get_graph_engine_config.return_value = {
+            "lakebase": {"lakebase_project": "projects/saved", "lakebase_branch": "production"}
+        }
+        with patch.object(_lb_pkg, "BranchLakebaseAuth") as bla:
+            SettingsService._graph_engine_auth(MagicMock(), MagicMock())
+        bla.assert_called_once_with("projects/saved/branches/production", "")
 
     def test_falls_back_to_bound_auth_when_config_unreadable(self, saved_cfg):
         saved_cfg.get_graph_engine_config.side_effect = RuntimeError("down")

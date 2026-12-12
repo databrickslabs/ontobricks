@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from agents.agent_business_rules_generator.engine import (
         AgentResult as BusinessRulesAgentResult,
     )
+    from back.core.w3c.owl import ConflictReport
     from back.objects.session.DomainSession import DomainSession
 
 
