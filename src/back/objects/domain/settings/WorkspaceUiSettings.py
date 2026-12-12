@@ -540,7 +540,7 @@ class WorkspaceUiSettings:
             host, token, registry_cfg, enabled
         )
         if not ok:
-            raise InfrastructureError("Failed to save the Evolve setting", detail=msg)
+            raise InfrastructureError("Failed to save the Evaluate setting", detail=msg)
         return {"success": True, "evolution_enabled": enabled}
 
     @staticmethod

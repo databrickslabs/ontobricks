@@ -30,7 +30,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // "off" over an admin's "on" — with no error and nobody touching the box.
     let analyticsJobHydrated = false;
 
-    // Same guard for the Ontology Evolve checkbox: it ships disabled and is only
+    // Same guard for the Ontology Evaluate checkbox: it ships disabled and is only
     // enabled once the stored value is known, so an unread box is never saved.
     let evolutionHydrated = false;
     // Same guard for the Intelligence Communities checkbox. It ships *unchecked*
@@ -768,7 +768,7 @@ document.addEventListener('DOMContentLoaded', function () {
             input.disabled = false;
             if (note) note.textContent = '';
         } catch (error) {
-            console.log('Could not read the Evolve setting', error);
+            console.log('Could not read the Evaluate setting', error);
         } finally {
             if (!evolutionHydrated && note) {
                 note.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>'
@@ -5212,7 +5212,7 @@ document.addEventListener('DOMContentLoaded', function () {
             } catch (e) { errors.push('Analytics job: ' + e.message); }
         }
 
-        // 3e. Save the Ontology → Evolve toggle. Only once the checkbox holds the
+        // 3e. Save the Ontology → Evaluate toggle. Only once the checkbox holds the
         // stored state: this handler is shared by every Save button, and an
         // unhydrated (unchecked) box must not overwrite an admin's "on".
         const evolutionInput = document.getElementById('evolutionEnabled');
@@ -5225,9 +5225,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     body: JSON.stringify({ evolution_enabled: evolutionInput.checked })
                 });
                 const r = await resp.json();
-                if (!r.success) errors.push('Ontology Evolve: ' + r.message);
+                if (!r.success) errors.push('Ontology Evaluate: ' + r.message);
                 else loadEvolutionEnabled();
-            } catch (e) { errors.push('Ontology Evolve: ' + e.message); }
+            } catch (e) { errors.push('Ontology Evaluate: ' + e.message); }
         }
 
         // 3f. Save the Intelligence → Communities toggle (same hydration guard).

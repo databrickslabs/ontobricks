@@ -1080,7 +1080,7 @@
                                     <hr>
                                     <div class="mb-4">
                                         <label class="form-label fw-semibold">
-                                            Ontology Evolve
+                                            Ontology Evaluate
                                             <span class="badge bg-secondary-subtle text-secondary-emphasis border ms-2">Off by default</span>
                                             <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 settings-badge-admin-note">
                                                 <i class="bi bi-shield-lock me-1"></i>Admin only &ndash; applies to all users
@@ -1089,11 +1089,11 @@
                                         <div class="form-check">
                                             <input class="form-check-input" type="checkbox" id="evolutionEnabled" disabled>
                                             <label class="form-check-label" for="evolutionEnabled">
-                                                Enable Ontology &rarr; Evolve (experimental)
+                                                Enable Ontology &rarr; Evaluate (experimental)
                                             </label>
                                         </div>
                                         <small class="text-muted d-block mt-1">
-                                            <i class="bi bi-info-circle"></i> Evolve checks whether an ontology version can answer a business question and proposes a reviewed fix when it cannot. Off by default: while it is off, <strong>Evolve</strong> is hidden from the Ontology menus and its API refuses requests.
+                                            <i class="bi bi-info-circle"></i> Evaluate checks whether an ontology version can answer a business question and proposes a reviewed fix when it cannot. Off by default: while it is off, <strong>Evaluate</strong> is hidden from the Ontology menus and its API refuses requests.
                                         </small>
                                         <small class="text-muted d-block mt-1">
                                             <i class="bi bi-exclamation-triangle"></i> Requires the Lakebase registry and the Delta graph backend. Evaluating a fix builds temporary copies of the mapped graph in the registry Unity Catalog schema as the app service principal, so review the grants on that schema first (see the Deployment Guide, <em>Registry schema grant review</em>).

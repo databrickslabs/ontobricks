@@ -31,7 +31,7 @@ def _html() -> str:
 def test_title_carries_the_experimental_badge():
     html = _html()
     h4 = html[html.index("<h4") : html.index("</h4>")]
-    assert "Evolve" in h4
+    assert "Evaluate" in h4
     assert "badge" in h4 and "Experimental feature" in h4
 
 

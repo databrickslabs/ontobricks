@@ -11,11 +11,76 @@
 (function () {
     'use strict';
 
-    const state = { folder: '', version: '', loaded: false };
+    const state = { folder: '', version: '', loaded: false, engineConfig: null };
 
     const el = (id) => document.getElementById(id);
     const esc = (v) => (typeof escapeHtml === 'function')
         ? escapeHtml(String(v ?? '')) : String(v ?? '');
+
+    function selectedBackend() {
+        const checked = document.querySelector('input[name="domainGraphBackendChoice"]:checked');
+        if (checked) return checked.value;
+        return (el('domainGraphBackend') || {}).value || 'lakebase';
+    }
+
+    function renderBackendConfigAlert(backend) {
+        const box = el('serveBackendConfigAlert');
+        if (!box) return;
+        const cfg = state.engineConfig;
+        const key = String(backend || selectedBackend() || '').toLowerCase();
+        if (!cfg || !key || key === 'none') {
+            box.className = 'd-none mt-2';
+            box.innerHTML = '';
+            return;
+        }
+        const settingsLink = '<a href="/settings" class="alert-link">Settings &rarr; Back end</a>';
+        if (key === 'lakebase') {
+            const lb = cfg.lakebase || {};
+            const missing = [];
+            if (!String(lb.lakebase_project || '').trim()) missing.push('project');
+            if (!String(lb.database || '').trim()) missing.push('database');
+            if (missing.length) {
+                box.className = 'alert alert-danger border small mt-2 py-2 mb-0';
+                box.innerHTML = '<i class="bi bi-exclamation-octagon me-1"></i>'
+                    + '<strong>Lakebase is not configured</strong> (missing: ' + esc(missing.join(', ')) + '). '
+                    + 'Configure Lakebase under ' + settingsLink + ' before publishing.';
+                return;
+            }
+        } else if (key === 'neo4j') {
+            const conns = (cfg.neo4j && Array.isArray(cfg.neo4j.connections)) ? cfg.neo4j.connections : [];
+            if (conns.length === 0) {
+                box.className = 'alert alert-danger border small mt-2 py-2 mb-0';
+                box.innerHTML = '<i class="bi bi-exclamation-octagon me-1"></i>'
+                    + '<strong>No Neo4j connection configured.</strong> '
+                    + 'Add at least one Neo4j connection under ' + settingsLink + ' before publishing.';
+                return;
+            }
+        } else if (key === 'databricks') {
+            const lh = cfg.lakehouse || {};
+            if (!String(lh.warehouse_id || '').trim()) {
+                box.className = 'alert alert-info border small mt-2 py-2 mb-0';
+                box.innerHTML = '<i class="bi bi-info-circle me-1"></i>'
+                    + 'No dedicated Lakehouse//RT warehouse is configured yet &mdash; the default SQL warehouse will be used. '
+                    + 'You can configure one under ' + settingsLink + '.';
+                return;
+            }
+        }
+        box.className = 'd-none mt-2';
+        box.innerHTML = '';
+    }
+
+    async function loadEngineConfig() {
+        try {
+            const r = await fetch('/settings/graph-engine-config', { credentials: 'same-origin' });
+            const d = await r.json();
+            if (d && d.success && d.graph_engine_config) {
+                state.engineConfig = d.graph_engine_config;
+                renderBackendConfigAlert();
+            }
+        } catch (e) {
+            console.log('Could not load graph engine config:', e);
+        }
+    }
 
     function reviewUrl(tail) {
         return '/review/' + encodeURIComponent(state.folder) + '/' +
@@ -69,6 +134,7 @@
 
     async function load(force) {
         if (state.loaded && !force) return;
+        loadEngineConfig();
         try {
             const vs = await (await fetch('/domain/version-status', { credentials: 'same-origin' })).json();
             state.folder = vs.domain_folder || '';
@@ -104,6 +170,10 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         el('btnServePageRefresh')?.addEventListener('click', refreshServe);
+        document.querySelectorAll('input[name="domainGraphBackendChoice"]').forEach((radio) => {
+            radio.addEventListener('change', () => renderBackendConfigAlert(radio.value));
+        });
+        el('domainGraphBackend')?.addEventListener('change', (e) => renderBackendConfigAlert(e.target.value));
         if ((new URLSearchParams(window.location.search).get('section') || '') === 'serve') {
             load();
         }

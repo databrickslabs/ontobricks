@@ -16,7 +16,7 @@ class EvolutionStoreDefaults:
         from back.core.errors import InfrastructureError
 
         return InfrastructureError(
-            "Ontology Evolve needs the Lakebase registry",
+            "Ontology Evaluate needs the Lakebase registry",
             detail=type(self).__name__,
         )
 

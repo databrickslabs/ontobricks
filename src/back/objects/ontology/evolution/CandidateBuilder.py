@@ -97,7 +97,7 @@ class CandidateBuilder:
         # (build mode ``none``) has no graph to evaluate against.
         if GraphDBFactory.resolve_build_mode(domain) == "none":
             raise ValidationError(
-                "Ontology Evolve needs a Lakehouse graph; this version is "
+                "Ontology Evaluate needs a Lakehouse graph; this version is "
                 "ontology-only (build mode 'none')",
                 detail="none",
             )

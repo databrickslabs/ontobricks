@@ -1,6 +1,6 @@
 /**
  * OntoBricks — ontology-evolve.js
- * Ontology → Evolve: question → coverage → proposed fix (→ evaluation).
+ * Ontology → Evaluate: question → coverage → proposed fix (→ evaluation).
  * Every call names the loaded context folder and parent version explicitly.
  */
 window.EvolveModule = {
@@ -39,10 +39,10 @@ window.EvolveModule = {
         aggregation_not_supported_v1: 'Totals and other aggregates are not supported yet.',
         filter_op_not_supported_v1: 'Only "equals" filters are supported yet.',
         path_exceeds_budget: 'The entities are too far apart for this check.',
-        class_not_in_ontology: 'The ontology has no such entity. Evolve cannot add entities yet.',
+        class_not_in_ontology: 'The ontology has no such entity. Evaluate cannot add entities yet.',
         no_join_evidence: 'No join in the data supports a link.',
         shared_reference_path: 'These entities are connected only because both point at the same third entity (for example the same country). That is rarely what the question means; confirm the path with path_hint.',
-        computed_entity_id: 'The entity id is computed in its mapping SQL. Evolve needs a key column on the table.',
+        computed_entity_id: 'The entity id is computed in its mapping SQL. Evaluate needs a key column on the table.',
         output_class_ambiguous: 'The question\'s words fit more than one entity and nothing decides between them, so the assistant\'s pick was removed. Name the entity in the question or choose it in the intent.',
         path_hint_dropped_without_citation: 'The assistant named a path without a page to back it; the path was removed so coverage chooses it.',
         unmodelled_direct_link: 'A path exists, but the catalog declares a shorter link the ontology does not model. The existing path may not mean what the question asks; keep it with path_hint.',
@@ -57,26 +57,26 @@ window.EvolveModule = {
     // means and what to check. Reasons without an entry fall back to REASONS.
     REASON_HELP: {
         class_not_mapped: 'The entity exists in the ontology, but the version being checked has no usable mapping for it. ' +
-            'Evolve needs an entity mapping that is not excluded, with a Unity Catalog table (catalog, schema and table) and an id column. ' +
+            'Evaluate needs an entity mapping that is not excluded, with a Unity Catalog table (catalog, schema and table) and an id column. ' +
             'A mapping defined only by a custom SQL query has no table and fails this check. ' +
-            'Check Mapping for this entity, and that Evolve is reading the version that holds the mapping (the parent version of this run).',
-        no_output_class: 'Evolve needs to know which entity the answer lists. Set "output_class" in the intent to that entity ' +
+            'Check Mapping for this entity, and that Evaluate is reading the version that holds the mapping (the parent version of this run).',
+        no_output_class: 'Evaluate needs to know which entity the answer lists. Set "output_class" in the intent to that entity ' +
             '(for example the entity you want returned), or name it in the question and use Suggest intent.',
         attribute_not_in_ontology: 'The filter or selected attribute is not defined on this entity in the ontology. ' +
             'Check the attribute name in the intent (names are case-sensitive) or add the attribute in Entities.',
         attribute_not_mapped: 'The attribute is defined in the ontology but no source column is mapped to it, so the filter cannot be checked on the data. ' +
             'Map the attribute to a column in Mapping.',
-        class_not_in_ontology: 'The intent names an entity the ontology does not define. Evolve can add relationships and mappings, not entities. ' +
+        class_not_in_ontology: 'The intent names an entity the ontology does not define. Evaluate can add relationships and mappings, not entities. ' +
             'Check the spelling in the intent or add the entity in Entities first.',
         relationship_not_mapped: 'The relationship is defined in the ontology but has no mapping to data, so no rows can be linked. ' +
-            'Map it in Mapping, or let Evolve propose a mapping from the joins it finds in the data.',
+            'Map it in Mapping, or let Evaluate propose a mapping from the joins it finds in the data.',
         relationship_not_in_ontology: 'The data contains a join between these entities, but the ontology has no relationship for it. ' +
-            'Evolve can propose the missing relationship and its mapping.',
-        no_join_evidence: 'Evolve found no declared key or matching values that link these two entities, so it cannot propose a fix. ' +
+            'Evaluate can propose the missing relationship and its mapping.',
+        no_join_evidence: 'Evaluate found no declared key or matching values that link these two entities, so it cannot propose a fix. ' +
             'The link may need a table that is not mapped yet.',
         identity_not_unique: 'The id column of the entity mapping has duplicate values in its table, so rows cannot be told apart. ' +
             'Pick a unique key column in Mapping.',
-        computed_entity_id: 'The entity id is built in the mapping SQL, not read from a column. Evolve needs an id column that exists on the table.',
+        computed_entity_id: 'The entity id is built in the mapping SQL, not read from a column. Evaluate needs an id column that exists on the table.',
         mapping_dangling: 'The mapping links rows whose ids do not exist on the other side. Check that both entity mappings use the same key.',
         access_denied: 'Your Unity Catalog grants do not let you read this table. Ask the owner for SELECT access, then check again.',
         unavailable: 'The table could not be found or inspected (renamed, dropped, or the warehouse is unreachable).',
@@ -84,15 +84,15 @@ window.EvolveModule = {
         several_paths: 'More than one path connects these entities. Choose the one you mean with path_hint in the intent.',
         several_classes: 'The phrase fits more than one entity. Name the one you mean in the intent.',
         value_matches_several_entities: 'The filter value is found on more than one entity, so the filter could apply to either.',
-        aggregation_not_supported_v1: 'Evolve checks whether a question can be answered, not totals or other aggregates. Remove the aggregate from the intent.',
+        aggregation_not_supported_v1: 'Evaluate checks whether a question can be answered, not totals or other aggregates. Remove the aggregate from the intent.',
         filter_op_not_supported_v1: 'Only "equals" filters are checked for now.',
-        path_exceeds_budget: 'The entities are further apart than the number of relationships Evolve will follow (max_edges in the intent, 3 by default).',
-        several_class_pairs: 'The data links the two entities through more than one pair of intermediate entities, so Evolve cannot tell which route you mean. ' +
+        path_exceeds_budget: 'The entities are further apart than the number of relationships Evaluate will follow (max_edges in the intent, 3 by default).',
+        several_class_pairs: 'The data links the two entities through more than one pair of intermediate entities, so Evaluate cannot tell which route you mean. ' +
             'Name the route with path_hint in the intent.',
         shared_reference_path: 'The two entities are only connected because both point at the same third entity (for example the same country). ' +
             'That is rarely what the question means. Confirm the route with path_hint in the intent.',
         unmodelled_direct_link: 'A route exists in the ontology, but the data declares a shorter link that the ontology does not model. ' +
-            'The existing route may not mean what the question asks. Keep it with path_hint, or let Evolve propose the direct relationship.',
+            'The existing route may not mean what the question asks. Keep it with path_hint, or let Evaluate propose the direct relationship.',
     },
 
     // What each state means, shown as a tooltip on the state badge.
@@ -103,7 +103,7 @@ window.EvolveModule = {
         INACCESSIBLE: 'You are not allowed to read the source this requirement depends on.',
         STALE: 'The result no longer matches the current version or data. Check again.',
         UNVERIFIED: 'The data could not confirm this requirement (for example a key that is not unique).',
-        UNSUPPORTED: 'Evolve does not check this kind of requirement yet.',
+        UNSUPPORTED: 'Evaluate does not check this kind of requirement yet.',
         SOURCE_UNAVAILABLE: 'The source could not be found or inspected.',
     },
 
@@ -147,7 +147,7 @@ window.EvolveModule = {
         this._caps = caps;
         const disabled = document.getElementById('evoDisabled');
         if (!caps || !caps.enabled) {
-            disabled.textContent = 'Evolve is turned off. An admin can turn it on in Settings → Global → Experimental features.';
+            disabled.textContent = 'Evaluate is turned off. An admin can turn it on in Settings → Global → Experimental features.';
             disabled.classList.remove('d-none');
             document.getElementById('evoBody').classList.add('d-none');
             return;
@@ -170,7 +170,7 @@ window.EvolveModule = {
             return;
         }
         if (!this._folder()) {
-            showNotification('Save the context to the registry before using Evolve', 'warning');
+            showNotification('Save the context to the registry before using Evaluate', 'warning');
             return;
         }
         const done = this._busy(document.getElementById('evoSuggestBtn'), ' Asking the assistant…');
@@ -308,7 +308,7 @@ window.EvolveModule = {
             return;
         }
         if (!this._folder()) {
-            showNotification('Save the context to the registry before using Evolve', 'warning');
+            showNotification('Save the context to the registry before using Evaluate', 'warning');
             return;
         }
         const done = this._busy(document.getElementById('evoCheckBtn'), ' Checking coverage…');
@@ -682,7 +682,7 @@ window.EvolveModule = {
 
     async deleteRun() {
         if (!this._run) return;
-        const ok = await showDeleteConfirm('run ' + this._run.id, 'Evolve');
+        const ok = await showDeleteConfirm('run ' + this._run.id, 'Evaluate');
         if (!ok) return;
         const done = this._busy(document.getElementById('evoDeleteBtn'), ' Deleting…');
         try {

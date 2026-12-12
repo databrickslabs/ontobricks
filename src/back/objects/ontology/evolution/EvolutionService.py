@@ -34,7 +34,7 @@ class EvolutionService:
     def __init__(self, registry: Any, folder: str):
         if not folder:
             raise ValidationError(
-                "Save the context to the registry before using Evolve"
+                "Save the context to the registry before using Evaluate"
             )
         self._registry = registry
         self._store = registry.store

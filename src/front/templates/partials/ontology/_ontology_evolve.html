@@ -1,12 +1,12 @@
-<!-- Ontology Evolve (question-driven ontology repair) -->
+<!-- Ontology Evaluate (question-driven ontology repair) -->
 <!-- JS: /static/ontology/js/ontology-evolve.js -->
 <!-- CSS: /static/ontology/css/ontology-evolve.css -->
 <div class="content-section">
 <div class="section-header d-flex justify-content-between align-items-center mb-4">
     <div class="me-auto">
-        <h4 class="mb-1"><i class="bi bi-signpost-split me-2"></i>Evolve
+        <h4 class="mb-1"><i class="bi bi-signpost-split me-2"></i>Evaluate
             <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 align-middle evo-experimental-badge"
-                  title="Experimental: Evolve is opt-in and may change. An admin turns it on in Settings → Global → Experimental features.">
+                  title="Experimental: Evaluate is opt-in and may change. An admin turns it on in Settings → Global → Experimental features.">
                 <i class="bi bi-flask me-1"></i>Experimental feature
             </span>
         </h4>
@@ -21,7 +21,7 @@
                 <button class="nav-link active" id="evoTabMainBtn" data-bs-toggle="tab"
                         data-bs-target="#evoPaneMain" type="button" role="tab"
                         aria-controls="evoPaneMain" aria-selected="true">
-                    <i class="bi bi-signpost-split me-1"></i>Evolve
+                    <i class="bi bi-signpost-split me-1"></i>Evaluate
                 </button>
             </li>
             <li class="nav-item" role="presentation">
@@ -162,22 +162,22 @@
 
                 <div class="evo-how-it-works small">
                     <p class="howto-lead mb-3">
-                        <strong>Evolve fixes an ontology that cannot answer a question.</strong> You ask a business
-                        question; Evolve checks, on your real data, whether the ontology and its mappings can answer it.
+                        <strong>Evaluate fixes an ontology that cannot answer a question.</strong> You ask a business
+                        question; Evaluate checks, on your real data, whether the ontology and its mappings can answer it.
                         When something is missing, it proposes a small, reviewed fix and proves it works before anything
                         is saved.
                     </p>
                     <p class="howto-example mb-4">
                         <strong>Energy example.</strong> <em>“Which meters belong to the contracts of Jacob Martin?”</em>
                         The ontology knows <strong>Customer</strong>, <strong>Contract</strong> and <strong>Meter</strong>,
-                        but has no relationship between a contract and a meter. Evolve finds that the meter table points at
+                        but has no relationship between a contract and a meter. Evaluate finds that the meter table points at
                         contracts, proposes the missing <strong>hasMeter</strong> relationship, checks that the question now
                         returns the right meters, and, once you accept, saves it as a new draft version.
                     </p>
 
                     <figure class="howto-figure">
                         <svg class="howto-svg" viewBox="0 0 720 150" role="img" aria-labelledby="evoHowFig1Title">
-                            <title id="evoHowFig1Title">The five steps of Evolve, from the question to a new draft version</title>
+                            <title id="evoHowFig1Title">The five steps of Evaluate, from the question to a new draft version</title>
                             <defs>
                                 <marker id="evoHowArrow" viewBox="0 0 10 10" refX="9" refY="5"
                                         markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -211,7 +211,7 @@
 
                     <h6 class="fw-semibold mb-2">Step 1: Ask a question</h6>
                     <p class="text-muted mb-3">
-                        Type the question in your own words. Evolve turns it into an <strong>intent</strong>: the entity the
+                        Type the question in your own words. Evaluate turns it into an <strong>intent</strong>: the entity the
                         answer lists (the <em>output class</em>), the filters (for example <code>Customer.lastname = Martin</code>)
                         and the names mentioned. You can edit the intent before checking it. With an assistant model selected
                         under Configuration → AI, <strong>Suggest intent</strong> drafts it for you from the ontology and your
@@ -220,7 +220,7 @@
 
                     <h6 class="fw-semibold mb-2">Step 2: Check coverage</h6>
                     <p class="text-muted mb-2">
-                        Evolve lists what the question needs (the entity, its mapping to a table, each relationship on the
+                        Evaluate lists what the question needs (the entity, its mapping to a table, each relationship on the
                         way, each filter value) and marks each requirement as met or not on the <strong>current source
                         data</strong>. Hover a state or the <i class="bi bi-info-circle"></i> next to a reason to see what it
                         means and what to check. <em>Supported as is</em> means the preconditions hold. It does not mean the
@@ -263,7 +263,7 @@
                         <strong>Propose a fix</strong> builds the change from the best join found in the data: a new relationship
                         and its mapping. It is deterministic and needs no model. The experimental <strong>Ask the
                         assistant</strong> lets a model rank up to three joins and name the relationship in your own words, but
-                        it cannot write SQL: the mapping is always built from the columns Evolve checked. Business meaning always
+                        it cannot write SQL: the mapping is always built from the columns Evaluate checked. Business meaning always
                         shows <em>needs review</em>, because only you know whether the link means what you think.
                     </p>
 
@@ -285,7 +285,7 @@
 
                     <h6 class="fw-semibold mb-2">Good to know</h6>
                     <ul class="text-muted mb-3">
-                        <li><strong>Experimental.</strong> Evolve is opt-in (Settings → Global → Experimental features) and its behaviour may change.</li>
+                        <li><strong>Experimental.</strong> Evaluate is opt-in (Settings → Global → Experimental features) and its behaviour may change.</li>
                         <li><strong>What it can fix today:</strong> add a relationship, or set the mapping of an existing one. It cannot add entities, totals or filters other than <em>equals</em>.</li>
                         <li><strong>Who:</strong> Builders and above. Coverage runs with your own access to the source tables.</li>
                         <li><strong>Cost:</strong> an evaluation writes temporary copies of the mapped graph to the registry schema as the app, and drops them when it finishes. Use <strong>Clean up</strong> or <strong>Delete run</strong> to retry a drop that failed.</li>

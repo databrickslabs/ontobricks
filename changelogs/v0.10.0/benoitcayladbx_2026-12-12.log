@@ -268,3 +268,91 @@ Flag the View-mode storage note as informational with a small info icon.
 
 ### Test result
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_lakehouse_materialization_ui.py tests/units/front/test_clarity_design_contract.py tests/units/front/test_search_cache_ui.py` — 94 passed.
+
+---
+
+## Context Backend: validate selected backend settings and show inline guidance
+
+### Context
+On `/domain/?section=serve` (Context Backend), selecting a backend whose global
+configuration is incomplete (e.g. Lakebase missing project/database, Neo4j with
+no configured connection) now displays an inline alert pointing to Settings -> Back end.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_serve.html` — added
+   `#serveBackendConfigAlert` inside `#domainGraphBackendCards`.
+2. `src/front/static/domain/js/domain-serve.js` — fetches `/settings/graph-engine-config`
+   on load and evaluates the selected backend on load and on radio/select change:
+   - Lakebase: danger alert if `lakebase_project` or `database` is missing.
+   - Neo4j: danger alert if `neo4j.connections` is empty.
+   - Lakehouse (`databricks`): info alert if no dedicated `warehouse_id` is set
+     (default SQL warehouse fallback).
+   - No Backend (`none`): hidden.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_serve.html`
+- `src/front/static/domain/js/domain-serve.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_serve_page_contract.py tests/units/front/test_clarity_design_contract.py` — 56 passed.
+
+---
+
+## Home: new tagline
+
+### Context
+Replace the Home hero tagline with a shorter product positioning line.
+
+### Changes
+1. `src/front/templates/home.html` — tagline changed from "Build, explore and govern your
+   organization's knowledge — one trusted, connected view of your business data." to
+   "The Context Factory" / "for your Databricks data" (line break via `<br>`).
+
+### Modified files
+- `src/front/templates/home.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/ui` — 75 passed.
+
+---
+
+## Ontology: rename the "Evolve" feature to "Evaluate" in the UI
+
+### Context
+The question-driven ontology repair feature is shown as "Evaluate" in the Ontology menu
+and on its page, tabs and buttons, as well as in the Settings toggle and the user-facing
+error messages. Code identifiers (`EvolveModule`, `evolve-section`, `evolve` menu id,
+`/ontology/evolution` routes, logs and docstrings) are unchanged.
+
+### Changes
+1. `src/front/config/menu_config.json` — menu label `Evolve` -> `Evaluate`.
+2. `src/front/templates/partials/ontology/_ontology_evolve.html` — page title, tab label
+   and visible text.
+3. `src/front/static/ontology/js/ontology-evolve.js` — user-facing messages and
+   notifications.
+4. `src/front/templates/settings.html`, `src/front/static/config/js/settings.js` —
+   "Ontology Evaluate" toggle label and its save error prefix.
+5. `src/api/routers/internal/evolution.py`, `src/back/objects/ontology/evolution/EvolutionService.py`,
+   `src/back/objects/ontology/evolution/CandidateBuilder.py`,
+   `src/back/objects/registry/store/EvolutionStoreDefaults.py`,
+   `src/back/objects/domain/settings/WorkspaceUiSettings.py` — user-facing error messages.
+6. `tests/units/front/test_ontology_evolve_page.py` — title assertion updated to "Evaluate".
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/ontology/_ontology_evolve.html`
+- `src/front/static/ontology/js/ontology-evolve.js`
+- `src/front/templates/settings.html`
+- `src/front/static/config/js/settings.js`
+- `src/api/routers/internal/evolution.py`
+- `src/back/objects/ontology/evolution/EvolutionService.py`
+- `src/back/objects/ontology/evolution/CandidateBuilder.py`
+- `src/back/objects/registry/store/EvolutionStoreDefaults.py`
+- `src/back/objects/domain/settings/WorkspaceUiSettings.py`
+- `tests/units/front/test_ontology_evolve_page.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/ontology/evolution tests/units/settings tests/units/api` — 5,263 passed, 1 failed (title assertion in `test_ontology_evolve_page.py`, fixed), 1 skipped. Re-run of the Evolve page, reasons, escaping, run actions, busy buttons, toggle and evolution suites: 379 passed.

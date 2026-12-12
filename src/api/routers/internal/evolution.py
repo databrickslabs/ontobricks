@@ -89,7 +89,7 @@ def _parse_int(body: dict, field: str, *, default: Optional[int] = None) -> int:
 def _require_enabled(settings: Settings) -> None:
     if not resolve_evolution_enabled(settings):
         raise ValidationError(
-            "Ontology Evolve is turned off",
+            "Ontology Evaluate is turned off",
             detail="An admin can turn it on in Settings → Global → Experimental features",
         )
 
