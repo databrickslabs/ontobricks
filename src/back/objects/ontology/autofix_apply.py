@@ -37,13 +37,17 @@ def apply_operations(
     old_classes = copy.deepcopy(domain.get_classes())
     old_properties = copy.deepcopy(domain.get_properties())
     old_groups = copy.deepcopy(list(domain.groups or []))
+    ont_existing = domain._data.get("ontology") or {}
+    horn_rules = copy.deepcopy(list(ont_existing.get("horn_rules") or []))
 
     classes = copy.deepcopy(old_classes)
     properties = copy.deepcopy(old_properties)
     groups = copy.deepcopy(old_groups)
 
     try:
-        relationships = _apply_all(domain, operations, classes, properties, groups)
+        relationships, rules_changed = _apply_all(
+            domain, operations, classes, properties, groups, horn_rules
+        )
     except _ApplyError as exc:
         return {"success": False, "error": str(exc), "applied": 0}
 
@@ -51,22 +55,38 @@ def apply_operations(
         old_classes, classes, old_properties, properties
     )
 
-    ont = domain._data.setdefault("ontology", {})
-    ont["classes"] = classes
-    ont["properties"] = properties
-    ont["groups"] = groups
-    if relationships is not None:
-        domain._data.setdefault("assignment", {})["relationships"] = relationships
+    prev_ont = copy.deepcopy(domain._data.get("ontology"))
+    prev_asgn = copy.deepcopy(domain._data.get("assignment"))
+    prev_dom = copy.deepcopy(domain._data.get("domain"))
+    try:
+        ont = domain._data.setdefault("ontology", {})
+        ont["classes"] = classes
+        ont["properties"] = properties
+        ont["groups"] = groups
+        if rules_changed:
+            if horn_rules:
+                ont["horn_rules"] = horn_rules
+            else:
+                ont.pop("horn_rules", None)
+        if relationships is not None:
+            domain._data.setdefault("assignment", {})["relationships"] = relationships
 
-    editor = Editor(domain)
-    editor.remap_mapping_uris(class_renames, property_renames)
+        editor = Editor(domain)
+        editor.remap_mapping_uris(class_renames, property_renames)
 
-    class_uris = {c.get("uri") for c in classes if c.get("uri")}
-    property_uris = {p.get("uri") for p in properties if p.get("uri")}
-    editor.prune_mappings_to_ontology_uris(class_uris, property_uris)
+        class_uris = {c.get("uri") for c in classes if c.get("uri")}
+        property_uris = {p.get("uri") for p in properties if p.get("uri")}
+        editor.prune_mappings_to_ontology_uris(class_uris, property_uris)
 
-    if hasattr(domain, "save"):
-        domain.save()
+        if hasattr(domain, "save"):
+            domain.save()
+    except Exception:
+        for key, prev in (("ontology", prev_ont), ("assignment", prev_asgn), ("domain", prev_dom)):
+            if prev is None:
+                domain._data.pop(key, None)
+            else:
+                domain._data[key] = prev
+        raise
 
     config = {
         "classes": classes,
@@ -86,29 +106,28 @@ def apply_operations(
     }
 
 
-def _apply_all(domain, operations, classes, properties, groups):
-    """Run the ontology ops in order, then any relationship-mapping ops.
-
-    Mapping ops go last so a mapping may target a relationship added in the
-    same batch. Returns the new relationship mappings, or None when the
-    batch has no mapping op and the assignment must be left alone.
-
-    Sanity Checks never produces ``add_relationship`` or
-    ``set_relationship_mapping``: both are outside ``ALLOWED_OPS`` (and
-    ``make_operation`` refuses them), so its ops still run once each, in
-    the order given, and the relationship mappings change only through
-    the URI remap.
-    """
+def _apply_all(domain, operations, classes, properties, groups, horn_rules):
+    """Run ontology, closed-loop rule/precondition, and relationship-mapping ops."""
+    rules_changed = False
     for op in operations:
-        if op.get("op") != "set_relationship_mapping":
+        name = op.get("op")
+        if name == "set_relationship_mapping":
+            continue
+        if name == "add_horn_rule":
+            _op_add_horn_rule(op, classes, horn_rules)
+            rules_changed = True
+        elif name == "retract_horn_rule":
+            _op_retract_horn_rule(op, horn_rules)
+            rules_changed = True
+        else:
             _apply_one(op, classes, properties, groups)
     mapping_ops = [o for o in operations if o.get("op") == "set_relationship_mapping"]
     if not mapping_ops:
-        return None
+        return None, rules_changed
     relationships = copy.deepcopy(list(domain.get_relationship_mappings() or []))
     for op in mapping_ops:
         _set_relationship_mapping(op, classes, properties, relationships)
-    return relationships
+    return relationships, rules_changed
 
 
 class _ApplyError(Exception):
@@ -447,6 +466,131 @@ def _set_relationship_mapping(op, classes, properties, relationships) -> None:
     relationships.append(mapping)
 
 
+def _json_safe_atom_value(val: Any) -> Any:
+    from decimal import Decimal
+
+    if isinstance(val, Decimal):
+        if val.is_finite():
+            return int(val) if val == int(val) else float(val)
+        return str(val)
+    if isinstance(val, (set, frozenset, tuple)):
+        return [_json_safe_atom_value(x) for x in sorted(val, key=lambda item: (type(item).__name__, str(item)))]
+    if isinstance(val, list):
+        return [_json_safe_atom_value(x) for x in val]
+    return copy.deepcopy(val)
+
+
+def _op_add_horn_rule(op, classes, horn_rules) -> None:
+    """Append one typed Dynamic Horn rule onto the ontology document (acyclic-checked)."""
+    from back.core.errors import ValidationError
+    from back.objects.ontology.evolution.closedloop.HornRuleProposal import HornRuleProposal
+
+    target = op.get("target") or {}
+    params = op.get("params") or {}
+    cls_name = str(target.get("class") or "")
+    rule_id = str(params.get("rule_id") or "").strip()
+    body = params.get("body")
+    if not cls_name or not _find_by_name(classes, cls_name):
+        raise _ApplyError(f"Horn rule target class '{cls_name}' not found.")
+    if not rule_id or not isinstance(body, list) or not body:
+        raise _ApplyError("add_horn_rule requires params.rule_id and non-empty params.body.")
+    if any(r.get("rule_id") == rule_id for r in horn_rules):
+        raise _ApplyError(f"Horn rule '{rule_id}' already exists.")
+    norm_body = []
+    for atom in body:
+        if not isinstance(atom, dict) or "predicate" not in atom or "op" not in atom or "value" not in atom:
+            raise _ApplyError("add_horn_rule body atoms must include predicate, op, and value.")
+        norm_body.append(
+            {
+                "predicate": str(atom["predicate"]),
+                "op": str(atom["op"]),
+                "value": _json_safe_atom_value(atom["value"]),
+            }
+        )
+    entry = {
+        "rule_id": rule_id,
+        "target_class": cls_name,
+        "head_predicate": str(target.get("predicate") or ""),
+        "head_value": str(params.get("head_value") or ""),
+        "body": norm_body,
+        "patch_id": str(params.get("patch_id") or ""),
+    }
+    try:
+        proposals = [HornRuleProposal.from_dict(r) for r in (*horn_rules, entry)]
+        HornRuleProposal.validate_batch(proposals)
+    except (ValidationError, KeyError, TypeError) as exc:
+        raise _ApplyError(f"Invalid Horn rule batch: {exc}") from exc
+    horn_rules.append(entry)
+
+
+def _op_retract_horn_rule(op, horn_rules) -> None:
+    """Remove a previously added Dynamic Horn rule by ``rule_id`` (and optional ``patch_id``)."""
+    params = op.get("params") or {}
+    rule_id = str(params.get("rule_id") or "").strip()
+    patch_id = str(params.get("patch_id") or "").strip()
+    before = len(horn_rules)
+    horn_rules[:] = [
+        r
+        for r in horn_rules
+        if not (r.get("rule_id") == rule_id and (not patch_id or r.get("patch_id") == patch_id))
+    ]
+    if len(horn_rules) == before:
+        raise _ApplyError(f"Horn rule '{rule_id}' not found.")
+
+
+def _find_class_action(classes, cls_name: str, action_name: str) -> Dict[str, Any]:
+    cls = _find_by_name(classes, cls_name)
+    if not cls:
+        raise _ApplyError(f"Action target class '{cls_name}' not found.")
+    for act in cls.get("actions") or []:
+        if isinstance(act, dict) and action_name in (act.get("fullName"), act.get("function")):
+            return act
+    raise _ApplyError(f"Action '{action_name}' not found on class '{cls_name}'.")
+
+
+def _op_tighten_action_precondition(op, classes, properties, groups) -> None:
+    """Attach learned SHACL precondition shape(s) to a class action."""
+    target = op.get("target") or {}
+    params = op.get("params") or {}
+    shapes = params.get("shapes")
+    if not isinstance(shapes, list) or not shapes or not all(isinstance(s, dict) for s in shapes):
+        raise _ApplyError("tighten_action_precondition requires non-empty params.shapes list.")
+    act = _find_class_action(classes, str(target.get("class") or ""), str(target.get("action") or ""))
+    existing = list(act.get("pre_shapes") or [])
+    existing_ids = {str(s.get("id")) for s in existing if isinstance(s, dict) and s.get("id")}
+    seen_new: set[str] = set()
+    for sh in shapes:
+        sid = str(sh.get("id") or "").strip()
+        stype = str(sh.get("shacl_type") or "").strip()
+        if not sid or not stype:
+            raise _ApplyError("Each precondition shape must define non-empty 'id' and 'shacl_type'.")
+        if sid in existing_ids or sid in seen_new:
+            raise _ApplyError(f"Precondition shape '{sid}' already attached or duplicated.")
+        seen_new.add(sid)
+        existing.append(copy.deepcopy(sh))
+    act["pre_shapes"] = existing
+
+
+def _op_relax_action_precondition(op, classes, properties, groups) -> None:
+    """Remove learned SHACL precondition shape(s) (primary + companion) atomically."""
+    target = op.get("target") or {}
+    raw_ids = target.get("shape_ids") or ([target.get("shape_id")] if target.get("shape_id") else [])
+    remove_ids = {str(s) for s in raw_ids if s}
+    if not remove_ids:
+        raise _ApplyError("relax_action_precondition requires target.shape_id or target.shape_ids.")
+    act = _find_class_action(classes, str(target.get("class") or ""), str(target.get("action") or ""))
+    existing = list(act.get("pre_shapes") or [])
+    existing_ids = {str(s.get("id")) for s in existing if isinstance(s, dict) and s.get("id")}
+    missing = sorted(remove_ids - existing_ids)
+    if missing:
+        raise _ApplyError(f"Precondition shape(s) {missing} not found.")
+    kept = [s for s in existing if not (isinstance(s, dict) and str(s.get("id")) in remove_ids)]
+    if kept:
+        act["pre_shapes"] = kept
+    else:
+        act.pop("pre_shapes", None)
+
+
 _HANDLERS: Dict[str, Callable] = {
     "clear_parent": _op_clear_parent,
     "set_parent": _op_set_parent,
@@ -462,6 +606,8 @@ _HANDLERS: Dict[str, Callable] = {
     "rename": _op_rename,
     "merge_into": _op_merge_into,
     "add_relationship": _op_add_relationship,
+    "tighten_action_precondition": _op_tighten_action_precondition,
+    "relax_action_precondition": _op_relax_action_precondition,
 }
 
 
