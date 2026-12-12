@@ -461,11 +461,11 @@ def test_missing_context_bubbles_are_flagged_and_not_clickable():
 
 
 def test_unpublished_toggle_label_follows_its_state():
-    """Hidden by default: the button offers "View unpublished"; shown: "View all"."""
+    """Published only by default: the button offers "View All"; showing all: "View published only"."""
     partial = _read(_PARTIAL)
     js = _read(_REGISTRY_JS)
-    assert 'id="btnToggleUnpublishedLabel">View unpublished<' in partial
+    assert 'id="btnToggleUnpublishedLabel">View All<' in partial
     handler = js[js.index("getElementById('btnToggleUnpublishedContexts')?.addEventListener"):]
     handler = handler[:handler.index("// --- Layout")]
     assert "getElementById('btnToggleUnpublishedLabel')" in handler
-    assert "bridgesShowUnpublished ? 'View all' : 'View unpublished'" in handler
+    assert "bridgesShowUnpublished ? 'View published only' : 'View All'" in handler

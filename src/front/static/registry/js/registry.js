@@ -1557,7 +1557,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             const label = document.getElementById('btnToggleUnpublishedLabel');
             if (label) {
-                label.textContent = bridgesShowUnpublished ? 'View all' : 'View unpublished';
+                label.textContent = bridgesShowUnpublished ? 'View published only' : 'View All';
             }
         }
         const visible = _filteredBridgesDomains(bridgesData);

@@ -177,3 +177,28 @@ the button describes what a click will show.
 
 ### Test result
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/ui/test_home_context_ecosystem.py tests/units/ui/test_home_and_explorer_contracts.py` — 47 passed.
+
+---
+
+## Home ecosystem: corrected toggle labels
+
+### Context
+Follow-up to the label change above: the labels were inverted. The button now names
+the view a click will switch to.
+
+### Changes
+1. `src/front/templates/partials/registry/_registry_bridges.html` — initial label is
+   "View All" (published-only view is the default).
+2. `src/front/static/registry/js/registry.js` — label is "View published only" while
+   unpublished contexts are shown, and "View All" while they are hidden.
+3. `tests/units/ui/test_home_context_ecosystem.py` — contract test
+   `test_unpublished_toggle_label_follows_its_state` updated to the new labels.
+
+### Modified files
+- `src/front/templates/partials/registry/_registry_bridges.html`
+- `src/front/static/registry/js/registry.js`
+- `tests/units/ui/test_home_context_ecosystem.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/ui/test_home_context_ecosystem.py tests/units/ui/test_home_and_explorer_contracts.py` — 47 passed.
