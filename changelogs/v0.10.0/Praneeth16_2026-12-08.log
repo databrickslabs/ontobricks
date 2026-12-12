@@ -1,0 +1,134 @@
+## Bitemporal Override Store (SLCE 1/4)
+
+Context: First of four focused PRs splitting the closed-loop ontology evolution
+engine. Introduces backend-agnostic bitemporal claim contracts (`FactClaim`,
+`TemporalOverrideStore`) and the Lakebase `TemporalOverrides` implementation
+with valid-time `[v0, v1)` and recorded-revision `[r0, r1)` axes, conflict
+arbitration, and companion override projection.
+
+Changes:
+1. src/back/core/graphdb/FactClaim.py, src/back/core/graphdb/__init__.py, src/back/core/graphdb/interfaces/TemporalOverrideStore.py, src/back/core/graphdb/interfaces/__init__.py
+   - Added backend-agnostic `FactClaim` dataclass and `TemporalOverrideStore`
+     protocol preserving graphdb backend cloisonnement.
+2. src/back/core/graphdb/lakebase/TemporalOverrides.py, src/back/core/graphdb/overrides.py, src/back/core/graphdb/lakebase/_companion_ddl.py, src/back/core/graphdb/lakebase/OverrideOpsMixin.py
+   - Implemented `TemporalOverrides` with valid-time and strictly monotonic
+     recorded-revision axes, `MIN_DURABLE_AUTHORITY_SCORE = 40` floor,
+     two-phase functional/multivalued conflict arbitration with RDF term
+     `(object, datatype)` identity, strict deadlock-free `resolve_conflict()`,
+     single-domain store binding, 63-byte PostgreSQL `SAFE_SQL_IDENT`
+     identifier validation, timezone-safe `FAR_FUTURE`, `ensure_pgcrypto(cur)`,
+     canonical `object_hash BYTEA GENERATED ALWAYS` companion projection
+     preserving manual `user` edits and suppressing derived adds on conflict,
+     and durable-only `del`/count filtering in `_companion_ddl.py` and
+     `OverrideOpsMixin.py`.
+3. tests/units/graphdb/test_temporal_overrides.py, tests/units/graphdb/test_lakebase_overrides.py, tests/units/core/test_lakebase_flat_store.py
+   - Added unit and adversarial tests for bitemporal splits, retractions,
+     wildcard reassertion, datatype arbitration, conflict resolution,
+     projection rebuilds, identifier validation, and durable origin filtering.
+
+Modified files:
+- changelogs/v0.10.0/Praneeth16_2026-12-08.log (new)
+- src/back/core/graphdb/FactClaim.py (new)
+- src/back/core/graphdb/__init__.py
+- src/back/core/graphdb/interfaces/TemporalOverrideStore.py (new)
+- src/back/core/graphdb/interfaces/__init__.py
+- src/back/core/graphdb/lakebase/OverrideOpsMixin.py
+- src/back/core/graphdb/lakebase/TemporalOverrides.py (new)
+- src/back/core/graphdb/lakebase/_companion_ddl.py
+- src/back/core/graphdb/overrides.py
+- tests/units/core/test_lakebase_flat_store.py
+- tests/units/graphdb/test_lakebase_overrides.py
+- tests/units/graphdb/test_temporal_overrides.py (new)
+
+Tests:
+- `uv run --frozen pytest -q tests/units/architecture tests/units/graphdb tests/units/core/test_lakebase_flat_store.py`: 1,027 passed, 0 failed (5.13s); `ruff check --select F` clean; Codex adversarial audit findings resolved and regression-tested.
+
+## Fail-Closed Transactional Action Guard & NodeContextService Wiring (SLCE 2/4)
+
+Context: Second of four focused PRs splitting the closed-loop ontology evolution
+engine (stacked on SLCE 1/4). Adds the zero-LLM transactional SHACL action guard
+(`ActionRequest`, `ActionSpec`, `GuardedActionService`) and integrates
+`pre_shapes` + opt-in transactional guard enforcement into
+`NodeContextService.invoke_action`.
+
+Changes:
+1. src/back/objects/digitaltwin/node/ActionRequest.py, src/back/objects/digitaltwin/node/ActionSpec.py, src/back/objects/digitaltwin/node/GuardedActionService.py, src/back/objects/digitaltwin/node/__init__.py
+   - Implemented `GuardedActionService` zero-LLM `SERIALIZABLE` transactional
+     guard with per-entity locks, `40001`/`23505` handling, idle non-autocommit
+     connection checks, single-use expiring HMAC-SHA256 confirmation tokens
+     requiring explicit persistent `signing_secret` /
+     `ONTOBRICKS_ACTION_SIGNING_SECRET`, `ConflictError` on `action_id` payload
+     or `valid_time` mismatch, atomic `assert_claims` batch commit verification,
+     63-byte PostgreSQL `SAFE_SQL_IDENT` prefix validation, fail-closed SHACL
+     validation (including `sh:flags`, duplicate/null staged predicates),
+     outbox delivery tracking (`is_outbox_delivered`/`mark_outbox_delivered`),
+     and real `GraphBackend` triple loading.
+2. src/back/objects/digitaltwin/node/NodeContextService.py
+   - Wired `GuardedActionService.enforce_node_action_guard` into
+     `NodeContextService.invoke_action` via `run_blocking`, preserving
+     `pre_shapes` for both UC Functions and Databricks Jobs, enforcing domain /
+     entity / action / class binding, rejecting malformed `pre_shapes`, and
+     retrying undelivered outbox dispatches while short-circuiting already
+     delivered `idempotent_replay=True` receipts.
+3. tests/units/dtwin/test_guarded_action_service.py
+   - Added unit, adversarial, and real-`GraphBackend` integration tests for
+     `GuardedActionService` and `NodeContextService.invoke_action`.
+
+Modified files:
+- changelogs/v0.10.0/Praneeth16_2026-12-08.log
+- src/back/objects/digitaltwin/node/ActionRequest.py (new)
+- src/back/objects/digitaltwin/node/ActionSpec.py (new)
+- src/back/objects/digitaltwin/node/GuardedActionService.py (new)
+- src/back/objects/digitaltwin/node/NodeContextService.py
+- src/back/objects/digitaltwin/node/__init__.py
+- tests/units/dtwin/test_guarded_action_service.py (new)
+
+Tests:
+- `uv run --frozen pytest -q tests/units/architecture tests/units/dtwin tests/units/graphdb/test_temporal_overrides.py`: 884 passed, 1 xfailed, 0 failed (5.23s); `ruff check --select F` clean.
+
+## Closed-Loop Ontology Evolution Engine & Reversible Ops (SLCE 3/4)
+
+Context: Third of four focused PRs splitting the closed-loop ontology evolution
+engine (stacked on SLCE 2/4). Adds the single-class-per-file `evolution/closedloop/`
+subpackage, reversible `CLOSED_LOOP_OPS` apply/rollback support in
+`autofix_apply.py` and `CandidateFactory.build_closed_loop`, `horn_rules` save
+preservation in `DomainSession.export_for_save`, and the design specification in
+`docs/closed-loop-evolution.md`.
+
+Changes:
+1. src/back/objects/ontology/evolution/closedloop/*, src/back/objects/ontology/evolution/__init__.py
+   - Implemented `LoopEvent`, `EvolutionLoop` (DB-authoritative with 63-byte
+     quoted identifier validation and conflict detection), `WitnessSpec`,
+     `AttributionDecision`, `AttributionRouter`, `BodyAtom` (type-tagged
+     collection canonical keys), `HornRuleProposal`, `InterventionCase`,
+     `PreconditionProposal`, `RuleInducer` (class-aware stratified topological
+     `materialize_document_rules`, CEGAR structural refinement + multi-cohort
+     counterexamples, runtime-guard-aligned focus-bound precondition mining
+     with scope-distinct proposal IDs), `SnapshotManifest`, `PairedProbe`,
+     `VerificationCertificate`, `PairedVerifier` (candidate-state-bound
+     integrity hashes + probe role/dedupe checks), and `ClosedLoopCoordinator`
+     (snapshot-hash matching + retry-safe recording).
+2. src/back/objects/ontology/autofix_ops.py, src/back/objects/ontology/autofix_apply.py, src/back/objects/ontology/evolution/CandidateFactory.py, src/back/objects/session/DomainSession.py
+   - Added atomic acyclic `add_horn_rule`/`retract_horn_rule` and
+     `tighten_action_precondition`/`relax_action_precondition` handlers with
+     save-failure rollback, exposed via `CandidateFactory.build_closed_loop`
+     (keeping `CandidateFactory.build` on `EVOLVE_OPS`), and preserved
+     `ontology['horn_rules']` in `DomainSession.export_for_save()`.
+3. docs/closed-loop-evolution.md, tests/units/evolution/test_closed_loop_engine.py, tests/units/evolution/test_closed_loop_adversarial.py
+   - Added design spec and unit + adversarial tests for all closed-loop
+     components and Codex hardening invariants.
+
+Modified files:
+- changelogs/v0.10.0/Praneeth16_2026-12-08.log
+- docs/closed-loop-evolution.md (new)
+- src/back/objects/ontology/autofix_apply.py
+- src/back/objects/ontology/autofix_ops.py
+- src/back/objects/ontology/evolution/CandidateFactory.py
+- src/back/objects/ontology/evolution/__init__.py
+- src/back/objects/ontology/evolution/closedloop/* (new)
+- src/back/objects/session/DomainSession.py
+- tests/units/evolution/test_closed_loop_adversarial.py (new)
+- tests/units/evolution/test_closed_loop_engine.py (new)
+
+Tests:
+- `uv run --frozen pytest -q tests/units/architecture tests/units/evolution tests/units/ontology tests/units/session`: 1,625 passed, 0 failed (6.03s); `ruff check --select F` clean on all PR 3 files; Codex P1/P2 audit findings resolved and regression-tested.
