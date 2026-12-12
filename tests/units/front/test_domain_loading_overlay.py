@@ -71,7 +71,7 @@ class TestDomainLoadingOverlayPersistence:
         success = fn.split("if (data.success)")[1].split("} else {")[0]
         assert "await loadNavbarState()" not in success
         assert "rememberLoadedDomainOrClear(data)" in success
-        assert "navigateToDomainGeneral()" in success
+        assert "reloadOrNavigateToDomainHome()" in success
         assert "setTimeout" not in success
 
     def test_registry_open_paths_show_spinner(self):

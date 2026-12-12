@@ -315,8 +315,18 @@ function navigateToDomainGeneral() {
     navigateToDomainHome();
 }
 
+function reloadOrNavigateToDomainHome() {
+    const path = (window.location.pathname || '').replace(/\/+$/, '') || '/';
+    if (path === '/') {
+        window.location.href = DOMAIN_HOME_HREF;
+        return;
+    }
+    window.location.reload();
+}
+
 window.refreshNavbarIndicators = refreshNavbarIndicators;
 window.invalidateDomainCaches = invalidateDomainCaches;
+window.reloadOrNavigateToDomainHome = reloadOrNavigateToDomainHome;
 
 // Lifecycle status → Bootstrap badge classes + label.
 const DOMAIN_STATUS_BADGE = {
@@ -1638,7 +1648,7 @@ async function doDomainLoad(domainSlug, version) {
             invalidateDomainCaches();
             rememberLoadedDomainOrClear(data);
             showDomainLoading(`Loading ${domainSlug}...`);
-            navigateToDomainGeneral();
+            reloadOrNavigateToDomainHome();
         } else {
             hideDomainLoading();
             showNotification('Error: ' + data.message, 'error');

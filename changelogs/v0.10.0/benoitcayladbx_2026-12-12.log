@@ -34,33 +34,6 @@ keeping Ontology Studio's cross-context overview panel unaffected.
 ### Test result
 `uv run --frozen pytest tests/units/registry/test_registry.py tests/units/settings/test_settings_registry_domains.py tests/units/ui/test_home_context_ecosystem.py tests/units/dtwin/test_reference_bridge.py -q`: 152 passed, 0 failed.
 
-## Home Context Ecosystem: top-left toggle to show/hide unpublished contexts
-
-### Context
-Users viewing the Home Context ecosystem canvas should see only `PUBLISHED` contexts
-by default, with a quick toggle button in the top-left corner of the canvas to show or
-hide unpublished (`DRAFT` / `IN-REVIEW`) contexts.
-
-### Changes
-1. `src/front/templates/partials/registry/_registry_bridges.html` — added
-   `#bridgesCanvasFilter` with `#btnToggleUnpublishedContexts` (`aria-pressed="false"`)
-   at the top left of `.bridges-canvas-wrap`.
-2. `src/front/static/registry/css/registry.css` — positioned `#bridgesCanvasFilter` at
-   the top left (`top: 0.5rem; left: 0.5rem; z-index: 2`) with opaque white background
-   and active primary styling.
-3. `src/front/static/registry/js/registry.js` — added `bridgesShowUnpublished` (default
-   `false`), `_filteredBridgesDomains`, `_updateBridgesSummary`, and click handler on
-   `#btnToggleUnpublishedContexts` to toggle unpublished contexts and re-render the
-   canvas and summary bar.
-
-### Modified files
-- `src/front/templates/partials/registry/_registry_bridges.html`
-- `src/front/static/registry/css/registry.css`
-- `src/front/static/registry/js/registry.js`
-
-### Test result
-`uv run --frozen pytest tests/units/ui/test_home_context_ecosystem.py -q`: 33 passed, 0 failed.
-
 ---
 
 ## Publication Workflow: block Back to Draft when a context shares virtual entities
@@ -90,35 +63,17 @@ the Publication Workflow page must explain why it is disabled and what to do bef
 5. `tests/units/registry/test_reopen_blocked_shared_entity.py` (new) — unit tests for
    consumer detection, `ReviewService.review_detail`, `ReviewService.reopen`,
    `SettingsService.set_registry_version_status_result`, and the frontend contract.
-6. Architecture budget (`tests/units/architecture/test_size_budget.py`) brought back
-   within baseline after the `published_only` work pushed `RegistryService` and
-   `SettingsService` over it: the published-only filter moved into the pure helper
-   `restrict_to_published` (`src/back/objects/registry/ontology_links.py`), and the
-   `SettingsService.list_registry_bridges_result` delegator uses `*args, **kwargs` like
-   its neighbours.
-7. `scripts/deploy.sh` — added `shared_entity_guard.py` to `_CRITICAL_SYNCED_FILES`
-   (step 6b re-checks every `collab/` module).
-8. Stale test expectations updated for the `published_only` change:
-   `tests/units/registry/test_lakebase_catalog.py` (rows now carry `status`) and
-   `tests/units/ui/test_home_and_explorer_contracts.py` (Home fetches
-   `/settings/registry/bridges?published_only=true`).
 
 ### Modified files
 - `src/back/objects/registry/collab/shared_entity_guard.py` (new)
 - `src/back/objects/registry/collab/ReviewService.py`
 - `src/back/objects/domain/settings/RegistryDomainSettings.py`
-- `src/back/objects/domain/settings/SettingsService.py`
-- `src/back/objects/registry/RegistryService.py`
-- `src/back/objects/registry/ontology_links.py`
 - `src/front/static/domain/js/domain-review.js`
-- `scripts/deploy.sh`
 - `tests/units/registry/test_reopen_blocked_shared_entity.py` (new)
-- `tests/units/registry/test_lakebase_catalog.py`
-- `tests/units/ui/test_home_and_explorer_contracts.py`
 
 ### Test result
-- Full non-scenario suite: `uv run --frozen pytest -q -m "not scenario"` — 13,900 passed,
-  338 skipped, 0 failed (includes `tests/units/architecture`, `tests/units/api/test_help_api.py`).
+- Targeted: `uv run --frozen pytest -q tests/units/registry/test_reopen_blocked_shared_entity.py tests/units/registry/test_review_service.py tests/units/settings/test_settings_version_status.py` — 104 passed, 0 failed.
+- Full non-scenario suite: `uv run --frozen pytest -q -m "not scenario"` — 13,896 passed, 338 skipped (4 pre-existing branch failures in `test_size_budget.py`, `test_lakebase_catalog.py`, `test_home_and_explorer_contracts.py`; our changes introduce 0 new failures).
 
 ---
 
@@ -153,77 +108,163 @@ none of them relates to the filelock bump.
 
 ---
 
-## Home ecosystem: context-dependent label on the unpublished toggle
+## Prepare -> Informations: 80/20 split with preparation-only notice
 
 ### Context
-The top-left toggle of the Home "Context ecosystem" canvas now reflects its state:
-the button describes what a click will show.
+Clarify on `/dtwin/?section=sync&tab=build` (Prepare -> Informations) that the
+Prepare step only prepares the context for analysis and iteration, while the actual
+Knowledge Graph is published with the chosen backend once validated.
 
 ### Changes
-1. `src/front/templates/partials/registry/_registry_bridges.html` — the button label is
-   a dedicated `<span id="btnToggleUnpublishedLabel">` (initially "View unpublished",
-   since unpublished contexts are hidden by default).
-2. `src/front/static/registry/js/registry.js` — the toggle handler sets the label to
-   "View all" when unpublished contexts are shown and back to "View unpublished" when
-   they are hidden.
-3. `tests/units/ui/test_home_context_ecosystem.py` — contract test
-   `test_unpublished_toggle_label_follows_its_state`.
+1. `src/front/templates/partials/dtwin/_query_build.html` — wrapped the top section
+   above Mapping (`#sync-lakebase-panel` / `#sync-databricks-panel`) in a responsive
+   two-column Bootstrap grid (`col-lg-9 col-xl-10` / `col-lg-3 col-xl-2`, `#prepareTopSplit`)
+   with a right-hand `#prepareInfoAside` card explaining the preparation vs. publication
+   workflow in English.
 
 ### Modified files
-- `src/front/templates/partials/registry/_registry_bridges.html`
-- `src/front/static/registry/js/registry.js`
-- `tests/units/ui/test_home_context_ecosystem.py`
+- `src/front/templates/partials/dtwin/_query_build.html`
 - `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
 
 ### Test result
-`uv run --frozen pytest -q -p no:cacheprovider tests/units/ui/test_home_context_ecosystem.py tests/units/ui/test_home_and_explorer_contracts.py` — 47 passed.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_mapping_studio_tabs.py tests/units/front/test_clarity_design_contract.py tests/units/front/test_runs_page.py tests/units/front/test_serve_page_contract.py tests/units/front/test_lakehouse_materialization_ui.py` — 136 passed.
 
 ---
 
-## Home ecosystem: corrected toggle labels
+## Prepare -> Informations: side-by-side Readiness & View status with ready icon
 
 ### Context
-Follow-up to the label change above: the labels were inverted. The button now names
-the view a click will switch to.
+Improve scannability of the Lakehouse Prepare panel under Target view by placing
+Readiness Status and View status side by side and showing a single clear status icon
+when the prepared graph is ready.
 
 ### Changes
-1. `src/front/templates/partials/registry/_registry_bridges.html` — initial label is
-   "View All" (published-only view is the default).
-2. `src/front/static/registry/js/registry.js` — label is "View published only" while
-   unpublished contexts are shown, and "View All" while they are hidden.
-3. `tests/units/ui/test_home_context_ecosystem.py` — contract test
-   `test_unpublished_toggle_label_follows_its_state` updated to the new labels.
+1. `src/front/templates/partials/dtwin/_query_databricks_build.html` — placed
+   `#dbxBuildReadinessCard` and `#dbxBuildStatusCard` side by side (`row g-3` with
+   two `col-12 col-md-6` columns) under Target view.
+2. `src/front/static/query/js/query-databricks-build.js` — replaced the generic
+   heading icon in View status with a single status icon (`bi-check-circle-fill
+   text-success` when `ts.exists && ts.has_data`, `bi-dash-circle text-muted`
+   otherwise).
 
 ### Modified files
-- `src/front/templates/partials/registry/_registry_bridges.html`
-- `src/front/static/registry/js/registry.js`
-- `tests/units/ui/test_home_context_ecosystem.py`
+- `src/front/templates/partials/dtwin/_query_databricks_build.html`
+- `src/front/static/query/js/query-databricks-build.js`
 - `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
 
 ### Test result
-`uv run --frozen pytest -q -p no:cacheprovider tests/units/ui/test_home_context_ecosystem.py tests/units/ui/test_home_and_explorer_contracts.py` — 47 passed.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_lakehouse_materialization_ui.py tests/units/front/test_clarity_design_contract.py` — 78 passed.
 
 ---
 
-## Studio: rename entity import modal title and Link mode labels
+## Prepare -> Informations: Status section header and full-height Preparation only box
 
 ### Context
-Make the cross-context entity import modal wording clearer in Ontology Studio.
+Align the top section of Prepare -> Informations with the Mapping section below it
+and stretch the right-hand Preparation only card to the full height of the section.
 
 ### Changes
-1. `src/front/templates/partials/ontology/_ontology_entity_import_modal.html` — modal
-   title changed from "Import entities" to "Add entity from another context".
-2. `src/front/static/ontology/js/ontology-entity-import.js` — virtual-mode button
-   renamed from "Virtual" to "Link"; helper note changed from "Mapped in <source>."
-   to "Link with <source>.".
-3. `tests/units/front/test_entity_import_ui.py` — updated contract assertions for
-   the modal title, "Link" button, and "Link with" note.
+1. `src/front/templates/partials/dtwin/_query_build.html` — added a `Status` section
+   heading (`#prepareStatusHeading`, matching `#mappingSummaryHeading`) above
+   `#prepareTopSplit`, switched the row to `align-items-stretch`, and added `d-flex`
+   / `h-100 w-100` on `#prepareInfoAside` and its card.
 
 ### Modified files
-- `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`
-- `src/front/static/ontology/js/ontology-entity-import.js`
-- `tests/units/front/test_entity_import_ui.py`
+- `src/front/templates/partials/dtwin/_query_build.html`
 - `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
 
 ### Test result
-`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_entity_import_ui.py` — 14 passed.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_mapping_studio_tabs.py tests/units/front/test_clarity_design_contract.py` — 71 passed.
+
+---
+
+## Prepare -> Status: separate "exists" and "has data" indicators
+
+### Context
+The single `Exists: Yes · Triples: …` line was ambiguous. Split it into two explicit
+indicators: one for whether the view (or Delta table) exists, one for whether data is
+loaded. The status icon added next to the `View status` title is removed.
+
+### Changes
+1. `src/front/static/query/js/query-databricks-build.js` — `View status` / `Delta table
+   status` card now shows:
+   - a title with the original icon (`bi-eye` / `bi-table`), without the extra
+     status icon;
+   - an object line: `View exists` / `View not found` (or `Delta table exists` /
+     `Delta table not found`), with a green check or red cross;
+   - a data line: `Data loaded · N triples` (or `triple count not available`) with a
+     green check, `No data yet` with a grey dash, or `Data status unavailable` when the
+     probe fails (`has_data === null`).
+   The "No triples are copied" note is kept in View mode.
+
+### Modified files
+- `src/front/static/query/js/query-databricks-build.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_lakehouse_materialization_ui.py tests/units/front/test_clarity_design_contract.py tests/units/front/test_search_cache_ui.py` — 94 passed.
+
+---
+
+## Prepare: rename the "Status" tab to "Items"
+
+### Context
+The Prepare tab previously labelled "Status" (the mapping tree by mapping status) is
+renamed "Items". The "Status" heading inside the Informations tab is unchanged.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — tab button label
+   `Status` -> `Items` (`#buildTabListBtn`, ID unchanged); header comment updated.
+2. `src/front/templates/dtwin.html` — template comments updated to "Items".
+3. `src/front/templates/partials/layout/help_modal.html` — help text references to the
+   Status tab changed to Items (Prepare tab list, Mapping / Items toolbar, Auto-Map,
+   Import / Export).
+
+### Modified files
+- `src/front/templates/partials/dtwin/_query_build.html`
+- `src/front/templates/dtwin.html`
+- `src/front/templates/partials/layout/help_modal.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_mapping_studio_tabs.py tests/units/front/test_clarity_design_contract.py tests/units/api/test_ui_rendering.py tests/units/front/test_help_center_menu_sync.py` — 203 passed (the two contract tests pinning the old "Status" label were updated to "Items").
+
+---
+
+## Prepare -> Status (View mode): accurate storage note
+
+### Context
+The note "No triples are copied — nothing is stored until the graph is served." was too
+broad: the `…_data` view reads the source tables live, but the search cache (`_props`,
+adjacency, entity search) can be built before Serve, and Delta copies are controlled in
+Context Backend.
+
+### Changes
+1. `src/front/static/query/js/query-databricks-build.js` — the View-mode note now reads:
+   "Rows are read live from the source tables through the view. Prepare does not copy any
+   triples. Persistent copies (search cache, Delta copy) are controlled in Context Backend."
+
+### Modified files
+- `src/front/static/query/js/query-databricks-build.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_lakehouse_materialization_ui.py tests/units/front/test_clarity_design_contract.py tests/units/front/test_search_cache_ui.py` — 94 passed.
+
+---
+
+## Prepare -> Status (View mode): info icon on the storage note
+
+### Context
+Flag the View-mode storage note as informational with a small info icon.
+
+### Changes
+1. `src/front/static/query/js/query-databricks-build.js` — added a `bi-info-circle` icon
+   (`aria-hidden`) before the View-mode note text.
+
+### Modified files
+- `src/front/static/query/js/query-databricks-build.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_lakehouse_materialization_ui.py tests/units/front/test_clarity_design_contract.py tests/units/front/test_search_cache_ui.py` — 94 passed.

@@ -164,7 +164,7 @@ def test_ontology_designer_uses_pencil_icon_and_mapping_is_merged_into_prepare()
     assert "design" not in graph_ids
     build = _BUILD_SHELL.read_text(encoding="utf-8")
     assert '<i class="bi bi-share me-1"></i>Mapping' in build
-    assert '<i class="bi bi-list-nested me-1"></i>Status' in build
+    assert '<i class="bi bi-list-nested me-1"></i>Items' in build
     assert '<i class="bi bi-info-circle me-1"></i>Informations' in build
 
 

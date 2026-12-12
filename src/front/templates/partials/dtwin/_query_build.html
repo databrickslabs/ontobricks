@@ -1,5 +1,5 @@
-<!-- Graph → Management → Prepare — Informations | Mapping | Status | Runs | Overrides tabs.
-     Informations: graph status + mapping summary (former Mapping → Informations). Mapping / Status: the mapping
+<!-- Graph → Management → Prepare — Informations | Mapping | Items | Runs | Overrides tabs.
+     Informations: graph status + mapping summary (former Mapping → Informations). Mapping / Items: the mapping
      editor (former Mapping Studio) with its shared bottom panel. The graph is always virtual here;
      Context Backend owns the backend, Delta copy and search cache. -->
 <div class="content-section h-100 d-flex flex-column">
@@ -56,7 +56,7 @@
                     <button class="nav-link" id="buildTabListBtn" data-bs-toggle="tab" data-build-tab="list"
                             data-bs-target="#buildPaneList" type="button" role="tab"
                             aria-controls="buildPaneList" aria-selected="false">
-                        <i class="bi bi-list-nested me-1"></i>Status
+                        <i class="bi bi-list-nested me-1"></i>Items
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
@@ -82,11 +82,33 @@
                     <div class="tab-content" id="buildPageTabContent">
                         <div class="tab-pane fade show active p-3 h-100 overflow-auto" id="buildPaneBuild" role="tabpanel"
                              aria-labelledby="buildTabBuildBtn">
-                            <div id="sync-lakebase-panel">
-                                {% include "partials/dtwin/_query_sync.html" %}
-                            </div>
-                            <div id="sync-databricks-panel" class="d-none">
-                                {% include "partials/dtwin/_query_databricks_build.html" %}
+                            <h6 class="mb-3 fw-semibold" id="prepareStatusHeading"><i class="bi bi-activity me-1"></i>Status</h6>
+                            <div class="row g-3 align-items-stretch" id="prepareTopSplit">
+                                <div class="col-12 col-lg-9 col-xl-10">
+                                    <div id="sync-lakebase-panel">
+                                        {% include "partials/dtwin/_query_sync.html" %}
+                                    </div>
+                                    <div id="sync-databricks-panel" class="d-none">
+                                        {% include "partials/dtwin/_query_databricks_build.html" %}
+                                    </div>
+                                </div>
+                                <aside class="col-12 col-lg-3 col-xl-2 d-flex" id="prepareInfoAside" aria-label="About Prepare">
+                                    <div class="card border bg-light-subtle h-100 w-100">
+                                        <div class="card-body p-3">
+                                            <h6 class="card-title small fw-semibold mb-2">
+                                                <i class="bi bi-info-circle me-1 text-primary" aria-hidden="true"></i>Preparation only
+                                            </h6>
+                                            <p class="small text-muted mb-2">
+                                                This step only prepares the context so you can analyze, test, and refine it
+                                                (business rules, mappings, virtual entities, etc.).
+                                            </p>
+                                            <p class="small text-muted mb-0">
+                                                The actual Knowledge Graph is published&mdash;with your chosen graph
+                                                backend&mdash;once the context is validated through the publication process.
+                                            </p>
+                                        </div>
+                                    </div>
+                                </aside>
                             </div>
 
                             <!-- Mapping summary (former Mapping → Informations), appended below the graph status -->

@@ -30,11 +30,10 @@ def test_registry_load_goes_to_context_home():
     assert "/domain/?section=review" not in body
 
 
-def test_version_list_load_goes_to_context_home():
+def test_version_list_load_reloads_current_page():
     js = (FRONT / "domain" / "js" / "domain-versions.js").read_text(encoding="utf-8")
-    assert js.count("navigateToDomainGeneral()") + js.count("navigateToDomainHome()") >= 2
-    assert "/domain/?section=home" in js
-    assert "window.location.reload()" not in js
+    assert js.count("window.location.reload()") >= 2
+    assert "navigateToDomainGeneral()" not in js
 
 
 def test_navbar_navigate_helper_targets_home():
@@ -46,3 +45,9 @@ def test_navbar_navigate_helper_targets_home():
     )[0]
     assert "DOMAIN_HOME_HREF" in home_fn
     assert "section === 'home'" in home_fn
+    assert "function reloadOrNavigateToDomainHome()" in js
+    reload_fn = js.split("function reloadOrNavigateToDomainHome()", 1)[1].split(
+        "\nwindow.", 1
+    )[0]
+    assert "path === '/'" in reload_fn
+    assert "window.location.reload()" in reload_fn

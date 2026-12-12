@@ -109,7 +109,7 @@ def test_informations_content_is_appended_to_the_prepare_tab():
 def test_tab_labels_are_informations_mapping_status_runs_overrides():
     html = _read(BUILD)
     labels = re.findall(r'data-build-tab="(\w+)"[\s\S]*?</i>([^<\n]+)\n', html)
-    assert [text.strip() for _, text in labels] == ["Informations", "Mapping", "Status", "Runs", "Overrides"]
+    assert [text.strip() for _, text in labels] == ["Informations", "Mapping", "Items", "Runs", "Overrides"]
     # Tab ids / URL values keep their names: ?tab=visual and ?tab=list still work.
     assert [tab for tab, _ in labels] == ["build", "visual", "list", "runs", "inferred"]
 

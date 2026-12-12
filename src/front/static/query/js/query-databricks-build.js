@@ -310,17 +310,31 @@ async function loadDatabricksBuildInfo() {
         const countUnavailable = ts.count_kind === 'exists_only';
         const statusCard = document.getElementById('dbxBuildStatusCard');
         if (statusCard) {
-            const exists = ts.exists ? 'Yes' : 'No';
             const icon = isViewMode ? 'bi-eye' : 'bi-table';
             const title = isViewMode ? 'View status' : 'Delta table status';
-            const triples = countUnavailable
-                ? '<span class="text-muted">count not available</span>'
-                : '<strong>' + count + '</strong>';
+            const objLabel = isViewMode ? 'View' : 'Delta table';
+            const okIcon = '<i class="bi bi-check-circle-fill text-success me-1" aria-hidden="true"></i>';
+            const koIcon = '<i class="bi bi-x-circle-fill text-danger me-1" aria-hidden="true"></i>';
+            const objLine = ts.exists
+                ? okIcon + objLabel + ' exists'
+                : koIcon + objLabel + ' not found';
+            let dataLine;
+            if (ts.has_data === null) {
+                dataLine = '<i class="bi bi-question-circle text-muted me-1" aria-hidden="true"></i>Data status unavailable';
+            } else if (ts.has_data) {
+                const triples = countUnavailable
+                    ? 'triple count not available'
+                    : '<strong>' + count + '</strong> triples';
+                dataLine = okIcon + 'Data loaded · ' + triples;
+            } else {
+                dataLine = '<i class="bi bi-dash-circle text-muted me-1" aria-hidden="true"></i>No data yet';
+            }
             statusCard.innerHTML =
                 '<h6 class="fw-semibold mb-2"><i class="bi ' + icon + ' me-1"></i>' + title + '</h6>' +
-                '<div class="small">Exists: ' + exists + ' · Triples: ' + triples + '</div>' +
+                '<div class="small">' + objLine + '</div>' +
+                '<div class="small">' + dataLine + '</div>' +
                 (isViewMode
-                    ? '<div class="small text-muted mt-1">No triples are copied — nothing is stored until the graph is served.</div>'
+                    ? '<div class="small text-muted mt-1"><i class="bi bi-info-circle me-1" aria-hidden="true"></i>Rows are read live from the source tables through the view. Prepare does not copy any triples. Persistent copies (search cache, Delta copy) are controlled in Context Backend.</div>'
                     : '');
         }
 

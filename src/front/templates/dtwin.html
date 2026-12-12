@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='global/css/query.css') }}">
 <!-- Ontology map styles for read-only viewer modal -->
 <link rel="stylesheet" href="{{ url_for('static', filename='ontology/css/ontology-map.css') }}?v={{ asset_version }}">
-<!-- Mapping editor styles (Mapping / Status tabs live under Graph → Management → Prepare) -->
+<!-- Mapping editor styles (Mapping / Items tabs live under Graph → Management → Prepare) -->
 <link rel="stylesheet" href="{{ url_for('static', filename='ontology/css/ontology-shared-panels.css') }}?v={{ asset_version }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='global/css/mapping.css') }}?v={{ asset_version }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='mapping/css/mapping-design.css') }}?v={{ asset_version }}">
@@ -61,7 +61,7 @@
                 {% include "partials/layout/_workspace_home.html" %}
             </div>
 
-            <!-- Prepare Section (Informations | Mapping | Status | Runs | Overrides tabs; Mapping / Status are the mapping editor) -->
+            <!-- Prepare Section (Informations | Mapping | Items | Runs | Overrides tabs; Mapping / Items are the mapping editor) -->
             <div id="sync-section" class="sidebar-section">
                 {% include "partials/dtwin/_query_build.html" %}
             </div>
@@ -173,7 +173,7 @@
 <!-- Read-only ontology model viewer modal (D3.js) -->
 <script defer src="{{ url_for('static', filename='ontology/js/ontology-entity-info.js') }}?v={{ asset_version }}"></script>
 <script defer src="{{ url_for('static', filename='query/js/query-ontology-viewer.js') }}?v={{ asset_version }}"></script>
-<!-- Mapping modules (Prepare → Mapping / Status + Auto-Map / Diagnostics modals) -->
+<!-- Mapping modules (Prepare → Mapping / Items + Auto-Map / Diagnostics modals) -->
 <script defer src="{{ url_for('static', filename='global/js/mapping-core.js') }}?v={{ asset_version }}"></script>
 <script defer src="{{ url_for('static', filename='global/js/ontology-inheritance.js') }}?v={{ asset_version }}"></script>
 <script defer src="{{ url_for('static', filename='global/js/mapping-information.js') }}?v={{ asset_version }}"></script>

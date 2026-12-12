@@ -402,12 +402,8 @@ async function loadVersionFromList(version, triggerButton = null) {
             } else if (typeof clearRememberedDomainInfo === 'function') {
                 clearRememberedDomainInfo();
             }
-            // Version load opens Context → General rather than staying on Versions.
-            if (typeof navigateToDomainGeneral === 'function') {
-                navigateToDomainGeneral();
-            } else {
-                window.location.href = '/domain/?section=home';
-            }
+            // Stay on the current page (refreshed) after switching version.
+            window.location.reload();
         } else {
             if (typeof hideDomainLoading === 'function') hideDomainLoading();
             showNotification('Error: ' + data.message, 'error');
@@ -464,11 +460,7 @@ async function reloadLastSavedVersion() {
             } else if (typeof clearRememberedDomainInfo === 'function') {
                 clearRememberedDomainInfo();
             }
-            if (typeof navigateToDomainGeneral === 'function') {
-                navigateToDomainGeneral();
-            } else {
-                window.location.href = '/domain/?section=home';
-            }
+            window.location.reload();
         } else {
             if (typeof hideDomainLoading === 'function') hideDomainLoading();
             showNotification('Error: ' + data.message, 'error');

@@ -53,12 +53,11 @@ def test_domain_load_keeps_overlay_across_navigate():
     body = match.group(1)
     assert "rememberLoadedDomainOrClear(data)" in body
     assert "showDomainLoading(" in body
-    assert "navigateToDomainGeneral()" in body
+    assert "reloadOrNavigateToDomainHome()" in body
     # Pre-navigation loadNavbarState would clear the overlay via applyDomainInfo.
     success = body.split("if (data.success)")[1].split("} else {")[0]
     assert "await loadNavbarState()" not in success
     assert "setTimeout" not in success
-    assert "location.reload()" not in body
 
 
 def test_domain_load_navigates_to_home():
