@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ brand_page_title('Intelligence') }}{% endblock %}
+{% block title %}{{ brand_page_title('Playground') }}{% endblock %}
 
 {% block page_id %}intelligence{% endblock %}
 
@@ -15,13 +15,15 @@
 <div class="container-fluid px-0">
     <div class="sidebar-layout">
         <div class="sidebar-nav">
-            {% set sidebar_menu = get_menu('intelligence') %}
+            {% set sidebar_menu = get_menu('digitaltwin') %}
+            {% set sidebar_external_base = '/dtwin/' %}
+            {% set sidebar_local_route_prefix = '/intelligence/' %}
             {% include "partials/layout/_sidebar_nav.html" %}
         </div>
 
         <div class="sidebar-content">
             <div id="home-section" class="sidebar-section active">
-                {% set workspace_home_menu = get_menu('intelligence') %}
+                {% set workspace_home_menu = get_menu('digitaltwin') %}
                 {% include "partials/layout/_workspace_home.html" %}
             </div>
 

@@ -21,7 +21,6 @@ _COLUMN_ICONS = {
     "domain": "bi-box",
     "ontology": "bi-bezier2",
     "digitaltwin": "bi-radar",
-    "intelligence": "bi-sliders2-vertical",
 }
 
 
@@ -56,7 +55,6 @@ def test_modal_root_and_four_columns():
         "domain",
         "ontology",
         "digitaltwin",
-        "intelligence",
     ]
     assert "assignment" not in re.findall(r'data-workspace-map-col="([^"]+)"', html)
 
@@ -72,9 +70,9 @@ def test_column_icons_match_menu_config():
 
 def test_simulation_workbench_is_not_on_the_map():
     html = _render_modal()
-    sim_column = html.split('data-workspace-map-col="intelligence"', 1)[1]
-    assert "/intelligence/?section=workbench" not in sim_column
-    assert "/intelligence/?section=scenarios" in sim_column
+    playground_column = html.split('data-workspace-map-col="digitaltwin"', 1)[1]
+    assert "/intelligence/?section=workbench" not in playground_column
+    assert "/intelligence/?section=scenarios" in playground_column
 
 
 def test_representative_workspace_routes_are_rendered():
@@ -98,26 +96,24 @@ def test_domain_sidebar_only_w3c_items_are_omitted():
 
 def test_graph_and_intelligence_items_carry_graph_gate():
     html = _render_modal()
-    kg_column = html.split('data-workspace-map-col="digitaltwin"', 1)[1].split(
-        'data-workspace-map-col="intelligence"', 1
-    )[0]
-    sim_column = html.split('data-workspace-map-col="intelligence"', 1)[1]
-    assert "nav-requires-graph" in kg_column
-    assert "nav-requires-graph" in sim_column
-    # Prepare is listed under Context → Configuration and routes to the Graph page.
+    playground_column = html.split('data-workspace-map-col="digitaltwin"', 1)[1]
+    assert "nav-requires-graph" in playground_column
+    assert "/dtwin/?section=sigmagraph" in playground_column
+    assert "/intelligence/?section=scenarios" in playground_column
+    # Prepare is listed under Context → Setup and routes to the Graph page.
     domain_column = html.split('data-workspace-map-col="domain"', 1)[1].split(
         'data-workspace-map-col="digitaltwin"', 1
     )[0]
     assert "/dtwin/?section=sync" in domain_column
-    assert "/dtwin/?section=sync" not in kg_column
-    assert "/dtwin/?section=design" not in kg_column
+    assert "/dtwin/?section=sync" not in playground_column
+    assert "/dtwin/?section=design" not in playground_column
 
 
 def test_workspace_map_css_uses_shell_tokens():
     css = _read(COMPONENTS_CSS)
     assert ".ob-workspace-map-grid" in css
     assert ".ob-workspace-map-item.is-current" in css
-    assert "repeat(4, minmax(0, 1fr))" in css
+    assert "repeat(3, minmax(0, 1fr))" in css
     block = css[css.index("Workspace map modal") : css.index("/* Local color")]
     assert "--db-hover-indigo" in block
     assert "--db-primary-light" in block

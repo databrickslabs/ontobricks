@@ -55,7 +55,9 @@ def test_knowledge_graph_workflow_uses_current_item_labels():
     all_items = {
         item["id"]: item["label"]
         for group in digitaltwin["groups"]
+        if group["id"].startswith("digitaltwin-")
         for item in group["items"]
+        if not (item.get("route") or "").startswith("/intelligence/")
     }
     assert all_items["sigmagraph"] == "Explorer"
     assert all_items["graphql"] == "Query"
@@ -118,6 +120,7 @@ def test_graph_management_order_is_build_overview_runs():
     )
     assert [(i["id"], i["label"]) for i in management["items"]] == [
         ("insight", "Overview"),
+        ("cohorts", "Cohorts"),
     ]
     # Prepare moved into Context → Configuration (routes to the Graph page).
     configuration = next(
@@ -131,7 +134,7 @@ def test_graph_management_order_is_build_overview_runs():
     ]
     assert not any(g["id"] == "digitaltwin-insight" for g in digitaltwin["groups"])
     discovery = next(
-        g for g in _menus()["intelligence"]["groups"] if g["id"] == "intelligence-discovery"
+        g for g in digitaltwin["groups"] if g["id"] == "intelligence-discovery"
     )
     assert discovery["items"][0]["id"] == "analytics"
 
@@ -212,7 +215,8 @@ def test_ontology_semantic_uses_list_nested_icon():
 
 
 def test_intelligence_pipeline_uses_menu_label():
-    assert _menus()["intelligence"]["label"] == "Intelligence"
+    assert _menus()["digitaltwin"]["label"] == "Playground"
+    assert "intelligence" not in _menus()
     html = _help_html()
     assert "<strong>Intelligence</strong>" in html
     assert "<strong>5. Intelligence</strong>" in html
@@ -239,7 +243,8 @@ def test_simulation_workflow_follows_menu_order():
     page = _help_html()
     labels = [
         item["label"]
-        for group in _menus()["intelligence"]["groups"]
+        for group in _menus()["digitaltwin"]["groups"]
+        if group["id"].startswith("intelligence-")
         for item in group["items"]
         if item["id"] != "home"
     ]
@@ -255,22 +260,22 @@ def test_simulation_workflow_follows_menu_order():
         cursor = pos + len(needle)
 
 
-def test_ontology_advanced_list_matches_menu_items():
-    """ontology-advanced group items must all be named under 'Advanced features'."""
+def test_ontology_rules_list_matches_menu_items():
+    """ontology-rules group items must all be named under 'Rules & constraints'."""
     page = _help_html()
     ontology = _menus()["ontology"]
-    advanced_group = next(g for g in ontology["groups"] if g["id"] == "ontology-advanced")
-    advanced_labels = {item["label"] for item in advanced_group["items"]}
+    rules_group = next(g for g in ontology["groups"] if g["id"] == "ontology-rules")
+    rules_labels = {item["label"] for item in rules_group["items"]}
 
     hw3_start = page.index('id="hw3"')
     hw3_end = page.index("</div>\n                                </div>", hw3_start)
     hw3_body = page[hw3_start:hw3_end]
-    advanced_start = hw3_body.index("Advanced features")
-    advanced_body = hw3_body[advanced_start:]
+    rules_start = hw3_body.index("Rules &amp; constraints")
+    rules_body = hw3_body[rules_start:]
 
-    for label in advanced_labels:
+    for label in rules_labels:
         escaped = html.escape(label)
-        assert escaped in advanced_body, f"Ontology Advanced doc is missing '{label}'"
+        assert escaped in rules_body, f"Ontology Rules doc is missing '{label}'"
 
 
 def _menu_item_ids(menu_id: str) -> set[str]:

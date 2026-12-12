@@ -78,13 +78,11 @@
        RIGHT: Context+version → Open/Save → app switcher → Activity → User #}
     {% set ontology_m = namespace(v=none) %}
     {% set kg_m       = namespace(v=none) %}
-    {% set intel_m      = namespace(v=none) %}
     {% set domain_m   = namespace(v=none) %}
     {% set settings_m = namespace(v=none) %}
     {% for m in menu_config.menus %}
         {% if m.id == 'ontology'   %}{% set ontology_m.v = m %}{% endif %}
         {% if m.id == 'digitaltwin'%}{% set kg_m.v       = m %}{% endif %}
-        {% if m.id == 'intelligence' %}{% set intel_m.v      = m %}{% endif %}
         {% if m.id == 'domain'     %}{% set domain_m.v   = m %}{% endif %}
         {% if m.id == 'settings'   %}{% set settings_m.v = m %}{% endif %}
     {% endfor %}
@@ -291,22 +289,6 @@
                                 <span class="ob-app-switcher-item-copy">
                                     <span class="ob-app-switcher-item-label">{{ kg_m.v.label }}</span>
                                     <span class="ob-app-switcher-item-desc">{{ kg_m.v.description }}</span>
-                                </span>
-                                <i class="bi bi-check2 ob-app-switcher-item-check" aria-hidden="true"></i>
-                            </a>
-                            {% endif %}
-                            {% if intel_m.v %}
-                            <a class="ob-app-switcher-item nav-requires-graph"
-                               href="{{ intel_m.v.route }}?section=home"
-                               data-subnav-route="{{ intel_m.v.route }}"
-                               role="menuitem"
-                               title="{{ intel_m.v.label }}">
-                                <span class="ob-app-switcher-item-icon" aria-hidden="true">
-                                    <i class="bi {{ intel_m.v.icon }}"></i>
-                                </span>
-                                <span class="ob-app-switcher-item-copy">
-                                    <span class="ob-app-switcher-item-label">{{ intel_m.v.label }}</span>
-                                    <span class="ob-app-switcher-item-desc">{{ intel_m.v.description }}</span>
                                 </span>
                                 <i class="bi bi-check2 ob-app-switcher-item-check" aria-hidden="true"></i>
                             </a>

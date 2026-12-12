@@ -4,15 +4,13 @@
 {% set domain_m = namespace(v=none) %}
 {% set ontology_m = namespace(v=none) %}
 {% set kg_m = namespace(v=none) %}
-{% set intel_m = namespace(v=none) %}
 {% for menu in menu_config.menus %}
     {# get_menu() hides items whose feature an admin has not switched on. #}
     {% if menu.id == 'domain' %}{% set domain_m.v = get_menu(menu.id) %}{% endif %}
     {% if menu.id == 'ontology' %}{% set ontology_m.v = get_menu(menu.id) %}{% endif %}
     {% if menu.id == 'digitaltwin' %}{% set kg_m.v = get_menu(menu.id) %}{% endif %}
-    {% if menu.id == 'intelligence' %}{% set intel_m.v = get_menu(menu.id) %}{% endif %}
 {% endfor %}
-{% set workspace_map_menus = [domain_m.v, ontology_m.v, kg_m.v, intel_m.v] %}
+{% set workspace_map_menus = [domain_m.v, ontology_m.v, kg_m.v] %}
 {% set save_action = namespace(v=none) %}
 {% set close_action = namespace(v=none) %}
 {% if domain_m.v %}

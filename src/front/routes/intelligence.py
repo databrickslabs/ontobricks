@@ -34,8 +34,12 @@ async def intelligence_page(
         return redirect
     if is_graphless_backend((domain_session.info or {}).get("graph_backend")):
         return RedirectResponse("/domain/?section=home", status_code=303)
+    # Playground Home lives on /dtwin/?section=home so both halves share one landing.
+    section = (request.query_params.get("section") or "").strip()
+    if not section or section == "home":
+        return RedirectResponse("/dtwin/?section=home", status_code=303)
     # Cohorts and Runs were merged into one page; keep old links working.
-    if request.query_params.get("section") == "cohort-run":
+    if section == "cohort-run":
         dest = "/intelligence/?section=cohorts&tab=runs"
         rule = request.query_params.get("rule")
         if rule:

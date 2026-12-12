@@ -86,7 +86,7 @@ def test_legacy_cohort_run_links_redirect_to_runs_tab():
     dtwin = _read(DTWIN_ROUTE)
     intel = _read(INTEL_ROUTE)
     assert 'dest = "/intelligence/?section=cohorts&tab=runs"' in dtwin
-    assert 'request.query_params.get("section") == "cohort-run"' in intel
+    assert 'section == "cohort-run"' in intel
     assert 'dest = "/intelligence/?section=cohorts&tab=runs"' in intel
 
 

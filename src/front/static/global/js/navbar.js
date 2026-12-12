@@ -156,6 +156,8 @@ function initAppSwitcherActiveState(path) {
     if (currentPath.startsWith('/dtwin')
         && new URLSearchParams(window.location.search).get('section') === 'sync') {
         currentPath = '/domain/';
+    } else if (currentPath.startsWith('/intelligence')) {
+        currentPath = '/dtwin/';
     }
     document.querySelectorAll('.ob-app-switcher-item[data-subnav-route]').forEach((item) => {
         const route = item.getAttribute('data-subnav-route');

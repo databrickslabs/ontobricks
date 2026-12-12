@@ -88,7 +88,7 @@ class TestBuildPageRunsTab:
 
 class TestAnalyticsPageRunsTab:
     def test_shell_has_analytics_and_runs_tabs(self, client):
-        html = _html(client, "/intelligence/")
+        html = _html(client, "/intelligence/?section=analytics")
         tags = _tags(html)
         for button_id, pane_id in (
             ("analyticsPageTabMainBtn", "analyticsPagePaneMain"),
@@ -100,19 +100,19 @@ class TestAnalyticsPageRunsTab:
             assert _find(tags, id_=pane_id) is not None
 
     def test_analytics_is_the_default_page_tab(self, client):
-        html = _html(client, "/intelligence/")
+        html = _html(client, "/intelligence/?section=analytics")
         tags = _tags(html)
         assert "active" in (_find(tags, id_="analyticsPageTabMainBtn").get("class") or "")
         assert "active" in (_find(tags, id_="analyticsPagePaneMain").get("class") or "")
 
     def test_analytics_runs_table_lives_in_runs_pane(self, client):
-        html = _html(client, "/intelligence/")
+        html = _html(client, "/intelligence/?section=analytics")
         runs_pane = html.index('id="analyticsPagePaneRuns"')
         assert runs_pane < html.index('id="analyticsRunsTableBody"')
         assert "runsTableBody" not in html
 
     def test_inner_result_tabs_remain(self, client):
-        html = _html(client, "/intelligence/")
+        html = _html(client, "/intelligence/?section=analytics")
         tags = _tags(html)
         tab_button_ids = [
             a.get("id")
@@ -126,13 +126,13 @@ class TestAnalyticsPageRunsTab:
         ]
 
     def test_refresh_calls_load_analytics_runs(self, client):
-        html = _html(client, "/intelligence/")
+        html = _html(client, "/intelligence/?section=analytics")
         btn = _find(_tags(html), id_="btnReloadAnalyticsRuns")
         assert btn is not None
         assert btn.get("onclick") == "loadAnalyticsRuns()"
 
     def test_analytics_table_names_its_version_column(self, client):
-        html = _html(client, "/intelligence/")
+        html = _html(client, "/intelligence/?section=analytics")
         analytics = html[html.index("analyticsRunsTableWrapper"):]
         for header in ("Scope", "Version", "Nodes", "Edges", "Components", "Density"):
             assert f">{header}<" in analytics
@@ -140,7 +140,7 @@ class TestAnalyticsPageRunsTab:
 
 class TestAnalyticsModal:
     def test_modal_renders_on_intelligence_page(self, client):
-        html = _html(client, "/intelligence/")
+        html = _html(client, "/intelligence/?section=analytics")
         tags = _tags(html)
         assert _find(tags, id_="analyticsRunDetailsModal") is not None
         assert _find(tags, id_="analyticsRunDetailsBody") is not None
@@ -151,7 +151,7 @@ class TestAnalyticsModal:
         assert "analyticsRunDetailsModal" not in _DTWIN.read_text(encoding="utf-8")
 
     def test_modal_aria_labelledby_references_existing_id(self, client):
-        html = _html(client, "/intelligence/")
+        html = _html(client, "/intelligence/?section=analytics")
         tags = _tags(html)
         modal = _find(tags, id_="analyticsRunDetailsModal")
         assert modal is not None

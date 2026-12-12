@@ -231,9 +231,9 @@
                     ]
                 },
                 {
-                    "id": "ontology-editor",
-                    "title": "Design",
-                    "icon": "bi-pencil-square",
+                    "id": "ontology-sources",
+                    "title": "Sources",
+                    "icon": "bi-folder2-open",
                     "items": [
                         {
                             "id": "information",
@@ -266,7 +266,14 @@
                             "description": "Let the LLM propose classes and properties from your sources.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
-                        },
+                        }
+                    ]
+                },
+                {
+                    "id": "ontology-model",
+                    "title": "Model",
+                    "icon": "bi-diagram-3",
+                    "items": [
                         {
                             "id": "map",
                             "label": "Studio",
@@ -286,7 +293,14 @@
                             "description": "Create and edit entity types, attributes, and how entities connect to each other.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
-                        },
+                        }
+                    ]
+                },
+                {
+                    "id": "ontology-validate",
+                    "title": "Validate",
+                    "icon": "bi-clipboard2-check",
+                    "items": [
                         {
                             "id": "designchecks",
                             "label": "Sanity Checks",
@@ -311,9 +325,9 @@
                     ]
                 },
                 {
-                    "id": "ontology-advanced",
-                    "title": "Advanced",
-                    "icon": "bi-gear",
+                    "id": "ontology-rules",
+                    "title": "Rules & constraints",
+                    "icon": "bi-shield-check",
                     "items": [
                         {
                             "id": "dataquality",
@@ -571,8 +585,8 @@
         },
         {
             "id": "digitaltwin",
-            "label": "Graph",
-            "description": "Map, prepare, explore, and query the knowledge graph",
+            "label": "Playground",
+            "description": "Explore, query, analyze, and simulate the knowledge graph",
             "icon": "bi-radar",
             "route": "/dtwin/",
             "requires_domain_saved": true,
@@ -587,7 +601,7 @@
                     "items": [
                         {
                             "id": "home",
-                            "label": "Graph Home",
+                            "label": "Playground Home",
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
@@ -608,6 +622,17 @@
                             "description": "Stats and health overview of the built knowledge graph.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
+                        },
+                        {
+                            "id": "cohorts",
+                            "label": "Cohorts",
+                            "icon": "bi-people-fill",
+                            "default": false,
+                            "requires": null,
+                            "route": "/intelligence/?section=cohorts",
+                            "description": "Save reusable slices of the graph for simulation and analysis.",
+                            "help_jump": "docs",
+                            "help_doc": "intelligence"
                         }
                     ]
                 },
@@ -650,7 +675,7 @@
                 },
                 {
                     "id": "digitaltwin-advanced",
-                    "title": "Compute",
+                    "title": "Quality & rules",
                     "icon": "bi-gear",
                     "items": [
                         {
@@ -676,50 +701,6 @@
                             "help_doc": "user-guide"
                         }
                     ]
-                }
-            ]
-        },
-        {
-            "id": "intelligence",
-            "label": "Intelligence",
-            "description": "Analytics, communities, patterns, cohorts, and what-if sandboxes",
-            "icon": "bi-sliders2-vertical",
-            "route": "/intelligence/",
-            "requires_domain_saved": true,
-            "navbar_hidden": true,
-            "status_indicator": null,
-            "navbar_actions": [],
-            "groups": [
-                {
-                    "id": "intelligence-home",
-                    "title": "",
-                    "icon": "bi-house",
-                    "items": [
-                        {
-                            "id": "home",
-                            "label": "Intelligence Home",
-                            "icon": "bi-house",
-                            "default": true,
-                            "requires": null
-                        }
-                    ]
-                },
-                {
-                    "id": "intelligence-configuration",
-                    "title": "Configuration",
-                    "icon": "bi-sliders",
-                    "items": [
-                        {
-                            "id": "cohorts",
-                            "label": "Cohorts",
-                            "icon": "bi-people-fill",
-                            "default": false,
-                            "requires": null,
-                            "description": "Save reusable slices of the graph for simulation and analysis.",
-                            "help_jump": "docs",
-                            "help_doc": "intelligence"
-                        }
-                    ]
                 },
                 {
                     "id": "intelligence-discovery",
@@ -732,6 +713,7 @@
                             "icon": "bi-graph-up-arrow",
                             "default": false,
                             "requires": null,
+                            "route": "/intelligence/?section=analytics",
                             "description": "Run graph analytics and inspect historical runs.",
                             "help_jump": "docs",
                             "help_doc": "intelligence"
@@ -743,6 +725,7 @@
                             "default": false,
                             "requires": null,
                             "feature": "communities",
+                            "route": "/intelligence/?section=communities",
                             "description": "Detect clusters of tightly connected entities.",
                             "help_jump": "docs",
                             "help_doc": "intelligence"
@@ -753,6 +736,7 @@
                             "icon": "bi-grid-3x3-gap",
                             "default": false,
                             "requires": null,
+                            "route": "/intelligence/?section=patterns",
                             "description": "Discover recurring structures in the knowledge graph.",
                             "help_jump": "docs",
                             "help_doc": "intelligence"
@@ -770,6 +754,7 @@
                             "icon": "bi-collection",
                             "default": false,
                             "requires": null,
+                            "route": "/intelligence/?section=scenarios",
                             "description": "Define what-if simulations on a slice of the graph.",
                             "help_jump": "docs",
                             "help_doc": "intelligence"
@@ -780,6 +765,7 @@
                             "icon": "bi-columns-gap",
                             "default": false,
                             "requires": null,
+                            "route": "/intelligence/?section=compare",
                             "description": "Compare simulation runs and inspect the delta.",
                             "help_jump": "docs",
                             "help_doc": "intelligence"

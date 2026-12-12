@@ -488,3 +488,134 @@ The Context Backend page also drops its redundant "Graph Backend" heading and ex
 
 ### Test result
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui` — 3866 passed, 1 skipped.
+
+---
+
+## Navigation: merge Graph and Intelligence into Playground
+
+### Context
+Graph and Intelligence were two separate top-level workspaces in the app switcher, workspace map,
+and left sidebars. They are now merged into a single **Playground** workspace starting with the
+Graph sections (Management, Navigation, Compute) followed by the Intelligence sections
+(Configuration, Discovery, Simulation). Both `/dtwin/` and `/intelligence/` render the same
+Playground sidebar and highlight **Playground** in the app switcher.
+
+### Changes
+1. `src/front/config/menu_config.json` — merged the `intelligence` menu into `digitaltwin`,
+   renamed to **Playground** (`Playground Home`), keeping the Graph groups first and appending
+   `intelligence-configuration`, `intelligence-discovery`, and `intelligence-simulation` with
+   `route: "/intelligence/?section=<id>"` on each Intelligence item.
+2. `src/front/templates/partials/layout/_sidebar_nav.html` — added `sidebar_local_route_prefix`
+   support so items whose `route` matches the current page render as in-page `data-section` links,
+   while items owned by the other page navigate via `href`. Preserved `disabled-when-published` on
+   external links.
+3. `src/front/templates/intelligence.html` & `src/front/templates/dtwin.html` — updated page titles
+   to **Playground**; `intelligence.html` now renders the unified `digitaltwin` (Playground) menu
+   with `sidebar_external_base='/dtwin/'` and `sidebar_local_route_prefix='/intelligence/'`.
+4. `src/front/routes/intelligence.py` — redirects bare `/intelligence/` and
+   `/intelligence/?section=home` to `/dtwin/?section=home` so there is a single Playground Home.
+5. `src/front/templates/base.html` & `src/front/static/global/js/navbar.js` — removed the separate
+   Intelligence entry from the app switcher (now Context, Ontology, Playground) and mapped
+   `/intelligence*` to `/dtwin/` in `initAppSwitcherActiveState()` so **Playground** stays
+   highlighted on every Intelligence section.
+6. `src/front/templates/partials/layout/_workspace_map_modal.html` &
+   `src/front/static/global/css/components.css` — updated the workspace map modal to 3 columns
+   (Context, Ontology, Playground).
+7. Updated menu, workspace-map, workspace-home, app-switcher, runs-page, help-center, communities
+   toggle, and UI rendering tests, and added a sidebar consistency test across `/dtwin/` and
+   `/intelligence/`.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/routes/intelligence.py`
+- `src/front/static/global/css/components.css`
+- `src/front/static/global/js/navbar.js`
+- `src/front/templates/base.html`
+- `src/front/templates/dtwin.html`
+- `src/front/templates/intelligence.html`
+- `src/front/templates/partials/layout/_sidebar_nav.html`
+- `src/front/templates/partials/layout/_workspace_map_modal.html`
+- `tests/units/api/test_ui_rendering.py`
+- `tests/units/front/test_app_switcher_contract.py`
+- `tests/units/front/test_cohorts_runs_tabs_contract.py`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `tests/units/front/test_intelligence_page_contract.py`
+- `tests/units/front/test_runs_page.py`
+- `tests/units/front/test_workspace_home_contract.py`
+- `tests/units/front/test_workspace_map_modal.py`
+- `tests/units/settings/test_communities_toggle.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5038 passed, 1 skipped.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/api/test_ui_rendering.py` — 118 passed.
+
+---
+
+## Playground menu: move Cohorts into Management (under Overview)
+
+### Context
+Cohorts was the sole item in the Configuration group of Playground. It now lives under Management,
+right after Overview, and the empty Configuration group is removed.
+
+### Changes
+1. `src/front/config/menu_config.json` — moved `cohorts` into `digitaltwin-management` (after
+   `insight` / Overview) and removed the empty `intelligence-configuration` group.
+2. `tests/units/front/test_intelligence_page_contract.py` &
+   `tests/units/front/test_help_center_menu_sync.py` — updated Playground group order and Management
+   item expectations.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `tests/units/front/test_intelligence_page_contract.py`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.
+
+---
+
+## Playground menu: rename "Compute" group to "Quality & rules"
+
+### Context
+The Playground group holding Data Quality and Business rules was titled "Compute", which did not describe its content.
+
+### Changes
+1. `src/front/config/menu_config.json` — `digitaltwin-advanced` group title changed from "Compute" to "Quality & rules".
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.
+
+---
+
+## Ontology menu: regroup sections into Sources, Model, Rules & constraints, Validate
+
+### Context
+The Ontology menu had two groups: "Design" (7 items mixing sources, modelling and checks) and
+"Advanced" (Data Quality, Business Rules, Expr. & Axioms), which held core rule authoring rather than
+advanced features. It is now split into four groups. Item ids and routes are unchanged.
+
+### Changes
+1. `src/front/config/menu_config.json` — Ontology groups:
+   - `ontology-editor` "Design" → `ontology-sources` "Sources": General, Import, Generate.
+   - New `ontology-model` "Model": Studio, Semantic.
+   - New `ontology-validate` "Validate": Sanity Checks, Evaluate.
+   - `ontology-advanced` "Advanced" → `ontology-rules` "Rules & constraints": Data Quality, Business Rules, Expr. & Axioms.
+2. `src/front/templates/partials/layout/help_modal.html` — Workflow step 3 text now refers to the
+   *Validate* group (Sanity Checks) and the *Rules & constraints* group instead of *Design* / *Advanced section*.
+3. `tests/units/front/test_help_center_menu_sync.py` — renamed `test_ontology_advanced_list_matches_menu_items`
+   to `test_ontology_rules_list_matches_menu_items`, targeting `ontology-rules` and the new heading.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.

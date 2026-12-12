@@ -200,7 +200,7 @@ class TestBaseTemplate:
         assert "/domain/" in routes
         assert "/ontology/" in routes
         assert "/dtwin/" in routes
-        assert "/intelligence/" in routes
+        assert "/intelligence/" not in routes
 
     def test_subnav_has_mutually_exclusive_workspace_and_settings_slots(self, client):
         html = _html(client, "/")
@@ -527,7 +527,7 @@ class TestMappingUnderGraph:
 
     def test_legacy_mapping_url_lands_on_graph(self, client):
         html = _html(client, "/mapping")
-        assert "Graph" in _title_text(html)
+        assert "Playground" in _title_text(html)
 
     def test_sidebar_present(self, client):
         html = _html(client, "/dtwin/")
@@ -663,7 +663,7 @@ class TestDomainPage:
 class TestDigitalTwinPage:
     def test_title(self, client):
         html = _html(client, "/dtwin/")
-        assert "Graph" in _title_text(html)
+        assert "Playground" in _title_text(html)
 
     def test_sidebar_present(self, client):
         html = _html(client, "/dtwin/")
@@ -681,6 +681,42 @@ class TestDigitalTwinPage:
     def test_sigmagraph_section_present(self, client):
         html = _html(client, "/dtwin/")
         assert _find(_tags(html), id_="sigmagraph-section") is not None
+
+    def test_playground_sidebar_consistent_across_dtwin_and_intelligence(self, client):
+        dtwin_tags = _tags(_html(client, "/dtwin/"))
+        intel_tags = _tags(_html(client, "/intelligence/?section=analytics"))
+
+        dtwin_titles = [
+            a.get("data-sidebar-title")
+            for t, a in dtwin_tags
+            if t == "a" and a.get("data-sidebar-title")
+        ]
+        intel_titles = [
+            a.get("data-sidebar-title")
+            for t, a in intel_tags
+            if t == "a" and a.get("data-sidebar-title")
+        ]
+        assert dtwin_titles == intel_titles
+        assert dtwin_titles[0] == "Playground Home"
+        assert dtwin_titles.index("Explorer") < dtwin_titles.index("Analytics")
+
+        # On /dtwin/, Intelligence items link to /intelligence/?section=...
+        dtwin_hrefs = {a.get("href") for t, a in dtwin_tags if t == "a"}
+        assert "/intelligence/?section=analytics" in dtwin_hrefs
+        assert "/intelligence/?section=scenarios" in dtwin_hrefs
+
+        # On /intelligence/, Graph items link back to /dtwin/?section=... and
+        # Intelligence items switch in-page via data-section.
+        intel_hrefs = {a.get("href") for t, a in intel_tags if t == "a"}
+        intel_sections = {a.get("data-section") for t, a in intel_tags if t == "a"}
+        assert "/dtwin/?section=sigmagraph" in intel_hrefs
+        assert "analytics" in intel_sections
+        assert "scenarios" in intel_sections
+
+        # Bare /intelligence/ redirects to Playground Home on /dtwin/?section=home.
+        resp = client.get("/intelligence/", follow_redirects=False)
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/dtwin/?section=home"
 
     def test_build_page_hosts_runs_tab(self, client):
         """Build-run history lives under Graph → Build → Runs (not a sidebar item)."""

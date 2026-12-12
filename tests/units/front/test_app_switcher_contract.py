@@ -37,22 +37,23 @@ def test_app_switcher_sits_after_close_save_and_lists_main_workspaces():
     assert html.index("activityCenterToggle") < html.index("obAppSwitcher")
     assert html.index("obAppSwitcher") < html.index("userMenuDropdown")
 
-    # Main workspaces only (Mapping lives under Graph). Labels/routes come
-    # from menu_config via Jinja (domain / ontology / kg / intel).
-    # Settings lives in the user dropdown, not the feature selector.
+    # Main workspaces only (Mapping lives under Context; Graph + Intelligence
+    # are merged into Playground). Labels/routes come from menu_config via Jinja
+    # (domain / ontology / kg). Settings lives in the user dropdown, not here.
     menu = html[html.index("ob-app-switcher-list") : html.index("userMenuDropdown")]
-    assert len(re.findall(r'class="ob-app-switcher-item(?:\s[^"]*)?"', menu)) == 4
-    assert menu.count("ob-app-switcher-item-check") == 4
-    for ns in ("domain_m", "ontology_m", "kg_m", "intel_m"):
+    assert len(re.findall(r'class="ob-app-switcher-item(?:\s[^"]*)?"', menu)) == 3
+    assert menu.count("ob-app-switcher-item-check") == 3
+    for ns in ("domain_m", "ontology_m", "kg_m"):
         assert f"{ns}.v.route" in menu and "?section=home" in menu, (
             f"App switcher must land on {ns} home"
         )
         assert f"{ns}.v.label" in menu, f"Missing app label for {ns}"
         assert f"{ns}.v.icon" in menu, f"Missing app icon for {ns}"
         assert f"{ns}.v.description" in menu, f"Missing app subtitle for {ns}"
-    assert menu.count("ob-app-switcher-item-desc") == 4
-    assert menu.count("ob-app-switcher-item-copy") == 4
-    assert menu.count("nav-requires-graph") == 2
+    assert menu.count("ob-app-switcher-item-desc") == 3
+    assert menu.count("ob-app-switcher-item-copy") == 3
+    assert menu.count("nav-requires-graph") == 1
+    assert "intel_m" not in menu
     assert "settings_m.v.route" not in menu
     assert 'data-requires-app="admin"' not in menu
 
@@ -115,3 +116,5 @@ def test_app_switcher_marks_current_workspace_from_route():
     js = _read(NAVBAR_JS)
     assert "ob-app-switcher-item" in js
     assert "initAppSwitcherActiveState" in js
+    assert "currentPath.startsWith('/intelligence')" in js
+    assert "currentPath = '/dtwin/';" in js

@@ -20,26 +20,41 @@ def _read(path: Path) -> str:
 
 def _menu() -> dict:
     menus = json.loads(_read(MENU_CONFIG))["menus"]
-    return next(m for m in menus if m["id"] == "intelligence")
+    return next(m for m in menus if m["id"] == "digitaltwin")
+
+
+def _intel_groups() -> list[dict]:
+    return [g for g in _menu()["groups"] if g["id"].startswith("intelligence-")]
+
+
+def _intel_items() -> list[dict]:
+    return [
+        i
+        for g in _menu()["groups"]
+        for i in g["items"]
+        if (i.get("route") or "").startswith("/intelligence/")
+    ]
 
 
 def test_intelligence_menu_groups():
-    groups = _menu()["groups"]
-    assert [g["id"] for g in groups] == [
-        "intelligence-home",
-        "intelligence-configuration",
+    all_groups = _menu()["groups"]
+    assert [g["id"] for g in all_groups] == [
+        "digitaltwin-home",
+        "digitaltwin-management",
+        "digitaltwin-data",
+        "digitaltwin-advanced",
         "intelligence-discovery",
         "intelligence-simulation",
     ]
+    groups = _intel_groups()
     assert [g["title"] for g in groups] == [
-        "",
-        "Configuration",
         "Discovery",
         "Simulation",
     ]
-    by_id = {g["id"]: g for g in groups}
-    # Cohorts and Runs are one page with Design / Runs tabs.
-    assert [(i["id"], i["label"]) for i in by_id["intelligence-configuration"]["items"]] == [
+    by_id = {g["id"]: g for g in all_groups}
+    # Cohorts lives under Management (after Overview); Design / Runs are tabs.
+    assert [(i["id"], i["label"]) for i in by_id["digitaltwin-management"]["items"]] == [
+        ("insight", "Overview"),
         ("cohorts", "Cohorts"),
     ]
     assert [(i["id"], i["label"]) for i in by_id["intelligence-discovery"]["items"]] == [
@@ -51,7 +66,7 @@ def test_intelligence_menu_groups():
         ("scenarios", "Scenarios"),
         ("compare", "Compare"),
     ]
-    items = [i["id"] for g in groups for i in g["items"]]
+    items = [i["id"] for i in _intel_items()]
     assert "results" not in items
     assert "patterns-saved" not in items
     assert "patterns-discover" not in items
@@ -62,8 +77,11 @@ def test_intelligence_menu_groups():
 
 def test_menu_follows_knowledge_graph():
     ids = [m["id"] for m in json.loads(_read(MENU_CONFIG))["menus"]]
-    assert ids.index("intelligence") == ids.index("digitaltwin") + 1
-    assert _menu()["route"] == "/intelligence/"
+    assert "intelligence" not in ids
+    assert _menu()["label"] == "Playground"
+    assert _menu()["route"] == "/dtwin/"
+    for item in _intel_items():
+        assert item["route"] == f"/intelligence/?section={item['id']}"
 
 
 def test_workbench_is_not_a_sidebar_item():
@@ -88,12 +106,11 @@ def test_workbench_is_not_a_sidebar_item():
 
 def test_every_menu_item_has_a_section_and_one_is_active():
     html = _read(PAGE)
-    items = [i for g in _menu()["groups"] for i in g["items"]]
+    items = _intel_items()
     for item in items:
         assert f'id="{item["id"]}-section"' in html, item["id"]
     assert len(re.findall(r'class="sidebar-section active"', html)) == 1
-    default = next(i for i in items if i.get("default"))
-    assert f'id="{default["id"]}-section" class="sidebar-section active"' in html
+    assert 'id="home-section" class="sidebar-section active"' in html
 
 
 def test_partials_and_assets_exist():
@@ -118,7 +135,7 @@ def test_communities_section_owns_detection():
     html = _read(PAGE)
     assert 'id="communities-section"' in html
     assert "intelligence-communities.js" in html
-    assert _menu()["label"] == "Intelligence"
+    assert _menu()["label"] == "Playground"
     comm = _read(FRONT / "templates/partials/intelligence/_intel_communities.html")
     assert re.sub(r"<!--.*?-->", "", comm, flags=re.DOTALL).strip().startswith('<div class="content-section">')
     assert 'class="comm-layout"' in comm
@@ -850,7 +867,7 @@ def test_patterns_section_owns_discovery():
     assert 'id="patPatternsDetails"' in html
     assert 'id="patterns-saved-section"' not in html
     assert "intelligence-patterns.js" in html
-    assert _menu()["label"] == "Intelligence"
+    assert _menu()["label"] == "Playground"
     groups = {g["id"]: g for g in _menu()["groups"]}
     assert [i["label"] for i in groups["intelligence-discovery"]["items"]] == [
         "Analytics",

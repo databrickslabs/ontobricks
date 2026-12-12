@@ -172,19 +172,19 @@ class TestMenus:
     def test_entry_is_gated_by_the_communities_feature(self):
         items = {
             i["id"]: i
-            for g in get_menu_by_id("intelligence")["groups"]
+            for g in get_menu_by_id("digitaltwin")["groups"]
             for i in g["items"]
         }
         assert items["communities"]["feature"] == "communities"
 
     def test_hidden_when_off_and_siblings_stay(self):
-        out = filter_menu(get_menu_by_id("intelligence"), lambda n: n != "communities")
+        out = filter_menu(get_menu_by_id("digitaltwin"), lambda n: n != "communities")
         ids = _communities_ids(out)
         assert "communities" not in ids
         assert {"analytics", "patterns", "cohorts"} <= set(ids)
 
     def test_offered_when_on(self):
-        out = filter_menu(get_menu_by_id("intelligence"), lambda n: True)
+        out = filter_menu(get_menu_by_id("digitaltwin"), lambda n: True)
         assert "communities" in _communities_ids(out)
 
     def test_feature_resolver_is_registered(self):
@@ -203,11 +203,13 @@ def _render(source: str, *, communities: bool) -> str:
 
 
 _SIDEBAR = (
-    "{% set sidebar_menu = get_menu('intelligence') %}"
+    "{% set sidebar_menu = get_menu('digitaltwin') %}"
+    "{% set sidebar_external_base = '/dtwin/' %}"
+    "{% set sidebar_local_route_prefix = '/intelligence/' %}"
     '{% include "partials/layout/_sidebar_nav.html" %}'
 )
 _HOME = (
-    "{% set workspace_home_menu = get_menu('intelligence') %}"
+    "{% set workspace_home_menu = get_menu('digitaltwin') %}"
     '{% include "partials/layout/_workspace_home.html" %}'
 )
 
@@ -221,9 +223,9 @@ class TestMenusDoNotOfferCommunitiesWhenOff:
 
     def test_workspace_home(self):
         off = _render(_HOME, communities=False)
-        assert 'data-section="patterns"' in off
-        assert 'data-section="communities"' not in off
-        assert 'data-section="communities"' in _render(_HOME, communities=True)
+        assert 'section=patterns' in off
+        assert 'section=communities' not in off
+        assert 'section=communities' in _render(_HOME, communities=True)
 
     def test_workspace_map(self):
         src = '{% include "partials/layout/_workspace_map_modal.html" %}'
