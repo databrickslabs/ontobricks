@@ -241,7 +241,7 @@ class ReviewService:
                     "submit_blocked_reason": (
                         "" if can_submit_content else (
                             "Define an ontology first." if graphless
-                            else "This version has never been built. Run a Knowledge Graph build first."
+                            else "This version has not been prepared yet. Prepare the graph first."
                         )
                     ),
                     "can_approve": status == STATUS_IN_REVIEW and is_member and not already,
@@ -372,8 +372,8 @@ class ReviewService:
         ):
             raise ValidationError(
                 "Cannot submit for review: this version has neither a "
-                "Knowledge Graph build nor a valid ontology. Define an "
-                "ontology (or run a Knowledge Graph build) first."
+                "prepared graph nor a valid ontology. Define an "
+                "ontology (or prepare the graph) first."
             )
 
         ServePublication.persist_session(svc, session_mgr, folder, version, data)

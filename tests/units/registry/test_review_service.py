@@ -186,7 +186,7 @@ def test_review_detail_backend_domain_still_requires_a_build():
     detail = _call("review_detail", svc, user_role="",
                    user_domain_role=ROLE_BUILDER)
     assert detail["actions"]["can_submit"] is False
-    assert "never been built" in detail["actions"]["submit_blocked_reason"]
+    assert "not been prepared" in detail["actions"]["submit_blocked_reason"]
 
 
 def test_review_detail_no_backend_without_ontology_is_blocked():

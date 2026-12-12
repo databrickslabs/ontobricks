@@ -20,6 +20,9 @@
                     onclick="openDomainDiscussion()">
                 <i class="bi bi-chat-dots"></i>
             </button>
+            {% with build_more_actions_btn_id='reviewMoreActionsBtn' %}
+                {% include "partials/dtwin/_build_more_actions.html" %}
+            {% endwith %}
             <!-- Lifecycle actions (Submit / Approve / Publish …) — filled by domain-review.js -->
             <div id="reviewActions" class="review-page-action-slot"></div>
         </div>
@@ -82,6 +85,7 @@
                                                 <span>Loading serve target…</span>
                                             </div>
                                         </div>
+                                        <div id="reviewOverridesSlot" class="mt-3 pt-3 border-top"></div>
                                     </div>
                                 </div>
                             </div>

@@ -1,7 +1,7 @@
 {# Prepare header kebab: Purge overrides. (The search cache is managed at Serve.)
    Visual style mirrors Databricks Du Bois action menus. #}
 {% set _dr = get_user_domain_role() %}
-{% set _btn_id = 'buildMoreActionsBtn' %}
+{% set _btn_id = build_more_actions_btn_id|default('buildMoreActionsBtn') %}
 <div class="dropdown">
     <button type="button"
             class="btn btn-sm ob-dbx-menu-toggle border-0 shadow-none"

@@ -843,3 +843,61 @@ They now sit before the status badge and the collapse/expand chevron.
 ### Test result
 `node --check src/front/static/domain/js/domain-validation.js` — OK.
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+## Context Publication Workflow: add Purge overrides kebab menu
+
+### Context
+Expose the same Databricks-style kebab menu with **Purge overrides** on Context → Publication (`/domain/?section=review&tab=workflow`) as on Prepare (`/dtwin/?section=sync&tab=build`).
+
+### Changes
+1. `src/front/templates/partials/dtwin/_build_more_actions.html` — allow overriding the toggle button ID via `build_more_actions_btn_id` (defaults to `buildMoreActionsBtn`).
+2. `src/front/templates/partials/domain/_domain_review.html` — included `partials/dtwin/_build_more_actions.html` with `build_more_actions_btn_id='reviewMoreActionsBtn'` in `.review-page-actions`.
+3. `src/front/templates/domain.html` — loaded `query/js/query-purge-inferences.js` so `InferencePurgeModule` binds `.js-purge-inferences-btn` on the Context page.
+4. `tests/units/front/test_purge_inferences_ui.py` — added contract test verifying the review header includes `_build_more_actions.html` and `domain.html` loads `query-purge-inferences.js` once.
+
+### Modified files
+- `src/front/templates/partials/dtwin/_build_more_actions.html`
+- `src/front/templates/partials/domain/_domain_review.html`
+- `src/front/templates/domain.html`
+- `tests/units/front/test_purge_inferences_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_purge_inferences_ui.py tests/units/ui` — 86 passed.
+
+## Context Publication Workflow: update build wording to Prepare
+
+### Context
+The submit-blocked message on Context → Publication (`/domain/?section=review&tab=workflow`) still referred to "never been built" / "Knowledge Graph build" instead of preparing the graph.
+
+### Changes
+1. `src/back/objects/registry/collab/ReviewService.py` — updated `submit_blocked_reason` to `"This version has not been prepared yet. Prepare the graph first."` and the `submit()` validation error to refer to a prepared graph / preparing the graph.
+2. `tests/units/registry/test_review_service.py` — updated `test_review_detail_backend_domain_still_requires_a_build` assertion to match `"not been prepared"`.
+
+### Modified files
+- `src/back/objects/registry/collab/ReviewService.py`
+- `tests/units/registry/test_review_service.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/registry/test_review_service.py` — 76 passed.
+
+## Context Publication Workflow: Graph prepared check + derived overrides summary
+
+### Context
+The Consistency checks card still displayed "Knowledge Graph built" instead of preparation wording, and the Workflow tab did not show the count of derived overrides or explain what happens to them upon publication.
+
+### Changes
+1. `src/front/static/domain/js/domain-review.js` — renamed the readiness check from "Knowledge Graph built" / "Checking Knowledge Graph…" to "Graph prepared" / "Checking graph preparation…", and added `loadOverridesSummary()` to fetch `/dtwin/reasoning/inferred` and display the derived overrides count (`data-materialized-inference-count`) along with what happens when published.
+2. `src/front/templates/partials/domain/_domain_review.html` — added `#reviewOverridesSlot` inside the Serve card below `#reviewServeSlot`.
+3. `tests/units/front/test_purge_inferences_ui.py` — added `test_review_workflow_uses_prepared_wording_and_shows_overrides_summary`.
+
+### Modified files
+- `src/front/static/domain/js/domain-review.js`
+- `src/front/templates/partials/domain/_domain_review.html`
+- `tests/units/front/test_purge_inferences_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-review.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_purge_inferences_ui.py tests/units/registry/test_review_service.py` — 88 passed.

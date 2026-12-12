@@ -459,7 +459,7 @@
                 '<div id="reviewKgCheckRow">' +
                 '<div class="review-check d-flex align-items-center gap-2 mb-1">' +
                 '<span class="spinner-border spinner-border-sm text-secondary" style="width:.75rem;height:.75rem;" role="status"></span>' +
-                '<span class="small text-muted">Checking Knowledge Graph…</span></div>' +
+                '<span class="small text-muted">Checking graph preparation…</span></div>' +
                 '</div>';
 
             fetch('/validate/detailed?parts=graph', { credentials: 'same-origin' })
@@ -469,7 +469,7 @@
                     const row = document.getElementById('reviewKgCheckRow');
                     if (row) {
                         row.innerHTML = checkRow(
-                            'Knowledge Graph built',
+                            'Graph prepared',
                             dtwin.indicator === 'green',
                             dtwin.indicator === 'orange'
                         );
@@ -478,11 +478,43 @@
                 .catch(() => {
                     const row = document.getElementById('reviewKgCheckRow');
                     if (row) {
-                        row.innerHTML = checkRow('Knowledge Graph built', false, false);
+                        row.innerHTML = checkRow('Graph prepared', false, false);
                     }
                 });
+            loadOverridesSummary();
         } catch (err) {
             el.innerHTML = '<div class="text-muted small">Readiness unavailable.</div>';
+        }
+    }
+
+    async function loadOverridesSummary() {
+        const slot = document.getElementById('reviewOverridesSlot');
+        if (!slot) return;
+        slot.innerHTML =
+            '<div class="d-flex align-items-center gap-2 text-muted small">' +
+            '<span class="spinner-border spinner-border-sm text-secondary" style="width:.75rem;height:.75rem;" role="status"></span>' +
+            '<span>Checking derived overrides…</span></div>';
+        try {
+            const resp = await fetch('/dtwin/reasoning/inferred', { credentials: 'same-origin' });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                slot.innerHTML = '';
+                return;
+            }
+            const count = Number(data.materialized_inference_count || 0);
+            const countHtml = '<strong data-materialized-inference-count>' + escapeHtml(count.toLocaleString()) + '</strong>';
+            const detail = count > 0
+                ? 'Included in the published graph when served. Use <strong>⋮ → Purge overrides</strong> above before publishing to clear them.'
+                : 'No reasoning or cohort overrides will be carried into the published graph.';
+            slot.innerHTML =
+                '<div class="d-flex align-items-start gap-2 small">' +
+                '<i class="bi bi-layers text-muted mt-1" aria-hidden="true"></i>' +
+                '<div>' +
+                '<div>Derived overrides: ' + countHtml + ' <span class="text-muted">(reasoning &amp; cohorts)</span></div>' +
+                '<div class="text-muted">' + detail + '</div>' +
+                '</div></div>';
+        } catch (err) {
+            slot.innerHTML = '';
         }
     }
 

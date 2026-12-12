@@ -97,6 +97,26 @@ def test_dtwin_loads_shared_purge_script_once():
     assert html.count("query/js/query-purge-inferences.js") == 1
 
 
+def test_review_header_includes_purge_kebab_and_domain_loads_script_once():
+    review = _read("src/front/templates/partials/domain/_domain_review.html")
+    header = review.split('review-page-actions', 1)[1].split('id="reviewPageTabs"', 1)[0]
+    assert '_build_more_actions.html' in header
+    assert 'reviewMoreActionsBtn' in header
+
+    domain_html = _read("src/front/templates/domain.html")
+    assert domain_html.count("query/js/query-purge-inferences.js") == 1
+
+
+def test_review_workflow_uses_prepared_wording_and_shows_overrides_summary():
+    review_html = _read("src/front/templates/partials/domain/_domain_review.html")
+    review_js = _read("src/front/static/domain/js/domain-review.js")
+    assert 'id="reviewOverridesSlot"' in review_html
+    assert "Knowledge Graph built" not in review_js
+    assert "'Graph prepared'" in review_js
+    assert "data-materialized-inference-count" in review_js
+    assert "/dtwin/reasoning/inferred" in review_js
+
+
 def test_purge_waits_for_its_background_task():
     js = _read("src/front/static/query/js/query-purge-inferences.js")
     assert "waitForTask(data.task_id)" in js
