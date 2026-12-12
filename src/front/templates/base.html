@@ -144,8 +144,7 @@
                 <li class="ob-subnav-item d-none" data-subnav-domain-chrome>
                     {% set save_action = namespace(v=none) %}
                     {% set open_action = namespace(v=none) %}
-                    {% set close_action = namespace(v=none) %}
-                    {% if domain_m.v %}{% for a in domain_m.v.navbar_actions %}{% if a.action == 'domainSave' %}{% set save_action.v = a %}{% elif a.action == 'domainOpen' %}{% set open_action.v = a %}{% elif a.action == 'domainClose' %}{% set close_action.v = a %}{% endif %}{% endfor %}{% endif %}
+                    {% if domain_m.v %}{% for a in domain_m.v.navbar_actions %}{% if a.action == 'domainSave' %}{% set save_action.v = a %}{% elif a.action == 'domainOpen' %}{% set open_action.v = a %}{% endif %}{% endfor %}{% endif %}
                     {% if open_action.v %}
                     {# Opens the Contexts popup directly (no save/discard prompt), so not gated on a saved domain. #}
                     <a class="ob-subnav-action ob-subnav-open-btn" href="/?section=domains"
@@ -154,15 +153,6 @@
                        title="Open a context"
                        aria-label="{{ open_action.v.label }}">
                         <i class="bi {{ open_action.v.icon }}" aria-hidden="true"></i>
-                    </a>
-                    {% endif %}
-                    {% if close_action.v %}
-                    <a class="ob-subnav-action ob-subnav-close-btn btn-requires-domain" href="#"
-                       data-navbar-action="{{ close_action.v.action }}"
-                       {% if close_action.v.element_id %}id="{{ close_action.v.element_id }}"{% endif %}
-                       title="Close the context and release the edit lock"
-                       aria-label="{{ close_action.v.label }}">
-                        <i class="bi {{ close_action.v.icon }}" aria-hidden="true"></i>
                     </a>
                     {% endif %}
                     {% if save_action.v %}

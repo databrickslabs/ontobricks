@@ -1,7 +1,8 @@
-"""Top bar: a Context open action sits beside Close.
+"""Top bar: the Context open action sits before Save.
 
 The Open button opens the Contexts popup (Home ``?section=domains``) with no
-save/discard prompt. Close keeps its behaviour and stays in the top bar.
+save/discard prompt. The Close button is no longer in the top bar; it stays
+available in the workspace map modal (``menu_config.json`` ``domainClose``).
 """
 
 import json
@@ -47,11 +48,10 @@ def test_top_bar_renders_open_context_action():
     assert "open_action.v" in html and "'domainOpen'" in html
 
 
-def test_top_bar_keeps_close_action():
+def test_top_bar_has_no_close_action():
     html = _read(BASE_HTML)
-    tag = _tag(html, "ob-subnav-close-btn")
-    assert "btn-requires-domain" in tag
-    assert "'domainClose'" in html
+    assert "ob-subnav-close-btn" not in html
+    assert "close_action" not in html
 
 
 def test_open_context_is_not_gated_on_a_saved_domain():
@@ -60,11 +60,10 @@ def test_open_context_is_not_gated_on_a_saved_domain():
     assert "btn-requires-domain" not in tag
 
 
-def test_chrome_order_is_context_open_close_save():
+def test_chrome_order_is_context_open_save():
     html = _read(BASE_HTML)
     assert html.index("domainContextTrigger") < html.index("ob-subnav-open-btn")
-    assert html.index("ob-subnav-open-btn") < html.index("ob-subnav-close-btn")
-    assert html.index("ob-subnav-close-btn") < html.index("ob-subnav-save-btn")
+    assert html.index("ob-subnav-open-btn") < html.index("ob-subnav-save-btn")
     assert html.index("ob-subnav-save-btn") < html.index("activityCenterToggle")
 
 

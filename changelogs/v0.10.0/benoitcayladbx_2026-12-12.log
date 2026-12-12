@@ -926,3 +926,29 @@ Publishing a context version must require every virtual entity (reference class)
 `node --check src/front/static/domain/js/domain-review.js` — OK.
 `uv run --frozen pytest -q tests/units/architecture/ tests/units/registry/test_publish_blocked_virtual_entity.py tests/units/registry/test_reopen_blocked_shared_entity.py tests/units/registry/test_review_service.py` — 99 passed.
 `uv run --frozen pytest -q -m "not scenario"` — 13,930 passed (prior to moving imports in `ReviewService.py` to fix the 804 LOC size budget failure; `test_size_budget.py` subsequently passed).
+
+## Top bar: remove the Close button
+
+### Context
+The Context top bar exposed a dedicated Close button (`#menuCloseDomain`, `.ob-subnav-close-btn`) next to Open and Save. Closing a context is still available from the Workspace map modal header, so the top-bar instance was removed to declutter the chrome.
+
+### Changes
+1. `src/front/templates/base.html` — removed the top-bar Close `<a>` block and the `close_action` Jinja variable/branch that fed it. `domainClose` stays in `menu_config.json`, so the Workspace map modal keeps its Close action.
+2. `tests/units/front/test_navbar_open_context.py` — replaced `test_top_bar_keeps_close_action` with `test_top_bar_has_no_close_action`; chrome order now asserts Open before Save.
+3. `tests/units/front/test_segmented_subnav_contract.py` — dropped the Close ordering and class assertions from the chrome-order and button-class tests.
+4. `tests/units/front/test_mobile_subnav_contract.py` — dropped the Close tooltip assertion.
+5. `tests/units/front/test_app_switcher_contract.py` — dropped Close from the right-side order check; test renamed to `test_app_switcher_sits_after_save_and_lists_main_workspaces`.
+6. `.cursor/11-frontend-design.mdc` — updated the top-bar order (Open → Save) and noted that Close now lives in the Workspace map modal.
+
+### Modified files
+- `src/front/templates/base.html`
+- `tests/units/front/test_navbar_open_context.py`
+- `tests/units/front/test_segmented_subnav_contract.py`
+- `tests/units/front/test_mobile_subnav_contract.py`
+- `tests/units/front/test_app_switcher_contract.py`
+- `.cursor/11-frontend-design.mdc`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q tests/units/front/test_navbar_open_context.py tests/units/front/test_segmented_subnav_contract.py tests/units/front/test_mobile_subnav_contract.py tests/units/front/test_app_switcher_contract.py tests/units/front/test_workspace_map_modal.py tests/units/front/test_switch_domain_modal.py` — 52 passed.
+`uv run --frozen pytest -q -m "not scenario"` — 13,931 passed, 0 failed.

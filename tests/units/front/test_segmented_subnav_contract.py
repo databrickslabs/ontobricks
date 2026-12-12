@@ -82,8 +82,7 @@ def test_chrome_layout_is_brand_context_actions_switcher_utilities():
     assert html.index("brandLogoImg") < html.index("ob-subnav-flex-spacer")
     assert html.index("ob-subnav-flex-spacer") < html.index("domainContextTrigger")
     assert html.index("domainContextTrigger") < html.index("ob-subnav-open-btn")
-    assert html.index("ob-subnav-open-btn") < html.index("ob-subnav-close-btn")
-    assert html.index("ob-subnav-close-btn") < html.index("ob-subnav-save-btn")
+    assert html.index("ob-subnav-open-btn") < html.index("ob-subnav-save-btn")
     assert html.index("ob-subnav-save-btn") < html.index("activityCenterToggle")
     assert html.index("activityCenterToggle") < html.index("obAppSwitcher")
     assert html.index("obAppSwitcher") < html.index("userMenuDropdown")
@@ -224,7 +223,6 @@ def test_activity_and_user_have_room_for_the_notification_badge():
 
 def test_chrome_actions_share_databricks_button_class():
     html = _read(BASE_HTML)
-    assert 'class="ob-subnav-action ob-subnav-close-btn' in html
     assert 'class="ob-subnav-action ob-subnav-open-btn' in html
     assert 'class="ob-subnav-action ob-subnav-save-btn' in html
     js = (REPO_ROOT / "src/front/static/global/js/edit-lock.js").read_text(

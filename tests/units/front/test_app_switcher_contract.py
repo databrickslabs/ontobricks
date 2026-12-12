@@ -17,7 +17,7 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_app_switcher_sits_after_close_save_and_lists_main_workspaces():
+def test_app_switcher_sits_after_save_and_lists_main_workspaces():
     html = _read(BASE_HTML)
 
     assert 'id="obAppSwitcher"' in html
@@ -28,11 +28,10 @@ def test_app_switcher_sits_after_close_save_and_lists_main_workspaces():
     assert "ob-app-switcher-grid" not in html
     assert "ob-app-switcher-tile" not in html
 
-    # Fixed right-side order: Context → Open → Close → Save → app switcher → Activity → User.
+    # Fixed right-side order: Context → Open → Save → app switcher → Activity → User.
     assert html.index("ob-subnav-flex-spacer") < html.index("domainContextTrigger")
     assert html.index("domainContextTrigger") < html.index("ob-subnav-open-btn")
-    assert html.index("ob-subnav-open-btn") < html.index("ob-subnav-close-btn")
-    assert html.index("ob-subnav-close-btn") < html.index("ob-subnav-save-btn")
+    assert html.index("ob-subnav-open-btn") < html.index("ob-subnav-save-btn")
     assert html.index("ob-subnav-save-btn") < html.index("activityCenterToggle")
     assert html.index("activityCenterToggle") < html.index("obAppSwitcher")
     assert html.index("obAppSwitcher") < html.index("userMenuDropdown")

@@ -69,7 +69,7 @@ def test_mobile_subnav_compacts_padding_without_horizontal_scrolling():
 def test_icon_only_mobile_subnav_controls_have_tooltips():
     html = _read(BASE_HTML)
 
-    # Workspace rail dropdowns are gone; app switcher + Open/Close/Save keep titles.
+    # Workspace rail dropdowns are gone; app switcher + Open/Save keep titles.
     switcher = re.search(
         r'<button\b[^>]*id="obAppSwitcher"[^>]*>',
         html,
@@ -77,7 +77,6 @@ def test_icon_only_mobile_subnav_controls_have_tooltips():
     )
     assert switcher and 'title="' in switcher.group(0)
     assert re.search(r'class="[^"]*\bob-subnav-open-btn\b[^"]*"[^>]*title="', html)
-    assert re.search(r'class="[^"]*\bob-subnav-close-btn\b[^"]*"[^>]*title="', html)
     assert re.search(r'class="[^"]*\bob-subnav-save-btn\b[^"]*"[^>]*title="', html)
 
 
