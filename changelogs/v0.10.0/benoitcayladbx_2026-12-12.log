@@ -619,3 +619,21 @@ advanced features. It is now split into four groups. Item ids and routes are unc
 
 ### Test result
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.
+
+---
+
+## Home: hero tagline on one line
+
+### Context
+The home page tagline "The Context Factory / for your Databricks data" was split over two lines with a `<br>`.
+
+### Changes
+1. `src/front/templates/home.html` — removed the `<br>` so the tagline renders as one line:
+   "The Context Factory for your Databricks data".
+
+### Modified files
+- `src/front/templates/home.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.
