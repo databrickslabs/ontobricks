@@ -34,10 +34,14 @@ def test_general_page_boxes_expose_per_box_spinners_inside_cards():
         "mappingEntitiesSpinner",
         "mappingRelSpinner",
         "mappingCompletionSpinner",
-        "dtwinValidationSpinner",
-        "graphStructureSpinner",
+        "stageVersionsSpinner",
+        "stagePrepareSpinner",
+        "stagePublishedSpinner",
     ):
         assert f'id="{box_spinner_id}"' in html
+    assert 'id="dtwinValidationCard"' not in html
+    assert 'id="graphStructureCard"' not in html
+    assert 'id="contextStageCard"' in html
 
 
 def test_validation_js_loads_overview_documents_and_graph_in_parallel():

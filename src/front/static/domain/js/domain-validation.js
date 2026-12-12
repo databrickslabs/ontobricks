@@ -16,7 +16,7 @@ function _toggleBoxLoading(spinnerId, contentId, badgeId, isLoading) {
     if (sp) sp.classList.toggle('d-none', !isLoading);
     if (ct) ct.classList.toggle('d-none', isLoading);
     if (bg && isLoading) {
-        bg.className = 'badge bg-secondary';
+        bg.className = 'badge bg-transparent text-secondary';
         bg.innerHTML = '<span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span>';
     }
 }
@@ -51,8 +51,15 @@ function showValidationSectionSpinners() {
     _toggleBoxLoading('mappingRelSpinner', 'mappingRelContent', 'mappingRelValidationBadge', true);
     _toggleBoxLoading('mappingCompletionSpinner', 'mappingCompletionContent', 'mappingCompletionBadge', true);
 
-    // Knowledge Graph card: spinner inside card body + badge
-    _toggleBoxLoading('dtwinValidationSpinner', 'dtwinValidationContent', 'dtwinValidationBadge', true);
+    // Context Stage panels: per-panel spinners + header badge
+    _toggleBoxLoading('stageVersionsSpinner', 'stageVersionsContent', 'stageVersionsCount', true);
+    _toggleBoxLoading('stagePrepareSpinner', 'stagePrepareContent', 'stagePrepareBadge', true);
+    _toggleBoxLoading('stagePublishedSpinner', 'stagePublishedContent', 'stagePublishedBadge', true);
+    _toggleBoxLoading(null, null, 'contextStageBadge', true);
+    _setStageStepLoading('stageStepDesign', 'stageStepDesignState');
+    _setStageStepLoading('stageStepPrepare', 'stageStepPrepareState');
+    _setStageStepLoading('stageStepPublication', 'stageStepPublicationState');
+    _setStageStepLoading('stageStepServed', 'stageStepServedState');
 }
 
 async function fetchValidationPart(part) {
@@ -85,6 +92,7 @@ function applyValidationOverview(data) {
     updateOntologyCard(data);
     updateMappingCard(data);
     updateMissingItems(data);
+    _updateStageDesignStep(data);
 
     // Health still waits for the graph slice when present; otherwise paint now.
     if (_validationState.dtwin) {
@@ -99,9 +107,8 @@ function applyValidationDocuments(data) {
 
 function applyValidationGraph(data) {
     Object.assign(_validationState, data);
-    _toggleBoxLoading('dtwinValidationSpinner', 'dtwinValidationContent', null, false);
     updateDtwinTile(data);
-    updateDtwinCard(data);
+    _refreshStagePrepareGraphMeta(data);
     if (_validationState.ontology_valid !== undefined) {
         updateHealthBanner(_validationState);
     }
@@ -109,6 +116,7 @@ function applyValidationGraph(data) {
 
 async function loadValidationDetails() {
     _validationState = {};
+    _stageState = { design: null, prepare: null, publication: null, served: null };
     showValidationSectionSpinners();
     const tasks = [
         fetchValidationPart('overview')
@@ -138,20 +146,14 @@ async function loadValidationDetails() {
             .then(applyValidationGraph)
             .catch(function (error) {
                 console.error('Error loading graph validation:', error);
-                _toggleBoxLoading('dtwinValidationSpinner', 'dtwinValidationContent', null, false);
                 setTile('dtwinTile', 'danger', 'Unavailable');
-                const badge = document.getElementById('dtwinValidationBadge');
-                if (badge) {
-                    badge.className = 'badge bg-danger';
-                    badge.textContent = 'Error';
-                }
                 if (_validationState.ontology_valid !== undefined) {
                     updateHealthBanner(_validationState);
                 }
             }),
+        loadContextStage(),
     ];
     await Promise.all(tasks);
-    loadGraphMetricsSummary();
     loadMaterializedInferenceCount();
 }
 
@@ -171,59 +173,6 @@ async function loadMaterializedInferenceCount() {
         target.textContent = count.toLocaleString();
     } catch (error) {
         target.textContent = 'N/A';
-    }
-}
-
-/* ── Graph structure metrics summary ─────────── */
-async function loadGraphMetricsSummary() {
-    const spinner = document.getElementById('graphStructureSpinner');
-    const content = document.getElementById('graphStructureContent');
-    const errorEl = document.getElementById('graphStructureError');
-    const emptyEl = document.getElementById('graphStructureEmpty');
-    const badge = document.getElementById('graphStructureBadge');
-    try {
-        const resp = await fetch('/dtwin/metrics/summary', { credentials: 'same-origin' });
-        const data = await resp.json();
-        // No analysis has been run yet for this version: the metrics are now
-        // computed asynchronously on the KG Analytics page and cached, so show
-        // a prompt instead of recomputing here.
-        if (data.success && data.has_result === false) {
-            if (spinner) spinner.classList.add('d-none');
-            if (emptyEl) emptyEl.classList.remove('d-none');
-            if (badge) { badge.textContent = 'Not computed'; badge.className = 'badge bg-secondary'; }
-            return;
-        }
-        if (!data.success || !data.stats) {
-            if (spinner) spinner.classList.add('d-none');
-            if (errorEl) errorEl.classList.remove('d-none');
-            if (badge) { badge.textContent = 'Unavailable'; badge.className = 'badge bg-secondary'; }
-            return;
-        }
-        const s = data.stats;
-        const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-        setText('gsNodeCount', s.node_count != null ? s.node_count.toLocaleString() : '—');
-        setText('gsEdgeCount', s.edge_count != null ? s.edge_count.toLocaleString() : '—');
-        setText('gsComponents', s.connected_components != null ? s.connected_components : '—');
-        setText('gsAvgDegree', s.avg_degree != null ? s.avg_degree.toFixed(2) : '—');
-        setText('gsDensity', s.density != null ? s.density.toFixed(6) : '—');
-
-        const topEl = document.getElementById('gsTopPagerank');
-        if (topEl && data.top_pagerank && data.top_pagerank.length > 0) {
-            const items = data.top_pagerank.slice(0, 5).map(function (uri) {
-                const local = uri.split(/[/#]/).pop() || uri;
-                return '<span class="badge bg-light text-dark border me-1 mb-1" title="' + uri + '">' + local + '</span>';
-            });
-            topEl.innerHTML = items.join('');
-        }
-
-        if (spinner) spinner.classList.add('d-none');
-        if (content) content.classList.remove('d-none');
-        if (badge) { badge.textContent = s.node_count + ' nodes'; badge.className = 'badge bg-success'; }
-    } catch (e) {
-        if (spinner) spinner.classList.add('d-none');
-        if (errorEl) errorEl.classList.remove('d-none');
-        if (badge) { badge.textContent = 'Error'; badge.className = 'badge bg-danger'; }
-        console.warn('[GraphStructure] Could not load metrics summary:', e);
     }
 }
 
@@ -555,215 +504,501 @@ function _formatTimestamp(iso) {
     return formatDateTime(iso);
 }
 
-function updateDtwinCard(data) {
-    var card = document.getElementById('dtwinValidationCard');
-    var badge = document.getElementById('dtwinValidationBadge');
-    var dt = data.dtwin || {};
+/* ── Context Stage section ───────────────────── */
+var _stageState = { design: null, prepare: null, publication: null, served: null };
 
-    // Card border + badge
-    if (dt.indicator === 'green') {
-        card.className = 'card validation-detail-card mb-4 validation-card-valid';
+function _stageEsc(v) {
+    if (typeof escapeHtml === 'function') return escapeHtml(String(v == null ? '' : v));
+    return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function _setStageStepLoading(stepId, stateId) {
+    var step = document.getElementById(stepId);
+    var stateEl = document.getElementById(stateId);
+    if (step) {
+        step.className = 'stage-step stage-step--muted';
+    }
+    if (stateEl) {
+        stateEl.innerHTML = '<span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>';
+    }
+}
+
+function _setStageStep(stepId, stateId, tone, text) {
+    var step = document.getElementById(stepId);
+    var stateEl = document.getElementById(stateId);
+    if (step) {
+        step.className = 'stage-step stage-step--' + (tone || 'muted');
+    }
+    if (stateEl) {
+        stateEl.textContent = text;
+    }
+}
+
+function _psSetBackendBrandIcon(element, backend) {
+    if (!element) return;
+    var key = String(backend || 'lakebase').toLowerCase();
+    element.classList.remove(
+        'ob-icon-postgresql',
+        'ob-icon-lakehouse',
+        'ob-icon-databricks',
+        'ob-icon-neo4j',
+        'bi',
+        'bi-slash-circle',
+        'd-none'
+    );
+    if (key === 'none') {
+        element.classList.remove('ob-brand-icon');
+        element.classList.add('bi', 'bi-slash-circle', 'text-muted');
+        return;
+    }
+    element.classList.add('ob-brand-icon');
+    var iconClass = 'ob-icon-postgresql';
+    if (key === 'databricks' || key === 'delta' || key === 'lakehouse') {
+        iconClass = 'ob-icon-lakehouse';
+    } else if (key === 'neo4j') {
+        iconClass = 'ob-icon-neo4j';
+    }
+    element.classList.add(iconClass);
+}
+
+function _stageBackendLabel(backend) {
+    var key = String(backend || '').toLowerCase();
+    if (key === 'lakebase') return 'Lakebase (Postgres)';
+    if (key === 'databricks' || key === 'delta' || key === 'lakehouse') return 'Lakehouse';
+    if (key === 'neo4j') return 'Neo4j';
+    if (key === 'none') return 'No Backend (ontology only)';
+    return backend || 'Not configured';
+}
+
+function _stageLifecycleBadge(status) {
+    var st = String(status || 'DRAFT').toUpperCase();
+    if (st === 'PUBLISHED') {
+        return '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">Published</span>';
+    }
+    if (st === 'IN_REVIEW' || st === 'IN REVIEW') {
+        return '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">In Review</span>';
+    }
+    return '<span class="badge bg-secondary-subtle text-secondary-emphasis border">Draft</span>';
+}
+
+function _updateOverallStageBadge() {
+    var badge = document.getElementById('contextStageBadge');
+    if (!badge) return;
+    var s = _stageState;
+    if (s.served === 'ready') {
         badge.className = 'badge bg-success';
-        badge.textContent = 'Active';
-    } else if (dt.indicator === 'orange') {
-        card.className = 'card validation-detail-card mb-4 validation-card-warning';
-        badge.className = 'badge bg-warning text-dark';
-        badge.textContent = 'Partial';
-    } else {
-        card.className = 'card validation-detail-card mb-4 validation-card-invalid';
+        badge.textContent = 'Published & Served';
+    } else if (s.served === 'serving') {
+        badge.className = 'badge bg-info text-dark';
+        badge.textContent = 'Serving…';
+    } else if (s.served === 'failed') {
         badge.className = 'badge bg-danger';
-        badge.textContent = 'Not Prepared';
+        badge.textContent = 'Serve Failed';
+    } else if (s.publication === 'PUBLISHED') {
+        badge.className = 'badge bg-success';
+        badge.textContent = 'Published';
+    } else if (s.publication === 'IN_REVIEW') {
+        badge.className = 'badge bg-warning text-dark';
+        badge.textContent = 'In Review';
+    } else if (s.prepare === 'ready') {
+        badge.className = 'badge bg-primary';
+        badge.textContent = 'Prepared (Draft)';
+    } else if (s.design === 'ready') {
+        badge.className = 'badge bg-info text-dark';
+        badge.textContent = 'Ready to Prepare';
+    } else if (s.design === 'incomplete') {
+        badge.className = 'badge bg-warning text-dark';
+        badge.textContent = 'In Design';
+    } else {
+        badge.className = 'badge bg-secondary';
+        badge.textContent = 'Draft';
     }
+}
 
-    // Rebuild warning
-    var warning = document.getElementById('psDtRebuildWarning');
+function _updateStageDesignStep(data) {
+    if (data.ontology_valid && data.mapping_valid) {
+        _stageState.design = 'ready';
+        _setStageStep('stageStepDesign', 'stageStepDesignState', 'success', 'Ready');
+    } else if (data.ontology_valid) {
+        _stageState.design = 'incomplete';
+        _setStageStep('stageStepDesign', 'stageStepDesignState', 'warning', 'Mapping incomplete');
+    } else {
+        _stageState.design = 'incomplete';
+        _setStageStep('stageStepDesign', 'stageStepDesignState', 'danger', 'Ontology incomplete');
+    }
+    _updateOverallStageBadge();
+}
+
+function _refreshStagePrepareGraphMeta(data) {
+    var dt = (data && data.dtwin) || {};
+    var warning = document.getElementById('stagePrepareRebuildWarning');
     if (warning) {
-        if (dt.needs_rebuild) {
-            warning.classList.remove('d-none');
-            warning.classList.add('d-flex');
-        } else {
-            warning.classList.remove('d-flex');
-            warning.classList.add('d-none');
-        }
+        warning.classList.toggle('d-none', !dt.needs_rebuild);
+        warning.classList.toggle('d-flex', !!dt.needs_rebuild);
     }
-
-    // Timestamps
-    var lastBuiltEl = document.getElementById('psDtLastBuilt');
-    if (lastBuiltEl) {
+    var meta = document.getElementById('stagePrepareMeta');
+    if (meta) {
         var fmtBuilt = _formatTimestamp(dt.last_built);
-        if (fmtBuilt) {
-            lastBuiltEl.innerHTML = '<i class="bi bi-check-circle-fill text-success me-1"></i>' + fmtBuilt;
+        meta.innerHTML = fmtBuilt
+            ? '<i class="bi bi-clock-history me-1"></i>Last prepared: <strong>' + _stageEsc(fmtBuilt) + '</strong>'
+            : '<i class="bi bi-clock-history me-1"></i>Not prepared yet';
+    }
+}
+
+async function loadStageVersions() {
+    var content = document.getElementById('stageVersionsContent');
+    var countBadge = document.getElementById('stageVersionsCount');
+    try {
+        var resp = await fetch('/domain/versions-list', { credentials: 'same-origin' });
+        var data = await resp.json();
+        if (!resp.ok || !data.success) {
+            throw new Error((data && data.message) || 'Unavailable');
+        }
+        var versions = Array.isArray(data.versions) ? data.versions : [];
+        if (countBadge) {
+            countBadge.className = 'badge bg-secondary';
+            countBadge.textContent = String(versions.length);
+        }
+        if (!versions.length) {
+            if (content) {
+                content.innerHTML = '<div class="small text-muted py-2">No saved versions yet. Save the context to create V1.</div>';
+            }
+            _stageState.publication = 'DRAFT';
+            _setStageStep('stageStepPublication', 'stageStepPublicationState', 'muted', 'Unsaved');
         } else {
-            lastBuiltEl.innerHTML = '<span class="text-muted">Never built</span>';
+            var currentVer = versions.find(function (v) { return v.is_current; }) || versions[0];
+            var curStatus = String((currentVer && currentVer.status) || 'DRAFT').toUpperCase();
+            _stageState.publication = curStatus;
+            if (curStatus === 'PUBLISHED') {
+                _setStageStep('stageStepPublication', 'stageStepPublicationState', 'success', 'V' + currentVer.version + ' · Published');
+            } else if (curStatus === 'IN_REVIEW' || curStatus === 'IN REVIEW') {
+                _setStageStep('stageStepPublication', 'stageStepPublicationState', 'warning', 'V' + currentVer.version + ' · In Review');
+            } else {
+                _setStageStep('stageStepPublication', 'stageStepPublicationState', 'info', 'V' + currentVer.version + ' · Draft');
+            }
+
+            if (content) {
+                var rows = versions.map(function (v) {
+                    var tags = [];
+                    if (v.is_current) tags.push('<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle" style="font-size:.65rem;">Loaded</span>');
+                    if (v.is_active) tags.push('<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" style="font-size:.65rem;">Active</span>');
+                    var updated = _formatTimestamp(v.last_update);
+                    return '<div class="stage-version-row">'
+                        + '<div class="min-w-0">'
+                        + '<div class="d-flex align-items-center gap-1 flex-wrap">'
+                        + '<span class="fw-semibold">V' + _stageEsc(v.version) + '</span>'
+                        + tags.join('')
+                        + '</div>'
+                        + (updated ? '<div class="text-muted" style="font-size:.7rem;">Updated ' + _stageEsc(updated) + '</div>' : '')
+                        + '</div>'
+                        + '<div class="flex-shrink-0">' + _stageLifecycleBadge(v.status) + '</div>'
+                        + '</div>';
+                }).join('');
+                content.innerHTML = '<div class="stage-version-list">' + rows + '</div>';
+            }
         }
+    } catch (e) {
+        if (countBadge) {
+            countBadge.className = 'badge bg-secondary';
+            countBadge.textContent = '—';
+        }
+        if (content) {
+            content.innerHTML = '<div class="small text-muted py-2">Versions unavailable (save context to registry first).</div>';
+        }
+        _setStageStep('stageStepPublication', 'stageStepPublicationState', 'muted', 'Unavailable');
+    } finally {
+        _toggleBoxLoading('stageVersionsSpinner', 'stageVersionsContent', null, false);
+        _updateOverallStageBadge();
     }
-    var lastUpdateEl = document.getElementById('psDtLastUpdate');
-    if (lastUpdateEl) {
-        var fmtUpdate = _formatTimestamp(dt.last_update);
-        if (fmtUpdate) {
-            lastUpdateEl.innerHTML = '<i class="bi bi-info-circle-fill text-info me-1"></i>' + fmtUpdate;
+}
+
+function _buildExistingObjectSet(objectsData) {
+    var set = {};
+    if (!objectsData || !Array.isArray(objectsData.groups)) return set;
+    objectsData.groups.forEach(function (g) {
+        (g.items || []).forEach(function (it) {
+            if (it && it.name) {
+                set[String(it.name).toLowerCase()] = it;
+            }
+        });
+    });
+    return set;
+}
+
+function _renderStageObjectRow(label, fqn, badgeHtml, extraNote) {
+    return '<li class="stage-obj-item">'
+        + '<div class="stage-obj-main">'
+        + '<div class="stage-obj-label">' + _stageEsc(label) + '</div>'
+        + '<code class="stage-obj-fqn">' + _stageEsc(fqn || 'Not configured') + '</code>'
+        + (extraNote ? '<div class="text-muted" style="font-size:.7rem;">' + extraNote + '</div>' : '')
+        + '</div>'
+        + '<div class="stage-obj-status">' + badgeHtml + '</div>'
+        + '</li>';
+}
+
+async function loadStagePrepare(objectsPromise) {
+    var listEl = document.getElementById('stagePrepareObjects');
+    var badge = document.getElementById('stagePrepareBadge');
+    try {
+        var results = await Promise.all([
+            fetch('/dtwin/databricks-build/info', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
+            objectsPromise.catch(function () { return null; }),
+        ]);
+        var info = results[0] || {};
+        var objectsData = results[1];
+        var existingMap = _buildExistingObjectSet(objectsData);
+
+        if (_validationState.dtwin) {
+            _refreshStagePrepareGraphMeta(_validationState);
+        }
+
+        var mat = String(info.materialization || 'view').toLowerCase();
+        var isTable = mat === 'table';
+        var ts = info.triplestore_status || {};
+        var dataExists = ts.exists === true;
+        var hasData = ts.has_data;
+        var count = typeof ts.count === 'number' ? ts.count : null;
+
+        var viewTable = info.view_table || '';
+        var dataTable = info.data_table || '';
+        var overridesTable = info.overrides_table || '';
+
+        var viewItem = viewTable ? existingMap[viewTable.toLowerCase()] : null;
+        var viewExists = viewItem ? true : (_validationState.dtwin ? _validationState.dtwin.view_exists : null);
+        var overridesExists = overridesTable ? !!existingMap[overridesTable.toLowerCase()] : false;
+
+        var rows = [];
+        rows.push(_renderStageObjectRow(
+            'R2RML Gateway view',
+            viewTable,
+            _dtBadge(viewExists, 'Exists', 'Not found', 'Not checked')
+        ));
+
+        var dataNote = '';
+        if (dataExists) {
+            if (count !== null && count > 0) {
+                dataNote = count.toLocaleString() + ' triples';
+            } else if (hasData === true) {
+                dataNote = 'Data loaded';
+            } else if (hasData === false) {
+                dataNote = 'No data yet';
+            }
+        }
+        rows.push(_renderStageObjectRow(
+            isTable ? 'Target Delta table' : 'Target view',
+            dataTable,
+            _dtBadge(dataExists, 'Exists', 'Not found', 'Not configured'),
+            dataNote
+        ));
+
+        rows.push(_renderStageObjectRow(
+            'Overrides / Inferred table',
+            overridesTable,
+            _dtBadge(overridesExists, 'Exists', 'Not created', 'Not created')
+        ));
+
+        // Append any extra prepared Lakehouse cache / companion objects found.
+        if (objectsData && Array.isArray(objectsData.groups)) {
+            var known = {};
+            [viewTable, dataTable, overridesTable].forEach(function (n) {
+                if (n) known[n.toLowerCase()] = true;
+            });
+            objectsData.groups.forEach(function (g) {
+                if (g.id !== 'uc' && g.id !== 'delta' && g.id !== 'lakehouse') return;
+                (g.items || []).forEach(function (it) {
+                    if (!it || !it.name || known[it.name.toLowerCase()]) return;
+                    if (it.usage === 'cache') {
+                        rows.push(_renderStageObjectRow(
+                            'Search cache (' + (it.kind || 'table') + ')',
+                            it.name,
+                            _dtBadge(true, 'Exists', 'Missing')
+                        ));
+                    }
+                });
+            });
+        }
+
+        if (listEl) listEl.innerHTML = rows.join('');
+
+        if (dataExists && viewExists !== false) {
+            _stageState.prepare = 'ready';
+            if (badge) { badge.className = 'badge bg-success'; badge.textContent = 'Ready'; }
+            _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'success', isTable ? 'Delta ready' : 'View ready');
+        } else if (viewExists === true || dataExists) {
+            _stageState.prepare = 'partial';
+            if (badge) { badge.className = 'badge bg-warning text-dark'; badge.textContent = 'Partial'; }
+            _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'warning', 'Partial');
         } else {
-            lastUpdateEl.innerHTML = '<span class="text-muted">No changes yet</span>';
+            _stageState.prepare = 'missing';
+            if (badge) { badge.className = 'badge bg-secondary'; badge.textContent = 'Not Prepared'; }
+            _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'muted', 'Not prepared');
         }
+    } catch (e) {
+        if (listEl) {
+            listEl.innerHTML = '<li class="small text-muted py-2">Could not check prepared objects.</li>';
+        }
+        if (badge) { badge.className = 'badge bg-secondary'; badge.textContent = 'Unavailable'; }
+        _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'muted', 'Unavailable');
+    } finally {
+        _toggleBoxLoading('stagePrepareSpinner', 'stagePrepareContent', null, false);
+        _updateOverallStageBadge();
     }
+}
 
-    var viewEl = document.getElementById('psDtExistView');
-    if (viewEl) {
-        viewEl.innerHTML = _dtBadge(dt.view_exists, 'Exists', 'Not found', 'Not configured');
-        if (dt.view_check_error) viewEl.title = dt.view_check_error;
-        else if (dt.view_table) viewEl.title = 'Queried: ' + dt.view_table;
-        else viewEl.title = '';
-    }
+async function loadStagePublished(objectsPromise) {
+    var content = document.getElementById('stagePublishedContent');
+    var badge = document.getElementById('stagePublishedBadge');
+    var iconEl = document.getElementById('stagePublishedBackendIcon');
+    try {
+        var results = await Promise.all([
+            fetch('/domain/version-status', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
+            fetch('/dtwin/serve/plan', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).catch(function () { return null; }),
+            objectsPromise.catch(function () { return null; }),
+        ]);
+        var vs = results[0] || {};
+        var plan = results[1] || {};
+        var objectsData = results[2];
+        var existingMap = _buildExistingObjectSet(objectsData);
 
-    var zcCard = document.getElementById('psDtZeroCopyCard');
-    if (zcCard) {
-        zcCard.classList.remove('border-success', 'border-danger');
-        if (dt.view_exists === true) zcCard.classList.add('border-success');
-        else if (dt.view_exists === false) zcCard.classList.add('border-danger');
-    }
+        var detail = null;
+        if (vs.domain_folder && vs.version && vs.has_registry) {
+            try {
+                var r = await fetch(
+                    '/review/' + encodeURIComponent(vs.domain_folder) + '/' + encodeURIComponent(vs.version),
+                    { credentials: 'same-origin' }
+                );
+                var d = await r.json();
+                if (d && d.success) detail = d;
+            } catch (_) { /* optional */ }
+        }
 
-    var viewNameEl = document.getElementById('psDtViewName');
-    if (viewNameEl) viewNameEl.textContent = dt.view_table || 'Not configured';
+        var serve = (detail && detail.serve) || {};
+        var backend = plan.backend || serve.backend || (detail && detail.build_mode === 'none' ? 'none' : '') || 'lakebase';
+        var graphless = backend === 'none' || (detail && detail.build_mode === 'none');
+        _psSetBackendBrandIcon(iconEl, backend);
 
-    var viewReasonEl = document.getElementById('psDtViewReason');
-    if (viewReasonEl) {
-        if (dt.view_check_error) {
-            viewReasonEl.textContent = dt.view_check_error;
-            viewReasonEl.style.display = '';
+        var serveStatus = String(serve.status || '').toLowerCase();
+        var badgeClass = 'badge bg-secondary';
+        var badgeText = 'Not served';
+        var stepTone = 'muted';
+        var stepText = 'Not served';
+
+        if (graphless) {
+            badgeClass = 'badge bg-secondary';
+            badgeText = 'Ontology only';
+            stepTone = 'muted';
+            stepText = 'No backend';
+            _stageState.served = 'none';
+        } else if (serveStatus === 'ready') {
+            badgeClass = 'badge bg-success';
+            badgeText = 'Ready';
+            stepTone = 'success';
+            stepText = _stageBackendLabel(backend);
+            _stageState.served = 'ready';
+        } else if (serveStatus === 'serving') {
+            badgeClass = 'badge bg-info text-dark';
+            badgeText = 'Serving…';
+            stepTone = 'info';
+            stepText = 'Serving…';
+            _stageState.served = 'serving';
+        } else if (serveStatus === 'failed') {
+            badgeClass = 'badge bg-danger';
+            badgeText = 'Failed';
+            stepTone = 'danger';
+            stepText = 'Serve failed';
+            _stageState.served = 'failed';
         } else {
-            viewReasonEl.textContent = '';
-            viewReasonEl.style.display = 'none';
+            _stageState.served = 'not_served';
+            stepText = 'Not served (' + _stageBackendLabel(backend).split(' ')[0] + ')';
         }
-    }
 
-    // Graph DB card — render engine-aware title and architecture.
-    //
-    // `dt.graph_engine` is the engine recorded on the domain at build time and
-    // can be stale relative to the active global engine. Reconcile unconditionally
-    // against `/settings/graph-engine`.
-    var eng = dt.graph_engine || 'lakebase';
-    var engineLabels = {
-        'lakebase': 'Graph DB (Lakebase)',
-        'databricks': 'Graph DB (Lakehouse)',
-        'delta':     'Graph DB (Lakehouse)',
-        'neo4j':    'Graph DB (Neo4j)'
-    };
-
-    function _psSetBackendBrandIcon(element, backend) {
-        if (!element) return;
-        var key = String(backend || 'lakebase').toLowerCase();
-        var iconClass = 'ob-icon-postgresql';
-        if (key === 'databricks' || key === 'delta' || key === 'lakehouse') {
-            iconClass = 'ob-icon-lakehouse';
-        } else if (key === 'neo4j') {
-            iconClass = 'ob-icon-neo4j';
+        if (badge) {
+            badge.className = badgeClass;
+            badge.textContent = badgeText;
         }
-        element.classList.remove(
-            'ob-icon-postgresql',
-            'ob-icon-lakehouse',
-            'ob-icon-databricks',
-            'ob-icon-neo4j',
-            'd-none'
+        _setStageStep('stageStepServed', 'stageStepServedState', stepTone, stepText);
+
+        var html = [];
+        html.push(
+            '<div class="d-flex justify-content-between align-items-center small mb-2">'
+            + '<span class="text-muted">Backend</span>'
+            + '<strong class="text-end">' + _stageEsc(_stageBackendLabel(backend)) + '</strong>'
+            + '</div>'
         );
-        element.classList.add(iconClass);
-    }
 
-    function _psRenderEngineUi(activeEng) {
-        var container = document.getElementById('psDtLakebaseDetails');
-        var titleEl   = document.getElementById('psDtGraphBackendTitle');
-        var graphIcon = document.getElementById('psDtGraphBackendIcon');
-        var syncRow   = document.getElementById('psDtLakebaseSyncedUcRow');
-        var boltRow   = document.getElementById('psDtNeo4jBoltCard');
-        var graphFn   = document.getElementById('psDtLakebaseFullName');
-        if (container) container.classList.remove('d-none');
-        if (titleEl)   titleEl.textContent = engineLabels[activeEng] || ('Graph DB (' + activeEng + ')');
-        _psSetBackendBrandIcon(graphIcon, activeEng);
-        if (activeEng === 'neo4j') {
-            if (syncRow) syncRow.classList.add('d-none');
-            if (boltRow) boltRow.classList.remove('d-none');
-            if (graphFn) graphFn.textContent = (dt.graph_name || 'Knowledge Graph');
-        } else {
-            if (syncRow) syncRow.classList.remove('d-none');
-            if (boltRow) boltRow.classList.add('d-none');
+        if (serve.last_served) {
+            var fmtServed = _formatTimestamp(serve.last_served) || serve.last_served;
+            html.push(
+                '<div class="d-flex justify-content-between align-items-center small mb-2">'
+                + '<span class="text-muted">Last served</span>'
+                + '<span class="text-end">' + _stageEsc(fmtServed) + '</span>'
+                + '</div>'
+            );
+        } else if (!graphless) {
+            html.push('<div class="small text-muted mb-2">Not served yet &mdash; served automatically when published.</div>');
         }
+
+        if (serve.error) {
+            html.push(
+                '<div class="alert alert-danger py-1 px-2 small mb-2">'
+                + '<i class="bi bi-exclamation-triangle me-1"></i>' + _stageEsc(serve.error)
+                + '</div>'
+            );
+        }
+        if (serve.stale) {
+            html.push(
+                '<div class="alert alert-warning py-1 px-2 small mb-2">'
+                + 'Serve was interrupted. Refresh serve from Context Backend.'
+                + '</div>'
+            );
+        }
+
+        // Target serve objects from /dtwin/serve/plan cross-referenced with /dtwin/build/objects.
+        var planGroups = Array.isArray(plan.groups) ? plan.groups : [];
+        if (planGroups.length) {
+            var objRows = [];
+            planGroups.forEach(function (g) {
+                (g.items || []).forEach(function (it) {
+                    var exists = !!(it && it.name && existingMap[String(it.name).toLowerCase()]);
+                    objRows.push(_renderStageObjectRow(
+                        (it.role || it.kind || 'Target'),
+                        it.name,
+                        _dtBadge(exists, 'Exists', 'Pending')
+                    ));
+                });
+            });
+            html.push('<div class="small fw-semibold text-muted mt-2 mb-1">Target objects</div>');
+            html.push('<ul class="list-unstyled stage-obj-list mb-0">' + objRows.join('') + '</ul>');
+        } else if (plan.message) {
+            html.push('<div class="small text-muted mt-1">' + _stageEsc(plan.message) + '</div>');
+        }
+
+        if (content) content.innerHTML = html.join('');
+    } catch (e) {
+        if (badge) { badge.className = 'badge bg-secondary'; badge.textContent = 'Unavailable'; }
+        if (content) {
+            content.innerHTML = '<div class="small text-muted py-2">Could not check published graph status.</div>';
+        }
+        _setStageStep('stageStepServed', 'stageStepServedState', 'muted', 'Unavailable');
+    } finally {
+        _toggleBoxLoading('stagePublishedSpinner', 'stagePublishedContent', null, false);
+        _updateOverallStageBadge();
     }
-    _psRenderEngineUi(eng);
-    fetch('/settings/graph-engine', { credentials: 'same-origin' })
+}
+
+async function loadContextStage() {
+    var objectsPromise = fetch('/dtwin/build/objects', { credentials: 'same-origin' })
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (data) {
-            var globalEng = data && data.graph_engine;
-            if (!globalEng || globalEng === eng) return;
-            _psRenderEngineUi(globalEng);
-        })
-        .catch(function () { /* leave fallback in place */ });
-
-    var graphCard = document.getElementById('psDtGraphCard');
-    if (graphCard) {
-        graphCard.classList.remove('border-success', 'border-danger');
-        if (dt.lakebase_table_exists === true) graphCard.classList.add('border-success');
-        else if (dt.lakebase_table_exists === false) graphCard.classList.add('border-danger');
-    }
-
-    if (eng === 'lakebase') {
-        var psDb  = document.getElementById('psDtLakebaseDatabase');
-        var psSch = document.getElementById('psDtLakebaseSchema');
-        var psTbl = document.getElementById('psDtLakebaseTable');
-        var psUcRow = document.getElementById('psDtLakebaseSyncedUcRow');
-        var psUc    = document.getElementById('psDtLakebaseSyncedUc');
-        if (psDb)  psDb.textContent  = dt.lakebase_database || '—';
-        if (psSch) psSch.textContent = dt.lakebase_schema   || '—';
-        if (psTbl) psTbl.textContent = dt.lakebase_table    || '—';
-        var psFullName = document.getElementById('psDtLakebaseFullName');
-        if (psFullName) {
-            var db = dt.lakebase_database || '', sch = dt.lakebase_schema || '', tbl = dt.lakebase_table || '';
-            psFullName.textContent = (db && sch && tbl) ? db + '.' + sch + '.' + tbl : (db || sch || tbl || '—');
-        }
-        var hasUcName = !!(dt.lakebase_synced_uc);
-        if (psUc) psUc.textContent = dt.lakebase_synced_uc || '—';
-
-        // existence badges
-        var psTblExistsEl = document.getElementById('psDtLakebaseTableExists');
-        if (psTblExistsEl) {
-            if (dt.lakebase_table_exists === true) {
-                psTblExistsEl.innerHTML = '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" style="font-size:.65rem;"><i class="bi bi-check-circle-fill text-success me-1"></i>Exists</span>';
-            } else if (dt.lakebase_table_exists === false) {
-                psTblExistsEl.innerHTML = '<span class="badge bg-secondary-subtle text-secondary-emphasis border" style="font-size:.65rem;"><i class="bi bi-dash-circle me-1"></i>Not found</span>';
-            } else {
-                // null/undefined → live probe could not reach Lakebase
-                psTblExistsEl.innerHTML = '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size:.65rem;"><i class="bi bi-question-circle me-1"></i>Unable to check</span>';
-                var psSp = psTblExistsEl.querySelector('span');
-                if (psSp) psSp.title = dt.lakebase_check_error
-                    ? String(dt.lakebase_check_error)
-                    : 'Could not reach Lakebase Postgres to verify the triple table.';
-            }
-        }
-        var psUcExistsEl = document.getElementById('psDtLakebaseSyncedUcExists');
-        if (psUcExistsEl) {
-            if (dt.lakebase_synced_uc_exists === true) {
-                psUcExistsEl.innerHTML = '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" style="font-size:.65rem;"><i class="bi bi-check-circle-fill text-success me-1"></i>Exists</span>';
-            } else if (dt.lakebase_synced_uc_exists === false) {
-                psUcExistsEl.innerHTML = '<span class="badge bg-secondary-subtle text-secondary-emphasis border" style="font-size:.65rem;"><i class="bi bi-dash-circle me-1"></i>Not found</span>';
-            } else if (hasUcName) {
-                // name is configured but existence probe didn't return yet / failed
-                psUcExistsEl.innerHTML = '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size:.65rem;" title="Could not verify whether the UC sync table exists."><i class="bi bi-question-circle me-1"></i>Unable to check</span>';
-            } else {
-                psUcExistsEl.innerHTML = '<span class="badge bg-secondary-subtle text-secondary-emphasis border" style="font-size:.65rem;"><i class="bi bi-dash-circle me-1"></i>Not found</span>';
-            }
-        }
-    }
-
-    // Triple count
-    var tripleArea = document.getElementById('psDtTripleArea');
-    var tripleVal = document.getElementById('psDtTripleValue');
-    if (tripleArea) {
-        var count = dt.triple_count || dt.count || 0;
-        if (count > 0) {
-            tripleArea.style.display = '';
-            if (tripleVal) tripleVal.textContent = count.toLocaleString();
-        } else {
-            tripleArea.style.display = 'none';
-        }
-    }
+        .catch(function () { return null; });
+    await Promise.all([
+        loadStageVersions(),
+        loadStagePrepare(objectsPromise),
+        loadStagePublished(objectsPromise),
+    ]);
 }
 
 /* ── Missing items ────────────────────────────── */
@@ -800,6 +1035,14 @@ document.addEventListener('DOMContentLoaded', function() {
     var refreshBtn = document.getElementById('validationRefreshBtn');
     if (refreshBtn) {
         refreshBtn.addEventListener('click', function() { loadValidationDetails(); });
+    }
+    var stageAccordion = document.getElementById('contextStageAccordion');
+    if (stageAccordion) {
+        stageAccordion.addEventListener('click', function(e) {
+            if (e.target.closest('a.stage-link-btn')) {
+                e.stopPropagation();
+            }
+        });
     }
     var urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('section') === 'validation') {

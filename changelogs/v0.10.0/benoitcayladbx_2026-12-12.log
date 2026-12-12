@@ -637,3 +637,209 @@ The home page tagline "The Context Factory / for your Databricks data" was split
 
 ### Test result
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.
+
+---
+
+## Context General: replace Graph & Graph Structure with Context Stage
+
+### Context
+On **Context → General** (`/domain/?section=validation`), the old Graph architecture card and
+Graph Structure metrics card have been replaced by a **Context Stage** card giving a single view
+of the context's lifecycle stage: versions list, prepared objects status, and published graph
+backend/serve status.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — removed `#dtwinValidationCard`
+   (Graph) and `#graphStructureCard` (Graph Structure); added `#contextStageCard` with a 4-step
+   stage pipeline (Design → Prepare → Publication → Published Graph) and 3 progressive panels:
+   **Versions**, **Prepare**, and **Published Graph**.
+2. `src/front/static/domain/js/domain-validation.js` — removed `loadGraphMetricsSummary()` and
+   `updateDtwinCard()`; added `loadContextStage()` (`loadStageVersions`, `loadStagePrepare`,
+   `loadStagePublished`) fetching `/domain/versions-list`, `/dtwin/databricks-build/info`,
+   `/dtwin/build/objects`, `/domain/version-status`, `/review/{folder}/{version}`, and
+   `/dtwin/serve/plan` in parallel with per-panel spinners.
+3. `src/front/static/domain/css/domain-validation.css` — added styles for `.stage-pipeline`,
+   `.stage-step`, `.stage-subcard`, `.stage-version-list`, and `.stage-obj-list`.
+4. `tests/units/front/test_validation_progressive_load.py`,
+   `tests/units/front/test_backend_brand_icons.py`,
+   `tests/units/front/test_knowledge_graph_icon.py` — updated contracts for `#contextStageCard`
+   and its per-panel spinners and backend icon.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/js/domain-validation.js`
+- `src/front/static/domain/css/domain-validation.css`
+- `tests/units/front/test_validation_progressive_load.py`
+- `tests/units/front/test_backend_brand_icons.py`
+- `tests/units/front/test_knowledge_graph_icon.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-validation.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: switch Context Stage panels to full-width accordions
+
+### Context
+The 3-column layout inside Context Stage cramped long object FQNs and version metadata. It now
+uses 3 full-width independently expandable Bootstrap accordion rows (Versions, Prepare, Published
+Graph) with live status badges on each header.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — replaced the 3-column grid
+   with `#contextStageAccordion` containing 3 accordion items (`#stageVersionsCard`,
+   `#stagePrepareCard`, `#stagePublishedCard`).
+2. `src/front/static/domain/css/domain-validation.css` — styled `.stage-accordion` headers.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: larger, elevated 4-step lifecycle flow
+
+### Context
+The 4-step Design → Prepare → Publication → Published Graph flow in Context Stage was compact.
+It now has taller step cards, step eyebrows, top status accent bars, tinted backgrounds, larger
+icon tiles, and subtle hover lift.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — added `Step 1`..`Step 4`
+   eyebrow labels to each `.stage-step`.
+2. `src/front/static/domain/css/domain-validation.css` — increased `.stage-step` height
+   (`min-height: 5.5rem`), padding, icon tile size (`2.85rem`), typography scale, top accent
+   border, subtle gradient tint per status tone, and hover elevation.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: elevate Context Stage accordion design and header height
+
+### Context
+The Context Stage accordion rows needed taller headers and a cleaner card-like visual hierarchy
+to match the 4-step lifecycle flow above them.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — added icon tiles, titles, and
+   descriptive subtitles to the Versions, Prepare, and Published Graph accordion headers.
+2. `src/front/static/domain/css/domain-validation.css` — styled `.stage-accordion` items as
+   spaced rounded cards with `min-height: 4rem` headers, `2.25rem` icon chips, and hover elevation.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: use standard spinner in Context Stage step cards while loading
+
+### Context
+The 4 lifecycle step cards (Design, Prepare, Publication, Published Graph) displayed plain
+"Checking…" text while loading instead of the standard Bootstrap spinner used by the rest of the
+page.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — replaced initial `Checking…`
+   text in the 4 step states with `<span class="spinner-border spinner-border-sm text-secondary">`.
+2. `src/front/static/domain/js/domain-validation.js` — added `_setStageStepLoading()` and used it
+   in `showValidationSectionSpinners()`.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/js/domain-validation.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-validation.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: remove grey pill background behind loading badge spinners
+
+### Context
+Header badges showing a loading spinner on Context → General used `badge bg-secondary`, which
+rendered a solid grey pill behind each spinner.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — switched initial loading badges
+   from `badge bg-secondary` to `badge bg-transparent text-secondary`.
+2. `src/front/static/domain/js/domain-validation.js` — `_toggleBoxLoading()` now uses
+   `badge bg-transparent text-secondary` while loading.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/js/domain-validation.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-validation.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: place shortcut buttons in the right side of each accordion header
+
+### Context
+The shortcut buttons (Versions, Prepare, Backend / Publication) lived inside the expanded
+accordion bodies. They now sit on the right side of each accordion header so they remain
+immediately accessible without expanding the row.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — moved action buttons into
+   `.stage-acc-actions` inside each `.stage-acc-header-row` (beside `.accordion-button`, so
+   clicking a link navigates without toggling the accordion).
+2. `src/front/static/domain/css/domain-validation.css` — added `.stage-acc-header-row` and
+   `.stage-acc-actions` flex layout.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: order accordion header items as buttons → status → chevron
+
+### Context
+In the Context Stage accordion headers, the shortcut buttons sat after the collapse chevron.
+They now sit before the status badge and the collapse/expand chevron.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — placed shortcut links inside
+   `.stage-acc-right` ahead of each status badge and the accordion chevron.
+2. `src/front/static/domain/css/domain-validation.css` — added `.stage-acc-right` flex group.
+3. `src/front/static/domain/js/domain-validation.js` — stopped click propagation on
+   `a.stage-link-btn` inside `#contextStageAccordion` so clicking a shortcut navigates without
+   toggling the row.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `src/front/static/domain/js/domain-validation.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-validation.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.

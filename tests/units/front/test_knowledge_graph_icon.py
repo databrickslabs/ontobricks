@@ -36,9 +36,8 @@ def test_help_modal_walkthrough_uses_kg_icon():
     )
 
 
-def test_domain_validation_card_uses_kg_icon():
+def test_domain_validation_has_context_stage_card():
     text = _VALIDATION.read_text(encoding="utf-8")
-    assert re.search(
-        rf'<i class="bi {_KG_ICON}[^"]*"></i>\s*Graph',
-        text,
-    )
+    assert 'id="contextStageCard"' in text
+    assert 'id="dtwinValidationCard"' not in text
+    assert 'id="graphStructureCard"' not in text

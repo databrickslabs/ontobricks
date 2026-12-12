@@ -103,7 +103,7 @@
             <div class="card validation-detail-card h-100">
                 <div class="card-header d-flex justify-content-between align-items-center py-2">
                     <span><i class="bi bi-diagram-3 me-1"></i> Ontology — Entities</span>
-                    <span id="ontologyValidationBadge" class="badge bg-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
+                    <span id="ontologyValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
                 </div>
                 <div class="card-body py-2 px-3 d-flex flex-column justify-content-center">
                     <div id="ontologyEntitiesSpinner" class="text-center py-3">
@@ -124,7 +124,7 @@
             <div class="card validation-detail-card h-100" id="ontologyRelCard">
                 <div class="card-header d-flex justify-content-between align-items-center py-2">
                     <span><i class="bi bi-diagram-3 me-1"></i> Ontology — Relationships</span>
-                    <span id="ontologyRelValidationBadge" class="badge bg-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
+                    <span id="ontologyRelValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
                 </div>
                 <div class="card-body py-2 px-3 d-flex flex-column justify-content-center">
                     <div id="ontologyRelSpinner" class="text-center py-3">
@@ -145,7 +145,7 @@
             <div class="card validation-detail-card h-100">
                 <div class="card-header d-flex justify-content-between align-items-center py-2">
                     <span><i class="bi bi-link-45deg me-1"></i> Mapping — Entities</span>
-                    <span id="mappingValidationBadge" class="badge bg-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
+                    <span id="mappingValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
                 </div>
                 <div class="card-body py-2 px-3">
                     <div id="mappingEntitiesSpinner" class="text-center py-3">
@@ -167,7 +167,7 @@
             <div class="card validation-detail-card h-100" id="mappingRelCard">
                 <div class="card-header d-flex justify-content-between align-items-center py-2">
                     <span><i class="bi bi-link-45deg me-1"></i> Mapping — Rel.</span>
-                    <span id="mappingRelValidationBadge" class="badge bg-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
+                    <span id="mappingRelValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
                 </div>
                 <div class="card-body py-2 px-3">
                     <div id="mappingRelSpinner" class="text-center py-3">
@@ -187,7 +187,7 @@
             <div class="card validation-detail-card h-100" id="mappingCompletionCard">
                 <div class="card-header d-flex justify-content-between align-items-center py-2">
                     <span><i class="bi bi-check2-circle me-1"></i> Completion</span>
-                    <span id="mappingCompletionBadge" class="badge bg-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
+                    <span id="mappingCompletionBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
                 </div>
                 <div class="card-body py-2 px-3">
                     <div id="mappingCompletionSpinner" class="text-center py-3">
@@ -203,185 +203,195 @@
         </div>
     </div>
 
-    <!-- Knowledge Graph + Missing Items (1-column) -->
+    <!-- Context Stage & Status + Missing Items -->
     <div class="row g-3 mb-4">
     <div class="col-12">
-    <div class="card validation-detail-card h-100" id="dtwinValidationCard">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <span><i class="bi bi-radar me-1"></i> Graph</span>
+    <div class="card validation-detail-card" id="contextStageCard">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span><i class="bi bi-layers me-1"></i> Context Stage</span>
             <div class="d-flex align-items-center gap-2">
-                <span id="dtwinValidationBadge" class="badge bg-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
-                <a href="/dtwin/" class="btn btn-outline-primary btn-sm py-0 px-2 validation-dtwin-link">
-                    <i class="bi bi-box-arrow-up-right me-1"></i>Open
-                </a>
+                <span id="contextStageBadge" class="badge bg-transparent text-secondary">
+                    <span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span>
+                </span>
             </div>
         </div>
         <div class="card-body">
-            <div id="dtwinValidationSpinner" class="text-center py-4">
-                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
-                <span class="small text-muted ms-2">Checking Knowledge Graph…</span>
-            </div>
-            <div id="dtwinValidationContent" class="d-none">
-            <!-- Rebuild warning -->
-            <div id="psDtRebuildWarning" class="alert alert-warning d-none align-items-start gap-2 mb-3 py-2 small">
-                <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1"></i>
-                <div>
-                    <strong>Ontology or assignments have changed</strong> since the last build.
-                    <span class="d-block text-muted">Open Graph to rebuild.</span>
-                </div>
-            </div>
-
-            <!-- Global info: last built / last updated -->
-            <div class="small mb-3">
-                <div class="d-flex align-items-center gap-1 mb-1">
-                    <i class="bi bi-clock-history text-muted"></i>
-                    <strong class="text-muted">Last Built</strong>
-                    <span id="psDtLastBuilt" class="ms-1 text-muted">&mdash;</span>
-                </div>
-                <div class="d-flex align-items-center gap-1">
-                    <i class="bi bi-pencil-square text-muted"></i>
-                    <strong class="text-muted">Last Updated</strong>
-                    <span id="psDtLastUpdate" class="ms-1 text-muted">&mdash;</span>
-                </div>
-            </div>
-
-            <!-- Architecture diagram: Triple-Store Gateway → Sync → Graph DB (Lakebase) -->
-            <div class="dt-arch-diagram">
-
-                <!-- Card 1: Triple-Store Gateway (Unity Catalog VIEW) -->
-                <div class="dt-arch-node" id="psDtZeroCopyCard">
-                    <div class="dt-arch-header">
-                        <i class="bi bi-database fs-4 dt-arch-icon-triplestore flex-shrink-0"></i>
-                        <span class="dt-arch-title">Triple-Store Gateway</span>
-                        <span class="dt-arch-badge" id="psDtExistView"></span>
-                    </div>
-                    <code class="dt-arch-name" id="psDtViewName">N/A</code>
-                    <div id="psDtViewReason" class="text-danger dt-arch-reason" style="display:none;"></div>
-                </div>
-
-                <!-- Engine-specific bridge + Graph DB. The middle bridge differs by
-                     engine: Lakebase Sync (persistent UC-synced table) vs Neo4j Bolt
-                     writer (transient Cypher UNWIND/MERGE at build time). -->
-                <div id="psDtLakebaseDetails" class="d-none dt-arch-lakebase-section">
-
-                    <!-- Arrow: Triple-Store Gateway → Bridge -->
-                    <div class="dt-arch-connector">
-                        <i class="bi bi-arrow-right"></i>
-                    </div>
-
-                    <!-- Card 2a: UC Sync Object (Lakebase) -->
-                    <div class="dt-arch-node" id="psDtLakebaseSyncedUcRow">
-                        <div class="dt-arch-header">
-                            <i class="bi bi-arrow-repeat fs-4 dt-arch-icon-sync-lg flex-shrink-0"></i>
-                            <span class="dt-arch-title">Sync</span>
-                            <span class="dt-arch-badge" id="psDtLakebaseSyncedUcExists"></span>
-                        </div>
-                        <code class="dt-arch-name" id="psDtLakebaseSyncedUc">—</code>
-                    </div>
-
-                    <!-- Card 2b: Bolt writer (Neo4j) — hidden by default; JS shows it -->
-                    <div class="dt-arch-node d-none" id="psDtNeo4jBoltCard">
-                        <div class="dt-arch-header">
-                            <i class="bi bi-lightning-charge-fill fs-4 dt-arch-icon-sync-lg flex-shrink-0" style="color:#018BFF;"></i>
-                            <span class="dt-arch-title">Bolt</span>
-                            <span class="dt-arch-badge"><span class="badge bg-info bg-opacity-10 text-info border border-info" style="font-size:.65rem;"><i class="bi bi-broadcast me-1"></i>UNWIND · MERGE</span></span>
-                        </div>
-                        <code class="dt-arch-name">Cypher write at build time</code>
-                    </div>
-
-                    <!-- Arrow: Bridge → Graph DB -->
-                    <div class="dt-arch-connector">
-                        <i class="bi bi-arrow-right"></i>
-                    </div>
-
-                    <!-- Card 3: Graph DB (engine-aware) -->
-                    <div class="dt-arch-node" id="psDtGraphCard">
-                        <div class="dt-arch-header">
-                            <i id="psDtGraphBackendIcon" class="ob-brand-icon ob-icon-postgresql dt-arch-icon-lakebase-img flex-shrink-0" aria-hidden="true"></i>
-                            <span class="dt-arch-title" id="psDtGraphBackendTitle">Graph DB (Lakebase)</span>
-                            <span class="dt-arch-badge" id="psDtLakebaseTableExists"></span>
-                        </div>
-                        <code class="dt-arch-name" id="psDtLakebaseFullName">—</code>
-                        <div class="dt-arch-triple-count text-muted mt-1" id="psDtTripleArea" style="display:none;">
-                            <i class="bi bi-database me-1"></i><span id="psDtTripleValue">0</span> triples
-                        </div>
-                        <div class="dt-arch-triple-count text-muted mt-1"
-                             title="Generated companion triples from reasoning and cohorts">
-                            <i class="bi bi-lightning me-1"></i>
-                            Materialized inferences:
-                            <strong id="psDtMaterializedInferenceCount"
-                                    data-materialized-inference-count>—</strong>
-                        </div>
-                    </div>
-
-                </div>
-
-                <!-- Hidden: individual fields + compat elements -->
-                <code id="psDtLakebaseDatabase" class="d-none"></code>
-                <code id="psDtLakebaseSchema" class="d-none"></code>
-                <code id="psDtLakebaseTable" class="d-none"></code>
-                <span class="d-none" id="psDtExistLocal"></span>
-                <span class="d-none" id="psDtGraphStorageSubtitle"></span>
-
-            </div>
-            </div><!-- /#dtwinValidationContent -->
-        </div>
-    </div>
-    </div>
-
-    <!-- Graph Structure Metrics Card -->
-    <div class="col-12">
-    <div class="card validation-detail-card h-100" id="graphStructureCard">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <span><i class="bi bi-bar-chart-line me-1"></i> Graph Structure</span>
-            <span id="graphStructureBadge" class="badge bg-secondary">Not computed</span>
-        </div>
-        <div class="card-body">
-            <div id="graphStructureSpinner" class="text-center py-3">
-                <div class="spinner-border spinner-border-sm text-secondary" role="status"></div>
-                <span class="small text-muted ms-2">Loading…</span>
-            </div>
-            <div id="graphStructureContent" class="d-none">
-                <div class="row row-cols-2 row-cols-md-3 g-2 mb-3">
-                    <div class="col">
-                        <div class="p-2 border rounded text-center">
-                            <div class="small text-muted">Nodes</div>
-                            <div class="fw-bold" id="gsNodeCount">—</div>
-                        </div>
-                    </div>
-                    <div class="col">
-                        <div class="p-2 border rounded text-center">
-                            <div class="small text-muted">Edges</div>
-                            <div class="fw-bold" id="gsEdgeCount">—</div>
-                        </div>
-                    </div>
-                    <div class="col">
-                        <div class="p-2 border rounded text-center">
-                            <div class="small text-muted">Components</div>
-                            <div class="fw-bold" id="gsComponents">—</div>
-                        </div>
-                    </div>
-                    <div class="col">
-                        <div class="p-2 border rounded text-center">
-                            <div class="small text-muted">Avg Degree</div>
-                            <div class="fw-bold" id="gsAvgDegree">—</div>
-                        </div>
-                    </div>
-                    <div class="col">
-                        <div class="p-2 border rounded text-center">
-                            <div class="small text-muted">Density</div>
-                            <div class="fw-bold" id="gsDensity">—</div>
+            <!-- Stage progress strip -->
+            <div class="stage-pipeline mb-4" id="contextStagePipeline" role="list" aria-label="Context lifecycle stages">
+                <div class="stage-step stage-step--muted" id="stageStepDesign" role="listitem">
+                    <span class="stage-step-dot"><i class="bi bi-bezier2"></i></span>
+                    <div class="stage-step-copy">
+                        <div class="stage-step-eyebrow">Step 1</div>
+                        <div class="stage-step-label">Design</div>
+                        <div class="stage-step-state" id="stageStepDesignState">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
                         </div>
                     </div>
                 </div>
-                <div class="small fw-semibold mb-1"><i class="bi bi-trophy text-warning"></i> Top PageRank nodes</div>
-                <div id="gsTopPagerank" class="small text-muted">—</div>
+                <div class="stage-step-arrow" aria-hidden="true"><i class="bi bi-chevron-right"></i></div>
+                <div class="stage-step stage-step--muted" id="stageStepPrepare" role="listitem">
+                    <span class="stage-step-dot"><i class="bi bi-hammer"></i></span>
+                    <div class="stage-step-copy">
+                        <div class="stage-step-eyebrow">Step 2</div>
+                        <div class="stage-step-label">Prepare</div>
+                        <div class="stage-step-state" id="stageStepPrepareState">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="stage-step-arrow" aria-hidden="true"><i class="bi bi-chevron-right"></i></div>
+                <div class="stage-step stage-step--muted" id="stageStepPublication" role="listitem">
+                    <span class="stage-step-dot"><i class="bi bi-patch-check"></i></span>
+                    <div class="stage-step-copy">
+                        <div class="stage-step-eyebrow">Step 3</div>
+                        <div class="stage-step-label">Publication</div>
+                        <div class="stage-step-state" id="stageStepPublicationState">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="stage-step-arrow" aria-hidden="true"><i class="bi bi-chevron-right"></i></div>
+                <div class="stage-step stage-step--muted" id="stageStepServed" role="listitem">
+                    <span class="stage-step-dot"><i class="bi bi-hdd-rack"></i></span>
+                    <div class="stage-step-copy">
+                        <div class="stage-step-eyebrow">Step 4</div>
+                        <div class="stage-step-label">Published Graph</div>
+                        <div class="stage-step-state" id="stageStepServedState">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                    </div>
+                </div>
             </div>
-            <div id="graphStructureEmpty" class="d-none">
-                <span class="text-muted small"><i class="bi bi-info-circle me-1"></i>No analysis yet — open <strong>Graph &rarr; Analytics</strong> and click <strong>Run Analysis</strong> to compute metrics.</span>
-            </div>
-            <div id="graphStructureError" class="d-none">
-                <span class="text-muted small"><i class="bi bi-info-circle me-1"></i>Build the Knowledge Graph first to compute metrics.</span>
+
+            <!-- Three full-width accordion rows: Versions | Prepare | Published Graph -->
+            <div class="accordion stage-accordion" id="contextStageAccordion">
+                <!-- Row 1: Versions -->
+                <div class="accordion-item" id="stageVersionsCard">
+                    <h2 class="accordion-header" id="stageVersionsHeading">
+                        <div class="accordion-button collapsed" role="button" tabindex="0"
+                             data-bs-toggle="collapse" data-bs-target="#stageVersionsCollapse"
+                             aria-expanded="false" aria-controls="stageVersionsCollapse">
+                            <span class="stage-acc-head">
+                                <span class="stage-acc-lead">
+                                    <span class="stage-acc-icon"><i class="bi bi-clock-history"></i></span>
+                                    <span class="stage-acc-copy">
+                                        <span class="stage-acc-title">Versions</span>
+                                        <span class="stage-acc-sub">Saved versions and lifecycle status</span>
+                                    </span>
+                                </span>
+                                <span class="stage-acc-right">
+                                    <a href="/domain/?section=versions" class="btn btn-outline-secondary btn-sm stage-link-btn">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>Versions
+                                    </a>
+                                    <span id="stageVersionsCount" class="badge bg-transparent text-secondary stage-acc-badge">
+                                        <span class="spinner-border spinner-border-sm" style="width:.65rem;height:.65rem;" role="status" aria-hidden="true"></span>
+                                    </span>
+                                </span>
+                            </span>
+                        </div>
+                    </h2>
+                    <div id="stageVersionsCollapse" class="accordion-collapse collapse"
+                         aria-labelledby="stageVersionsHeading">
+                        <div class="accordion-body">
+                            <div id="stageVersionsSpinner" class="text-center py-3">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                                <span class="small text-muted ms-2">Loading versions…</span>
+                            </div>
+                            <div id="stageVersionsContent" class="d-none"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 2: Prepare status -->
+                <div class="accordion-item" id="stagePrepareCard">
+                    <h2 class="accordion-header" id="stagePrepareHeading">
+                        <div class="accordion-button collapsed" role="button" tabindex="0"
+                             data-bs-toggle="collapse" data-bs-target="#stagePrepareCollapse"
+                             aria-expanded="false" aria-controls="stagePrepareCollapse">
+                            <span class="stage-acc-head">
+                                <span class="stage-acc-lead">
+                                    <span class="stage-acc-icon"><i class="bi bi-hammer"></i></span>
+                                    <span class="stage-acc-copy">
+                                        <span class="stage-acc-title">Prepare</span>
+                                        <span class="stage-acc-sub">Lakehouse views, tables and materialized inferences</span>
+                                    </span>
+                                </span>
+                                <span class="stage-acc-right">
+                                    <a href="/dtwin/?section=sync&amp;tab=build" class="btn btn-outline-secondary btn-sm stage-link-btn">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>Prepare
+                                    </a>
+                                    <span id="stagePrepareBadge" class="badge bg-transparent text-secondary stage-acc-badge">
+                                        <span class="spinner-border spinner-border-sm" style="width:.65rem;height:.65rem;" role="status" aria-hidden="true"></span>
+                                    </span>
+                                </span>
+                            </span>
+                        </div>
+                    </h2>
+                    <div id="stagePrepareCollapse" class="accordion-collapse collapse"
+                         aria-labelledby="stagePrepareHeading">
+                        <div class="accordion-body">
+                            <div id="stagePrepareMeta" class="small text-muted mb-2"></div>
+                            <div id="stagePrepareSpinner" class="text-center py-3">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                                <span class="small text-muted ms-2">Checking prepared objects…</span>
+                            </div>
+                            <div id="stagePrepareContent" class="d-none">
+                                <div id="stagePrepareRebuildWarning" class="alert alert-warning d-none align-items-start gap-2 mb-2 py-1 px-2 small">
+                                    <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1"></i>
+                                    <div>Ontology or mapping changed since last prepare.</div>
+                                </div>
+                                <ul id="stagePrepareObjects" class="list-unstyled stage-obj-list mb-2"></ul>
+                                <div class="small text-muted border-top pt-2 mt-2"
+                                     title="Generated companion triples from reasoning and cohorts">
+                                    <i class="bi bi-lightning me-1"></i>Materialized inferences:
+                                    <strong id="psDtMaterializedInferenceCount" data-materialized-inference-count>—</strong>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 3: Published Graph -->
+                <div class="accordion-item" id="stagePublishedCard">
+                    <h2 class="accordion-header" id="stagePublishedHeading">
+                        <div class="accordion-button collapsed" role="button" tabindex="0"
+                             data-bs-toggle="collapse" data-bs-target="#stagePublishedCollapse"
+                             aria-expanded="false" aria-controls="stagePublishedCollapse">
+                            <span class="stage-acc-head">
+                                <span class="stage-acc-lead">
+                                    <span class="stage-acc-icon">
+                                        <i id="stagePublishedBackendIcon" class="ob-brand-icon ob-icon-postgresql me-1" aria-hidden="true"></i>
+                                    </span>
+                                    <span class="stage-acc-copy">
+                                        <span class="stage-acc-title">Published Graph</span>
+                                        <span class="stage-acc-sub">Configured backend, serve status and target objects</span>
+                                    </span>
+                                </span>
+                                <span class="stage-acc-right">
+                                    <a href="/domain/?section=serve" class="btn btn-outline-secondary btn-sm stage-link-btn">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>Backend
+                                    </a>
+                                    <a href="/domain/?section=review" class="btn btn-outline-secondary btn-sm stage-link-btn">
+                                        <i class="bi bi-patch-check me-1"></i>Publication
+                                    </a>
+                                    <span id="stagePublishedBadge" class="badge bg-transparent text-secondary stage-acc-badge">
+                                        <span class="spinner-border spinner-border-sm" style="width:.65rem;height:.65rem;" role="status" aria-hidden="true"></span>
+                                    </span>
+                                </span>
+                            </span>
+                        </div>
+                    </h2>
+                    <div id="stagePublishedCollapse" class="accordion-collapse collapse"
+                         aria-labelledby="stagePublishedHeading">
+                        <div class="accordion-body">
+                            <div id="stagePublishedSpinner" class="text-center py-3">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                                <span class="small text-muted ms-2">Checking published graph…</span>
+                            </div>
+                            <div id="stagePublishedContent" class="d-none"></div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

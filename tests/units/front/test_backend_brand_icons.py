@@ -177,8 +177,8 @@ def test_graph_backend_cards_are_brand_icon_aware():
         in build
     )
     assert (
-        'id="psDtGraphBackendIcon" '
-        'class="ob-brand-icon ob-icon-postgresql dt-arch-icon-lakebase-img flex-shrink-0"'
+        'id="stagePublishedBackendIcon" '
+        'class="ob-brand-icon ob-icon-postgresql me-1"'
         in validation
     )
 
@@ -186,7 +186,7 @@ def test_graph_backend_cards_are_brand_icon_aware():
     validation_js = _VALIDATION_JS.read_text(encoding="utf-8")
     assert "dtGraphBackendIcon" in build_js
     assert "_setBackendBrandIcon(" in build_js
-    assert "psDtGraphBackendIcon" in validation_js
+    assert "stagePublishedBackendIcon" in validation_js
     assert "_psSetBackendBrandIcon(" in validation_js
 
 
