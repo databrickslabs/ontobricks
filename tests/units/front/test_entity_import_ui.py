@@ -102,7 +102,8 @@ def test_modal_partial_and_script_are_included():
     assert "partials/ontology/_ontology_entity_import_modal.html" in page
     assert page.index("ontology/js/ontology-map.js") < page.index("ontology/js/ontology-entity-import.js")
     modal = MODAL_HTML.read_text(encoding="utf-8")
-    for needle in ('id="entityImportModal"', 'id="entityImportDomain"', 'id="entityImportVersion"',
+    for needle in ('id="entityImportModal"', 'Add entity from another context',
+                   'id="entityImportDomain"', 'id="entityImportVersion"',
                    'id="entityImportList"',
                    'id="entityImportRelated"', 'id="entityImportSummary"', 'id="entityImportConfirm"',
                    'data-bs-dismiss="modal"', "modal-lg"):
@@ -134,7 +135,8 @@ def test_every_selected_entity_chooses_copy_or_virtual():
     js = JS.read_text(encoding="utf-8")
     assert "function choiceControls(e)" in js
     assert "const copyLabel = e.exists ? 'Keep existing' : 'Copy';" in js
-    assert "modeButton(e.name, 'virtual', 'Virtual', mode)" in js
+    assert "modeButton(e.name, 'virtual', 'Link', mode)" in js
+    assert "Link with <strong>${source}</strong>. ${what}" in js
     assert "if (e.exists) buttons.push(modeButton(e.name, 'rename', 'Rename', mode));" in js
     assert "return state.mode[name] || 'copy';" in js
     assert "${e.exists && checked ? conflictControls(e) : ''}" not in js

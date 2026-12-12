@@ -202,3 +202,28 @@ the view a click will switch to.
 
 ### Test result
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/ui/test_home_context_ecosystem.py tests/units/ui/test_home_and_explorer_contracts.py` — 47 passed.
+
+---
+
+## Studio: rename entity import modal title and Link mode labels
+
+### Context
+Make the cross-context entity import modal wording clearer in Ontology Studio.
+
+### Changes
+1. `src/front/templates/partials/ontology/_ontology_entity_import_modal.html` — modal
+   title changed from "Import entities" to "Add entity from another context".
+2. `src/front/static/ontology/js/ontology-entity-import.js` — virtual-mode button
+   renamed from "Virtual" to "Link"; helper note changed from "Mapped in <source>."
+   to "Link with <source>.".
+3. `tests/units/front/test_entity_import_ui.py` — updated contract assertions for
+   the modal title, "Link" button, and "Link with" note.
+
+### Modified files
+- `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `tests/units/front/test_entity_import_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_entity_import_ui.py` — 14 passed.

@@ -225,14 +225,14 @@
         const warning = e.exists && e.existing_mapped
             ? '<div class="text-warning small mt-1"><i class="bi bi-exclamation-triangle me-1"></i>The local mapping of this entity becomes inactive. Unlink restores it.</div>'
             : '';
-        return `<div class="text-muted small mt-1">Mapped in <strong>${source}</strong>. ${what}</div>${warning}`;
+        return `<div class="text-muted small mt-1">Link with <strong>${source}</strong>. ${what}</div>${warning}`;
     }
 
     function choiceControls(e) {
         const name = escapeHtml(e.name);
         const mode = modeOf(e.name);
         const copyLabel = e.exists ? 'Keep existing' : 'Copy';
-        const buttons = [modeButton(e.name, 'copy', copyLabel, mode), modeButton(e.name, 'virtual', 'Virtual', mode)];
+        const buttons = [modeButton(e.name, 'copy', copyLabel, mode), modeButton(e.name, 'virtual', 'Link', mode)];
         if (e.exists) buttons.push(modeButton(e.name, 'rename', 'Rename', mode));
         const value = state.renames[e.name] || '';
         const input = mode === 'rename'
