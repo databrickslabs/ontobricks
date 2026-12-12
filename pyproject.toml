@@ -171,8 +171,10 @@ constraint-dependencies = [
     # filelock>=4.3.0: 30 open Dependabot alerts (5 moderate, 25 low) on
     # SoftFileLock / ReadWriteLock / StrictSoftFileLock races, planted-file
     # and oplock stalls (GHSA-jcf5-mpj4-xfg8 and related, fixed in 4.3.0;
-    # GHSA-386w-3w6q-9c53 fixed in 4.2.12). Transitive via torch,
-    # huggingface-hub and pip-audit (cachecontrol).
+    # GHSA-386w-3w6q-9c53 fixed in 4.2.12). Supersedes the 4.2.1 floor
+    # (GHSA-v4x8-3wr5-3wq8, GHSA-9vhv-jxww-xfm5, GHSA-567q-5qvw-pf92;
+    # Dependabot #267/#269/#270). Transitive via torch, huggingface-hub
+    # and pip-audit (cachecontrol).
     "filelock>=4.3.0",
     # fastmcp-slim>=3.4.10: post-transform component authorization was
     # skipped on direct calls (GHSA-7xgj-8392-5q4r, Dependabot #262).

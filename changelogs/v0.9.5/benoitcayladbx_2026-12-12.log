@@ -11,17 +11,22 @@ GHSA-386w-3w6q-9c53 is fixed in 4.2.12. `filelock` is not imported in `src/`.
 Changes:
 
 1. pyproject.toml
-   Raised the transitive constraint to `filelock>=4.3.0` with a comment
-   documenting the advisories.
+   Raised the transitive constraint from `filelock>=4.2.1` to `filelock>=4.3.0`,
+   keeping the previous advisory history in the comment.
 2. uv.lock
-   Updated only the `filelock` package block: 4.2.4 -> 4.3.3, with the
-   public PyPI source (`https://pypi.org/simple`) and files.pythonhosted.org
-   URLs. Sdist and wheel SHA-256 hashes were checked against the public CDN.
-   No other package entries changed.
+   Manifest specifier set to `filelock>=4.3.0` and the `filelock` package block
+   updated from 4.2.4 to 4.3.3, with the public PyPI source
+   (`https://pypi.org/simple`) and files.pythonhosted.org URLs. Sdist and wheel
+   SHA-256 hashes were checked against the public CDN. No other package entries
+   changed.
 
 Modified files:
 - pyproject.toml
 - uv.lock
 - changelogs/v0.9.5/benoitcayladbx_2026-12-12.log
+
+Note: `uv lock --check` reports the lock as stale on both HEAD~1 and this commit
+(the `ontobricks` self-version entry is 0.9.3 while pyproject is 0.9.5, and the
+local index is the internal proxy). This predates the change and was not touched.
 
 Tests: uv run --frozen pytest -q -m "not scenario" -> 9920 passed, 337 skipped, 8 deselected in 47.62s
