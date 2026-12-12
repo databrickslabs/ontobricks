@@ -104,7 +104,12 @@ def test_graph_and_intelligence_items_carry_graph_gate():
     sim_column = html.split('data-workspace-map-col="intelligence"', 1)[1]
     assert "nav-requires-graph" in kg_column
     assert "nav-requires-graph" in sim_column
-    assert "/dtwin/?section=sync" in kg_column
+    # Prepare is listed under Context → Configuration and routes to the Graph page.
+    domain_column = html.split('data-workspace-map-col="domain"', 1)[1].split(
+        'data-workspace-map-col="digitaltwin"', 1
+    )[0]
+    assert "/dtwin/?section=sync" in domain_column
+    assert "/dtwin/?section=sync" not in kg_column
     assert "/dtwin/?section=design" not in kg_column
 
 

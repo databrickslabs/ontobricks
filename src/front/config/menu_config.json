@@ -66,7 +66,7 @@
                 },
                 {
                     "id": "domain-main",
-                    "title": "",
+                    "title": "Setup",
                     "icon": "bi-sliders",
                     "items": [
                         {
@@ -88,14 +88,18 @@
                             "description": "Name, LLM endpoint, instance IRI scope and the settings that define this workspace.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
-                        }
-                    ]
-                },
-                {
-                    "id": "domain-management",
-                    "title": "Governance",
-                    "icon": "bi-gear",
-                    "items": [
+                        },
+                        {
+                            "id": "sync",
+                            "label": "Prepare",
+                            "icon": "bi-hammer",
+                            "default": false,
+                            "requires": null,
+                            "route": "/dtwin/?section=sync&tab=build",
+                            "description": "Map ontology entities onto Unity Catalog tables, then prepare the virtual graph on the Lakehouse.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
+                        },
                         {
                             "id": "serve",
                             "label": "Context Backend",
@@ -103,26 +107,6 @@
                             "default": false,
                             "requires": null,
                             "description": "Choose where the published graph is served from: Lakehouse, Lakebase or Neo4j.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
-                            "id": "review",
-                            "label": "Publication",
-                            "icon": "bi-patch-check",
-                            "default": false,
-                            "requires": "domain_saved",
-                            "description": "Review, approve and publish a version to the registry.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
-                            "id": "versions",
-                            "label": "Versions",
-                            "icon": "bi-123",
-                            "default": false,
-                            "requires": "domain_saved",
-                            "description": "Create, switch and compare governed versions of this context.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         }
@@ -160,6 +144,33 @@
                             "default": false,
                             "requires": "domain_saved",
                             "description": "Attach supporting files that travel with the context.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
+                        }
+                    ]
+                },
+                {
+                    "id": "domain-management",
+                    "title": "Governance",
+                    "icon": "bi-gear",
+                    "items": [
+                        {
+                            "id": "review",
+                            "label": "Publication",
+                            "icon": "bi-patch-check",
+                            "default": false,
+                            "requires": "domain_saved",
+                            "description": "Review, approve and publish a version to the registry.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
+                        },
+                        {
+                            "id": "versions",
+                            "label": "Versions",
+                            "icon": "bi-123",
+                            "default": false,
+                            "requires": "domain_saved",
+                            "description": "Create, switch and compare governed versions of this context.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         }
@@ -588,16 +599,6 @@
                     "title": "Management",
                     "icon": "bi-gear",
                     "items": [
-                        {
-                            "id": "sync",
-                            "label": "Prepare",
-                            "icon": "bi-hammer",
-                            "default": false,
-                            "requires": null,
-                            "description": "Map ontology entities onto Unity Catalog tables, then prepare the virtual graph on the Lakehouse.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
                         {
                             "id": "insight",
                             "label": "Overview",

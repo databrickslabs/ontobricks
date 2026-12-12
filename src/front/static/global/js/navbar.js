@@ -152,7 +152,11 @@ function initSubnavActiveState() {
  * Mark the current workspace row in the Databricks-style L2 app switcher.
  */
 function initAppSwitcherActiveState(path) {
-    const currentPath = path || window.location.pathname;
+    let currentPath = path || window.location.pathname;
+    if (currentPath.startsWith('/dtwin')
+        && new URLSearchParams(window.location.search).get('section') === 'sync') {
+        currentPath = '/domain/';
+    }
     document.querySelectorAll('.ob-app-switcher-item[data-subnav-route]').forEach((item) => {
         const route = item.getAttribute('data-subnav-route');
         const isCurrent = !!(route && currentPath.startsWith(route));

@@ -221,9 +221,9 @@ class TestBaseTemplate:
         assert "/ontology/" in html
 
     def test_navbar_has_graph_mapping_links(self, client):
-        """Mapping lives in Graph → Prepare (/dtwin/), not a top-level menu or sidebar item."""
+        """Mapping lives in Prepare (/dtwin/?section=sync), not a top-level menu or sidebar item."""
         html = _html(client, "/dtwin/")
-        assert 'data-section="sync"' in html
+        assert _find(_tags(html), id_="sync-section") is not None
         assert 'data-section="design"' not in html
         assert 'id="subnavMappingDropdown"' not in html
         home = _html(client, "/")
@@ -534,12 +534,15 @@ class TestMappingUnderGraph:
         assert _find(_tags(html), class_="sidebar-nav") is not None
 
     def test_sidebar_has_prepare_but_no_mapping_link(self, client):
-        html = _html(client, "/dtwin/")
-        tags = _tags(html)
-        sections = {a.get("data-section") for t, a in tags if t == "a"}
-        assert "sync" in sections
+        # Prepare is in the Context sidebar (routes to the Graph page), not the Graph sidebar.
+        context_tags = _tags(_html(client, "/domain/"))
+        hrefs = [a.get("href") or "" for t, a in context_tags if t == "a"]
+        assert any(h.startswith("/dtwin/?section=sync") for h in hrefs)
+        graph_tags = _tags(_html(client, "/dtwin/"))
+        sections = {a.get("data-section") for t, a in graph_tags if t == "a"}
+        assert "sync" not in sections
         assert "design" not in sections
-        assert _find(tags, id_="design-section") is None
+        assert _find(graph_tags, id_="design-section") is None
 
     def test_prepare_has_visual_and_list_tabs(self, client):
         html = _html(client, "/dtwin/")

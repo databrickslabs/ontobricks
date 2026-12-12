@@ -40,7 +40,7 @@ def _read(path: Path) -> str:
 
 def _management_menu() -> str:
     menu = _read(MENU)
-    return menu[menu.index('"id": "digitaltwin-management"') : menu.index('"id": "digitaltwin-data"')]
+    return menu[menu.index('"id": "domain-main"') : menu.index('"id": "domain-management"')]
 
 
 # ── menu / page wiring ──────────────────────────────────────────────

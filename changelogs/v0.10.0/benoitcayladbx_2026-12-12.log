@@ -356,3 +356,135 @@ error messages. Code identifiers (`EvolveModule`, `evolve-section`, `evolve` men
 
 ### Test result
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/ontology/evolution tests/units/settings tests/units/api` — 5,263 passed, 1 failed (title assertion in `test_ontology_evolve_page.py`, fixed), 1 skipped. Re-run of the Evolve page, reasons, escaping, run actions, busy buttons, toggle and evolution suites: 379 passed.
+
+---
+
+## Navigation: move Prepare from Graph to Context -> Configuration
+
+### Context
+The Prepare page (`/dtwin/?section=sync&tab=build`, Informations / Mapping / Items / Runs /
+Overrides) was listed under Graph -> Management. It now sits under Context -> Configuration.
+The page itself stays on the Graph route, so the item links there.
+
+### Changes
+1. `src/front/config/menu_config.json` — removed the `sync` item from `digitaltwin-management`
+   (Graph keeps Overview) and added it to `domain-main` (Context -> Configuration) after
+   Configuration, with `route: "/dtwin/?section=sync&tab=build"`.
+2. `src/front/templates/partials/layout/_sidebar_nav.html` — an item with `route` now uses the
+   route as-is when it already has a query string; it still appends `?section=information`
+   otherwise.
+3. `src/front/templates/partials/layout/_workspace_home.html` — home tiles honour `tile.route`
+   and only carry `data-section` when there is no route (so the Prepare tile navigates to the
+   Graph page instead of activating the Context page's own `#sync-section` pane).
+4. `src/front/templates/partials/layout/help_modal.html` — help text now reads
+   "Context -> Configuration -> Prepare".
+5. Tests updated to the new placement:
+   `tests/units/front/test_help_center_menu_sync.py`, `tests/units/front/test_mapping_studio_tabs.py`,
+   `tests/units/front/test_workspace_map_modal.py`, `tests/units/api/test_ui_rendering.py`.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/layout/_sidebar_nav.html`
+- `src/front/templates/partials/layout/_workspace_home.html`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `tests/units/front/test_mapping_studio_tabs.py`
+- `tests/units/front/test_workspace_map_modal.py`
+- `tests/units/api/test_ui_rendering.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui` —
+3,866 passed, 1 skipped (six placement contract tests updated; the rest unchanged).
+Not yet run: the full non-scenario suite, and a browser check of the Context sidebar link.
+
+---
+
+## Navigation: keep the Context sidebar when opening Prepare
+
+### Context
+Selecting Prepare from the Context menu navigated to `/dtwin/?section=sync&tab=build`,
+which rendered the Graph sidebar instead of staying in the Context sidebar.
+
+### Changes
+1. `src/front/templates/dtwin.html` — when `section=sync` (Prepare), set `page_id` to
+   `domain` and render the `domain` (Context) sidebar with `sidebar_external_base='/domain/'`
+   and `sidebar_active_id='sync'`.
+2. `src/front/templates/partials/layout/_sidebar_nav.html` — when `sidebar_external_base`
+   is set, mark `sidebar_active_id` as the active in-page link (`data-section="sync"`)
+   and render all other Context items as navigation links (`href="/domain/?section=..."`).
+
+### Modified files
+- `src/front/templates/dtwin.html`
+- `src/front/templates/partials/layout/_sidebar_nav.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/api/test_ui_rendering.py tests/units/front/test_mapping_studio_tabs.py tests/units/front/test_help_center_menu_sync.py` — 153 passed.
+
+---
+
+## Navigation: app switcher highlights Context on Prepare
+
+### Context
+On `/dtwin/?section=sync` (Prepare), the L2 app switcher highlighted Graph instead of
+Context because `initAppSwitcherActiveState()` matched strictly on `pathname`.
+
+### Changes
+1. `src/front/static/global/js/navbar.js` — `initAppSwitcherActiveState()` treats
+   `/dtwin*` with `?section=sync` as `/domain/` so **Context** is marked `is-current`.
+
+### Modified files
+- `src/front/static/global/js/navbar.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_navbar_domain_badge_persistence.py tests/units/front/test_domain_load_redirect.py` — 9 passed.
+
+---
+
+## Context menu: "Setup" section groups General, Configuration and Prepare
+
+### Context
+The Context menu had three items (General, Configuration, Prepare) with no group heading.
+They are now grouped under a "Setup" section heading in the Context sidebar and the workspace map.
+
+### Changes
+1. `src/front/config/menu_config.json` — `domain-main` group `title` set from `""` to `"Setup"`.
+   Item order and icon (`bi-sliders`) unchanged.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui` — 3866 passed, 1 skipped.
+
+---
+
+## Context menu: Context Backend moved into Setup, Metadata moved after Setup
+
+### Context
+The Context Backend item sat under the Governance group. It now belongs to the Setup group,
+right after Prepare. The Metadata group now follows Setup directly, ahead of Governance.
+The Context Backend page also drops its redundant "Graph Backend" heading and explanatory paragraph.
+
+### Changes
+1. `src/front/config/menu_config.json` — `serve` (Context Backend) moved from `domain-management`
+   (Governance) to the end of `domain-main` (Setup), after `sync` (Prepare).
+2. `src/front/config/menu_config.json` — `domain-metadata` (Metadata) group moved to sit between
+   `domain-main` (Setup) and `domain-management` (Governance). Group content unchanged.
+3. `src/front/templates/partials/domain/_domain_serve.html` — removed the "Graph Backend *" legend and
+   the paragraph about prepare/publish and Settings → Back end. The `fieldset` keeps its id and gains
+   `aria-label="Graph Backend"` so the radio group stays labelled for assistive tech.
+4. `tests/units/front/test_help_center_menu_sync.py` — Setup group expectations now include
+   `("serve", "Context Backend")`.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/domain/_domain_serve.html`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui` — 3866 passed, 1 skipped.

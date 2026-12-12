@@ -30,8 +30,8 @@
                 <div class="ob-workspace-home-tiles">
                     {% for tile in home_items %}
                     <a class="ob-workspace-home-tile{% if tile.hidden_in_view_mode|default(false) %} view-mode-hidden{% endif %}{% if tile.requires|default('') == 'domain_saved' %} sidebar-requires-domain{% endif %}{% if tile.disabled_when_published|default(false) %} disabled-when-published{% endif %}"
-                       href="{{ workspace_home_menu.route }}?section={{ tile.id }}"
-                       data-section="{{ tile.id }}"
+                       href="{{ tile.route if tile.route else workspace_home_menu.route ~ '?section=' ~ tile.id }}"
+                       {% if not tile.route %}data-section="{{ tile.id }}"{% endif %}
                        {% if tile.admin_only|default(false) %}data-requires-app="admin"{% endif %}>
                         <span class="ob-workspace-home-tile-head">
                             <span class="ob-workspace-home-tile-icon" aria-hidden="true">

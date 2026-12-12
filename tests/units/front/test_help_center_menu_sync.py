@@ -117,8 +117,17 @@ def test_graph_management_order_is_build_overview_runs():
         group for group in digitaltwin["groups"] if group["id"] == "digitaltwin-management"
     )
     assert [(i["id"], i["label"]) for i in management["items"]] == [
-        ("sync", "Prepare"),
         ("insight", "Overview"),
+    ]
+    # Prepare moved into Context → Configuration (routes to the Graph page).
+    configuration = next(
+        group for group in _menus()["domain"]["groups"] if group["id"] == "domain-main"
+    )
+    assert [(i["id"], i["label"]) for i in configuration["items"]] == [
+        ("validation", "General"),
+        ("information", "Configuration"),
+        ("sync", "Prepare"),
+        ("serve", "Context Backend"),
     ]
     assert not any(g["id"] == "digitaltwin-insight" for g in digitaltwin["groups"])
     discovery = next(
@@ -128,11 +137,10 @@ def test_graph_management_order_is_build_overview_runs():
 
 
 def test_build_uses_hammer_icon_consistently():
-    digitaltwin = _menus()["digitaltwin"]
-    management = next(
-        group for group in digitaltwin["groups"] if group["id"] == "digitaltwin-management"
+    configuration = next(
+        group for group in _menus()["domain"]["groups"] if group["id"] == "domain-main"
     )
-    build = next(item for item in management["items"] if item["id"] == "sync")
+    build = next(item for item in configuration["items"] if item["id"] == "sync")
 
     assert build["icon"] == "bi-hammer"
     template = _BUILD_SHELL.read_text(encoding="utf-8")

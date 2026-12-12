@@ -5,7 +5,7 @@
 {# The Knowledge Graph is a read / analysis surface (query, explore, run
    reasoning). Lifecycle / viewer read-only gating must NOT
    disable its filter / search / query controls — see permissions.css. #}
-{% block page_id %}digitaltwin{% endblock %}
+{% block page_id %}{% if request is defined and request.query_params.get('section') == 'sync' %}domain{% else %}digitaltwin{% endif %}{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='query/css/query-sync.css') }}?v={{ asset_version }}">
@@ -50,7 +50,13 @@
     <div class="sidebar-layout">
         <!-- Left Sidebar Menu (driven by menu_config.json) -->
         <div class="sidebar-nav">
-            {% set sidebar_menu = get_menu('digitaltwin') %}
+            {% if request is defined and request.query_params.get('section') == 'sync' %}
+                {% set sidebar_menu = get_menu('domain') %}
+                {% set sidebar_external_base = '/domain/' %}
+                {% set sidebar_active_id = 'sync' %}
+            {% else %}
+                {% set sidebar_menu = get_menu('digitaltwin') %}
+            {% endif %}
             {% include "partials/layout/_sidebar_nav.html" %}
         </div>
         
