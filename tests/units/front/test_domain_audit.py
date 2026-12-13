@@ -61,7 +61,7 @@ def test_audit_js_splits_ontology_and_mapping_and_renders_before_value():
     assert "audit-new" in js
     assert "auditFilter" not in js
     assert "collapseChanges" in js
-    change_fn = js[js.index("function changeItem") : js.index("function buildItem")]
+    change_fn = js[js.index("function changeItem(") : js.index("function prepareItem(")]
     assert "audit-title" not in change_fn
     assert "badge bg-secondary" not in change_fn
     assert "function missingVal" in js
@@ -98,3 +98,28 @@ def test_audit_rows_and_badges_are_compact():
     assert "#auditTabs .nav-link" in css
     tabs = re.search(r"#auditTabs\s+\.nav-link\s*\{([^}]+)\}", css, re.DOTALL)
     assert tabs and "text-align: left" in tabs.group(1)
+
+
+def test_audit_publication_tab_replaces_builds_and_groups_prepare_and_publication():
+    html = _read(AUDIT_HTML)
+    js = _read(AUDIT_JS)
+
+    assert 'id="audit-tab-publication"' in html
+    assert 'id="audit-pane-publication"' in html
+    assert 'id="auditPublicationBody"' in html
+    assert "Publication" in html
+    assert 'id="audit-tab-build"' not in html
+    assert 'id="auditBuildBody"' not in html
+    assert "Builds" not in html
+
+    assert "auditPublicationBody" in js
+    assert "auditBuildBody" not in js
+    assert "function isPublicationEvent" in js
+    assert "function publicationItems" in js
+    assert "function prepareItem" in js
+    assert "Prepare succeeded" in js
+    assert "Prepare failed" in js
+    assert "Prepare cancelled" in js
+    assert "Build succeeded" not in js
+    assert "Build failed" not in js
+

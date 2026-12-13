@@ -1,12 +1,12 @@
 /**
  * Context → Audit trail
  *
- * Ontology and mapping change feeds (plus status, build and GitHub tabs) from
- * GET /domain/audit-trail. GitHub mirror pushes are change events with
+ * Ontology and mapping change feeds (plus status, publication and GitHub tabs)
+ * from GET /domain/audit-trail. GitHub mirror pushes are change events with
  * ``source === 'github'``. Change events show the asset and, for updates,
  * the previous field values from ``meta.before``.
  *
- * Build entries reuse the run-details popup from domain-runs.js
+ * Prepare entries reuse the run-details popup from domain-runs.js
  * (window.showRunDetailsObj) so the full run breakdown stays in one place.
  */
 (function () {
@@ -128,7 +128,7 @@
             document.getElementById('auditOntologyBody'),
             document.getElementById('auditMappingBody'),
             document.getElementById('auditReviewBody'),
-            document.getElementById('auditBuildBody'),
+            document.getElementById('auditPublicationBody'),
             document.getElementById('auditGithubBody'),
         ].filter(Boolean);
         if (!bodies.length) return;
@@ -212,20 +212,39 @@
         return out;
     }
 
+    function isPublicationEvent(e) {
+        if (!e) return false;
+        const action = String(e.action || '');
+        if (action === 'published') return true;
+        const meta = asMeta(e.meta);
+        if (action === 'reopened' && meta.source === 'superseded') return true;
+        if (action === 'commented' && /^Serve to .+ failed:/i.test(String(e.comment || ''))) {
+            return true;
+        }
+        return false;
+    }
+
     function reviewItems() {
         const items = [];
         _cache.events.forEach((e) => {
-            if (matchesVersion(e.version)) items.push({ ts: e.created_at, raw: e });
+            if (matchesVersion(e.version) && !isPublicationEvent(e)) {
+                items.push({ ts: e.created_at, raw: e });
+            }
         });
         items.sort((a, b) => tsVal(b.ts) - tsVal(a.ts));
         return items;
     }
 
-    function buildItems() {
+    function publicationItems() {
         const items = [];
         _cache.runs.forEach((r, i) => {
             if (matchesVersion(r.version)) {
-                items.push({ ts: r.started_at || r.finished_at, raw: r, idx: i });
+                items.push({ kind: 'prepare', ts: r.started_at || r.finished_at, raw: r, idx: i });
+            }
+        });
+        _cache.events.forEach((e) => {
+            if (matchesVersion(e.version) && isPublicationEvent(e)) {
+                items.push({ kind: 'event', ts: e.created_at, raw: e });
             }
         });
         items.sort((a, b) => tsVal(b.ts) - tsVal(a.ts));
@@ -247,7 +266,7 @@
         const onto = changeItems(false);
         const maps = changeItems(true);
         const reviews = reviewItems();
-        const builds = buildItems();
+        const publications = publicationItems();
         const pushes = githubItems();
         fillPane('auditGithubBody', pushes.length
             ? '<div class="audit-timeline">' + pushes.map((it) => githubItem(it.raw)).join('') + '</div>'
@@ -261,10 +280,12 @@
         fillPane('auditReviewBody', reviews.length
             ? '<div class="audit-timeline">' + reviews.map((it) => reviewItem(it.raw)).join('') + '</div>'
             : emptyState());
-        fillPane('auditBuildBody', builds.length
-            ? '<div class="audit-timeline">' + builds.map((it) => buildItem(it.raw, it.idx)).join('') + '</div>'
+        fillPane('auditPublicationBody', publications.length
+            ? '<div class="audit-timeline">' + publications.map((it) => (
+                it.kind === 'prepare' ? prepareItem(it.raw, it.idx) : reviewItem(it.raw)
+            )).join('') + '</div>'
             : emptyState());
-        document.getElementById('auditBuildBody')?.querySelectorAll('button[data-run-idx]').forEach((btn) => {
+        document.getElementById('auditPublicationBody')?.querySelectorAll('button[data-run-idx]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const run = _cache.runs[Number(btn.dataset.runIdx)];
                 if (typeof window.showRunDetailsObj === 'function') {
@@ -555,14 +576,14 @@
         return node(marker, meta.icon, head + who, meta.label);
     }
 
-    function buildItem(run, idx) {
+    function prepareItem(run, idx) {
         const st = (run.status || '').toLowerCase();
         const map = {
-            success: ['text-success', 'check-circle', 'Build succeeded'],
-            error: ['text-danger', 'x-circle', 'Build failed'],
-            cancelled: ['text-warning', 'slash-circle', 'Build cancelled'],
+            success: ['text-success', 'check-circle', 'Prepare succeeded'],
+            error: ['text-danger', 'x-circle', 'Prepare failed'],
+            cancelled: ['text-warning', 'slash-circle', 'Prepare cancelled'],
         };
-        const cfg = map[st] || ['text-secondary', 'hdd-stack', 'Build'];
+        const cfg = map[st] || ['text-secondary', 'hdd-stack', 'Prepare'];
         const ver = run.version ? '<span class="badge bg-secondary ms-1">v' + esc(run.version) + '</span>' : '';
         const dur = fmtDuration(run.duration_s);
         const bits = [];
@@ -574,7 +595,7 @@
             ? '<div class="audit-comment text-danger">' + esc(run.error) + '</div>'
             : (run.message ? '<div class="audit-comment oc-md">' + renderMarkdown(run.message) + '</div>' : '');
         const detailsBtn = '<button type="button" class="btn btn-sm btn-outline-primary audit-details" ' +
-            'data-run-idx="' + idx + '" title="View build run details">' +
+            'data-run-idx="' + idx + '" title="View prepare run details">' +
             '<i class="bi bi-eye"></i></button>';
         const head = '<div class="audit-head">' +
             '<span class="audit-title ' + cfg[0] + '">' + esc(cfg[2]) + '</span>' +
