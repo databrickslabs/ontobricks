@@ -70,6 +70,12 @@
     --stage-fg: #0a3622;
 }
 
+.review-stage.tone-danger {
+    --stage: var(--db-status-danger);
+    --stage-bg: var(--db-status-danger-soft-bg);
+    --stage-fg: var(--db-danger-text);
+}
+
 .review-stage.is-todo {
     opacity: 0.5;
 }
@@ -99,6 +105,10 @@
     align-items: center;
     justify-content: center;
     font-size: 0.65rem;
+}
+
+.review-stage-badge:empty {
+    display: none;
 }
 
 .review-stage.is-done .review-stage-badge,

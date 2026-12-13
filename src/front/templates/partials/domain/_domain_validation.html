@@ -8,7 +8,7 @@
             <h4 class="mb-1"><i class="bi bi-compass me-2"></i>General</h4>
             <p class="text-muted mb-0 small">Overall health and readiness of your context</p>
         </div>
-        <button class="btn btn-sm btn-outline-secondary" id="validationRefreshBtn">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="validationRefreshBtn" title="Refresh context health">
             <i class="bi bi-arrow-clockwise me-1"></i> Refresh
         </button>
     </div>
@@ -17,16 +17,16 @@
     <div class="card-body">
 
     <!-- Overall Project Health Banner — paints as soon as overview arrives -->
-    <div id="domainHealthBanner" class="validation-health-banner mb-4 health-loading">
+    <div id="domainHealthBanner" class="validation-health-banner mb-3 health-loading">
         <span id="domainHealthBannerSpinner" class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
         <div>Checking context health…</div>
     </div>
 
     <!-- Project Assets & Versions Row -->
-    <div class="row g-3 mb-4" id="validationAssetsRow">
+    <div class="row g-3 mb-3" id="validationAssetsRow">
         <!-- Data Sources -->
         <div class="col">
-            <div class="validation-tile" id="metadataTile">
+            <div class="validation-tile tile-muted" id="metadataTile">
                 <div class="validation-tile-icon" id="metadataTileIcon">
                     <i class="bi bi-database"></i>
                 </div>
@@ -40,7 +40,7 @@
         </div>
         <!-- Documents -->
         <div class="col">
-            <div class="validation-tile" id="documentsTile">
+            <div class="validation-tile tile-muted" id="documentsTile">
                 <div class="validation-tile-icon" id="documentsTileIcon">
                     <i class="bi bi-file-earmark-text"></i>
                 </div>
@@ -54,7 +54,7 @@
         </div>
         <!-- Versions -->
         <div class="col">
-            <div class="validation-tile" id="versionsTile">
+            <div class="validation-tile tile-muted" id="versionsTile">
                 <div class="validation-tile-icon">
                     <i class="bi bi-clock-history"></i>
                 </div>
@@ -68,7 +68,7 @@
         </div>
         <!-- Current Version -->
         <div class="col">
-            <div class="validation-tile" id="currentVersionTile">
+            <div class="validation-tile tile-muted" id="currentVersionTile">
                 <div class="validation-tile-icon">
                     <i class="bi bi-tag"></i>
                 </div>
@@ -82,7 +82,7 @@
         </div>
         <!-- Active Version -->
         <div class="col">
-            <div class="validation-tile" id="activeVersionTile">
+            <div class="validation-tile tile-muted" id="activeVersionTile">
                 <div class="validation-tile-icon">
                     <i class="bi bi-check-circle"></i>
                 </div>
@@ -97,43 +97,47 @@
     </div>
 
     <!-- Ontology & Mapping Detail Cards -->
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-3">
         <!-- Ontology Detail Cards -->
         <div class="col" id="ontologyValidationCard">
-            <div class="card validation-detail-card h-100">
-                <div class="card-header d-flex justify-content-between align-items-center py-2">
-                    <span><i class="bi bi-diagram-3 me-1"></i> Ontology — Entities</span>
-                    <span id="ontologyValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
-                </div>
-                <div class="card-body py-2 px-3 d-flex flex-column justify-content-center">
-                    <div id="ontologyEntitiesSpinner" class="text-center py-3">
-                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+            <div class="card review-card validation-detail-card h-100">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-diagram-3 me-2"></i>Entities</h6>
+                        <span id="ontologyValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
                     </div>
-                    <div id="ontologyEntitiesContent" class="d-none">
-                        <div class="text-center" id="ontologyStats">
-                            <div class="cockpit-ontology-value" id="ontologyClassCount">-</div>
-                            <div class="validation-metric-label">Entities</div>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="ontologyEntitiesSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
                         </div>
-                        <div id="ontologyIssues" class="mb-1"></div>
-                        <div id="ontologyWarnings"></div>
+                        <div id="ontologyEntitiesContent" class="d-none">
+                            <div class="text-center" id="ontologyStats">
+                                <div class="cockpit-ontology-value" id="ontologyClassCount">-</div>
+                                <div class="validation-metric-label">Ontology Entities</div>
+                            </div>
+                            <div id="ontologyIssues" class="mb-1"></div>
+                            <div id="ontologyWarnings"></div>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
         <div class="col">
-            <div class="card validation-detail-card h-100" id="ontologyRelCard">
-                <div class="card-header d-flex justify-content-between align-items-center py-2">
-                    <span><i class="bi bi-diagram-3 me-1"></i> Ontology — Relationships</span>
-                    <span id="ontologyRelValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
-                </div>
-                <div class="card-body py-2 px-3 d-flex flex-column justify-content-center">
-                    <div id="ontologyRelSpinner" class="text-center py-3">
-                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+            <div class="card review-card validation-detail-card h-100" id="ontologyRelCard">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-diagram-3 me-2"></i>Relationships</h6>
+                        <span id="ontologyRelValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
                     </div>
-                    <div id="ontologyRelContent" class="d-none">
-                        <div class="text-center">
-                            <div class="cockpit-ontology-value" id="ontologyPropertyCount">-</div>
-                            <div class="validation-metric-label">Relationships</div>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="ontologyRelSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                        <div id="ontologyRelContent" class="d-none">
+                            <div class="text-center">
+                                <div class="cockpit-ontology-value" id="ontologyPropertyCount">-</div>
+                                <div class="validation-metric-label">Ontology Relationships</div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -142,60 +146,66 @@
 
         <!-- Mapping Detail Cards (gauges) -->
         <div class="col" id="mappingValidationCard">
-            <div class="card validation-detail-card h-100">
-                <div class="card-header d-flex justify-content-between align-items-center py-2">
-                    <span><i class="bi bi-link-45deg me-1"></i> Mapping — Entities</span>
-                    <span id="mappingValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
-                </div>
-                <div class="card-body py-2 px-3">
-                    <div id="mappingEntitiesSpinner" class="text-center py-3">
-                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+            <div class="card review-card validation-detail-card h-100">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-link-45deg me-2"></i>Mapping — Entities</h6>
+                        <span id="mappingValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
                     </div>
-                    <div id="mappingEntitiesContent" class="d-none">
-                        <div class="text-center">
-                            <canvas id="gaugeMappingEntities" width="130" height="72"></canvas>
-                            <div class="small text-muted mt-1"><span id="mappedEntitiesCount">-</span> / <span id="totalEntitiesCount">-</span> mapped</div>
-                            <span id="ignoredEntitiesLabel" class="badge bg-secondary bg-opacity-25 text-secondary mt-1 ob-badge-ignored-tight" style="display:none;"><i class="bi bi-eye-slash me-1"></i></span>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="mappingEntitiesSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
                         </div>
-                        <div id="mappingIssues" class="mb-1"></div>
-                        <div id="mappingWarnings"></div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col">
-            <div class="card validation-detail-card h-100" id="mappingRelCard">
-                <div class="card-header d-flex justify-content-between align-items-center py-2">
-                    <span><i class="bi bi-link-45deg me-1"></i> Mapping — Rel.</span>
-                    <span id="mappingRelValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
-                </div>
-                <div class="card-body py-2 px-3">
-                    <div id="mappingRelSpinner" class="text-center py-3">
-                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
-                    </div>
-                    <div id="mappingRelContent" class="d-none">
-                        <div class="text-center">
-                            <canvas id="gaugeMappingRels" width="130" height="72"></canvas>
-                            <div class="small text-muted mt-1"><span id="mappedRelationshipsCount">-</span> / <span id="totalRelationshipsCount">-</span> mapped</div>
-                            <span id="ignoredRelationshipsLabel" class="badge bg-secondary bg-opacity-25 text-secondary mt-1 ob-badge-ignored-tight" style="display:none;"><i class="bi bi-eye-slash me-1"></i></span>
+                        <div id="mappingEntitiesContent" class="d-none">
+                            <div class="text-center">
+                                <canvas id="gaugeMappingEntities" width="130" height="72"></canvas>
+                                <div class="small text-muted mt-1"><span id="mappedEntitiesCount">-</span> / <span id="totalEntitiesCount">-</span> mapped</div>
+                                <span id="ignoredEntitiesLabel" class="badge bg-secondary-subtle text-secondary-emphasis border mt-1 ob-badge-ignored-tight d-none"><i class="bi bi-eye-slash me-1"></i></span>
+                            </div>
+                            <div id="mappingIssues" class="mb-1"></div>
+                            <div id="mappingWarnings"></div>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
         <div class="col">
-            <div class="card validation-detail-card h-100" id="mappingCompletionCard">
-                <div class="card-header d-flex justify-content-between align-items-center py-2">
-                    <span><i class="bi bi-check2-circle me-1"></i> Completion</span>
-                    <span id="mappingCompletionBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span></span>
-                </div>
-                <div class="card-body py-2 px-3">
-                    <div id="mappingCompletionSpinner" class="text-center py-3">
-                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+            <div class="card review-card validation-detail-card h-100" id="mappingRelCard">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-link-45deg me-2"></i>Mapping — Rel.</h6>
+                        <span id="mappingRelValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
                     </div>
-                    <div id="mappingCompletionContent" class="d-none">
-                        <div class="text-center">
-                            <canvas id="gaugeMappingCompletion" width="130" height="72"></canvas>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="mappingRelSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                        <div id="mappingRelContent" class="d-none">
+                            <div class="text-center">
+                                <canvas id="gaugeMappingRels" width="130" height="72"></canvas>
+                                <div class="small text-muted mt-1"><span id="mappedRelationshipsCount">-</span> / <span id="totalRelationshipsCount">-</span> mapped</div>
+                                <span id="ignoredRelationshipsLabel" class="badge bg-secondary-subtle text-secondary-emphasis border mt-1 ob-badge-ignored-tight d-none"><i class="bi bi-eye-slash me-1"></i></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card review-card validation-detail-card h-100" id="mappingCompletionCard">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-check2-circle me-2"></i>Completion</h6>
+                        <span id="mappingCompletionBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
+                    </div>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="mappingCompletionSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                        <div id="mappingCompletionContent" class="d-none">
+                            <div class="text-center">
+                                <canvas id="gaugeMappingCompletion" width="130" height="72"></canvas>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -204,60 +214,98 @@
     </div>
 
     <!-- Context Stage & Status + Missing Items -->
-    <div class="row g-3 mb-4">
+    <div class="row g-3">
     <div class="col-12">
-    <div class="card validation-detail-card" id="contextStageCard">
-        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <span><i class="bi bi-layers me-1"></i> Context Stage</span>
-            <div class="d-flex align-items-center gap-2">
+    <div class="card review-card review-flow-card validation-detail-card" id="contextStageCard">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <h6 class="card-title mb-0"><i class="bi bi-layers me-2"></i>Context Stage</h6>
                 <span id="contextStageBadge" class="badge bg-transparent text-secondary">
-                    <span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span>
+                    <span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>
                 </span>
             </div>
-        </div>
-        <div class="card-body">
-            <!-- Stage progress strip -->
-            <div class="stage-pipeline mb-4" id="contextStagePipeline" role="list" aria-label="Context lifecycle stages">
-                <div class="stage-step stage-step--muted" id="stageStepDesign" role="listitem">
-                    <span class="stage-step-dot"><i class="bi bi-bezier2"></i></span>
-                    <div class="stage-step-copy">
-                        <div class="stage-step-eyebrow">Step 1</div>
-                        <div class="stage-step-label">Design</div>
-                        <div class="stage-step-state" id="stageStepDesignState">
-                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+
+            <!-- Stage workflow strip (shared Lifecycle visual grammar) -->
+            <div class="review-flow mb-3" id="contextStagePipeline" role="list" aria-label="Context lifecycle stages">
+                <div class="review-stage is-todo tone-draft" id="stageStepDesign" role="listitem">
+                    <span class="review-stage-badge" id="stageStepDesignBadge"></span>
+                    <div class="review-stage-head">
+                        <span class="review-stage-icon"><i class="bi bi-bezier2"></i></span>
+                        <span class="review-stage-label">Design</span>
+                        <span class="review-stage-now d-none" id="stageStepDesignNow">you are here</span>
+                    </div>
+                    <div class="review-stage-desc">Ontology &amp; mapping</div>
+                    <div class="review-stage-foot">
+                        <div class="review-stage-line">
+                            <span class="review-stage-state" id="stageStepDesignState">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                            </span>
                         </div>
                     </div>
                 </div>
-                <div class="stage-step-arrow" aria-hidden="true"><i class="bi bi-chevron-right"></i></div>
-                <div class="stage-step stage-step--muted" id="stageStepPrepare" role="listitem">
-                    <span class="stage-step-dot"><i class="bi bi-hammer"></i></span>
-                    <div class="stage-step-copy">
-                        <div class="stage-step-eyebrow">Step 2</div>
-                        <div class="stage-step-label">Prepare</div>
-                        <div class="stage-step-state" id="stageStepPrepareState">
-                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+
+                <div class="review-arrow" id="stageArrowPrepare" aria-hidden="true">
+                    <i class="bi bi-arrow-right"></i>
+                    <span class="review-arrow-label">Prepare</span>
+                </div>
+
+                <div class="review-stage is-todo tone-draft" id="stageStepPrepare" role="listitem">
+                    <span class="review-stage-badge" id="stageStepPrepareBadge"></span>
+                    <div class="review-stage-head">
+                        <span class="review-stage-icon"><i class="bi bi-hammer"></i></span>
+                        <span class="review-stage-label">Prepare</span>
+                        <span class="review-stage-now d-none" id="stageStepPrepareNow">you are here</span>
+                    </div>
+                    <div class="review-stage-desc">Lakehouse views &amp; tables</div>
+                    <div class="review-stage-foot">
+                        <div class="review-stage-line">
+                            <span class="review-stage-state" id="stageStepPrepareState">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                            </span>
                         </div>
                     </div>
                 </div>
-                <div class="stage-step-arrow" aria-hidden="true"><i class="bi bi-chevron-right"></i></div>
-                <div class="stage-step stage-step--muted" id="stageStepPublication" role="listitem">
-                    <span class="stage-step-dot"><i class="bi bi-patch-check"></i></span>
-                    <div class="stage-step-copy">
-                        <div class="stage-step-eyebrow">Step 3</div>
-                        <div class="stage-step-label">Publication</div>
-                        <div class="stage-step-state" id="stageStepPublicationState">
-                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+
+                <div class="review-arrow" id="stageArrowPublish" aria-hidden="true">
+                    <i class="bi bi-arrow-right"></i>
+                    <span class="review-arrow-label">Publish</span>
+                </div>
+
+                <div class="review-stage is-todo tone-inreview" id="stageStepPublication" role="listitem">
+                    <span class="review-stage-badge" id="stageStepPublicationBadge"></span>
+                    <div class="review-stage-head">
+                        <span class="review-stage-icon"><i class="bi bi-patch-check"></i></span>
+                        <span class="review-stage-label">Publication</span>
+                        <span class="review-stage-now d-none" id="stageStepPublicationNow">you are here</span>
+                    </div>
+                    <div class="review-stage-desc">Review &amp; sign-off</div>
+                    <div class="review-stage-foot">
+                        <div class="review-stage-line">
+                            <span class="review-stage-state" id="stageStepPublicationState">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                            </span>
                         </div>
                     </div>
                 </div>
-                <div class="stage-step-arrow" aria-hidden="true"><i class="bi bi-chevron-right"></i></div>
-                <div class="stage-step stage-step--muted" id="stageStepServed" role="listitem">
-                    <span class="stage-step-dot"><i class="bi bi-hdd-rack"></i></span>
-                    <div class="stage-step-copy">
-                        <div class="stage-step-eyebrow">Step 4</div>
-                        <div class="stage-step-label">Published Graph</div>
-                        <div class="stage-step-state" id="stageStepServedState">
-                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+
+                <div class="review-arrow" id="stageArrowServe" aria-hidden="true">
+                    <i class="bi bi-arrow-right"></i>
+                    <span class="review-arrow-label">Serve</span>
+                </div>
+
+                <div class="review-stage is-todo tone-published" id="stageStepServed" role="listitem">
+                    <span class="review-stage-badge" id="stageStepServedBadge"></span>
+                    <div class="review-stage-head">
+                        <span class="review-stage-icon"><i class="bi bi-hdd-rack"></i></span>
+                        <span class="review-stage-label">Published Graph</span>
+                        <span class="review-stage-now d-none" id="stageStepServedNow">you are here</span>
+                    </div>
+                    <div class="review-stage-desc">Served backend graph</div>
+                    <div class="review-stage-foot">
+                        <div class="review-stage-line">
+                            <span class="review-stage-state" id="stageStepServedState">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -284,7 +332,7 @@
                                         <i class="bi bi-box-arrow-up-right me-1"></i>Versions
                                     </a>
                                     <span id="stageVersionsCount" class="badge bg-transparent text-secondary stage-acc-badge">
-                                        <span class="spinner-border spinner-border-sm" style="width:.65rem;height:.65rem;" role="status" aria-hidden="true"></span>
+                                        <span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>
                                     </span>
                                 </span>
                             </span>
@@ -321,7 +369,7 @@
                                         <i class="bi bi-box-arrow-up-right me-1"></i>Prepare
                                     </a>
                                     <span id="stagePrepareBadge" class="badge bg-transparent text-secondary stage-acc-badge">
-                                        <span class="spinner-border spinner-border-sm" style="width:.65rem;height:.65rem;" role="status" aria-hidden="true"></span>
+                                        <span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>
                                     </span>
                                 </span>
                             </span>
@@ -375,7 +423,7 @@
                                         <i class="bi bi-patch-check me-1"></i>Publication
                                     </a>
                                     <span id="stagePublishedBadge" class="badge bg-transparent text-secondary stage-acc-badge">
-                                        <span class="spinner-border spinner-border-sm" style="width:.65rem;height:.65rem;" role="status" aria-hidden="true"></span>
+                                        <span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>
                                     </span>
                                 </span>
                             </span>
@@ -399,20 +447,18 @@
 
     <!-- Missing Items Detail -->
     <div class="col-12">
-    <div class="card validation-detail-card h-100 ob-hidden" id="missingItemsCard">
-        <div class="card-header">
-            <i class="bi bi-exclamation-triangle text-warning me-1"></i> Missing Assignments
-        </div>
+    <div class="card review-card validation-detail-card h-100 ob-hidden" id="missingItemsCard">
         <div class="card-body">
+            <h6 class="card-title"><i class="bi bi-exclamation-triangle text-warning me-2"></i>Missing Assignments</h6>
             <div class="row">
                 <div class="col-md-6">
-                    <h6 class="text-muted mb-2"><i class="bi bi-box me-1"></i> Unassigned Entities</h6>
+                    <h6 class="text-muted small fw-semibold mb-2"><i class="bi bi-box me-1"></i> Unassigned Entities</h6>
                     <ul id="unmappedEntitiesList" class="list-group list-group-flush small">
                         <li class="list-group-item text-muted">Loading...</li>
                     </ul>
                 </div>
                 <div class="col-md-6">
-                    <h6 class="text-muted mb-2"><i class="bi bi-arrow-left-right me-1"></i> Unassigned Relationships</h6>
+                    <h6 class="text-muted small fw-semibold mb-2"><i class="bi bi-arrow-left-right me-1"></i> Unassigned Relationships</h6>
                     <ul id="unmappedRelationshipsList" class="list-group list-group-flush small">
                         <li class="list-group-item text-muted">Loading...</li>
                     </ul>

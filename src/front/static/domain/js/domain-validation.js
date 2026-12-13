@@ -9,6 +9,29 @@
 
 var _validationState = {};
 
+function _subtleBadgeClass(tone) {
+    if (tone === 'success') return 'badge border bg-success-subtle text-dark border-success';
+    if (tone === 'danger') return 'badge border bg-danger-subtle text-dark border-danger';
+    if (tone === 'warning') return 'badge border bg-warning-subtle text-dark border-warning';
+    if (tone === 'info') return 'badge border bg-info-subtle text-dark border-info';
+    return 'badge border bg-secondary-subtle text-dark border-secondary';
+}
+
+function _stageStateBadgeIcon(tone) {
+    if (tone === 'success') return 'bi-check-circle';
+    if (tone === 'danger') return 'bi-x-octagon';
+    if (tone === 'warning') return 'bi-exclamation-circle';
+    if (tone === 'info') return 'bi-info-circle';
+    return 'bi-dash-circle';
+}
+
+function _renderStageStateBadge(tone, text) {
+    return '<span class="' + _subtleBadgeClass(tone) + '">' +
+        '<i class="bi ' + _stageStateBadgeIcon(tone) + ' me-1" aria-hidden="true"></i>' +
+        _stageEsc(text) +
+        '</span>';
+}
+
 function _toggleBoxLoading(spinnerId, contentId, badgeId, isLoading) {
     const sp = document.getElementById(spinnerId);
     const ct = document.getElementById(contentId);
@@ -17,14 +40,14 @@ function _toggleBoxLoading(spinnerId, contentId, badgeId, isLoading) {
     if (ct) ct.classList.toggle('d-none', isLoading);
     if (bg && isLoading) {
         bg.className = 'badge bg-transparent text-secondary';
-        bg.innerHTML = '<span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;" role="status" aria-hidden="true"></span>';
+        bg.innerHTML = '<span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>';
     }
 }
 
 function showValidationSectionSpinners() {
     const banner = document.getElementById('domainHealthBanner');
     if (banner) {
-        banner.className = 'validation-health-banner mb-4 health-loading';
+        banner.className = 'validation-health-banner mb-3 health-loading';
         banner.innerHTML =
             '<span id="domainHealthBannerSpinner" class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>' +
             '<div>Checking context health…</div>';
@@ -188,7 +211,7 @@ function updateHealthBanner(data) {
     const hasWarehouse = !!warehouse.warehouse_id;
 
     if (ready && dtwin.indicator === 'green' && hasWarehouse) {
-        banner.className = 'validation-health-banner health-ready mb-4';
+        banner.className = 'validation-health-banner health-ready mb-3';
         banner.innerHTML = '<i class="bi bi-check-circle-fill health-icon"></i>' +
             '<div><strong>Context fully operational</strong> — Ontology, Mapping, Warehouse and Knowledge Graph are all healthy.</div>';
         return;
@@ -202,11 +225,11 @@ function updateHealthBanner(data) {
     else if (dtwin.indicator === 'orange') issues.push('Knowledge Graph partially ready');
 
     if (!data.ontology_valid || !data.mapping_valid || !hasWarehouse) {
-        banner.className = 'validation-health-banner health-error mb-4';
+        banner.className = 'validation-health-banner health-error mb-3';
         banner.innerHTML = '<i class="bi bi-exclamation-triangle-fill health-icon"></i>' +
             '<div><strong>Action needed</strong> — ' + issues.join(' · ') + '</div>';
     } else {
-        banner.className = 'validation-health-banner health-warning mb-4';
+        banner.className = 'validation-health-banner health-warning mb-3';
         banner.innerHTML = '<i class="bi bi-exclamation-circle health-icon"></i>' +
             '<div><strong>Almost ready</strong> — ' + issues.join(' · ') + '</div>';
     }
@@ -331,13 +354,12 @@ function updateOntologyCard(data) {
     document.getElementById('ontologyClassCount').textContent = (data.ontology_stats || {}).classes || 0;
     document.getElementById('ontologyPropertyCount').textContent = (data.ontology_stats || {}).properties || 0;
 
-    var validClass = data.ontology_valid ? 'validation-card-valid' : 'validation-card-invalid';
-    var badgeClass = data.ontology_valid ? 'badge bg-success' : 'badge bg-danger';
+    var badgeClass = _subtleBadgeClass(data.ontology_valid ? 'success' : 'danger');
     var badgeText = data.ontology_valid ? 'Valid' : 'Invalid';
 
-    if (card) card.className = 'card validation-detail-card h-100 ' + validClass;
+    if (card) card.className = 'card review-card validation-detail-card h-100';
     if (badge) { badge.className = badgeClass; badge.textContent = badgeText; }
-    if (relCard) relCard.className = 'card validation-detail-card h-100 ' + validClass;
+    if (relCard) relCard.className = 'card review-card validation-detail-card h-100';
     if (relBadge) { relBadge.className = badgeClass; relBadge.textContent = badgeText; }
 
     const issues = data.ontology_issues || [];
@@ -437,18 +459,18 @@ function updateMappingCard(data) {
     if (ignoredEntitiesEl) {
         if (ignoredEntities > 0) {
             ignoredEntitiesEl.innerHTML = '<i class="bi bi-eye-slash me-1"></i>' + ignoredEntities + ' ignored';
-            ignoredEntitiesEl.style.display = '';
+            ignoredEntitiesEl.classList.remove('d-none');
         } else {
-            ignoredEntitiesEl.style.display = 'none';
+            ignoredEntitiesEl.classList.add('d-none');
         }
     }
     var ignoredRelsEl = document.getElementById('ignoredRelationshipsLabel');
     if (ignoredRelsEl) {
         if (ignoredRelationships > 0) {
             ignoredRelsEl.innerHTML = '<i class="bi bi-eye-slash me-1"></i>' + ignoredRelationships + ' ignored';
-            ignoredRelsEl.style.display = '';
+            ignoredRelsEl.classList.remove('d-none');
         } else {
-            ignoredRelsEl.style.display = 'none';
+            ignoredRelsEl.classList.add('d-none');
         }
     }
 
@@ -463,18 +485,18 @@ function updateMappingCard(data) {
 
     if (compBadge) {
         var pctText = overallPct != null ? Math.round(overallPct) + '%' : '—';
+        compBadge.className = _subtleBadgeClass(data.mapping_valid ? 'success' : 'secondary');
         compBadge.textContent = pctText;
     }
 
-    var validClass = data.mapping_valid ? 'validation-card-valid' : 'validation-card-invalid';
-    var badgeClass = data.mapping_valid ? 'badge bg-success' : 'badge bg-danger';
+    var badgeClass = _subtleBadgeClass(data.mapping_valid ? 'success' : 'danger');
     var badgeText = data.mapping_valid ? 'Complete' : 'Incomplete';
 
-    if (card) card.className = 'card validation-detail-card h-100 ' + validClass;
+    if (card) card.className = 'card review-card validation-detail-card h-100';
     if (badge) { badge.className = badgeClass; badge.textContent = badgeText; }
-    if (relCard) relCard.className = 'card validation-detail-card h-100 ' + validClass;
+    if (relCard) relCard.className = 'card review-card validation-detail-card h-100';
     if (relBadge) { relBadge.className = badgeClass; relBadge.textContent = badgeText; }
-    if (compCard) compCard.className = 'card validation-detail-card h-100 ' + validClass;
+    if (compCard) compCard.className = 'card review-card validation-detail-card h-100';
 
     var issues = data.mapping_issues || [];
     issuesDiv.innerHTML = issues.length > 0
@@ -506,6 +528,12 @@ function _formatTimestamp(iso) {
 
 /* ── Context Stage section ───────────────────── */
 var _stageState = { design: null, prepare: null, publication: null, served: null };
+var _stageStepMeta = {
+    stageStepDesign: { tone: 'muted', text: '' },
+    stageStepPrepare: { tone: 'muted', text: '' },
+    stageStepPublication: { tone: 'muted', text: '' },
+    stageStepServed: { tone: 'muted', text: '' }
+};
 
 function _stageEsc(v) {
     if (typeof escapeHtml === 'function') return escapeHtml(String(v == null ? '' : v));
@@ -516,26 +544,106 @@ function _stageEsc(v) {
         .replace(/"/g, '&quot;');
 }
 
+function _mapStageTone(tone, fallback) {
+    if (tone === 'success') return 'published';
+    if (tone === 'danger') return 'danger';
+    if (tone === 'info') return 'inreview';
+    if (tone === 'warning') return 'draft';
+    return fallback || 'draft';
+}
+
+function _renderContextStageFlow() {
+    var s = _stageState;
+    var designDone = s.design === 'ready';
+    var prepareDone = s.prepare === 'ready';
+    var pubDone = s.publication === 'PUBLISHED';
+
+    var curIdx = -1;
+    if (s.design !== null && !designDone) curIdx = 0;
+    else if (designDone && s.prepare !== null && !prepareDone) curIdx = 1;
+    else if (designDone && prepareDone && s.publication !== null && !pubDone) curIdx = 2;
+    else if (designDone && prepareDone && pubDone && s.served !== null) curIdx = 3;
+
+    var steps = [
+        { id: 'stageStepDesign', badgeId: 'stageStepDesignBadge', nowId: 'stageStepDesignNow', fallbackTone: 'draft', loaded: s.design !== null, done: designDone },
+        { id: 'stageStepPrepare', badgeId: 'stageStepPrepareBadge', nowId: 'stageStepPrepareNow', fallbackTone: 'draft', loaded: s.prepare !== null, done: prepareDone },
+        { id: 'stageStepPublication', badgeId: 'stageStepPublicationBadge', nowId: 'stageStepPublicationNow', fallbackTone: 'inreview', loaded: s.publication !== null, done: pubDone },
+        { id: 'stageStepServed', badgeId: 'stageStepServedBadge', nowId: 'stageStepServedNow', fallbackTone: 'published', loaded: s.served !== null, done: s.served === 'ready' || s.served === 'none' }
+    ];
+
+    steps.forEach(function (cfg, idx) {
+        var stepEl = document.getElementById(cfg.id);
+        var badgeEl = document.getElementById(cfg.badgeId);
+        var nowEl = document.getElementById(cfg.nowId);
+        var meta = _stageStepMeta[cfg.id] || { tone: 'muted' };
+        var toneClass = _mapStageTone(meta.tone, cfg.fallbackTone);
+
+        var stageState = 'todo';
+        if (!cfg.loaded) {
+            stageState = 'todo';
+        } else if (idx === curIdx) {
+            stageState = 'current';
+        } else if (cfg.done || (curIdx !== -1 && idx < curIdx)) {
+            stageState = 'done';
+        }
+
+        if (stepEl) {
+            stepEl.className = 'review-stage is-' + stageState + ' tone-' + toneClass;
+        }
+        if (badgeEl) {
+            if (stageState === 'done') {
+                badgeEl.innerHTML = '<i class="bi bi-check-lg"></i>';
+            } else if (stageState === 'current') {
+                badgeEl.innerHTML = toneClass === 'danger'
+                    ? '<i class="bi bi-exclamation-lg"></i>'
+                    : '<i class="bi bi-record-fill"></i>';
+            } else {
+                badgeEl.innerHTML = '';
+            }
+        }
+        if (nowEl) {
+            nowEl.classList.toggle('d-none', stageState !== 'current');
+        }
+    });
+
+    var arrows = [
+        { id: 'stageArrowPrepare', active: designDone },
+        { id: 'stageArrowPublish', active: designDone && prepareDone },
+        { id: 'stageArrowServe', active: designDone && prepareDone && pubDone }
+    ];
+    arrows.forEach(function (a) {
+        var el = document.getElementById(a.id);
+        if (el) el.classList.toggle('is-active', !!a.active);
+    });
+}
+
 function _setStageStepLoading(stepId, stateId) {
+    _stageStepMeta[stepId] = { tone: 'muted', text: '' };
     var step = document.getElementById(stepId);
     var stateEl = document.getElementById(stateId);
+    var badgeEl = document.getElementById(stepId + 'Badge');
+    var nowEl = document.getElementById(stepId + 'Now');
     if (step) {
-        step.className = 'stage-step stage-step--muted';
+        step.className = 'review-stage is-todo tone-draft';
     }
+    if (badgeEl) badgeEl.innerHTML = '';
+    if (nowEl) nowEl.classList.add('d-none');
     if (stateEl) {
         stateEl.innerHTML = '<span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>';
     }
+    ['stageArrowPrepare', 'stageArrowPublish', 'stageArrowServe'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.classList.remove('is-active');
+    });
 }
 
 function _setStageStep(stepId, stateId, tone, text) {
-    var step = document.getElementById(stepId);
+    _stageStepMeta[stepId] = { tone: tone || 'muted', text: text || '' };
     var stateEl = document.getElementById(stateId);
-    if (step) {
-        step.className = 'stage-step stage-step--' + (tone || 'muted');
-    }
     if (stateEl) {
-        stateEl.textContent = text;
+        stateEl.innerHTML = _renderStageStateBadge(tone, text);
     }
+    _renderContextStageFlow();
 }
 
 function _psSetBackendBrandIcon(element, backend) {
@@ -590,31 +698,31 @@ function _updateOverallStageBadge() {
     if (!badge) return;
     var s = _stageState;
     if (s.served === 'ready') {
-        badge.className = 'badge bg-success';
+        badge.className = _subtleBadgeClass('success');
         badge.textContent = 'Published & Served';
     } else if (s.served === 'serving') {
-        badge.className = 'badge bg-info text-dark';
+        badge.className = _subtleBadgeClass('info');
         badge.textContent = 'Serving…';
     } else if (s.served === 'failed') {
-        badge.className = 'badge bg-danger';
+        badge.className = _subtleBadgeClass('danger');
         badge.textContent = 'Serve Failed';
     } else if (s.publication === 'PUBLISHED') {
-        badge.className = 'badge bg-success';
+        badge.className = _subtleBadgeClass('success');
         badge.textContent = 'Published';
     } else if (s.publication === 'IN_REVIEW') {
-        badge.className = 'badge bg-warning text-dark';
+        badge.className = _subtleBadgeClass('warning');
         badge.textContent = 'In Review';
     } else if (s.prepare === 'ready') {
-        badge.className = 'badge bg-primary';
+        badge.className = _subtleBadgeClass('info');
         badge.textContent = 'Prepared (Draft)';
     } else if (s.design === 'ready') {
-        badge.className = 'badge bg-info text-dark';
+        badge.className = _subtleBadgeClass('info');
         badge.textContent = 'Ready to Prepare';
     } else if (s.design === 'incomplete') {
-        badge.className = 'badge bg-warning text-dark';
+        badge.className = _subtleBadgeClass('warning');
         badge.textContent = 'In Design';
     } else {
-        badge.className = 'badge bg-secondary';
+        badge.className = _subtleBadgeClass('secondary');
         badge.textContent = 'Draft';
     }
 }
@@ -660,7 +768,7 @@ async function loadStageVersions() {
         }
         var versions = Array.isArray(data.versions) ? data.versions : [];
         if (countBadge) {
-            countBadge.className = 'badge bg-secondary';
+            countBadge.className = _subtleBadgeClass('secondary') + ' stage-acc-badge';
             countBadge.textContent = String(versions.length);
         }
         if (!versions.length) {
@@ -703,7 +811,7 @@ async function loadStageVersions() {
         }
     } catch (e) {
         if (countBadge) {
-            countBadge.className = 'badge bg-secondary';
+            countBadge.className = _subtleBadgeClass('secondary') + ' stage-acc-badge';
             countBadge.textContent = '—';
         }
         if (content) {
@@ -826,22 +934,22 @@ async function loadStagePrepare(objectsPromise) {
 
         if (dataExists && viewExists !== false) {
             _stageState.prepare = 'ready';
-            if (badge) { badge.className = 'badge bg-success'; badge.textContent = 'Ready'; }
+            if (badge) { badge.className = _subtleBadgeClass('success') + ' stage-acc-badge'; badge.textContent = 'Ready'; }
             _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'success', isTable ? 'Delta ready' : 'View ready');
         } else if (viewExists === true || dataExists) {
             _stageState.prepare = 'partial';
-            if (badge) { badge.className = 'badge bg-warning text-dark'; badge.textContent = 'Partial'; }
+            if (badge) { badge.className = _subtleBadgeClass('warning') + ' stage-acc-badge'; badge.textContent = 'Partial'; }
             _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'warning', 'Partial');
         } else {
             _stageState.prepare = 'missing';
-            if (badge) { badge.className = 'badge bg-secondary'; badge.textContent = 'Not Prepared'; }
+            if (badge) { badge.className = _subtleBadgeClass('secondary') + ' stage-acc-badge'; badge.textContent = 'Not Prepared'; }
             _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'muted', 'Not prepared');
         }
     } catch (e) {
         if (listEl) {
             listEl.innerHTML = '<li class="small text-muted py-2">Could not check prepared objects.</li>';
         }
-        if (badge) { badge.className = 'badge bg-secondary'; badge.textContent = 'Unavailable'; }
+        if (badge) { badge.className = _subtleBadgeClass('secondary') + ' stage-acc-badge'; badge.textContent = 'Unavailable'; }
         _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'muted', 'Unavailable');
     } finally {
         _toggleBoxLoading('stagePrepareSpinner', 'stagePrepareContent', null, false);
@@ -882,31 +990,31 @@ async function loadStagePublished(objectsPromise) {
         _psSetBackendBrandIcon(iconEl, backend);
 
         var serveStatus = String(serve.status || '').toLowerCase();
-        var badgeClass = 'badge bg-secondary';
+        var badgeClass = _subtleBadgeClass('secondary') + ' stage-acc-badge';
         var badgeText = 'Not served';
         var stepTone = 'muted';
         var stepText = 'Not served';
 
         if (graphless) {
-            badgeClass = 'badge bg-secondary';
+            badgeClass = _subtleBadgeClass('secondary') + ' stage-acc-badge';
             badgeText = 'Ontology only';
             stepTone = 'muted';
             stepText = 'No backend';
             _stageState.served = 'none';
         } else if (serveStatus === 'ready') {
-            badgeClass = 'badge bg-success';
+            badgeClass = _subtleBadgeClass('success') + ' stage-acc-badge';
             badgeText = 'Ready';
             stepTone = 'success';
             stepText = _stageBackendLabel(backend);
             _stageState.served = 'ready';
         } else if (serveStatus === 'serving') {
-            badgeClass = 'badge bg-info text-dark';
+            badgeClass = _subtleBadgeClass('info') + ' stage-acc-badge';
             badgeText = 'Serving…';
             stepTone = 'info';
             stepText = 'Serving…';
             _stageState.served = 'serving';
         } else if (serveStatus === 'failed') {
-            badgeClass = 'badge bg-danger';
+            badgeClass = _subtleBadgeClass('danger') + ' stage-acc-badge';
             badgeText = 'Failed';
             stepTone = 'danger';
             stepText = 'Serve failed';
@@ -979,7 +1087,7 @@ async function loadStagePublished(objectsPromise) {
 
         if (content) content.innerHTML = html.join('');
     } catch (e) {
-        if (badge) { badge.className = 'badge bg-secondary'; badge.textContent = 'Unavailable'; }
+        if (badge) { badge.className = _subtleBadgeClass('secondary') + ' stage-acc-badge'; badge.textContent = 'Unavailable'; }
         if (content) {
             content.innerHTML = '<div class="small text-muted py-2">Could not check published graph status.</div>';
         }

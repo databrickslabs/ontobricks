@@ -1,0 +1,90 @@
+================================================================================
+2026-12-13 — Align Context General (Validation) Style with Review Workflow
+================================================================================
+
+Context
+-------
+Context → General (`/domain/?section=validation`) used older Bootstrap card
+chrome (0.5–0.65rem rounded boxes, `.card-header` bars, solid status badges,
+resting box-shadows, and gradient-filled `.stage-pipeline` steps), diverging
+from Context → Publication Workflow (`/domain/?section=review&tab=workflow`).
+Aligned the entire General section with Review → Workflow's flat `--db-*`
+card grammar and reused the shared Lifecycle flow components (`.review-flow`,
+`.review-stage`, `.review-arrow`) for the Context Stage workflow strip.
+
+Changes
+-------
+1. `src/front/templates/partials/domain/_domain_validation.html`:
+   - Rebuilt `#contextStagePipeline` on the shared Lifecycle markup
+     (`.review-flow`, `.review-stage`, `.review-stage-badge`,
+     `.review-stage-head`, `.review-stage-icon`, `.review-stage-label`,
+     `.review-stage-now`, `.review-stage-desc`, `.review-stage-foot`,
+     `.review-arrow`, `.review-arrow-label`).
+   - Replaced legacy `.card-header` strips on Ontology, Mapping, Context Stage,
+     and Missing Assignments cards with `.review-card` + `<h6 class="card-title">`.
+2. `src/front/static/domain/css/domain-validation.css`:
+   - Replaced hard-coded Bootstrap greys, 0.5–0.65rem radii, resting shadows,
+     and legacy `.stage-pipeline`/`.stage-step` gradients with flat `--db-*`
+     design tokens (`--db-border`, `--db-radius-card`, `--db-radius-control`,
+     `--db-status-*`) matching `.cursor/11-frontend-design.mdc` and
+     `domain-review.css`.
+   - Added mobile wrapping rules (`@media (max-width: 767.98px)`) for
+     `.stage-acc-head` so multi-button accordion headers wrap cleanly at 390px.
+3. `src/front/static/domain/css/domain-review.css`:
+   - Added `.review-stage.tone-danger` and `.review-stage-badge:empty` so error
+     and idle stages share the Lifecycle token contract.
+4. `src/front/static/domain/js/domain-validation.js`:
+   - Added `_renderContextStageFlow()` and `_subtleBadgeClass()` to drive
+     Lifecycle-style `is-done` / `is-current` / `is-todo` stage states, corner
+     badges, `you are here` indicators, active flow arrows, and subtle bordered
+     status badges across the section.
+5. `tests/units/front/test_validation_review_style_parity.py`:
+   - Added structural contract tests verifying Context Stage Lifecycle markup,
+     `.review-card` parity, flat `--db-*` CSS tokens, and JS stage-state hooks.
+
+Modified Files
+--------------
+- src/front/templates/partials/domain/_domain_validation.html
+- src/front/static/domain/css/domain-validation.css
+- src/front/static/domain/css/domain-review.css
+- src/front/static/domain/js/domain-validation.js
+- tests/units/front/test_validation_review_style_parity.py (new)
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"` → 13943 passed, 338 skipped, 9 deselected, 1 xfailed in 105.98s.
+- Browser-verified in headless Chromium at 1440×900 and 390×844 (0 overflow, 0 page/console errors).
+
+================================================================================
+2026-12-13 — Use Standard Bordered Status Badges in Context Stage Workflow
+================================================================================
+
+Context
+-------
+Status mentions (`Ready`, `Draft`, `Not served`, `View ready`, `Published`, etc.)
+in Context → General (`/domain/?section=validation`) now render with the
+standard OntoBricks bordered subtle badges (`badge border bg-*-subtle text-dark
+border-*` with leading status icons), matching `domain-review-serve.js` and
+`domain-versions.js`.
+
+Changes
+-------
+1. `src/front/static/domain/js/domain-validation.js`:
+   - Updated `_subtleBadgeClass()` to use the standard `border-*` + `text-dark`
+     subtle badge classes.
+   - Added `_stageStateBadgeIcon()` and `_renderStageStateBadge()` and updated
+     `_setStageStep()` to render stage status mentions as bordered badges with
+     status icons.
+2. `tests/units/front/test_validation_review_style_parity.py`:
+   - Extended `test_validation_js_drives_lifecycle_stage_states_and_arrows` to
+     assert `_renderStageStateBadge(` and the standard bordered badge class.
+
+Modified Files
+--------------
+- src/front/static/domain/js/domain-validation.js
+- tests/units/front/test_validation_review_style_parity.py
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"` → 13944 passed, 338 skipped, 9 deselected, 1 xfailed in 102.23s.
+- Browser-verified in headless Chromium at 1440×900.
