@@ -20,6 +20,7 @@ EVOLVE_JS = REPO_ROOT / "src/front/static/ontology/js/ontology-evolve.js"
 HOWTO_CSS = REPO_ROOT / "src/front/static/global/css/howto.css"
 INTELLIGENCE_CSS = REPO_ROOT / "src/front/static/intelligence/css/intelligence.css"
 BASE_HTML = REPO_ROOT / "src/front/templates/base.html"
+PERMISSIONS_CSS = REPO_ROOT / "src/front/static/global/css/permissions.css"
 
 pytestmark = pytest.mark.unit
 
@@ -97,3 +98,23 @@ def test_backend_note_explains_what_works_and_what_to_do():
         assert "check coverage and propose a fix" in text
         assert "Lakehouse (Delta)" in text
         assert not re.search(r"\balert\b", text)
+
+
+def test_evolve_form_controls_stay_accessible_on_published_versions():
+    """#evolve-section must stay interactive when body.read-only-version is set.
+
+    Evaluate reads a parent version of any status (including PUBLISHED and
+    IN-REVIEW) and never mutates it. Only Viewers stay locked out.
+    """
+    css = PERMISSIONS_CSS.read_text(encoding="utf-8")
+    for tag in ("input", "textarea", "select"):
+        match = re.search(
+            rf"body:is\(\.read-only-version[^\n]+{tag}:not\([^;]+\)",
+            css,
+        )
+        assert match is not None, f"missing read-only {tag} rule in permissions.css"
+        assert ":not(#evolve-section *)" in match.group(0), (
+            f"permissions.css must exempt #evolve-section {tag} elements on "
+            "published / read-only versions"
+        )
+    assert "body.role-viewer #evolve-section :is(input, textarea, select)" in css

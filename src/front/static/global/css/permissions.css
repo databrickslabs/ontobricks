@@ -319,9 +319,22 @@ body:is(.read-only-version, .role-viewer, .read-only-locked) .view-mode-hidden {
    Lakebase engine, base URI, etc.) that are entirely independent of any
    domain version's lifecycle status; its endpoints are never status-gated.
    Real mutations are still enforced server-side by ``PermissionMiddleware``. */
-body:is(.read-only-version, .role-viewer, .read-only-locked):not([data-page="digitaltwin"]):not([data-page="settings"]) input:not([type="search"]):not([id*="search"]):not([id*="filter"]):not([id*="query"]):not(#domainVersionSelect):not(.new-domain-field):not(.ob-confirm-check):not([data-collab]),
-body:is(.read-only-version, .role-viewer, .read-only-locked):not([data-page="digitaltwin"]):not([data-page="settings"]) textarea:not([data-rm-comment]):not(.new-domain-field):not([data-collab]),
-body:is(.read-only-version, .role-viewer, .read-only-locked):not([data-page="digitaltwin"]):not([data-page="settings"]) select:not(#domainVersionSelect):not(#switchVersionSelect):not(#loadDomainSelect):not(#loadVersionSelect):not(#auditVersionFilter):not(.new-domain-field):not([data-collab]) {
+body:is(.read-only-version, .role-viewer, .read-only-locked):not([data-page="digitaltwin"]):not([data-page="settings"]) input:not([type="search"]):not([id*="search"]):not([id*="filter"]):not([id*="query"]):not(#domainVersionSelect):not(.new-domain-field):not(.ob-confirm-check):not([data-collab]):not(#evolve-section *),
+body:is(.read-only-version, .role-viewer, .read-only-locked):not([data-page="digitaltwin"]):not([data-page="settings"]) textarea:not([data-rm-comment]):not(.new-domain-field):not([data-collab]):not(#evolve-section *),
+body:is(.read-only-version, .role-viewer, .read-only-locked):not([data-page="digitaltwin"]):not([data-page="settings"]) select:not(#domainVersionSelect):not(#switchVersionSelect):not(#loadDomainSelect):not(#loadVersionSelect):not(#auditVersionFilter):not(.new-domain-field):not([data-collab]):not(#evolve-section *) {
+    pointer-events: none !important;
+    background-color: #e9ecef !important;
+    opacity: 0.7 !important;
+    cursor: not-allowed !important;
+}
+
+/* --- Ontology › Evaluate (#evolve-section):
+   Evaluate reads a parent version of any status (including PUBLISHED and
+   IN-REVIEW) and never edits it — Accept creates a new DRAFT version.
+   Its form controls stay interactive for builders/admins on read-only
+   versions, while Viewers (blocked server-side by ``_builder_only``) still
+   see them disabled. */
+body.role-viewer #evolve-section :is(input, textarea, select) {
     pointer-events: none !important;
     background-color: #e9ecef !important;
     opacity: 0.7 !important;

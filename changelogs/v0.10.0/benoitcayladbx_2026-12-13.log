@@ -585,3 +585,43 @@ Test Results
   source, explorer simulation select): 73 passed.
 - Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13946 passed,
   338 skipped, 9 deselected, 1 xfailed.
+
+================================================================================
+2026-12-13 — Keep Ontology → Evaluate Accessible on Published Contexts
+================================================================================
+
+Context
+-------
+`/ontology/?section=evolve` (Ontology → Evaluate) reads a parent version of any
+status (including PUBLISHED and IN-REVIEW) without mutating it, and its backend
+router (`/evolution`) already sits outside the version status gate. However, the
+generic read-only form lockdown in `permissions.css` disabled all `input`,
+`textarea`, and `select` elements on non-DRAFT versions (`body.read-only-version`),
+blocking Evaluate inputs (`#evoQuestion`, `#evoIntent`, `#evoExpected`,
+`#evoGoldTable`, `#evoGoldQuestion`, `#evoChecksInput`, and dynamically rendered
+alternative radios).
+
+Changes
+-------
+1. `src/front/static/global/css/permissions.css`:
+   - Added `:not(#evolve-section *)` to the generic read-only `input`,
+     `textarea`, and `select` lockdown selectors so Evaluate stays interactive
+     for builders/admins on published / read-only versions.
+   - Added `body.role-viewer #evolve-section :is(input, textarea, select)` so
+     Viewers (blocked server-side by `_builder_only`) still see Evaluate form
+     controls disabled.
+2. `tests/units/front/test_ontology_evolve_page.py`:
+   - Added `test_evolve_form_controls_stay_accessible_on_published_versions` to
+     lock in the `permissions.css` exemption and Viewer-only gate.
+
+Modified Files
+--------------
+- src/front/static/global/css/permissions.css
+- tests/units/front/test_ontology_evolve_page.py
+
+Test Results
+------------
+- Targeted suite (`test_ontology_evolve_page.py`, `test_switch_domain_modal.py`,
+  `test_view_mode_write_gates.py`): 26 passed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13950 passed,
+  338 skipped, 9 deselected, 1 xfailed.
