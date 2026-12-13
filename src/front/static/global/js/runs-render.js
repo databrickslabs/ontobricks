@@ -510,6 +510,121 @@ window.RunsRender = (function () {
         return html;
     }
 
+    function serveRunDetailsHtml(ev) {
+        const event = ev || {};
+        const meta = (event.meta && typeof event.meta === 'object') ? event.meta : {};
+        const serve = (meta.serve && typeof meta.serve === 'object') ? meta.serve : {};
+        const rules = (serve.rules && typeof serve.rules === 'object') ? serve.rules : {};
+        const isFailed = /^Serve to .+ failed:/i.test(String(event.comment || ''));
+        const statusBadge = isFailed
+            ? '<span class="badge bg-danger">Failed</span>'
+            : (event.action === 'published'
+                ? '<span class="badge bg-success">Published</span>'
+                : '<span class="badge bg-info text-dark">Serve refreshed</span>');
+        const backend = serve.backend || meta.serve_backend || '—';
+        const mode = serve.mode || serve.materialization || '';
+        const backendLabel = mode ? (backend + ' (' + mode + ')') : backend;
+        const dash = '<span class="text-muted">&mdash;</span>';
+
+        let html = '<div class="row g-2 mb-3">';
+        html += kv('Status', statusBadge);
+        if (event.version) html += kv('Version', versionBadge(event.version));
+        html += kv('When', fmtTs(event.created_at));
+        html += kv('By', esc(event.actor || '—'));
+        html += kv('Duration', serve.duration_s ? esc(fmtDuration(serve.duration_s)) : dash);
+        html += kv('Backend', esc(backendLabel));
+        html += kv('Triples Loaded', typeof serve.triple_count === 'number' ? num(serve.triple_count) : dash);
+        html += kv('Inferred', rules.rules_selected ? ('+' + num(rules.inferred_count || 0)) : dash);
+        html += kv('Removed', rules.rules_selected ? ('-' + num(rules.removed_count || 0)) : dash);
+        html += kv(
+            'Search Cache',
+            typeof serve.companions_rebuilt === 'boolean'
+                ? (serve.companions_rebuilt
+                    ? '<span class="badge bg-success-subtle text-success-emphasis">Rebuilt</span>'
+                    : '<span class="badge bg-secondary-subtle text-secondary-emphasis">Skipped</span>')
+                : dash
+        );
+        html += kv('Graph Name', esc(serve.graph_name || '—'));
+        html += kv('Task ID', '<span class="font-monospace small">' + esc(serve.task_id || '—') + '</span>');
+        html += '</div>';
+
+        if (event.comment) {
+            html += '<div class="alert ' + (isFailed ? 'alert-danger' : 'alert-light border') + ' small mb-3">'
+                + '<i class="bi bi-' + (isFailed ? 'exclamation-octagon' : 'chat-left-text') + ' me-1"></i>'
+                + esc(event.comment) + '</div>';
+        }
+
+        if (Array.isArray(rules.errors) && rules.errors.length) {
+            html += '<div class="alert alert-warning small mb-3">'
+                + '<i class="bi bi-exclamation-triangle me-1"></i><strong>Business rule warnings:</strong> '
+                + esc(rules.errors.join('; ')) + '</div>';
+        }
+
+        const steps = Array.isArray(serve.steps) ? serve.steps : [];
+        if (steps.length) {
+            html += '<h6 class="mt-2 mb-2"><i class="bi bi-list-check me-1"></i>Step Results</h6>';
+            html += '<div class="table-responsive mb-3"><table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">'
+                + '<thead><tr>'
+                + '<th>Step</th><th>Status</th><th class="text-end">Duration</th><th>Details</th>'
+                + '</tr></thead><tbody>';
+            steps.forEach(function (st) {
+                const stStatus = String(st.status || 'completed').toLowerCase();
+                const stCls = stStatus === 'failed'
+                    ? 'bg-danger'
+                    : (stStatus === 'skipped' ? 'bg-secondary' : 'bg-success');
+                html += '<tr>'
+                    + '<td class="fw-medium">' + esc(st.description || st.name || '—') + '</td>'
+                    + '<td><span class="badge ' + stCls + '">' + esc(stStatus) + '</span></td>'
+                    + '<td class="text-end text-nowrap">' + esc(fmtDuration(st.duration_s)) + '</td>'
+                    + '<td class="text-muted">' + esc(st.message || '—') + '</td>'
+                    + '</tr>';
+            });
+            html += '</tbody></table></div>';
+        }
+
+        const ruleDetails = Array.isArray(rules.details) ? rules.details : [];
+        if (ruleDetails.length) {
+            html += '<h6 class="mt-2 mb-2"><i class="bi bi-lightning-charge me-1"></i>Business Rules ('
+                + esc(ruleDetails.length) + ')</h6>';
+            html += '<div class="table-responsive mb-2"><table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">'
+                + '<thead><tr>'
+                + '<th>Rule</th><th>Type</th><th class="text-end">Inferred</th><th class="text-end">Removed</th>'
+                + '<th class="text-end">Duration</th><th>Status</th>'
+                + '</tr></thead><tbody>';
+            ruleDetails.forEach(function (r) {
+                const isErr = String(r.status || '').toLowerCase() === 'error';
+                const typeLabel = r.type === 'sparql' ? 'Complex' : 'Simple';
+                const typeCls = r.type === 'sparql'
+                    ? 'bg-info-subtle text-info-emphasis'
+                    : 'bg-primary-subtle text-primary-emphasis';
+                const statusHtml = isErr
+                    ? '<span class="badge bg-danger" title="' + esc(r.error || '') + '">Error</span>'
+                    : '<span class="badge bg-success-subtle text-success-emphasis">OK</span>';
+                html += '<tr>'
+                    + '<td class="fw-medium">' + esc(r.name || 'unnamed')
+                    + (isErr && r.error ? '<div class="text-danger small mt-1">' + esc(r.error) + '</div>' : '')
+                    + '</td>'
+                    + '<td><span class="badge ' + typeCls + '">' + typeLabel + '</span></td>'
+                    + '<td class="text-end">' + num(r.inferred || 0) + '</td>'
+                    + '<td class="text-end">' + num(r.removed || 0) + '</td>'
+                    + '<td class="text-end text-nowrap">' + esc(fmtDuration(r.duration_s)) + '</td>'
+                    + '<td>' + statusHtml + '</td>'
+                    + '</tr>';
+            });
+            html += '</tbody></table></div>';
+        } else if (typeof rules.rules_selected === 'number') {
+            html += '<h6 class="mt-2 mb-2"><i class="bi bi-lightning-charge me-1"></i>Business Rules</h6>';
+            html += '<p class="text-muted small mb-2">'
+                + (rules.rules_selected > 0
+                    ? esc(rules.rules_selected) + ' rule(s) applied (+' + num(rules.inferred_count || 0)
+                      + ' inferred, -' + num(rules.removed_count || 0) + ' removed).'
+                    : 'No business rules applied.')
+                + '</p>';
+        }
+
+        return html;
+    }
+
     return {
         esc: esc,
         fmtTs: fmtTs,
@@ -535,6 +650,7 @@ window.RunsRender = (function () {
         analyticsRunDetailsHtml: analyticsRunDetailsHtml,
         communityRunDetailsHtml: communityRunDetailsHtml,
         patternRunDetailsHtml: patternRunDetailsHtml,
-        simulationRunDetailsHtml: simulationRunDetailsHtml
+        simulationRunDetailsHtml: simulationRunDetailsHtml,
+        serveRunDetailsHtml: serveRunDetailsHtml
     };
 })();

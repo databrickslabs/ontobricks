@@ -218,7 +218,10 @@
         if (action === 'published') return true;
         const meta = asMeta(e.meta);
         if (action === 'reopened' && meta.source === 'superseded') return true;
-        if (action === 'commented' && /^Serve to .+ failed:/i.test(String(e.comment || ''))) {
+        if (action === 'commented' && (
+            meta.serve
+            || /^Serve (to .+ failed:|refreshed)/i.test(String(e.comment || ''))
+        )) {
             return true;
         }
         return false;
@@ -280,16 +283,28 @@
         fillPane('auditReviewBody', reviews.length
             ? '<div class="audit-timeline">' + reviews.map((it) => reviewItem(it.raw)).join('') + '</div>'
             : emptyState());
+        const pubEvents = [];
         fillPane('auditPublicationBody', publications.length
-            ? '<div class="audit-timeline">' + publications.map((it) => (
-                it.kind === 'prepare' ? prepareItem(it.raw, it.idx) : reviewItem(it.raw)
-            )).join('') + '</div>'
+            ? '<div class="audit-timeline">' + publications.map((it) => {
+                if (it.kind === 'prepare') return prepareItem(it.raw, it.idx);
+                const pubIdx = pubEvents.length;
+                pubEvents.push(it.raw);
+                return publicationEventItem(it.raw, pubIdx);
+            }).join('') + '</div>'
             : emptyState());
         document.getElementById('auditPublicationBody')?.querySelectorAll('button[data-run-idx]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const run = _cache.runs[Number(btn.dataset.runIdx)];
                 if (typeof window.showRunDetailsObj === 'function') {
                     window.showRunDetailsObj(run);
+                }
+            });
+        });
+        document.getElementById('auditPublicationBody')?.querySelectorAll('button[data-pub-idx]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const ev = pubEvents[Number(btn.dataset.pubIdx)];
+                if (ev && typeof window.showServeDetailsObj === 'function') {
+                    window.showServeDetailsObj(ev);
                 }
             });
         });
@@ -303,6 +318,53 @@
             '<div class="audit-marker ' + markerCls + '"' + aria + '>' +
             '<i class="bi bi-' + icon + '" aria-hidden="true"></i></div>' +
             '<div class="audit-content">' + inner + '</div></div>';
+    }
+
+    function publicationEventItem(e, pubIdx) {
+        const m = asMeta(e.meta);
+        const serve = (m.serve && typeof m.serve === 'object') ? m.serve : null;
+        if (!serve) return reviewItem(e);
+
+        const isRefresh = e.action !== 'published';
+        const label = isRefresh ? 'Serve refreshed' : 'Published';
+        const icon = isRefresh ? 'arrow-repeat' : 'broadcast';
+        const cls = isRefresh ? 'text-info' : 'text-success';
+        const transition = (e.from_status && e.to_status)
+            ? '<span class="audit-chip">' + esc(e.from_status) + ' &rarr; ' + esc(e.to_status) + '</span>'
+            : '';
+        const ver = e.version ? '<span class="badge bg-secondary ms-1">v' + esc(e.version) + '</span>' : '';
+
+        const bits = [];
+        const backend = serve.backend || m.serve_backend || '';
+        if (backend) bits.push(esc(backend + (serve.mode ? ' (' + serve.mode + ')' : '')));
+        if (typeof serve.triple_count === 'number') {
+            bits.push(esc(Number(serve.triple_count).toLocaleString()) + ' triples');
+        }
+        const rules = (serve.rules && typeof serve.rules === 'object') ? serve.rules : null;
+        if (rules && Number(rules.rules_selected || 0) > 0) {
+            bits.push(
+                esc(rules.rules_selected) + ' rule(s): +' +
+                esc(Number(rules.inferred_count || 0).toLocaleString()) + ' inferred, -' +
+                esc(Number(rules.removed_count || 0).toLocaleString()) + ' removed'
+            );
+        }
+        const dur = fmtDuration(serve.duration_s);
+        if (dur) bits.push(dur);
+        if (e.actor) bits.push(esc(e.actor));
+        const metaLine = bits.length ? '<div class="audit-meta">' + bits.join(' &middot; ') + '</div>' : '';
+
+        const comment = e.comment
+            ? '<div class="audit-comment oc-md">' + renderMarkdown(e.comment) + '</div>'
+            : '';
+        const detailsBtn = '<button type="button" class="btn btn-sm btn-outline-primary audit-details" ' +
+            'data-pub-idx="' + pubIdx + '" title="View publication details">' +
+            '<i class="bi bi-eye"></i></button>';
+        const head = '<div class="audit-head">' +
+            '<span class="audit-title ' + cls + '">' + esc(label) + '</span>' +
+            ver + transition +
+            '<span class="audit-time">' + fmtTime(e.created_at) + '</span>' +
+            detailsBtn + '</div>';
+        return node('audit-marker-review', icon, head + metaLine + comment, label);
     }
 
     function reviewItem(e) {

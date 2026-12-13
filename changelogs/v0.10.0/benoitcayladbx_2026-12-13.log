@@ -1,4 +1,439 @@
 ================================================================================
+2026-12-13 — Replace Served Overrides Push with Selected Business Rules on Serve
+================================================================================
+
+Context
+-------
+Previously, publishing a version projected the Lakehouse ``…_overrides`` layer
+(manual and derived overrides from Prepare) into the published serving backend.
+Now, Prepare overrides are no longer pushed to the published backend; instead,
+builders select which ontology business rules (Simple IF-THEN and Complex
+SPARQL) to execute directly on the loaded serving backend in a dedicated Serve
+step running right before search companion/cache rebuilds.
+
+Changes
+-------
+1. `src/back/core/graphdb/delta/materialize.py` & `src/back/core/graphdb/delta/Builder.py`:
+   - Simplified `build_served_ctas_sql` / `materialize_served` to project mapped
+     triples (`…_data`) only, with all rows tagged `origin = 'asserted'` and no
+     `…_overrides` merge.
+   - Added `Builder.clear_overrides()` to clear stale overrides on Lakehouse
+     in-place Serve before applying selected rules.
+2. `src/back/core/graphdb/lakebase/ServeOps.py`:
+   - Added `clear_served_overrides(name)` to drop any stale Postgres
+     `__overrides` companion before applying serve business rules (preventing
+     stale inferences from reappearing on Refresh serve).
+3. `src/back/core/graphdb/serve_config.py`:
+   - Added `validate_serve_business_rules`, `serve_business_rules`, and
+     `has_serve_business_rules` for optional `serve_config.business_rules`
+     (`{"if_then": [...], "sparql": [...]}`), preserved across normalization
+     and backend updates and rejected on ontology-only (`none`) backends.
+4. `src/back/core/graphdb/serve/_rules.py`, `serve_steps.py`, `ServeContext.py`,
+   `ServePipeline.py`, `LakebaseServeTarget.py`, `Neo4jServeTarget.py`:
+   - Added `STEP_RULES` (`rules`) right before `STEP_COMPANIONS` (and at the
+     end for Neo4j).
+   - Added `apply_serve_rules(ctx)` to execute only the selected Simple
+     (IF-THEN) and Complex (SPARQL) rules directly against `ctx.store`
+     (skipping SQL-only SPARQL rules on Neo4j, stamping `derived=True` on
+     Neo4j, and writing `origin='reasoning'` on SQL backends).
+5. `src/back/objects/registry/ServeRun.py`, `collab/ServePublication.py`,
+   `collab/ReviewService.py`, `schedule/serve_refresh.py`,
+   `src/api/routers/internal/review.py`:
+   - Threaded `business_rules` through `Publish`, manual `Refresh serve`, and
+     scheduled `serve_refresh`.
+   - Exposed `available_business_rules` and `can_edit_serve_rules` in
+     `GET /review/{folder}/{version}`.
+   - Added `POST /review/{folder}/{version}/serve-rules` so builders can update
+     the rule selection in DRAFT, IN-REVIEW, and PUBLISHED (before Refresh
+     serve).
+   - Updated `ServePublication.needs_serve_run` so virtual cache-less Lakehouse
+     versions with selected rules run an async Serve.
+6. `src/front/templates/partials/domain/_domain_review.html`,
+   `src/front/static/domain/js/domain-review.js`,
+   `src/front/static/domain/js/domain-review-serve.js`,
+   `src/front/static/domain/css/domain-review.css`:
+   - Replaced the old `#reviewOverridesSlot` summary in the Workflow Serve card
+     with `#reviewServeRulesSlot`, a per-rule checklist (Simple + Complex) with
+     Select all / Clear, Neo4j SQL-only notice for Complex rules, auto-save on
+     toggle, and forwarding on Publish / Refresh serve.
+7. Tests:
+   - Updated `tests/units/graphdb/delta/test_materialize_served.py`,
+     `tests/units/graphdb/serve/test_serve_steps.py`,
+     `tests/units/graphdb/serve/test_serve_pipeline.py`,
+     `tests/units/graphdb/test_serve_config.py`,
+     `tests/units/registry/test_serve_publication.py`, and
+     `tests/units/front/test_purge_inferences_ui.py` with full coverage of the
+     new behavior.
+
+Modified Files
+--------------
+- src/back/core/graphdb/delta/materialize.py
+- src/back/core/graphdb/delta/Builder.py
+- src/back/core/graphdb/lakebase/ServeOps.py
+- src/back/core/graphdb/serve_config.py
+- src/back/core/graphdb/serve/_rules.py (new)
+- src/back/core/graphdb/serve/serve_steps.py
+- src/back/core/graphdb/serve/ServeContext.py
+- src/back/core/graphdb/serve/ServePipeline.py
+- src/back/core/graphdb/serve/LakebaseServeTarget.py
+- src/back/core/graphdb/serve/Neo4jServeTarget.py
+- src/back/objects/registry/ServeRun.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/registry/collab/ReviewService.py
+- src/back/objects/registry/schedule/serve_refresh.py
+- src/api/routers/internal/review.py
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/css/domain-review.css
+- tests/units/graphdb/delta/test_materialize_served.py
+- tests/units/graphdb/serve/test_serve_steps.py
+- tests/units/graphdb/serve/test_serve_pipeline.py
+- tests/units/graphdb/test_serve_config.py
+- tests/units/registry/test_serve_publication.py
+- tests/units/front/test_purge_inferences_ui.py
+
+Test Results
+------------
+- Targeted suite (141 tests, including `test_size_budget.py`): 141 passed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13,941 passed,
+  338 skipped, 9 deselected, 1 xfailed; 1 pre-existing unrelated failure in
+  `tests/units/front/test_validation_review_style_parity.py::test_validation_js_drives_lifecycle_stage_states_and_arrows`
+  (untouched `domain-validation.js`).
+
+================================================================================
+2026-12-13 — Fix Ontology -> Business Rules Deep Link in Serve Card
+================================================================================
+
+Context
+-------
+The empty-state link in the Serve card's business rules selector pointed to
+`/ontology/?section=businessrules` instead of `/ontology/?section=if-then`.
+
+Changes
+-------
+1. `src/front/static/domain/js/domain-review-serve.js`:
+   - Updated the link href to `/ontology/?section=if-then` (matching
+     `menu_config.json`).
+
+Modified Files
+--------------
+- src/front/static/domain/js/domain-review-serve.js
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/front/test_review_serve_card_contract.py tests/units/front/test_purge_inferences_ui.py`: passed.
+
+================================================================================
+2026-12-13 — Overlay Unsaved Draft Business Rules & Legacy swrl_rules in Review
+================================================================================
+
+Context
+-------
+`GET /review/{folder}/{version}` read `available_business_rules` only from the
+saved registry document's `ontology.if_then_rules` / `ontology.sparql_rules`,
+missing unsaved local DRAFT rules in the active session as well as legacy
+`swrl_rules` / top-level rule keys.
+
+Changes
+-------
+1. `src/back/objects/registry/collab/ServePublication.py` & `ReviewService.py`:
+   - Updated `_available_business_rules` to read via `read_if_then_rules`
+     (supporting `swrl_rules` and top-level keys) and overlay the active
+     session's `if_then_rules` / `sparql_rules` when viewing the loaded DRAFT
+     version.
+2. `tests/units/registry/test_serve_publication.py`:
+   - Added regression test for legacy `swrl_rules` and unsaved DRAFT session
+     rule overlay.
+
+Modified Files
+--------------
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/registry/collab/ReviewService.py
+- tests/units/registry/test_serve_publication.py
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/registry/test_serve_publication.py tests/units/architecture/test_size_budget.py`: 46 passed.
+
+================================================================================
+2026-12-13 — Make Serve Business Rules List Read-Only with Ontology Link
+================================================================================
+
+Context
+-------
+On the Publication Workflow page, the Business Rules section should be a
+read-only list of all enabled Simple and Complex rules that will be applied on
+Serve, with a direct link to Ontology -> Business Rules (`/ontology/?section=if-then`)
+always visible.
+
+Changes
+-------
+1. `src/front/static/domain/js/domain-review-serve.js` & `domain-review.js`:
+   - Replaced checkboxes / Select all / Clear controls with a read-only list of
+     enabled Simple and Complex rules and an always-visible link to
+     `/ontology/?section=if-then`.
+2. `src/back/core/graphdb/serve/_rules.py`:
+   - When no explicit subset is configured in `ctx.business_rules`,
+     automatically run all enabled `if_then_rules` and `sparql_rules` defined
+     on the domain.
+3. `tests/units/front/test_purge_inferences_ui.py`:
+   - Updated UI contract test for the read-only rules list and link.
+
+Modified Files
+--------------
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/js/domain-review.js
+- src/back/core/graphdb/serve/_rules.py
+- tests/units/front/test_purge_inferences_ui.py
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/graphdb/serve/test_serve_pipeline.py tests/units/registry/test_serve_publication.py tests/units/front/test_purge_inferences_ui.py tests/units/front/test_review_serve_card_contract.py`: passed.
+
+================================================================================
+2026-12-13 — Fix Versioned Registry Document Lookup for Business Rules in Review
+================================================================================
+
+Context
+-------
+`Catalog.read_version` returns versioned documents shaped as
+`data["versions"][version]["ontology"]`, whereas `_available_business_rules`
+only checked top-level `data["ontology"]`. As a result, business rules vanished
+in IN-REVIEW and PUBLISHED states (where the DRAFT session overlay does not
+run).
+
+Changes
+-------
+1. `src/back/objects/registry/collab/ServePublication.py`:
+   - Resolved the ontology slice via `version_document_slice(doc["versions"], version)`
+     with fallback to `doc["ontology"]`, reading both `if_then_rules` and
+     `sparql_rules`.
+2. `tests/units/registry/test_serve_publication.py`:
+   - Added regression test for versioned registry documents in `IN-REVIEW`
+     status containing both Simple and Complex rules.
+
+Modified Files
+--------------
+- src/back/objects/registry/collab/ServePublication.py
+- tests/units/registry/test_serve_publication.py
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/registry/test_serve_publication.py tests/units/architecture/test_size_budget.py`: 47 passed.
+
+================================================================================
+2026-12-13 — Fix Published Graph Stage Status Check in domain-validation.js
+================================================================================
+
+Context
+-------
+On `/domain/?section=validation`, the Published Graph stage card checked
+`serveStatus === 'ready'` while the backend returns `serve.status = 'online'`
+(`SERVE_ONLINE`), causing online served graphs to display "Not served".
+
+Changes
+-------
+1. `src/front/static/domain/js/domain-validation.js`:
+   - Accept `serveStatus === 'online' || serveStatus === 'ready'` and show
+     the `Online` badge + backend label.
+
+Modified Files
+--------------
+- src/front/static/domain/js/domain-validation.js
+
+Test Results
+------------
+- Verified against `GET /review/finance/1` (`serve.status: "online"`).
+
+================================================================================
+2026-12-13 — Resolve Virtual Entities When Applying Serve Business Rules
+================================================================================
+
+Context
+-------
+When serving a context that references virtual entities (e.g. `finance` v1
+referencing `Contract` and `Customer` from `masterontology` v1) to an external
+backend (Lakebase / Neo4j), evaluating business rules directly on the external
+store produced 0 inferences/removals because external backends do not hold
+other contexts' virtual entity attributes and `rule_ontology` was not passed
+to `ReasoningService`.
+
+Changes
+-------
+1. `src/back/core/graphdb/serve/_rules.py`:
+   - Resolved `rule_ontology` via `VirtualEntityService.rule_ontology(ctx.domain, ctx.settings)`.
+   - Added `_CleanLakehouseRuleStore` (read-only Spark SQL over
+     `…_data UNION ALL …_virtual`, excluding `…_overrides`) so contexts with
+     virtual entities evaluate their business rules against clean mapped data +
+     live virtual entities and materialize the inferred/removed triples directly
+     onto the loaded serving backend (`ctx.store`) before companions rebuild.
+2. `tests/units/graphdb/serve/test_serve_pipeline.py`:
+   - Added unit test verifying virtual-entity rule evaluation on
+     `_CleanLakehouseRuleStore` and materialization onto Lakebase.
+
+Modified Files
+--------------
+- src/back/core/graphdb/serve/_rules.py
+- tests/units/graphdb/serve/test_serve_pipeline.py
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/graphdb/serve/test_serve_pipeline.py tests/units/graphdb/serve/test_serve_steps.py tests/units/registry/test_serve_publication.py`: passed.
+
+================================================================================
+2026-12-13 — Report Serve Inference Counts in Progress Log and Audit Trail
+================================================================================
+
+Context
+-------
+During Publish and Refresh serve, users should see the exact count of inferred
+and removed triples produced by the business rules step both in the live task
+progress log and persisted/displayed in the Publication Audit Trail.
+
+Changes
+-------
+1. `src/back/core/graphdb/serve/_rules.py`:
+   - Report the completed rules summary (`Applied N business rule(s): +X inferred, -Y removed`)
+     to `ctx.report(..., step=STEP_RULES)` so it appears in the live Serve step log.
+2. `src/back/objects/registry/collab/ServePublication.py`:
+   - Added `on_success` audit event recording on `refresh()` with
+     `meta={"serve_backend": ..., "serve": result}` and a readable summary.
+3. `src/front/static/domain/js/domain-review.js`:
+   - Added `timelineServeMeta(meta)` in `timelineItem(e)` to render badges for
+     backend/mode, triple count, business rules applied (+inferred / -removed),
+     and search cache rebuild status in the Audit tab.
+
+Modified Files
+--------------
+- src/back/core/graphdb/serve/_rules.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/front/static/domain/js/domain-review.js
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/graphdb/serve/test_serve_pipeline.py tests/units/registry/test_serve_publication.py tests/units/front/test_purge_inferences_ui.py tests/units/front/test_review_serve_card_contract.py`: passed.
+
+================================================================================
+2026-12-13 — Optimize Serve Business Rule Evaluation and Materialization Speed
+================================================================================
+
+Context
+-------
+Executing business rules during Serve was significantly slower than in the
+Playground because (1) Lakebase Serve evaluated rule queries on Postgres (which
+lacks a `(predicate, object)` index) whenever there were no virtual entities,
+(2) all rules ran sequentially, and (3) inferred/removed triples were written in
+small 2,000-row batches with per-batch override layout checks on Lakebase.
+
+Changes
+-------
+1. `src/back/core/graphdb/serve/_rules.py`:
+   - Updated `_CleanLakehouseRuleStore` to query `…_data` directly when no
+     virtual entities exist, and `(…_data UNION ALL …_virtual)` only when
+     virtual entities are present.
+   - Updated `_resolve_eval_store()` to always evaluate rules via the Databricks
+     SQL Warehouse whenever `ctx.client` and `…_data` are available (for both
+     Lakebase and Lakehouse), then materialize results onto `ctx.store`.
+   - Raised write batch sizes for Serve rule materialization (`20,000` on
+     Lakebase, `10,000` on Lakehouse).
+   - Split `apply_serve_rules()` into `_clear_lakebase_overrides()`,
+     `_select_rule_names()` and `_summarize_serve_rules()` to stay within the
+     100-line function budget.
+2. `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py`:
+   - Added `_execute_rules_parallel()` (up to 6 concurrent workers) for
+     read-only rule runs (`materialize=False`, `len(enabled_rules) > 1`),
+     transpiling and building SQL on the main thread and folding rows back in
+     original rule order. Split into prepare / run / fold helpers, and the
+     sequential path into `_execute_rules_sequential()`, to stay within the
+     100-line function budget.
+3. `src/back/core/reasoning/rules/SPARQLRuleEngine.py`:
+   - Parallelized independent `CONSTRUCT` rules (up to 6 workers) after
+     sequential removal rules complete, preserving deterministic merge order.
+   - rdflib's SPARQL parser (pyparsing) is not thread-safe: compiling two
+     queries at once corrupted both parses. The compile step is now serialised
+     by `_PARSE_LOCK`; the SQL itself still runs concurrently.
+   - Split `execute_rules()` into `_run_one()`, `_settle()` and
+     `_run_constructs_parallel()` helpers (one code path for both the sequential
+     and the parallel runs, within the 100-line function budget).
+4. `tests/units/graphdb/serve/test_serve_pipeline.py`:
+   - Added unit test covering Lakebase Serve without virtual entities evaluating
+     directly on Lakehouse `…_data` and writing with `batch_size=20_000`.
+5. `tests/units/reasoning/test_parallel_rule_execution.py` (new):
+   - Running several SPARQL CONSTRUCT rules (plus a failing one) and several
+     SHACL rules together must give the same per-rule details (order, status,
+     counts) as running each rule alone. The SPARQL case repeats the run to
+     catch the parser race.
+Modified Files
+--------------
+- src/back/core/graphdb/serve/_rules.py
+- src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py
+- src/back/core/reasoning/rules/SPARQLRuleEngine.py
+- tests/units/graphdb/serve/test_serve_pipeline.py
+- tests/units/reasoning/test_parallel_rule_execution.py
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/graphdb/ tests/units/reasoning/`: 1338 passed (before the new test module).
+- `uv run --frozen pytest -q -m "not scenario"` → 13949 passed, 338 skipped, 9 deselected, 1 xfailed.
+
+================================================================================
+2026-12-13 — Full Publication Details Modal in Audit Trail (Steps & Per-Rule Breakdown)
+================================================================================
+
+Context
+-------
+Users need to inspect the complete publication breakdown in the Audit Trail
+(triples loaded, duration, per-step results and durations, and per-business-rule
+inferred/removed counts and statuses), matching the existing Prepare Run Details
+modal UX.
+
+Changes
+-------
+1. `src/back/core/graphdb/serve/ServeContext.py`, `ServePipeline.py`,
+   `LakebaseServeTarget.py`, `src/back/objects/registry/ServeRun.py`:
+   - Tracked per-step status, duration, and final message inside `ServeContext`
+     (`step_records`, `finalize_steps()`).
+   - Included `steps`, `duration_s`, `graph_name`, `triple_count` (across
+     Lakehouse, Lakebase managed/app_managed, and Neo4j), and `task_id` in the
+     Serve result payload stored in audit event metadata.
+2. `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py`,
+   `SPARQLRuleEngine.py`, `ReasoningService.py`,
+   `src/back/core/graphdb/serve/_rules.py`:
+   - Recorded per-rule `rule_details` (`name`, `type`, `inferred`, `removed`,
+     `duration_s`, `status`, `error`) and surfaced them under `rules.details`.
+3. `src/front/static/global/js/runs-render.js`, `domain-runs.js`,
+   `domain-audit.js`, `domain-review.js`:
+   - Added `RunsRender.serveRunDetailsHtml(event)` and `window.showServeDetailsObj(event)`
+     to render the full Publication Details modal (summary KPIs, Step Results
+     table, Business Rules breakdown table, warnings/errors).
+   - Added the eye-button (`View publication details`) and inline summary line
+     to Publication & Serve Refresh items in both Context → Audit Trail →
+     Publication and Publication Workflow → Audit.
+   - The Step Results and Business Rules tables use the Work-List table
+     markup (`table table-hover align-middle ob-runs-table`), as required by the
+     Work-List style contract (no `table-sm` / `table-bordered` / `table-light`).
+
+Modified Files
+--------------
+- src/back/core/graphdb/serve/ServeContext.py
+- src/back/core/graphdb/serve/ServePipeline.py
+- src/back/core/graphdb/serve/LakebaseServeTarget.py
+- src/back/core/graphdb/serve/_rules.py
+- src/back/objects/registry/ServeRun.py
+- src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py
+- src/back/core/reasoning/rules/SPARQLRuleEngine.py
+- src/back/core/reasoning/ReasoningService.py
+- src/front/static/global/js/runs-render.js
+- src/front/static/domain/js/domain-runs.js
+- src/front/static/domain/js/domain-audit.js
+- src/front/static/domain/js/domain-review.js
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/graphdb/serve/ tests/units/reasoning/ tests/units/registry/test_serve_publication.py tests/units/front/test_review_serve_card_contract.py`: 307 passed.
+
+================================================================================
 2026-12-13 — Align Context General (Validation) Style with Review Workflow
 ================================================================================
 
@@ -88,3 +523,65 @@ Test Results
 ------------
 - `uv run --frozen pytest -q -m "not scenario"` → 13944 passed, 338 skipped, 9 deselected, 1 xfailed in 102.23s.
 - Browser-verified in headless Chromium at 1440×900.
+
+================================================================================
+2026-12-13 — Rename "Certified Graph" to "Overridden Graph" in Playground
+================================================================================
+
+Context
+-------
+In the Playground (Explorer, Query, Chat graph source picker and Intelligence
+Simulation Compare / Scenarios), the graph label "Certified Graph" is renamed
+to "Overridden Graph" everywhere it appears in the UI, docs and tests. The
+underlying behaviour (mapped data + user edits + derived triples) is unchanged,
+and the JSON key ``certified`` returned by the graph stats endpoint is kept as-is
+to avoid breaking API consumers.
+
+Changes
+-------
+1. `src/front/static/query/js/query-sigmagraph.js`:
+   - Graph source option label `Certified Graph` -> `Overridden Graph`.
+2. `src/front/static/query/js/query-graph-source.js`:
+   - Option labels (live options + published-version fallback) and the doc
+     comment renamed to `Overridden Graph`.
+3. `src/front/static/query/css/query-sigmagraph.css`:
+   - Comment wording aligned (`overridden serve graph`).
+4. `src/front/templates/partials/dtwin/_kg_graph_source.html`:
+   - Graph picker default option label renamed.
+5. `src/front/templates/partials/intelligence/_sim_compare.html`:
+   - Compare graph option and overlay title renamed.
+6. `src/front/templates/partials/intelligence/_sim_scenarios.html`:
+   - Help text entry renamed.
+7. `src/back/objects/digitaltwin/TwinGraphStats.py`:
+   - Returned `certified.label` is now `Overridden Graph`; docstring and debug
+     log message updated.
+8. `docs/user-guide.md`, `docs/intelligence.md`:
+   - Graph names in the Cache tab, Explorer and Intelligence sections renamed.
+9. Tests:
+   - `tests/units/dtwin/test_graph_versions.py`,
+     `tests/units/front/test_kg_graph_source.py`,
+     `tests/units/front/test_explorer_simulation_select.py`: assertions updated.
+   - `tests/units/graphdb/test_search_cache_both_graphs.py`: docstring updated.
+
+Modified Files
+--------------
+- src/front/static/query/js/query-sigmagraph.js
+- src/front/static/query/js/query-graph-source.js
+- src/front/static/query/css/query-sigmagraph.css
+- src/front/templates/partials/dtwin/_kg_graph_source.html
+- src/front/templates/partials/intelligence/_sim_compare.html
+- src/front/templates/partials/intelligence/_sim_scenarios.html
+- src/back/objects/digitaltwin/TwinGraphStats.py
+- docs/user-guide.md
+- docs/intelligence.md
+- tests/units/dtwin/test_graph_versions.py
+- tests/units/graphdb/test_search_cache_both_graphs.py
+- tests/units/front/test_kg_graph_source.py
+- tests/units/front/test_explorer_simulation_select.py
+
+Test Results
+------------
+- Targeted suites (dtwin graph versions, search cache both graphs, kg graph
+  source, explorer simulation select): 73 passed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13946 passed,
+  338 skipped, 9 deselected, 1 xfailed.

@@ -200,6 +200,8 @@ function showRunDetailsObj(run) {
         console.error('[domain-runs] #runDetailsBody not found — modal missing from page template.');
         return;
     }
+    const title = document.getElementById('runDetailsModalLabel');
+    if (title) title.innerHTML = '<i class="bi bi-info-circle me-2"></i>Prepare Run Details';
     body.innerHTML = RunsRender.buildRunDetailsHtml(run);
 
     const modalEl = document.getElementById('runDetailsModal');
@@ -207,7 +209,25 @@ function showRunDetailsObj(run) {
     modal.show();
 }
 
+function showServeDetailsObj(ev) {
+    if (!ev) return;
+
+    const body = document.getElementById('runDetailsBody');
+    if (!body) {
+        console.error('[domain-runs] #runDetailsBody not found — modal missing from page template.');
+        return;
+    }
+    const title = document.getElementById('runDetailsModalLabel');
+    if (title) title.innerHTML = '<i class="bi bi-broadcast me-2"></i>Publication Details';
+    body.innerHTML = RunsRender.serveRunDetailsHtml(ev);
+
+    const modalEl = document.getElementById('runDetailsModal');
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+}
+
 window.showRunDetailsObj = showRunDetailsObj;
+window.showServeDetailsObj = showServeDetailsObj;
 window.loadBuildRuns = loadBuildRuns;
 window.loadAnalyticsRuns = loadAnalyticsRuns;
 window.loadDomainRuns = loadDomainRuns;

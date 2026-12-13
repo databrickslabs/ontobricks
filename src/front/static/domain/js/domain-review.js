@@ -215,7 +215,10 @@
         const timeline = document.getElementById('reviewTimelineSlot');
         renderReviewActions(d);
         if (life) life.innerHTML = lifecycleDiagram(d);
-        if (timeline) timeline.innerHTML = timelineContent(d);
+        if (timeline) {
+            timeline.innerHTML = timelineContent(d);
+            wireTimelineDetails();
+        }
         renderExternalContexts(d);
         wireActions(d);
         if (window.ReviewServe) {
@@ -851,12 +854,62 @@
     }
 
     /* ── Audit timeline ────────────────────────────── */
+    let _timelineServeEvents = [];
+
     function timelineContent(d) {
+        _timelineServeEvents = [];
         const events = (d.events || []).slice().reverse(); // newest first
         const items = events.length
             ? events.map(timelineItem).join('')
             : '<div class="text-muted small">No activity yet.</div>';
         return '<div class="review-timeline">' + items + '</div>';
+    }
+
+    function wireTimelineDetails() {
+        document.querySelectorAll('#reviewTimelineSlot button[data-serve-event-idx]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const ev = _timelineServeEvents[Number(btn.dataset.serveEventIdx)];
+                if (ev && typeof window.showServeDetailsObj === 'function') {
+                    window.showServeDetailsObj(ev);
+                }
+            });
+        });
+    }
+
+    function timelineServeMeta(meta) {
+        if (!meta || typeof meta !== 'object') return '';
+        const s = meta.serve;
+        const parts = [];
+        const backend = (s && s.backend) || meta.serve_backend || '';
+        if (backend) parts.push('Backend: ' + backend + (s && s.mode ? ' (' + s.mode + ')' : ''));
+        if (s && typeof s.triple_count === 'number') {
+            parts.push('Triples: ' + s.triple_count.toLocaleString());
+        }
+        const rules = s && s.rules;
+        if (rules && typeof rules === 'object') {
+            const sel = Number(rules.rules_selected || 0);
+            const inf = Number(rules.inferred_count || 0);
+            const rem = Number(rules.removed_count || 0);
+            if (sel > 0) {
+                parts.push(
+                    'Business rules: ' + sel + ' applied (+' + inf.toLocaleString() +
+                    ' inferred, -' + rem.toLocaleString() + ' removed)'
+                );
+            } else {
+                parts.push('Business rules: none');
+            }
+        }
+        if (s && typeof s.companions_rebuilt === 'boolean') {
+            parts.push('Search cache: ' + (s.companions_rebuilt ? 'rebuilt' : 'skipped'));
+        }
+        if (s && Number(s.duration_s) > 0) {
+            const sec = Number(s.duration_s);
+            parts.push('Duration: ' + (sec < 60 ? sec.toFixed(1) + 's' : Math.floor(sec / 60) + 'm ' + Math.round(sec % 60) + 's'));
+        }
+        if (!parts.length) return '';
+        return '<div class="small text-muted mt-1">' +
+            parts.map((p) => '<span class="badge text-bg-light border me-1 fw-normal">' + escapeHtml(p) + '</span>').join('') +
+            '</div>';
     }
 
     function timelineItem(e) {
@@ -868,6 +921,15 @@
         const comment = e.comment
             ? '<div class="review-event-comment">' + escapeHtml(e.comment) + '</div>'
             : '';
+        const serveMeta = timelineServeMeta(e.meta);
+        let detailsBtn = '';
+        if (e.meta && typeof e.meta === 'object' && e.meta.serve) {
+            const idx = _timelineServeEvents.length;
+            _timelineServeEvents.push(e);
+            detailsBtn = ' <button type="button" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" ' +
+                'data-serve-event-idx="' + idx + '" title="View publication details">' +
+                '<i class="bi bi-eye"></i></button>';
+        }
         return '<div class="review-event">' +
             '<span class="review-event-icon ' + meta.cls + '">' +
             '<i class="bi bi-' + meta.icon + '"></i></span>' +
@@ -875,11 +937,11 @@
             '<div class="review-event-head">' +
             '<span class="fw-medium">' + escapeHtml(meta.label) + '</span> ' +
             transition +
-            '<span class="review-event-time">' + formatTime(e.created_at) + '</span>' +
+            '<span class="review-event-time">' + formatTime(e.created_at) + detailsBtn + '</span>' +
             '</div>' +
             '<div class="review-event-actor small text-muted">' +
             escapeHtml(e.actor || 'unknown') + '</div>' +
-            comment + '</div></div>';
+            comment + serveMeta + '</div></div>';
     }
 
     const ACTION_META = {
