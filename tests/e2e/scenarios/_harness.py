@@ -31,6 +31,8 @@ CAMPAIGN_DOMAIN_NAME = "ZzTestScenario1"
 CAMPAIGN_DOMAIN_FOLDER = CAMPAIGN_DOMAIN_NAME.lower()
 METADATA_DOMAIN_NAME = "ZzTestMetadataIntegrity"
 ZERO_COPY_DOMAIN_NAME = "ZzTestZeroCopy"
+VIRTUAL_SOURCE_DOMAIN_NAME = "ZzTestVirtualSource"
+VIRTUAL_CONSUMER_DOMAIN_NAME = "ZzTestVirtualConsumer"
 LIFECYCLE_DOMAIN_NAME = "ZzSalesDomain"
 # Folders from before the Zz rename — still purged at campaign start.
 _LEGACY_CAMPAIGN_FOLDERS = frozenset(

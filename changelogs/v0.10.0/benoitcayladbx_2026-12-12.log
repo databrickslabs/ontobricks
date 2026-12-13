@@ -902,6 +902,25 @@ The Consistency checks card still displayed "Knowledge Graph built" instead of p
 `node --check src/front/static/domain/js/domain-review.js` — OK.
 `uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_purge_inferences_ui.py tests/units/registry/test_review_service.py` — 88 passed.
 
+## E2E Scenarios: add Scenario 6 for virtual entities
+
+### Context
+Add a live end-to-end scenario exercising virtual entities (reference classes linked from a source context), cross-context relationships, read-only guards, and IF-THEN business rules reading inherited virtual attributes.
+
+### Changes
+1. `tests/e2e/scenarios/test_scenario_06_virtual_entities.py` — added `TestScenario6VirtualEntities::test_virtual_entity_link_and_business_rule` (self-contained over scratch UC tables, creates `ZzTestVirtualSource` and `ZzTestVirtualConsumer`, links `Customer` as a virtual entity, verifies `source-entity` inherited attributes, maps `reportedBy`, verifies the read-only write guard, and runs + materialises an IF-THEN rule reading virtual `loyaltyPoints` to infer local `PriorityTicket`).
+2. `tests/e2e/scenarios/_harness.py` — added `VIRTUAL_SOURCE_DOMAIN_NAME` and `VIRTUAL_CONSUMER_DOMAIN_NAME`.
+3. `tests/e2e/scenarios/README.md` — documented Scenario 6 in the scenarios table.
+
+### Modified files
+- `tests/e2e/scenarios/test_scenario_06_virtual_entities.py`
+- `tests/e2e/scenarios/_harness.py`
+- `tests/e2e/scenarios/README.md`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`set -a && source .env && set +a && ONTOBRICKS_SCENARIO_LIVE=1 uv run --frozen pytest -p no:cacheprovider -m scenario tests/e2e/scenarios/test_scenario_06_virtual_entities.py -v -s` — 1 passed in 54.97s.
+
 ## Context Publication Workflow: block publishing on unpublished virtual entity contexts
 
 ### Context
@@ -952,3 +971,25 @@ The Context top bar exposed a dedicated Close button (`#menuCloseDomain`, `.ob-s
 ### Test result
 `uv run --frozen pytest -q tests/units/front/test_navbar_open_context.py tests/units/front/test_segmented_subnav_contract.py tests/units/front/test_mobile_subnav_contract.py tests/units/front/test_app_switcher_contract.py tests/units/front/test_workspace_map_modal.py tests/units/front/test_switch_domain_modal.py` — 52 passed.
 `uv run --frozen pytest -q -m "not scenario"` — 13,931 passed, 0 failed.
+
+---
+
+## Context Audit Trail: rename Builds tab to Publication and group prepare/publication actions
+
+### Context
+On Context → Audit trail (`/domain/?section=audit`), the **Builds** tab still used legacy Build wording and only showed prepare runs, while publication actions (`published`, superseded `reopened`, and Serve failures) lived under **Status**. Renamed the tab to **Publication** and consolidated all preparation and publication actions inside it.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_audit.html` — renamed `#audit-tab-build` / `#audit-pane-build` / `#auditBuildBody` to `#audit-tab-publication` / `#audit-pane-publication` / `#auditPublicationBody` with the **Publication** label and `bi-broadcast` icon.
+2. `src/front/static/domain/js/domain-audit.js` — added `isPublicationEvent()` (`published`, `reopened` with `meta.source === 'superseded'`, and Serve failure comments), excluded those events from **Status** (`reviewItems()`), replaced `buildItems()` / `buildItem()` with `publicationItems()` / `prepareItem()` combining prepare runs and publication events newest-first, and updated run labels to `Prepare succeeded` / `Prepare failed` / `Prepare cancelled` / `Prepare`.
+3. `tests/units/front/test_domain_audit.py` — updated `changeItem(` slice and added `test_audit_publication_tab_replaces_builds_and_groups_prepare_and_publication`.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_audit.html`
+- `src/front/static/domain/js/domain-audit.js`
+- `tests/units/front/test_domain_audit.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-audit.js` — OK.
+`uv run --frozen pytest -q tests/units/front/test_domain_audit.py tests/units/api/test_ui_rendering.py tests/units/front/test_sidebar_content_stretch_contract.py tests/units/front/test_frontend_xss_hardening.py` — 269 passed, 0 failed.
