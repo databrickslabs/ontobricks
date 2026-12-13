@@ -206,10 +206,10 @@ def test_ontology_semantic_uses_list_nested_icon():
         for item in group["items"]
         if item["id"] == "semantic"
     )
-    assert semantic["label"] == "Semantic"
+    assert semantic["label"] == "Items"
     assert semantic["icon"] == "bi-list-nested"
     assert (
-        '<i class="bi bi-list-nested me-2"></i>Semantic'
+        '<i class="bi bi-list-nested me-2"></i>Items'
         in Path("src/front/templates/partials/ontology/_ontology_semantic.html").read_text(encoding="utf-8")
     )
 

@@ -97,14 +97,14 @@ def test_dtwin_loads_shared_purge_script_once():
     assert html.count("query/js/query-purge-inferences.js") == 1
 
 
-def test_review_header_includes_purge_kebab_and_domain_loads_script_once():
+def test_review_header_omits_purge_kebab_and_domain_does_not_load_purge_script():
     review = _read("src/front/templates/partials/domain/_domain_review.html")
     header = review.split('review-page-actions', 1)[1].split('id="reviewPageTabs"', 1)[0]
-    assert '_build_more_actions.html' in header
-    assert 'reviewMoreActionsBtn' in header
+    assert '_build_more_actions.html' not in header
+    assert 'reviewMoreActionsBtn' not in header
 
     domain_html = _read("src/front/templates/domain.html")
-    assert domain_html.count("query/js/query-purge-inferences.js") == 1
+    assert "query/js/query-purge-inferences.js" not in domain_html
 
 
 def test_review_workflow_uses_prepared_wording_and_shows_serve_rules_slot():

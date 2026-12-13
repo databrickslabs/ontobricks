@@ -286,7 +286,7 @@
                         },
                         {
                             "id": "semantic",
-                            "label": "Semantic",
+                            "label": "Items",
                             "icon": "bi-list-nested",
                             "default": false,
                             "requires": null,
