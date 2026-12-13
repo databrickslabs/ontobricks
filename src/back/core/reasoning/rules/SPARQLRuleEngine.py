@@ -7,8 +7,9 @@ CONSTRUCT into a ``SELECT`` on the flat ``(subject, predicate, object)``
 table.  A query outside the supported subset is refused, never run partially.
 """
 
+import threading
 import time
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence
 
 from back.core.errors import ValidationError
 from back.core.helpers import SQL_DIALECT_SPARK
@@ -27,6 +28,21 @@ from back.core.reasoning.rules.SparqlUpdateCompiler import SparqlUpdateCompiler
 from back.core.w3c.rdf_utils import uri_local_name
 
 logger = get_logger(__name__)
+
+# rdflib's SPARQL parser (pyparsing) keeps shared state in its parse-action
+# wrappers, so compiling two queries at once corrupts the parse. Only the
+# compile step is serialised; the SQL itself still runs concurrently.
+_PARSE_LOCK = threading.Lock()
+
+
+class _RuleRun(NamedTuple):
+    """Outcome of one SPARQL rule: its sub-result, or the error it raised."""
+
+    name: str
+    sub: Optional[ReasoningResult]
+    elapsed: float
+    error: Optional[Exception]
+    removal_sql: Optional[str]
 
 
 class SPARQLRuleEngine:
@@ -61,6 +77,8 @@ class SPARQLRuleEngine:
 
         return uri_map
 
+    _PARALLEL_MAX_WORKERS = 6
+
     def execute_rules(
         self,
         rules: List[Dict],
@@ -72,32 +90,38 @@ class SPARQLRuleEngine:
         t0 = time.time()
         result = ReasoningResult()
         failed: List[str] = []
-        # Removal rules run first: a CONSTRUCT rule of the same run reads the graph
-        # without the triples they hide. The run itself writes nothing.
-        ordered = sorted(
-            (r for r in rules if r.get("enabled", True) and (r.get("query") or "").strip()),
-            key=lambda r: sparql_rule_kind(r.get("query")) != RULE_KIND_REMOVAL,
-        )
-        removal_sql: List[str] = []
+        rule_details: List[Dict[str, Any]] = []
+        # Removal rules run first (sequentially, because each extends removal_sql
+        # for subsequent rules). CONSTRUCT rules all read the same snapshot and
+        # run in parallel when there is more than one.
+        enabled = [
+            r for r in rules if r.get("enabled", True) and (r.get("query") or "").strip()
+        ]
+        removal_rules = [
+            r for r in enabled if sparql_rule_kind(r.get("query")) == RULE_KIND_REMOVAL
+        ]
+        construct_rules = [
+            r for r in enabled if sparql_rule_kind(r.get("query")) != RULE_KIND_REMOVAL
+        ]
 
-        for rule in ordered:
-            name = rule.get("name", "unnamed")
-            try:
-                result.merge(self._execute_one(rule, store, table_name, ontology, removal_sql))
-                if sparql_rule_kind(rule.get("query")) == RULE_KIND_REMOVAL:
-                    removal_sql.append(self._removal_sql(rule, store, table_name, ontology))
-            except Exception as e:
-                logger.error("SPARQL rule '%s' failed: %s", name, e)
-                failed.append(f"{name}: {e}")
-                result.violations.append(
-                    RuleViolation(
-                        rule_name=name,
-                        subject="",
-                        message=f"Execution error: {e}",
-                        check_type="sparql_rule",
-                        rule_type="sparql",
-                    )
-                )
+        removal_sql: List[str] = []
+        for rule in removal_rules:
+            run = self._run_one(rule, store, table_name, ontology, removal_sql, is_removal=True)
+            self._settle(run, result, failed, rule_details)
+            if run.removal_sql is not None:
+                removal_sql.append(run.removal_sql)
+
+        if len(construct_rules) > 1:
+            runs = self._run_constructs_parallel(
+                construct_rules, store, table_name, ontology, tuple(removal_sql)
+            )
+        else:
+            runs = [
+                self._run_one(rule, store, table_name, ontology, removal_sql)
+                for rule in construct_rules
+            ]
+        for run in runs:
+            self._settle(run, result, failed, rule_details)
 
         result.stats = {
             "phase": "sparql_rules",
@@ -108,8 +132,109 @@ class SPARQLRuleEngine:
             "errors": len(failed),
             "error_details": "; ".join(failed)[:2000],
             "duration_seconds": round(time.time() - t0, 3),
+            "rule_details": rule_details,
         }
         return result
+
+    def _run_one(
+        self,
+        rule: Dict,
+        store: Any,
+        table_name: str,
+        ontology: Dict,
+        removals: Sequence[str],
+        *,
+        is_removal: bool = False,
+    ) -> _RuleRun:
+        """Execute one rule without touching the shared result (safe in a thread)."""
+        name = rule.get("name", "unnamed")
+        t_one = time.time()
+        try:
+            sub = self._execute_one(rule, store, table_name, ontology, removals)
+            removal_sql = (
+                self._removal_sql(rule, store, table_name, ontology) if is_removal else None
+            )
+            return _RuleRun(name, sub, time.time() - t_one, None, removal_sql)
+        except Exception as e:
+            logger.error("SPARQL rule '%s' failed: %s", name, e)
+            return _RuleRun(name, None, time.time() - t_one, e, None)
+
+    def _run_constructs_parallel(
+        self,
+        construct_rules: List[Dict],
+        store: Any,
+        table_name: str,
+        ontology: Dict,
+        frozen_removals: tuple[str, ...],
+    ) -> List[_RuleRun]:
+        """Run CONSTRUCT rules concurrently; the results keep the rule order."""
+        import concurrent.futures
+
+        workers = min(len(construct_rules), self._PARALLEL_MAX_WORKERS)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            return list(
+                pool.map(
+                    lambda rule: self._run_one(
+                        rule, store, table_name, ontology, frozen_removals
+                    ),
+                    construct_rules,
+                )
+            )
+
+    @staticmethod
+    def _settle(
+        run: _RuleRun,
+        result: ReasoningResult,
+        failed: List[str],
+        rule_details: List[Dict[str, Any]],
+    ) -> None:
+        """Merge one rule's outcome into the shared result, in the caller's order."""
+        if run.error is None:
+            result.merge(run.sub)
+            rule_details.append(
+                SPARQLRuleEngine._rule_detail(
+                    run.name,
+                    inferred=len(run.sub.inferred_triples),
+                    removed=len(run.sub.removed_triples),
+                    duration_s=run.elapsed,
+                )
+            )
+            return
+        failed.append(f"{run.name}: {run.error}")
+        result.violations.append(
+            RuleViolation(
+                rule_name=run.name,
+                subject="",
+                message=f"Execution error: {run.error}",
+                check_type="sparql_rule",
+                rule_type="sparql",
+            )
+        )
+        rule_details.append(
+            SPARQLRuleEngine._rule_detail(run.name, duration_s=run.elapsed, error=run.error)
+        )
+
+    @staticmethod
+    def _rule_detail(
+        name: str,
+        *,
+        inferred: int = 0,
+        removed: int = 0,
+        duration_s: float = 0.0,
+        error: Any = None,
+    ) -> Dict[str, Any]:
+        """One ``stats["rule_details"]`` entry (same shape for ok and error rules)."""
+        detail: Dict[str, Any] = {
+            "name": name,
+            "type": "sparql",
+            "inferred": inferred,
+            "removed": removed,
+            "duration_s": round(duration_s, 3),
+            "status": "error" if error is not None else "ok",
+        }
+        if error is not None:
+            detail["error"] = str(error)[:300]
+        return detail
 
     def count_removals(
         self, rule: Dict, store: Any, table_name: str, ontology: Dict
@@ -186,7 +311,8 @@ class SPARQLRuleEngine:
         name: str, query: str, store: Any, table_sql: str, options: Dict
     ) -> ReasoningResult:
         compiler = SparqlConstructCompiler(**options)
-        sql = compiler.compile(query, table_sql)
+        with _PARSE_LOCK:
+            sql = compiler.compile(query, table_sql)
         logger.debug("SPARQL rule '%s' translated query:\n%s", name, sql)
 
         result = ReasoningResult()
@@ -208,7 +334,8 @@ class SPARQLRuleEngine:
     ) -> ReasoningResult:
         """Collect the stored triples a removal matches; the caller hides them."""
         compiler = SparqlUpdateCompiler(**options)
-        sql = compiler.compile_removal(query, table_sql)
+        with _PARSE_LOCK:
+            sql = compiler.compile_removal(query, table_sql)
         logger.debug("SPARQL removal '%s' translated query:\n%s", name, sql)
 
         result = ReasoningResult()

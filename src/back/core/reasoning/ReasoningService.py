@@ -124,6 +124,8 @@ class ReasoningService:
             for src_key, dst_key in (extra_stat_keys or {}).items():
                 if src_key in ps:
                     result.stats[dst_key] = ps[src_key]
+            if isinstance(ps.get("rule_details"), list):
+                result.stats.setdefault("rule_details", []).extend(ps["rule_details"])
             if ps.get("skipped"):
                 result.stats[f"{phase_name}_skipped"] = True
                 result.stats[f"{phase_name}_reason"] = ps.get("reason", "")
