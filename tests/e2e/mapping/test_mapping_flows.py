@@ -216,6 +216,12 @@ class TestVisualListSelectionSync:
 
     def test_visual_click_selects_row_in_list(self, page, live_server):
         self._render(page, live_server)
+        # The map may re-render asynchronously after the tree is built:
+        # wait for the Order node to be attached before dispatching the click.
+        page.wait_for_function(
+            "() => d3.selectAll('.mapping-map-node').filter(d => d.name === 'Order').size() === 1",
+            timeout=15000,
+        )
         page.evaluate(
             """() => {
                 const node = d3.selectAll('.mapping-map-node')

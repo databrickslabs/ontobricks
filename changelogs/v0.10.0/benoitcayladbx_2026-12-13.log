@@ -739,6 +739,10 @@ Changes
      `semantic` section switches, `.sidebar-nav` link scoping, Contexts modal
      trigger (`#home-tab-domains`), and deterministic ontology route mocking in
      `TestVisualListSelectionSync`.
+   - `mapping/test_mapping_flows.py::test_visual_click_selects_row_in_list`:
+     wait for the `Order` map node to be attached before dispatching the click,
+     since the visual map re-renders asynchronously after `buildTree()` (flaky
+     `Cannot read properties of null (reading 'dispatchEvent')`).
 
 Modified Files
 --------------
@@ -759,3 +763,55 @@ Test Results
 ------------
 - `uv run --frozen pytest -q -m "not scenario"`: 13950 passed, 336 skipped, 9 deselected, 1 xfailed.
 - `uv run --frozen pytest tests/e2e --tb=line -q --no-cov`: 0 failures (315 passed, 9 skipped; remaining `test_studio_multi_select_flows` setup wait hardened).
+
+================================================================================
+2026-12-13 — Update Documentation and Online Help for Prepare & Publish Workflow
+================================================================================
+
+Context
+-------
+Updated the in-app Help Center and Markdown documentation to reflect recent UI
+and backend changes (Prepare vs. Publish separation, automatic execution of
+enabled business rules during Serve, Publication Details in the Audit Trail,
+`Ontology → Items` rename, `Playground` / `Overridden Graph` terminology, and
+`Evaluate` remaining editable on published versions) with clear, non-technical
+guidance for business users.
+
+Changes
+-------
+1. `src/front/templates/partials/layout/help_modal.html`:
+   - Updated the Starter Guide with distinct, business-friendly **Map your data
+     & Prepare** and **Publish for everyone** steps.
+   - Updated Step-by-Step Workflow for **Context** (General Context Stage,
+     Prepare, Context Backend, Publication workflow with automatic Business
+     Rules, Refresh serve, Audit trail Publication details) and **Ontology**
+     (`Items` rename, `Evaluate` on published versions).
+   - Added FAQ entry *"What is the difference between Prepare and Publish?"*
+     and Glossary definitions for **Prepare**, **Publish**, **Original Graph**,
+     and **Overridden Graph**.
+2. `docs/user-guide.md`:
+   - Updated the Application Workflow overview to four stages and added a
+     business-user-oriented **Preparing vs. Publishing** section explaining
+     Draft virtual graphs, Context Backend, Publication, automatic Business
+     Rules, virtual-entity publish guard, one-published-version rule,
+     Publication Details in the Audit trail, and Refresh serve.
+3. `docs/getting-started.md`:
+   - Updated First Steps to use **Ontology → Model → Items**, **Context → Setup
+     → Prepare**, and added the **Explore in the Playground & Publish** flow.
+4. `docs/backend.md`:
+   - Updated the **Build plane and serve plane** section to reflect that
+     `…_served` projects clean mapped data only (`origin = 'asserted'`, no
+     Prepare overrides) and executes enabled business rules in the Serve
+     `rules` step.
+
+Modified Files
+--------------
+- src/front/templates/partials/layout/help_modal.html
+- docs/user-guide.md
+- docs/getting-started.md
+- docs/backend.md
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py`: 15 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 13950 passed, 336 skipped, 9 deselected, 1 xfailed in 105.27s.
