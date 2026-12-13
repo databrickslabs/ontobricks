@@ -49,11 +49,14 @@ from back.objects.ontology.generate.GenerateDraft import (
 )
 from agents.agent_owl_generator import prompts
 from agents.agent_owl_generator import schemas
+from agents.agent_owl_generator import table_grouping
 from agents.agent_owl_generator.tools import (
     TOOL_DEFINITIONS,
     TOOL_HANDLERS,
     ToolContext,
 )
+from agents.tools.documents import BOUNDED_DOCUMENT_TOOL_DEFINITIONS
+from agents.tools.metadata import METADATA_TOOL_DEFINITIONS
 from agents.engine_base import (
     AgentStep,
     accumulate_usage,
@@ -95,6 +98,16 @@ _MAX_DUPLICATE_PAGES = 2
 # Candidate over-generation guard (mirrors the class cap). Overridable via
 # options["max_classes"]; <= 0 disables.
 _DEFAULT_MAX_CANDIDATES = 40
+# Detection at scale (issue #173). A selection larger than one group runs one
+# detection pass per group of related tables, so each pass reads a bounded
+# slice of the schema (the maintainer workaround was 8-15 related tables).
+_DETECT_GROUP_MAX_TABLES = 15
+_DETECT_GROUP_MAX_COLUMNS = 300
+# Tool-result characters one pass may gather before it must finalize
+# (~30k tokens): bounds the finalization input whatever the model reads.
+_MAX_GATHERED_CHARS = 120_000
+# Detection finalization pages per pass (40 candidates fit in ~1-2 pages).
+_MAX_DETECTION_PAGES = 4
 
 
 # =====================================================
@@ -112,6 +125,10 @@ class DetectionResult:
     usage: Dict[str, int] = field(default_factory=dict)
     error: str = ""
     rejected: bool = False
+    # Orchestrator-authored, user-safe failure reason (truncated or
+    # over-budget detection pages: "selection too large: reduce to …").
+    # ``error`` is stripped in production, as for CompletionResult.
+    user_message: str = ""
 
 
 @dataclass
@@ -153,6 +170,20 @@ def _new_usage() -> Dict[str, int]:
     return {"prompt_tokens": 0, "completion_tokens": 0}
 
 
+def _select_tables(
+    metadata: Optional[dict], selected_tables: Optional[Sequence[str]]
+) -> dict:
+    """Restrict *metadata* to the selected tables (all tables when the
+    selection matches none)."""
+    md = metadata or {}
+    if selected_tables and md.get("tables"):
+        wanted = set(selected_tables)
+        filtered = [t for t in md["tables"] if (t.get("full_name") or t.get("name")) in wanted]
+        if filtered:
+            md = {**md, "tables": filtered}
+    return md
+
+
 def _build_context(
     *,
     host: str,
@@ -165,15 +196,7 @@ def _build_context(
     warehouse_id: Optional[str],
     selected_tables: Optional[Sequence[str]],
 ) -> ToolContext:
-    md = metadata or {}
-    if selected_tables and md.get("tables"):
-        filtered = [
-            t
-            for t in md["tables"]
-            if (t.get("full_name") or t.get("name")) in set(selected_tables)
-        ]
-        if filtered:
-            md = {**md, "tables": filtered}
+    md = _select_tables(metadata, selected_tables)
     return ToolContext(
         host=host.rstrip("/"),
         token=token,
@@ -211,6 +234,254 @@ def _dispatch_detection_tool(
 # =====================================================
 
 
+@dataclass
+class _DetectionPass:
+    """One bounded detection exchange: a table group and/or documents."""
+
+    tables: List[dict]
+    docs: List[str]
+    tools: List[dict]
+    index: int = 1
+    count: int = 1
+
+
+def _fits_one_pass(tables: Sequence[dict]) -> bool:
+    columns = sum(table_grouping.column_weight(t) for t in tables)
+    return len(tables) <= _DETECT_GROUP_MAX_TABLES and (
+        len(tables) <= 1 or columns <= _DETECT_GROUP_MAX_COLUMNS
+    )
+
+
+def _plan_detection_passes(
+    tables: Sequence[dict], selected_docs: Sequence[str]
+) -> List[_DetectionPass]:
+    """Split the selection into bounded detection passes (issue #173).
+
+    A selection that fits one group keeps today's single pass with the full
+    tool set. A larger one runs one pass per group of related tables
+    (``table_grouping.group_tables``; metadata tools only), plus one
+    documents pass (document tools only) when documents are selected — so no
+    pass reads more than one group's schema or re-reads the documents."""
+    if _fits_one_pass(tables):
+        return [_DetectionPass(list(tables), list(selected_docs), TOOL_DEFINITIONS)]
+    groups = table_grouping.group_tables(
+        tables,
+        max_tables=_DETECT_GROUP_MAX_TABLES,
+        max_columns=_DETECT_GROUP_MAX_COLUMNS,
+    )
+    passes = [_DetectionPass(group, [], METADATA_TOOL_DEFINITIONS) for group in groups]
+    if selected_docs:
+        passes.append(
+            _DetectionPass([], list(selected_docs), BOUNDED_DOCUMENT_TOOL_DEFINITIONS)
+        )
+    for i, detection_pass in enumerate(passes, start=1):
+        detection_pass.index, detection_pass.count = i, len(passes)
+    return passes
+
+
+def _selection_too_large_message(detection_pass: _DetectionPass) -> str:
+    """User-safe, actionable failure text for a detection pass whose answer
+    does not fit (issue #173) — halving the sources is the concrete ask."""
+    targets = []
+    for count, noun in ((len(detection_pass.tables), "table"), (len(detection_pass.docs), "document")):
+        if count:
+            half = max(1, count // 2)
+            targets.append(f"{half} {noun}{'' if half == 1 else 's'}")
+    target = " / ".join(targets) or "fewer sources"
+    return (
+        "Entity detection output was truncated: selection too large. Reduce it "
+        f"to {target} (or shorten the guidelines and attached documents), run "
+        "Generate again, and append the rest in a later run."
+    )
+
+
+def _detection_paging_error(detection_pass: _DetectionPass, *, dup_streak: int, pages: int) -> str:
+    """Stall / page-budget failure for paged detection, or ``""`` to go on."""
+    if dup_streak >= _MAX_DUPLICATE_PAGES:
+        return (
+            f"Entity detection stalled: {_MAX_DUPLICATE_PAGES} consecutive pages "
+            "contributed no new candidates while 'has_more' stayed true; reduce "
+            "the selection or retry."
+        )
+    if pages >= _MAX_DETECTION_PAGES:
+        return (
+            f"Entity detection did not finish within {_MAX_DETECTION_PAGES} pages. "
+            + _selection_too_large_message(detection_pass)
+        )
+    return ""
+
+
+def _set_detection_page_request(messages: List[dict], base: List[dict], tail: str) -> None:
+    """Make the next finalization request ``base + continuation``.
+
+    The gathered tool context in ``base`` is the detection input, so it is
+    kept; the continuation REPLACES the previous one (constant-size history,
+    as in Stage-3 paging) and is merged into a trailing user turn instead of
+    adding a second consecutive one."""
+    messages[:] = base
+    last = messages[-1]
+    if last.get("role") == "user":
+        messages[-1] = {**last, "content": f"{last.get('content') or ''}\n\n{tail}"}
+    else:
+        messages.append({"role": "user", "content": tail})
+
+
+def _run_detection_tool_call(
+    ctx: ToolContext, tool_call: dict, messages: List[dict], steps: List[AgentStep]
+) -> int:
+    """Dispatch one gathering tool call; returns the result size in chars."""
+    func = tool_call.get("function", {})
+    tool_name = func.get("name", "")
+    try:
+        arguments = json.loads(func.get("arguments", "{}") or "{}")
+    except json.JSONDecodeError:
+        arguments = {}
+    steps.append(
+        AgentStep(step_type="tool_call", content=json.dumps(arguments), tool_name=tool_name)
+    )
+    t0 = time.time()
+    tool_result = _dispatch_detection_tool(
+        ctx, tool_name, arguments, trace_name="owl_generator.detect"
+    )
+    steps.append(
+        AgentStep(
+            step_type="tool_result",
+            content=tool_result[:500],
+            tool_name=tool_name,
+            duration_ms=int((time.time() - t0) * 1000),
+        )
+    )
+    messages.append(
+        {"role": "tool", "tool_call_id": tool_call.get("id", ""), "content": tool_result}
+    )
+    return len(tool_result)
+
+
+def _gather_detection_context(
+    messages: List[dict],
+    ctx: ToolContext,
+    tools: List[dict],
+    llm: Callable[..., Dict[str, Any]],
+    usage: Dict[str, int],
+    steps: List[AgentStep],
+    on_step: Optional[Callable[[str], None]],
+) -> str:
+    """Phase 1 — bounded tool GATHERING; returns a request error or ``""``.
+
+    ``tools=`` is always set here, never ``response_format`` (the endpoint
+    rejects the combination — see ``shared.llm_target.build_llm_request``).
+    A turn with no tool calls ends gathering; its content is discarded,
+    never parsed. Gathering also ends once the tool results reach
+    ``_MAX_GATHERED_CHARS`` so the finalization input stays bounded."""
+    gathered = 0
+    for _iteration in range(_MAX_GATHERING_ITERATIONS):
+        try:
+            resp = llm(messages, tools=tools)
+        except requests.exceptions.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if status in (400, 422):
+                # Endpoint rejects `tools` outright — skip straight to the
+                # schema-enforced finalization (no unstructured fallback).
+                _notify(
+                    on_step,
+                    "Endpoint does not support tools — proceeding to "
+                    "schema-enforced detection…",
+                )
+                return ""
+            return str(exc)
+        except requests.exceptions.RequestException as exc:
+            return str(exc)
+
+        accumulate_usage(usage, resp.get("usage", {}))
+        message = resp.get("choices", [{}])[0].get("message", {})
+        tool_calls = message.get("tool_calls", [])
+        if not tool_calls:
+            return ""
+        messages.append(message)
+        for tool_call in tool_calls:
+            gathered += _run_detection_tool_call(ctx, tool_call, messages, steps)
+        if gathered >= _MAX_GATHERED_CHARS:
+            _notify(on_step, "Detection context budget reached — finalizing…")
+            return ""
+    return ""
+
+
+def _finalize_detection(
+    messages: List[dict],
+    detection_pass: _DetectionPass,
+    llm: Callable[..., Dict[str, Any]],
+    *,
+    dedupe_against: Sequence[GenerateEntity],
+    max_candidates: Optional[int],
+    usage: Dict[str, int],
+    steps: List[AgentStep],
+    on_step: Optional[Callable[[str], None]],
+) -> DetectionResult:
+    """Phase 2 — schema-enforced FINALIZATION, paged with ``has_more``.
+
+    ``tools=None`` always; ``response_format=`` the strict detection schema.
+    Each page is parsed reject-only and deduped against the anchors, earlier
+    passes and earlier pages. A length-truncated page fails with an
+    actionable "selection too large" message and is never retried; a
+    malformed page is rejected, never re-prompted."""
+    base = list(messages)
+    found: List[GenerateEntity] = []
+    pages = dup_streak = 0
+    while True:
+        try:
+            resp = llm(
+                list(messages), tools=None, response_format=schemas.DETECTION_RESPONSE_FORMAT
+            )
+        except requests.exceptions.RequestException as exc:
+            return DetectionResult(success=False, steps=steps, usage=usage, error=str(exc))
+        accumulate_usage(usage, resp.get("usage", {}))
+        finish_reason = resp.get("choices", [{}])[0].get("finish_reason", "?")
+        content = extract_message_content(resp)
+        steps.append(AgentStep(step_type="output", content=content[:200]))
+
+        if finish_reason == "length":
+            message = _selection_too_large_message(detection_pass)
+            return DetectionResult(
+                success=False,
+                steps=steps,
+                usage=usage,
+                error=f"Detection output was truncated and could not be completed. {message}",
+                user_message=message,
+            )
+        try:
+            page = schemas.parse_detection_page(
+                content,
+                existing_anchors=[*dedupe_against, *found],
+                max_candidates=max_candidates - len(found) if max_candidates else None,
+            )
+        except schemas.SchemaValidationError as exc:
+            return DetectionResult(
+                success=False, steps=steps, usage=usage, error=str(exc), rejected=True
+            )
+        found.extend(page["candidate_entities"])
+        if not page["has_more"]:
+            break
+        if max_candidates and len(found) >= max_candidates:
+            _notify(on_step, f"Candidate cap ({max_candidates}) reached — detection stops here.")
+            break
+        pages += 1
+        dup_streak = 0 if page["candidate_entities"] else dup_streak + 1
+        error = _detection_paging_error(detection_pass, dup_streak=dup_streak, pages=pages)
+        if error:
+            return DetectionResult(
+                success=False, steps=steps, usage=usage, error=error, user_message=error
+            )
+        _notify(on_step, f"Finalizing detected entities… ({len(found)} so far)")
+        _set_detection_page_request(
+            messages,
+            base,
+            prompts.build_continuation_user_prompt(
+                "candidate_entities", [c.canonical_label for c in found]
+            ),
+        )
+    return DetectionResult(success=True, candidate_entities=found, steps=steps, usage=usage)
+
+
 @trace_agent(name="owl_generator.detect", stage="detect")
 def detect_entities(
     *,
@@ -241,221 +512,159 @@ def detect_entities(
 
     **Two-phase transport architecture (live-reliability fix)**: a
     prompt-only "JSON only" instruction cannot force a compliant model to
-    skip a visible reasoning preamble — live reproduction showed a real
-    endpoint still narrating prose ahead of the JSON on most calls despite a
-    strengthened prompt. The endpoint contract this fixes rejects combining
-    ``tools`` and ``response_format`` in one request, so detection is split
-    into:
+    skip a visible reasoning preamble, and the endpoint contract rejects
+    combining ``tools`` and ``response_format`` in one request. Each
+    detection pass is therefore a bounded tool-GATHERING phase
+    (:func:`_gather_detection_context`, ``tools=`` only, content discarded)
+    followed by a schema-enforced FINALIZATION (:func:`_finalize_detection`,
+    ``response_format=`` only) — the only content ever parsed. Validation is
+    reject-only: a malformed answer fails, it is never re-prompted.
 
-    1. A bounded tool-GATHERING phase (``tools=`` the metadata/document
-       tools, never ``response_format``). Any turn with no tool calls ends
-       gathering — its (unstructured, unenforced) content is discarded, NOT
-       parsed as the answer. If the endpoint rejects ``tools`` outright
-       (400/422), gathering is skipped entirely.
-    2. Exactly ONE schema-enforced FINALIZATION call (``tools=None``,
-       ``response_format=schemas.DETECTION_RESPONSE_FORMAT``) from the
-       accumulated tool-call/result context. This is the only call whose
-       content is ever parsed into ``candidate_entities``.
-
-    This is **not** a schema-repair loop: there is exactly one finalization
-    call, and the existing reject-only validation (:mod:`schemas`) still
-    runs unconditionally on its answer afterwards — a malformed or
-    length-truncated finalization answer fails clearly and is never
-    re-prompted or retried within this call.
+    **Detection at scale (issue #173)**: tool results are bounded, the
+    finalization is paged with ``has_more`` (a truncated page fails with a
+    "selection too large" message, never a retry), and a large selection runs
+    one pass per group of related tables plus one documents pass, merged and
+    deduped, capped at ``options["max_classes"]`` (default 40).
     """
     options = options or {}
     max_candidates = int(options.get("max_classes", _DEFAULT_MAX_CANDIDATES))
     max_candidates = max_candidates if max_candidates > 0 else None
 
-    ctx = _build_context(
-        host=host,
-        token=token,
-        registry=registry,
-        metadata=metadata,
-        domain_name=domain_name,
-        domain_folder=domain_folder,
-        domain_version=domain_version,
-        warehouse_id=warehouse_id,
-        selected_tables=selected_tables,
-    )
+    def llm(messages: List[dict], **kwargs: Any) -> Dict[str, Any]:
+        return call_serving_endpoint(
+            host,
+            token,
+            endpoint_name,
+            messages,
+            max_tokens=_GEN_MAX_TOKENS,
+            temperature=_TEMPERATURE,
+            timeout=LLM_TIMEOUT,
+            trace_name="owl_generator.detect",
+            **kwargs,
+        )
 
+    md = _select_tables(metadata, selected_tables)
+    passes = _plan_detection_passes(md.get("tables") or [], selected_docs or [])
+    run = DetectionResult(success=True, usage=_new_usage())
+    _notify(on_step, "Detecting candidate entities…")
+    for detection_pass in passes:
+        remaining = max_candidates - len(run.candidate_entities) if max_candidates else None
+        if not _announce_detection_pass(detection_pass, remaining, max_candidates, on_step):
+            break
+        ctx = _build_context(
+            host=host,
+            token=token,
+            registry=registry,
+            metadata={**md, "tables": detection_pass.tables},
+            domain_name=domain_name,
+            domain_folder=domain_folder,
+            domain_version=domain_version,
+            warehouse_id=warehouse_id,
+            selected_tables=None,
+        )
+        outcome = _run_detection_pass(
+            detection_pass,
+            ctx,
+            llm,
+            guidelines=guidelines,
+            existing_anchors=existing_anchors,
+            selected_tables=selected_tables or [],
+            found=run.candidate_entities,
+            max_candidates=remaining,
+            budget_hint=max_candidates,
+            usage=run.usage,
+            steps=run.steps,
+            on_step=on_step,
+        )
+        if not outcome.success:
+            return outcome
+        run.candidate_entities.extend(outcome.candidate_entities)
+
+    _notify(on_step, f"Detected {len(run.candidate_entities)} candidate ent(y/ies).")
+    return run
+
+
+def _announce_detection_pass(
+    detection_pass: _DetectionPass,
+    remaining: Optional[int],
+    max_candidates: Optional[int],
+    on_step: Optional[Callable[[str], None]],
+) -> bool:
+    """Report the pass about to run; return ``False`` once the cap is reached."""
+    if remaining is not None and remaining <= 0:
+        skipped = detection_pass.count - detection_pass.index + 1
+        logger.warning("detect_entities: candidate cap reached, %d pass(es) skipped", skipped)
+        _notify(
+            on_step,
+            f"Candidate cap ({max_candidates}) reached; {skipped} remaining detection "
+            "pass(es) were not run — generate them in a later run and append.",
+        )
+        return False
+    if detection_pass.count > 1:
+        _notify(
+            on_step,
+            f"Detecting candidate entities… (pass {detection_pass.index} of "
+            f"{detection_pass.count})",
+        )
+    return True
+
+
+def _run_detection_pass(
+    detection_pass: _DetectionPass,
+    ctx: ToolContext,
+    llm: Callable[..., Dict[str, Any]],
+    *,
+    guidelines: str,
+    existing_anchors: Sequence[GenerateEntity],
+    selected_tables: Sequence[str],
+    found: Sequence[GenerateEntity],
+    max_candidates: Optional[int],
+    budget_hint: Optional[int],
+    usage: Dict[str, int],
+    steps: List[AgentStep],
+    on_step: Optional[Callable[[str], None]],
+) -> DetectionResult:
+    """Gather + finalize one detection pass over its own bounded sources."""
+    multi = detection_pass.count > 1
+    table_names = (
+        [t.get("full_name") or t.get("name") for t in detection_pass.tables]
+        if multi
+        else list(selected_tables)
+    )
+    budget = -(-budget_hint // detection_pass.count) if multi and budget_hint else None
     messages: List[dict] = [
         {
             "role": "system",
-            "content": prompts.build_detection_system_prompt(
-                existing_anchors=existing_anchors
-            ),
+            "content": prompts.build_detection_system_prompt(existing_anchors=existing_anchors),
         },
         {
             "role": "user",
             "content": prompts.build_detection_user_prompt(
                 guidelines=guidelines,
-                selected_tables=selected_tables or [],
-                selected_docs=selected_docs or [],
+                selected_tables=table_names,
+                selected_docs=detection_pass.docs,
+                pass_index=detection_pass.index,
+                pass_count=detection_pass.count,
+                already_detected=[c.canonical_label for c in found],
+                candidate_budget=max(5, budget) if budget else None,
             ),
         },
     ]
-
-    usage = _new_usage()
-    steps: List[AgentStep] = []
-
-    _notify(on_step, "Detecting candidate entities…")
-
-    # -----------------------------------------------------------------
-    # Phase 1 — bounded tool-GATHERING. `tools=` is always set here, never
-    # `response_format` (the endpoint rejects the combination — see
-    # `shared.llm_target.build_llm_request`). A turn with no tool calls
-    # ends gathering; its content is discarded, never parsed.
-    # -----------------------------------------------------------------
-    for _iteration in range(_MAX_GATHERING_ITERATIONS):
-        try:
-            resp = call_serving_endpoint(
-                host,
-                token,
-                endpoint_name,
-                messages,
-                tools=TOOL_DEFINITIONS,
-                max_tokens=_GEN_MAX_TOKENS,
-                temperature=_TEMPERATURE,
-                timeout=LLM_TIMEOUT,
-                trace_name="owl_generator.detect",
-            )
-        except requests.exceptions.HTTPError as exc:
-            status = exc.response.status_code if exc.response is not None else None
-            if status in (400, 422):
-                # Endpoint rejects `tools` outright — skip straight to the
-                # single schema-enforced finalization call below (no
-                # unstructured single-shot fallback attempt in between).
-                _notify(
-                    on_step,
-                    "Endpoint does not support tools — proceeding to "
-                    "schema-enforced detection…",
-                )
-                break
-            return DetectionResult(
-                success=False, steps=steps, usage=usage, error=str(exc)
-            )
-        except requests.exceptions.RequestException as exc:
-            return DetectionResult(
-                success=False, steps=steps, usage=usage, error=str(exc)
-            )
-
-        accumulate_usage(usage, resp.get("usage", {}))
-        choice = resp.get("choices", [{}])[0]
-        message = choice.get("message", {})
-        tool_calls = message.get("tool_calls", [])
-
-        if not tool_calls:
-            # Gathering is done. This turn's content (if any) is
-            # unstructured and unenforced — it is NEVER parsed as the
-            # answer, and is not even kept in the conversation sent to the
-            # finalization call below.
-            break
-
-        messages.append(message)
-        for tc in tool_calls:
-            func = tc.get("function", {})
-            tool_name = func.get("name", "")
-            try:
-                arguments = json.loads(func.get("arguments", "{}") or "{}")
-            except json.JSONDecodeError:
-                arguments = {}
-            steps.append(
-                AgentStep(
-                    step_type="tool_call",
-                    content=json.dumps(arguments),
-                    tool_name=tool_name,
-                )
-            )
-            t0 = time.time()
-            tool_result = _dispatch_detection_tool(
-                ctx,
-                tool_name,
-                arguments,
-                trace_name="owl_generator.detect",
-            )
-            steps.append(
-                AgentStep(
-                    step_type="tool_result",
-                    content=tool_result[:500],
-                    tool_name=tool_name,
-                    duration_ms=int((time.time() - t0) * 1000),
-                )
-            )
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tc.get("id", ""),
-                    "content": tool_result,
-                }
-            )
-        # Gathering continues for another iteration (budget permitting).
-
-    # -----------------------------------------------------------------
-    # Phase 2 — exactly ONE schema-enforced FINALIZATION call. `tools=None`
-    # always; `response_format=` the strict detection schema so the
-    # transport itself constrains the answer shape (not just the prompt).
-    # Reject-only: a malformed or truncated answer fails here, with no
-    # second finalization attempt.
-    # -----------------------------------------------------------------
+    error = _gather_detection_context(
+        messages, ctx, detection_pass.tools, llm, usage, steps, on_step
+    )
+    if error:
+        return DetectionResult(success=False, steps=steps, usage=usage, error=error)
     _notify(on_step, "Finalizing detected entities…")
-    try:
-        resp = call_serving_endpoint(
-            host,
-            token,
-            endpoint_name,
-            messages,
-            tools=None,
-            response_format=schemas.DETECTION_RESPONSE_FORMAT,
-            max_tokens=_GEN_MAX_TOKENS,
-            temperature=_TEMPERATURE,
-            timeout=LLM_TIMEOUT,
-            trace_name="owl_generator.detect",
-        )
-    except requests.exceptions.HTTPError as exc:
-        return DetectionResult(success=False, steps=steps, usage=usage, error=str(exc))
-    except requests.exceptions.RequestException as exc:
-        return DetectionResult(success=False, steps=steps, usage=usage, error=str(exc))
-
-    accumulate_usage(usage, resp.get("usage", {}))
-    choice = resp.get("choices", [{}])[0]
-    finish_reason = choice.get("finish_reason", "?")
-    content = extract_message_content(resp)
-    steps.append(AgentStep(step_type="output", content=content[:200]))
-
-    # Truncation guard: a length-capped finalization answer is incomplete
-    # JSON. Fail clearly — never re-prompt for a concise re-emission (that
-    # would be a rewrite loop on a schema-enforced call).
-    if finish_reason == "length":
-        return DetectionResult(
-            success=False,
-            steps=steps,
-            usage=usage,
-            error="Detection output was truncated and could not be completed.",
-        )
-
-    try:
-        candidates = schemas.parse_detection_payload(
-            content,
-            existing_anchors=existing_anchors,
-            max_candidates=max_candidates,
-        )
-    except schemas.SchemaValidationError as exc:
-        # Reject-only: report the malformed answer; do not re-prompt.
-        return DetectionResult(
-            success=False,
-            steps=steps,
-            usage=usage,
-            error=str(exc),
-            rejected=True,
-        )
-
-    _notify(on_step, f"Detected {len(candidates)} candidate ent(y/ies).")
-    return DetectionResult(
-        success=True,
-        candidate_entities=candidates,
-        steps=steps,
+    return _finalize_detection(
+        messages,
+        detection_pass,
+        llm,
+        dedupe_against=[*existing_anchors, *found],
+        max_candidates=max_candidates,
         usage=usage,
+        steps=steps,
+        on_step=on_step,
     )
 
 

@@ -81,7 +81,13 @@ THRESHOLDS = ROOT / "tests/eval/thresholds.yaml"
 # Raised 43 -> 44: grouped-by-kind axioms dict (live `output must contain a
 # 'axioms' list` failure on the axioms substage) must stay in the dataset so
 # the dict-coercion path cannot regress.
-_MIN_STAGED_EXAMPLES = 44
+# Raised 44 -> 61 (detection at scale, issue #173 part b): seventeen
+# `staged-detect-scale-*` rows prove the Stage-1 finalization pages with
+# `has_more` (merge, dedupe, cap, page budget, stall, reject-only), a large
+# selection runs one bounded pass per table group (+ a documents pass), a
+# truncated page fails with a "selection too large" message and no retry,
+# and every detection tool result is bounded and never silently truncated.
+_MIN_STAGED_EXAMPLES = 61
 _REQUIRED_STAGED_CONSTRAINT_FIELDS = {"kind", "value"}
 
 # Every required staged topic must be exercised by at least one staged
@@ -116,6 +122,11 @@ _REQUIRED_STAGED_CONSTRAINT_KINDS = {
     # arrives as a dict grouped by kind instead of a single list — locked
     # in so the dict-coercion path cannot silently disappear.
     "accepts_grouped_axioms_dict",
+    # Detection at scale (issue #173 part b): paged/grouped Stage-1 detection
+    # and bounded detection tool results — locked in so the coverage cannot
+    # silently disappear.
+    "paged_detection",
+    "bounded_detection_sources",
 }
 
 

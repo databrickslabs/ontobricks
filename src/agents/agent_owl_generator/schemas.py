@@ -120,9 +120,12 @@ DETECTION_RESPONSE_FORMAT: Dict[str, Any] = {
                         ],
                         "additionalProperties": False,
                     },
-                }
+                },
+                # Paged detection finalization (issue #173), same contract
+                # as the Stage-3 completion pages.
+                "has_more": {"type": "boolean"},
             },
-            "required": ["candidate_entities"],
+            "required": ["candidate_entities", "has_more"],
             "additionalProperties": False,
         },
     },
@@ -244,6 +247,24 @@ def parse_detection_payload(
     the canonical label for dedup). Synonyms stay on the candidate as
     ``alternate_labels`` and are never emitted as separate candidate entities.
     """
+    return parse_detection_page(
+        text, existing_anchors=existing_anchors, max_candidates=max_candidates
+    )["candidate_entities"]
+
+
+def parse_detection_page(
+    text: str,
+    *,
+    existing_anchors: Sequence[GenerateEntity] = (),
+    max_candidates: int | None = None,
+) -> Dict[str, Any]:
+    """Parse one detection page: ``{"candidate_entities": [...], "has_more": bool}``.
+
+    Same dedup and defaulting as :func:`parse_detection_payload`. Paged
+    detection (issue #173) passes the candidates of earlier pages and earlier
+    table groups in ``existing_anchors`` so they dedupe like anchors. A
+    missing ``has_more`` means a single page.
+    """
     data = parse_json_object(text)
     raw = data.get("candidate_entities")
     if isinstance(raw, str):
@@ -300,7 +321,10 @@ def parse_detection_payload(
         candidates.append(entity)
         if max_candidates and len(candidates) >= max_candidates:
             break
-    return candidates
+    return {
+        "candidate_entities": candidates,
+        "has_more": _coerce_has_more(data.get("has_more")),
+    }
 
 
 # ---------------------------------------------------------------------------

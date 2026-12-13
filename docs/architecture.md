@@ -2383,11 +2383,13 @@ In addition to the UI-driven agents, OntoBricks provides an **MCP server** (`mcp
 
 **Workflow**:
 1. Receives a user prompt describing the desired ontology
-2. Calls `get_metadata` and `get_table_detail` to understand the data schema
-3. Calls `list_documents` and `read_document` to ingest parsed reference material from the Lakebase Knowledge Store
+2. Calls `get_metadata` (a paged outline: "N of M shown"), `get_table_columns` (column pages of at most 100) and `get_table_detail` to understand the data schema
+3. Calls `list_documents`, `read_document` (whole text for small documents, outline + first chunk for large ones) and `read_document_chunk` to ingest parsed reference material from the Lakebase Knowledge Store
 4. Generates OWL/Turtle output based on gathered context
 
-**Tools used**: `get_metadata`, `get_table_detail`, `list_documents`, `read_document`
+Every tool result is bounded. Large selections run Stage-1 detection in passes over groups of related tables (`table_grouping.py`), with a paged, schema-enforced finalization; a truncated page fails with a "selection too large" message instead of retrying (issue #173).
+
+**Tools used**: `get_metadata`, `get_table_columns`, `get_table_detail`, `list_documents`, `read_document`, `read_document_chunk`
 
 **Invoked by**: `POST /ontology/generate` → background thread → TaskManager
 
@@ -2490,9 +2492,11 @@ All tools live in `src/agents/tools/` and follow a consistent pattern:
 | Tool | Module | Description | Used By |
 |------|--------|-------------|---------|
 | `get_metadata` | `metadata.py` | Returns domain table schemas (names, columns, types) | All agents |
-| `get_table_detail` | `metadata.py` | Returns detailed schema for a specific table | OWL Generator |
+| `get_table_detail` | `metadata.py` | Returns detailed schema for a specific table (first 100 columns, with `has_more`) | OWL Generator |
+| `get_table_columns` | `metadata.py` | Returns one page (at most 100) of a table's columns | OWL Generator |
 | `list_documents` | `documents.py` | Lists Knowledge Store documents from the Lakebase `domain_documents` table | OWL Generator |
-| `read_document` | `documents.py` | Reads the parsed text of a specific Knowledge Store document from Lakebase | OWL Generator |
+| `read_document` | `documents.py` | Reads the parsed text of a specific Knowledge Store document from Lakebase (the OWL Generator gets a bounded variant: outline + first chunk for large documents) | OWL Generator |
+| `read_document_chunk` | `documents.py` | Reads one chunk (at most 12,000 characters) of a document's parsed text | OWL Generator |
 | `get_ontology` | `ontology.py` | Returns current ontology (entities, relationships, attributes) | Auto-Mapping, Icon Mapping, Ontology Assistant |
 | `execute_sql` | `sql.py` | Executes a SQL query via Databricks [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) | Auto-Mapping |
 | `submit_entity_mapping` | `mapping.py` | Saves a validated entity → SQL mapping | Auto-Mapping |

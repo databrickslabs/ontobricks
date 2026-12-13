@@ -12,7 +12,7 @@ structured records addressed by stable entity id, never free-text Turtle.
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import List, Optional, Sequence
 
 from back.objects.ontology.generate.GenerateDraft import GenerateDraft, GenerateEntity
 
@@ -53,6 +53,31 @@ _NAMING_RULES = """\
 # ---------------------------------------------------------------------------
 # Stage 1 — detection
 # ---------------------------------------------------------------------------
+
+# Detection at scale (issue #173): every metadata/document tool result is
+# bounded, so the model must know how to reach the rest of a wide table or a
+# large document instead of assuming the first page is everything.
+_LARGE_SOURCES_RULE = """\
+# READING LARGE SOURCES (BOUNDED TOOL RESULTS)
+• get_metadata returns an OUTLINE: per table its column_count and only the
+  first column names. When column_count is larger than the names shown, read
+  the rest with get_table_columns(table_name, offset, limit) until has_more is
+  false — a wide table often holds several entities (customer_*, order_*, …).
+• read_document returns a large document's OUTLINE (section titles with
+  character offsets) and its first characters. Read the sections that name
+  business entities with read_document_chunk(filename, offset, limit).
+• Every tool result states what it shows ("N of M"); never assume the first
+  page is the whole source."""
+
+# Paged detection finalization (issue #173) — same contract as the Stage-3
+# completion pages (`_PAGINATION_RULE`).
+_DETECTION_PAGINATION_RULE = """\
+# PAGED OUTPUT (BOUNDED — CRITICAL)
+The full candidate list may not fit in one response. Emit a bounded page of
+COMPLETE candidates (keep descriptions and evidence excerpts short) and set
+"has_more": true when more candidates remain — you will be asked for the next
+page. Never cut a candidate mid-record. Set "has_more": false on the last
+page. Do not re-emit candidates you already returned."""
 
 
 def _anchor_lines(existing_anchors: Sequence[GenerateEntity]) -> str:
@@ -118,6 +143,10 @@ description prose.
 
 {_NAMING_RULES}
 
+{_LARGE_SOURCES_RULE}
+
+{_DETECTION_PAGINATION_RULE}
+
 # OUTPUT (JSON ONLY — NO PROSE, NO CODE FENCES)
 Your ENTIRE reply is ONLY the JSON object below. The FIRST CHARACTER of your
 reply MUST be `{{`. Never precede it with an analysis section, step-by-step
@@ -130,7 +159,7 @@ Return a single JSON object:
     "type_hint": "class",
     "evidence": [{{"source": "spec.pdf", "excerpt": "Order ships via Carrier."}}],
     "alternate_labels": ["Shipper", "Freight Company"]}}
-]}}
+], "has_more": false}}
 Prefer 8–25 candidates for a typical domain; hard cap 40. Ground every
 candidate in the metadata or a ready document. If nothing new is grounded
 (see the ZERO-NEW-CANDIDATE CONTRACT above), return
@@ -138,10 +167,46 @@ candidate in the metadata or a ready document. If nothing new is grounded
 answer, never an error to explain."""
 
 
+def _detection_pass_block(
+    pass_index: int,
+    pass_count: int,
+    already_detected: Sequence[str],
+    candidate_budget: Optional[int],
+) -> List[str]:
+    """Header for one pass of a multi-pass detection run (issue #173): the
+    selection is split into table groups (plus one documents pass), and
+    candidates from earlier passes are context, never re-proposed."""
+    parts = [
+        f"DETECTION PASS {pass_index} of {pass_count}: the selection is too large "
+        "for one pass, so it is split into related table groups (documents are "
+        "read in their own pass). Detect the entities grounded in THIS pass's "
+        "sources only."
+    ]
+    if candidate_budget:
+        parts.append(f"Propose at most {candidate_budget} NEW candidates in this pass.")
+    if already_detected:
+        parts.append(
+            "Already detected in earlier passes (context only — do NOT re-propose "
+            "them or their synonyms): " + ", ".join(already_detected)
+        )
+    return parts
+
+
 def build_detection_user_prompt(
-    *, guidelines: str, selected_tables: Sequence[str], selected_docs: Sequence[str]
+    *,
+    guidelines: str,
+    selected_tables: Sequence[str],
+    selected_docs: Sequence[str],
+    pass_index: int = 1,
+    pass_count: int = 1,
+    already_detected: Sequence[str] = (),
+    candidate_budget: Optional[int] = None,
 ) -> str:
     parts = []
+    if pass_count > 1:
+        parts += _detection_pass_block(
+            pass_index, pass_count, already_detected, candidate_budget
+        )
     if selected_tables:
         parts.append(f"Selected tables: {', '.join(selected_tables)}")
     if selected_docs:
@@ -151,10 +216,10 @@ def build_detection_user_prompt(
         + (guidelines or "Detect the core entities of the domain.")
     )
     parts.append(
-        "Use get_metadata / get_table_detail to inspect tables, views, and "
-        "metric views (object_kind + column roles) and "
-        "list_documents / read_document to read READY documents, then return "
-        "the candidate_entities JSON."
+        "Use get_metadata (outline) / get_table_columns / get_table_detail to "
+        "inspect tables, views, and metric views (object_kind + column roles) and "
+        "list_documents / read_document / read_document_chunk to read READY "
+        "documents, then return the candidate_entities JSON."
     )
     return "\n".join(parts)
 

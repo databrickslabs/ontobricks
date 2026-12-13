@@ -176,7 +176,9 @@ class TestDetectionResponseFormat:
     def test_schema_requires_candidate_entities_array(self):
         schema = schemas.DETECTION_RESPONSE_FORMAT["json_schema"]["schema"]
         assert schema["type"] == "object"
-        assert schema["required"] == ["candidate_entities"]
+        # has_more: paged detection finalization (#173).
+        assert schema["required"] == ["candidate_entities", "has_more"]
+        assert schema["properties"]["has_more"] == {"type": "boolean"}
         assert schema["additionalProperties"] is False
         items = schema["properties"]["candidate_entities"]["items"]
         assert items["type"] == "object"
