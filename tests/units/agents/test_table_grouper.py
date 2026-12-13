@@ -1,15 +1,15 @@
 """Table grouping for Stage-1 detection at scale (issue #173).
 
-The grouper interface is ``group_tables(tables, *, max_tables, max_columns)``
-and its output must be a partition: every table exactly once, budgets
-respected (a single over-wide table may form its own group).
+``TableGrouper.group(tables, *, max_tables, max_columns)`` must return a
+partition: every table exactly once, budgets respected (a single over-wide
+table may form its own group).
 """
 
 from __future__ import annotations
 
 import pytest
 
-from agents.agent_owl_generator import table_grouping as tg
+from agents.agent_owl_generator.TableGrouper import TableGrouper
 
 
 def _table(name: str, columns=(), comment: str = "", n_extra: int = 0) -> dict:
@@ -50,10 +50,7 @@ def _assert_partition(tables, groups, max_tables, max_columns):
         assert group, "no empty group"
         assert len(group) <= max_tables
         if len(group) > 1:
-            assert sum(tg.column_weight(t) for t in group) <= max_columns
-    assert tg.is_valid_partition(
-        tables, groups, max_tables=max_tables, max_columns=max_columns
-    )
+            assert sum(TableGrouper.column_weight(t) for t in group) <= max_columns
 
 
 SHAPES = [
@@ -66,18 +63,20 @@ SHAPES = [
 ]
 
 
-class TestGrouper:
+class TestTableGrouper:
     @pytest.mark.parametrize("tables, max_tables, max_columns", SHAPES)
     def test_output_is_a_partition_within_budgets(
         self, tables, max_tables, max_columns
     ):
-        groups = tg.group_tables(tables, max_tables=max_tables, max_columns=max_columns)
+        groups = TableGrouper.group(
+            tables, max_tables=max_tables, max_columns=max_columns
+        )
         _assert_partition(tables, groups, max_tables, max_columns)
 
     def test_is_deterministic(self):
         tables = _warehouse()
-        a = tg.group_tables(tables, max_tables=15, max_columns=300)
-        b = tg.group_tables(list(tables), max_tables=15, max_columns=300)
+        a = TableGrouper.group(tables, max_tables=15, max_columns=300)
+        b = TableGrouper.group(list(tables), max_tables=15, max_columns=300)
         assert [[t["name"] for t in g] for g in a] == [
             [t["name"] for t in g] for g in b
         ]
@@ -89,7 +88,7 @@ class TestGrouper:
             _table("sensor", ["sensor_id", "reading"]),
             _table("sensor_reading", ["sensor_reading_id", "sensor_id"]),
         ]
-        groups = tg.group_tables(tables, max_tables=2, max_columns=100)
+        groups = TableGrouper.group(tables, max_tables=2, max_columns=100)
         names = sorted(sorted(t["name"] for t in g) for g in groups)
         assert names == [["customer", "invoice"], ["sensor", "sensor_reading"]]
 
@@ -100,7 +99,7 @@ class TestGrouper:
             _table("billing_statement", ["z"], comment="Monthly billing statements"),
             _table("meter_device", ["w"], comment="Installed smart meter devices"),
         ]
-        groups = tg.group_tables(tables, max_tables=2, max_columns=100)
+        groups = TableGrouper.group(tables, max_tables=2, max_columns=100)
         names = sorted(sorted(t["name"] for t in g) for g in groups)
         assert names == [
             ["billing_account", "billing_statement"],
@@ -109,22 +108,5 @@ class TestGrouper:
 
     def test_small_unrelated_leftovers_are_packed(self):
         tables = [_table(f"zz{i}x", [f"c{i}"]) for i in range(10)]
-        groups = tg.group_tables(tables, max_tables=4, max_columns=100)
+        groups = TableGrouper.group(tables, max_tables=4, max_columns=100)
         assert [len(g) for g in groups] == [4, 4, 2]
-
-
-class TestPartitionCheck:
-    def test_partition_check_rejects_budget_violations(self):
-        tables = _warehouse(2, 2, 10)
-        assert not tg.is_valid_partition(
-            tables, [tables], max_tables=3, max_columns=1000
-        )
-        assert not tg.is_valid_partition(
-            tables, [tables], max_tables=10, max_columns=20
-        )
-        assert tg.is_valid_partition(
-            [_table("wide", n_extra=500)],
-            [[_table("wide", n_extra=500)]],
-            max_tables=1,
-            max_columns=10,
-        )

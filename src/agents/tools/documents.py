@@ -31,7 +31,9 @@ _DOC_SECTION_TITLE_CHARS = 120
 # Markdown headings, numbered headings ("3.2 Carrier", "4) Billing") and
 # short ALL-CAPS lines — the section markers parsed corpora usually keep.
 _HEADING_RE = re.compile(
-    r"^[ \t]*(?:#{1,6}[ \t]+\S.*|\d+(?:\.\d+)*[.)]?[ \t]+[A-Z].*|[A-Z][A-Z0-9 &/,'()-]{3,79})[ \t]*$",
+    r"^[ \t]*(?:#{1,6}[ \t]+\S.*"  # markdown heading
+    r"|\d+(?:\.\d+)*[.)]?[ \t]+[A-Z].*"  # numbered heading
+    r"|[A-Z][A-Z0-9 &/,'()-]{3,79})[ \t]*$",  # short ALL-CAPS line
     re.MULTILINE,
 )
 
@@ -120,6 +122,10 @@ def tool_read_document(ctx: ToolContext, *, filename: str = "", **_kwargs) -> st
         )
         return json.dumps(payload)
     except Exception as exc:
+        # Catch-all on purpose: an agent tool must answer the model, never raise.
+        # A bad filename, a registry-store error or a driver error all become a
+        # logged error result the agent can read and recover from, instead of an
+        # exception that aborts the whole generation run.
         logger.error("tool_read_document: unexpected error for '%s': %s", filename, exc)
         return json.dumps({"filename": filename, "error": str(exc)})
 
@@ -163,6 +169,8 @@ def _ready_document_text(ctx: ToolContext, filename: str) -> Tuple[Optional[dict
     try:
         payload = service.read_document(folder, version, filename)
     except Exception as exc:
+        # Catch-all on purpose, as in ``tool_read_document``: the bounded tools
+        # return this as an error result to the model rather than abort the run.
         logger.error(
             "_ready_document_text: unexpected error for '%s': %s", filename, exc
         )

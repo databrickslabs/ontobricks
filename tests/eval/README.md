@@ -89,7 +89,7 @@ Large selections are split into detection passes of related tables (at most
 15 tables / 300 columns each by default; `staged.DETECT_GROUP_MAX_TABLES` /
 `DETECT_GROUP_MAX_COLUMNS`, overridable per run with
 `options["detect_group_max_tables"]` / `options["detect_group_max_columns"]`).
-The grouper (`table_grouping.group_tables`) is deterministic and has no extra
+The grouper (`TableGrouper.group`) is deterministic and has no extra
 dependencies.
 
 ## Ontology → Evolve (`agent_ontology_evolution`)

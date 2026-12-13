@@ -49,7 +49,7 @@ from back.objects.ontology.generate.GenerateDraft import (
 )
 from agents.agent_owl_generator import prompts
 from agents.agent_owl_generator import schemas
-from agents.agent_owl_generator import table_grouping
+from agents.agent_owl_generator.TableGrouper import TableGrouper
 from agents.agent_owl_generator.tools import (
     TOOL_DEFINITIONS,
     TOOL_HANDLERS,
@@ -266,7 +266,7 @@ def _group_budgets(options: Optional[dict] = None) -> Tuple[int, int]:
 
 
 def _fits_one_pass(tables: Sequence[dict], max_tables: int, max_columns: int) -> bool:
-    columns = sum(table_grouping.column_weight(t) for t in tables)
+    columns = sum(TableGrouper.column_weight(t) for t in tables)
     return len(tables) <= max_tables and (len(tables) <= 1 or columns <= max_columns)
 
 
@@ -279,7 +279,7 @@ def _plan_detection_passes(
 
     A selection that fits one group keeps today's single pass with the full
     tool set. A larger one runs one pass per group of related tables
-    (``table_grouping.group_tables``; metadata tools only), plus one
+    (``TableGrouper.group``; metadata tools only), plus one
     documents pass (document tools only) when documents are selected — so no
     pass reads more than one group's schema or re-reads the documents.
     Group budgets come from :func:`_group_budgets`."""
@@ -287,7 +287,7 @@ def _plan_detection_passes(
     selected_docs = list(selected_docs or [])
     if _fits_one_pass(tables, max_tables, max_columns):
         return [_DetectionPass(list(tables), list(selected_docs), TOOL_DEFINITIONS)]
-    groups = table_grouping.group_tables(
+    groups = TableGrouper.group(
         tables,
         max_tables=max_tables,
         max_columns=max_columns,
@@ -308,7 +308,11 @@ def _selection_too_large_message(detection_pass: _DetectionPass) -> str:
     """User-safe, actionable failure text for a detection pass whose answer
     does not fit (issue #173) — halving the sources is the concrete ask."""
     targets = []
-    for count, noun in ((len(detection_pass.tables), "table"), (len(detection_pass.docs), "document")):
+    sources = (
+        (len(detection_pass.tables), "table"),
+        (len(detection_pass.docs), "document"),
+    )
+    for count, noun in sources:
         if count:
             half = max(1, count // 2)
             targets.append(f"{half} {noun}{'' if half == 1 else 's'}")

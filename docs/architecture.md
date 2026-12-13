@@ -2387,7 +2387,7 @@ In addition to the UI-driven agents, OntoBricks provides an **MCP server** (`mcp
 3. Calls `list_documents`, `read_document` (whole text for small documents, outline + first chunk for large ones) and `read_document_chunk` to ingest parsed reference material from the Lakebase Knowledge Store
 4. Generates OWL/Turtle output based on gathered context
 
-Every tool result is bounded. Large selections run Stage-1 detection in passes over groups of related tables (`table_grouping.py`), with a paged, schema-enforced finalization; a truncated page fails with a "selection too large" message instead of retrying (issue #173).
+Every tool result is bounded. Large selections run Stage-1 detection in passes over groups of related tables (`TableGrouper.py`), with a paged, schema-enforced finalization; a truncated page fails with a "selection too large" message instead of retrying (issue #173).
 
 **Tools used**: `get_metadata`, `get_table_columns`, `get_table_detail`, `list_documents`, `read_document`, `read_document_chunk`
 
