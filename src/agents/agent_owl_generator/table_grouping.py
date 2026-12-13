@@ -13,27 +13,18 @@ group holds at most ``max_tables`` tables and at most ``max_columns``
 columns — except a single table wider than ``max_columns``, which forms a
 group of its own (it is then read in column pages).
 
-:func:`group_tables` is the entry point the detection orchestrator calls.
-It uses the optional ``schemagate`` implementation
-(:mod:`agents.agent_owl_generator.schemagate_grouping`) when that library is
-installed, and the built-in deterministic grouper
-(:func:`group_tables_builtin`) otherwise — or whenever the optional grouper
-fails or returns something that is not a valid partition. Completeness is
-always checked here, never trusted.
+:func:`group_tables` is the entry point the detection orchestrator calls:
+a deterministic, dependency-free grouper. :func:`is_valid_partition`
+checks the partition invariants above (used by the tests).
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, List, Sequence, Set
-
-from back.core.logging import get_logger
-
-logger = get_logger(__name__)
+from typing import Any, Dict, List, Sequence, Set
 
 Table = Dict[str, Any]
 TableGroups = List[List[Table]]
-TableGrouper = Callable[..., TableGroups]
 
 # Relative weights of the three affinity signals between two tables.
 _JOIN_WEIGHT = 3.0
@@ -214,7 +205,7 @@ def pack_groups(
     return sorted((sorted(b) for b in bins), key=lambda b: b[0])
 
 
-def group_tables_builtin(
+def group_tables(
     tables: Sequence[Table], *, max_tables: int, max_columns: int
 ) -> TableGroups:
     """Deterministic built-in grouper (no third-party dependency).
@@ -266,34 +257,3 @@ def is_valid_partition(
         if len(group) > 1 and sum(column_weight(t) for t in group) > max_columns:
             return False
     return True
-
-
-def group_tables(
-    tables: Sequence[Table], *, max_tables: int, max_columns: int
-) -> TableGroups:
-    """Group *tables* for detection: optional ``schemagate`` grouper when
-    installed, else (or on any failure) the built-in grouper."""
-    tables = list(tables)
-    try:
-        from agents.agent_owl_generator import schemagate_grouping
-
-        groups = schemagate_grouping.group_tables(
-            tables, max_tables=max_tables, max_columns=max_columns
-        )
-    except ImportError:
-        groups = None
-    except Exception:  # noqa: BLE001 — optional grouper; the built-in one always works
-        logger.debug(
-            "schemagate table grouping failed; using the built-in grouper",
-            exc_info=True,
-        )
-        groups = None
-    if groups is not None and is_valid_partition(
-        tables, groups, max_tables=max(1, max_tables), max_columns=max(1, max_columns)
-    ):
-        return groups
-    if groups is not None:
-        logger.debug(
-            "schemagate table grouping returned an invalid partition; using the built-in grouper"
-        )
-    return group_tables_builtin(tables, max_tables=max_tables, max_columns=max_columns)

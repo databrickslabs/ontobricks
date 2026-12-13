@@ -282,7 +282,61 @@ def tool_get_table_columns(
 
 
 def tool_get_table_detail(ctx: ToolContext, *, table_name: str = "", **_kwargs) -> str:
-    """Return detailed metadata for one specific table.
+    """Return detailed metadata for one specific table."""
+    logger.info("tool_get_table_detail: looking up '%s'", table_name)
+    if not table_name:
+        logger.warning("tool_get_table_detail: called without table_name parameter")
+        return json.dumps({"error": "table_name is required"})
+
+    available_tables = ctx.metadata.get("tables", [])
+    logger.debug(
+        "tool_get_table_detail: searching '%s' in %d table(s): [%s]",
+        table_name,
+        len(available_tables),
+        ", ".join(t.get("full_name", t.get("name", "?")) for t in available_tables),
+    )
+    for t in available_tables:
+        name = t.get("full_name", t.get("name", ""))
+        if name == table_name or t.get("name") == table_name:
+            cols = [
+                {
+                    "name": c.get("name"),
+                    "type": c.get("type"),
+                    "comment": c.get("comment", ""),
+                    "role": c.get("role") or "dimension",
+                }
+                for c in t.get("columns", [])
+            ]
+            logger.info(
+                "tool_get_table_detail: found '%s' — %d column(s)", name, len(cols)
+            )
+            logger.debug(
+                "tool_get_table_detail: '%s' columns: [%s]",
+                name,
+                ", ".join(f"{c['name']}:{c['type']}" for c in cols),
+            )
+            return json.dumps(
+                {
+                    "name": t.get("name"),
+                    "full_name": t.get("full_name"),
+                    "object_kind": t.get("object_kind") or "table",
+                    "comment": t.get("comment", ""),
+                    "columns": cols,
+                    "column_count": len(cols),
+                }
+            )
+    logger.warning(
+        "tool_get_table_detail: table '%s' not found in %d available table(s)",
+        table_name,
+        len(available_tables),
+    )
+    return json.dumps({"error": f"Table '{table_name}' not found"})
+
+
+def tool_get_table_detail_bounded(
+    ctx: ToolContext, *, table_name: str = "", **_kwargs
+) -> str:
+    """Bounded :func:`tool_get_table_detail` for ontology Generate's detection.
 
     At most ``_MAX_COLUMN_PAGE`` columns are returned; a wider table says how
     many are shown and points to ``get_table_columns`` for the rest (#173).
@@ -342,13 +396,56 @@ GET_METADATA_DEF: dict = {
     },
 }
 
+METADATA_TOOL_DEFINITIONS: List[dict] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_metadata",
+            "description": (
+                "Get the domain's database source metadata: table/view/metric-view "
+                "names (full catalog.schema.table), object_kind, column names, "
+                "data types, column roles (dimension vs measure on metric views), "
+                "and descriptions. Call this first to understand the available data."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_table_detail",
+            "description": (
+                "Get detailed metadata for a single table, view, or metric view, "
+                "including object_kind and per-column role."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "table_name": {
+                        "type": "string",
+                        "description": "Full (catalog.schema.table) or short table name",
+                    }
+                },
+                "required": ["table_name"],
+            },
+        },
+    },
+]
+
+METADATA_TOOL_HANDLERS: Dict[str, Callable] = {
+    "get_metadata": tool_get_metadata,
+    "get_table_detail": tool_get_table_detail,
+}
+
 _PAGE_PARAMS = {
     "offset": {"type": "integer", "description": "First item to return (0-based)."},
     "limit": {"type": "integer", "description": "Maximum items to return."},
 }
 
-# Bounded metadata tools for ontology Generate's Stage-1 detection (#173).
-METADATA_TOOL_DEFINITIONS: List[dict] = [
+# Bounded metadata tools, used only by ontology Generate's Stage-1 detection
+# (issue #173). The shared lists above and ``tool_get_metadata`` are
+# unchanged for the other agents.
+BOUNDED_METADATA_TOOL_DEFINITIONS: List[dict] = [
     {
         "type": "function",
         "function": {
@@ -412,8 +509,8 @@ METADATA_TOOL_DEFINITIONS: List[dict] = [
     },
 ]
 
-METADATA_TOOL_HANDLERS: Dict[str, Callable] = {
+BOUNDED_METADATA_TOOL_HANDLERS: Dict[str, Callable] = {
     "get_metadata": tool_get_metadata_outline,
     "get_table_columns": tool_get_table_columns,
-    "get_table_detail": tool_get_table_detail,
+    "get_table_detail": tool_get_table_detail_bounded,
 }

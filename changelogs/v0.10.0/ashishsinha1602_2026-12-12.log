@@ -13,11 +13,13 @@ Changes:
 1. src/agents/tools/metadata.py
    - Added `tool_get_metadata_outline` (paged table outline, first 10 column
      names per table, "N of M shown" notes pointing to the follow-up tools),
-     `tool_get_table_columns(table_name, offset, limit)` (limit <= 100) and a
-     100-column cap with `has_more` on `tool_get_table_detail`.
-   - `METADATA_TOOL_DEFINITIONS/HANDLERS` (used only by the OWL generator)
-     now expose the outline as `get_metadata`; the shared `tool_get_metadata`
-     used by the other agents is unchanged.
+     `tool_get_table_columns(table_name, offset, limit)` (limit <= 100) and
+     `tool_get_table_detail_bounded` (100-column cap with `has_more`).
+   - New `BOUNDED_METADATA_TOOL_DEFINITIONS/HANDLERS` expose the outline as
+     `get_metadata` for the OWL generator only. The shared
+     `tool_get_metadata`, `tool_get_table_detail` and
+     `METADATA_TOOL_DEFINITIONS/HANDLERS` used by the other agents are
+     unchanged.
 2. src/agents/tools/documents.py
    - Added `document_outline`, a bounded `read_document` (small documents
      whole; large ones as section outline + first 4,000 characters) and
@@ -25,61 +27,52 @@ Changes:
      exposed as `BOUNDED_DOCUMENT_TOOL_DEFINITIONS/HANDLERS`. The shared
      document tools used by the business-rules agent are unchanged.
 3. src/agents/agent_owl_generator/tools.py
-   - The OWL generator uses the bounded document tools plus the outline
-     metadata tools.
+   - The OWL generator uses the bounded document and metadata tools.
 4. src/agents/agent_owl_generator/table_grouping.py (new)
    - `group_tables(tables, *, max_tables, max_columns)`: deterministic
      built-in grouper (join-key, name and comment affinity, budget-bounded
      greedy growth, first-fit packing); every table lands in exactly one
-     group. Optionally delegates to `schemagate_grouping` when schemagate is
-     installed, falling back to the built-in grouper on ImportError, any
-     exception or an invalid partition.
-5. src/agents/agent_owl_generator/schemagate_grouping.py (new)
-   - Optional grouper built on schemagate's public API: in-memory catalog,
-     hashing embedder, in-process selector, no reranker (no LLM or network
-     calls).
-6. src/agents/agent_owl_generator/staged.py
+     group. No new dependencies.
+5. src/agents/agent_owl_generator/staged.py
    - `detect_entities` plans detection passes (one pass when the selection
-     fits 15 tables / 300 columns; otherwise one pass per table group plus
+     fits one group; otherwise one pass per table group plus
      one documents pass), bounds the gathered context (120,000 characters),
      pages the finalization with `has_more` (at most 4 pages), dedupes
      candidates against the anchors, earlier passes and earlier pages, and
      stops at `max_classes` (default 40).
+   - Group budgets are the constants `DETECT_GROUP_MAX_TABLES = 15` and
+     `DETECT_GROUP_MAX_COLUMNS = 300`, overridable per run with
+     `options["detect_group_max_tables"]` / `options["detect_group_max_columns"]`
+     (<= 0 or invalid falls back to the default).
    - A truncated finalization page fails without a retry; the new
      `DetectionResult.user_message` says "selection too large: reduce it to
      X tables / Y documents".
-7. src/agents/agent_owl_generator/schemas.py, prompts.py
+6. src/agents/agent_owl_generator/schemas.py, prompts.py
    - Detection response format requires `has_more`; added
      `parse_detection_page`. Detection prompts describe the bounded tools,
      the pass ("DETECTION PASS i of n"), the per-pass candidate budget and
      the labels already detected.
-8. src/back/objects/ontology/generate/GenerateWorkflow.py
+7. src/back/objects/ontology/generate/GenerateWorkflow.py
    - The detection failure raised to the user includes
      `DetectionResult.user_message`.
-9. tests/eval/large_schema_stress.py, tests/eval/README.md
+8. tests/eval/large_schema_stress.py, tests/eval/README.md
    - Added the `wide_table_450` and `doc_only_large` shapes, Stage-1
      visibility metrics (silent truncations must be 0) and a `--fake`
      offline endpoint.
-10. tests/eval/staged_contract.py, tests/eval/run_agent_owl_generator.py,
+9. tests/eval/staged_contract.py, tests/eval/run_agent_owl_generator.py,
     tests/eval/datasets/agent_owl_generator/baseline.jsonl
     - New offline contract checks `paged_detection` and
       `bounded_detection_sources`; 17 new eval rows
       (`staged-detect-scale-*`, happy / edge / adversarial).
-11. pyproject.toml, uv.lock
-    - Optional extra `schemagate = ["schemagate[select]>=1.26.1"]`; not a
-      required dependency.
-12. tests/units/architecture/baseline.json
+10. tests/units/architecture/baseline.json
     - Removed the `staged.py::detect_entities` size entry (now under 100 LOC).
-13. docs/architecture.md
+11. docs/architecture.md
     - OWL generator tool list and tool catalog updated.
 
 Modified files:
 - changelogs/v0.10.0/ashishsinha1602_2026-12-12.log (new)
 - docs/architecture.md
-- pyproject.toml
-- uv.lock
 - src/agents/agent_owl_generator/prompts.py
-- src/agents/agent_owl_generator/schemagate_grouping.py (new)
 - src/agents/agent_owl_generator/schemas.py
 - src/agents/agent_owl_generator/staged.py
 - src/agents/agent_owl_generator/table_grouping.py (new)
@@ -109,21 +102,21 @@ Tests (all offline, no LLM endpoint calls; Windows, Python 3.13):
   tests/units/agents/test_documents_tool.py
   tests/units/agents/test_owl_generator_staged.py
   tests/units/agents/test_owl_generator_schemas.py
+  tests/units/agents/test_owl_generator_metric_views.py
   tests/units/ontology/test_generate_workflow.py
-  tests/eval/test_large_schema_stress.py tests/units/architecture`
-  -> 320 passed with schemagate[select] installed; 312 passed, 8 skipped
-  (schemagate tests) without it.
-- Full suite `pytest -q -m "not scenario"` -> 13908 passed / 339 skipped
-  with schemagate, 13900 passed / 347 skipped without. In both runs the
-  same 81 failed + 19 errors also fail on the base commit 9ec5b567 on this
-  Windows machine (bash/deploy-script and default-encoding tests).
+  tests/eval/test_large_schema_stress.py
+  tests/eval/test_staged_dataset_metadata_shape.py tests/units/architecture`
+  -> 319 passed.
+- Full suite `pytest -q -m "not scenario"` -> 13,899 passed / 339 skipped.
+  The same 81 failed + 19 errors also fail on the base commit 9ec5b567 on
+  this Windows machine (bash/deploy-script and cp1252 default-encoding
+  tests; e.g. `test_llm_secret_hygiene` passes with `PYTHONUTF8=1`).
   `tests/units/api/test_routes.py::TestHealthRoutes::test_readiness_route_returns_checks`
   was deselected: it hangs on the base commit too (real HTTPS retries to
   test.databricks.com).
 - `python tests/eval/large_schema_stress.py --fake` -> all 5 shapes PASS,
-  0 truncated calls, 0 silent truncations, with and without schemagate.
+  0 truncated calls, 0 silent truncations.
 - `python tests/eval/run_agent_owl_generator.py` (offline) -> staged
-  contract aggregate 1.000 over 62 examples (threshold 0.95).
-- `uv lock --check` passes; `ruff --select F821` reports only the 3
-  pre-existing errors; new files are black-clean.
+  contract aggregate 1.000 (threshold 0.95).
+- No dependency changes (`pyproject.toml` and `uv.lock` untouched).
 - Not run: live Foundation Model stress run / MLflow URI (needs an endpoint).

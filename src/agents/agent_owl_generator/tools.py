@@ -15,8 +15,8 @@ from typing import Callable, Dict, List
 
 from agents.tools.context import ToolContext
 from agents.tools.metadata import (
-    METADATA_TOOL_DEFINITIONS,
-    METADATA_TOOL_HANDLERS,
+    BOUNDED_METADATA_TOOL_DEFINITIONS,
+    BOUNDED_METADATA_TOOL_HANDLERS,
 )
 from agents.tools.documents import (
     BOUNDED_DOCUMENT_TOOL_DEFINITIONS,
@@ -25,9 +25,11 @@ from agents.tools.documents import (
 
 __all__ = ["ToolContext", "TOOL_DEFINITIONS", "TOOL_HANDLERS"]
 
-TOOL_DEFINITIONS: List[dict] = BOUNDED_DOCUMENT_TOOL_DEFINITIONS + METADATA_TOOL_DEFINITIONS
+TOOL_DEFINITIONS: List[dict] = (
+    BOUNDED_DOCUMENT_TOOL_DEFINITIONS + BOUNDED_METADATA_TOOL_DEFINITIONS
+)
 
 TOOL_HANDLERS: Dict[str, Callable] = {
     **BOUNDED_DOCUMENT_TOOL_HANDLERS,
-    **METADATA_TOOL_HANDLERS,
+    **BOUNDED_METADATA_TOOL_HANDLERS,
 }

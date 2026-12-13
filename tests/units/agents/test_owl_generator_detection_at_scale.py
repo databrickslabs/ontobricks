@@ -262,7 +262,7 @@ class TestGroupedPasses:
             listed = (
                 prompt.split("Selected tables: ", 1)[1].split("\n", 1)[0].split(", ")
             )
-            assert len(listed) <= staged._DETECT_GROUP_MAX_TABLES
+            assert len(listed) <= staged.DETECT_GROUP_MAX_TABLES
             seen += listed
         assert sorted(seen) == sorted(t["full_name"] for t in tables)
         # Later passes see earlier candidates as context.
@@ -289,8 +289,28 @@ class TestGroupedPasses:
         assert result.success
         assert len(outlines) >= 3
         for outline in outlines:
-            assert outline["table_count"] <= staged._DETECT_GROUP_MAX_TABLES
+            assert outline["table_count"] <= staged.DETECT_GROUP_MAX_TABLES
         assert sum(o["table_count"] for o in outlines) == 40
+
+    def test_group_budgets_are_configurable_per_run(self):
+        tables = _tables(40)
+        default = staged._plan_detection_passes(tables, [])
+        assert all(len(p.tables) <= staged.DETECT_GROUP_MAX_TABLES for p in default)
+        tight = staged._plan_detection_passes(
+            tables, [], {"detect_group_max_tables": 5, "detect_group_max_columns": 90}
+        )
+        assert len(tight) > len(default)
+        assert all(len(p.tables) <= 5 for p in tight)
+        # One pass when the budgets cover the whole selection.
+        (one,) = staged._plan_detection_passes(
+            tables,
+            [],
+            {"detect_group_max_tables": 40, "detect_group_max_columns": 10_000},
+        )
+        assert len(one.tables) == 40 and one.tools is staged.TOOL_DEFINITIONS
+        # Non-positive or invalid overrides fall back to the defaults.
+        for bad in ({"detect_group_max_tables": 0}, {"detect_group_max_columns": "x"}):
+            assert len(staged._plan_detection_passes(tables, [], bad)) == len(default)
 
     def test_candidates_are_deduped_across_passes_and_against_anchors(self):
         tables = _tables(40)

@@ -80,12 +80,22 @@ class TestOutline:
         assert out["error"] == "No metadata loaded"
 
     def test_outline_is_the_detection_get_metadata_handler(self):
-        assert (
-            md_tools.METADATA_TOOL_HANDLERS["get_metadata"]
-            is md_tools.tool_get_metadata_outline
-        )
-        names = [d["function"]["name"] for d in md_tools.METADATA_TOOL_DEFINITIONS]
+        handlers = md_tools.BOUNDED_METADATA_TOOL_HANDLERS
+        assert handlers["get_metadata"] is md_tools.tool_get_metadata_outline
+        assert handlers["get_table_detail"] is md_tools.tool_get_table_detail_bounded
+        names = [
+            d["function"]["name"] for d in md_tools.BOUNDED_METADATA_TOOL_DEFINITIONS
+        ]
         assert names == ["get_metadata", "get_table_columns", "get_table_detail"]
+
+    def test_shared_tool_lists_are_unchanged(self):
+        """Only the OWL generator uses the bounded lists (review on #173)."""
+        assert md_tools.METADATA_TOOL_HANDLERS == {
+            "get_metadata": md_tools.tool_get_metadata,
+            "get_table_detail": md_tools.tool_get_table_detail,
+        }
+        names = [d["function"]["name"] for d in md_tools.METADATA_TOOL_DEFINITIONS]
+        assert names == ["get_metadata", "get_table_detail"]
 
 
 class TestTableColumns:
@@ -140,7 +150,9 @@ class TestTableColumns:
 class TestTableDetailBound:
     def test_wide_table_detail_is_capped_with_pointer(self):
         out = json.loads(
-            md_tools.tool_get_table_detail(_ctx(_table("wide", 360)), table_name="wide")
+            md_tools.tool_get_table_detail_bounded(
+                _ctx(_table("wide", 360)), table_name="wide"
+            )
         )
         assert out["column_count"] == 360
         assert len(out["columns"]) == 100
@@ -149,9 +161,17 @@ class TestTableDetailBound:
 
     def test_small_table_detail_is_whole(self):
         out = json.loads(
-            md_tools.tool_get_table_detail(_ctx(_table("t", 3)), table_name="main.s.t")
+            md_tools.tool_get_table_detail_bounded(
+                _ctx(_table("t", 3)), table_name="main.s.t"
+            )
         )
         assert len(out["columns"]) == 3 and "has_more" not in out
+
+    def test_shared_table_detail_is_not_capped(self):
+        out = json.loads(
+            md_tools.tool_get_table_detail(_ctx(_table("wide", 360)), table_name="wide")
+        )
+        assert len(out["columns"]) == 360 and "has_more" not in out
 
 
 def test_shared_get_metadata_for_other_agents_is_unchanged():

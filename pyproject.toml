@@ -73,12 +73,6 @@ lakebase = [
     "psycopg[binary]>=3.2.0",
     "psycopg-pool>=3.2.0",
 ]
-# Optional table grouping for large Generate selections (issue #173).
-# Install with: ``uv sync --extra schemagate`` or ``pip install .[schemagate]``.
-# Without it the built-in deterministic grouper is used.
-schemagate = [
-    "schemagate[select]>=1.26.1",
-]
 
 [dependency-groups]
 dev = [

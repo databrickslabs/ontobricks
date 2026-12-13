@@ -2952,9 +2952,6 @@ lakebase = [
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg-pool" },
 ]
-schemagate = [
-    { name = "schemagate", extra = ["select"] },
-]
 
 [package.dev-dependencies]
 dev = [
@@ -3009,12 +3006,11 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.30" },
     { name = "rdflib", specifier = ">=7.6.0" },
     { name = "requests", specifier = ">=2.33.0" },
-    { name = "schemagate", extras = ["select"], marker = "extra == 'schemagate'", specifier = ">=1.26.1" },
     { name = "starlette", specifier = ">=1.3.1" },
     { name = "strawberry-graphql", extras = ["fastapi"], specifier = ">=0.327.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.27.0" },
 ]
-provides-extras = ["lakebase", "schemagate"]
+provides-extras = ["lakebase"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -4450,40 +4446,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/36/38/012bf76752e1f89ed50b77b99532d90f3a3e287bc7918e1fc0948ac866ac/ruff-0.15.14-py3-none-win32.whl", hash = "sha256:6d0c1ad2a0ab718d39b6d8fd2217981ce4d625cd96a720095f798fb47d8b13e6", size = 10805548, upload-time = "2026-05-21T14:34:33.453Z" },
     { url = "https://files.pythonhosted.org/packages/d1/b7/4ea2c170f10ad760fff2a5250beb18897719dc8b52b53a24cddbb9dd3f19/ruff-0.15.14-py3-none-win_amd64.whl", hash = "sha256:802342981e056db3851a7836e5b070f8f15f67d4a685ae2a6160939d364b2902", size = 11939523, upload-time = "2026-05-21T14:34:18.077Z" },
     { url = "https://files.pythonhosted.org/packages/62/d5/bc97ff895ec35cf3925d4bd60f3b39d822f377a446906ec9bcc87405e59b/ruff-0.15.14-py3-none-win_arm64.whl", hash = "sha256:ff47b90a9ef6a40c9e2f3b479c1fb78531adf055b94c1eba0a7ba04b31951826", size = 11208607, upload-time = "2026-05-21T14:34:26.525Z" },
-]
-
-[[package]]
-name = "schemagate"
-version = "1.26.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "sqlalchemy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/56/ac/e02b8b7704a16d5ebb07045d5502d3e987eaa2300335c6ed9d46c744a88c/schemagate-1.26.1.tar.gz", hash = "sha256:18215894a46650ad032b06b8af2d21da93e5aa2b612fc1fafe44d912d2a1676b", size = 545302, upload-time = "2026-12-12T07:04:31.388Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/41/ee/c5fad6d2cb709fdf897264404ab61840e80bfa3283b93b89fbea9158b94d/schemagate-1.26.1-py3-none-any.whl", hash = "sha256:c4c976a982278bed0b095022b48e71b2363f8e881392dfff6d5032e499fcaa32", size = 553140, upload-time = "2026-12-12T07:04:28.675Z" },
-]
-
-[package.optional-dependencies]
-select = [
-    { name = "schemagate-select", marker = "(python_full_version < '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux') or (python_full_version < '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux') or (python_full_version < '3.14' and platform_machine == 'AMD64' and sys_platform == 'win32')" },
-]
-
-[[package]]
-name = "schemagate-select"
-version = "0.4.4"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "schemagate", marker = "python_full_version < '3.14'" },
-    { name = "sqlglot", marker = "python_full_version < '3.14'" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b0/d9/c437c9bb7e3fdec7fdea54ab1205674e09206c0b4a9393a75c3f4063a984/schemagate_select-0.4.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5035ca4a21ee637f146575c9b9bf3e260ea2e925b210a8989966ba75abb2ad08", size = 1625461, upload-time = "2026-12-13T01:53:33.9Z" },
-    { url = "https://files.pythonhosted.org/packages/c1/5b/a2340c601f1cfc8d628370e5bc80d8217bc29fd7406aaeb20cdaf4dac7fb/schemagate_select-0.4.4-cp311-cp311-win_amd64.whl", hash = "sha256:71b69165e5a0c8baf02090e7ef530b32bdea71489076f59688b5835f9cc25881", size = 1194866, upload-time = "2026-12-13T01:53:42.391Z" },
-    { url = "https://files.pythonhosted.org/packages/b3/35/bdc00d198551b46a9335a644d7b91402bd60315d35bd8eae6b75c942bb92/schemagate_select-0.4.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fbde214bc7cc257c8538cb5841f3635ae92b2b65a9536ee950d076e27f1058b7", size = 1707296, upload-time = "2026-12-13T01:53:37.407Z" },
-    { url = "https://files.pythonhosted.org/packages/c6/3b/3fe183e27b941bf582eee70cbd015bc678d15be80c333b13b709f5502011/schemagate_select-0.4.4-cp312-cp312-win_amd64.whl", hash = "sha256:95b6a8fd0f75d8ea76ec3c73fd4dd3f2e23f15b1ea7df98e81c968353f48b407", size = 1118557, upload-time = "2026-12-13T01:53:43.983Z" },
-    { url = "https://files.pythonhosted.org/packages/b1/79/58f836adc96afbd83a25f24b7b0d08613554ade063def2b5234bd6b6eb70/schemagate_select-0.4.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:369502c34dd53a7555250b8d6435d6dd93cd83daeba8b9d000f1a8bd84f9a56d", size = 1723360, upload-time = "2026-12-13T01:53:39.302Z" },
-    { url = "https://files.pythonhosted.org/packages/b0/d2/b64e9bebe1186badab310c066594b4018fa82728aaa426ef0e324c5fe8f2/schemagate_select-0.4.4-cp313-cp313-win_amd64.whl", hash = "sha256:1c43fb4248a4997e4ad1525dabfd4d8391932433068233fe4a700d74b7401304", size = 1118758, upload-time = "2026-12-13T01:53:46.201Z" },
 ]
 
 [[package]]

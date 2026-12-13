@@ -86,11 +86,11 @@ quality. Offline coverage of the harness itself:
 `tests/eval/test_large_schema_stress.py`.
 
 Large selections are split into detection passes of related tables (at most
-15 tables / 300 columns each). The built-in grouper is deterministic and has
-no extra dependencies; installing the optional extra
-(`uv sync --extra schemagate`) makes `table_grouping.group_tables` use
-schemagate's in-process table selection instead, falling back to the built-in
-grouper on any error.
+15 tables / 300 columns each by default; `staged.DETECT_GROUP_MAX_TABLES` /
+`DETECT_GROUP_MAX_COLUMNS`, overridable per run with
+`options["detect_group_max_tables"]` / `options["detect_group_max_columns"]`).
+The grouper (`table_grouping.group_tables`) is deterministic and has no extra
+dependencies.
 
 ## Ontology → Evolve (`agent_ontology_evolution`)
 

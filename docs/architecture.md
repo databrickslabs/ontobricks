@@ -2491,8 +2491,8 @@ All tools live in `src/agents/tools/` and follow a consistent pattern:
 
 | Tool | Module | Description | Used By |
 |------|--------|-------------|---------|
-| `get_metadata` | `metadata.py` | Returns domain table schemas (names, columns, types) | All agents |
-| `get_table_detail` | `metadata.py` | Returns detailed schema for a specific table (first 100 columns, with `has_more`) | OWL Generator |
+| `get_metadata` | `metadata.py` | Returns domain table schemas (names, columns, types); the OWL Generator gets a paged outline instead ("N of M shown") | All agents |
+| `get_table_detail` | `metadata.py` | Returns detailed schema for a specific table (the OWL Generator gets a bounded variant: first 100 columns, with `has_more`) | OWL Generator |
 | `get_table_columns` | `metadata.py` | Returns one page (at most 100) of a table's columns | OWL Generator |
 | `list_documents` | `documents.py` | Lists Knowledge Store documents from the Lakebase `domain_documents` table | OWL Generator |
 | `read_document` | `documents.py` | Reads the parsed text of a specific Knowledge Store document from Lakebase (the OWL Generator gets a bounded variant: outline + first chunk for large documents) | OWL Generator |

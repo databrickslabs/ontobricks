@@ -56,7 +56,7 @@ from agents.agent_owl_generator.tools import (
     ToolContext,
 )
 from agents.tools.documents import BOUNDED_DOCUMENT_TOOL_DEFINITIONS
-from agents.tools.metadata import METADATA_TOOL_DEFINITIONS
+from agents.tools.metadata import BOUNDED_METADATA_TOOL_DEFINITIONS
 from agents.engine_base import (
     AgentStep,
     accumulate_usage,
@@ -101,8 +101,10 @@ _DEFAULT_MAX_CANDIDATES = 40
 # Detection at scale (issue #173). A selection larger than one group runs one
 # detection pass per group of related tables, so each pass reads a bounded
 # slice of the schema (the maintainer workaround was 8-15 related tables).
-_DETECT_GROUP_MAX_TABLES = 15
-_DETECT_GROUP_MAX_COLUMNS = 300
+# Defaults; overridable per run via options["detect_group_max_tables"] and
+# options["detect_group_max_columns"] (<= 0 falls back to the default).
+DETECT_GROUP_MAX_TABLES = 15
+DETECT_GROUP_MAX_COLUMNS = 300
 # Tool-result characters one pass may gather before it must finalize
 # (~30k tokens): bounds the finalization input whatever the model reads.
 _MAX_GATHERED_CHARS = 120_000
@@ -245,15 +247,33 @@ class _DetectionPass:
     count: int = 1
 
 
-def _fits_one_pass(tables: Sequence[dict]) -> bool:
-    columns = sum(table_grouping.column_weight(t) for t in tables)
-    return len(tables) <= _DETECT_GROUP_MAX_TABLES and (
-        len(tables) <= 1 or columns <= _DETECT_GROUP_MAX_COLUMNS
+def _group_budgets(options: Optional[dict] = None) -> Tuple[int, int]:
+    """``(max_tables, max_columns)`` per detection group: the module
+    defaults unless ``options`` sets a positive override."""
+    options = options or {}
+
+    def pick(key: str, default: int) -> int:
+        try:
+            value = int(options.get(key) or 0)
+        except (TypeError, ValueError):
+            value = 0
+        return value if value > 0 else default
+
+    return (
+        pick("detect_group_max_tables", DETECT_GROUP_MAX_TABLES),
+        pick("detect_group_max_columns", DETECT_GROUP_MAX_COLUMNS),
     )
 
 
+def _fits_one_pass(tables: Sequence[dict], max_tables: int, max_columns: int) -> bool:
+    columns = sum(table_grouping.column_weight(t) for t in tables)
+    return len(tables) <= max_tables and (len(tables) <= 1 or columns <= max_columns)
+
+
 def _plan_detection_passes(
-    tables: Sequence[dict], selected_docs: Sequence[str]
+    tables: Sequence[dict],
+    selected_docs: Optional[Sequence[str]],
+    options: Optional[dict] = None,
 ) -> List[_DetectionPass]:
     """Split the selection into bounded detection passes (issue #173).
 
@@ -261,15 +281,20 @@ def _plan_detection_passes(
     tool set. A larger one runs one pass per group of related tables
     (``table_grouping.group_tables``; metadata tools only), plus one
     documents pass (document tools only) when documents are selected — so no
-    pass reads more than one group's schema or re-reads the documents."""
-    if _fits_one_pass(tables):
+    pass reads more than one group's schema or re-reads the documents.
+    Group budgets come from :func:`_group_budgets`."""
+    max_tables, max_columns = _group_budgets(options)
+    selected_docs = list(selected_docs or [])
+    if _fits_one_pass(tables, max_tables, max_columns):
         return [_DetectionPass(list(tables), list(selected_docs), TOOL_DEFINITIONS)]
     groups = table_grouping.group_tables(
         tables,
-        max_tables=_DETECT_GROUP_MAX_TABLES,
-        max_columns=_DETECT_GROUP_MAX_COLUMNS,
+        max_tables=max_tables,
+        max_columns=max_columns,
     )
-    passes = [_DetectionPass(group, [], METADATA_TOOL_DEFINITIONS) for group in groups]
+    passes = [
+        _DetectionPass(group, [], BOUNDED_METADATA_TOOL_DEFINITIONS) for group in groups
+    ]
     if selected_docs:
         passes.append(
             _DetectionPass([], list(selected_docs), BOUNDED_DOCUMENT_TOOL_DEFINITIONS)
@@ -544,7 +569,7 @@ def detect_entities(
         )
 
     md = _select_tables(metadata, selected_tables)
-    passes = _plan_detection_passes(md.get("tables") or [], selected_docs or [])
+    passes = _plan_detection_passes(md.get("tables") or [], selected_docs, options)
     run = DetectionResult(success=True, usage=_new_usage())
     _notify(on_step, "Detecting candidate entities…")
     for detection_pass in passes:
