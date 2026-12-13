@@ -493,3 +493,84 @@ class TestReopen:
         info["serve_config"] = {"backend": "neo4j", "overrides": {"connection": "p"}}
         with patch("back.core.helpers.get_databricks_host_and_token", side_effect=RuntimeError("x")):
             assert self._reopen(svc, drop_served=True)["status"] == "DRAFT"
+
+
+class TestServeBusinessRulesPublication:
+    def test_lakehouse_virtual_with_selected_rules_runs_async_serve(self, svc_pair):
+        svc, info, _ = svc_pair
+        cfg = {
+            "backend": "lakehouse",
+            "overrides": {},
+            "business_rules": {"if_then": ["RuleA"], "sparql": []},
+        }
+        with patch.object(ServeRun, "start_async", return_value="task-rules") as start, patch(
+            "back.core.helpers.get_databricks_host_and_token", return_value=("h", "t")
+        ):
+            out = _publish(svc, serve_config=cfg)
+        assert out["serve_task_id"] == "task-rules"
+        assert info["status"] == "IN-REVIEW"
+        assert start.call_args.kwargs["business_rules"] == {
+            "if_then": ["RuleA"],
+            "sparql": [],
+        }
+
+    def test_detail_fields_expose_available_rules_and_editable_flag(self):
+        data = {
+            "ontology": {
+                "if_then_rules": [{"name": "R1", "description": "desc", "enabled": True}],
+                "sparql_rules": [{"name": "S1", "description": "sdesc", "enabled": False}],
+            }
+        }
+        fields = _sp.ServePublication.detail_fields(
+            {"graph_backend": "lakebase"}, "PUBLISHED", "acme", "2", True, data=data
+        )
+        assert fields["available_business_rules"] == {
+            "if_then": [{"name": "R1", "description": "desc", "enabled": True}],
+            "sparql": [{"name": "S1", "description": "sdesc", "enabled": False}],
+        }
+        assert fields["can_edit_serve_rules"] is True
+
+    def test_detail_fields_overlays_unsaved_draft_rules_and_legacy_swrl_key(self):
+        legacy_data = {"ontology": {"swrl_rules": [{"name": "LegacyRule", "description": ""}]}}
+        legacy_fields = _sp.ServePublication.detail_fields(
+            {"graph_backend": "lakebase"}, "PUBLISHED", "acme", "2", True, data=legacy_data
+        )
+        assert legacy_fields["available_business_rules"]["if_then"] == [
+            {"name": "LegacyRule", "description": "", "enabled": True}
+        ]
+
+        session_domain = SimpleNamespace(
+            domain_folder="acme",
+            current_version="2",
+            if_then_rules=[{"name": "LocalR1", "description": "d1"}],
+            sparql_rules=[{"name": "LocalS1", "description": "d2"}],
+        )
+        with patch.object(_sp, "get_domain", return_value=session_domain):
+            draft_fields = _sp.ServePublication.detail_fields(
+                {"graph_backend": "lakebase"}, "DRAFT", "acme", "2", True,
+                data={"ontology": {}}, session_mgr=MagicMock(),
+            )
+        assert draft_fields["available_business_rules"] == {
+            "if_then": [{"name": "LocalR1", "description": "d1", "enabled": True}],
+            "sparql": [{"name": "LocalS1", "description": "d2", "enabled": True}],
+        }
+
+    def test_detail_fields_reads_versioned_registry_document_in_review(self):
+        versioned_doc = {
+            "info": {"name": "finance"},
+            "versions": {
+                "2": {
+                    "ontology": {
+                        "if_then_rules": [{"name": "Simple1", "description": "d1", "enabled": True}],
+                        "sparql_rules": [{"name": "Complex1", "description": "d2", "enabled": True}],
+                    }
+                }
+            },
+        }
+        fields = _sp.ServePublication.detail_fields(
+            {"graph_backend": "lakebase"}, "IN-REVIEW", "finance", "2", True, data=versioned_doc
+        )
+        assert fields["available_business_rules"] == {
+            "if_then": [{"name": "Simple1", "description": "d1", "enabled": True}],
+            "sparql": [{"name": "Complex1", "description": "d2", "enabled": True}],
+        }

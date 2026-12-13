@@ -105,7 +105,8 @@ class TestNeo4jTarget:
         assert [c[2] for c in calls] == [False, True]
         assert calls[0][1][0]["subject"] == "s1"
         assert calls[1][1][0]["subject"] == "s2"
-        assert result == {"triple_count": 2}
+        assert result["triple_count"] == 2
+        assert result["rules"]["skipped"] is True
 
     def test_cancel_stops_before_writing(self):
         store = MagicMock()
@@ -161,7 +162,7 @@ class TestLakebaseAppManaged:
             progress=lambda p, m, step="": steps.append(step),
         )
         LakebaseServeTarget().serve(ctx)
-        assert [s for s in steps if s] == ["project", "views", "companions"]
+        assert [s for s in steps if s] == ["project", "views", "rules", "companions"]
 
     def test_search_cache_off_says_so_in_the_companions_step(self):
         seen = []
@@ -291,12 +292,12 @@ class TestPipeline:
         result = self._run("lakehouse", builder, store=store)
         builder.materialize_served.assert_not_called()
         builder.shape_data_relation.assert_called_once_with("view")
+        builder.clear_overrides.assert_called_once()
         store.rebuild_adjacency.assert_called_once()
-        assert result == {
-            "backend": "lakehouse",
-            "materialization": "view",
-            "companions_rebuilt": True,
-        }
+        assert result["backend"] == "lakehouse"
+        assert result["materialization"] == "view"
+        assert result["companions_rebuilt"] is True
+        assert result["rules"]["skipped"] is True
 
     def test_lakehouse_table_override_materializes_a_delta_copy(self):
         store = MagicMock()
@@ -358,3 +359,226 @@ class TestPipelineResolvesTheStoreOnAnInstance:
             ServePipeline(domain, None, backend="lakebase").run()
 
         assert seen["store"] is store
+
+
+class TestServeBusinessRulesStep:
+    def test_lakebase_clears_overrides_and_runs_selected_rules_before_companions(self):
+        from back.core.reasoning.results.InferredTriple import InferredTriple
+        from back.core.reasoning.results.ReasoningResult import ReasoningResult
+
+        order = []
+        store = MagicMock()
+        store.is_synced = False
+        store.sync_mode = "app_managed"
+        store.supports_adjacency = True
+        store.serve_app_managed.side_effect = lambda name, rows, on_progress=None: (
+            order.append("load"), len(list(rows))
+        )[1]
+        store.clear_served_overrides.side_effect = lambda name: order.append("clear_overrides")
+        store.insert_triples.side_effect = lambda name, rows, **kw: (
+            order.append(("insert", kw.get("origin"))), len(rows)
+        )[1]
+        store.delete_triples.side_effect = lambda name, rows, **kw: (
+            order.append(("delete", kw.get("origin"))), len(rows)
+        )[1]
+        store.rebuild_adjacency.side_effect = lambda name: order.append("companions")
+
+        fake_result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple(subject="s1", predicate="p2", object="o2", provenance="rule:RuleA")
+            ],
+            removed_triples=[{"subject": "s1", "predicate": "p", "object": "o1"}],
+        )
+        ctx = _ctx(
+            "lakebase",
+            store,
+            client=_Client(ROWS),
+            business_rules={"if_then": ["RuleA"], "sparql": ["Complex1"]},
+        )
+        with patch(
+            "back.core.reasoning.ReasoningService.ReasoningService.run_full_reasoning",
+            return_value=fake_result,
+        ) as run_reasoning:
+            res = LakebaseServeTarget().serve(ctx)
+
+        opts = run_reasoning.call_args.kwargs["options"]
+        assert opts["tbox"] is False
+        assert opts["graph"] is False
+        assert opts["if_then"] is True
+        assert opts["if_then_rule_names"] == {"RuleA"}
+        assert opts["sparql_rules"] is True
+        assert opts["sparql_rule_names"] == {"Complex1"}
+        assert order == [
+            "load",
+            "clear_overrides",
+            ("insert", "reasoning"),
+            ("delete", "reasoning"),
+            "companions",
+        ]
+        assert res["rules"] == {
+            "rules_selected": 2,
+            "inferred_count": 1,
+            "removed_count": 1,
+            "skipped": False,
+        }
+
+    def test_neo4j_skips_sparql_rules_and_stamps_derived_true(self):
+        from back.core.reasoning.results.InferredTriple import InferredTriple
+        from back.core.reasoning.results.ReasoningResult import ReasoningResult
+
+        store = MagicMock()
+        store.insert_triples.return_value = 1
+        fake_result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple(subject="s1", predicate="p2", object="o2", provenance="rule:RuleA")
+            ]
+        )
+        ctx = _ctx(
+            "neo4j",
+            store,
+            client=_Client(ROWS),
+            business_rules={"if_then": ["RuleA"], "sparql": ["SqlOnly"]},
+        )
+        with patch(
+            "back.core.reasoning.ReasoningService.ReasoningService.run_full_reasoning",
+            return_value=fake_result,
+        ) as run_reasoning:
+            res = Neo4jServeTarget().serve(ctx)
+
+        opts = run_reasoning.call_args.kwargs["options"]
+        assert opts["if_then"] is True
+        assert opts["if_then_rule_names"] == {"RuleA"}
+        assert opts["sparql_rules"] is False
+        assert opts["sparql_rule_names"] == set()
+        # Last insert_triples call is the inferred batch with derived=True
+        assert store.insert_triples.call_args.kwargs["derived"] is True
+        assert res["rules"]["rules_selected"] == 1
+        assert res["rules"]["inferred_count"] == 1
+
+    def test_virtual_entities_evaluate_on_clean_lakehouse_and_write_to_lakebase(self):
+        from back.core.graphdb.serve._rules import _CleanLakehouseRuleStore
+        from back.core.reasoning.results.InferredTriple import InferredTriple
+        from back.core.reasoning.results.ReasoningResult import ReasoningResult
+
+        store = MagicMock()
+        store.is_synced = False
+        store.sync_mode = "app_managed"
+        store.supports_adjacency = False
+        store.serve_app_managed.side_effect = lambda name, rows, on_progress=None: len(list(rows))
+        store.insert_triples.return_value = 1
+
+        domain = _domain()
+        domain.delta = {"catalog": "cat", "schema": "sch"}
+        domain.ontology = {
+            "classes": [{"name": "Contract", "reference": True}],
+            "if_then_rules": [{"name": "RuleV", "enabled": True}],
+        }
+        ctx = ServeContext(
+            domain=domain,
+            settings=SimpleNamespace(),
+            backend="lakebase",
+            overrides={},
+            graph_name="Dom_V1",
+            served_fqn=SERVED,
+            client=_Client(ROWS),
+            store=store,
+        )
+        fake_result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple(subject="s1", predicate="p2", object="o2", provenance="rule:RuleV")
+            ]
+        )
+        seen_store = {}
+
+        def _fake_init(self, dom, st, *, rule_ontology=None):
+            seen_store["store"] = st
+            seen_store["rule_ontology"] = rule_ontology
+            self._domain = dom
+            self._store = st
+            self._rule_ontology = rule_ontology
+
+        with (
+            patch(
+                "back.objects.digitaltwin.node.VirtualEntityService.VirtualEntityService.rule_ontology",
+                return_value=domain.ontology,
+            ),
+            patch(
+                "back.core.reasoning.ReasoningService.ReasoningService.__init__",
+                _fake_init,
+            ),
+            patch(
+                "back.core.reasoning.ReasoningService.ReasoningService.run_full_reasoning",
+                return_value=fake_result,
+            ),
+        ):
+            res = LakebaseServeTarget().serve(ctx)
+
+        assert isinstance(seen_store["store"], _CleanLakehouseRuleStore)
+        ref = seen_store["store"].sql_table_reference("Dom_V1")
+        assert "_data" in ref and "_virtual" in ref and "_overrides" not in ref
+        assert seen_store["rule_ontology"] is domain.ontology
+        store.insert_triples.assert_called_once()
+        assert res["rules"]["inferred_count"] == 1
+
+    def test_lakebase_without_virtual_entities_evaluates_directly_on_lakehouse_data(self):
+        from back.core.graphdb.serve._rules import _CleanLakehouseRuleStore
+        from back.core.reasoning.results.InferredTriple import InferredTriple
+        from back.core.reasoning.results.ReasoningResult import ReasoningResult
+
+        store = MagicMock()
+        store.is_synced = False
+        store.sync_mode = "app_managed"
+        store.supports_adjacency = False
+        store.serve_app_managed.side_effect = lambda name, rows, on_progress=None: len(list(rows))
+        store.insert_triples.return_value = 1
+
+        domain = _domain()
+        domain.delta = {"catalog": "cat", "schema": "sch"}
+        domain.ontology = {
+            "classes": [{"name": "Customer"}],
+            "if_then_rules": [{"name": "RulePlain", "enabled": True}],
+        }
+        ctx = ServeContext(
+            domain=domain,
+            settings=SimpleNamespace(),
+            backend="lakebase",
+            overrides={},
+            graph_name="Dom_V1",
+            served_fqn=SERVED,
+            client=_Client(ROWS),
+            store=store,
+        )
+        fake_result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple(subject="s1", predicate="p2", object="o2", provenance="rule:RulePlain")
+            ]
+        )
+        seen_store = {}
+
+        def _fake_init(self, dom, st, *, rule_ontology=None):
+            seen_store["store"] = st
+            self._domain = dom
+            self._store = st
+            self._rule_ontology = rule_ontology
+
+        with (
+            patch(
+                "back.objects.digitaltwin.node.VirtualEntityService.VirtualEntityService.rule_ontology",
+                return_value=domain.ontology,
+            ),
+            patch(
+                "back.core.reasoning.ReasoningService.ReasoningService.__init__",
+                _fake_init,
+            ),
+            patch(
+                "back.core.reasoning.ReasoningService.ReasoningService.run_full_reasoning",
+                return_value=fake_result,
+            ),
+        ):
+            res = LakebaseServeTarget().serve(ctx)
+
+        assert isinstance(seen_store["store"], _CleanLakehouseRuleStore)
+        ref = seen_store["store"].sql_table_reference("Dom_V1")
+        assert "_data" in ref and "_virtual" not in ref and "UNION ALL" not in ref
+        assert store.insert_triples.call_args.kwargs["batch_size"] == 20_000
+        assert res["rules"]["inferred_count"] == 1

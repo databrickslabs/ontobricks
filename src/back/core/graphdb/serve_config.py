@@ -20,7 +20,7 @@ it is pure and never mutates its input.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Mapping, Tuple
+from typing import Any, Dict, List, Mapping, Tuple
 
 from back.core.errors import ValidationError
 
@@ -36,6 +36,9 @@ DEFAULT_SERVE_MATERIALIZATION = "view"
 
 SERVE_BACKENDS: Tuple[str, ...] = ("lakehouse", "lakebase", "neo4j", "none")
 DEFAULT_SERVE_BACKEND = "lakehouse"
+
+# Rule groups that can be selected to run on the served backend after load.
+BUSINESS_RULE_GROUPS: Tuple[str, ...] = ("if_then", "sparql")
 
 # Strict allowlist of non-secret override keys per serving backend.
 SERVE_OVERRIDE_KEYS: Dict[str, Tuple[str, ...]] = {
@@ -74,13 +77,77 @@ def _is_secret_key(key: str) -> bool:
     return any(marker in k for marker in _SECRET_KEY_MARKERS)
 
 
+def validate_serve_business_rules(raw: Any) -> Dict[str, List[str]]:
+    """Validate and normalize ``serve_config.business_rules``.
+
+    Returns ``{"if_then": [...], "sparql": [...]}`` with trimmed, deduplicated
+    rule names preserving first-seen order.
+    """
+    if raw is None:
+        return {group: [] for group in BUSINESS_RULE_GROUPS}
+    if not isinstance(raw, Mapping):
+        raise ValidationError("business_rules must be an object with 'if_then' and 'sparql' lists")
+    unknown = [k for k in raw.keys() if k not in BUSINESS_RULE_GROUPS]
+    if unknown:
+        raise ValidationError(
+            f"Unknown business_rules key(s) {unknown!r}; expected {BUSINESS_RULE_GROUPS}"
+        )
+    out: Dict[str, List[str]] = {}
+    for group in BUSINESS_RULE_GROUPS:
+        val = raw.get(group)
+        if val is None:
+            out[group] = []
+            continue
+        if not isinstance(val, (list, tuple)):
+            raise ValidationError(f"business_rules.{group} must be a list of rule names")
+        seen: set[str] = set()
+        cleaned: List[str] = []
+        for item in val:
+            if not isinstance(item, str):
+                raise ValidationError(f"business_rules.{group} entries must be strings")
+            name = item.strip()
+            if name and name not in seen:
+                seen.add(name)
+                cleaned.append(name)
+        out[group] = cleaned
+    return out
+
+
+def serve_business_rules(serve_config: Mapping[str, Any]) -> Dict[str, List[str]]:
+    """Safe read-time accessor for ``serve_config.business_rules`` (never raises)."""
+    raw = (serve_config or {}).get("business_rules")
+    if not isinstance(raw, Mapping):
+        return {group: [] for group in BUSINESS_RULE_GROUPS}
+    out: Dict[str, List[str]] = {}
+    for group in BUSINESS_RULE_GROUPS:
+        val = raw.get(group)
+        if not isinstance(val, (list, tuple)):
+            out[group] = []
+            continue
+        seen: set[str] = set()
+        cleaned: List[str] = []
+        for item in val:
+            name = str(item or "").strip()
+            if name and name not in seen:
+                seen.add(name)
+                cleaned.append(name)
+        out[group] = cleaned
+    return out
+
+
+def has_serve_business_rules(serve_config: Mapping[str, Any]) -> bool:
+    """``True`` when at least one Simple or Complex rule is selected for Serve."""
+    rules = serve_business_rules(serve_config)
+    return bool(rules["if_then"] or rules["sparql"])
+
+
 def validate_serve_config(serve_config: Mapping[str, Any]) -> Dict[str, Any]:
     """Validate and clean a ``serve_config``; return a normalized copy.
 
     Raises:
         ValidationError: unknown backend, secret / unknown / foreign override
-            key, overrides on the ``none`` backend, or a Neo4j config without
-            a ``connection``.
+            key, overrides on the ``none`` backend, invalid ``business_rules``,
+            or a Neo4j config without a ``connection``.
     """
     backend = str((serve_config or {}).get("backend") or "").strip().lower()
     if backend not in SERVE_BACKENDS:
@@ -117,7 +184,16 @@ def validate_serve_config(serve_config: Mapping[str, Any]) -> Dict[str, Any]:
             )
         overrides["materialization"] = mat
 
-    return {"backend": backend, "overrides": overrides}
+    rules = validate_serve_business_rules((serve_config or {}).get("business_rules"))
+    if backend == "none" and (rules["if_then"] or rules["sparql"]):
+        raise ValidationError(
+            "An ontology-only context cannot run business rules on serve"
+        )
+
+    result: Dict[str, Any] = {"backend": backend, "overrides": overrides}
+    if rules["if_then"] or rules["sparql"]:
+        result["business_rules"] = rules
+    return result
 
 
 def serve_materialization(serve_config: Mapping[str, Any]) -> str:
@@ -182,6 +258,9 @@ def normalize_domain_backend_info(info: Mapping[str, Any]) -> Dict[str, Any]:
             "backend": backend,
             "overrides": dict(cfg.get("overrides") or {}),
         }
+        rules = serve_business_rules(cfg)
+        if rules["if_then"] or rules["sparql"]:
+            serve_cfg["business_rules"] = rules
 
     build_mode, serve_cfg = _reconcile(build_mode, serve_cfg)
     out["build_mode"] = build_mode
@@ -247,6 +326,8 @@ def apply_backend_update(info: Dict[str, Any], data: Mapping[str, Any]) -> None:
             ):
                 kept.pop("materialization", None)
             legacy_cfg["overrides"] = kept
+        if cfg.get("business_rules"):
+            legacy_cfg["business_rules"] = serve_business_rules(cfg)
         cfg = legacy_cfg
 
     if data.get("build_mode") is not None:

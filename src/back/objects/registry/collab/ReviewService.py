@@ -223,7 +223,9 @@ class ReviewService:
             is_admin = ReviewService._is_admin(user_role, user_domain_role)
             already = email.lower() in {a.lower() for a in summary["approvers"]}
             quorum_met = summary["approvals"] >= quorum
-            serve_fields = ServePublication.detail_fields(info, status, folder, version, is_builder)
+            serve_fields = ServePublication.detail_fields(
+                info, status, folder, version, is_builder, data=data, session_mgr=session_mgr
+            )
             shared = find_virtual_entity_consumers(svc, folder, version) if status in (STATUS_IN_REVIEW, STATUS_PUBLISHED) else []
             virtual_deps = find_virtual_entity_dependencies(svc, data, version)
             publish_virtual_reason = publish_blocked_virtual_reason(virtual_deps)
@@ -233,7 +235,7 @@ class ReviewService:
                 "version": version,
                 "status": status,
                 "last_build": last_build,
-                **{k: v for k, v in serve_fields.items() if k != "can_serve_refresh"},
+                **{k: v for k, v in serve_fields.items() if not k.startswith("can_")},
                 "quorum": quorum,
                 "approvals": summary["approvals"],
                 "approvers": summary["approvers"],
@@ -263,6 +265,7 @@ class ReviewService:
                     "can_reopen": status in (STATUS_IN_REVIEW, STATUS_PUBLISHED) and is_admin and not shared,
                     "reopen_blocked_reason": reopen_blocked_reason(shared),
                     "can_serve_refresh": serve_fields["can_serve_refresh"],
+                    "can_edit_serve_rules": serve_fields["can_edit_serve_rules"],
                 },
             }
         except OntoBricksError:
@@ -534,23 +537,19 @@ class ReviewService:
         )
 
     test_serve_target = staticmethod(ServePublication.test_target)
+    update_serve_rules = staticmethod(ServePublication.update_serve_rules_action)
 
     @staticmethod
     def refresh_serve(
-        request,
-        session_mgr: SessionManager,
-        settings,
-        folder: str,
-        version: str,
-        *,
-        user_role: str,
-        user_domain_role: str,
+        request, session_mgr: SessionManager, settings, folder: str, version: str,
+        *, user_role: str, user_domain_role: str, business_rules: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Re-serve a PUBLISHED version from its current Lakehouse graph."""
-        svc, info, _ = ReviewService._load(session_mgr, settings, folder, version)
+        svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
         return ServePublication.refresh(
             request, session_mgr, settings, svc, info, folder, version,
             user_role=user_role, user_domain_role=user_domain_role,
+            data=data, business_rules=business_rules,
         )
 
     @staticmethod

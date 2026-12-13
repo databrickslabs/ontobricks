@@ -8,7 +8,7 @@ around :meth:`run`.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from back.core.errors import InfrastructureError, ValidationError
 from back.core.graphdb.serve.LakebaseServeTarget import LakebaseServeTarget
@@ -20,8 +20,12 @@ from back.core.graphdb.serve.serve_steps import (
     STEP_PIVOT,
     STEP_SHAPE,
 )
-from back.core.graphdb.serve_config import serve_materialization
+from back.core.graphdb.serve_config import (
+    serve_business_rules,
+    serve_materialization,
+)
 from back.core.graphdb.serve._companions import rebuild_companions
+from back.core.graphdb.serve._rules import apply_serve_rules
 from back.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -42,6 +46,7 @@ class ServePipeline:
         *,
         backend: str,
         overrides: Optional[Dict[str, Any]] = None,
+        business_rules: Optional[Dict[str, List[str]]] = None,
         progress: Optional[Callable[[int, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None,
         client: Any = None,
@@ -51,6 +56,11 @@ class ServePipeline:
         self._settings = settings
         self._backend = backend
         self._overrides = dict(overrides or {})
+        if business_rules is None:
+            info = getattr(domain, "info", None) or {}
+            self._business_rules = serve_business_rules(info.get("serve_config") or {})
+        else:
+            self._business_rules = serve_business_rules({"business_rules": business_rules})
         self._progress = progress
         self._cancel_check = cancel_check
         self._client = client
@@ -83,6 +93,7 @@ class ServePipeline:
             client=builder._get_client(),
             progress=self._progress,
             cancel_check=self._cancel_check,
+            business_rules=self._business_rules,
         )
         ctx.check_cancelled()
 
@@ -102,8 +113,16 @@ class ServePipeline:
                 "Settings → Back end and the Serve overrides"
             )
         result = _EXTERNAL_TARGETS[self._backend]().serve(ctx)
+        steps, duration_s = ctx.finalize_steps("completed")
         ctx.report(100, "Serve complete")
-        return {"backend": self._backend, **ctx.stats, **result}
+        return {
+            "backend": self._backend,
+            "graph_name": ctx.graph_name,
+            "duration_s": duration_s,
+            "steps": steps,
+            **ctx.stats,
+            **result,
+        }
 
     def _serve_in_place(self, ctx: ServeContext, builder: Any) -> Dict[str, Any]:
         """The Lakehouse graph is already the served graph: verify and refresh."""
@@ -129,13 +148,32 @@ class ServePipeline:
             step=STEP_SHAPE,
         )
         builder.shape_data_relation(materialization)
+        builder.clear_overrides()
         ctx.check_cancelled()
 
-        ctx.report(70, "Refreshing search companions…", step=STEP_COMPANIONS)
+        try:
+            count_fn = getattr(store, "count_triples", None)
+            if callable(count_fn):
+                cnt = count_fn(graph_view)
+                if isinstance(cnt, int):
+                    ctx.stats["triple_count"] = cnt
+        except Exception:  # noqa: BLE001 — telemetry only
+            pass
+
+        rules_summary = apply_serve_rules(ctx, progress_pct=55)
+        ctx.check_cancelled()
+
+        ctx.report(80, "Refreshing search companions…", step=STEP_COMPANIONS)
         rebuilt = rebuild_companions(ctx)
+        steps, duration_s = ctx.finalize_steps("completed")
         ctx.report(100, "Serve complete")
         return {
             "backend": "lakehouse",
+            "graph_name": ctx.graph_name,
             "materialization": materialization,
+            "duration_s": duration_s,
+            "steps": steps,
+            **ctx.stats,
+            "rules": rules_summary,
             "companions_rebuilt": rebuilt,
         }

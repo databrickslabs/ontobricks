@@ -191,6 +191,34 @@ async def test_serve_target(
     )
 
 
+@router.post("/{folder}/{version}/serve-rules")
+async def update_serve_rules(
+    folder: str,
+    version: str,
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Persist the business rules to apply on the served backend after load."""
+    data = await _body(request)
+    business_rules = data.get("business_rules")
+    if not isinstance(business_rules, dict):
+        raise ValidationError("business_rules must be an object")
+    user_role, domain_role = _roles(request, folder, settings)
+    return await run_blocking(
+        lambda: ReviewService.update_serve_rules(
+            request,
+            session_mgr,
+            settings,
+            folder,
+            version,
+            business_rules=business_rules,
+            user_role=user_role,
+            user_domain_role=domain_role,
+        )
+    )
+
+
 @router.post("/{folder}/{version}/serve-refresh")
 async def serve_refresh(
     folder: str,
@@ -200,6 +228,10 @@ async def serve_refresh(
     settings: Settings = Depends(get_settings),
 ):
     """Re-serve a PUBLISHED version from its current Lakehouse graph."""
+    data = await _body(request)
+    business_rules = data.get("business_rules")
+    if business_rules is not None and not isinstance(business_rules, dict):
+        raise ValidationError("business_rules must be an object")
     user_role, domain_role = _roles(request, folder, settings)
     return await run_blocking(
         lambda: ReviewService.refresh_serve(
@@ -210,6 +242,7 @@ async def serve_refresh(
             version,
             user_role=user_role,
             user_domain_role=domain_role,
+            business_rules=business_rules,
         )
     )
 

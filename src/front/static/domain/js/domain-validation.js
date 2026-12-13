@@ -1001,9 +1001,9 @@ async function loadStagePublished(objectsPromise) {
             stepTone = 'muted';
             stepText = 'No backend';
             _stageState.served = 'none';
-        } else if (serveStatus === 'ready') {
+        } else if (serveStatus === 'online' || serveStatus === 'ready') {
             badgeClass = _subtleBadgeClass('success') + ' stage-acc-badge';
-            badgeText = 'Ready';
+            badgeText = 'Online';
             stepTone = 'success';
             stepText = _stageBackendLabel(backend);
             _stageState.served = 'ready';

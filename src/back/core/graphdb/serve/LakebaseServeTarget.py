@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterator
 
 from back.core.errors import InfrastructureError
 from back.core.graphdb.serve._companions import rebuild_companions
+from back.core.graphdb.serve._rules import apply_serve_rules
 from back.core.graphdb.serve.ServeContext import ServeContext
 from back.core.graphdb.serve.serve_steps import (
     STEP_COMPANIONS,
@@ -38,15 +39,21 @@ class LakebaseServeTarget:
             self._serve_managed(ctx)
         else:
             self._serve_app_managed(ctx)
+        rules_summary = apply_serve_rules(ctx, progress_pct=91)
+        ctx.check_cancelled()
         ctx.report(
-            92,
+            95,
             "Rebuilding search companions…"
             if ctx.search_cache_enabled()
             else "Search cache is off — no companions to rebuild",
             step=STEP_COMPANIONS,
         )
         rebuilt = rebuild_companions(ctx)
-        return {"mode": store.sync_mode, "companions_rebuilt": rebuilt}
+        return {
+            "mode": store.sync_mode,
+            "rules": rules_summary,
+            "companions_rebuilt": rebuilt,
+        }
 
     # -- managed_synced ----------------------------------------------------
     def _serve_managed(self, ctx: ServeContext) -> None:
@@ -104,6 +111,7 @@ class LakebaseServeTarget:
         ctx.report(85, "Creating the graph reader views…", step=STEP_VIEWS)
         override = actual_uc.split(".")[-1] if actual_uc != synced_uc else ""
         store.ensure_served_views(ctx.graph_name, synced_phy_override=override)
+        ctx.stats["triple_count"] = self._count_rows(ctx)
 
     # -- app_managed -------------------------------------------------------
     def _serve_app_managed(self, ctx: ServeContext) -> None:

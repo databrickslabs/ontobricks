@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from back.core.errors import (
     AuthorizationError,
@@ -28,8 +28,11 @@ from back.core.errors import (
 )
 from back.core.graphdb.serve_config import (
     apply_backend_update,
+    has_serve_business_rules,
     normalize_domain_backend_info,
+    serve_business_rules,
     serve_materialization,
+    validate_serve_business_rules,
     validate_serve_config,
 )
 from back.core.graphdb.serve_state import (
@@ -70,10 +73,99 @@ class ServePublication:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _available_business_rules(
+        data: Optional[Dict[str, Any]],
+        *,
+        session_mgr: Optional[SessionManager] = None,
+        folder: str = "",
+        version: str = "",
+        status: str = "",
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """Extract Simple (IF-THEN) and Complex (SPARQL) business rules.
+
+        Handles both versioned registry documents (``data["versions"][version]["ontology"]``)
+        and flat documents (``data["ontology"]``). For a loaded DRAFT version,
+        reads from the active session when it holds *folder*/*version* so unsaved
+        local rule edits appear immediately.
+        """
+        from back.objects.domain.payload import (
+            read_if_then_rules,
+            version_document_slice,
+        )
+
+        doc = data or {}
+        versions = doc.get("versions")
+        vd = (
+            version_document_slice(versions, version)
+            if isinstance(versions, dict) and versions
+            else {}
+        )
+        ontology = vd.get("ontology") or doc.get("ontology") or {}
+        raw_if_then = read_if_then_rules(ontology, None)
+        if not raw_if_then:
+            raw_if_then = read_if_then_rules(vd, None) or read_if_then_rules(doc, [])
+        raw_sparql = (
+            ontology.get("sparql_rules")
+            or vd.get("sparql_rules")
+            or doc.get("sparql_rules")
+            or []
+        )
+
+        if session_mgr is not None and str(status or STATUS_DRAFT).upper() == STATUS_DRAFT:
+            try:
+                domain = get_domain(session_mgr)
+                if domain.domain_folder == folder and str(domain.current_version) == str(version):
+                    raw_if_then = list(getattr(domain, "if_then_rules", None) or [])
+                    sess_ont = getattr(domain, "ontology", None) or {}
+                    raw_sparql = list(
+                        getattr(domain, "sparql_rules", None)
+                        or (sess_ont.get("sparql_rules") if isinstance(sess_ont, dict) else [])
+                        or []
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("session business rules read skipped: %s", exc)
+
+        if_then: List[Dict[str, Any]] = []
+        for rule in raw_if_then or []:
+            if not isinstance(rule, dict):
+                continue
+            name = str(rule.get("name") or "").strip()
+            if not name:
+                continue
+            if_then.append(
+                {
+                    "name": name,
+                    "description": str(rule.get("description") or "").strip(),
+                    "enabled": bool(rule.get("enabled", True)),
+                }
+            )
+        sparql: List[Dict[str, Any]] = []
+        for rule in raw_sparql or []:
+            if not isinstance(rule, dict):
+                continue
+            name = str(rule.get("name") or "").strip()
+            if not name:
+                continue
+            sparql.append(
+                {
+                    "name": name,
+                    "description": str(rule.get("description") or "").strip(),
+                    "enabled": bool(rule.get("enabled", True)),
+                }
+            )
+        return {"if_then": if_then, "sparql": sparql}
+
+    @staticmethod
     def detail_fields(
-        info: Dict[str, Any], status: str, folder: str, version: str, is_builder: bool
+        info: Dict[str, Any],
+        status: str,
+        folder: str,
+        version: str,
+        is_builder: bool,
+        data: Optional[Dict[str, Any]] = None,
+        session_mgr: Optional[SessionManager] = None,
     ) -> Dict[str, Any]:
-        """Build mode, serve target and serve state shown on the review page."""
+        """Build mode, serve target, available rules and serve state for the review page."""
         from back.objects.registry.ServeRun import ServeRun
 
         norm = normalize_domain_backend_info(info)
@@ -91,15 +183,27 @@ class ServePublication:
             "stale": state["serve_status"] == SERVE_SERVING and not active,
         }
         target = norm["serve_config"]["backend"]
+        has_graph = norm["build_mode"] != "none" and target != "none"
         return {
             "build_mode": norm["build_mode"],
             "serve_config": norm["serve_config"],
             "serve": serve,
+            "available_business_rules": ServePublication._available_business_rules(
+                data,
+                session_mgr=session_mgr,
+                folder=folder,
+                version=version,
+                status=status,
+            ),
+            "can_edit_serve_rules": (
+                is_builder
+                and has_graph
+                and serve["status"] != SERVE_SERVING
+            ),
             "can_serve_refresh": (
                 status == STATUS_PUBLISHED
                 and is_builder
-                and norm["build_mode"] != "none"
-                and target != "none"
+                and has_graph
                 and serve["status"] != SERVE_SERVING
             ),
         }
@@ -146,6 +250,9 @@ class ServePublication:
             svc, session_mgr, folder, version, data, serve_config
         )
         info_cfg = data.get("info") or {}
+        business_rules = serve_business_rules(
+            normalize_domain_backend_info(info_cfg)["serve_config"]
+        )
         meta = {**meta, "serve_backend": backend}
         email = ReviewService._email(request)
 
@@ -164,7 +271,9 @@ class ServePublication:
                 user_role=user_role, user_domain_role=user_domain_role,
             )
 
-        if not ServePublication.needs_serve_run(info_cfg, build_mode, backend, overrides):
+        if not ServePublication.needs_serve_run(
+            info_cfg, build_mode, backend, overrides, business_rules=business_rules
+        ):
             _finish()
             return _detail()
 
@@ -182,6 +291,7 @@ class ServePublication:
 
         task_id = ServePublication.start(
             svc, session_mgr, settings, folder, version, backend, overrides,
+            business_rules=business_rules,
             on_success=_finish,
             on_failure=_failed,
         )
@@ -191,14 +301,18 @@ class ServePublication:
 
     @staticmethod
     def needs_serve_run(
-        info: Dict[str, Any], build_mode: str, backend: str, overrides: Dict[str, Any]
+        info: Dict[str, Any],
+        build_mode: str,
+        backend: str,
+        overrides: Dict[str, Any],
+        business_rules: Optional[Dict[str, List[str]]] = None,
     ) -> bool:
         """Whether publishing must run an asynchronous Serve first.
 
         Lakebase / Neo4j always project the graph. The in-place Lakehouse
-        backend only needs a run to copy the graph into a Delta table or to
-        build the search-cache companions; a virtual, cache-less Lakehouse
-        serve is just a status flip.
+        backend needs a run to copy the graph into a Delta table, apply
+        selected business rules, or build the search-cache companions; a
+        virtual, rule-less, cache-less Lakehouse serve is just a status flip.
         """
         if build_mode == "none" or backend == "none":
             return False
@@ -206,10 +320,68 @@ class ServePublication:
             return True
         if serve_materialization({"overrides": overrides}) == "table":
             return True
+        if has_serve_business_rules({"business_rules": business_rules}):
+            return True
         raw = (overrides or {}).get("search_cache")
         if raw is None or (isinstance(raw, str) and not raw.strip()):
             raw = info.get("graph_cache_enabled")
         return SearchCachePolicy.normalize_graph_cache_enabled(raw)
+
+    @staticmethod
+    def update_serve_rules_action(
+        request,
+        session_mgr: SessionManager,
+        settings,
+        folder: str,
+        version: str,
+        *,
+        business_rules: Dict[str, Any],
+        user_role: str,
+        user_domain_role: str,
+    ) -> Dict[str, Any]:
+        """Persist the selected serve business rules on DRAFT / IN-REVIEW / PUBLISHED."""
+        from back.objects.registry.collab.ReviewService import ReviewService
+
+        if not ReviewService._is_builder(user_role, user_domain_role):
+            raise AuthorizationError(
+                "Only an administrator or builder can configure serve business rules"
+            )
+        svc, _, data = ReviewService._load(session_mgr, settings, folder, version)
+        cleaned = ServePublication.update_serve_rules(
+            svc, session_mgr, folder, version, data, business_rules
+        )
+        return {"success": True, "business_rules": cleaned}
+
+    @staticmethod
+    def update_serve_rules(
+        svc: RegistryService,
+        session_mgr: SessionManager,
+        folder: str,
+        version: str,
+        data: Dict[str, Any],
+        business_rules: Dict[str, Any],
+    ) -> Dict[str, List[str]]:
+        """Validate and persist ``serve_config.business_rules`` on *version*."""
+        from back.objects.registry.ServeRun import ServeRun
+
+        if ServeRun.is_active(folder, version):
+            raise ConflictError(
+                "A Serve is running for this version; wait for it to finish"
+            )
+        info = data.setdefault("info", {})
+        norm = normalize_domain_backend_info(info)
+        if norm["build_mode"] == "none" or norm["serve_config"]["backend"] == "none":
+            raise ValidationError("An ontology-only version has no graph to serve")
+        cleaned = validate_serve_business_rules(business_rules)
+        updated_cfg = {
+            "backend": norm["serve_config"]["backend"],
+            "overrides": dict(norm["serve_config"].get("overrides") or {}),
+            "business_rules": cleaned,
+        }
+        ServePublication.persist_target(
+            svc, session_mgr, folder, version, data, updated_cfg
+        )
+        return cleaned
 
     @staticmethod
     def refresh(
@@ -223,6 +395,8 @@ class ServePublication:
         *,
         user_role: str,
         user_domain_role: str,
+        data: Optional[Dict[str, Any]] = None,
+        business_rules: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Re-serve a PUBLISHED version; a failure keeps the old data online."""
         from back.objects.registry.collab.ReviewService import ReviewService
@@ -232,14 +406,43 @@ class ServePublication:
             raise AuthorizationError("Only an administrator or builder can refresh a serve")
         if status != STATUS_PUBLISHED:
             raise ConflictError(f"Version is {status}, expected PUBLISHED")
+        if business_rules is not None and data is not None:
+            ServePublication.update_serve_rules(
+                svc, session_mgr, folder, version, data, business_rules
+            )
+            info = data.get("info") or info
         norm = normalize_domain_backend_info(info)
         cfg = norm["serve_config"]
         if norm["build_mode"] == "none" or cfg["backend"] == "none":
             raise ValidationError("This version has no graph to serve")
 
+        email = ReviewService._email(request)
+
+        def _on_refresh_success(result: Dict[str, Any]) -> None:
+            from back.objects.registry.collab.ReviewService import ACTION_COMMENTED
+
+            rules = (result or {}).get("rules") or {}
+            inferred = int(rules.get("inferred_count") or 0)
+            removed = int(rules.get("removed_count") or 0)
+            selected = int(rules.get("rules_selected") or 0)
+            summary = f"Serve refreshed on {cfg['backend']}"
+            if selected:
+                summary += f" ({selected} rule(s): +{inferred} inferred, -{removed} removed)"
+            svc.record_review_event(
+                folder,
+                version,
+                email,
+                ACTION_COMMENTED,
+                comment=summary,
+                meta={"serve_backend": cfg["backend"], "serve": result},
+            )
+
         task_id = ServePublication.start(
             svc, session_mgr, settings, folder, version, cfg["backend"],
-            dict(cfg.get("overrides") or {}), refresh=True,
+            dict(cfg.get("overrides") or {}),
+            business_rules=serve_business_rules(cfg),
+            on_success=_on_refresh_success,
+            refresh=True,
         )
         detail = ReviewService.review_detail(
             request, session_mgr, settings, folder, version,
@@ -419,6 +622,7 @@ class ServePublication:
         backend: str,
         overrides: Dict[str, Any],
         *,
+        business_rules: Optional[Dict[str, List[str]]] = None,
         on_success=None,
         on_failure=None,
         refresh: bool = False,
@@ -439,6 +643,7 @@ class ServePublication:
             token=token,
             backend=backend,
             overrides=overrides,
+            business_rules=business_rules,
             refresh=refresh,
             on_success=on_success,
             on_failure=on_failure,

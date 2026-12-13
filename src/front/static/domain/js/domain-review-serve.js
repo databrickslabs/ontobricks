@@ -135,6 +135,11 @@
 
         if (detail.build_mode === 'none') {
             slot.innerHTML = '<div class="text-muted small">There is no graph to serve: publishing only validates the ontology.</div>';
+            const rulesSlot = document.getElementById('reviewServeRulesSlot');
+            if (rulesSlot) {
+                rulesSlot.innerHTML = '';
+                rulesSlot.classList.add('d-none');
+            }
             return;
         }
 
@@ -170,6 +175,7 @@
         slot.innerHTML = body;
         document.getElementById('btnServeRefresh')?.addEventListener('click', refresh);
         loadPlan(serve.status === 'online');
+        renderBusinessRules(detail);
 
         if (running) {
             paintProgress(null);
@@ -178,13 +184,84 @@
         }
     }
 
+    // ---- Business rules list (read-only) ---------------------------------
+
+    function renderBusinessRules(detail) {
+        const slot = document.getElementById('reviewServeRulesSlot');
+        if (!slot) return;
+        slot.classList.remove('d-none');
+
+        const cfg = detail.serve_config || {};
+        const backend = String(cfg.backend || '').toLowerCase();
+        const isNeo4j = backend === 'neo4j';
+        const avail = detail.available_business_rules || {};
+        const ifThenList = (Array.isArray(avail.if_then) ? avail.if_then : []).filter((r) => r.enabled !== false);
+        const sparqlList = (Array.isArray(avail.sparql) ? avail.sparql : []).filter((r) => r.enabled !== false);
+        const total = ifThenList.length + sparqlList.length;
+
+        let html =
+            '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">' +
+            '<div class="small fw-semibold">' +
+            '<i class="bi bi-lightning me-1" aria-hidden="true"></i>Business rules applied on serve ' +
+            '<span class="badge text-bg-light border ms-1" id="reviewServeRulesCount">' + total + '</span>' +
+            '</div>' +
+            '<a class="small text-decoration-none" href="/ontology/?section=if-then">' +
+            '<i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Ontology &rarr; Business Rules' +
+            '</a>' +
+            '</div>';
+        html +=
+            '<p class="text-muted small mb-2">' +
+            'Prepare overrides are not pushed to the published backend. Enabled rules run on the loaded backend before the search cache is built.' +
+            '</p>';
+
+        if (total === 0) {
+            html +=
+                '<div class="text-muted small">' +
+                '<i class="bi bi-info-circle me-1" aria-hidden="true"></i>' +
+                'No enabled business rules in this version. Define or enable rules under <a href="/ontology/?section=if-then">Ontology &rarr; Business Rules</a>.' +
+                '</div>';
+            slot.innerHTML = html;
+            return;
+        }
+
+        const rows = [];
+        ifThenList.forEach((rule) => {
+            rows.push(ruleRowHtml('if_then', rule, false));
+        });
+        sparqlList.forEach((rule) => {
+            rows.push(ruleRowHtml('sparql', rule, isNeo4j));
+        });
+
+        html += '<div class="review-serve-rules-list" id="reviewServeRulesList">' + rows.join('') + '</div>';
+        slot.innerHTML = html;
+    }
+
+    function ruleRowHtml(group, rule, unsupported) {
+        const typeBadge = group === 'if_then'
+            ? '<span class="badge bg-primary bg-opacity-75 ms-1">Simple</span>'
+            : '<span class="badge bg-warning text-dark bg-opacity-75 ms-1">Complex</span>';
+        const noteHtml = unsupported
+            ? ' <span class="text-muted">(SQL backends only &mdash; skipped on Neo4j)</span>'
+            : '';
+        const descHtml = rule.description
+            ? '<div class="text-muted small text-truncate" title="' + esc(rule.description) + '">' + esc(rule.description) + '</div>'
+            : '';
+        return '<div class="review-serve-rule-row' + (unsupported ? ' review-serve-rule-row--disabled' : '') + '">' +
+            '<i class="bi bi-' + (unsupported ? 'dash-circle text-muted' : 'check2 text-success') + ' mt-1 flex-shrink-0" aria-hidden="true"></i>' +
+            '<div class="review-serve-rule-label small">' +
+            '<div><span class="fw-medium">' + esc(rule.name) + '</span>' + typeBadge + noteHtml + '</div>' +
+            descHtml +
+            '</div></div>';
+    }
+
     async function refresh() {
         const btn = document.getElementById('btnServeRefresh');
         if (btn) btn.disabled = true;
         try {
             const r = await fetch(url(current.ctx, 'serve-refresh'), {
                 method: 'POST', credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' }, body: '{}',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}',
             });
             const d = await r.json();
             if (!r.ok || !d.success) throw new Error(d.message || 'Refresh failed');

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import threading
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from back.core.errors import ConflictError, OperationCancelledError
 from back.core.graphdb.serve.serve_steps import serve_steps
@@ -117,6 +117,7 @@ class ServeRun:
         *,
         backend: str,
         overrides: Dict[str, Any],
+        business_rules: Optional[Dict[str, List[str]]] = None,
         refresh: bool = False,
         on_success: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> Dict[str, Any]:
@@ -139,6 +140,7 @@ class ServeRun:
                 ctx.settings,
                 backend=backend,
                 overrides=overrides,
+                business_rules=business_rules,
                 progress=ctx.progress,
                 cancel_check=(
                     (lambda: tm.is_cancelled(task_id)) if tm and task_id else None
@@ -175,13 +177,25 @@ class ServeRun:
 
     @classmethod
     def execute_exclusive(
-        cls, ctx: TaskContext, *, backend: str, overrides: Dict[str, Any], refresh: bool
+        cls,
+        ctx: TaskContext,
+        *,
+        backend: str,
+        overrides: Dict[str, Any],
+        business_rules: Optional[Dict[str, List[str]]] = None,
+        refresh: bool,
     ) -> Dict[str, Any]:
         """:meth:`execute` under the one-Serve-per-version guard (scheduler path)."""
         folder, version = ctx.domain_name, ctx.loaded_version
         cls._claim(folder, version, ctx.task_id)
         try:
-            return cls.execute(ctx, backend=backend, overrides=overrides, refresh=refresh)
+            return cls.execute(
+                ctx,
+                backend=backend,
+                overrides=overrides,
+                business_rules=business_rules,
+                refresh=refresh,
+            )
         finally:
             cls._release(folder, version)
 
@@ -197,6 +211,7 @@ class ServeRun:
         token: str,
         backend: str,
         overrides: Dict[str, Any],
+        business_rules: Optional[Dict[str, List[str]]] = None,
         refresh: bool = False,
         on_success: Optional[Callable[[Dict[str, Any]], None]] = None,
         on_failure: Optional[Callable[[Exception], None]] = None,
@@ -242,14 +257,25 @@ class ServeRun:
             cls._release(folder, version)
             raise
 
+        def _on_success_with_task(result: Dict[str, Any]) -> None:
+            if on_success is None:
+                return
+            payload = (
+                {"task_id": task.id, **result}
+                if isinstance(result, dict)
+                else result
+            )
+            on_success(payload)
+
         def _worker() -> None:
             try:
                 result = cls.execute(
                     ctx,
                     backend=backend,
                     overrides=overrides,
+                    business_rules=business_rules,
                     refresh=refresh,
-                    on_success=on_success,
+                    on_success=_on_success_with_task if on_success is not None else None,
                 )
                 tm.complete_task(task.id, result=result, message="Serve complete")
             except Exception as exc:  # noqa: BLE001

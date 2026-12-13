@@ -12,6 +12,10 @@ from typing import Any, Dict
 
 from back.core.errors import ValidationError
 from back.core.graphdb.GraphDBFactory import GraphDBFactory
+from back.core.graphdb.serve_config import (
+    normalize_domain_backend_info,
+    serve_business_rules,
+)
 
 from back.objects.registry.schedule.RunOutcome import RunOutcome
 from back.objects.registry.schedule.TaskContext import TaskContext
@@ -41,9 +45,15 @@ def run(ctx: TaskContext) -> RunOutcome:
     backend, overrides = GraphDBFactory.resolve_serve_target(domain)
     if backend == "none":
         raise ValidationError("This version has no serving backend")
+    norm_cfg = normalize_domain_backend_info(domain.info or {})["serve_config"]
+    business_rules = serve_business_rules(norm_cfg)
 
     result = ServeRun.execute_exclusive(
-        ctx, backend=backend, overrides=overrides, refresh=True
+        ctx,
+        backend=backend,
+        overrides=overrides,
+        business_rules=business_rules,
+        refresh=True,
     )
     return RunOutcome(
         status="success",

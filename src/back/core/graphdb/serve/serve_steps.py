@@ -12,28 +12,33 @@ from typing import Dict, List
 STEP_PIVOT = "pivot"
 STEP_PROJECT = "project"
 STEP_VIEWS = "views"
+STEP_RULES = "rules"
 STEP_COMPANIONS = "companions"
 STEP_CHECK = "check"
 STEP_SHAPE = "shape"
 
 _PIVOT = {"name": STEP_PIVOT, "description": "Preparing the served pivot on the Lakehouse"}
+_RULES = {"name": STEP_RULES, "description": "Applying selected business rules"}
 _COMPANIONS = {"name": STEP_COMPANIONS, "description": "Rebuilding the search companions"}
 
 _STEPS: Dict[str, List[Dict[str, str]]] = {
     "lakehouse": [
         {"name": STEP_CHECK, "description": "Checking the Lakehouse graph"},
         {"name": STEP_SHAPE, "description": "Shaping the served data relation"},
+        _RULES,
         _COMPANIONS,
     ],
     "lakebase": [
         _PIVOT,
         {"name": STEP_PROJECT, "description": "Projecting the graph to Lakebase"},
         {"name": STEP_VIEWS, "description": "Creating the graph reader views"},
+        _RULES,
         _COMPANIONS,
     ],
     "neo4j": [
         _PIVOT,
         {"name": STEP_PROJECT, "description": "Loading the graph into Neo4j"},
+        _RULES,
     ],
 }
 

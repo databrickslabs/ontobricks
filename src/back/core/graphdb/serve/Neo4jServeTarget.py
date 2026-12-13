@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterator, List
 
 from back.core.errors import InfrastructureError
 from back.core.graphdb.overrides import SERVED_ORIGIN_ASSERTED, SERVED_ORIGIN_DERIVED
+from back.core.graphdb.serve._rules import apply_serve_rules
 from back.core.graphdb.serve.ServeContext import ServeContext
 from back.core.graphdb.serve.serve_steps import STEP_PROJECT
 from back.core.logging import get_logger
@@ -41,7 +42,8 @@ class Neo4jServeTarget:
             if batch:
                 written += self._flush(ctx, batch, derived, written, total)
         ctx.stats["triple_count"] = written
-        return {"triple_count": written}
+        rules_summary = apply_serve_rules(ctx, progress_pct=90)
+        return {"triple_count": written, "rules": rules_summary}
 
     @staticmethod
     def _flush(

@@ -10,6 +10,7 @@ from back.core.graphdb.serve.serve_steps import (
     STEP_COMPANIONS,
     STEP_PIVOT,
     STEP_PROJECT,
+    STEP_RULES,
     STEP_SHAPE,
     STEP_VIEWS,
     serve_steps,
@@ -24,9 +25,9 @@ def _names(backend):
 
 
 def test_each_backend_has_its_phases():
-    assert _names("lakehouse") == [STEP_CHECK, STEP_SHAPE, STEP_COMPANIONS]
-    assert _names("lakebase") == [STEP_PIVOT, STEP_PROJECT, STEP_VIEWS, STEP_COMPANIONS]
-    assert _names("neo4j") == [STEP_PIVOT, STEP_PROJECT]
+    assert _names("lakehouse") == [STEP_CHECK, STEP_SHAPE, STEP_RULES, STEP_COMPANIONS]
+    assert _names("lakebase") == [STEP_PIVOT, STEP_PROJECT, STEP_VIEWS, STEP_RULES, STEP_COMPANIONS]
+    assert _names("neo4j") == [STEP_PIVOT, STEP_PROJECT, STEP_RULES]
 
 
 def test_unknown_backend_falls_back_to_one_generic_step():
@@ -74,5 +75,11 @@ def test_progress_drives_the_task_steps():
     ctx.progress(40, "Registering…", STEP_PROJECT)
     ctx.progress(85, "Views…", STEP_VIEWS)
 
-    assert [s.status for s in task.steps] == ["completed", "completed", "running", "pending"]
+    assert [s.status for s in task.steps] == [
+        "completed",
+        "completed",
+        "running",
+        "pending",
+        "pending",
+    ]
     assert task.message == "Views…"

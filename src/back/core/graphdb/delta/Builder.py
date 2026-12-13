@@ -86,10 +86,10 @@ class Builder(GraphBuilder):
         return _table_naming.served_table_fqn(self._domain, self._settings)
 
     def materialize_served(self) -> str:
-        """Rebuild the ``…_served`` pivot from this context's data and overrides.
+        """Rebuild the ``…_served`` pivot from this context's mapped data only.
 
-        Virtual entities' attributes and relations are not copied: they stay in
-        their source context (see :func:`materialize.build_served_ctas_sql`).
+        Overrides and virtual entities' attributes/relations are not copied
+        (see :func:`materialize.build_served_ctas_sql`).
 
         Returns the pivot FQN. Raises ``ValidationError`` when the relation
         names cannot be resolved (no Unity Catalog target configured).
@@ -99,14 +99,21 @@ class Builder(GraphBuilder):
 
         served = self.served_table_fqn()
         data = self.data_table_fqn()
-        overrides = self.overrides_fqn()
-        if not (served and data and overrides):
+        if not (served and data):
             raise ValidationError(
                 "Cannot resolve the Lakehouse graph relations — configure the "
                 "Unity Catalog target first"
             )
-        materialize_served(self._get_client(), data, overrides, served)
+        materialize_served(self._get_client(), data, served)
         return served
+
+    def clear_overrides(self) -> None:
+        """Truncate ``…_overrides`` (best-effort) so a Lakehouse serve starts clean."""
+        from back.core.graphdb.delta.materialize import truncate_table
+
+        overrides = self.overrides_fqn()
+        if overrides:
+            truncate_table(self._get_client(), overrides)
 
     def managed_relation_fqns(self) -> set:
         """Lower-cased FQNs of every table / view the app owns for this domain."""

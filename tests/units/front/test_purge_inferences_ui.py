@@ -107,14 +107,16 @@ def test_review_header_includes_purge_kebab_and_domain_loads_script_once():
     assert domain_html.count("query/js/query-purge-inferences.js") == 1
 
 
-def test_review_workflow_uses_prepared_wording_and_shows_overrides_summary():
+def test_review_workflow_uses_prepared_wording_and_shows_serve_rules_slot():
     review_html = _read("src/front/templates/partials/domain/_domain_review.html")
     review_js = _read("src/front/static/domain/js/domain-review.js")
-    assert 'id="reviewOverridesSlot"' in review_html
+    serve_js = _read("src/front/static/domain/js/domain-review-serve.js")
+    assert 'id="reviewServeRulesSlot"' in review_html
+    assert 'id="reviewOverridesSlot"' not in review_html
     assert "Knowledge Graph built" not in review_js
     assert "'Graph prepared'" in review_js
-    assert "data-materialized-inference-count" in review_js
-    assert "/dtwin/reasoning/inferred" in review_js
+    assert "reviewServeRulesSlot" in serve_js
+    assert "/ontology/?section=if-then" in serve_js
 
 
 def test_purge_waits_for_its_background_task():

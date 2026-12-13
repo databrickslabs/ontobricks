@@ -189,3 +189,18 @@ class ServeOps:
             cur.execute(f"ALTER TABLE {stage} RENAME TO {synced}")
             _companion_ddl.rename_graph_indexes(cur, stage, synced)
             _companion_ddl.ensure_served_views(cur, view, synced, asserted_view)
+
+    def clear_served_overrides(self, name: str) -> None:
+        """Drop any previous ``__overrides`` table before applying serve rules.
+
+        A Serve (or Refresh serve) always starts from the freshly synced mapped
+        triples; dropping stale override rows prevents old rule inferences from
+        reappearing when the union view is recreated.
+        """
+        validate_table_name(name)
+        companion = _companion_ddl.companion_phy(name)
+        with self._cursor() as cur:
+            _companion_ddl.drop_companion(cur, companion)
+        ready = getattr(self, "_override_ready", None)
+        if isinstance(ready, set):
+            ready.discard(name)

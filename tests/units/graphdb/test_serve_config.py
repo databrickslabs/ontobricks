@@ -261,3 +261,60 @@ class TestApplyBackendUpdate:
         # An ontology-only build mode drags the serve target to ``none``.
         assert out["build_mode"] == "none"
         assert out["serve_config"]["backend"] == "none"
+
+
+class TestServeBusinessRulesConfig:
+    def test_validate_and_deduplicate_business_rules(self):
+        from back.core.graphdb.serve_config import (
+            has_serve_business_rules,
+            serve_business_rules,
+            validate_serve_business_rules,
+        )
+
+        cfg = validate_serve_config(
+            {
+                "backend": "lakebase",
+                "overrides": {},
+                "business_rules": {
+                    "if_then": [" RuleA ", "RuleA", "", "RuleB"],
+                    "sparql": ["Complex1"],
+                },
+            }
+        )
+        assert cfg["business_rules"] == {
+            "if_then": ["RuleA", "RuleB"],
+            "sparql": ["Complex1"],
+        }
+        assert has_serve_business_rules(cfg) is True
+        assert serve_business_rules(cfg) == cfg["business_rules"]
+        assert validate_serve_business_rules(None) == {"if_then": [], "sparql": []}
+
+    def test_empty_business_rules_omitted_from_validated_config(self):
+        cfg = validate_serve_config(
+            {"backend": "lakehouse", "overrides": {}, "business_rules": {"if_then": [], "sparql": []}}
+        )
+        assert cfg == {"backend": "lakehouse", "overrides": {}}
+
+    def test_none_backend_rejects_business_rules(self):
+        with pytest.raises(ValidationError):
+            validate_serve_config(
+                {"backend": "none", "overrides": {}, "business_rules": {"if_then": ["R1"]}}
+            )
+
+    def test_unknown_business_rule_group_rejected(self):
+        with pytest.raises(ValidationError):
+            validate_serve_config(
+                {"backend": "lakehouse", "business_rules": {"bogus": ["R1"]}}
+            )
+
+    def test_normalizer_preserves_business_rules(self):
+        info = {
+            "build_mode": "view",
+            "serve_config": {
+                "backend": "lakebase",
+                "overrides": {},
+                "business_rules": {"if_then": ["R1"], "sparql": []},
+            },
+        }
+        out = normalize_domain_backend_info(info)
+        assert out["serve_config"]["business_rules"] == {"if_then": ["R1"], "sparql": []}
