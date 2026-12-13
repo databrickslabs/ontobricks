@@ -993,17 +993,23 @@ copy.
 
 **Serving.** `ServePipeline` (`graphdb/serve/`) projects the `…_served` pivot
 Delta table into Lakebase (`LakebaseServeTarget`) or Neo4j (`Neo4jServeTarget`);
-the Lakehouse serves in place. The pivot holds this context's own graph (its mapped
-data and overrides). The attributes and relations of virtual entities are never
-copied into it: they stay in their source context, and the served graph keeps the
+the Lakehouse serves in place. The pivot holds this context's clean mapped data
+(`…_data` only, tagged `origin = 'asserted'`; Prepare overrides from `…_overrides`
+are not pushed). Right before search-cache companions are rebuilt, the Serve
+`rules` step (`graphdb/serve/_rules.py`) evaluates all enabled ontology business
+rules (Simple IF-THEN and Complex SPARQL) against the clean Lakehouse data
+(including live `…_virtual` views when virtual entities are present) and
+materializes the resulting inferred/removed triples directly onto the serving
+backend. The attributes and relations of virtual entities are never copied into
+the pivot: they stay in their source context, and the served graph keeps the
 IRIs that point to them, so navigation to those contexts still works.
-`ServeRun` runs it as a background task and stamps
-`serve_status` (`not_served | serving | online | failed`) on the version via
-`stamp_serve_state`. `ServePublication` orchestrates Publish & Serve (publish
-synchronously for Lakehouse / none, asynchronously for Lakebase / Neo4j) and
-`ReviewService` exposes `publish`, `refresh_serve`, `test_serve_target` and
-`reopen(drop_served=...)`. The scheduler has a `serve_refresh` task type and an
-`auto_refresh_served` build option.
+`ServeRun` runs it as a background task, records per-step and per-rule details
+in the Publication audit event metadata, and stamps `serve_status`
+(`not_served | serving | online | failed`) on the version via `stamp_serve_state`.
+`ServePublication` orchestrates Publish & Serve (blocking publish if any
+referenced virtual-entity source context is not yet published) and `ReviewService`
+exposes `publish`, `refresh_serve`, `test_serve_target` and `reopen(drop_served=...)`.
+The scheduler has a `serve_refresh` task type and an `auto_refresh_served` build option.
 
 **One PUBLISHED version per context.** `RegistryService.set_version_status(…,
 "PUBLISHED")` (via `PublishExclusivity`) goes through the store's

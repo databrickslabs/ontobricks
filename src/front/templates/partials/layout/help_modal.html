@@ -146,19 +146,26 @@
                                 <div class="help-step-card">
                                     <div class="help-step-badge">4</div>
                                     <div>
-                                        <h5><i class="bi bi-shuffle me-2"></i>Map your data &amp; Sync</h5>
-                                        <p>Open <strong>Context &rarr; Configuration &rarr; Prepare</strong> to connect your ontology to Databricks tables. You can either <strong>map manually</strong> using the <em>Mapping</em> or <em>Items</em> tabs (click each entity / relationship, write or tweak the SQL, assign columns), or <strong>let an agent do it for you</strong> via the <em>Auto-Map</em> button (opens the Batch Auto-Map dialog) &rarr; <em>Map All</em>. Once mappings are in place, stay on this page and click <em>Prepare</em> &mdash; the graph is exposed virtually on the Lakehouse; choose where it is served from in <strong>Context Backend</strong>.</p>
+                                        <h5><i class="bi bi-hammer me-2"></i>Map your data &amp; Prepare</h5>
+                                        <p>Open <strong>Context &rarr; Setup &rarr; Prepare</strong> to connect your ontology to Databricks tables. Map entities and relationships manually (<em>Mapping</em> or <em>Items</em> tabs) or let the AI do it via <em>Auto-Map</em>. Then click <strong>Prepare</strong> &mdash; OntoBricks exposes a live <strong>virtual graph</strong> on the Lakehouse without copying any data, so you can explore, test data quality, and try business rules safely in Draft mode.</p>
+                                    </div>
+                                </div>
+                                <div class="help-step-card">
+                                    <div class="help-step-badge">5</div>
+                                    <div>
+                                        <h5><i class="bi bi-patch-check me-2"></i>Publish for everyone</h5>
+                                        <p>When your draft looks right, pick where the live graph should run in <strong>Context &rarr; Setup &rarr; Context Backend</strong> (Lakehouse, Lakebase, or Neo4j), then open <strong>Context &rarr; Governance &rarr; Publication</strong>. Submit for review (if needed) and click <strong>Publish</strong>. OntoBricks loads your clean mapped data onto the chosen backend, automatically runs all enabled <strong>Business Rules</strong> on it, and makes the version live for Explorer, APIs, and AI agents. Use <strong>Refresh serve</strong> any time your underlying data or rules change.</p>
                                     </div>
                                 </div>
                                 <div class="help-step-card">
                                     <div class="help-step-badge"><i class="bi bi-check2"></i></div>
                                     <div>
-                                        <h5><i class="bi bi-eye me-2"></i>Explore</h5>
-                                        <p>Head to <strong>Graph &rarr; Explorer</strong> to browse your data as an interactive graph, or use <strong>Query</strong> for programmatic access. Right-click a node for data-quality checks, IF-THEN rules, or <em>Simulate from here</em>.</p>
+                                        <h5><i class="bi bi-eye me-2"></i>Explore in the Playground</h5>
+                                        <p>Head to <strong>Playground &rarr; Explorer</strong> to browse your data as an interactive graph, ask questions in <strong>Chat</strong>, or use <strong>Query</strong> for programmatic access. Right-click a node for data-quality checks, IF-THEN rules, or <em>Simulate from here</em>.</p>
                                     </div>
                                 </div>
                                 <div class="help-step-card">
-                                    <div class="help-step-badge">5</div>
+                                    <div class="help-step-badge">6</div>
                                     <div>
                                         <h5><i class="bi bi-sliders2-vertical me-2"></i>Intelligence</h5>
                                         <p>Open <strong>Intelligence</strong> from the app switcher (it lands on <em>Home</em>). After Build:</p>
@@ -217,15 +224,16 @@
                                     <div id="hw2" class="accordion-collapse collapse" data-bs-parent="#helpWorkflowAccordion">
                                         <div class="accordion-body">
                                             <ul>
-                                                <li><strong>General</strong> &mdash; overall readiness dashboard (ontology &check;, mapping &check;, sync &check;)</li>
-                                                <li><strong>Configuration</strong> &mdash; name, description, base URI, custom URI override</li>
-                                                <li><strong>Versions</strong> &mdash; manage snapshots of your context</li>
-                                                <li><strong>Data Assets</strong> &mdash; import Unity Catalog metadata (catalog, schema, tables, columns)</li>
-                                                <li><strong>Documents</strong> &mdash; upload documents; parsed text is stored in Lakebase and shared by Generate and Mapping</li>
-                                                <li><strong>Pages</strong> &mdash; select Unity Catalog Knowledge Pages to use later in Ontology Generate</li>
+                                                <li><strong>General</strong> &mdash; cockpit showing ontology &amp; mapping readiness plus the <em>Context Stage</em> flow (Draft &rarr; Prepare &rarr; Published Graph)</li>
+                                                <li><strong>Configuration</strong> &mdash; name, description, AI model, base URI, and API / MCP exposure</li>
+                                                <li><strong>Prepare</strong> &mdash; map Databricks tables to your ontology and create the live virtual graph on the Lakehouse (no data copy) so you can test in Draft mode</li>
+                                                <li><strong>Context Backend</strong> &mdash; choose where the published graph will be served from (Lakehouse, Lakebase, or Neo4j) and configure the Search cache</li>
+                                                <li><strong>Metadata</strong> (<em>Unity Catalog</em>, <em>Genie Pages</em>, <em>Documents</em>) &mdash; attach tables, Knowledge Pages, and reference documents</li>
+                                                <li><strong>Publication</strong> &mdash; govern the lifecycle (<strong>Draft &rarr; In Review &rarr; Published</strong>). Publishing loads clean mapped data onto your chosen serving backend and automatically runs all enabled <strong>Business Rules</strong> (listed read-only on the workflow page). Use <strong>Refresh serve</strong> to update a live version without creating a new one; inspect every step and per-rule count in <strong>Audit trail &rarr; Publication</strong> (eye icon)</li>
+                                                <li><strong>Versions</strong> &mdash; create, switch, and compare versions (only one version is Published at a time; publishing a new version returns the previous one to Draft)</li>
+                                                <li><strong>Discussions &amp; Audit trail</strong> &mdash; review comments and full Prepare / Publication history</li>
                                             </ul>
-                                            <p>Loading a context (Home, navbar Load, Registry, Versions) always opens <strong>Configuration</strong>.</p>
-                                            <p><strong>Save</strong> your context (<kbd>Cmd/Ctrl+S</kbd>) before moving to Ontology or Mapping.</p>
+                                            <p><strong>Save</strong> your context (<kbd>Cmd/Ctrl+S</kbd>) before moving to Ontology or Prepare.</p>
                                         </div>
                                     </div>
                                 </div>
@@ -244,13 +252,14 @@
                                                 <li><strong>Studio</strong> &mdash; force-directed ontology canvas. Use the View dropdown (All or a Business View) to filter entities. Collapse or expand all ontology groups from the toolbar, or use the + / &minus; badges on the canvas. Click the smiley face (<i class="bi bi-emoji-smile"></i>) to auto-assign emoji icons via LLM.</li>
                                                 <li><strong>Generate (Wizard)</strong> &mdash; AI generates the full ontology from UC metadata, Documents, and optional Genie Pages. Pick a Quick Template or write custom guidelines.</li>
                                                 <li><strong>Import</strong> &mdash; load OWL/RDFS files, or pull industry standards: <em>FIBO</em>, <em>CDISC</em>, <em>IOF</em>. To reuse entities from another context, click <strong>+ Entity</strong> in the Studio toolbar and pick a mode per entity: <em>Copy</em> (or <em>Keep existing</em> when the name already exists here), <em>Virtual</em> (the entity stays in its source context &mdash; see <em>Virtual entities</em> in the Feature Guide) or <em>Rename</em> (name conflicts only).</li>
-                                                <li><strong>Form-based</strong> &mdash; use the <strong>Entities</strong> and <strong>Relationships</strong> sidebar sections to add entities and object properties manually.</li>
+                                                <li><strong>Form-based</strong> &mdash; use the <strong>Items</strong> sidebar section (<em>Ontology &rarr; Model &rarr; Items</em>) to create and edit entity types, attributes, and relationships manually.</li>
                                             </ol>
                                             <p>Additional sidebar sections:</p>
                                             <ul>
                                                 <li><strong>Groups</strong> &mdash; create from the Studio toolbar; assign an entity in the General tab</li>
                                                 <li><strong>Business Views</strong> &mdash; curated subsets selectable from the Studio View dropdown (not a separate menu)</li>
-                                                <li><strong>Sanity Checks</strong> (last entry of the <em>Validate</em> group of the Ontology menu) &mdash; advisory ontology design lint (broken refs, orphans, naming, hierarchy); most findings offer an <em>Auto-fix</em></li>
+                                                <li><strong>Sanity Checks</strong> (<em>Validate</em> group) &mdash; advisory ontology design lint (broken refs, orphans, naming, hierarchy); most findings offer an <em>Auto-fix</em></li>
+                                                <li><strong>Evaluate</strong> (<em>Validate</em> group) &mdash; check whether this version (including published versions) can answer a business question and get a reviewed fix when it cannot</li>
                                             </ul>
                                             <p><strong>Rules &amp; constraints</strong> (Rules &amp; constraints group of the Ontology menu):</p>
                                             <ul>
@@ -482,6 +491,10 @@
                                     <h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq12">How do I reuse an entity that lives in another context?</button></h2>
                                     <div id="faq12" class="accordion-collapse collapse" data-bs-parent="#helpFaqAccordion"><div class="accordion-body">In <strong>Ontology &rarr; Studio</strong>, click <strong>+ Entity</strong>, pick the source context, tick the entity and choose <em>Virtual</em> (instead of <em>Copy</em>). The entity stays in its source context: it is read-only here, and a read-only <em>Mapped in &lt;context&gt;</em> bridge is created automatically (no manual bridge needed). If you later want a local copy to edit and map, use <em>Unlink</em> on the entity.</div></div>
                                 </div>
+                                <div class="accordion-item">
+                                    <h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq13">What is the difference between Prepare and Publish?</button></h2>
+                                    <div id="faq13" class="accordion-collapse collapse" data-bs-parent="#helpFaqAccordion"><div class="accordion-body"><strong>Prepare</strong> (<em>Context &rarr; Setup &rarr; Prepare</em>) is your safe <strong>Draft</strong> workspace: it connects your ontology to your Databricks tables as a live <em>virtual graph</em> on the Lakehouse (no data is copied) so you can explore, test data quality, and experiment with business rules. Any test edits or inferences stay in the Draft&rsquo;s <em>Overridden Graph</em> and are not pushed to consumers.<br><br><strong>Publish</strong> (<em>Context &rarr; Governance &rarr; Publication</em>) makes an approved version <strong>live for everyone</strong> (Explorer, APIs, MCP agents). It loads your clean mapped data onto the serving backend chosen in <em>Context Backend</em> (Lakehouse, Lakebase, or Neo4j), automatically runs all enabled <strong>Business Rules</strong> on it, and rebuilds the search cache if enabled. Only one version of a context is Published at a time, and you can inspect every step and per-rule count in <em>Audit trail &rarr; Publication</em>. Use <strong>Refresh serve</strong> later whenever your tables or rules change.</div></div>
+                                </div>
                             </div>
                         </section>
 
@@ -569,6 +582,10 @@
                                 <dt>SHACL</dt><dd>W3C Shapes Constraint Language &mdash; used for data quality validation.</dd>
                                 <dt>IF-THEN</dt><dd>The <em>Simple</em> business-rule family: inference rules written as &ldquo;IF ... THEN ...&rdquo;. Together with <em>Complex</em> rules (SPARQL <code>CONSTRUCT</code>) they are executed as SHACL-AF rules.</dd>
                                 <dt>Knowledge Graph</dt><dd>A materialized, queryable graph representation of your Databricks data, built from your ontology and mappings.</dd>
+                                <dt>Prepare</dt><dd>The Draft step (<em>Context &rarr; Setup &rarr; Prepare</em>) that exposes your mapped Databricks tables as a live virtual graph on the Lakehouse without copying data, ready for testing in the Playground.</dd>
+                                <dt>Publish</dt><dd>The Governance step (<em>Context &rarr; Governance &rarr; Publication</em>) that makes a reviewed version live for consumers on the chosen serving backend (Lakehouse, Lakebase, or Neo4j) and automatically runs all enabled Business Rules on it.</dd>
+                                <dt>Original Graph</dt><dd>Your mapped data (plus any manual edits), without inferred or derived triples.</dd>
+                                <dt>Overridden Graph</dt><dd>Your mapped data combined with manual edits and derived triples (from business rules, cohorts, or communities).</dd>
                                 <dt>Bridge</dt><dd>Cross-context link between entities of two different contexts. A virtual entity shows a derived, read-only <em>Mapped in &lt;context&gt;</em> bridge (tagged <em>auto</em>); a manual bridge to the same target takes precedence.</dd>
                                 <dt>Virtual entity</dt><dd>An entity imported with the <em>Virtual</em> mode from another context: it stays mapped in its source context, keeps its source URI and attributes, is read-only here and has no mapping of its own. Its relationships can still be mapped. Internally called a <em>reference class</em>.</dd>
                                 <dt>Unlink</dt><dd>Turns a virtual entity back into a local entity (keeping a snapshot of where it came from) so it can be edited and mapped in the current context.</dd>

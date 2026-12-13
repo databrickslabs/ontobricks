@@ -144,11 +144,36 @@ Requires Databricks authentication and permission to list Knowledge Pages
 
 ## Application Workflow
 
-OntoBricks follows a 3-step workflow:
+OntoBricks follows a clear, four-stage workflow designed to separate safe drafting from live consumption:
 
 ```
-1. Design Ontology → 2. Assign Data Assets → 3. Graph (Sync & Explore)
+1. Design Ontology → 2. Prepare (Map & Virtual Graph) → 3. Explore & Validate → 4. Publish & Serve
 ```
+
+### Preparing vs. Publishing (For Business Users)
+
+If you are building or governing a knowledge graph, it helps to think of **Prepare** and **Publish** as two separate rooms:
+
+- **Prepare** (`Context → Setup → Prepare`) is your **private workshop (Draft)**.
+  1. Connect your ontology entities and relationships to your Databricks tables (manually in the **Mapping** or **Items** tabs, or automatically with **Auto-Map**).
+  2. Click **Prepare**. OntoBricks exposes a **virtual graph** directly over your Lakehouse tables — **no data is copied**, so it always reflects your latest tables.
+  3. Open the **Playground** (`Explorer`, `Query`, `Chat`, `Data Quality`, `Business rules`, `Intelligence`) to inspect the graph, check data quality, and test your business rules safely.
+  4. Any manual edits or test inferences you run while drafting live in the Draft's **Overridden Graph** (visible under `Prepare → Overrides`). They are strictly for exploration and testing and are **never** pushed automatically to your consumers.
+
+- **Context Backend** (`Context → Setup → Context Backend`) is where you choose **where the published graph will live** once you go live:
+  - **Lakehouse** — stays in Databricks Unity Catalog (virtual view by default, or an optional materialized copy).
+  - **Lakebase** — fast, low-latency serving for interactive apps, APIs, and AI agents.
+  - **Neo4j** — property-graph serving for native graph workloads.
+  - You can also turn on the **Search cache** here to speed up Explorer, GraphQL, and MCP lookups.
+
+- **Publish** (`Context → Governance → Publication`) is **opening the doors to everyone**.
+  1. Track your progress at a glance in **Context → Setup → General** (*Context Stage*: Draft → Prepare → Published Graph) or in **Context → Governance → Publication**.
+  2. Submit your draft for review if your team uses approvals (reviewers can comment in **Discussions**), then click **Publish**.
+  3. **Business Rules run automatically on Publish**: The Publication workflow shows a read-only list of all enabled **Simple (IF-THEN)** and **Complex (SPARQL)** rules from **Ontology → Rules & constraints → Business Rules**. When you publish, OntoBricks loads your clean mapped data onto the chosen serving backend, runs those enabled rules directly on it, and rebuilds the search cache if enabled.
+  4. **Virtual entities check**: If your context uses virtual entities from another context, that source context must be published first.
+  5. **One live version at a time**: Publishing a new version automatically returns any previously published version of the same context to Draft, so consumers (Explorer, APIs, MCP agents) always see one authoritative version.
+  6. **Inspect what happened**: Every publish and refresh is logged in **Context → Collaboration → Audit trail → Publication** (and in **Publication → Audit**). Click the eye icon (**View publication details**) on any entry to see total triples loaded, duration, each step's status, and per-rule inferred/removed counts.
+  7. **Keep it fresh**: Whenever your underlying tables or enabled business rules change, click **Refresh serve** on the Publication page (or schedule automatic refreshes in **Settings → Automation → Scheduler**) — no need to create a new version.
 
 ### Settings page navigation behavior
 

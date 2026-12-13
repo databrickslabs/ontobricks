@@ -282,43 +282,31 @@ Alternatively, use the traditional form interface:
 2. Set an **Ontology Name** (e.g., "MyOrganization")
 3. The **Base URI** is auto-generated from the configured context
 
-#### Add Entities
-1. Click **Entities** in the sidebar
-2. Click "Add Class"
-3. Enter a name (e.g., "Person", "Department")
-4. Add attributes in the Attributes section
-5. Choose an icon
-6. Click "Add"
-
-#### Add Relationships
-1. Click **Relationships** in the sidebar
-2. Click "Add Property"
-3. Select the **Source** entity (OWL domain)
-4. Select the **Target (Range)** entity
-5. Set the direction (Forward/Reverse/Bidirectional)
-6. Add relationship attributes if needed
-7. Click "Add"
+#### Add Entities and Relationships (Items)
+1. Click **Items** in the sidebar (**Ontology → Model → Items**)
+2. Add or edit **Entities** (name, attributes, icon, description) and **Relationships** (source entity, target entity, direction, attributes)
+3. Click **Add** / **Save**
 
 ### 4. Preview and Save
 
-1. Open **Ontology → General**, switch to the **OWL** tab and click **Download** to get the generated ontology as Turtle
-2. Open **Ontology → Sanity Checks** to check your ontology design
+1. Open **Ontology → General**, switch to the **OWL** tab and click **Download** to get the generated ontology as Turtle or JSON-LD
+2. Open **Ontology → Sanity Checks** to check your ontology design (and **Ontology → Evaluate** to test whether the ontology can answer a business question — available on published versions too)
 3. Click **Save** to write the context to the Lakebase registry
 
-### 5. Assign Data Assets
+### 5. Assign Data Assets & Prepare (Draft)
 
 Load [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) tables from **Context → Metadata → Unity Catalog → Add Data Asset**
 (one dialog: pick the catalog and schema, check the tables, then **Add N assets**).
 Editors and Builders can do this with `CAN_USE`;
 they do not need `CAN_MANAGE`. Viewers cannot import or remove sources.
 
-Then map those tables under **Graph → Management → Prepare** (**Mapping** and **Status** tabs):
+Then map those tables under **Context → Setup → Prepare** (**Mapping** and **Items** tabs):
 
-1. Open **Graph** in the navbar, then **Prepare** in the **Management** sidebar group, and pick the **Mapping** or **Status** tab
+1. Open **Context** in the navbar, then **Prepare** in the **Setup** sidebar group, and pick the **Mapping** or **Items** tab
 2. Your ontology must be loaded (indicated by green checkmark)
 
 #### Mapping tab
-1. Open the **Mapping** tab of the Mapping page
+1. Open the **Mapping** tab of the Prepare page
 2. Click on entities to open the mapping panel:
    - Enter a SQL query that returns entity data (e.g., `SELECT * FROM main.default.person`) in the **SQL** tab, or generate it in the **Wizard** tab
    - Preview the results in the **Mapping** tab
@@ -333,27 +321,27 @@ Then map those tables under **Graph → Management → Prepare** (**Mapping** an
 
 An entity imported as **Virtual** from another context is green with a ↗ badge: it is mapped in that context, so you only map its relationships here.
 
-#### Status tab
-1. Open the **Status** tab of the Mapping page for a tree of entities/relationships by mapping status
+#### Items tab
+1. Open the **Items** tab of the Prepare page for a tree of entities/relationships by mapping status
 
 #### R2RML Output
-1. Open **Graph → Management → Prepare → Mapping** (or **Status**) and click **Export** in the toolbar to download the generated R2RML
+1. Open **Context → Setup → Prepare → Mapping** (or **Items**) and click **Export** in the toolbar to download the generated R2RML
 2. To load an existing R2RML file instead, use **Import** in the same toolbar
 
-The **Mapping** indicator in the navbar turns green when all mappings are complete; the **Informations** tab of the Mapping page shows what is still missing.
+The **Mapping** indicator turns green when all mappings are complete; the **Informations** tab of the Prepare page shows what is still missing. Once ready, click **Prepare** to expose the live **virtual graph** on the Lakehouse (no data is copied).
 
-### 6. Explore Your Data (Graph)
+### 6. Explore in the Playground & Publish
 
-1. Go to the **Graph** page
-2. Click **Build** in the sidebar, then click **Synchronize** to generate triples from your mappings and write them to Unity Catalog and Lakebase
-3. Click **Explorer** in the sidebar to explore your graph viewer interactively:
-   - Click on entities to see details in the right panel
-   - Use **Find** to search for specific entities
-   - Use the **Search** tab to narrow down by entity type, field, or depth
-   - View all mapped attributes, values, and relationships
-4. Run **Data Quality** checks from the **Data Quality** sidebar section — validates cardinality, datatypes, patterns, and custom SPARQL rules against the triple store. In **Explorer**, right-click a node for **Data Quality Checks** on that entity.
-5. Run inference from the **Business rules** sidebar section — executes OWL 2 RL inference and IF-THEN business rules to discover inferred triples. Explorer can also run a class **Inference rule** or a bound **Job** on one entity.
-6. Open **Query → GraphQL** for the typed schema, or **Query → SPARQL** for read-only SELECT queries (generated SQL stays below the editor).
+1. Open **Playground** from the app switcher to test your prepared Draft graph:
+   - **Explorer** — browse entities and relationships interactively, search by type or field, and inspect details in the right panel
+   - **Data Quality** — run SHACL quality checks against your graph (or right-click a node in Explorer)
+   - **Business rules** — test Simple (IF-THEN) and Complex (SPARQL) rules safely in Draft mode
+   - **Query** / **Chat** — run GraphQL/SPARQL queries or ask natural-language questions
+2. When you are ready to make this version live for consumers (Explorer, APIs, MCP agents):
+   - Choose where the published graph should be served from in **Context → Setup → Context Backend** (Lakehouse, Lakebase, or Neo4j)
+   - Open **Context → Governance → Publication**, submit for review if needed, and click **Publish**
+   - OntoBricks loads your clean mapped data onto the serving backend and automatically runs all enabled **Business Rules** from **Ontology → Business Rules** on it
+   - Inspect the exact triple counts, steps, and per-rule results in **Context → Collaboration → Audit trail → Publication** (click the eye icon), and use **Refresh serve** whenever your underlying tables or rules change
 
 ### 7. Discover and simulate (Intelligence)
 
