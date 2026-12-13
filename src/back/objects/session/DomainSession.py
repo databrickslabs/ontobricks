@@ -1358,8 +1358,9 @@ class DomainSession:
             "axioms": self._data["ontology"].get("axioms", []),
             "expressions": self._data["ontology"].get("expressions", []),
             "groups": self._data["ontology"].get("groups", []),
-            **({"horn_rules": self._data["ontology"]["horn_rules"]} if self._data["ontology"].get("horn_rules") else {}),
         }
+        if horn_rules := self._data["ontology"].get("horn_rules"):
+            ontology_export["horn_rules"] = horn_rules
 
         # Export mapping WITHOUT r2rml_output (R2RML is generated, not saved)
         assignment_export = {
