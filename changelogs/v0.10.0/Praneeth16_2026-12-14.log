@@ -1,0 +1,21 @@
+## Clarify graph support for action checks and simplify Horn rule export
+
+Context: Reviewers asked which graph backends support the pre_shapes lookup in #341.
+The conditional export in #342 also exceeded the 100 character line limit.
+
+Changes:
+
+1. docs/closed-loop-evolution.md
+   Explain why the SQL lookup for action preconditions does not support Neo4j.
+2. src/back/objects/session/DomainSession.py
+   Export horn_rules only when populated, without reading the value twice.
+
+Modified files:
+- docs/closed-loop-evolution.md
+- src/back/objects/session/DomainSession.py
+- changelogs/v0.10.0/Praneeth16_2026-12-14.log
+
+Tests: 130 focused tests passed. The standard run stalled on DNS retries for
+  test.databricks.com. With retries disabled only for that placeholder host,
+  pytest -q -m "not scenario" reported 13915 passed, 339 skipped, 8 deselected,
+  1 xfailed, 44 warnings in 67.81s (0:01:07).

@@ -36,6 +36,7 @@ SLCE factorizes state into $S = (B, H, T, R, K, J)$:
 ## 3. Production Readiness & Known Gaps (Opt-In Boundary)
 
 1. **Lightweight `pre_shapes` guard (active on `NodeContextService.invoke_action`):** When a class action declares `pre_shapes`, `GuardedActionService.enforce_node_action_guard` loads triples via `GraphBackend.sql_table_reference` + `execute_query` and evaluates SHACL shapes fail-closed before UC Function / Job dispatch. Actions without `pre_shapes` pass through unchanged.
+   - **Neo4j:** The guard uses SQL to load entity triples for `pre_shapes`. This lookup works with Lakehouse and Lakebase, but not with published versions served by Neo4j.
 2. **Transactional guard & closed-loop routers (not yet wired into `src/api/routers/digitaltwin.py` / `src/api/routers/internal/dtwin.py`):**
    - **Persistent signing secret required:** `GuardedActionService` requires `signing_secret` or `ONTOBRICKS_ACTION_SIGNING_SECRET` (e.g. from a Databricks secret scope) and fails closed if unset.
    - **Sticky denial receipts:** Denied requests persist their receipt under `action_id`; callers must mint a fresh `action_id` per retry attempt.
