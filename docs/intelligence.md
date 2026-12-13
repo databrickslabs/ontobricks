@@ -467,7 +467,7 @@ Explorer always read that overlay (`simulation_id` on the public endpoints).
 **Header.** Pick the **Scenario** (only **ready** scenarios are listed) and
 the **Original Graph**:
 
-- *Certified Graph*: today's data **including** reasoning conclusions.
+- *Overridden Graph*: today's data **including** reasoning conclusions.
 - *Original Graph (asserted only)*: the raw mapped data only.
 
 ### Graphs tab

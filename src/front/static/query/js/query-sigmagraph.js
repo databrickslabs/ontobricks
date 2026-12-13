@@ -230,7 +230,7 @@ var SigmaGraph = (function () {
     }
 
     function _liveGraphOptions() {
-        return '<option value="' + LIVE_INFERRED + '">Certified Graph</option>'
+        return '<option value="' + LIVE_INFERRED + '">Overridden Graph</option>'
             + '<option value="' + LIVE_ASSERTED + '">Original Graph</option>';
     }
 

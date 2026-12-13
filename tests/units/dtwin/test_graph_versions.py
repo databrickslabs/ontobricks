@@ -50,7 +50,7 @@ class TestGraphVersions:
     def test_counts_both_graphs_and_sums_derived(self):
         store = _Store()
         result = TwinGraphStats.graph_versions(store, None, "dom_V1", "http://x/")
-        assert result["certified"] == {"label": "Certified Graph", "triples": 10}
+        assert result["certified"] == {"label": "Overridden Graph", "triples": 10}
         assert result["original"] == {"label": "Original Graph", "triples": 7}
         assert result["derived"]["triples"] == 3
         assert [c["category"] for c in result["derived"]["categories"]] == [

@@ -128,7 +128,7 @@ class TwinGraphStats:
     ) -> Dict[str, Any]:
         """Triple counts of the Certified and Original graphs, plus derived breakdown.
 
-        *graph_name* is the domain's logical certified graph (not a sandbox).
+        *graph_name* is the domain's logical overridden graph (not a sandbox).
         *certified_total* reuses a count the caller already has. Each figure is
         best-effort: a failed probe yields ``None`` instead of failing the stats.
         """
@@ -141,7 +141,7 @@ class TwinGraphStats:
             try:
                 certified = int(store.get_aggregate_stats(graph_name)["total"])
             except Exception as exc:  # noqa: BLE001
-                log.debug("Certified graph count failed: %s", exc)
+                log.debug("Overridden graph count failed: %s", exc)
 
         original = None
         try:
@@ -161,7 +161,7 @@ class TwinGraphStats:
                 log.debug("Derived breakdown failed: %s", exc)
 
         return {
-            "certified": {"label": "Certified Graph", "triples": certified},
+            "certified": {"label": "Overridden Graph", "triples": certified},
             "original": {"label": "Original Graph", "triples": original},
             "derived": derived,
         }

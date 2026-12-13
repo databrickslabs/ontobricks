@@ -2,7 +2,7 @@
 
 Runs the stores' *real* rebuild and read SQL against the in-memory SQLite
 doubles (``tests/fixtures/sqlite_graph_backends.py``) and checks, for the
-**Certified Graph** (effective graph: mapped + user edits + derived triples) and
+**Overridden Graph** (effective graph: mapped + user edits + derived triples) and
 the **Original Graph** (asserted graph: mapped + user edits, no derived triples):
 
 * what each cache (adjacency, props, entity search) contains after a rebuild;
@@ -18,7 +18,7 @@ The scenario (``S1..S4`` are entities, ``C`` / ``D`` types)::
     user      add S2 userLink S3                   delete S1 old S2
 
 so ``knows`` and ``userLink`` are in both graphs, ``derivedLink`` and ``S4`` only
-in the Certified Graph, and ``old`` in neither.
+in the Overridden Graph, and ``old`` in neither.
 """
 
 from __future__ import annotations

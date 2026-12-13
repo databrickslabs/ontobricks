@@ -663,7 +663,7 @@ body.version-published .form-check:has(#sgShowQualityRings) {
     display: none;
 }
 
-/* A published version always reads its certified serve graph: the Graph
+/* A published version always reads its overridden serve graph: the Graph
    source picker (original graph, sandboxes) is not offered. */
 body.version-published .kg-graph-source-wrap {
     display: none !important;

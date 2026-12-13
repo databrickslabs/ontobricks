@@ -72,7 +72,7 @@ const KgGraphSource = (function () {
 
     /**
      * A published version reads its serve backend only: the Graph source is
-     * fixed to the certified graph (the picker is hidden), whatever was
+     * fixed to the overridden graph (the picker is hidden), whatever was
      * stored in the session or passed in the URL.
      */
     function published() {
@@ -80,7 +80,7 @@ const KgGraphSource = (function () {
     }
 
     function liveOptionsHtml() {
-        return '<option value="' + LIVE_INFERRED + '">Certified Graph</option>'
+        return '<option value="' + LIVE_INFERRED + '">Overridden Graph</option>'
             + '<option value="' + LIVE_ASSERTED + '">Original Graph</option>';
     }
 
@@ -167,7 +167,7 @@ const KgGraphSource = (function () {
         if (published()) {
             _loading = true;
             nodes.forEach(function (sel) {
-                sel.innerHTML = '<option value="' + LIVE_INFERRED + '">Certified Graph</option>';
+                sel.innerHTML = '<option value="' + LIVE_INFERRED + '">Overridden Graph</option>';
                 sel.value = LIVE_INFERRED;
             });
             _loading = false;
