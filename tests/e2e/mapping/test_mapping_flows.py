@@ -168,11 +168,25 @@ class TestVisualListSelectionSync:
     """Selecting an item in Visual highlights it in List, and vice versa."""
 
     def _render(self, page, live_server):
+        page.route(
+            "**/ontology/load*",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body='{"success": true, "ontology": {"classes": ['
+                '{"uri": "http://e2e.test/Customer", "name": "Customer", "label": "Customer", "dataProperties": []},'
+                '{"uri": "http://e2e.test/Order", "name": "Order", "label": "Order", "dataProperties": []}],'
+                '"properties": [{"uri": "http://e2e.test/places", "name": "places", "label": "places",'
+                '"type": "ObjectProperty", "domain": "Customer", "range": "Order"}]}}',
+            ),
+        )
         _open_mapping(page, live_server, "section=sync&tab=visual")
+        page.wait_for_load_state("networkidle")
         _load_fake_ontology(page)
         page.evaluate("refreshMappingDesign()")
         page.wait_for_function(
-            "() => document.querySelectorAll('.mapping-map-node').length === 2",
+            "() => document.querySelectorAll('.mapping-map-node').length === 2"
+            " && d3.selectAll('.mapping-map-node').filter(d => d.name === 'Order').size() === 1",
             timeout=15000,
         )
         page.evaluate("ManualModule.initialized = true; ManualModule.buildTree()")

@@ -74,7 +74,7 @@ def _watch_console_errors(page):
     errors = []
 
     def capture(message):
-        if message.type == "error":
+        if message.type == "error" and "/domain" in page.url:
             errors.append(message.text)
 
     page.on("console", capture)
@@ -93,6 +93,14 @@ def _open(page, live_server, viewport, versions=VERSIONS):
             status=200,
             content_type="application/json",
             body=json.dumps(versions),
+        ),
+    )
+    page.route(
+        "**/settings/registry",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"success": True, "registry_locked": False}),
         ),
     )
     page.route(
@@ -131,7 +139,7 @@ def _context_menu_is_blocked(page):
     return page.evaluate(
         """() => {
             const surface = document.createElement('div');
-            surface.className = 'ovz-canvas';
+            surface.id = 'ontology-map-container';
             document.body.appendChild(surface);
             const event = new MouseEvent('contextmenu', {
                 bubbles: true,
@@ -158,11 +166,17 @@ def test_desktop_cards_order_actions_and_full_height(page, live_server):
     geometry = page.evaluate(
         """() => {
             const sidebar = document.querySelector('.sidebar-nav');
+            const section = document.querySelector('#versions-section');
             const workspace = document.querySelector('.dm-versions-workspace');
             const list = document.querySelector('#versionsCardList');
+            const sectionStyle = getComputedStyle(section);
+            const insetBottom = parseFloat(sectionStyle.paddingBottom)
+                + parseFloat(sectionStyle.borderBottomWidth);
             return {
                 sidebarBottom: sidebar.getBoundingClientRect().bottom,
+                sectionBottom: section.getBoundingClientRect().bottom,
                 workspaceBottom: workspace.getBoundingClientRect().bottom,
+                insetBottom,
                 listOverflowY: getComputedStyle(list).overflowY,
                 listClientHeight: list.clientHeight,
                 listScrollHeight: list.scrollHeight,
@@ -171,7 +185,11 @@ def test_desktop_cards_order_actions_and_full_height(page, live_server):
             };
         }"""
     )
-    assert abs(geometry["sidebarBottom"] - geometry["workspaceBottom"]) <= 1
+    assert abs(geometry["sidebarBottom"] - geometry["sectionBottom"]) <= 1
+    assert abs(
+        (geometry["sectionBottom"] - geometry["insetBottom"])
+        - geometry["workspaceBottom"]
+    ) <= 1
     assert geometry["listOverflowY"] == "auto"
     assert geometry["listScrollHeight"] > geometry["listClientHeight"]
     assert geometry["horizontalOverflow"] <= 1

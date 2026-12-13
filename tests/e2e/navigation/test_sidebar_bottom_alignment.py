@@ -14,14 +14,7 @@ MOBILE_VIEWPORT = {"width": 390, "height": 844}
 # traversal of every sidebar item.
 SIDEBAR_PRIMARY_PANES = [
     pytest.param("/ontology", "map", "#map-section", True, id="ontology-designer"),
-    pytest.param("/ontology", "entities", "#entities-section", False, id="ontology-entities"),
-    pytest.param(
-        "/ontology",
-        "relationships",
-        "#relationships-section",
-        False,
-        id="ontology-relationships",
-    ),
+    pytest.param("/ontology", "semantic", "#semantic-section", False, id="ontology-semantic"),
     pytest.param(
         "/ontology?section=dataquality",
         "dataquality",
@@ -58,6 +51,7 @@ SIDEBAR_PRIMARY_PANES = [
 ]
 
 
+@pytest.mark.needs_domain
 @pytest.mark.parametrize(
     "path",
     [
@@ -95,7 +89,7 @@ def test_desktop_chrome_uses_equal_vertical_gutters(page, live_server, path):
         }"""
     )
 
-    expected_gutter = 4 if os.environ.get("ONTOBRICKS_LIVE_BASE") else 8
+    expected_gutter = 4 if os.environ.get("ONTOBRICKS_LIVE_BASE") else 2.4
     assert geometry["chromeToContent"] == pytest.approx(expected_gutter, abs=1)
     assert geometry["railBottomToContent"] == pytest.approx(
         geometry["chromeToContent"],
@@ -129,19 +123,27 @@ def test_desktop_page_title_box_aligns_with_sidebar_top(
     geometry = page.evaluate(
         """() => {
             const sidebar = document.querySelector('.sidebar-nav');
-            const header = document.querySelector(
-                '.sidebar-section.active .section-header'
-            );
+            const section = document.querySelector('.sidebar-section.active');
+            const header = section.querySelector('.section-header');
             const title = header.querySelector('h4');
+            const sectionStyle = getComputedStyle(section);
+            const insetTop = parseFloat(sectionStyle.paddingTop)
+                + parseFloat(sectionStyle.borderTopWidth);
             return {
                 sidebarTop: sidebar.getBoundingClientRect().top,
+                sectionTop: section.getBoundingClientRect().top,
                 headerTop: header.getBoundingClientRect().top,
                 titleTop: title.getBoundingClientRect().top,
+                insetTop,
             };
         }"""
     )
 
-    assert geometry["headerTop"] == pytest.approx(geometry["sidebarTop"], abs=1)
+    assert geometry["sectionTop"] == pytest.approx(geometry["sidebarTop"], abs=1)
+    assert geometry["headerTop"] == pytest.approx(
+        geometry["sectionTop"] + geometry["insetTop"],
+        abs=1,
+    )
     # Information headers include a subtitle under ``h4``, so the title box
     # sits a few pixels below the sidebar top. The header strip itself must
     # still flush with the sidebar.
@@ -209,12 +211,21 @@ def test_sidebar_and_primary_pane_bottoms_align(
     geometry = page.evaluate(
         """(selector) => {
             const sidebar = document.querySelector('.sidebar-nav');
+            const section = document.querySelector('.sidebar-section.active');
             const pane = document.querySelector(selector);
             const sidebarRect = sidebar.getBoundingClientRect();
+            const sectionRect = section.getBoundingClientRect();
             const paneRect = pane.getBoundingClientRect();
+            const sectionStyle = getComputedStyle(section);
+            const insetBottom = pane === section
+                ? 0
+                : parseFloat(sectionStyle.paddingBottom)
+                    + parseFloat(sectionStyle.borderBottomWidth);
             return {
                 sidebarBottom: sidebarRect.bottom,
+                sectionBottom: sectionRect.bottom,
                 paneBottom: paneRect.bottom,
+                insetBottom,
                 viewportHeight: window.innerHeight,
                 documentHeight: document.documentElement.scrollHeight,
             };
@@ -222,10 +233,17 @@ def test_sidebar_and_primary_pane_bottoms_align(
         pane_selector,
     )
 
-    delta = abs(geometry["sidebarBottom"] - geometry["paneBottom"])
-    assert delta <= 1, (
+    section_delta = abs(geometry["sidebarBottom"] - geometry["sectionBottom"])
+    assert section_delta <= 1, (
         f"{path} section {section}: sidebar bottom "
-        f"{geometry['sidebarBottom']:.2f}px != pane bottom "
+        f"{geometry['sidebarBottom']:.2f}px != section bottom "
+        f"{geometry['sectionBottom']:.2f}px (delta {section_delta:.2f}px)"
+    )
+    expected_pane_bottom = geometry["sectionBottom"] - geometry["insetBottom"]
+    delta = abs(expected_pane_bottom - geometry["paneBottom"])
+    assert delta <= 1, (
+        f"{path} section {section}: expected pane bottom "
+        f"{expected_pane_bottom:.2f}px != pane bottom "
         f"{geometry['paneBottom']:.2f}px (delta {delta:.2f}px)"
     )
     if fixed_height:

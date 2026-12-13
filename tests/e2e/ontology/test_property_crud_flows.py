@@ -101,9 +101,9 @@ class TestOntologyRelationshipsSection:
         page.goto(f"{live_server}/ontology")
         page.wait_for_load_state("domcontentloaded")
         page.wait_for_timeout(500)
-        page.evaluate('SidebarNav.switchTo("relationships")')
+        page.evaluate('SidebarNav.switchTo("semantic")')
         page.wait_for_timeout(400)
-        assert page.locator("#relationships-section").is_visible()
+        assert page.locator("#semantic-section").is_visible()
 
     def test_relationships_container_present(self, page, live_server):
         page.goto(f"{live_server}/ontology")

@@ -26,10 +26,10 @@ class TestNavigation:
         [
             ("/settings", "Settings"),
             ("/ontology", "Ontology"),
-            # Legacy /mapping redirects into Graph → Management → Prepare.
-            ("/mapping", "Graph"),
+            # Legacy /mapping redirects into Playground → Management → Prepare.
+            ("/mapping", "Playground"),
             ("/domain", "Configuration"),
-            ("/dtwin/", "Graph"),
+            ("/dtwin/", "Playground"),
             ("/about", "About"),
         ],
     )
@@ -74,10 +74,13 @@ class TestHomePage:
         assert page.locator("a.quick-link-sm").count() == 0
 
     def test_new_domain_cta_present(self, page, live_server):
-        # Create lives in the Browse tab of the Registry card.
+        # Create lives in the Contexts modal opened from the Home launch tile.
         page.goto(live_server)
         page.wait_for_load_state("domcontentloaded")
-        assert page.locator("#btnHomeNewDomain").is_visible()
+        page.locator("#home-tab-domains").click()
+        btn = page.locator("#btnHomeNewDomain")
+        btn.wait_for(state="visible")
+        assert btn.is_visible()
 
 
 class TestAboutPage:

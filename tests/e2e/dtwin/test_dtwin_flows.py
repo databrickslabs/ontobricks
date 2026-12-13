@@ -19,7 +19,7 @@ pytestmark = pytest.mark.needs_domain
 
 
 DTWIN_SECTIONS = [
-    "design",
+    "home",
     "sync",
     "insight",
     "dataquality",
@@ -36,12 +36,12 @@ class TestDigitalTwinSidebar:
     def test_sigmagraph_section_visible_by_default(self, page, live_server):
         page.goto(f"{live_server}/dtwin/")
         page.wait_for_load_state("domcontentloaded")
-        assert page.locator("#sigmagraph-section").is_visible()
+        assert page.locator("#home-section").is_visible()
 
     def test_sidebar_knowledge_graph_link(self, page, live_server):
         page.goto(f"{live_server}/dtwin/")
         page.wait_for_load_state("domcontentloaded")
-        link = page.locator('a[data-section="sigmagraph"]')
+        link = page.locator('.sidebar-nav a[data-section="sigmagraph"]')
         assert link.is_visible()
         label = (link.text_content() or "").lower()
         # Sidebar label is "Explorer" (Graph Explorer); older builds said
