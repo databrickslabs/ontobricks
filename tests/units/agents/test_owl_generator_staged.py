@@ -157,8 +157,10 @@ class TestDetectEntities:
         assert names <= {
             "list_documents",
             "read_document",
+            "read_document_chunk",
             "get_documents_context",
             "get_metadata",
+            "get_table_columns",
             "get_table_detail",
         }
         # Never the parser.

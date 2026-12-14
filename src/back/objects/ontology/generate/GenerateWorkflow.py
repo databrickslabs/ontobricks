@@ -406,8 +406,13 @@ class GenerateWorkflow:
                 "The AI model did not return the expected structured "
                 "entity list for this request. Please retry detection."
             )
+        # ``detail`` is stripped in production: the staged agent's user-safe
+        # reason (e.g. "selection too large: reduce to …", issue #173) goes
+        # in the message itself, as for completion failures.
+        reason = getattr(result, "user_message", "") or ""
         raise InfrastructureError(
-            "Ontology entity detection failed", detail=result.error
+            "Ontology entity detection failed" + (f": {reason}" if reason else ""),
+            detail=result.error,
         )
 
     @staticmethod

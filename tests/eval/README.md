@@ -61,10 +61,14 @@ Per-agent the `expected` shape may use different keys — see each agent's SPEC.
 
 `large_schema_stress.py` runs the real staged Generate chain
 (`detect_entities` → `infer_relations` → `infer_attributes` → `infer_axioms`)
-on synthetic schemas shaped like the #173 reports (one 164- or 360-column
-table, 100 tables × 18 columns) and reports, per stage, items produced, LLM
-calls, truncated calls, largest request size and token usage — plus how many
-tables/columns the Stage-1 metadata overview actually shows the model.
+on synthetic schemas shaped like the #173 reports (`wide_table_164`,
+`wide_table_360`, `wide_table_450`, `many_tables_100x18`, and `doc_only_large`:
+no tables, one ~300k-character sectioned document) and reports, per stage,
+items produced, LLM calls, truncated calls, largest request size and token
+usage — plus Stage-1 visibility: tables and column names in the metadata
+outline, columns reachable through `get_table_columns`, silent truncations
+(must be 0), largest tool result, detection passes, and the largest document
+read.
 
 ```bash
 uv run --frozen python tests/eval/large_schema_stress.py \
@@ -75,8 +79,18 @@ uv run --frozen python tests/eval/large_schema_stress.py \
 
 Exit code is non-zero if any scenario fails; with `--mlflow-experiment` the
 metrics and the JSON report are logged to one MLflow run whose URI is printed
-(paste it into the PR). Offline coverage of the harness itself:
+(paste it into the PR). `--fake` runs the same chain against a deterministic
+offline endpoint (no host, token or endpoint needed, no LLM calls) — it
+checks the plumbing (bounded tools, paging, detection passes), not model
+quality. Offline coverage of the harness itself:
 `tests/eval/test_large_schema_stress.py`.
+
+Large selections are split into detection passes of related tables (at most
+15 tables / 300 columns each by default; `staged.DETECT_GROUP_MAX_TABLES` /
+`DETECT_GROUP_MAX_COLUMNS`, overridable per run with
+`options["detect_group_max_tables"]` / `options["detect_group_max_columns"]`).
+The grouper (`TableGrouper.group`) is deterministic and has no extra
+dependencies.
 
 ## Ontology → Evolve (`agent_ontology_evolution`)
 

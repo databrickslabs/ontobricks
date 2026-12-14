@@ -96,7 +96,6 @@
     "agents/agent_ontology_assistant/responses_agent.py::OntologyAssistantResponsesAgent.predict_stream": 117,
     "agents/agent_owl_generator/engine.py::run_agent": 538,
     "agents/agent_owl_generator/staged.py::_run_completion": 119,
-    "agents/agent_owl_generator/staged.py::detect_entities": 245,
     "agents/pge_eval/ontology_metrics.py::evaluate_ontology": 180,
     "agents/tools/evaluation.py::tool_submit_evaluation": 121,
     "agents/tools/mapping.py::tool_submit_entity_mapping": 155,

@@ -312,10 +312,34 @@ class TestRunDetection:
                 success=False, error="timeout", rejected=False
             ),
         )
-        with pytest.raises(InfrastructureError):
+        with pytest.raises(InfrastructureError) as exc_info:
             wf.run_detection(
                 domain_session, _settings(), host="h", token="t", endpoint_name="e"
             )
+        # Raw transport text stays in detail only.
+        assert exc_info.value.message == "Ontology entity detection failed"
+
+    def test_detection_user_message_reaches_the_user(self, domain_session, monkeypatch):
+        """#173: a truncated detection page is an actionable, user-safe
+        failure ("selection too large: reduce to ..."); ``detail`` is stripped
+        in production, so it must be in the message itself."""
+        reason = (
+            "Entity detection output was truncated: selection too large. "
+            "Reduce it to 7 tables / 1 document, run Generate again, ..."
+        )
+        monkeypatch.setattr(
+            wf.owl_staged,
+            "detect_entities",
+            lambda **kw: DetectionResult(
+                success=False, error="truncated " + reason, user_message=reason
+            ),
+        )
+        with pytest.raises(InfrastructureError) as exc_info:
+            wf.run_detection(
+                domain_session, _settings(), host="h", token="t", endpoint_name="e"
+            )
+        assert "selection too large" in exc_info.value.message
+        assert "7 tables / 1 document" in exc_info.value.message
 
     def test_re_detection_discards_prior_draft(self, domain_session, monkeypatch):
         monkeypatch.setattr(
