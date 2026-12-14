@@ -13,6 +13,7 @@ from rdflib.namespace import RDF
 
 from back.core.w3c.r2rml.R2RMLGenerator import R2RMLGenerator
 from back.objects.mapping.Mapping import Mapping
+from back.objects.mapping.MappingDiagnostics import MappingDiagnostics
 
 pytestmark = pytest.mark.unit
 
@@ -273,8 +274,8 @@ class TestRelationshipDiagnostics:
     LOOKUP = {"Order": {"ontology_class": f"{BASE}Order", "ontology_class_label": "Order"}}
 
     def _checks(self, relationship):
-        index = Mapping._build_ontology_index(self.ONTOLOGY)
-        result = Mapping._diagnose_relationship(relationship, self.LOOKUP, index)
+        index = MappingDiagnostics._build_ontology_index(self.ONTOLOGY)
+        result = MappingDiagnostics._diagnose_relationship(relationship, self.LOOKUP, index)
         return {c["check"]: c for c in result["checks"]}
 
     def test_virtual_source_end_is_resolved(self):
@@ -289,11 +290,11 @@ class TestRelationshipDiagnostics:
         assert checks["target_entity"]["status"] == "error"
 
     def test_both_ends_virtual_are_ok(self):
-        index = Mapping._build_ontology_index(
+        index = MappingDiagnostics._build_ontology_index(
             {"classes": [_virtual("Client"), _virtual("Site", domain="Ops")],
              "properties": [_property("visits", "Client", "Site")]}
         )
-        result = Mapping._diagnose_relationship(
+        result = MappingDiagnostics._diagnose_relationship(
             _relationship("visits", "Client", "Site", "client_id", "site_id"), {}, index
         )
         checks = {c["check"]: c for c in result["checks"]}

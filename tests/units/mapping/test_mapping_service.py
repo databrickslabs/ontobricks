@@ -2,7 +2,7 @@
 
 import pytest
 from unittest.mock import MagicMock
-from back.objects.mapping import Mapping
+from back.objects.mapping import Mapping, MappingDiagnostics
 
 
 def _mock_domain(entities=None, relationships=None, ontology=None):
@@ -508,7 +508,7 @@ class TestProbeQueryRows:
     def test_count_positive_is_ok(self):
         client = MagicMock()
         client.execute_query.return_value = [{"cnt": 42}]
-        check, count = Mapping._probe_query_rows("SELECT * FROM t", client)
+        check, count = MappingDiagnostics._probe_query_rows("SELECT * FROM t", client)
         assert count == 42
         assert check["status"] == "ok"
         assert "42" in check["detail"]
@@ -518,35 +518,35 @@ class TestProbeQueryRows:
     def test_zero_rows_is_warning(self):
         client = MagicMock()
         client.execute_query.return_value = [{"cnt": 0}]
-        check, count = Mapping._probe_query_rows("SELECT * FROM t", client)
+        check, count = MappingDiagnostics._probe_query_rows("SELECT * FROM t", client)
         assert count == 0
         assert check["status"] == "warning"
 
     def test_tuple_row_shape_supported(self):
         client = MagicMock()
         client.execute_query.return_value = [(7,)]
-        check, count = Mapping._probe_query_rows("SELECT * FROM t", client)
+        check, count = MappingDiagnostics._probe_query_rows("SELECT * FROM t", client)
         assert count == 7
         assert check["status"] == "ok"
 
     def test_trailing_limit_is_stripped(self):
         client = MagicMock()
         client.execute_query.return_value = [{"cnt": 1}]
-        Mapping._probe_query_rows("SELECT * FROM t LIMIT 10", client)
+        MappingDiagnostics._probe_query_rows("SELECT * FROM t LIMIT 10", client)
         sql = client.execute_query.call_args[0][0]
         assert "LIMIT 10" not in sql
 
     def test_error_returns_none_count(self):
         client = MagicMock()
         client.execute_query.side_effect = Exception("boom")
-        check, count = Mapping._probe_query_rows("SELECT * FROM t", client)
+        check, count = MappingDiagnostics._probe_query_rows("SELECT * FROM t", client)
         assert count is None
         assert check["status"] == "error"
 
     def test_rewrites_collapsed_uc_fqn_before_execute(self):
         client = MagicMock()
         client.execute_query.return_value = [{"cnt": 1}]
-        Mapping._probe_query_rows(
+        MappingDiagnostics._probe_query_rows(
             "SELECT id FROM `cat.sch.tbl`",
             client,
         )

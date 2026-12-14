@@ -68,10 +68,10 @@
     "back/objects/domain/settings/SettingsService.py::SettingsService": 1380,
     "back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py::GraphEngineLakebaseSettings": 1107,
     "back/objects/domain/settings/graphengine/GraphEngineSettings.py::GraphEngineSettings": 928,
-    "back/objects/mapping/Mapping.py::Mapping": 2645,
+    "back/objects/mapping/Mapping.py::Mapping": 2045,
     "back/objects/registry/PermissionService.py::PermissionService": 895,
     "back/objects/registry/RegistryService.py::RegistryService": 988,
-    "back/objects/session/DomainSession.py::DomainSession": 1250
+    "back/objects/session/DomainSession.py::DomainSession": 1247
   },
   "oversized_functions": {
     "agents/agent_auto_assignment/engine.py::run_agent": 336,
@@ -169,10 +169,7 @@
     "back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py::GraphEngineLakebaseSettings.graph_engine_lakebase_provision_result": 122,
     "back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py::GraphEngineLakebaseSettings.graph_engine_lakebase_sync_objects_result": 152,
     "back/objects/domain/settings/graphengine/GraphEngineNeo4jSettings.py::GraphEngineNeo4jSettings.graph_engine_neo4j_test_result": 134,
-    "back/objects/mapping/Mapping.py::Mapping._diagnose_entity": 132,
-    "back/objects/mapping/Mapping.py::Mapping._diagnose_relationship": 164,
     "back/objects/mapping/Mapping.py::Mapping.run_auto_assign_task": 391,
-    "back/objects/mapping/Mapping.py::Mapping.run_diagnostics": 109,
     "back/objects/mapping/Mapping.py::Mapping.run_single_auto_assign_task": 117,
     "back/objects/ontology/Editor.py::Editor._sync_design_layout_with_ontology": 129,
     "back/objects/ontology/Editor.py::Editor.save_ontology_config_from_editor": 107,

@@ -465,3 +465,58 @@ Test Results
 ------------
 - `bash ci/build_docs.sh`: built cleanly with 0 warnings and 0 errors.
 - `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py tests/units/front/test_help_center_jsonld.py tests/units/front/test_help_center_neo4j.py tests/units/architecture`: all passing.
+
+================================================================================
+Refactoring (Plan #4): Extract MappingDiagnostics from Mapping & Ratchet Baseline
+================================================================================
+
+Context
+-------
+`Mapping` (`src/back/objects/mapping/Mapping.py`) was the largest class in the
+repository (2,645 LOC), bundling CRUD, R2RML, auto-assignment, schema drift,
+and ~600 LOC of mapping diagnostics (`run_diagnostics`, `_diagnose_entity`,
+`_diagnose_relationship`, plus 8 helper methods) — 3 of which were listed in
+`tests/units/architecture/baseline.json` as oversized functions.
+
+Changes
+-------
+1. `src/back/objects/mapping/MappingDiagnostics.py` (new):
+   - Extracted `MappingDiagnostics` (Extract Class) owning all mapping
+     diagnostics, live row-count probing, ontology/entity lookup indexing, and
+     per-entity / per-relationship check builders.
+   - Decomposed `run()`, `_diagnose_entity()`, and `_diagnose_relationship()`
+     into focused helpers (`_apply_live_warehouse_checks`, `_apply_item_probes`,
+     `_build_report`, `_column_check`, `_attribute_checks`,
+     `_check_ontology_class`, `_check_relationship_property`), removing
+     duplicated column-check logic between entity and relationship diagnostics.
+2. `src/back/objects/mapping/Mapping.py` & `src/back/objects/mapping/__init__.py`:
+   - Delegated `Mapping.run_diagnostics()` to `MappingDiagnostics(self).run()`
+     and removed the ~600 LOC of diagnostics helpers and unused
+     `InstanceIdentity` import; exported `MappingDiagnostics` from the package.
+3. `tests/units/mapping/test_mapping_service.py`,
+   `tests/units/mapping/test_virtual_entity_mapping.py`,
+   `tests/units/mapping/test_virtual_entity_mapping_checks.py`:
+   - Updated direct helper tests (`_probe_query_rows`, `_diagnose_relationship`,
+     `_build_ontology_index`) to target `MappingDiagnostics`.
+4. `tests/units/architecture/baseline.json`:
+   - Ratcheted via `python -m tests.units.architecture.ratchet`:
+     `Mapping` shrunk 2645 → 2045 LOC (-600 LOC), `DomainSession` 1250 → 1247,
+     and removed 3 oversized functions (`Mapping._diagnose_entity`,
+     `Mapping._diagnose_relationship`, `Mapping.run_diagnostics`).
+
+Modified Files
+--------------
+- src/back/objects/mapping/MappingDiagnostics.py (added)
+- src/back/objects/mapping/Mapping.py
+- src/back/objects/mapping/__init__.py
+- tests/units/mapping/test_mapping_service.py
+- tests/units/mapping/test_virtual_entity_mapping.py
+- tests/units/mapping/test_virtual_entity_mapping_checks.py
+- tests/units/architecture/baseline.json
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 13979 passed, 336 skipped,
+  9 deselected, 0 failed, 0 xfailed in 111.69s.

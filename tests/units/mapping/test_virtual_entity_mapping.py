@@ -6,6 +6,7 @@ import pytest
 
 from back.core.errors import ValidationError
 from back.objects.mapping.Mapping import Mapping
+from back.objects.mapping.MappingDiagnostics import MappingDiagnostics
 
 pytestmark = pytest.mark.unit
 
@@ -51,8 +52,8 @@ def _check(checks, name):
 
 class TestVirtualEndpointDiagnostics:
     def test_virtual_target_is_ok_and_names_its_context(self):
-        checks = Mapping._diagnose_relationship(
-            _rel("places", "http://o#Order", "Order"), LOOKUP, Mapping._build_ontology_index(ONTOLOGY)
+        checks = MappingDiagnostics._diagnose_relationship(
+            _rel("places", "http://o#Order", "Order"), LOOKUP, MappingDiagnostics._build_ontology_index(ONTOLOGY)
         )["checks"]
         target = _check(checks, "target_entity")
         assert target["status"] == "ok"
@@ -60,15 +61,15 @@ class TestVirtualEndpointDiagnostics:
         assert "Sales" in target["detail"]
 
     def test_unmapped_local_target_is_still_an_error(self):
-        checks = Mapping._diagnose_relationship(
-            _rel("haunts", "http://o#Ghost", "Ghost"), LOOKUP, Mapping._build_ontology_index(ONTOLOGY)
+        checks = MappingDiagnostics._diagnose_relationship(
+            _rel("haunts", "http://o#Ghost", "Ghost"), LOOKUP, MappingDiagnostics._build_ontology_index(ONTOLOGY)
         )["checks"]
         assert _check(checks, "target_entity")["status"] == "error"
 
     def test_virtual_endpoint_without_class_uri_is_still_resolved(self):
         rel = _rel("places", "", "Order")
-        checks = Mapping._diagnose_relationship(
-            rel, LOOKUP, Mapping._build_ontology_index(ONTOLOGY)
+        checks = MappingDiagnostics._diagnose_relationship(
+            rel, LOOKUP, MappingDiagnostics._build_ontology_index(ONTOLOGY)
         )["checks"]
         assert _check(checks, "target_entity")["status"] == "ok"
 

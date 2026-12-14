@@ -3,5 +3,6 @@
 from back.objects.mapping.AutoAssignLiveFeed import AutoAssignLiveFeed
 from back.objects.mapping.json_views import get_mapping_info
 from back.objects.mapping.Mapping import Mapping
+from back.objects.mapping.MappingDiagnostics import MappingDiagnostics
 
-__all__ = ["AutoAssignLiveFeed", "Mapping", "get_mapping_info"]
+__all__ = ["AutoAssignLiveFeed", "Mapping", "MappingDiagnostics", "get_mapping_info"]
