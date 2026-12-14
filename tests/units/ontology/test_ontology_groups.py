@@ -180,3 +180,42 @@ class TestOntologyFacadeGroups:
         assert _class_groups(session)["Region"] == "Z"
         ont.delete_group(name="Sales")
         assert session.groups == []
+
+
+class TestGroupSyncOnClassEdits:
+    """Deleting or renaming an entity must keep group members in sync (no DC-E04)."""
+
+    def test_save_config_prunes_deleted_class_from_groups(self, session):
+        from back.objects.ontology.DesignChecks import DesignChecks
+
+        Groups(session).save_group(_group("Sales", ["Customer", "Order"]))
+        remaining = [c for c in session.get_classes() if c["name"] != "Order"]
+        Ontology(session).save_ontology_config_from_editor(
+            {"config": {"base_uri": "http://x.org#", "classes": remaining, "properties": []}}
+        )
+        assert _members(session) == {"Sales": ["Customer"]}
+        report = DesignChecks.run(session.get_classes(), session.get_properties(), session.groups)
+        assert [f for f in report["findings"] if f["rule"] == "DC-E04"] == []
+
+    def test_save_config_updates_renamed_class_in_groups(self, session):
+        Groups(session).save_group(_group("Sales", ["Customer", "Order"]))
+        updated_classes = [dict(c) for c in session.get_classes()]
+        for c in updated_classes:
+            if c["name"] == "Customer":
+                c["name"] = "Client"
+                c["localName"] = "Client"
+        Ontology(session).save_ontology_config_from_editor(
+            {"config": {"base_uri": "http://x.org#", "classes": updated_classes, "properties": []}}
+        )
+        assert _members(session) == {"Sales": ["Client", "Order"]}
+
+    def test_delete_class_by_uri_prunes_group_member(self, session):
+        Groups(session).save_group(_group("Sales", ["Customer", "Order"]))
+        Ontology(session).delete_class_by_uri("http://x.org#Order")
+        assert _members(session) == {"Sales": ["Customer"]}
+
+    def test_update_class_rename_updates_group_member(self, session):
+        Groups(session).save_group(_group("Sales", ["Customer", "Order"]))
+        Ontology(session).update_class({"uri": "http://x.org#Customer", "name": "Client"})
+        assert _members(session) == {"Sales": ["Client", "Order"]}
+

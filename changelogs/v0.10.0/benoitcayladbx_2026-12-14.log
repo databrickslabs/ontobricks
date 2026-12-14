@@ -520,3 +520,46 @@ Test Results
 - `uv run --frozen pytest -q tests/units/architecture`: 11 passed.
 - `uv run --frozen pytest -q -m "not scenario"`: 13979 passed, 336 skipped,
   9 deselected, 0 failed, 0 xfailed in 111.69s.
+
+================================================================================
+Fix: Sync Entity Group Members on Entity Delete and Rename (DC-E04)
+================================================================================
+
+Context
+-------
+Sanity Checks reported `DC-E04` ("Member 'Customerjourneyevent' is not an entity
+in this ontology.") on the `Finance` context even though `Customerjourneyevent`
+had been removed from the ontology. Root cause: `Editor` pruned deleted classes
+from mappings and design-layout views, and remapped renamed class URIs in
+mappings, but never updated `ontology.groups` — leaving deleted or renamed
+entity names dangling in `group["members"]` (and emitted into OWL `owl:unionOf`).
+
+Changes
+-------
+1. `src/back/objects/ontology/Editor.py`:
+   - Added `_class_name_renames` and `_sync_groups_with_classes` to prune
+     deleted classes and update renamed class names in `ontology.groups`.
+   - Wired `_sync_groups_with_classes` into `save_ontology_config_from_editor`
+     (via extracted `_reconcile_after_save`), `delete_class_by_uri`, and
+     `update_class`.
+2. `tests/units/ontology/test_ontology_groups.py`:
+   - Added `TestGroupSyncOnClassEdits` covering group member pruning and rename
+     sync across editor save, `delete_class_by_uri`, and `update_class`.
+3. `tests/units/architecture/baseline.json`:
+   - Ratcheted via `python -m tests.units.architecture.ratchet` after extracting
+     `_reconcile_after_save` brought `Editor.save_ontology_config_from_editor`
+     under the 100 LOC budget.
+
+Modified Files
+--------------
+- src/back/objects/ontology/Editor.py
+- tests/units/ontology/test_ontology_groups.py
+- tests/units/architecture/baseline.json
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/architecture tests/units/ontology/test_ontology_groups.py tests/units/ontology/test_uri_rename.py tests/units/ontology/test_design_checks.py`: 81 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 13983 passed, 336 skipped,
+  9 deselected, 0 failed in 107.87s.
+

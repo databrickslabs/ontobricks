@@ -191,11 +191,39 @@ class Editor:
                 "expressions": ontology_config.get("expressions", existing_expressions),
             }
         )
-        self._record_ontology_diff(
+        self._reconcile_after_save(
             old_classes,
             ontology_config.get("classes", []),
             old_props,
             ontology_config.get("properties", []),
+            class_renames,
+        )
+        s.save()
+
+        return {
+            "success": True,
+            "message": "Ontology saved",
+            "stats": Owl.get_ontology_stats(ontology_config),
+            "mappings_cleaned": {
+                "entity_mappings_removed": removed_entity,
+                "relationship_mappings_removed": removed_rel,
+            },
+            "uri_renames": {"classes": class_renames, "properties": property_renames},
+            "attribute_uris": ClassModel.attribute_uris(ontology_config),
+        }
+
+    def _reconcile_after_save(
+        self,
+        old_classes: List[Dict[str, Any]],
+        new_classes: List[Dict[str, Any]],
+        old_props: List[Dict[str, Any]],
+        new_props: List[Dict[str, Any]],
+        class_renames: Dict[str, str],
+    ) -> None:
+        """Record ontology diff, sync entity groups, and reconcile design views."""
+        self._record_ontology_diff(old_classes, new_classes, old_props, new_props)
+        self._sync_groups_with_classes(
+            self._class_name_renames(old_classes, new_classes, class_renames)
         )
         # Keep the design-layout views in sync with the ontology we just
         # persisted. Each view stores its own copy of the structural content
@@ -212,19 +240,6 @@ class Editor:
             logger.exception(
                 "design-layout reconciliation failed — ontology still saved"
             )
-        s.save()
-
-        return {
-            "success": True,
-            "message": "Ontology saved",
-            "stats": Owl.get_ontology_stats(ontology_config),
-            "mappings_cleaned": {
-                "entity_mappings_removed": removed_entity,
-                "relationship_mappings_removed": removed_rel,
-            },
-            "uri_renames": {"classes": class_renames, "properties": property_renames},
-            "attribute_uris": ClassModel.attribute_uris(ontology_config),
-        }
 
     def _rewrite_and_remap_uris(
         self,
@@ -436,6 +451,66 @@ class Editor:
                             if not isinstance(n, str) or n in surviving_names
                         ]
 
+    @staticmethod
+    def _class_name_renames(
+        old_classes: List[Dict[str, Any]],
+        new_classes: List[Dict[str, Any]],
+        class_uri_renames: Dict[str, str],
+    ) -> Dict[str, str]:
+        """Map ``{old_name: new_name}`` from URI renames produced on editor save."""
+        if not class_uri_renames:
+            return {}
+        old_name_by_uri = {
+            c.get("uri"): c.get("name")
+            for c in old_classes
+            if c.get("uri") and c.get("name")
+        }
+        new_name_by_uri = {
+            c.get("uri"): c.get("name")
+            for c in new_classes
+            if c.get("uri") and c.get("name")
+        }
+        return {
+            old_name_by_uri[old_uri]: new_name_by_uri[new_uri]
+            for old_uri, new_uri in class_uri_renames.items()
+            if old_uri in old_name_by_uri
+            and new_uri in new_name_by_uri
+            and old_name_by_uri[old_uri] != new_name_by_uri[new_uri]
+        }
+
+    def _sync_groups_with_classes(
+        self, name_renames: Optional[Dict[str, str]] = None
+    ) -> None:
+        """Keep entity-group members aligned after class deletions or renames.
+
+        Groups store member names independently of ``ontology.classes``.
+        Without this reconciliation, deleting or renaming an entity leaves
+        stale member names that trigger DC-E04 Sanity Checks errors and
+        dangling ``owl:unionOf`` entries in generated OWL.
+        """
+        groups = self._domain.groups
+        if not groups:
+            return
+        valid_refs: Set[str] = set()
+        for cls in self._domain.get_classes():
+            for key in ("name", "localName", "uri"):
+                val = cls.get(key)
+                if val:
+                    valid_refs.add(val)
+        renames = name_renames or {}
+        for group in groups:
+            members = group.get("members")
+            if not isinstance(members, list):
+                continue
+            updated: List[str] = []
+            seen: Set[str] = set()
+            for member in members:
+                resolved = renames.get(member, member)
+                if resolved in valid_refs and resolved not in seen:
+                    updated.append(resolved)
+                    seen.add(resolved)
+            group["members"] = updated
+
     def delete_class_by_uri(self, class_uri: Optional[str]) -> Dict[str, Any]:
         """Remove a class by URI and drop entity mappings that reference it."""
         if not class_uri:
@@ -453,6 +528,7 @@ class Editor:
         )
         removed_name = (removed or {}).get("name") or class_uri
         s.ontology["classes"] = classes
+        self._sync_groups_with_classes()
         entity_mappings = s.get_entity_mappings()
         original_mapping_len = len(entity_mappings)
         entity_mappings = [
@@ -543,6 +619,10 @@ class Editor:
                 old_cls = dict(cls)
                 classes[i] = ClassModel.build_class_from_data(data, cls)
                 s.ontology["classes"] = classes
+                old_name = old_cls.get("name") or ""
+                updated_name = classes[i].get("name") or ""
+                if old_name and updated_name and old_name != updated_name:
+                    self._sync_groups_with_classes({old_name: updated_name})
                 s.clear_generated_content()
                 meta = s.diff_meta(old_cls, classes[i])
                 if meta:

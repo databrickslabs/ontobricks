@@ -172,7 +172,6 @@
     "back/objects/mapping/Mapping.py::Mapping.run_auto_assign_task": 391,
     "back/objects/mapping/Mapping.py::Mapping.run_single_auto_assign_task": 117,
     "back/objects/ontology/Editor.py::Editor._sync_design_layout_with_ontology": 129,
-    "back/objects/ontology/Editor.py::Editor.save_ontology_config_from_editor": 107,
     "back/objects/ontology/Import.py::Import.analyze_import": 107,
     "back/objects/ontology/Import.py::Import.merge_parsed_owl_to_domain": 136,
     "back/objects/ontology/generate/GenerateWorkflow.py::GenerateWorkflow.merge_draft_into_ontology": 233,
