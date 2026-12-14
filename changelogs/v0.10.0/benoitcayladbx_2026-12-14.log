@@ -1,0 +1,37 @@
+================================================================================
+Stamp last_build in registry on Prepare completion and overlay from session
+================================================================================
+
+Context
+-------
+After running Prepare on a DRAFT version, `TwinLakehouseBuild.from_domain()`
+updated `domain.last_build` in the session only, without stamping
+`domain_versions.last_build` in the registry. Because `ReviewService.review_detail`
+reads `last_build` from the registry and `ServePublication.overlay_session()`
+did not overlay `last_build`, Submit for Review remained blocked with
+"This version has not been prepared yet. Prepare the graph first." until an
+explicit Save Context.
+
+Changes
+-------
+1. `src/back/core/graphdb/delta/BuildPipeline.py`:
+   - In `_record_build_run()`, call `svc._store.stamp_last_build(folder, str(version), now.isoformat())`
+     when `status == "success"` so the registry's `last_build` column is updated
+     immediately upon Prepare completion.
+2. `src/back/objects/registry/collab/ServePublication.py`:
+   - In `overlay_session()`, fall back to the loaded DRAFT session's
+     `domain.last_build` when the registry copy's `last_build` is empty.
+3. `tests/units/registry/test_review_service.py`:
+   - Added `test_overlay_session_propagates_last_build_for_draft` and
+     `test_build_pipeline_stamps_last_build_in_registry_on_success`.
+
+Modified Files
+--------------
+- src/back/core/graphdb/delta/BuildPipeline.py
+- src/back/objects/registry/collab/ServePublication.py
+- tests/units/registry/test_review_service.py
+
+Test Results
+------------
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13951 passed
+  (plus size-budget fix verified with `test_size_budget.py` + `test_review_service.py`: 81 passed).

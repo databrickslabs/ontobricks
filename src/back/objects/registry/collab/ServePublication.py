@@ -489,7 +489,20 @@ class ServePublication:
         """
         if str(info.get("status") or STATUS_DRAFT).upper() != STATUS_DRAFT:
             return info
-        return {**info, **ServePublication._session_backend(session_mgr, folder, version)}
+        merged = {**info, **ServePublication._session_backend(session_mgr, folder, version)}
+        if not merged.get("last_build"):
+            try:
+                domain = get_domain(session_mgr)
+                if (
+                    domain.domain_folder == folder
+                    and domain.current_version == version
+                    and isinstance(domain.last_build, str)
+                    and domain.last_build
+                ):
+                    merged["last_build"] = domain.last_build
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("session last_build read skipped: %s", exc)
+        return merged
 
     @staticmethod
     def _session_backend(

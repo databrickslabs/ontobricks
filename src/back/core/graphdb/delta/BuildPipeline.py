@@ -458,6 +458,8 @@ class BuildPipeline:
             }
             svc = RegistryService.from_context(self.domain, self.settings)
             svc.record_build_run(folder, entry)
+            if status == "success" and folder and version:
+                svc._store.stamp_last_build(folder, str(version), now.isoformat())
         except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "[DT-DELTA-BUILD %s] could not record build run: %s",

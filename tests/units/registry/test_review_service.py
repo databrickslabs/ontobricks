@@ -1031,3 +1031,70 @@ def test_my_tasks_assigned_empty_without_email():
     result = _call_my_tasks(svc, email="")
     assert result["assigned_tasks"] == []
     svc.list_tasks_for_assignee.assert_not_called()
+
+
+def test_overlay_session_propagates_last_build_for_draft():
+    from back.objects.registry.collab.ServePublication import ServePublication
+
+    domain = MagicMock()
+    domain.domain_folder = "contactcenter"
+    domain.current_version = "4"
+    domain.info = {"graph_backend": "lakebase"}
+    domain.last_build = "2026-12-14T07:05:00+00:00"
+
+    with patch(
+        "back.objects.registry.collab.ServePublication.get_domain",
+        return_value=domain,
+    ):
+        overlaid = ServePublication.overlay_session(
+            MagicMock(),
+            "contactcenter",
+            "4",
+            {"status": "DRAFT", "last_build": ""},
+        )
+    assert overlaid["last_build"] == "2026-12-14T07:05:00+00:00"
+
+
+def test_build_pipeline_stamps_last_build_in_registry_on_success():
+    from back.core.graphdb.delta.BuildPipeline import BuildPipeline
+
+    pipeline = object.__new__(BuildPipeline)
+    pipeline._build_recorded = False
+    pipeline.record_history = True
+    pipeline.domain = MagicMock(uc_domain_folder="contactcenter", current_version="4")
+    pipeline.domain_snap = MagicMock(
+        current_version="4",
+        ontology={},
+        assignment={},
+        constraints=None,
+        if_then_rules=None,
+        axioms=None,
+        shacl_shapes=None,
+    )
+    pipeline.domain_name = "ContactCenter"
+    pipeline.start_time = 1700000000.0
+    pipeline.build_kind = "view"
+    pipeline.triple_count = 10
+    pipeline.entity_mappings = []
+    pipeline.relationship_mappings = []
+    pipeline.spark_sql = ""
+    pipeline.materialization = "view"
+    pipeline.view_table = "cat.sch.v"
+    pipeline.data_table = "cat.sch.t"
+    pipeline.task_id = "t-1"
+    pipeline.phase_times = {}
+    pipeline.settings = MagicMock()
+
+    svc = MagicMock()
+    with patch(
+        "back.objects.registry.RegistryService.RegistryService.from_context",
+        return_value=svc,
+    ):
+        pipeline._record_build_run("success", message="ok")
+
+    svc.record_build_run.assert_called_once()
+    svc._store.stamp_last_build.assert_called_once()
+    folder, version, ts = svc._store.stamp_last_build.call_args.args
+    assert (folder, version) == ("contactcenter", "4")
+    assert ts
+
