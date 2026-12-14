@@ -410,7 +410,7 @@ window.BusinessRulesModule = {
     _renderRuleCard(container, { name, meta, enabled, badge, onEdit, onDelete, onToggle }) {
         const card = document.createElement('div');
         const isEnabled = enabled !== false;
-        card.className = `ob-rule-card br-rule-card mb-2${isEnabled ? '' : ' opacity-50'}`;
+        card.className = `ob-rule-card br-rule-card mb-2${onToggle && !isEnabled ? ' opacity-50' : ''}`;
         const badgeHtml = badge || (
             `<span class="badge bg-warning text-dark bg-opacity-75 small">` +
             `<i class="bi bi-braces me-1"></i>Complex</span>`
@@ -466,7 +466,6 @@ window.BusinessRulesModule = {
                 badge: this._sparqlKindOf(r.query) === 'removal' ? this._removalBadgeHtml() : undefined,
                 onEdit: () => this.sparqlOpenEditor(i),
                 onDelete: () => this._deleteRule('sparql_rules', i),
-                onToggle: () => this._toggleEnabled('sparql_rules', i),
             });
         });
     },

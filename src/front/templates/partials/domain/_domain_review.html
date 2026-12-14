@@ -162,3 +162,40 @@
         </div>
     </div>
 </div>
+
+<!-- Modal: configure reasoning phases & business rules applied on Serve -->
+<div class="modal fade" id="serveRulesModal" tabindex="-1" aria-labelledby="serveRulesModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="serveRulesModalLabel">
+                    <i class="bi bi-lightning me-2"></i>Rules applied on serve
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted small mb-2">
+                    Select which reasoning phases and business rules run on the published backend before the search cache is built.
+                    Phases run top to bottom; expand a rule phase to pick individual rules.
+                </p>
+                {% with tree_id="serveRulesPhaseTree",
+                        tree_ctx={"owlrl_available": True, "if_then_rules_count": 0, "object_properties_count": 0, "sparql_rules_count": 0},
+                        tree_ids={"tbox": "serveRulesTbox", "if_then": "serveRulesIfThen",
+                                  "graph": "serveRulesGraph", "sparql_rules": "serveRulesSparqlRules"},
+                        tree_checked=[], tree_lock_tbox=false %}
+                {% include "partials/layout/_inference_phase_tree.html" %}
+                {% endwith %}
+                <div id="serveRulesNeo4jNotice" class="alert alert-warning small mt-3 mb-0 py-2 d-none">
+                    <i class="bi bi-info-circle me-1"></i>
+                    Complex (SPARQL) rules are supported on SQL backends only and are skipped when serving to Neo4j.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btnSaveServeRules">
+                    <i class="bi bi-check2 me-1"></i>Save selection
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

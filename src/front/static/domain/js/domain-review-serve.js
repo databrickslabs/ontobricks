@@ -184,7 +184,19 @@
         }
     }
 
-    // ---- Business rules list (read-only) ---------------------------------
+    // ---- Business rules & reasoning phases selection ---------------------
+
+    let rulesTree = null;
+
+    function normalizeSavedRules(cfg) {
+        const raw = (cfg && cfg.business_rules) || {};
+        return {
+            tbox: Boolean(raw.tbox),
+            graph: Boolean(raw.graph),
+            if_then: Array.isArray(raw.if_then) ? raw.if_then : [],
+            sparql: Array.isArray(raw.sparql) ? raw.sparql : [],
+        };
+    }
 
     function renderBusinessRules(detail) {
         const slot = document.getElementById('reviewServeRulesSlot');
@@ -192,12 +204,31 @@
         slot.classList.remove('d-none');
 
         const cfg = detail.serve_config || {};
+        const a = detail.actions || {};
         const backend = String(cfg.backend || '').toLowerCase();
         const isNeo4j = backend === 'neo4j';
         const avail = detail.available_business_rules || {};
-        const ifThenList = (Array.isArray(avail.if_then) ? avail.if_then : []).filter((r) => r.enabled !== false);
-        const sparqlList = (Array.isArray(avail.sparql) ? avail.sparql : []).filter((r) => r.enabled !== false);
-        const total = ifThenList.length + sparqlList.length;
+        const saved = normalizeSavedRules(cfg);
+
+        const ifThenByName = new Map(
+            (Array.isArray(avail.if_then) ? avail.if_then : []).map((r) => [r.name, r])
+        );
+        const sparqlByName = new Map(
+            (Array.isArray(avail.sparql) ? avail.sparql : []).map((r) => [r.name, r])
+        );
+
+        const selectedIfThen = saved.if_then
+            .map((name) => ifThenByName.get(name) || { name, description: '' });
+        const selectedSparql = saved.sparql
+            .map((name) => sparqlByName.get(name) || { name, description: '' });
+
+        const total = (saved.tbox ? 1 : 0) + (saved.graph ? 1 : 0) +
+            selectedIfThen.length + selectedSparql.length;
+
+        const configureBtn = a.can_edit_serve_rules
+            ? '<button type="button" class="btn btn-sm btn-outline-primary" id="btnConfigureServeRules">' +
+              '<i class="bi bi-sliders me-1" aria-hidden="true"></i>Configure</button>'
+            : '';
 
         let html =
             '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">' +
@@ -205,35 +236,57 @@
             '<i class="bi bi-lightning me-1" aria-hidden="true"></i>Business rules applied on serve ' +
             '<span class="badge text-bg-light border ms-1" id="reviewServeRulesCount">' + total + '</span>' +
             '</div>' +
+            '<div class="d-flex align-items-center gap-2">' +
+            configureBtn +
             '<a class="small text-decoration-none" href="/ontology/?section=if-then">' +
             '<i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Ontology &rarr; Business Rules' +
             '</a>' +
+            '</div>' +
             '</div>';
         html +=
             '<p class="text-muted small mb-2">' +
-            'Prepare overrides are not pushed to the published backend. Enabled rules run on the loaded backend before the search cache is built.' +
+            'Prepare overrides are not pushed to the published backend. Selected reasoning phases and rules run on the loaded backend before the search cache is built.' +
             '</p>';
 
         if (total === 0) {
             html +=
                 '<div class="text-muted small">' +
                 '<i class="bi bi-info-circle me-1" aria-hidden="true"></i>' +
-                'No enabled business rules in this version. Define or enable rules under <a href="/ontology/?section=if-then">Ontology &rarr; Business Rules</a>.' +
+                'No rules selected for serve.' +
+                (a.can_edit_serve_rules ? ' Click <strong>Configure</strong> to select OWL 2 RL, Graph reasoning, Simple, or Complex rules.' : '') +
                 '</div>';
             slot.innerHTML = html;
+            document.getElementById('btnConfigureServeRules')?.addEventListener('click', openRulesModal);
             return;
         }
 
         const rows = [];
-        ifThenList.forEach((rule) => {
+        if (saved.tbox) {
+            rows.push(phaseRowHtml('T-Box (OWL 2 RL)', 'Deductive closure over the ontology axioms', 'bg-primary bg-opacity-75', 'OWL 2 RL'));
+        }
+        selectedIfThen.forEach((rule) => {
             rows.push(ruleRowHtml('if_then', rule, false));
         });
-        sparqlList.forEach((rule) => {
+        if (saved.graph) {
+            rows.push(phaseRowHtml('Graph reasoning', 'Transitive / symmetric / inverse closure', 'bg-info text-dark bg-opacity-75', 'Graph'));
+        }
+        selectedSparql.forEach((rule) => {
             rows.push(ruleRowHtml('sparql', rule, isNeo4j));
         });
 
         html += '<div class="review-serve-rules-list" id="reviewServeRulesList">' + rows.join('') + '</div>';
         slot.innerHTML = html;
+        document.getElementById('btnConfigureServeRules')?.addEventListener('click', openRulesModal);
+    }
+
+    function phaseRowHtml(title, desc, badgeCls, badgeText) {
+        return '<div class="review-serve-rule-row">' +
+            '<i class="bi bi-check2 text-success mt-1 flex-shrink-0" aria-hidden="true"></i>' +
+            '<div class="review-serve-rule-label small">' +
+            '<div><span class="fw-medium">' + esc(title) + '</span>' +
+            '<span class="badge ' + badgeCls + ' ms-1">' + esc(badgeText) + '</span></div>' +
+            '<div class="text-muted small text-truncate">' + esc(desc) + '</div>' +
+            '</div></div>';
     }
 
     function ruleRowHtml(group, rule, unsupported) {
@@ -252,6 +305,119 @@
             '<div><span class="fw-medium">' + esc(rule.name) + '</span>' + typeBadge + noteHtml + '</div>' +
             descHtml +
             '</div></div>';
+    }
+
+    function _toModalTreeItems(rules) {
+        return (rules || []).map((r, i) => {
+            const name = r.name || ('Rule ' + (i + 1));
+            return {
+                value: r.name || '',
+                label: name,
+                title: r.description || name,
+                link: false,
+            };
+        });
+    }
+
+    function _setPhaseBadge(root, key, text, cls) {
+        const badge = root.querySelector('[data-tree-count="' + key + '"]');
+        if (!badge) return;
+        badge.textContent = text;
+        badge.className = 'badge ob-tree-badge ' + cls;
+    }
+
+    function openRulesModal() {
+        const detail = current.detail;
+        const modalEl = document.getElementById('serveRulesModal');
+        const root = document.getElementById('serveRulesPhaseTree');
+        if (!detail || !modalEl || !root || !window.PhaseTree) return;
+
+        if (!rulesTree) {
+            rulesTree = new window.PhaseTree(root);
+            document.getElementById('btnSaveServeRules')?.addEventListener('click', saveRulesSelection);
+        }
+
+        const avail = detail.available_business_rules || {};
+        const ifThenRules = Array.isArray(avail.if_then) ? avail.if_then : [];
+        const sparqlRules = Array.isArray(avail.sparql) ? avail.sparql : [];
+        const objPropsCount = Number(avail.object_properties_count) || 0;
+        const owlrlOk = avail.owlrl_available !== false;
+        const saved = normalizeSavedRules(detail.serve_config || {});
+
+        // Reset all nodes off before populating rules, then apply saved selection.
+        rulesTree.setAll(false);
+        rulesTree.renderRules('if_then', _toModalTreeItems(ifThenRules));
+        rulesTree.renderRules('sparql_rules', _toModalTreeItems(sparqlRules));
+
+        // Update phase badges to reflect the loaded version.
+        _setPhaseBadge(root, 'tbox', owlrlOk ? 'owlrl ready' : 'owlrl missing', owlrlOk ? 'text-bg-success' : 'text-bg-warning');
+        _setPhaseBadge(root, 'graph', objPropsCount + ' object prop' + (objPropsCount !== 1 ? 's' : ''), 'text-bg-info');
+        if (!ifThenRules.length) _setPhaseBadge(root, 'if_then', 'no rules', 'text-bg-secondary');
+        if (!sparqlRules.length) _setPhaseBadge(root, 'sparql_rules', 'no rules', 'text-bg-secondary');
+
+        const tboxCb = document.getElementById('serveRulesTbox');
+        const graphCb = document.getElementById('serveRulesGraph');
+        const ifThenCb = document.getElementById('serveRulesIfThen');
+        const sparqlCb = document.getElementById('serveRulesSparqlRules');
+        if (tboxCb) tboxCb.checked = saved.tbox;
+        if (graphCb) graphCb.checked = saved.graph;
+
+        if (ifThenCb) {
+            ifThenCb.checked = saved.if_then.length > 0;
+            ifThenCb.indeterminate = false;
+        }
+        if (sparqlCb) {
+            sparqlCb.checked = saved.sparql.length > 0;
+            sparqlCb.indeterminate = false;
+        }
+        rulesTree.applyRules({
+            if_then: saved.if_then,
+            sparql_rules: saved.sparql,
+        });
+        // Expand rule lists that have a partial selection so the user sees what is checked.
+        rulesTree.expand('if_then', saved.if_then.length > 0 && saved.if_then.length < ifThenRules.length);
+        rulesTree.expand('sparql_rules', saved.sparql.length > 0 && saved.sparql.length < sparqlRules.length);
+
+        const isNeo4j = String((detail.serve_config || {}).backend || '').toLowerCase() === 'neo4j';
+        document.getElementById('serveRulesNeo4jNotice')?.classList.toggle('d-none', !isNeo4j);
+
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    async function saveRulesSelection() {
+        if (!rulesTree || !current.ctx) return;
+        const btn = document.getElementById('btnSaveServeRules');
+        if (btn) btn.disabled = true;
+        try {
+            const phases = rulesTree.phases();
+            const picked = rulesTree.selectedRules(phases);
+            const payload = {
+                tbox: Boolean(phases.tbox),
+                graph: Boolean(phases.graph),
+                if_then: phases.if_then ? (picked.if_then || []) : [],
+                sparql: phases.sparql_rules ? (picked.sparql_rules || []) : [],
+            };
+            const r = await fetch(url(current.ctx, 'serve-rules'), {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ business_rules: payload }),
+            });
+            const d = await r.json();
+            if (!r.ok || !d.success) throw new Error(d.message || 'Could not save serve rules');
+            if (current.detail) {
+                current.detail.serve_config = current.detail.serve_config || {};
+                current.detail.serve_config.business_rules = d.business_rules || payload;
+                renderBusinessRules(current.detail);
+            }
+            const modalEl = document.getElementById('serveRulesModal');
+            if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            showNotification('Serve rules selection saved.', 'success');
+        } catch (e) {
+            showNotification('Error: ' + e.message, 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     }
 
     async function refresh() {

@@ -482,6 +482,7 @@ class TestServeBusinessRulesStep:
             served_fqn=SERVED,
             client=_Client(ROWS),
             store=store,
+            business_rules={"if_then": ["RuleV"], "sparql": [], "tbox": False, "graph": False},
         )
         fake_result = ReasoningResult(
             inferred_triples=[
@@ -547,6 +548,7 @@ class TestServeBusinessRulesStep:
             served_fqn=SERVED,
             client=_Client(ROWS),
             store=store,
+            business_rules={"if_then": ["RulePlain"], "sparql": [], "tbox": False, "graph": False},
         )
         fake_result = ReasoningResult(
             inferred_triples=[

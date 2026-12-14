@@ -47,15 +47,19 @@ class _CleanLakehouseRuleStore:
 
 
 def apply_serve_rules(ctx: ServeContext, *, progress_pct: int = 88) -> Dict[str, Any]:
-    """Run the selected Simple (IF-THEN) and Complex (SPARQL) rules on ``ctx.store``.
+    """Run the selected reasoning phases & rules on ``ctx.store``.
 
-    Runs after the serving backend is loaded and before search companions are
-    rebuilt, so the rebuilt companions automatically index the inferred triples
-    and exclude the hidden ones.
+    Supports OWL 2 RL (T-Box), Simple (IF-THEN), Graph reasoning, and Complex
+    (SPARQL) rules. Runs after the serving backend is loaded and before search
+    companions are rebuilt, so the rebuilt companions automatically index the
+    inferred triples and exclude the hidden ones.
     """
     store = ctx.store
     _clear_lakebase_overrides(ctx)
-    if_then_names, sparql_names = _select_rule_names(ctx)
+    run_tbox = bool(ctx.business_rules.get("tbox"))
+    run_graph = bool(ctx.business_rules.get("graph"))
+    if_then_names = set(ctx.business_rules.get("if_then") or ())
+    sparql_names = set(ctx.business_rules.get("sparql") or ())
     rule_ontology = _resolve_rule_ontology(ctx)
     eval_store = _resolve_eval_store(ctx, rule_ontology)
 
@@ -67,7 +71,9 @@ def apply_serve_rules(ctx: ServeContext, *, progress_pct: int = 88) -> Dict[str,
         )
         sparql_names = set()
 
-    total_selected = len(if_then_names) + len(sparql_names)
+    total_selected = (
+        int(run_tbox) + int(run_graph) + len(if_then_names) + len(sparql_names)
+    )
     if total_selected == 0:
         ctx.report(progress_pct, "No business rules selected — skipped", step=STEP_RULES)
         return {
@@ -89,23 +95,45 @@ def apply_serve_rules(ctx: ServeContext, *, progress_pct: int = 88) -> Dict[str,
     ctx.check_cancelled()
     ctx.report(
         progress_pct,
-        f"Applying {total_selected} selected business rule(s)…",
+        f"Applying {total_selected} selected reasoning phase(s) / rule(s)…",
         step=STEP_RULES,
     )
 
     from back.core.reasoning.ReasoningService import ReasoningService
 
+    # Graph reasoning requires store methods (transitive_closure, symmetric_expand,
+    # inverse_expand) that only exist on the real serving store, not on
+    # _CleanLakehouseRuleStore. Run it directly on ``store`` when they differ.
+    graph_on_eval = run_graph and eval_store is store
     service = ReasoningService(ctx.domain, eval_store, rule_ontology=rule_ontology)
     result = service.run_full_reasoning(
         options={
-            "tbox": False,
-            "graph": False,
+            "tbox": run_tbox,
+            "graph": graph_on_eval,
             "if_then": bool(if_then_names),
             "if_then_rule_names": if_then_names,
             "sparql_rules": bool(sparql_names),
             "sparql_rule_names": sparql_names,
         }
     )
+    if run_graph and not graph_on_eval:
+        ctx.check_cancelled()
+        graph_service = ReasoningService(ctx.domain, store, rule_ontology=rule_ontology)
+        graph_result = graph_service.run_full_reasoning(
+            options={
+                "tbox": False,
+                "graph": True,
+                "if_then": False,
+                "sparql_rules": False,
+            }
+        )
+        result.inferred_triples.extend(graph_result.inferred_triples)
+        result.removed_triples.extend(graph_result.removed_triples)
+        result.deduplicate()
+        if graph_result.stats:
+            for k, v in graph_result.stats.items():
+                if k.startswith("graph"):
+                    result.stats[k] = v
     ctx.check_cancelled()
 
     inserted = _write_inferred(ctx, ReasoningService._inferred_rows(result))
@@ -297,6 +325,8 @@ def _enabled_domain_rule_names(domain: Any) -> tuple[set[str], set[str]]:
 def _collect_errors(stats: Dict[str, Any]) -> List[str]:
     errors: List[str] = []
     for key in (
+        "tbox_error",
+        "graph_error",
         "if_then_error",
         "if_then_error_details",
         "sparql_rules_error",

@@ -153,7 +153,22 @@ class ServePublication:
                     "enabled": bool(rule.get("enabled", True)),
                 }
             )
-        return {"if_then": if_then, "sparql": sparql}
+        try:
+            import owlrl as _owlrl  # noqa: F401
+            owlrl_available = True
+        except (ImportError, ModuleNotFoundError):
+            owlrl_available = False
+        obj_props = (
+            (ontology.get("object_properties") or [])
+            if isinstance(ontology, dict)
+            else []
+        )
+        return {
+            "if_then": if_then,
+            "sparql": sparql,
+            "owlrl_available": owlrl_available,
+            "object_properties_count": len(obj_props) if isinstance(obj_props, list) else 0,
+        }
 
     @staticmethod
     def detail_fields(
@@ -495,7 +510,7 @@ class ServePublication:
                 domain = get_domain(session_mgr)
                 if (
                     domain.domain_folder == folder
-                    and domain.current_version == version
+                    and str(domain.current_version) == str(version)
                     and isinstance(domain.last_build, str)
                     and domain.last_build
                 ):
@@ -511,7 +526,7 @@ class ServePublication:
         """Backend keys of the loaded session when it holds *folder*/*version*."""
         try:
             domain = get_domain(session_mgr)
-            if domain.domain_folder != folder or domain.current_version != version:
+            if domain.domain_folder != folder or str(domain.current_version) != str(version):
                 return {}
             session_info = domain.info or {}
         except Exception as exc:  # noqa: BLE001
@@ -574,7 +589,7 @@ class ServePublication:
             invalidate_registry_cache()
             try:
                 domain = get_domain(session_mgr)
-                if domain.domain_folder == folder and domain.current_version == version:
+                if domain.domain_folder == folder and str(domain.current_version) == str(version):
                     apply_backend_update(domain.info, {"serve_config": serve_config})
                     domain.save()
             except Exception as exc:  # noqa: BLE001

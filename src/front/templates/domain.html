@@ -5,6 +5,7 @@
 {% block extra_css %}
 <!-- Context module styles (extracted from partials) -->
 <link rel="stylesheet" href="{{ url_for('static', filename='query/css/query-sync.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='query/css/query-reasoning.css') }}?v={{ asset_version }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-information.css') }}?v={{ asset_version }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-metadata.css') }}?v={{ asset_version }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-validation.css') }}?v={{ asset_version }}">
@@ -135,6 +136,7 @@
 <script src="{{ url_for('static', filename='domain/js/domain-metadata.js') }}?v={{ asset_version }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-validation.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='global/js/phase-tree.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-review-serve.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='domain/js/domain-serve.js') }}?v={{ asset_version }}"></script>
 <!-- Objects tab of the Publication Workflow; before domain-review.js so its tab listener exists first -->

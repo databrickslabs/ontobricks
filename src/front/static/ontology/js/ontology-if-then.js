@@ -148,7 +148,6 @@ window.IfThenModule = {
                 badge: this._actionOf(rule) === 'retract' ? retractBadge : badge,
                 onEdit: () => this.editRule(i),
                 onDelete: () => this.deleteRule(i),
-                onToggle: () => this.toggleEnabled(i),
             });
         });
     },

@@ -284,14 +284,52 @@ class TestServeBusinessRulesConfig:
         assert cfg["business_rules"] == {
             "if_then": ["RuleA", "RuleB"],
             "sparql": ["Complex1"],
+            "tbox": False,
+            "graph": False,
         }
         assert has_serve_business_rules(cfg) is True
         assert serve_business_rules(cfg) == cfg["business_rules"]
-        assert validate_serve_business_rules(None) == {"if_then": [], "sparql": []}
+        assert validate_serve_business_rules(None) == {
+            "if_then": [],
+            "sparql": [],
+            "tbox": False,
+            "graph": False,
+        }
+
+    def test_validate_tbox_and_graph_phases(self):
+        from back.core.graphdb.serve_config import (
+            has_serve_business_rules,
+            validate_serve_business_rules,
+        )
+
+        cfg = validate_serve_config(
+            {
+                "backend": "lakebase",
+                "overrides": {},
+                "business_rules": {"tbox": True, "graph": True},
+            }
+        )
+        assert cfg["business_rules"] == {
+            "if_then": [],
+            "sparql": [],
+            "tbox": True,
+            "graph": True,
+        }
+        assert has_serve_business_rules(cfg) is True
+        with pytest.raises(ValidationError):
+            validate_serve_business_rules({"tbox": "yes"})
+        with pytest.raises(ValidationError):
+            validate_serve_config(
+                {"backend": "none", "overrides": {}, "business_rules": {"tbox": True}}
+            )
 
     def test_empty_business_rules_omitted_from_validated_config(self):
         cfg = validate_serve_config(
-            {"backend": "lakehouse", "overrides": {}, "business_rules": {"if_then": [], "sparql": []}}
+            {
+                "backend": "lakehouse",
+                "overrides": {},
+                "business_rules": {"if_then": [], "sparql": [], "tbox": False, "graph": False},
+            }
         )
         assert cfg == {"backend": "lakehouse", "overrides": {}}
 
@@ -317,4 +355,114 @@ class TestServeBusinessRulesConfig:
             },
         }
         out = normalize_domain_backend_info(info)
-        assert out["serve_config"]["business_rules"] == {"if_then": ["R1"], "sparql": []}
+        assert out["serve_config"]["business_rules"] == {
+            "if_then": ["R1"],
+            "sparql": [],
+            "tbox": False,
+            "graph": False,
+        }
+
+    def test_apply_serve_rules_runs_tbox_and_graph_phases(self):
+        from unittest.mock import MagicMock, patch
+        from back.core.graphdb.serve.ServeContext import ServeContext
+        from back.core.graphdb.serve._rules import apply_serve_rules
+        from back.core.reasoning.results.InferredTriple import InferredTriple
+        from back.core.reasoning.results.ReasoningResult import ReasoningResult
+
+        store = MagicMock()
+        store.insert_triples.return_value = 2
+        eval_store = MagicMock()
+        ctx = ServeContext(
+            domain=MagicMock(ontology={}),
+            settings=None,
+            backend="lakebase",
+            overrides={},
+            graph_name="g1",
+            served_fqn="cat.sch.g1",
+            store=store,
+            business_rules={"tbox": True, "graph": True, "if_then": ["R1"], "sparql": []},
+        )
+
+        calls = []
+
+        class _FakeReasoning:
+            def __init__(self, domain, target_store, rule_ontology=None):
+                self._target_store = target_store
+
+            def run_full_reasoning(self, options=None):
+                calls.append((self._target_store, options))
+                res = ReasoningResult()
+                if options.get("tbox"):
+                    res.inferred_triples.append(
+                        InferredTriple(subject="s1", predicate="p1", object="o1", provenance="tbox")
+                    )
+                if options.get("graph"):
+                    res.inferred_triples.append(
+                        InferredTriple(subject="s2", predicate="p2", object="o2", provenance="graph")
+                    )
+                return res
+
+            @staticmethod
+            def _inferred_rows(res):
+                return [
+                    {"subject": t.subject, "predicate": t.predicate, "object": t.object}
+                    for t in res.inferred_triples
+                ]
+
+        with (
+            patch("back.core.graphdb.serve._rules._resolve_eval_store", return_value=eval_store),
+            patch("back.core.reasoning.ReasoningService.ReasoningService", _FakeReasoning),
+        ):
+            summary = apply_serve_rules(ctx)
+
+        assert summary["skipped"] is False
+        assert summary["rules_selected"] == 3
+        assert summary["inferred_count"] == 2
+        # T-Box + IF-THEN ran on eval_store; Graph reasoning ran on real store.
+        assert len(calls) == 2
+        assert calls[0][0] is eval_store
+        assert calls[0][1]["tbox"] is True
+        assert calls[0][1]["graph"] is False
+        assert calls[0][1]["if_then"] is True
+        assert calls[1][0] is store
+        assert calls[1][1]["graph"] is True
+        assert calls[1][1]["tbox"] is False
+
+    def test_normalizer_and_backend_update_preserve_tbox_and_graph_rules(self):
+        from back.core.graphdb.serve_config import apply_backend_update
+
+        info = {
+            "build_mode": "view",
+            "serve_config": {
+                "backend": "lakebase",
+                "overrides": {},
+                "business_rules": {"tbox": True, "graph": False, "if_then": [], "sparql": []},
+            },
+        }
+        out = normalize_domain_backend_info(info)
+        assert out["serve_config"]["business_rules"] == {
+            "if_then": [],
+            "sparql": [],
+            "tbox": True,
+            "graph": False,
+        }
+        # Updating backend/overrides without business_rules keeps the saved selection.
+        apply_backend_update(info, {"serve_config": {"backend": "lakehouse", "overrides": {}}})
+        assert info["serve_config"]["business_rules"] == {
+            "if_then": [],
+            "sparql": [],
+            "tbox": True,
+            "graph": False,
+        }
+        # Explicitly passing empty business_rules clears it.
+        apply_backend_update(
+            info,
+            {
+                "serve_config": {
+                    "backend": "lakehouse",
+                    "overrides": {},
+                    "business_rules": {"tbox": False, "graph": False, "if_then": [], "sparql": []},
+                }
+            },
+        )
+        assert "business_rules" not in info["serve_config"]

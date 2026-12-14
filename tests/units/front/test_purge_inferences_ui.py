@@ -119,3 +119,23 @@ def test_purge_waits_for_its_background_task():
     js = _read("src/front/static/query/js/query-purge-inferences.js")
     assert "waitForTask(data.task_id)" in js
     assert "task.result" in js
+
+
+def test_publication_rules_modal_and_ontology_toggles_removed():
+    review_html = _read("src/front/templates/partials/domain/_domain_review.html")
+    domain_html = _read("src/front/templates/domain.html")
+    serve_js = _read("src/front/static/domain/js/domain-review-serve.js")
+    if_then_js = _read("src/front/static/ontology/js/ontology-if-then.js")
+    br_js = _read("src/front/static/ontology/js/ontology-business-rules.js")
+
+    assert 'id="serveRulesModal"' in review_html
+    assert 'tree_id="serveRulesPhaseTree"' in review_html
+    assert '_inference_phase_tree.html' in review_html
+    assert 'phase-tree.js' in domain_html
+    assert 'query-reasoning.css' in domain_html
+    assert "url(current.ctx, 'serve-rules')" in serve_js
+    assert 'btnConfigureServeRules' in serve_js
+
+    # Toggles removed from Simple & Complex rule cards on /ontology/?section=if-then.
+    assert "onToggle:" not in if_then_js
+    assert "onToggle: () => this._toggleEnabled" not in br_js

@@ -512,6 +512,8 @@ class TestServeBusinessRulesPublication:
         assert start.call_args.kwargs["business_rules"] == {
             "if_then": ["RuleA"],
             "sparql": [],
+            "tbox": False,
+            "graph": False,
         }
 
     def test_detail_fields_expose_available_rules_and_editable_flag(self):
@@ -524,10 +526,14 @@ class TestServeBusinessRulesPublication:
         fields = _sp.ServePublication.detail_fields(
             {"graph_backend": "lakebase"}, "PUBLISHED", "acme", "2", True, data=data
         )
-        assert fields["available_business_rules"] == {
-            "if_then": [{"name": "R1", "description": "desc", "enabled": True}],
-            "sparql": [{"name": "S1", "description": "sdesc", "enabled": False}],
-        }
+        assert fields["available_business_rules"]["if_then"] == [
+            {"name": "R1", "description": "desc", "enabled": True}
+        ]
+        assert fields["available_business_rules"]["sparql"] == [
+            {"name": "S1", "description": "sdesc", "enabled": False}
+        ]
+        assert "owlrl_available" in fields["available_business_rules"]
+        assert fields["available_business_rules"]["object_properties_count"] == 0
         assert fields["can_edit_serve_rules"] is True
 
     def test_detail_fields_overlays_unsaved_draft_rules_and_legacy_swrl_key(self):
@@ -550,10 +556,12 @@ class TestServeBusinessRulesPublication:
                 {"graph_backend": "lakebase"}, "DRAFT", "acme", "2", True,
                 data={"ontology": {}}, session_mgr=MagicMock(),
             )
-        assert draft_fields["available_business_rules"] == {
-            "if_then": [{"name": "LocalR1", "description": "d1", "enabled": True}],
-            "sparql": [{"name": "LocalS1", "description": "d2", "enabled": True}],
-        }
+        assert draft_fields["available_business_rules"]["if_then"] == [
+            {"name": "LocalR1", "description": "d1", "enabled": True}
+        ]
+        assert draft_fields["available_business_rules"]["sparql"] == [
+            {"name": "LocalS1", "description": "d2", "enabled": True}
+        ]
 
     def test_detail_fields_reads_versioned_registry_document_in_review(self):
         versioned_doc = {
@@ -570,7 +578,41 @@ class TestServeBusinessRulesPublication:
         fields = _sp.ServePublication.detail_fields(
             {"graph_backend": "lakebase"}, "IN-REVIEW", "finance", "2", True, data=versioned_doc
         )
-        assert fields["available_business_rules"] == {
-            "if_then": [{"name": "Simple1", "description": "d1", "enabled": True}],
-            "sparql": [{"name": "Complex1", "description": "d2", "enabled": True}],
-        }
+        assert fields["available_business_rules"]["if_then"] == [
+            {"name": "Simple1", "description": "d1", "enabled": True}
+        ]
+        assert fields["available_business_rules"]["sparql"] == [
+            {"name": "Complex1", "description": "d2", "enabled": True}
+        ]
+
+    def test_update_serve_rules_persists_to_registry_and_session(self):
+        svc = MagicMock()
+        svc._store.write_version.return_value = (True, "ok")
+        data = {"info": {"build_mode": "view", "serve_config": {"backend": "lakebase", "overrides": {}}}}
+        session_domain = MagicMock()
+        session_domain.domain_folder = "contactcenter"
+        session_domain.current_version = 4  # int vs str version match
+        session_domain.info = {"build_mode": "view", "serve_config": {"backend": "lakebase", "overrides": {}}}
+
+        with (
+            patch.object(ServeRun, "is_active", return_value=False),
+            patch.object(_sp, "get_domain", return_value=session_domain),
+        ):
+            cleaned = _sp.ServePublication.update_serve_rules(
+                svc,
+                MagicMock(),
+                "contactcenter",
+                "4",
+                data,
+                {"tbox": True, "graph": True, "if_then": ["R1"], "sparql": ["S1"]},
+            )
+
+        expected = {"if_then": ["R1"], "sparql": ["S1"], "tbox": True, "graph": True}
+        assert cleaned == expected
+        # Persisted in registry document
+        svc._store.write_version.assert_called_once()
+        written_data = svc._store.write_version.call_args.args[2]
+        assert written_data["info"]["serve_config"]["business_rules"] == expected
+        # Synced into active session and saved
+        assert session_domain.info["serve_config"]["business_rules"] == expected
+        session_domain.save.assert_called_once()

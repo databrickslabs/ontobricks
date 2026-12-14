@@ -25,8 +25,8 @@ class ServeContext:
     store: Any = None
     progress: Optional[Callable[..., None]] = None
     cancel_check: Optional[Callable[[], bool]] = None
-    business_rules: Dict[str, List[str]] = field(
-        default_factory=lambda: {"if_then": [], "sparql": []}
+    business_rules: Dict[str, Any] = field(
+        default_factory=lambda: {"if_then": [], "sparql": [], "tbox": False, "graph": False}
     )
     stats: Dict[str, Any] = field(default_factory=dict)
     started_at: float = field(default_factory=time.monotonic)

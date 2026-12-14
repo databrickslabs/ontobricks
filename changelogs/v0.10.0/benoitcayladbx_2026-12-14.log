@@ -36,59 +36,77 @@ Test Results
 - Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13951 passed
   (plus size-budget fix verified with `test_size_budget.py` + `test_review_service.py`: 81 passed).
 
+
 ================================================================================
-Support Legacy MCP connector deployment via ONTOBRICKS_MCP_LEGACY
+Support OWL 2 RL (T-Box) & Graph Reasoning in Serve + Publication rules popup
 ================================================================================
 
 Context
 -------
-In Databricks One (`/one/tools/connections`), a Legacy MCP connector is a Unity
-Catalog HTTP connection with `is_mcp_connection = "true"` that is not registered
-as a Unity Gateway MCP Service. Previously, setting up this connection required
-manual steps after `make deploy`.
+Allow selecting and saving all four reasoning phases/rule groups — OWL 2 RL
+(T-Box), Simple (IF-THEN), Graph Reasoning, and Complex (SPARQL) — directly
+from a modal in the Context Publication screen (reusing the Playground Business
+Rules phase tree), apply them during Serve, and remove the per-rule enable
+toggles from `/ontology/?section=if-then`.
 
 Changes
 -------
-1. `scripts/_internal/_mcp_legacy_connection.py`:
-   - Added helper script invoked when `ONTOBRICKS_MCP_LEGACY` is truthy
-     (`true`/`1`/`yes`). It resolves the deployed MCP app URL and workspace OIDC
-     token endpoint, creates or reuses a dedicated OAuth M2M Service Principal,
-     grants it `CAN_USE` on the MCP app and `CAN_MANAGE` on the main UI app
-     (so M2M calls pass `PermissionService` domain team checks), idempotently
-     creates or updates the Unity Catalog HTTP connection
-     (`is_mcp_connection = "true"`, no Unity Gateway MCP Service), and grants
-     `USE_CONNECTION` to `account users` (overridable via
-     `MCP_LEGACY_GRANT_PRINCIPAL`).
-2. `scripts/deploy.config.sh`:
-   - Exported `ONTOBRICKS_MCP_LEGACY` (default `"true"`) and optional overrides
-     `MCP_LEGACY_CONNECTION_NAME`, `MCP_LEGACY_SP_NAME`, and
-     `MCP_LEGACY_GRANT_PRINCIPAL`.
-3. `scripts/deploy.sh`:
-   - Added step 12 to run `scripts/_internal/_mcp_legacy_connection.py` when
-     `ONTOBRICKS_MCP_LEGACY` is enabled.
-4. `docs/mcp.md`:
-   - Documented `ONTOBRICKS_MCP_LEGACY=true make deploy` and its optional
-     override variables.
-5. `tests/units/scripts/test_mcp_legacy_connection.py`:
-   - Added 14 unit tests covering env parsing, naming sanitization, connection
-     creation, idempotency, host-change updates, and missing-URL error handling.
+1. `src/back/core/graphdb/serve_config.py`:
+   - Extended `serve_config.business_rules` validation and read-time accessor
+     with boolean `tbox` and `graph` phases alongside `if_then` and `sparql`
+     rule lists.
+   - Updated `normalize_domain_backend_info` to preserve `tbox`/`graph`-only
+     selections and `apply_backend_update` to keep saved `business_rules` when
+     updating only backend/overrides.
+2. `src/back/core/graphdb/serve/ServeContext.py` & `src/back/core/graphdb/serve/_rules.py`:
+   - Updated `apply_serve_rules()` to run the explicitly selected `tbox`,
+     `graph`, `if_then`, and `sparql` phases/rules (running `graph` directly
+     on `ctx.store` when `eval_store` is `_CleanLakehouseRuleStore`).
+3. `src/back/objects/registry/collab/ServePublication.py`:
+   - Exposed `owlrl_available` and `object_properties_count` in
+     `available_business_rules` for the Publication modal badges.
+   - Normalized version comparisons with `str(...)` in `persist_target`,
+     `overlay_session`, and `_session_backend` so `serve_config.business_rules`
+     always syncs to both registry and active session.
+4. `src/front/templates/domain.html`, `src/front/templates/partials/domain/_domain_review.html`,
+   `src/front/static/domain/js/domain-review-serve.js`:
+   - Added `#serveRulesModal` embedding `partials/layout/_inference_phase_tree.html`
+     (`PhaseTree`), wired to `POST /review/{folder}/{version}/serve-rules`,
+     with a **Configure** button and live summary in the Serve card.
+5. `src/front/static/ontology/js/ontology-if-then.js` &
+   `src/front/static/ontology/js/ontology-business-rules.js`:
+   - Removed the per-rule enable/disable toggle buttons from Simple and Complex
+     rule cards on `/ontology/?section=if-then`.
+6. Tests (`tests/units/graphdb/test_serve_config.py`,
+   `tests/units/graphdb/serve/test_serve_pipeline.py`,
+   `tests/units/registry/test_serve_publication.py`,
+   `tests/units/front/test_purge_inferences_ui.py`):
+   - Added unit tests for `tbox`/`graph` serve config validation, `apply_serve_rules`
+     phase execution, Publication modal markup, and removed ontology toggles.
 
 Modified Files
 --------------
-- scripts/_internal/_mcp_legacy_connection.py
-- scripts/deploy.config.sh
-- scripts/deploy.sh
-- docs/mcp.md
-- tests/units/scripts/test_mcp_legacy_connection.py
-- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+- src/back/core/graphdb/serve_config.py
+- src/back/core/graphdb/serve/ServeContext.py
+- src/back/core/graphdb/serve/_rules.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/front/templates/domain.html
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/ontology/js/ontology-if-then.js
+- src/front/static/ontology/js/ontology-business-rules.js
+- tests/units/graphdb/test_serve_config.py
+- tests/units/graphdb/serve/test_serve_pipeline.py
+- tests/units/registry/test_serve_publication.py
+- tests/units/front/test_purge_inferences_ui.py
 
 Test Results
 ------------
-- `uv run --frozen pytest -q -m "not scenario"`: 13966 passed, 336 skipped,
-  9 deselected, 1 xfailed in 111.51s.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13971 passed,
+  336 skipped, 9 deselected, 1 xfailed.
 
 
-========
+================================================================================
 Remove Purge button from Reasoning page and rename Materialise to Add overrides
 ================================================================================
 

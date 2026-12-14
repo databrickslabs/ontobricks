@@ -37,8 +37,11 @@ DEFAULT_SERVE_MATERIALIZATION = "view"
 SERVE_BACKENDS: Tuple[str, ...] = ("lakehouse", "lakebase", "neo4j", "none")
 DEFAULT_SERVE_BACKEND = "lakehouse"
 
-# Rule groups that can be selected to run on the served backend after load.
+# Rule groups and boolean reasoning phases that can be selected to run on the
+# served backend after load.
 BUSINESS_RULE_GROUPS: Tuple[str, ...] = ("if_then", "sparql")
+BUSINESS_RULE_PHASES: Tuple[str, ...] = ("tbox", "graph")
+BUSINESS_RULE_KEYS: Tuple[str, ...] = BUSINESS_RULE_GROUPS + BUSINESS_RULE_PHASES
 
 # Strict allowlist of non-secret override keys per serving backend.
 SERVE_OVERRIDE_KEYS: Dict[str, Tuple[str, ...]] = {
@@ -77,22 +80,32 @@ def _is_secret_key(key: str) -> bool:
     return any(marker in k for marker in _SECRET_KEY_MARKERS)
 
 
-def validate_serve_business_rules(raw: Any) -> Dict[str, List[str]]:
+def _empty_business_rules() -> Dict[str, Any]:
+    return {
+        **{group: [] for group in BUSINESS_RULE_GROUPS},
+        **{phase: False for phase in BUSINESS_RULE_PHASES},
+    }
+
+
+def validate_serve_business_rules(raw: Any) -> Dict[str, Any]:
     """Validate and normalize ``serve_config.business_rules``.
 
-    Returns ``{"if_then": [...], "sparql": [...]}`` with trimmed, deduplicated
-    rule names preserving first-seen order.
+    Returns ``{"if_then": [...], "sparql": [...], "tbox": bool, "graph": bool}``
+    with trimmed, deduplicated rule names preserving first-seen order.
     """
     if raw is None:
-        return {group: [] for group in BUSINESS_RULE_GROUPS}
+        return _empty_business_rules()
     if not isinstance(raw, Mapping):
-        raise ValidationError("business_rules must be an object with 'if_then' and 'sparql' lists")
-    unknown = [k for k in raw.keys() if k not in BUSINESS_RULE_GROUPS]
+        raise ValidationError(
+            "business_rules must be an object with 'if_then'/'sparql' lists "
+            "and optional 'tbox'/'graph' booleans"
+        )
+    unknown = [k for k in raw.keys() if k not in BUSINESS_RULE_KEYS]
     if unknown:
         raise ValidationError(
-            f"Unknown business_rules key(s) {unknown!r}; expected {BUSINESS_RULE_GROUPS}"
+            f"Unknown business_rules key(s) {unknown!r}; expected {BUSINESS_RULE_KEYS}"
         )
-    out: Dict[str, List[str]] = {}
+    out: Dict[str, Any] = {}
     for group in BUSINESS_RULE_GROUPS:
         val = raw.get(group)
         if val is None:
@@ -110,15 +123,23 @@ def validate_serve_business_rules(raw: Any) -> Dict[str, List[str]]:
                 seen.add(name)
                 cleaned.append(name)
         out[group] = cleaned
+    for phase in BUSINESS_RULE_PHASES:
+        val = raw.get(phase)
+        if val is None:
+            out[phase] = False
+        elif isinstance(val, bool):
+            out[phase] = val
+        else:
+            raise ValidationError(f"business_rules.{phase} must be a boolean")
     return out
 
 
-def serve_business_rules(serve_config: Mapping[str, Any]) -> Dict[str, List[str]]:
+def serve_business_rules(serve_config: Mapping[str, Any]) -> Dict[str, Any]:
     """Safe read-time accessor for ``serve_config.business_rules`` (never raises)."""
     raw = (serve_config or {}).get("business_rules")
     if not isinstance(raw, Mapping):
-        return {group: [] for group in BUSINESS_RULE_GROUPS}
-    out: Dict[str, List[str]] = {}
+        return _empty_business_rules()
+    out: Dict[str, Any] = {}
     for group in BUSINESS_RULE_GROUPS:
         val = raw.get(group)
         if not isinstance(val, (list, tuple)):
@@ -132,13 +153,17 @@ def serve_business_rules(serve_config: Mapping[str, Any]) -> Dict[str, List[str]
                 seen.add(name)
                 cleaned.append(name)
         out[group] = cleaned
+    for phase in BUSINESS_RULE_PHASES:
+        out[phase] = bool(raw.get(phase, False))
     return out
 
 
 def has_serve_business_rules(serve_config: Mapping[str, Any]) -> bool:
-    """``True`` when at least one Simple or Complex rule is selected for Serve."""
+    """``True`` when at least one phase or rule is selected for Serve."""
     rules = serve_business_rules(serve_config)
-    return bool(rules["if_then"] or rules["sparql"])
+    return bool(
+        rules["if_then"] or rules["sparql"] or rules["tbox"] or rules["graph"]
+    )
 
 
 def validate_serve_config(serve_config: Mapping[str, Any]) -> Dict[str, Any]:
@@ -185,13 +210,14 @@ def validate_serve_config(serve_config: Mapping[str, Any]) -> Dict[str, Any]:
         overrides["materialization"] = mat
 
     rules = validate_serve_business_rules((serve_config or {}).get("business_rules"))
-    if backend == "none" and (rules["if_then"] or rules["sparql"]):
+    has_rules = has_serve_business_rules({"business_rules": rules})
+    if backend == "none" and has_rules:
         raise ValidationError(
             "An ontology-only context cannot run business rules on serve"
         )
 
     result: Dict[str, Any] = {"backend": backend, "overrides": overrides}
-    if rules["if_then"] or rules["sparql"]:
+    if has_rules:
         result["business_rules"] = rules
     return result
 
@@ -259,7 +285,7 @@ def normalize_domain_backend_info(info: Mapping[str, Any]) -> Dict[str, Any]:
             "overrides": dict(cfg.get("overrides") or {}),
         }
         rules = serve_business_rules(cfg)
-        if rules["if_then"] or rules["sparql"]:
+        if has_serve_business_rules({"business_rules": rules}):
             serve_cfg["business_rules"] = rules
 
     build_mode, serve_cfg = _reconcile(build_mode, serve_cfg)
@@ -338,7 +364,14 @@ def apply_backend_update(info: Dict[str, Any], data: Mapping[str, Any]) -> None:
             )
         mode = _coerce_build_mode(raw)
     if data.get("serve_config") is not None:
-        cfg = validate_serve_config(data["serve_config"])
+        incoming = dict(data["serve_config"])
+        if (
+            "business_rules" not in incoming
+            and cfg.get("business_rules")
+            and str(incoming.get("backend") or "").strip().lower() != "none"
+        ):
+            incoming["business_rules"] = serve_business_rules(cfg)
+        cfg = validate_serve_config(incoming)
 
     mode, cfg = _reconcile(mode, cfg)
     info["build_mode"] = mode
