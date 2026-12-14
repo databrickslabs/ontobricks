@@ -563,3 +563,42 @@ Test Results
 - `uv run --frozen pytest -q -m "not scenario"`: 13983 passed, 336 skipped,
   9 deselected, 0 failed in 107.87s.
 
+================================================================================
+Review Workflow UI: Replace Remaining "Build" Terminology with "Prepare"
+================================================================================
+
+Context
+-------
+On `/domain/?section=review&tab=workflow`, several user-facing labels still
+referred to "build" / "rebuild" instead of the Prepare / Publish terminology
+(e.g., `Graph prepared` showing `Needs rebuild` / `Rebuild`).
+
+Changes
+-------
+1. `src/front/static/domain/js/domain-review-checklist.js`:
+   - Updated `buildGraphItem` orange/stale state from `Needs rebuild` /
+     `Rebuild` to `Needs re-Prepare` / `Re-Prepare`.
+   - Updated `buildWarehouseItem` detail text from `Build SQL Warehouse is ready.`
+     to `SQL Warehouse is ready.`.
+2. `src/front/static/domain/js/domain-review.js`:
+   - Updated `ROLE_META.builder.desc` from `Can edit, build and publish` to
+     `Can edit, prepare and publish`.
+3. `src/front/static/domain/js/domain-review-objects.js` and
+   `src/front/templates/partials/domain/_domain_review_objects.html`:
+   - Updated empty-state notice from `Nothing built yet.` to
+     `Nothing prepared yet.`.
+
+Modified Files
+--------------
+- src/front/static/domain/js/domain-review-checklist.js
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/js/domain-review-objects.js
+- src/front/templates/partials/domain/_domain_review_objects.html
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13983 passed, 336 skipped,
+  9 deselected, 0 failed in 117.65s.
+
+

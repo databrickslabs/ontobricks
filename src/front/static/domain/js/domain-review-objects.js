@@ -214,7 +214,7 @@ const ReviewObjectsModule = (() => {
 
         if (data.message || (!count && !hasProblem)) {
             el('reviewObjectsNoticeMessage').textContent = data.message
-                || 'Nothing built yet. Run Prepare to create the graph objects.';
+                || 'Nothing prepared yet. Run Prepare to create the graph objects.';
             clearContent();
             showOnly('reviewObjectsNotice');
             return;

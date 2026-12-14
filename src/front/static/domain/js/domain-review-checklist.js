@@ -281,7 +281,7 @@
             return Object.assign(base, {
                 state: 'pass',
                 shortStatus: 'Configured',
-                detailLines: [esc('Build SQL Warehouse is ready.')],
+                detailLines: [esc('SQL Warehouse is ready.')],
             });
         }
         return Object.assign(base, {
@@ -325,8 +325,8 @@
         if (indicator === 'orange' || dtwin.needs_rebuild) {
             return Object.assign(base, {
                 state: 'warn',
-                shortStatus: 'Needs rebuild',
-                actionLabel: 'Rebuild',
+                shortStatus: 'Needs re-Prepare',
+                actionLabel: 'Re-Prepare',
                 detailLines: [esc('Model or mapping changed since the last prepare.')],
             });
         }
