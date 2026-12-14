@@ -145,9 +145,14 @@
 
         const cfg = detail.serve_config || {};
         const running = serve.status === 'serving' && serve.active;
+        const cfgLinkLabel = cfg.backend ? 'Change target' : 'Configure target';
         let body = '<div class="d-flex justify-content-between align-items-center gap-2">' +
             '<div><div class="small text-muted">Serve target</div>' + targetHtml(cfg.backend) + '</div>' +
-            '<div class="text-end">' + stateBadge(serve) + '</div></div>';
+            '<div class="d-flex align-items-center gap-2 text-end">' +
+            stateBadge(serve) +
+            '<a class="small text-decoration-none review-serve-config-link" href="/domain/?section=serve">' +
+            '<i class="bi bi-sliders me-1" aria-hidden="true"></i>' + esc(cfgLinkLabel) + '</a>' +
+            '</div></div>';
 
         if (running) {
             body += '<div class="progress review-serve-progress mt-3" role="progressbar" aria-label="Serve progress" ' +

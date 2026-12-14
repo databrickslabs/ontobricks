@@ -13,6 +13,7 @@ INIT_JS = REPO_ROOT / "src/front/static/ontology/js/ontology-init.js"
 MODULE_JS = REPO_ROOT / "src/front/static/ontology/js/ontology-design-checks.js"
 MENU = REPO_ROOT / "src/front/config/menu_config.json"
 REVIEW_JS = REPO_ROOT / "src/front/static/domain/js/domain-review.js"
+REVIEW_CHECKLIST_JS = REPO_ROOT / "src/front/static/domain/js/domain-review-checklist.js"
 
 
 def _read(path: Path) -> str:
@@ -92,6 +93,6 @@ def test_orphan_modal_removed():
 
 
 def test_review_consistency_links_to_section():
-    src = _read(REVIEW_JS)
+    src = _read(REVIEW_JS) + "\n" + _read(REVIEW_CHECKLIST_JS)
     assert "/ontology/?section=designchecks" in src
     assert "Sanity Checks (advisory)" in src

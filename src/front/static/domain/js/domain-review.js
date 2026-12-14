@@ -18,7 +18,48 @@
 (function () {
     'use strict';
 
-    const state = { folder: '', version: '', detail: null };
+    const state = {
+        folder: '',
+        version: '',
+        detail: null,
+        overview: null,
+        overviewLoaded: false,
+        overviewError: false,
+        graph: null,
+        graphLoaded: false,
+        graphError: false,
+        team: null,
+        teamLoaded: false,
+        teamError: false,
+    };
+
+    function resetSliceState() {
+        state.detail = null;
+        state.overview = null;
+        state.overviewLoaded = false;
+        state.overviewError = false;
+        state.graph = null;
+        state.graphLoaded = false;
+        state.graphError = false;
+        state.team = null;
+        state.teamLoaded = false;
+        state.teamError = false;
+    }
+
+    function refreshChecklistViews() {
+        if (!window.ReviewChecklist) return;
+        const draftSlot = document.getElementById('reviewDraftChecklistSlot');
+        if (draftSlot && state.detail) {
+            draftSlot.innerHTML = window.ReviewChecklist.renderDraftChecklist(
+                state,
+                state.detail.status
+            );
+        }
+        const readyEl = document.getElementById('reviewReadiness');
+        if (readyEl && (state.overviewLoaded || state.graphLoaded)) {
+            readyEl.innerHTML = window.ReviewChecklist.renderReadinessDetails(state);
+        }
+    }
 
     window.loadDomainReview = loadReview;
 
@@ -130,6 +171,7 @@
     async function loadReview() {
         const body = document.getElementById('reviewBody');
         if (!body) return;
+        resetSliceState();
         paintReviewSkeleton();
 
         try {
@@ -221,6 +263,7 @@
         }
         renderExternalContexts(d);
         wireActions(d);
+        refreshChecklistViews();
         if (window.ReviewServe) {
             ReviewServe.render(d, {
                 folder: state.folder,
@@ -274,8 +317,15 @@
                   g.entities.map((e) => '<code>' + escapeHtml(e) + '</code>').join(', ') +
                   '</div>'
                 : '';
+            const actionHintHtml = !g.is_published
+                ? '<div class="small text-muted mt-1">' +
+                  'Publish this context version before publishing here &middot; ' +
+                  '<a class="text-decoration-none" href="/ontology/?section=semantic">' +
+                  'Inspect virtual entities<i class="bi bi-arrow-right-short" aria-hidden="true"></i></a>' +
+                  '</div>'
+                : '';
             return '<div class="d-flex justify-content-between align-items-start gap-2 py-2 border-bottom">' +
-                '<div><div class="fw-medium small">' + ctxLabel + '</div>' + entitiesHtml + '</div>' +
+                '<div><div class="fw-medium small">' + ctxLabel + '</div>' + entitiesHtml + actionHintHtml + '</div>' +
                 '<div class="flex-shrink-0">' + badge + '</div>' +
                 '</div>';
         }).join('');
@@ -322,20 +372,24 @@
         const stateOf = (i) =>
             i < curIdx ? 'done' : (i === curIdx ? 'current' : 'todo');
 
-        // Draft: who (if anyone) last sent it back here.
+        // Draft: who (if anyone) last sent it back here + Draft readiness checklist.
         let draftFooter;
         if (pending) {
             draftFooter = loadingFooter;
-        } else if (status === 'DRAFT' && back && back.actor) {
-            draftFooter = peopleLine(
-                back.action === 'changes_requested'
-                    ? 'Changes requested by' : 'Sent back by',
-                [back.actor]);
         } else {
-            draftFooter = mutedLine('Editable working copy');
+            const backLine = (status === 'DRAFT' && back && back.actor)
+                ? peopleLine(
+                    back.action === 'changes_requested'
+                        ? 'Changes requested by' : 'Sent back by',
+                    [back.actor])
+                : '';
+            const checklistHtml = window.ReviewChecklist
+                ? window.ReviewChecklist.renderDraftChecklist(state, status)
+                : mutedLine('Editable working copy');
+            draftFooter = backLine + '<div id="reviewDraftChecklistSlot">' + checklistHtml + '</div>';
         }
 
-        // In Review: submitter + sign-offs collected.
+        // In Review: submitter + sign-offs collected + remaining publish gates.
         let irFooter;
         if (pending) {
             irFooter = loadingFooter;
@@ -346,13 +400,34 @@
                 ? peopleLine(
                     'Signed off (' + d.approvals + '/' + d.quorum + ')', approvers)
                 : mutedLine('Awaiting sign-off (0/' + d.quorum + ')');
-            if (status === 'IN-REVIEW') irFooter += progressBar(d);
+            if (status === 'IN-REVIEW') {
+                irFooter += progressBar(d);
+                const remaining = Math.max(0, (Number(d.quorum) || 0) - (Number(d.approvals) || 0));
+                if (remaining > 0) {
+                    irFooter += '<div class="review-stage-hint">' +
+                        '<i class="bi bi-hourglass-split" aria-hidden="true"></i>' +
+                        '<span>' + remaining + ' more sign-off' + (remaining > 1 ? 's' : '') + ' needed</span>' +
+                        '</div>';
+                } else {
+                    irFooter += '<div class="review-stage-hint is-success">' +
+                        '<i class="bi bi-check-circle-fill" aria-hidden="true"></i>' +
+                        '<span>Quorum met — ready to publish</span>' +
+                        '</div>';
+                }
+                const unpubExt = (d.virtual_entity_dependencies || []).filter((x) => !x.is_published).length;
+                if (unpubExt > 0) {
+                    irFooter += '<div class="review-stage-hint is-danger">' +
+                        '<i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i>' +
+                        '<span>' + unpubExt + ' unpublished external context' + (unpubExt > 1 ? 's' : '') + '</span>' +
+                        '</div>';
+                }
+            }
         }
         const irDesc = pending
             ? 'Sign-off required'
             : d.quorum + ' sign-off' + (d.quorum > 1 ? 's' : '') + ' required';
 
-        // Published: who pushed it live.
+        // Published: who pushed it live + live serve status.
         let pubFooter;
         if (pending) {
             pubFooter = loadingFooter;
@@ -360,6 +435,30 @@
             pubFooter = publisher
                 ? peopleLine('Published by', [publisher])
                 : mutedLine('Not yet published');
+            if (status === 'PUBLISHED') {
+                const serve = d.serve || {};
+                if (String(d.build_mode || '').toLowerCase() === 'none') {
+                    pubFooter += '<div class="review-stage-hint is-success">' +
+                        '<i class="bi bi-check-circle-fill" aria-hidden="true"></i>' +
+                        '<span>Ontology only (no graph to serve)</span></div>';
+                } else if (serve.stale) {
+                    pubFooter += '<div class="review-stage-hint is-danger">' +
+                        '<i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>' +
+                        '<span>Serve interrupted — refresh required</span></div>';
+                } else if (serve.status === 'online') {
+                    pubFooter += '<div class="review-stage-hint is-success">' +
+                        '<i class="bi bi-broadcast" aria-hidden="true"></i>' +
+                        '<span>Served graph online</span></div>';
+                } else if (serve.status === 'serving') {
+                    pubFooter += '<div class="review-stage-hint">' +
+                        '<i class="bi bi-hourglass-split" aria-hidden="true"></i>' +
+                        '<span>Serving graph…</span></div>';
+                } else if (serve.status === 'failed' || serve.error) {
+                    pubFooter += '<div class="review-stage-hint is-danger">' +
+                        '<i class="bi bi-x-octagon-fill" aria-hidden="true"></i>' +
+                        '<span>Serve failed — see Serve card</span></div>';
+                }
+            }
         }
 
         const boxes =
@@ -500,59 +599,34 @@
             const d = await (await fetch('/validate/detailed?parts=overview', {
                 credentials: 'same-origin',
             })).json();
-            const warehouse = d.warehouse || {};
-            const dc = d.design_checks || {};
-            const dcParts = [
-                (dc.error || 0) + ' errors',
-                (dc.warning || 0) + ' warnings',
-                (dc.info || 0) + ' info',
-            ].join(' · ');
-            el.innerHTML =
-                checkRow('Ontology valid', !!d.ontology_valid) +
-                checkRow('Mapping complete', !!d.mapping_valid) +
-                '<div class="review-check d-flex align-items-center gap-2 mb-1">' +
-                '<i class="bi bi-clipboard2-check text-muted"></i>' +
-                '<span class="small">Sanity Checks (advisory): ' + escapeHtml(dcParts) +
-                ' — <a href="/ontology/?section=designchecks">Open</a></span></div>' +
-                checkRow('SQL Warehouse configured', !!warehouse.warehouse_id) +
-                '<div id="reviewKgCheckRow">' +
-                '<div class="review-check d-flex align-items-center gap-2 mb-1">' +
-                '<span class="spinner-border spinner-border-sm text-secondary" style="width:.75rem;height:.75rem;" role="status"></span>' +
-                '<span class="small text-muted">Checking graph preparation…</span></div>' +
-                '</div>';
+            state.overview = d;
+            state.overviewLoaded = true;
+            state.overviewError = false;
+            refreshChecklistViews();
 
             fetch('/validate/detailed?parts=graph', { credentials: 'same-origin' })
                 .then(r => r.json())
                 .then(gd => {
-                    const dtwin = (gd && gd.dtwin) || {};
-                    const row = document.getElementById('reviewKgCheckRow');
-                    if (row) {
-                        row.innerHTML = checkRow(
-                            'Graph prepared',
-                            dtwin.indicator === 'green',
-                            dtwin.indicator === 'orange'
-                        );
-                    }
+                    state.graph = gd || {};
+                    state.graphLoaded = true;
+                    state.graphError = false;
+                    refreshChecklistViews();
                 })
                 .catch(() => {
-                    const row = document.getElementById('reviewKgCheckRow');
-                    if (row) {
-                        row.innerHTML = checkRow('Graph prepared', false, false);
-                    }
+                    state.graph = null;
+                    state.graphLoaded = true;
+                    state.graphError = true;
+                    refreshChecklistViews();
                 });
         } catch (err) {
+            state.overview = null;
+            state.overviewLoaded = true;
+            state.overviewError = true;
+            state.graphLoaded = true;
+            state.graphError = true;
+            refreshChecklistViews();
             el.innerHTML = '<div class="text-muted small">Readiness unavailable.</div>';
         }
-    }
-
-    function checkRow(label, ok, warn) {
-        const icon = ok
-            ? '<i class="bi bi-check-circle-fill text-success"></i>'
-            : (warn
-                ? '<i class="bi bi-exclamation-triangle-fill text-warning"></i>'
-                : '<i class="bi bi-x-circle-fill text-danger"></i>');
-        return '<div class="review-check d-flex align-items-center gap-2 mb-1">' +
-            icon + '<span class="small">' + escapeHtml(label) + '</span></div>';
     }
 
     /* ── Context access (who can view / edit / build) ───── */
@@ -586,10 +660,18 @@
                 { credentials: 'same-origin' }
             )).json();
             const members = (d && d.members) || [];
+            state.team = { members };
+            state.teamLoaded = true;
+            state.teamError = false;
+            refreshChecklistViews();
+            const manageLink =
+                '<div class="mt-3" data-requires-app="admin">' +
+                '<a class="btn btn-sm btn-outline-secondary" href="/settings?section=teams">' +
+                '<i class="bi bi-people me-1" aria-hidden="true"></i>Manage team</a></div>';
             if (!members.length) {
                 el.innerHTML = '<div class="text-muted small">' +
                     'No members assigned yet — only administrators can ' +
-                    'access this context.</div>';
+                    'access this context.</div>' + manageLink;
                 return;
             }
             const byRole = {};
@@ -599,8 +681,12 @@
             el.innerHTML = ROLE_ORDER
                 .filter((r) => byRole[r] && byRole[r].length)
                 .map((r) => roleGroup(r, byRole[r]))
-                .join('');
+                .join('') + manageLink;
         } catch (err) {
+            state.team = null;
+            state.teamLoaded = true;
+            state.teamError = true;
+            refreshChecklistViews();
             el.innerHTML =
                 '<div class="text-muted small">Member list unavailable.</div>';
         }

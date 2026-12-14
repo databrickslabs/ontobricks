@@ -106,11 +106,13 @@ def test_review_header_omits_purge_kebab_and_domain_does_not_load_purge_script()
 def test_review_workflow_uses_prepared_wording_and_shows_serve_rules_slot():
     review_html = _read("src/front/templates/partials/domain/_domain_review.html")
     review_js = _read("src/front/static/domain/js/domain-review.js")
+    checklist_js = _read("src/front/static/domain/js/domain-review-checklist.js")
     serve_js = _read("src/front/static/domain/js/domain-review-serve.js")
     assert 'id="reviewServeRulesSlot"' in review_html
     assert 'id="reviewOverridesSlot"' not in review_html
     assert "Knowledge Graph built" not in review_js
-    assert "'Graph prepared'" in review_js
+    assert "Knowledge Graph built" not in checklist_js
+    assert "'Graph prepared'" in (review_js + "\n" + checklist_js)
     assert "reviewServeRulesSlot" in serve_js
     assert "/ontology/?section=if-then" in serve_js
 

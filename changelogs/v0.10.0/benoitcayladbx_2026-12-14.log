@@ -195,3 +195,75 @@ Test Results
 ------------
 - `uv run --frozen pytest -q -m "not scenario"`: 13966 passed, 336 skipped,
   9 deselected, 1 xfailed in 111.51s.
+
+
+================================================================================
+Add Draft readiness checklist and actionable details to Publication Workflow
+================================================================================
+
+Context
+-------
+On `/domain/?section=review&tab=workflow`, the Draft lifecycle stage previously
+displayed only "Editable working copy" and the Consistency checks card showed
+five bare lines without concrete details or direct edit/configure links. Users
+needed a simple, scannable view of where the context stands in the publication
+process, which checks remain to complete, and direct links to fix or add missing
+items.
+
+Changes
+-------
+1. `src/front/static/domain/js/domain-review-checklist.js`:
+   - Added `window.ReviewChecklist` (`computeItems`, `renderDraftChecklist`,
+     `renderReadinessDetails`) to compute and render the full readiness
+     checklist (Ontology, Sanity Checks, Mapping, SQL Warehouse, Graph prepared,
+     External contexts when present, Serve target, Context access) with
+     `build_mode === 'none'` (graphless) support, semantic `<progress>` bar,
+     `Required` tags on blocking checks, and collapsible summary outside Draft.
+   - Rendered detailed Consistency checks rows listing concrete missing items
+     (ontology issues/warnings, unmapped entity/relationship/attribute previews,
+     sanity check counts, warehouse and graph build status) with direct links to
+     each edit/configure screen.
+2. `src/front/templates/domain.html`:
+   - Wired `domain/js/domain-review-checklist.js` before `domain-review.js`.
+3. `src/front/static/domain/js/domain-review.js`:
+   - Stored progressive fetch slices (`overview`, `graph`, `team`) in `state`
+     and refreshed `#reviewDraftChecklistSlot` and `#reviewReadiness` as each
+     request completes without full Lifecycle re-renders.
+   - Enriched the `In Review` stage footer with remaining sign-offs / quorum-met
+     status and unpublished external context alerts, and the `Published` stage
+     footer with live serve state.
+   - Added action guidance and `/ontology/?section=semantic` link for
+     unpublished external contexts and an admin-gated `Manage team` button
+     (`/settings?section=teams`) in the Context access card.
+4. `src/front/static/domain/js/domain-review-serve.js`:
+   - Added a `Configure target` / `Change target` link (`/domain/?section=serve`)
+     to the Serve card header row.
+5. `src/front/static/domain/css/domain-review.css`:
+   - Added `--db-*` token styles for `.review-draft-checklist`,
+     `.review-checklist-progress`, `.review-checklist-row`,
+     `.review-readiness-item`, and `.review-readiness-details` (complies with
+     `.cursor/11-frontend-design.mdc`).
+6. `tests/units/front/test_review_workflow_checklist.py`,
+   `tests/units/front/test_ontology_design_checks_contract.py`,
+   `tests/units/front/test_purge_inferences_ui.py`:
+   - Added contract and Node-executed behavioral tests covering Draft vs
+     In-Review rendering, graphless mode, deep links, and zero inline styles;
+     updated existing review contract assertions for the extracted checklist
+     module.
+
+Modified Files
+--------------
+- src/front/static/domain/js/domain-review-checklist.js
+- src/front/templates/domain.html
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/css/domain-review.css
+- tests/units/front/test_review_workflow_checklist.py
+- tests/units/front/test_ontology_design_checks_contract.py
+- tests/units/front/test_purge_inferences_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13978 passed, 336 skipped,
+  9 deselected, 1 xfailed in 108.16s.
