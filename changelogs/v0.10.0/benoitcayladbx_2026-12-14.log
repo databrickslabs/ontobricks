@@ -35,3 +35,54 @@ Test Results
 ------------
 - Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13951 passed
   (plus size-budget fix verified with `test_size_budget.py` + `test_review_service.py`: 81 passed).
+
+================================================================================
+Support Legacy MCP connector deployment via ONTOBRICKS_MCP_LEGACY
+================================================================================
+
+Context
+-------
+In Databricks One (`/one/tools/connections`), a Legacy MCP connector is a Unity
+Catalog HTTP connection with `is_mcp_connection = "true"` that is not registered
+as a Unity Gateway MCP Service. Previously, setting up this connection required
+manual steps after `make deploy`.
+
+Changes
+-------
+1. `scripts/_internal/_mcp_legacy_connection.py`:
+   - Added helper script invoked when `ONTOBRICKS_MCP_LEGACY` is truthy
+     (`true`/`1`/`yes`). It resolves the deployed MCP app URL and workspace OIDC
+     token endpoint, creates or reuses a dedicated OAuth M2M Service Principal,
+     grants it `CAN_USE` on the MCP app and `CAN_MANAGE` on the main UI app
+     (so M2M calls pass `PermissionService` domain team checks), idempotently
+     creates or updates the Unity Catalog HTTP connection
+     (`is_mcp_connection = "true"`, no Unity Gateway MCP Service), and grants
+     `USE_CONNECTION` to `account users` (overridable via
+     `MCP_LEGACY_GRANT_PRINCIPAL`).
+2. `scripts/deploy.config.sh`:
+   - Exported `ONTOBRICKS_MCP_LEGACY` (default `"true"`) and optional overrides
+     `MCP_LEGACY_CONNECTION_NAME`, `MCP_LEGACY_SP_NAME`, and
+     `MCP_LEGACY_GRANT_PRINCIPAL`.
+3. `scripts/deploy.sh`:
+   - Added step 12 to run `scripts/_internal/_mcp_legacy_connection.py` when
+     `ONTOBRICKS_MCP_LEGACY` is enabled.
+4. `docs/mcp.md`:
+   - Documented `ONTOBRICKS_MCP_LEGACY=true make deploy` and its optional
+     override variables.
+5. `tests/units/scripts/test_mcp_legacy_connection.py`:
+   - Added 14 unit tests covering env parsing, naming sanitization, connection
+     creation, idempotency, host-change updates, and missing-URL error handling.
+
+Modified Files
+--------------
+- scripts/_internal/_mcp_legacy_connection.py
+- scripts/deploy.config.sh
+- scripts/deploy.sh
+- docs/mcp.md
+- tests/units/scripts/test_mcp_legacy_connection.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13966 passed, 336 skipped,
+  9 deselected, 1 xfailed in 111.51s.

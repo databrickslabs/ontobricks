@@ -1025,6 +1025,14 @@ Use the following OntoBricks-specific values when following that guide:
 
 Genie One's picker lists the **connection** name. Users need `USE CONNECTION` on it.
 
+`make deploy` automates this Legacy MCP connection by default (`ONTOBRICKS_MCP_LEGACY=true` in `scripts/deploy.config.sh`): it creates/reuses a dedicated OAuth M2M service principal, grants it `CAN_USE` on the MCP app, creates/updates the UC HTTP connection with `is_mcp_connection = true` without registering a Unity Gateway MCP Service, and grants `USE CONNECTION` to `account users`. To skip it, run:
+
+```bash
+ONTOBRICKS_MCP_LEGACY=false make deploy
+```
+
+Optional overrides: `MCP_LEGACY_CONNECTION_NAME` (default `ontobricks_mcp_<instance_id>`), `MCP_LEGACY_SP_NAME`, and `MCP_LEGACY_GRANT_PRINCIPAL` (default `account users`).
+
 ---
 
 ### What you end up with

@@ -154,6 +154,17 @@ export MCP_SP_CLIENT_ID="${MCP_SP_CLIENT_ID:-}"
 export APP_RESOURCE_KEY="${APP_RESOURCE_KEY:-$DEFAULT_APP_RESOURCE_KEY}"
 export MCP_APP_RESOURCE_KEY="${MCP_APP_RESOURCE_KEY:-$DEFAULT_MCP_APP_RESOURCE_KEY}"
 
+# Legacy MCP connector mode (Unity Catalog HTTP connection with
+# is_mcp_connection=true and no Unity Gateway MCP Service registration).
+# Enabled by default so `make deploy` creates/updates the Legacy MCP connection
+# in Databricks One (/one/tools/connections). Set ONTOBRICKS_MCP_LEGACY=false
+# to skip it.
+DEFAULT_ONTOBRICKS_MCP_LEGACY="true"
+export ONTOBRICKS_MCP_LEGACY="${ONTOBRICKS_MCP_LEGACY:-$DEFAULT_ONTOBRICKS_MCP_LEGACY}"
+export MCP_LEGACY_CONNECTION_NAME="${MCP_LEGACY_CONNECTION_NAME:-}"
+export MCP_LEGACY_SP_NAME="${MCP_LEGACY_SP_NAME:-}"
+export MCP_LEGACY_GRANT_PRINCIPAL="${MCP_LEGACY_GRANT_PRINCIPAL:-account users}"
+
 # ── 2. DAB target ───────────────────────────────────────────────────
 # Auto: ``dev-lakebase-<INSTANCE_ID>``. Legacy unsuffixed ``dev-lakebase``
 # still works when forced via ``DAB_TARGET=dev-lakebase make deploy``

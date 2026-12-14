@@ -1197,6 +1197,20 @@ elif $IS_LAKEBASE; then
     fi
 fi
 
+# ── 12. Legacy MCP connection (Unity Catalog, on by default) ───────
+# When ONTOBRICKS_MCP_LEGACY=true (default), create/update a Unity Catalog HTTP
+# connection with is_mcp_connection=true (and no Unity Gateway MCP Service),
+# so the MCP server appears as a Legacy MCP connector in Databricks One
+# (/one/tools/connections). Set ONTOBRICKS_MCP_LEGACY=false to skip.
+if [[ "${ONTOBRICKS_MCP_LEGACY:-true}" =~ ^(true|TRUE|1|yes|YES)$ ]]; then
+    begin_step "Legacy MCP connection (Unity Catalog)"
+    if uv run --frozen python scripts/_internal/_mcp_legacy_connection.py; then
+        ok "legacy MCP connection ready"
+    else
+        warn "legacy MCP connection setup failed — re-run: ONTOBRICKS_MCP_LEGACY=true uv run --frozen python scripts/_internal/_mcp_legacy_connection.py"
+    fi
+fi
+
 echo ""
 echo "${_C_GRN}=== Done ===${_C_RST}"
 echo ""
