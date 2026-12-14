@@ -49,6 +49,7 @@
 - **Ready-made example context**: `example_customer` (an energy provider's customer journey, OWL and R2RML, graph not built) is created when the app starts or deploys, and `make install-example` creates its Delta tables and Unity Catalog functions and views.
 - **Lakebase Autoscaling**: synced tables go through the Postgres API, and a bare branch name resolves against its project.
 - **Safer mapping edits**: unmapping keeps hidden entities and relationships, and set-attribute literals are materialised on entities.
+- **Guided Publication Workflow**: the Draft stage shows a live readiness checklist with direct shortcuts to Ontology Studio, Prepare, Rules, and Context Backend (including graphless *No Backend* contexts), and the Consistency, Serve, External Contexts, and Access cards link straight to their settings.
 - **Dependency security floors**: raised for several Dependabot advisories (oauthlib, dnspython, opentelemetry-api, authlib and others).
 
 Full details are in the [documentation](docs/README.md#whats-new-in-0100).

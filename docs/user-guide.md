@@ -2046,9 +2046,9 @@ the URL (`?section=review&tab=objects`, `tab=audit`).
   **Publish** (builders/admins, once the quorum is met). "Review & sign off" loads the domain
   and opens its Validation workspace.
 - **Context → Governance → Publication** — the per-version review workspace:
-  - **Consistency checks** — a soft readiness summary (ontology valid, mapping complete,
-    warehouse configured, Knowledge Graph built) with a shortcut to the Cockpit.
-    These checks are advisory and never block publishing.
+  - **Lifecycle & Draft readiness checklist** — the three-stage diagram (**Draft → In Review → Published**) shows a live readiness checklist inside the **Draft** stage (`<progress>` counter + per-item status and direct links to Ontology Studio, Prepare / Mapping, Rules, and Context Backend). Graphless contexts (*No Backend*) skip mapping and graph-build prerequisites. Outside Draft, the checklist collapses into a compact summary while the **In Review** and **Published** stages show sign-off progress, published date, and active Serve target.
+  - **Consistency checks** — a soft readiness summary (ontology valid, mapping complete, warehouse configured, Knowledge Graph prepared) with live counts and direct **Edit / Fix** shortcuts to each configuration screen. These checks are advisory and never block publishing.
+  - **Context access & External Contexts** — show the current context's team/role assignments and linked external contexts (virtual entity sources) with direct **Manage** / **Edit** shortcuts.
   - **Your actions** — context-aware buttons in the page header, above the tabs: Submit for
     review, **Approve** / **Request changes** (with an optional comment for the audit trail),
     Publish, or Back to Draft. **Submit for review** and **Publish** are the filled primary

@@ -409,3 +409,59 @@ Test Results
 ------------
 - `uv run --frozen pytest -q -m "not scenario"`: 13979 passed, 336 skipped,
   9 deselected, 0 failed, 0 xfailed in 108.75s.
+
+================================================================================
+Documentation & Sphinx Sync (Plan #3): Publication Workflow Checklist & Sphinx API Cleanup
+================================================================================
+
+Context
+-------
+Final step of the repository-wide code review (Plan #3):
+- `docs/user-guide.md`, `docs/README.md`, and `README.md` needed updates for
+  the Publication Workflow Draft readiness checklist and actionable cards.
+- Building Sphinx via `ci/build_docs.sh` emitted 13 `autodoc` import warnings
+  for modules removed in v0.10.0 (`back.core.external.pitfalls`,
+  `GraphDBBackend`, `DeltaFlatStore`, SWRL/DecisionTable/Aggregate engines)
+  plus 20 warnings from untracked orphaned `docs/sphinx/guides/*.md` wrappers.
+
+Changes
+-------
+1. `docs/user-guide.md`:
+   - Documented the Lifecycle **Draft readiness checklist** (progress bar, live
+     counts, direct edit links, graphless *No Backend* support, collapsible
+     summary outside Draft) and enriched Consistency checks, External Contexts,
+     and Context access cards.
+2. `docs/README.md` & `README.md`:
+   - Added Publication Workflow Draft readiness checklist & actionable cards to
+     the 0.10.0 highlights.
+3. `docs/sphinx/index.rst` & `docs/sphinx/api/app.core.rst`:
+   - Removed stale toctree entries for removed `back.core.external` /
+     `back.core.external.pitfalls`.
+4. `docs/sphinx/api/app.core.graphdb.rst`:
+   - Replaced removed `GraphDBBackend` / `DeltaFlatStore` references with
+     `back.core.graphdb.interfaces.{GraphBackend,MaterializedGraphBackend}`,
+     `serve_config`, `ServePipeline`, and `delta.{MaterializedStore,ViewStore}`;
+     updated `docs/graphdb-integration.md` reference to `docs/backend.md`.
+5. `docs/sphinx/api/app.core.reasoning.rst`:
+   - Replaced removed SWRL, Decision Table, and Aggregate engines with the
+     v0.10.0 SHACL-AF and SPARQL 1.1 Update modules (`ReasoningResult`,
+     `ShaclRuleEngine`, `IfThenToShaclTranspiler`, `SPARQLRuleEngine`,
+     `SparqlConstructCompiler`, `SparqlUpdateCompiler`).
+6. Removed untracked stale Sphinx files (`docs/sphinx/api/app.core.external*.rst`
+   and 10 orphaned `docs/sphinx/guides/*.md` wrappers).
+
+Modified Files
+--------------
+- README.md
+- docs/README.md
+- docs/user-guide.md
+- docs/sphinx/index.rst
+- docs/sphinx/api/app.core.rst
+- docs/sphinx/api/app.core.graphdb.rst
+- docs/sphinx/api/app.core.reasoning.rst
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `bash ci/build_docs.sh`: built cleanly with 0 warnings and 0 errors.
+- `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py tests/units/front/test_help_center_jsonld.py tests/units/front/test_help_center_neo4j.py tests/units/architecture`: all passing.
