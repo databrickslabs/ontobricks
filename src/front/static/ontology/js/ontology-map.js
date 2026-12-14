@@ -293,7 +293,7 @@ function wireStudioViewControls() {
                     confirmText: 'Delete',
                     confirmClass: 'btn-danger',
                 })
-                : window.confirm(`Delete Business View "${viewName}"?`);
+                : false;
             if (!confirmed) return;
 
             try {

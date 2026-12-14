@@ -1730,7 +1730,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 confirmClass: 'btn-warning',
                 icon: 'exclamation-triangle',
             })
-            : Promise.resolve(window.confirm('Discard unsaved UI branding changes?')));
+            : Promise.resolve(false));
         if (!confirmed) return false;
         discardUIBrandingChanges();
         return true;
@@ -3162,26 +3162,42 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    function dropDeltaObject(fullName, kind) {
+    function _openDropConfirmModal(bodyHtml, fallbackMessage, onConfirm) {
         const modalEl = document.getElementById('lkDropConfirmModal');
         const bodyEl = document.getElementById('lkDropConfirmModalBody');
         const confirmBtn = document.getElementById('lkDropConfirmBtn');
         if (!modalEl || !bodyEl || !confirmBtn) {
-            if (window.confirm('Drop ' + kind + ' ' + fullName + '?')) {
-                _execDropDelta(fullName);
+            if (typeof showConfirmDialog === 'function') {
+                showConfirmDialog({
+                    title: 'Confirm drop',
+                    message: fallbackMessage,
+                    confirmText: 'Drop',
+                    confirmClass: 'btn-danger',
+                    icon: 'trash',
+                }).then(function (ok) {
+                    if (ok) onConfirm();
+                });
             }
             return;
         }
-        bodyEl.innerHTML = 'Drop <strong>' + escapeHtmlSettings(kind) + '</strong> <code>'
-            + escapeHtmlSettings(fullName) + '</code>?';
+        bodyEl.innerHTML = bodyHtml;
         const newBtn = confirmBtn.cloneNode(true);
         confirmBtn.parentNode.replaceChild(newBtn, confirmBtn);
         const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
         newBtn.addEventListener('click', function () {
             modal.hide();
-            _execDropDelta(fullName);
+            onConfirm();
         });
         modal.show();
+    }
+
+    function dropDeltaObject(fullName, kind) {
+        _openDropConfirmModal(
+            'Drop <strong>' + escapeHtmlSettings(kind) + '</strong> <code>'
+                + escapeHtmlSettings(fullName) + '</code>?',
+            'Drop ' + kind + ' ' + fullName + '?',
+            function () { _execDropDelta(fullName); }
+        );
     }
 
     async function _execDropAllDelta(items) {
@@ -3265,24 +3281,11 @@ document.addEventListener('DOMContentLoaded', function () {
             + '</strong> for <code>' + escapeHtmlSettings(label) + '</code>?'
             + '<ul class="mt-2 mb-0 ps-3">' + listHtml + '</ul>';
 
-        const modalEl = document.getElementById('lkDropConfirmModal');
-        const bodyEl = document.getElementById('lkDropConfirmModalBody');
-        const confirmBtn = document.getElementById('lkDropConfirmBtn');
-        if (!modalEl || !bodyEl || !confirmBtn) {
-            if (window.confirm('Drop all ' + count + ' objects for ' + label + '?')) {
-                _execDropAllDelta(items);
-            }
-            return;
-        }
-        bodyEl.innerHTML = bodyContent;
-        const newBtn = confirmBtn.cloneNode(true);
-        confirmBtn.parentNode.replaceChild(newBtn, confirmBtn);
-        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        newBtn.addEventListener('click', function () {
-            modal.hide();
-            _execDropAllDelta(items);
-        });
-        modal.show();
+        _openDropConfirmModal(
+            bodyContent,
+            'Drop all ' + count + ' objects for ' + label + '?',
+            function () { _execDropAllDelta(items); }
+        );
     }
 
     document.getElementById('btnLoadDeltaObjects')?.addEventListener('click', loadDeltaObjects);
@@ -3662,26 +3665,11 @@ document.addEventListener('DOMContentLoaded', function () {
     function dropLakebaseObject(kind, schema, name, database, branchPath) {
         const label = kind === 'schema' ? '"' + name + '"' : '"' + schema + '"."' + name + '"';
         const cascade = kind === 'schema' ? '<br><small class="text-muted">This will also drop all tables and views inside it (CASCADE).</small>' : '';
-        const modalEl = document.getElementById('lkDropConfirmModal');
-        const bodyEl  = document.getElementById('lkDropConfirmModalBody');
-        const confirmBtn = document.getElementById('lkDropConfirmBtn');
-        if (!modalEl || !bodyEl || !confirmBtn) {
-            // Fallback for contexts where the modal wasn't injected yet
-            if (window.confirm('Drop ' + kind + ' ' + label + (kind === 'schema' ? ' CASCADE?' : '?'))) {
-                _execDrop(kind, schema, name, database, branchPath);
-            }
-            return;
-        }
-        bodyEl.innerHTML = 'Drop <strong>' + kind + '</strong> <code>' + escapeHtmlSettings(label) + '</code>?' + cascade;
-        // Remove any previous listener to avoid stacking
-        const newBtn = confirmBtn.cloneNode(true);
-        confirmBtn.parentNode.replaceChild(newBtn, confirmBtn);
-        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        newBtn.addEventListener('click', function () {
-            modal.hide();
-            _execDrop(kind, schema, name, database, branchPath);
-        });
-        modal.show();
+        _openDropConfirmModal(
+            'Drop <strong>' + kind + '</strong> <code>' + escapeHtmlSettings(label) + '</code>?' + cascade,
+            'Drop ' + kind + ' ' + label + (kind === 'schema' ? ' CASCADE?' : '?'),
+            function () { _execDrop(kind, schema, name, database, branchPath); }
+        );
     }
 
     // ── Permissions tab ──────────────────────────────────────────────────────
@@ -3872,24 +3860,11 @@ document.addEventListener('DOMContentLoaded', function () {
             + '</strong> for simulation <code>' + escapeHtmlSettings(entry.id) + '</code>?'
             + '<ul class="mt-2 mb-0 ps-3">' + listHtml + '</ul>';
 
-        const modalEl = document.getElementById('lkDropConfirmModal');
-        const bodyEl = document.getElementById('lkDropConfirmModalBody');
-        const confirmBtn = document.getElementById('lkDropConfirmBtn');
-        if (!modalEl || !bodyEl || !confirmBtn) {
-            if (window.confirm('Drop ' + count + ' objects for simulation ' + entry.id + '?')) {
-                _execDropAll(items, schema, database, '', []);
-            }
-            return;
-        }
-        bodyEl.innerHTML = bodyContent;
-        const newBtn = confirmBtn.cloneNode(true);
-        confirmBtn.parentNode.replaceChild(newBtn, confirmBtn);
-        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        newBtn.addEventListener('click', function () {
-            modal.hide();
-            _execDropAll(items, schema, database, '', []);
-        });
-        modal.show();
+        _openDropConfirmModal(
+            bodyContent,
+            'Drop ' + count + ' objects for simulation ' + entry.id + '?',
+            function () { _execDropAll(items, schema, database, '', []); }
+        );
     }
 
     /** Drop all objects for a domain (views first, then tables, then UC/Lakeflow sync objects).
@@ -3931,26 +3906,11 @@ document.addEventListener('DOMContentLoaded', function () {
             + '</strong> for context <code>' + escapeHtmlSettings(domainKey) + '</code>?'
             + '<ul class="mt-2 mb-0 ps-3">' + listHtml + '</ul>';
 
-        const modalEl  = document.getElementById('lkDropConfirmModal');
-        const bodyEl   = document.getElementById('lkDropConfirmModalBody');
-        const confirmBtn = document.getElementById('lkDropConfirmBtn');
-
-        if (!modalEl || !bodyEl || !confirmBtn) {
-            if (window.confirm('Drop all ' + count + ' objects for context ' + domainKey + '?')) {
-                _execDropAll(items, schema, database, branchPath, ucItems);
-            }
-            return;
-        }
-
-        bodyEl.innerHTML = bodyContent;
-        const newBtn = confirmBtn.cloneNode(true);
-        confirmBtn.parentNode.replaceChild(newBtn, confirmBtn);
-        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        newBtn.addEventListener('click', function () {
-            modal.hide();
-            _execDropAll(items, schema, database, branchPath, ucItems);
-        });
-        modal.show();
+        _openDropConfirmModal(
+            bodyContent,
+            'Drop all ' + count + ' objects for context ' + domainKey + '?',
+            function () { _execDropAll(items, schema, database, branchPath, ucItems); }
+        );
     }
 
     /** Execute sequential drops: Postgres objects first, then UC/Lakeflow sync objects. */
@@ -4346,24 +4306,11 @@ document.addEventListener('DOMContentLoaded', function () {
             + escapeHtmlSettings(entry.base) + '</code>?'
             + '<ul class="mt-2 mb-0 ps-3">' + listHtml + '</ul>';
 
-        const modalEl = document.getElementById('lkDropConfirmModal');
-        const bodyEl = document.getElementById('lkDropConfirmModalBody');
-        const confirmBtn = document.getElementById('lkDropConfirmBtn');
-        if (!modalEl || !bodyEl || !confirmBtn) {
-            if (window.confirm('Drop all ' + count + ' analytics tables for ' + entry.base + '?')) {
-                _execDropAll([], '', '', '', ucItems);
-            }
-            return;
-        }
-        bodyEl.innerHTML = bodyContent;
-        const newBtn = confirmBtn.cloneNode(true);
-        confirmBtn.parentNode.replaceChild(newBtn, confirmBtn);
-        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        newBtn.addEventListener('click', function () {
-            modal.hide();
-            _execDropAll([], '', '', '', ucItems);
-        });
-        modal.show();
+        _openDropConfirmModal(
+            bodyContent,
+            'Drop all ' + count + ' analytics tables for ' + entry.base + '?',
+            function () { _execDropAll([], '', '', '', ucItems); }
+        );
     }
 
     /** Ask for confirmation, then DROP a Unity Catalog table or Lakeflow synced-table. */
@@ -4963,29 +4910,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function dropNeo4jLabel(label) {
         const g = _neo4jLabelRegistry[label] || { label: label, nodes: 0, edges: 0 };
-        const modalEl    = document.getElementById('lkDropConfirmModal');
-        const bodyEl     = document.getElementById('lkDropConfirmModalBody');
-        const confirmBtn = document.getElementById('lkDropConfirmBtn');
         const detail = '<br><small class="text-muted">Deletes all '
             + Number(g.nodes || 0).toLocaleString() + ' node(s), '
             + Number(g.edges || 0).toLocaleString() + ' relationship(s), the uniqueness '
             + 'constraint and the schema map.</small>';
-        if (!modalEl || !bodyEl || !confirmBtn) {
-            if (window.confirm('Drop graph "' + label + '"? This deletes all its nodes and relationships.')) {
-                _execDropNeo4jLabel(label);
-            }
-            return;
-        }
-        bodyEl.innerHTML = 'Drop graph <code>' + escapeHtmlSettings(label) + '</code>?' + detail;
-        // Replace the button to clear any previously-stacked listener.
-        const newBtn = confirmBtn.cloneNode(true);
-        confirmBtn.parentNode.replaceChild(newBtn, confirmBtn);
-        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        newBtn.addEventListener('click', function () {
-            modal.hide();
-            _execDropNeo4jLabel(label);
-        });
-        modal.show();
+        _openDropConfirmModal(
+            'Drop graph <code>' + escapeHtmlSettings(label) + '</code>?' + detail,
+            'Drop graph "' + label + '"? This deletes all its nodes and relationships.',
+            function () { _execDropNeo4jLabel(label); }
+        );
     }
 
     async function _execDropNeo4jLabel(label) {

@@ -4,7 +4,7 @@ Internal API -- Home / session / validation JSON endpoints.
 Moved from app/frontend/home/routes.py during the front/back split.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from api.routers.internal._guards import require
 from back.core.errors import ValidationError, InfrastructureError
 from back.objects.registry import ROLE_EDITOR
@@ -98,7 +98,7 @@ async def validate_detailed(
             domain, settings, warehouse_id=warehouse_id, parts=parts
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise ValidationError(str(exc)) from exc
 
 
 # ===========================================

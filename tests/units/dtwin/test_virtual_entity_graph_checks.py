@@ -61,14 +61,6 @@ class TestMatchOntologyClass:
     def test_unrelated_iri_matches_nothing(self):
         assert NodeContextService.match_ontology_class("http://elsewhere/Thing/1", [_reference()]) is None
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "Known gap: under the hierarchy IRI scope the source mints the root segment "
-            "(Person) for a subclass (Customer); the class lookup only knows the class "
-            "name, so the node of a virtual subclass resolves to no class and gets no bridge."
-        ),
-    )
     def test_virtual_subclass_iri_under_hierarchy_scope_matches_its_class(self):
         customer = _reference("Customer", segment="Person")
         matched = NodeContextService.match_ontology_class("http://src.org/onto/Person/42", [customer])

@@ -144,21 +144,16 @@ class NodeContextService:
                 return cls
 
         for cls in classes:
+            imp = cls.get("importedFrom") if isinstance(cls.get("importedFrom"), dict) else {}
+            seg, base = (imp.get("segment") or "").strip(), (imp.get("instance_base") or "").rstrip("/")
+            if seg and base and entity_uri.startswith(f"{base}/{seg}/"):
+                return cls
             tokens = {
-                t
-                for t in (
-                    extract_local_name(cls.get("uri") or ""),
-                    (cls.get("name") or "").strip(),
-                )
+                t for t in (extract_local_name(cls.get("uri") or ""), (cls.get("name") or "").strip(), "" if base else seg)
                 if t
             }
-            for token in tokens:
-                if (
-                    f"/{token}/" in entity_uri
-                    or f"#{token}/" in entity_uri
-                    or f"#{token}_" in entity_uri
-                ):
-                    return cls
+            if any(f"/{t}/" in entity_uri or f"#{t}/" in entity_uri or f"#{t}_" in entity_uri for t in tokens):
+                return cls
         return None
 
     @staticmethod

@@ -30,11 +30,16 @@
             loadMatrix();
         }
 
-        document.getElementById('btnRefreshTeams')?.addEventListener('click', () => {
-            if (dirty.size > 0 && !confirm(
-                'You have unsaved changes. Reload and discard them?'
-            )) {
-                return;
+        document.getElementById('btnRefreshTeams')?.addEventListener('click', async () => {
+            if (dirty.size > 0) {
+                const confirmed = await showConfirmDialog({
+                    title: 'Discard unsaved changes?',
+                    message: 'You have unsaved changes. Reload and discard them?',
+                    confirmText: 'Discard',
+                    confirmClass: 'btn-warning',
+                    icon: 'exclamation-triangle',
+                });
+                if (!confirmed) return;
             }
             matrixLoaded = false;
             loadMatrix();

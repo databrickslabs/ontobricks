@@ -1409,6 +1409,40 @@ class DomainSession:
         # version leakage.
         self._data["generate_draft"] = None
 
+    def _apply_version_payload(
+        self, version_data: Dict[str, Any], empty: Dict[str, Any]
+    ) -> None:
+        """Apply ontology, assignment, layout and metadata from a version document."""
+        if "ontology" in version_data:
+            merged_ont = {**empty["ontology"], **version_data["ontology"]}
+            # Migrate old single-list format that has no expressions key
+            if "expressions" not in version_data.get("ontology", {}):
+                ax, ex = _split_axioms_expressions(merged_ont.get("axioms", []))
+                merged_ont["axioms"] = ax
+                merged_ont["expressions"] = ex
+            self._data["ontology"] = merged_ont
+
+        if "assignment" in version_data or "mapping" in version_data:
+            # Import mapping but strip out r2rml_output (it's regenerated)
+            ad = version_data.get("assignment") or version_data.get("mapping", {})
+            self._data["assignment"] = {
+                "entities": ad.get(
+                    "entities", ad.get("data_source_mappings", [])
+                ),
+                "relationships": ad.get(
+                    "relationships", ad.get("relationship_mappings", [])
+                ),
+                "r2rml_output": "",  # Always empty - R2RML is regenerated
+            }
+
+        if "design_layout" in version_data:
+            self._data["design_layout"] = version_data["design_layout"]
+
+        if "metadata" in version_data:
+            self._data["domain"]["metadata"] = version_data["metadata"]
+        else:
+            self._data["domain"]["metadata"] = {}
+
     def import_from_file(self, data: Dict[str, Any], version: str = None):
         """Import domain data from loaded file.
 
@@ -1449,85 +1483,23 @@ class DomainSession:
                     versions, requested=version
                 )
                 self.current_version = selected_version
-
-                if "ontology" in version_data:
-                    merged_ont = {**empty["ontology"], **version_data["ontology"]}
-                    # Migrate old single-list format that has no expressions key
-                    if "expressions" not in version_data.get("ontology", {}):
-                        ax, ex = _split_axioms_expressions(merged_ont.get("axioms", []))
-                        merged_ont["axioms"] = ax
-                        merged_ont["expressions"] = ex
-                    self._data["ontology"] = merged_ont
-
-                if "assignment" in version_data or "mapping" in version_data:
-                    # Import mapping but strip out r2rml_output (it's regenerated)
-                    ad = version_data.get("assignment") or version_data.get(
-                        "mapping", {}
-                    )
-                    self._data["assignment"] = {
-                        "entities": ad.get(
-                            "entities", ad.get("data_source_mappings", [])
-                        ),
-                        "relationships": ad.get(
-                            "relationships", ad.get("relationship_mappings", [])
-                        ),
-                        "r2rml_output": "",  # Always empty - R2RML is regenerated
-                    }
-
-                if "design_layout" in version_data:
-                    self._data["design_layout"] = version_data["design_layout"]
-
-                # Import metadata (Unity Catalog metadata)
-                if "metadata" in version_data:
-                    self._data["domain"]["metadata"] = version_data["metadata"]
-                else:
-                    self._data["domain"]["metadata"] = {}
+                self._apply_version_payload(version_data, empty)
         else:
-            # Legacy flat format
-            # Handle version from info (old format had version in info)
+            # Legacy flat format (old format had version in info)
             if "info" in data and "version" in data["info"]:
                 self._data["domain"]["current_version"] = data["info"]["version"]
 
-            if "ontology" in data:
-                merged_ont = {**empty["ontology"], **data["ontology"]}
-                if "expressions" not in data.get("ontology", {}):
-                    ax, ex = _split_axioms_expressions(merged_ont.get("axioms", []))
-                    merged_ont["axioms"] = ax
-                    merged_ont["expressions"] = ex
-                self._data["ontology"] = merged_ont
+            self._apply_version_payload(data, empty)
 
             # Handle very old files where constraints/if_then_rules/axioms are at top level
             if "constraints" in data and "constraints" not in data.get("ontology", {}):
                 self._data["ontology"]["constraints"] = data["constraints"]
-
             if "if_then_rules" in data and "if_then_rules" not in data.get("ontology", {}):
                 self._data["ontology"]["if_then_rules"] = data["if_then_rules"]
-
             if "axioms" in data and "axioms" not in data.get("ontology", {}):
-                all_ax = data["axioms"]
-                ax, ex = _split_axioms_expressions(all_ax)
+                ax, ex = _split_axioms_expressions(data["axioms"])
                 self._data["ontology"]["axioms"] = ax
                 self._data["ontology"]["expressions"] = ex
-
-            if "assignment" in data or "mapping" in data:
-                # Import mapping but strip out r2rml_output (it's regenerated)
-                ad = data.get("assignment") or data.get("mapping", {})
-                self._data["assignment"] = {
-                    "entities": ad.get("entities", ad.get("data_source_mappings", [])),
-                    "relationships": ad.get(
-                        "relationships", ad.get("relationship_mappings", [])
-                    ),
-                    "r2rml_output": "",  # Always empty - R2RML is regenerated
-                }
-
-            if "design_layout" in data:
-                self._data["design_layout"] = data["design_layout"]
-
-            # Import metadata (Unity Catalog metadata) from legacy format
-            if "metadata" in data:
-                self._data["domain"]["metadata"] = data["metadata"]
-            else:
-                self._data["domain"]["metadata"] = {}
 
         # Strip any persisted delta from legacy files — it is now derived
         self._data["domain"]["triplestore"].pop("delta", None)

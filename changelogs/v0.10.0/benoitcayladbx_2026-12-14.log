@@ -267,3 +267,91 @@ Test Results
 ------------
 - `uv run --frozen pytest -q -m "not scenario"`: 13978 passed, 336 skipped,
   9 deselected, 1 xfailed in 108.16s.
+
+
+================================================================================
+Code review cleanups: remove native confirm(), bare HTTPException, and import duplication
+================================================================================
+
+Context
+-------
+Following the global code review on 0.10.0, apply the low-risk rule-compliance
+and deduplication fixes: eliminate all remaining native `confirm()` popups
+(`.cursor/11-frontend-design.mdc`), replace the last bare `HTTPException` in
+internal routers with `ValidationError` (`src/.coding_rules.md §4`), and
+extract the duplicated version-payload import logic in `DomainSession`.
+
+Changes
+-------
+1. `src/front/static/config/js/settings.js`:
+   - Extracted `_openDropConfirmModal()` to deduplicate the 7 identical
+     Lakebase / Delta / Neo4j drop confirmation modals and replaced all
+     `window.confirm()` fallbacks with `showConfirmDialog()` (Fowler Extract
+     Function; complies with `.cursor/11-frontend-design.mdc`).
+2. `src/front/static/query/js/query-cohorts.js`,
+   `src/front/static/registry/js/registry-teams.js`,
+   `src/front/static/ontology/js/ontology-map.js`:
+   - Replaced native `confirm()` / `window.confirm()` calls with
+     `await showConfirmDialog(...)`.
+3. `src/api/routers/internal/home.py`:
+   - Replaced bare `raise HTTPException(status_code=400, ...)` with
+     `raise ValidationError(...)` and dropped unused `HTTPException` import.
+4. `src/back/objects/session/DomainSession.py`:
+   - Extracted `_apply_version_payload()` to remove duplicated ontology,
+     assignment, layout, and metadata import code between the versioned and
+     legacy-flat branches of `import_from_file()` (Fowler Extract Method).
+5. `tests/units/architecture/baseline.json`:
+   - Ratcheted baseline (`DomainSession.import_from_file` removed from
+     `oversized_functions` and class LOC budgets tightened).
+
+Modified Files
+--------------
+- src/front/static/config/js/settings.js
+- src/front/static/query/js/query-cohorts.js
+- src/front/static/registry/js/registry-teams.js
+- src/front/static/ontology/js/ontology-map.js
+- src/api/routers/internal/home.py
+- src/back/objects/session/DomainSession.py
+- tests/units/architecture/baseline.json
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed in 4.04s.
+- `uv run --frozen pytest -q -m "not scenario"`: 13978 passed, 336 skipped,
+  9 deselected, 1 xfailed in 115.23s.
+
+
+================================================================================
+Fix virtual subclass IRI matching under hierarchy scope (resolve last xfail)
+================================================================================
+
+Context
+-------
+`tests/units/dtwin/test_virtual_entity_graph_checks.py` had a single remaining
+`xfail`: under the `hierarchy` IRI scope, a virtual subclass (e.g. `Customer`)
+mints instance IRIs using its root class segment (`Person`), stored in
+`importedFrom.segment` / `importedFrom.instance_base`. `NodeContextService.match_ontology_class()`
+only matched the class's own URI/name, so virtual subclass nodes resolved to no
+class.
+
+Changes
+-------
+1. `src/back/objects/digitaltwin/node/NodeContextService.py`:
+   - Updated `match_ontology_class()` to match `importedFrom.instance_base` +
+     `importedFrom.segment` (or `importedFrom.segment` as a path token when
+     `instance_base` is absent) after exact class-URI prefix checks.
+2. `tests/units/dtwin/test_virtual_entity_graph_checks.py`:
+   - Removed `@pytest.mark.xfail(strict=True, ...)` from
+     `test_virtual_subclass_iri_under_hierarchy_scope_matches_its_class`.
+
+Modified Files
+--------------
+- src/back/objects/digitaltwin/node/NodeContextService.py
+- tests/units/dtwin/test_virtual_entity_graph_checks.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13979 passed, 336 skipped,
+  9 deselected, 0 failed, 0 xfailed in 111.31s.

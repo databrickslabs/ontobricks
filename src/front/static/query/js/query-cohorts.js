@@ -1324,7 +1324,14 @@ const CohortModule = {
     },
 
     async deleteRule(rule_id) {
-        if (!confirm('Delete this rule?')) return;
+        const confirmed = await showConfirmDialog({
+            title: 'Delete cohort rule',
+            message: 'Delete this rule?',
+            confirmText: 'Delete',
+            confirmClass: 'btn-danger',
+            icon: 'trash',
+        });
+        if (!confirmed) return;
         this._setStatus('');
         try {
             const r = await fetch(`/dtwin/cohorts/rules/${encodeURIComponent(rule_id)}`, {
