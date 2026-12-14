@@ -643,3 +643,28 @@ Test Results
 
 
 
+================================================================================
+CONTRIBUTORS: Add Ashish Sinha (community contributor)
+================================================================================
+
+Context
+-------
+Ashish Sinha (@ashishsinha1602) is the author of the open PR #355, which
+implements part (b) "Detection at scale" of issue #173 (bounded and paged
+Stage-1 detection for wide tables, many tables and large documents). He was
+not yet listed in CONTRIBUTORS.md. Added on maintainer request.
+
+Changes
+-------
+1. `CONTRIBUTORS.md`:
+   - Added Ashish Sinha (@ashishsinha1602) to "Community Contributors" with a
+     short contribution summary linking #173 and #355.
+
+Modified Files
+--------------
+- CONTRIBUTORS.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- Not run: documentation-only change (no code touched).
