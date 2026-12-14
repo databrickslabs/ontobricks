@@ -13,14 +13,10 @@ def _read(relative: str) -> str:
     return (REPO_ROOT / relative).read_text(encoding="utf-8")
 
 
-def test_shared_purge_button_is_in_reasoning_and_cohorts():
+def test_shared_purge_button_is_in_cohorts_and_omitted_from_reasoning():
     include = '{% include "partials/dtwin/_purge_inferences_button.html" %}'
-    paths = [
-        "src/front/templates/partials/dtwin/_query_reasoning.html",
-        "src/front/templates/partials/ontology/_ontology_cohorts.html",
-    ]
-    for path in paths:
-        assert include in _read(path)
+    assert include in _read("src/front/templates/partials/ontology/_ontology_cohorts.html")
+    assert include not in _read("src/front/templates/partials/dtwin/_query_reasoning.html")
 
 
 def test_build_purge_lives_in_header_kebab_not_inferred_tab():

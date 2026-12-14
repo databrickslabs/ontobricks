@@ -390,7 +390,7 @@ const ReasoningModule = {
                 ? 'ob-cell-truncate text-muted text-decoration-line-through'
                 : 'ob-cell-truncate';
             const status = t._removed
-                ? '<span class="ob-run-status is-failed" title="Hidden from the graph on Materialise"><i class="bi bi-dash-circle-fill" aria-hidden="true"></i>Removed</span>'
+                ? '<span class="ob-run-status is-failed" title="Hidden from the graph when adding overrides"><i class="bi bi-dash-circle-fill" aria-hidden="true"></i>Removed</span>'
                 : '<span class="ob-run-status is-success"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i>Inferred</span>';
             tr.innerHTML =
                 `<td class="${cell}" title="${this._esc(t.subject)}">${this._esc(this._localName(t.subject))}</td>` +
@@ -543,7 +543,7 @@ const ReasoningModule = {
         const btn = document.getElementById('runMaterializeBtn');
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-database-add me-1"></i>Materialise';
+            btn.innerHTML = '<i class="bi bi-database-add me-1"></i>Add overrides';
         }
     },
 
@@ -552,7 +552,7 @@ const ReasoningModule = {
                 && !window.OB.canRefreshGraph()) {
             if (typeof showNotification === 'function')
                 showNotification(
-                    'Materialise is unavailable — builder access and an unlocked context are required.',
+                    'Add overrides is unavailable — builder access and an unlocked context are required.',
                     'warning'
                 );
             return;
@@ -581,7 +581,7 @@ const ReasoningModule = {
         const btn = document.getElementById('runMaterializeBtn');
         const area = document.getElementById('materializeResultArea');
         btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Materialising…';
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Adding overrides…';
 
         try {
             const resp = await fetch('/dtwin/reasoning/materialize', {
@@ -630,9 +630,9 @@ const ReasoningModule = {
                 area.classList.remove('d-none');
             }
             if (typeof showNotification === 'function')
-                showNotification('Materialisation completed!', 'success');
+                showNotification('Overrides added!', 'success');
             btn.disabled = true;
-            btn.innerHTML = '<i class="bi bi-check-circle me-1"></i>Materialised';
+            btn.innerHTML = '<i class="bi bi-check-circle me-1"></i>Overrides added';
 
             if (graphChecked && (data.materialize_graph_count > 0 || hidden > 0)) {
                 if (typeof SigmaGraph !== 'undefined' && typeof SigmaGraph.refreshCurrentExpansion === 'function') {
@@ -658,7 +658,7 @@ const ReasoningModule = {
                 showNotification('Materialisation request failed.', 'error');
         }
         btn.disabled = false;
-        btn.innerHTML = '<i class="bi bi-database-add me-1"></i>Materialise';
+        btn.innerHTML = '<i class="bi bi-database-add me-1"></i>Add overrides';
     },
 
     // ── Progress helpers ─────────────────────────────────────────

@@ -32,9 +32,10 @@ def test_run_button_is_primary_and_labelled_run():
     assert '<i class="bi bi-play-fill me-1"></i> Run' in REASONING_HTML
 
 
-def test_run_button_is_left_of_discussion_button_and_after_purge():
+def test_run_button_is_left_of_discussion_button_and_purge_is_omitted():
     actions = _header_actions()
-    purge_pos = actions.index("_purge_inferences_button.html")
+    assert "_purge_inferences_button.html" not in actions
     run_pos = actions.index('id="runReasoningBtn"')
     discuss_pos = actions.index("onto-discuss-btn")
-    assert purge_pos < run_pos < discuss_pos
+    assert run_pos < discuss_pos
+    assert "Add overrides" in REASONING_HTML
