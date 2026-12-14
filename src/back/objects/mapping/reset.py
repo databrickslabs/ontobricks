@@ -63,7 +63,7 @@ def reset_mappings(domain: Any, keep_exclusions: bool = False) -> None:
         entities, relationships = [], []
     assignment["entities"] = entities
     assignment["relationships"] = relationships
-    assignment["r2rml_output"] = ""
+    assignment.pop("r2rml_output", None)
     domain.clear_generated_content()
     domain.record_change(
         "mapping_reset",

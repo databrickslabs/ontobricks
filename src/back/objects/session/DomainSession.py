@@ -783,7 +783,7 @@ class DomainSession:
         gen["r2rml"] = ""
         # Clear R2RML output in mapping (legacy location)
         if "assignment" in self._data:
-            self._data["assignment"]["r2rml_output"] = ""
+            self._data["assignment"].pop("r2rml_output", None)
 
     def get_session_status(self) -> Dict[str, Any]:
         """Return a summary dict of session state for navbar indicators."""
@@ -1252,10 +1252,8 @@ class DomainSession:
     def set_r2rml(self, content: str):
         """Set R2RML output (runtime-only, not persisted)."""
         self.generated["r2rml"] = content
-        # Also set in mapping data for backwards compatibility
-        if "assignment" not in self._data:
-            self._data["assignment"] = {}
-        self._data["assignment"]["r2rml_output"] = content
+        if "assignment" in self._data:
+            self._data["assignment"].pop("r2rml_output", None)
 
     def is_ontology_valid(self) -> bool:
         """Check if ontology has required data."""
@@ -1423,7 +1421,7 @@ class DomainSession:
             self._data["ontology"] = merged_ont
 
         if "assignment" in version_data or "mapping" in version_data:
-            # Import mapping but strip out r2rml_output (it's regenerated)
+            # Import mapping without r2rml_output (R2RML is regenerated on demand)
             ad = version_data.get("assignment") or version_data.get("mapping", {})
             self._data["assignment"] = {
                 "entities": ad.get(
@@ -1432,7 +1430,6 @@ class DomainSession:
                 "relationships": ad.get(
                     "relationships", ad.get("relationship_mappings", [])
                 ),
-                "r2rml_output": "",  # Always empty - R2RML is regenerated
             }
 
         if "design_layout" in version_data:

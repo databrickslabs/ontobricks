@@ -867,9 +867,6 @@ class Mapping:
         domain.assignment["relationships"] = mapping_config.get(
             "relationships", mapping_config.get("relationship_mappings", [])
         )
-        if mapping_config.get("r2rml_output"):
-            domain.assignment["r2rml_output"] = mapping_config["r2rml_output"]
-
         domain.clear_generated_content()
         self._record_mapping_diff(
             old_entities,
@@ -979,7 +976,7 @@ class Mapping:
 
         domain.assignment["entities"] = entity_mappings
         domain.assignment["relationships"] = relationship_mappings
-        domain.assignment["r2rml_output"] = r2rml_content
+        domain.set_r2rml(r2rml_content)
         domain.save()
 
         return {

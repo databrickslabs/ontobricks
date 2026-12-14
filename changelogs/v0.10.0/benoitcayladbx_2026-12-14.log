@@ -355,3 +355,57 @@ Test Results
 ------------
 - `uv run --frozen pytest -q -m "not scenario"`: 13979 passed, 336 skipped,
   9 deselected, 0 failed, 0 xfailed in 111.31s.
+
+================================================================================
+Code Review Cleanup (Plan #2): Remove assignment.r2rml_output Dual-Write & Deduplicate edit-lock escapeHtml
+================================================================================
+
+Context
+-------
+Following the repository-wide code review (Plan #2):
+- `DomainSession` and `Mapping` still wrote R2RML output into the legacy
+  `assignment["r2rml_output"]` key in addition to runtime-only
+  `self.generated["r2rml"]`, even though `save()` strips `r2rml_output` and
+  `Mapping.import_mapping()` immediately wiped it via `clear_generated_content()`.
+- `src/front/static/global/js/edit-lock.js` defined a private copy of
+  `escapeHtml()` even though `utils.js` (which exposes global `escapeHtml`)
+  loads earlier in `base.html`.
+- `autofix_apply.py` and `EditLockService.py` status dicts were reviewed and
+  kept intentionally as structured return payloads (batch apply result and
+  lock heartbeat state) covered by explicit contract tests.
+
+Changes
+-------
+1. `src/back/objects/session/DomainSession.py`:
+   - Removed the dual-write to `self._data["assignment"]["r2rml_output"]` in
+     `set_r2rml()`, popping any legacy key instead.
+   - Updated `clear_generated_content()` to pop `r2rml_output` from
+     `assignment` rather than writing an empty string, and removed the empty
+     `"r2rml_output": ""` entry in `_apply_version_payload()`.
+2. `src/back/objects/mapping/Mapping.py`:
+   - Removed the dead `r2rml_output` assignment right before
+     `clear_generated_content()` in `import_mapping()`.
+   - Switched R2RML import in `import_r2rml()` from writing
+     `domain.assignment["r2rml_output"]` directly to `domain.set_r2rml()`.
+3. `src/back/objects/mapping/reset.py`:
+   - Popped legacy `r2rml_output` from `assignment` instead of writing `""`.
+4. `src/front/static/global/js/edit-lock.js`:
+   - Removed the duplicate private `escapeHtml()` helper; now uses global
+     `escapeHtml` from `utils.js`.
+5. `tests/units/mapping/test_mapping_reset_keeps_exclusions.py`:
+   - Updated two reset assertions from `domain.assignment["r2rml_output"] == ""`
+     to `"r2rml_output" not in domain.assignment`.
+
+Modified Files
+--------------
+- src/back/objects/session/DomainSession.py
+- src/back/objects/mapping/Mapping.py
+- src/back/objects/mapping/reset.py
+- src/front/static/global/js/edit-lock.js
+- tests/units/mapping/test_mapping_reset_keeps_exclusions.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13979 passed, 336 skipped,
+  9 deselected, 0 failed, 0 xfailed in 108.75s.

@@ -113,7 +113,7 @@ class TestResetKeepsExclusions:
 
         Mapping(domain).reset_mapping(keep_exclusions=True)
 
-        assert domain.assignment["r2rml_output"] == ""
+        assert "r2rml_output" not in domain.assignment
         domain.clear_generated_content.assert_called_once()
         domain.record_change.assert_called_once()
         domain.save.assert_called_once()
@@ -139,7 +139,7 @@ class TestResetDefaultIsUnchanged:
 
         assert domain.assignment["entities"] == []
         assert domain.assignment["relationships"] == []
-        assert domain.assignment["r2rml_output"] == ""
+        assert "r2rml_output" not in domain.assignment
 
 
 class TestEndpointsExposeTheFlag:
