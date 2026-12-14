@@ -249,6 +249,13 @@ async function loadDatabricksBuildInfo() {
         _applyDbxStorageKind(isViewMode);
 
         const r = data.readiness || {};
+        const ch = data.changes || {};
+        const rebuildWarning = document.getElementById('dbxBuildRebuildWarning');
+        if (rebuildWarning) {
+            const showWarning = !!(ch.needs_rebuild || r.ontology_changed || r.assignment_changed);
+            rebuildWarning.classList.toggle('d-none', !showWarning);
+            rebuildWarning.classList.toggle('d-flex', showWarning);
+        }
         dbxBuildReady = !!r.mapping_valid;
         const readinessCard = document.getElementById('dbxBuildReadinessCard');
         if (readinessCard) {
@@ -532,6 +539,11 @@ function _finishDbxBuild(task) {
     // The shared graph status (query-sync.js) gates every KG sub-page. Re-probe
     // it so Explorer / Query unlock without a page reload.
     if (typeof checkTripleStoreStatus === 'function') checkTripleStoreStatus(true);
+    const rebuildWarning = document.getElementById('dbxBuildRebuildWarning');
+    if (rebuildWarning) {
+        rebuildWarning.classList.add('d-none');
+        rebuildWarning.classList.remove('d-flex');
+    }
 
     const triples = task.result && task.result.triple_count;
     const msg = task.message || 'Prepare completed';

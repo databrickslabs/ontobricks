@@ -1767,6 +1767,9 @@ async def databricks_build_info(
         builder = GraphDBFactory.get_builder(domain, settings, engine="delta")
         probe = GraphDBFactory.get_health_probe(domain, settings, engine="delta")
         data_status = probe.probe_status(data_table) if data_table else {}
+        last_update = domain.last_update
+        last_build = domain.last_build
+        needs_rebuild = bool(last_update and last_build and last_update > last_build)
         return {
             "success": True,
             "triple_store_backend": backend,
@@ -1779,6 +1782,7 @@ async def databricks_build_info(
             "overrides_table": builder.overrides_fqn(),
             "inferred_table": builder.overrides_fqn(),  # legacy key, same table
             "triplestore_status": data_status,
+            "changes": {"needs_rebuild": needs_rebuild},
         }
 
     # Blocking registry / Databricks I/O: run off the event loop.

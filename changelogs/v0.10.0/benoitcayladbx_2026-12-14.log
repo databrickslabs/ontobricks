@@ -601,4 +601,45 @@ Test Results
 - `uv run --frozen pytest -q -m "not scenario"`: 13983 passed, 336 skipped,
   9 deselected, 0 failed in 117.65s.
 
+================================================================================
+Prepare Page: Show Stale Model/Mapping Warning Banner
+================================================================================
+
+Context
+-------
+`/domain/?section=review&tab=workflow` warned "Model or mapping changed since
+the last prepare." when `needs_rebuild` was set, while the Lakehouse Prepare
+panel on `/dtwin/?section=sync&tab=build` did not display this warning because
+`/dtwin/databricks-build/info` did not return `changes.needs_rebuild` and
+`_query_databricks_build.html` lacked the warning banner.
+
+Changes
+-------
+1. `src/api/routers/internal/dtwin.py`:
+   - Added `changes.needs_rebuild` (`last_update > last_build`) to
+     `GET /dtwin/databricks-build/info`.
+2. `src/front/templates/partials/dtwin/_query_databricks_build.html`:
+   - Added `#dbxBuildRebuildWarning` alert banner ("Model or mapping changed
+     since the last prepare. ... Click Prepare to refresh it...").
+3. `src/front/static/query/js/query-databricks-build.js`:
+   - Toggled `#dbxBuildRebuildWarning` in `loadDatabricksBuildInfo()` from
+     `changes.needs_rebuild || readiness.ontology_changed || readiness.assignment_changed`
+     and hid it on successful Prepare completion.
+4. `src/front/templates/partials/dtwin/_query_sync.html`:
+   - Aligned `#syncRebuildWarning` copy to the same Prepare wording.
+
+Modified Files
+--------------
+- src/api/routers/internal/dtwin.py
+- src/front/templates/partials/dtwin/_query_databricks_build.html
+- src/front/static/query/js/query-databricks-build.js
+- src/front/templates/partials/dtwin/_query_sync.html
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13983 passed, 336 skipped,
+  9 deselected, 0 failed in 116.86s.
+
+
 
