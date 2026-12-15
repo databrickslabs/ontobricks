@@ -537,19 +537,21 @@ class ReviewService:
         )
 
     test_serve_target = staticmethod(ServePublication.test_target)
+    serve_refresh_plan = staticmethod(ServePublication.refresh_plan)
     update_serve_rules = staticmethod(ServePublication.update_serve_rules_action)
 
     @staticmethod
     def refresh_serve(
         request, session_mgr: SessionManager, settings, folder: str, version: str,
         *, user_role: str, user_domain_role: str, business_rules: Optional[Dict[str, Any]] = None,
+        sync_refresh: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Re-serve a PUBLISHED version from its current Lakehouse graph."""
         svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
         return ServePublication.refresh(
             request, session_mgr, settings, svc, info, folder, version,
             user_role=user_role, user_domain_role=user_domain_role,
-            data=data, business_rules=business_rules,
+            data=data, business_rules=business_rules, sync_refresh=sync_refresh,
         )
 
     @staticmethod

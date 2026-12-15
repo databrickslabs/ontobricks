@@ -360,6 +360,26 @@ def ensure_virtual_placeholder(client: Any, virtual_fqn: str) -> None:
     run_sql(client, build_virtual_placeholder_sql(virtual_fqn, replace=False))
 
 
+def _served_select(data_fqn: str) -> str:
+    """Rows of the ``…_served`` pivot: one per distinct mapped triple."""
+    return (
+        "SELECT DISTINCT g.subject, g.predicate, g.object, "
+        "sha2(CAST(g.object AS STRING), 256) AS object_hash, "
+        f"{_lit(SERVED_ORIGIN_ASSERTED)} AS origin "
+        f"FROM {data_fqn} g"
+    )
+
+
+_SERVED_DDL = (
+    "USING DELTA CLUSTER BY (predicate, subject) "
+    "TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true')"
+)
+
+# Key of a served row: the Lakeflow synced-table primary key. ``object`` and
+# ``origin`` follow from it, so a matched row never needs an UPDATE.
+_SERVED_KEY = ("subject", "predicate", "object_hash")
+
+
 def build_served_ctas_sql(data_fqn: str, served_fqn: str) -> str:
     """Spark SQL for the ``…_served`` pivot TABLE projected to Lakebase / Neo4j.
 
@@ -376,15 +396,28 @@ def build_served_ctas_sql(data_fqn: str, served_fqn: str) -> str:
     """
     validate_table_name(data_fqn)
     validate_table_name(served_fqn)
-    return (
-        f"CREATE OR REPLACE TABLE {served_fqn} USING DELTA "
-        "CLUSTER BY (predicate, subject) "
-        "TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true') "
-        "AS SELECT DISTINCT g.subject, g.predicate, g.object, "
-        "sha2(CAST(g.object AS STRING), 256) AS object_hash, "
-        f"{_lit(SERVED_ORIGIN_ASSERTED)} AS origin "
-        f"FROM {data_fqn} g"
-    )
+    return f"CREATE OR REPLACE TABLE {served_fqn} {_SERVED_DDL} AS {_served_select(data_fqn)}"
+
+
+def build_served_merge_sqls(data_fqn: str, served_fqn: str) -> list[str]:
+    """Spark SQL that updates the ``…_served`` pivot in place.
+
+    The first statement creates an empty pivot with the CTAS schema when it is
+    missing; the MERGE then inserts the new triples and deletes the vanished
+    ones, leaving unchanged rows untouched. Its Change Data Feed therefore
+    holds only the real changes, which an incremental (``triggered``) Lakeflow
+    synced table applies without recopying the table.
+    """
+    validate_table_name(data_fqn)
+    validate_table_name(served_fqn)
+    on = " AND ".join(f"t.{c} <=> s.{c}" for c in _SERVED_KEY)
+    return [
+        f"CREATE TABLE IF NOT EXISTS {served_fqn} {_SERVED_DDL} "
+        f"AS {_served_select(data_fqn)} WHERE 1 = 0",
+        f"MERGE INTO {served_fqn} AS t USING ({_served_select(data_fqn)}) AS s "
+        f"ON {on} WHEN NOT MATCHED THEN INSERT * "
+        "WHEN NOT MATCHED BY SOURCE THEN DELETE",
+    ]
 
 
 def _lit(value: str) -> str:
@@ -657,20 +690,25 @@ def ensure_graph_view(
 
 
 def materialize_served(
-    client: Any, data_fqn: str, served_fqn: str
+    client: Any, data_fqn: str, served_fqn: str, *, merge: bool = False
 ) -> None:
-    """Replace *served_fqn* with this context's mapped triples only.
+    """Refresh *served_fqn* with this context's mapped triples only.
 
-    Overrides and virtual entities' data are excluded (see
-    :func:`build_served_ctas_sql`).
+    ``merge=False`` replaces the table (CTAS); ``merge=True`` MERGEs into it so
+    its change feed lists only the changed rows. Overrides and virtual
+    entities' data are excluded either way (see :func:`build_served_ctas_sql`).
     """
-    sql = build_served_ctas_sql(data_fqn, served_fqn)
     logger.info(
-        "Materializing served pivot: %s (data=%s)",
+        "Materializing served pivot: %s (data=%s, merge=%s)",
         served_fqn,
         data_fqn,
+        merge,
     )
-    run_sql(client, sql)
+    if not merge:
+        run_sql(client, build_served_ctas_sql(data_fqn, served_fqn))
+        return
+    for sql in build_served_merge_sqls(data_fqn, served_fqn):
+        run_sql(client, sql)
 
 
 def ensure_asserted_view(

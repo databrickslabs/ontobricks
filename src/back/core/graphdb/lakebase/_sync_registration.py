@@ -16,11 +16,11 @@ def _norm_name(name: Any) -> str:
     return str(name or "").replace("`", "").strip().lower()
 
 
-_FIELDS = ("source_table_full_name", "primary_key_columns")
+_FIELDS = ("source_table_full_name", "primary_key_columns", "scheduling_policy")
 
 
 def _spec_fields(synced: Any) -> Dict[str, Any]:
-    """``source_table_full_name`` / ``primary_key_columns`` of a synced table.
+    """Source, primary key and scheduling policy of a synced table.
 
     Accepts what the manager can hold: an SDK dataclass (``spec``), or the REST
     response as a dict / attribute wrapper, which reports them flat under
@@ -46,15 +46,20 @@ def registration_is_stale(
     synced: Any,
     source_table_full_name: str,
     primary_key_columns: Optional[Iterable[str]],
+    sync_mode: str = "",
 ) -> bool:
-    """True when *synced* is registered against another source or primary key.
+    """True when *synced* is registered against another source, key or schedule.
 
-    A synced table is bound to its source at creation; reusing one that points
-    at an older relation (e.g. a build view from before the ``…_served`` pivot)
-    makes every sync fail. Unknown values (a spec the API did not return) are
-    never reported as stale.
+    A synced table is bound to its source and scheduling policy at creation;
+    reusing one that points at an older relation (e.g. a build view from before
+    the ``…_served`` pivot) makes every sync fail, and one made for the other
+    ``sync_mode`` (snapshot / triggered) keeps refreshing the old way. Unknown
+    values (a spec the API did not return) are never reported as stale.
     """
     spec = _spec_fields(synced)
+    policy = getattr(spec.get("scheduling_policy"), "value", spec.get("scheduling_policy"))
+    if sync_mode and isinstance(policy, str) and policy.upper() != sync_mode.upper():
+        return True
     source = spec.get("source_table_full_name")
     if source and _norm_name(source) != _norm_name(source_table_full_name):
         return True
