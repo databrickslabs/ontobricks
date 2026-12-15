@@ -279,7 +279,7 @@ global warehouse).
 | `schema` | string | `ontobricks_graph` | Postgres schema for graph triple tables. Overridden by the Registry Volume schema when Settings → Registry resolves a non-empty triplet. |
 | `database` | string | injected `PGDATABASE` | Postgres database name — overrides the Apps-injected value. |
 | `sync_mode` | string | omitted → `app_managed` at runtime; Settings proposes `managed_synced` | Write mode: `managed_synced` (Lakeflow, Settings default) or `app_managed` (direct COPY). Workspaces that never save the key keep `app_managed`. |
-| `sync_table_mode` | string | `snapshot` | Lakeflow schedule. Only `snapshot` is valid: the source is an R2RML view (no CDF). Legacy `triggered` / `continuous` values are coerced to `snapshot`. |
+| `sync_table_mode` | string | `snapshot` | Lakeflow schedule. `snapshot` recopies the `…_served` pivot on each Serve. `triggered` (shown as **Incremental**) MERGEs the pivot and syncs only the changed rows from its Change Data Feed. `continuous` is coerced to `triggered`. |
 | `sync_timeout_s` | int | `600` | Max seconds to wait for a Lakeflow sync run to complete. |
 | `sync_uc_catalog` | string | *(auto-detected)* | UC catalog for synced table registration. Auto-detected from Registry settings / `ONTOBRICKS_SYNC_UC_CATALOG` / `domain.delta.catalog`. |
 
@@ -1662,13 +1662,39 @@ through the FastAPI process via ``iter_rows`` + ``COPY FROM STDIN``) so
 workspaces that never saved Settings keep that path.
 
 **Settings → Lakebase** proposes ``managed_synced``: bulk movement leaves
-the app entirely. A Databricks **Lakeflow snapshot pipeline** keeps a
-Postgres **synced table** in lock-step with the R2RML view, and the app
+the app entirely. A Databricks **Lakeflow pipeline** keeps a
+Postgres **synced table** in lock-step with the Delta `…_served` pivot, and the app
 only orchestrates. Reasoning + cohort writes (small volumes) keep their
 direct PG path through a writable **companion table**; readers see both
 via a **UNION view** with the legacy table name, so SPARQL / KG search
-code is unchanged. Triggered and Continuous Lakeflow schedules are not
-offered: the source is a view and has no Change Data Feed.
+code is unchanged.
+
+The Lakeflow schedule is a choice (`sync_table_mode`):
+
+- **Snapshot** (default) — each Serve rebuilds the `…_served` pivot (CTAS)
+  and the synced table recopies every row.
+- **Incremental** (`triggered`) — each Serve MERGEs the mapped triples into
+  the pivot (insert new, delete vanished, keyed on the synced-table primary
+  key), so its Change Data Feed holds only the real changes. The Lakeflow
+  refresh then runs one of three ways (`SyncRefresh`), picked in the
+  **Refresh serve** dialog (`POST /review/{folder}/{version}/serve-refresh`
+  body `sync_refresh`; Publish, scheduled and API serves use `auto`):
+  - `incremental` — no `full_refresh`: Lakebase receives only the inserted
+    and deleted rows.
+  - `full` — `full_refresh`: every row is recopied.
+  - `auto` (default) — full when the MERGE changed at least half of the
+    rows, incremental otherwise. A pivot filled from empty always loads
+    fully.
+- Measured on Lakebase Autoscaling (10M triples, 4–16 CU, 2026-12-03): an
+  incremental refresh took 42 s at 0.1% change, 46 s at 1%, 51 s at 5% and
+  63 s at 20%; a full refresh about 145 s whatever changed.
+- The dialog reads `GET /review/{folder}/{version}/serve-refresh-plan`: the
+  inserted/deleted counts of the last MERGE, from the pivot's Delta history
+  (table-maintenance commits such as an automatic `OPTIMIZE` are skipped;
+  a Snapshot-mode CTAS reads as a first load).
+- A synced table cannot change its schedule in place: a registration made
+  for the other `sync_table_mode` is deleted and recreated on the next
+  Serve.
 
 #### Postgres layout per graph version
 
@@ -1691,7 +1717,7 @@ uniform 5-column shape.
   "schema": "ontobricks_graph",         // fallback PG schema only when Registry has no Volume schema
   "database": "appdb",                   // PG database (overrides PGDATABASE)
   "sync_mode": "managed_synced",         // Settings proposes this; omitted still means app_managed at runtime
-  "sync_table_mode": "snapshot",         // snapshot only (views have no CDF; triggered/continuous are coerced)
+  "sync_table_mode": "snapshot",         // or "triggered" (incremental, from the MERGEd _served pivot's CDF)
   "sync_timeout_s": 600,                  // wait deadline for a sync run
   "sync_uc_catalog": "main"              // UC catalog for synced table registration (optional override)
 }

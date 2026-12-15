@@ -19,6 +19,12 @@ _BATCH = 5000
 class Neo4jServeTarget:
     """Bulk-load the pivot into a fresh Neo4j graph, stamping ``_derived``."""
 
+    @staticmethod
+    def merges_pivot(store: Any) -> bool:
+        """Neo4j reloads the whole pivot, so it is always rebuilt (CTAS)."""
+        del store
+        return False
+
     def serve(self, ctx: ServeContext) -> Dict[str, Any]:
         store = ctx.store
         if store is None:

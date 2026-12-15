@@ -8,6 +8,7 @@ import pytest
 
 from back.core.errors import ConflictError, ValidationError
 from back.objects.registry.PermissionService import ROLE_ADMIN, ROLE_NONE
+from back.core.graphdb.serve import ServePipeline
 from back.objects.registry.ServeRun import ServeRun
 from back.objects.registry.collab.ReviewService import (
     ACTION_COMMENTED,
@@ -229,7 +230,7 @@ class TestPublishTarget:
 
 
 class TestRefreshAndDetail:
-    def _refresh(self, svc):
+    def _refresh(self, svc, **kw):
         domain = MagicMock(domain_folder="other", current_version="9", info={})
         with (
             patch.multiple(_rs, get_domain=MagicMock(return_value=domain),
@@ -241,7 +242,7 @@ class TestRefreshAndDetail:
         ):
             out = ReviewService.refresh_serve(
                 _request(), MagicMock(), MagicMock(), "acme", "2",
-                user_role=ROLE_ADMIN, user_domain_role=ROLE_NONE,
+                user_role=ROLE_ADMIN, user_domain_role=ROLE_NONE, **kw,
             )
         return out, start
 
@@ -259,6 +260,19 @@ class TestRefreshAndDetail:
         kwargs = start.call_args.kwargs
         assert kwargs["refresh"] is True and kwargs["backend"] == "neo4j"
         assert kwargs["overrides"] == {"connection": "prod"}
+
+    def test_refresh_passes_the_serve_refresh_choice(self):
+        svc, info, _ = _make_svc(status="PUBLISHED")
+        info["serve_config"] = {"backend": "lakebase", "overrides": {}}
+        svc.cfg.as_dict.return_value = {}
+        _, start = self._refresh(svc, sync_refresh="Incremental")
+        assert start.call_args.kwargs["overrides"] == {"sync_refresh": "incremental"}
+
+    def test_refresh_rejects_an_unknown_refresh_choice(self):
+        svc, info, _ = _make_svc(status="PUBLISHED")
+        info["serve_config"] = {"backend": "lakebase", "overrides": {}}
+        with pytest.raises(ValidationError):
+            self._refresh(svc, sync_refresh="sometimes")
 
     def test_refresh_refused_for_ontology_only(self):
         svc, info, _ = _make_svc(status="PUBLISHED")
@@ -622,3 +636,46 @@ class TestServeBusinessRulesPublication:
         # Synced into active session and saved
         assert session_domain.info["serve_config"]["business_rules"] == expected
         session_domain.save.assert_called_once()
+
+
+class TestServeRefreshPlan:
+    def _plan(self, svc, domain, **kw):
+        with (
+            patch.multiple(_rs, get_domain=MagicMock(return_value=domain)),
+            patch.multiple(_sp, get_domain=MagicMock(return_value=domain)),
+            patch.object(_rs.RegistryService, "from_context", return_value=svc),
+            patch("back.core.helpers.get_databricks_host_and_token", return_value=("h", "t")),
+            patch("back.objects.digitaltwin.models.DomainSnapshot", MagicMock()),
+            patch.object(
+                ServePipeline, "refresh_plan",
+                return_value={"incremental": True, "first_load": True},
+            ) as plan,
+        ):
+            out = ReviewService.serve_refresh_plan(
+                MagicMock(), MagicMock(), "acme", "2",
+                user_role=kw.get("role", ROLE_ADMIN), user_domain_role=ROLE_NONE,
+            )
+        return out, plan
+
+    def _svc(self, backend):
+        svc, info, _ = _make_svc(status="PUBLISHED")
+        info["serve_config"] = {"backend": backend, "overrides": {}}
+        return svc
+
+    def test_loaded_lakebase_version_reads_the_plan(self):
+        domain = MagicMock(domain_folder="acme", current_version="2", info={})
+        out, plan = self._plan(self._svc("lakebase"), domain)
+        assert out["incremental"] is True
+        plan.assert_called_once()
+
+    def test_other_loaded_version_has_no_refresh_choice(self):
+        domain = MagicMock(domain_folder="acme", current_version="3", info={})
+        out, plan = self._plan(self._svc("lakebase"), domain)
+        assert out["incremental"] is False
+        plan.assert_not_called()
+
+    def test_neo4j_target_has_no_refresh_choice(self):
+        domain = MagicMock(domain_folder="acme", current_version="2", info={})
+        out, plan = self._plan(self._svc("neo4j"), domain)
+        assert out["incremental"] is False
+        plan.assert_not_called()
