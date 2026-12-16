@@ -499,10 +499,23 @@
 }
 
 /* ==========================================================================
-   Taxonomy Page - OWL Preview Textarea
+   Taxonomy Page & Prepare Page - OWL / R2RML Preview Textarea
    ========================================================================== */
-#owlPreview {
+#owlPreview,
+#r2rmlPreview {
     font-size: 0.85rem;
+}
+
+#buildPaneR2rml.active {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+#buildPaneR2rml #r2rmlPreview {
+    flex: 1 1 auto;
+    min-height: 0;
 }
 
 /* Emoji picker styles moved to global/css/emoji-picker.css */

@@ -73,6 +73,13 @@
                         <i class="bi bi-diagram-3 me-1"></i>Overrides
                     </button>
                 </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="buildTabR2rmlBtn" data-bs-toggle="tab" data-build-tab="r2rml"
+                            data-bs-target="#buildPaneR2rml" type="button" role="tab"
+                            aria-controls="buildPaneR2rml" aria-selected="false">
+                        <i class="bi bi-file-earmark-code me-1"></i>R2RML
+                    </button>
+                </li>
             </ul>
 
             {% include "partials/mapping/_mapping_toolbar.html" %}
@@ -191,6 +198,11 @@
                                     Total: <strong id="buildInferredTotal"></strong> inferred triples
                                 </p>
                             </div>
+                        </div>
+
+                        <div class="tab-pane fade p-3 h-100 overflow-auto" id="buildPaneR2rml" role="tabpanel"
+                             aria-labelledby="buildTabR2rmlBtn">
+                            {% include "partials/mapping/_mapping_r2rml_content.html" %}
                         </div>
                     </div>
                 </div>

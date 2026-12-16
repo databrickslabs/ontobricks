@@ -31,7 +31,14 @@ RUNS_JS = REPO_ROOT / "src/front/static/domain/js/domain-runs.js"
 DESIGN_CSS = REPO_ROOT / "src/front/static/mapping/css/mapping-design.css"
 MAPPING_CSS = REPO_ROOT / "src/front/static/global/css/mapping.css"
 
-TAB_ORDER = ["buildTabBuildBtn", "buildTabVisualBtn", "buildTabListBtn", "buildTabRunsBtn", "buildTabInferredBtn"]
+TAB_ORDER = [
+    "buildTabBuildBtn",
+    "buildTabVisualBtn",
+    "buildTabListBtn",
+    "buildTabRunsBtn",
+    "buildTabInferredBtn",
+    "buildTabR2rmlBtn",
+]
 
 
 def _read(path: Path) -> str:
@@ -109,9 +116,21 @@ def test_informations_content_is_appended_to_the_prepare_tab():
 def test_tab_labels_are_informations_mapping_status_runs_overrides():
     html = _read(BUILD)
     labels = re.findall(r'data-build-tab="(\w+)"[\s\S]*?</i>([^<\n]+)\n', html)
-    assert [text.strip() for _, text in labels] == ["Informations", "Mapping", "Items", "Runs", "Overrides"]
+    assert [text.strip() for _, text in labels] == ["Informations", "Mapping", "Items", "Runs", "Overrides", "R2RML"]
     # Tab ids / URL values keep their names: ?tab=visual and ?tab=list still work.
-    assert [tab for tab, _ in labels] == ["build", "visual", "list", "runs", "inferred"]
+    assert [tab for tab, _ in labels] == ["build", "visual", "list", "runs", "inferred", "r2rml"]
+
+
+def test_r2rml_tab_has_preview_copy_download_and_regenerate():
+    build_html = _read(BUILD)
+    assert 'id="buildPaneR2rml"' in build_html
+    assert 'partials/mapping/_mapping_r2rml_content.html' in build_html
+    r2rml_html = _read(REPO_ROOT / "src/front/templates/partials/mapping/_mapping_r2rml_content.html")
+    for elem_id in ("r2rmlPreview", "copyR2rml", "downloadR2rml", "regenerateR2rml", "r2rmlStatusMessage"):
+        assert f'id="{elem_id}"' in r2rml_html
+    r2rml_js = _read(REPO_ROOT / "src/front/static/mapping/js/mapping-r2rml.js")
+    for elem_id in ("buildTabR2rmlBtn", "copyR2rml", "downloadR2rml", "regenerateR2rml", "r2rmlPreview"):
+        assert elem_id in r2rml_js
 
 
 def test_lakehouse_loading_message_has_the_branded_spinner():
