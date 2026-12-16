@@ -369,6 +369,7 @@ class ReadOps:
         *,
         limit: int,
         offset: int = 0,
+        levels: Optional[Dict[str, int]] = None,
     ) -> Dict[str, Any]:
         if not subjects:
             return {"rows": [], "total": 0}
@@ -382,7 +383,11 @@ class ReadOps:
             )
             for t in triples
         }
-        ordered = sorted(distinct)
+        levels = levels or {}
+        unknown = max(levels.values(), default=-1) + 1
+        ordered = sorted(
+            distinct, key=lambda spo: (levels.get(spo[0], unknown), *spo)
+        )
         total = len(ordered)
         offset_i = max(int(offset), 0)
         limit_i = max(int(limit), 0)

@@ -371,21 +371,24 @@ class TestSandboxSlice:
 
 
 class _FindStore:
-    def __init__(self, bfs_rows, total, page_size):
+    def __init__(self, bfs_rows, total, page_size, aliases=()):
         self.bfs_rows = bfs_rows
         self.total = total
         self.page_size = page_size
+        self.aliases = set(aliases)
         self.page_args = None
+        self.levels = None
 
     def bfs_traversal(self, table, seed_where, depth, search="", entity_type=""):
         self.seed_where = seed_where
         return self.bfs_rows
 
     def find_subjects_by_patterns(self, table, patterns):
-        return set()
+        return set(self.aliases)
 
-    def get_triples_page_for_subjects(self, table, subjects, *, limit, offset):
+    def get_triples_page_for_subjects(self, table, subjects, *, limit, offset, levels=None):
         self.page_args = (limit, offset)
+        self.levels = levels
         n = max(0, min(self.page_size, self.total - offset))
         return {"rows": [{"subject": "s"}] * n, "total": self.total}
 
@@ -408,6 +411,21 @@ class TestFindPaging:
         assert out["total"] == total
         assert store.page_args == (limit, offset)
         assert out["seed_count"] == 1
+
+    def test_seeds_get_level_zero_and_neighbours_their_bfs_level(self):
+        store = _FindStore(self._rows, 2, 2)
+        GraphFind.find_triples_bfs(store, "g", search="x")
+        assert store.levels == {"http://x/T/1": 0, "http://x/T/2": 1}
+
+    def test_alias_inherits_the_level_of_its_original(self):
+        store = _FindStore(self._rows, 2, 2, aliases={"http://x/1"})
+        GraphFind.find_triples_bfs(store, "g", search="x")
+        assert store.levels["http://x/1"] == 0
+
+    def test_alias_without_an_original_is_left_to_the_store(self):
+        store = _FindStore(self._rows, 2, 2, aliases={"http://x/other"})
+        GraphFind.find_triples_bfs(store, "g", search="x")
+        assert "http://x/other" not in store.levels
 
     def test_seed_where_escapes_quotes(self):
         where = GraphFind.build_find_seed_where("g", entity_type="O'T", search="it's")

@@ -66,7 +66,7 @@ LLM picks it automatically.
 | `get_design_status` | Design pipeline readiness (ontology, metadata, assignment, build_ready) for a domain |
 | `describe_ontology` | Returns the selected domain's ontology **structure** — a class inventory (with dataset/bridge/action/virtual-attribute tags) plus the raw OWL document in **JSON-LD** that carries the full attribute and relationship (domain/range) detail. Reads the ontology schema only, so it works without a built graph and is the sole domain tool an ontology-only domain exposes |
 | `list_entity_types` | Returns a human-readable overview of the selected domain's graph viewer: total triples, distinct entities, every entity type with instance count, and predicate usage breakdown |
-| `describe_entity` | Searches for an entity by name/type and returns a **full-text description** — identity, attributes, relationships, and related entities discovered hop-by-hop (BFS traversal) |
+| `describe_entity` | Searches for an entity by name/type and returns a **full-text description** — identity, attributes, relationships, and related entities discovered hop-by-hop (BFS traversal). Pages with `limit` (default 100, max 500 triples) and `offset`; the matching entities come first, then neighbours by hop |
 | `get_entity_context` | Returns a node's external context: linked Unity Catalog dataset (optionally with rows), cross-domain bridges, the Unity Catalog function **actions** configured on its class, and its **virtual attributes** (declared always; values via `compute_virtual_attributes` or the inline `compute_virtual_attributes=True` flag) |
 | `compute_virtual_attributes` | Runs the Unity Catalog functions that compute an entity's **virtual attributes** and returns their live values. Call this when the user asks about a virtual attribute — those values are not stored in the graph. Only functions declared on the entity's class can be invoked |
 | `invoke_entity_action` | Runs a class action: a Unity Catalog function (one argument: the entity ID) or a Databricks Job (`job:<job_id>`, must declare `entity_id`). Jobs start asynchronously and are tracked in Background Tasks. Only actions declared on the entity's ontology class can be invoked |
@@ -218,7 +218,7 @@ Found 1 matching entity (33 triples across 3 entities, depth=2)
       Target domain: Finance ontology with contracts and payments
     → to query the target domain, call select_domain(<target_domain>) then re-run describe_entity or GraphQL there. get_entity_context(follow_bridges=True) only peeks — it does NOT switch the session.
 
-(Showing 100 of 420 triples — increase limit or use pagination for more)
+(Showing 100 of 420 triples — call describe_entity again with offset=100 for more)
 ```
 
 Key features of the text output:
@@ -226,7 +226,8 @@ Key features of the text output:
 - **Predicate prettifying** — URIs like `ontologylastname` become `lastname`, camelCase is split
 - **Hop-by-hop structure** — matching entities first, then related entities (neighbors)
 - **Bridges expose target domain descriptions** so the agent can decide to hop with `select_domain(<target>)` — bridges to non-MCP-visible domains are hidden
-- **Pagination hint fidelity** — truncation text appears only when backend `has_more=true`; `total` remains exact
+- **Pagination hint fidelity** — truncation text appears only when backend `has_more=true`; `total` remains exact, and the hint names the next `offset`
+- **Matches first** — each page is ordered by BFS level, so the matching entities (level 0) fill the first page before any neighbour; a page with `offset > 0` lists its entities under a `Continued` heading
 
 #### `get_status`
 

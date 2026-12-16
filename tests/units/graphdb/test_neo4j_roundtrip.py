@@ -254,17 +254,42 @@ def test_neo4j_store_delegates_get_triples_page_for_subjects():
         def __init__(self) -> None:
             self.args = None
 
-        def get_triples_page_for_subjects(self, table_name, subjects, *, limit, offset):
-            self.args = (table_name, subjects, limit, offset)
+        def get_triples_page_for_subjects(
+            self, table_name, subjects, *, limit, offset, levels=None
+        ):
+            self.args = (table_name, subjects, limit, offset, levels)
             return {"rows": [{"subject": "s", "predicate": "p", "object": "o"}], "total": 1}
 
     store = object.__new__(Store)
     store._reads = _Reads()  # type: ignore[attr-defined]
 
-    got = store.get_triples_page_for_subjects("g", ["s"], limit=10, offset=3)
+    got = store.get_triples_page_for_subjects(
+        "g", ["s"], limit=10, offset=3, levels={"s": 0}
+    )
 
     assert got == {"rows": [{"subject": "s", "predicate": "p", "object": "o"}], "total": 1}
-    assert store._reads.args == ("g", ["s"], 10, 3)
+    assert store._reads.args == ("g", ["s"], 10, 3, {"s": 0})
+
+
+def test_get_triples_page_for_subjects_orders_by_level_first():
+    from back.core.graphdb.neo4j.ReadOps import ReadOps
+
+    r = ReadOps(FakeGraph())
+    r.get_triples_for_subjects = lambda _table, _subjects: [  # type: ignore[method-assign]
+        {"subject": "a-neighbour", "predicate": "p", "object": "o"},
+        {"subject": "z-seed", "predicate": "p", "object": "o"},
+        {"subject": "b-unlevelled", "predicate": "p", "object": "o"},
+    ]
+
+    got = r.get_triples_page_for_subjects(
+        "g",
+        ["a-neighbour", "z-seed", "b-unlevelled"],
+        limit=10,
+        offset=0,
+        levels={"z-seed": 0, "a-neighbour": 1},
+    )
+
+    assert [row["subject"] for row in got["rows"]] == ["z-seed", "a-neighbour", "b-unlevelled"]
 
 
 def test_get_triples_page_for_subjects_empty_subjects_short_circuits():

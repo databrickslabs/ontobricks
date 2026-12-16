@@ -298,3 +298,46 @@ def test_props_page_sql_builds_ordered_page_with_total() -> None:
     assert "ORDER BY page.subject, page.predicate, page.object" in sql
     assert "LIMIT 2 OFFSET 3" in sql
     assert "O''Brien" in sql
+
+
+def test_props_page_sql_without_levels_has_no_level_column() -> None:
+    sql = props_page_sql(
+        payload_relation="g_props",
+        uris=["http://ex/a"],
+        limit=2,
+        offset=0,
+        escape=lambda value: value,
+    )
+
+    assert "_ob_lvl" not in sql
+
+
+def test_props_page_sql_orders_by_bfs_level_first() -> None:
+    sql = props_page_sql(
+        payload_relation="g_props",
+        uris=["http://ex/z-seed", "http://ex/a1", "http://ex/a2", "http://ex/b"],
+        limit=10,
+        offset=0,
+        escape=lambda value: value,
+        levels={"http://ex/z-seed": 0, "http://ex/a1": 1, "http://ex/a2": 1, "http://ex/b": 2},
+    )
+
+    assert "WHEN subject IN ('http://ex/z-seed') THEN 0" in sql
+    assert "WHEN subject IN ('http://ex/b') THEN 2" in sql
+    assert "ELSE 1 END AS _ob_lvl" in sql
+    assert "ORDER BY _ob_lvl, subject, predicate, object" in sql
+    assert "ORDER BY page._ob_lvl, page.subject, page.predicate, page.object" in sql
+
+
+def test_props_page_sql_puts_uris_without_level_last() -> None:
+    sql = props_page_sql(
+        payload_relation="g_props",
+        uris=["http://ex/seed", "http://ex/unknown"],
+        limit=10,
+        offset=0,
+        escape=lambda value: value,
+        levels={"http://ex/seed": 0},
+    )
+
+    assert "WHEN subject IN ('http://ex/seed') THEN 0" in sql
+    assert "ELSE 1 END AS _ob_lvl" in sql

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Mapping, Optional
 
 from back.core.graphdb.constants import RDF_TYPE
 from back.core.logging import get_logger
@@ -100,6 +100,34 @@ def props_select(spo: str, subjects: str = "") -> str:
     )
 
 
+def _level_case_sql(
+    uris: list[str],
+    levels: Mapping[str, int],
+    escape: Callable[[str], str],
+) -> str:
+    """Return a CASE expression mapping each subject to its BFS level.
+
+    URIs without a level sort after the deepest known level. The largest
+    bucket becomes the ELSE branch so the longest URI list is not repeated.
+    """
+    unknown = max(levels.values(), default=-1) + 1
+    buckets: dict[int, list[str]] = {}
+    for uri in uris:
+        buckets.setdefault(int(levels.get(uri, unknown)), []).append(uri)
+    default = max(buckets, key=lambda level: (len(buckets[level]), level))
+    whens = "".join(
+        f"WHEN subject IN ({_literals(members, escape)}) THEN {level} "
+        for level, members in sorted(buckets.items())
+        if level != default
+    )
+    return f"CASE {whens}ELSE {default} END AS _ob_lvl"
+
+
+def _literals(uris: list[str], escape: Callable[[str], str]) -> str:
+    """Return *uris* as a comma-separated list of quoted SQL literals."""
+    return ", ".join(f"'{escape(uri)}'" for uri in uris)
+
+
 def props_page_sql(
     *,
     payload_relation: str,
@@ -107,28 +135,38 @@ def props_page_sql(
     limit: int,
     offset: int,
     escape: Callable[[str], str],
+    levels: Optional[Mapping[str, int]] = None,
 ) -> str:
-    """Return deterministic page SQL with exact count metadata."""
+    """Return deterministic page SQL with exact count metadata.
+
+    With *levels* (subject URI -> BFS level) the page is ordered by level
+    first, so the matching entities (level 0) come before their neighbours.
+    """
     if not uris:
         raise ValueError("At least one URI is required")
-    subject_literals = ", ".join(
-        f"'{escape(uri)}'" for uri in dict.fromkeys(uris)
-    )
+    distinct_uris = list(dict.fromkeys(uris))
     page_limit = int(limit)
     page_offset = int(offset)
+    level_column = level_select = ""
+    order = "subject, predicate, object"
+    if levels is not None:
+        level_column = f", {_level_case_sql(distinct_uris, levels, escape)}"
+        level_select = ", _ob_lvl"
+        order = f"_ob_lvl, {order}"
+    outer_order = ", ".join(f"page.{column}" for column in order.split(", "))
     return (
         "WITH base AS ("
-        " SELECT DISTINCT subject, predicate, object "
+        f" SELECT DISTINCT subject, predicate, object{level_column} "
         f"FROM {payload_relation} "
-        f"WHERE subject IN ({subject_literals})"
+        f"WHERE subject IN ({_literals(distinct_uris, escape)})"
         "), stats AS ("
         " SELECT COUNT(*) AS _ob_total FROM base"
         "), page AS ("
-        " SELECT subject, predicate, object FROM base "
-        "ORDER BY subject, predicate, object "
+        f" SELECT subject, predicate, object{level_select} FROM base "
+        f"ORDER BY {order} "
         f"LIMIT {page_limit} OFFSET {page_offset}"
         ") "
         "SELECT page.subject, page.predicate, page.object, stats._ob_total "
         "FROM stats LEFT JOIN page ON TRUE "
-        "ORDER BY page.subject, page.predicate, page.object"
+        f"ORDER BY {outer_order}"
     )

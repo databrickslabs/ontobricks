@@ -182,8 +182,12 @@ class EntityQueryMixin:
         *,
         limit: int,
         offset: int = 0,
+        levels: Optional[Dict[str, int]] = None,
     ) -> Dict[str, Any]:
-        """Return a paged triple list plus exact total for the subject set."""
+        """Return a paged triple list plus exact total for the subject set.
+
+        *levels* (subject URI -> BFS level) orders the page by level first.
+        """
         if not subjects:
             return {"rows": [], "total": 0}
 
@@ -193,6 +197,7 @@ class EntityQueryMixin:
             limit=limit,
             offset=offset,
             escape=self._sql_escape,
+            levels=levels,
         )
 
         props = self._props_table_for_read(table_name)
@@ -203,6 +208,7 @@ class EntityQueryMixin:
                 limit=limit,
                 offset=offset,
                 escape=self._sql_escape,
+                levels=levels,
             )
             rows = execute_expand_with_props_fallback(
                 execute_query=self.execute_query,
