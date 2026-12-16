@@ -1,0 +1,140 @@
+================================================================================
+## Page describe_entity and keep the matching entities first (#357)
+================================================================================
+
+Context: The `describe_entity` MCP tool always asked `/triples/find` for
+`limit=100, offset=0` and could not page. The backend paged the union of the
+matching entities and their neighbours ordered by subject URI, so a neighbour
+could sort before a match: a type scan over a few hundred instances could
+return a page with no instance of the requested type, and a single hub was
+cut mid-entity. The tool now takes `limit` (default 100, max 500) and
+`offset`, every store orders the page by BFS level first, and the output
+names the next offset.
+
+Changes:
+
+1. src/back/core/graphdb/props.py
+   `props_page_sql` takes optional `levels` (subject URI -> BFS level). With
+   it, `base` carries a `CASE ... END AS _ob_lvl` column (the largest level
+   bucket is the ELSE branch; URIs without a level sort last) and the page
+   is ordered by `_ob_lvl, subject, predicate, object`. Without it the SQL
+   is unchanged.
+2. src/back/core/graphdb/interfaces/EntityQueryMixin.py
+   `get_triples_page_for_subjects` takes `levels` and passes it to both the
+   property-companion and the SPO fallback page query.
+3. src/back/core/graphdb/neo4j/ReadOps.py, src/back/core/graphdb/neo4j/Store.py
+   Same `levels` argument; the in-memory page sorts by
+   `(level, subject, predicate, object)`.
+4. src/back/objects/digitaltwin/explorer/GraphFind.py
+   `find_triples_bfs` keeps each entity's lowest `min_lvl` and passes the
+   levels to the store. New `GraphFind.alias_levels` gives each URI alias
+   the lowest level of an original with the same local id.
+5. src/mcp-server/server/constants.py, src/mcp-server/server/tools.py
+   `DESCRIBE_LIMIT_DEFAULT = 100`, `DESCRIBE_LIMIT_MAX = 500`.
+   `describe_entity(limit, offset)`; the module-level `_find_page_params`
+   clamps depth (1..10), limit (1..500) and offset (>= 0). Docstring
+   documents paging.
+6. src/mcp-server/server/formatting.py
+   The truncation hint says `call describe_entity again with offset=<next>`.
+   A page with `offset > 0` lists its entities under
+   `Continued: triples A–B of N` instead of guessing which are matches;
+   the first-page split moved to `_split_seed_subjects`.
+7. docs/mcp.md
+   `describe_entity` row and output notes describe `limit` / `offset` and
+   the matches-first order.
+8. tests/units/architecture/baseline.json
+   `register_tools` ceiling tightened 843 -> 837.
+9. Tests
+   - tests/units/graphdb/test_adjacency_sql.py: level ordering SQL, URIs
+     without a level last, no `_ob_lvl` without levels.
+   - tests/units/graphdb/test_graph_access_filter.py: seeds level 0,
+     neighbours their BFS level, alias inherits its original's level.
+   - tests/units/graphdb/test_neo4j_roundtrip.py: level-first sort; the
+     Store delegate forwards `levels`.
+   - tests/units/mcp/test_find_response_formatting.py: next-offset hint,
+     `Continued` heading, no `Matching Entities` on a later page.
+   - tests/mcp/test_tool_http_boundary.py: default 100/0 forwarded,
+     requested page forwarded, limit capped at 500, negative offset -> 0.
+   - tests/back/core/digitaltwin/test_digitaltwin_units.py: fake store
+     accepts `levels`.
+
+Modified files:
+- src/back/core/graphdb/props.py
+- src/back/core/graphdb/interfaces/EntityQueryMixin.py
+- src/back/core/graphdb/neo4j/ReadOps.py
+- src/back/core/graphdb/neo4j/Store.py
+- src/back/objects/digitaltwin/explorer/GraphFind.py
+- src/mcp-server/server/constants.py
+- src/mcp-server/server/tools.py
+- src/mcp-server/server/formatting.py
+- docs/mcp.md
+- tests/units/architecture/baseline.json
+- tests/units/graphdb/test_adjacency_sql.py
+- tests/units/graphdb/test_graph_access_filter.py
+- tests/units/graphdb/test_neo4j_roundtrip.py
+- tests/units/mcp/test_find_response_formatting.py
+- tests/mcp/test_tool_http_boundary.py
+- tests/back/core/digitaltwin/test_digitaltwin_units.py
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 14081 passed, 337 skipped,
+3 failed. The 3 failures are environment-only and unrelated to this change:
+test_worklist_style_contract::test_rules_and_skill_document_the_default (the
+local .claude/skills checkout was stale) and two
+test_deploy_sp_auth::TestUseDeployServicePrincipal tests (mktemp could not
+write to a read-only /tmp in the sandbox). Agent checks:
+tests/units/agents/test_agent_dtwin_chat.py and
+tests/eval/test_run_agent_dtwin_chat_depth.py → 45 passed.
+
+================================================================================
+## Fix: describe_entity fails when every subject has the same BFS level (#357)
+================================================================================
+
+Context: The level ordering added above builds `CASE WHEN … ELSE n END AS
+_ob_lvl`, with the largest level bucket as the ELSE branch. When every
+subject has the same level (a lookup type with no neighbours outside the
+matches, such as Brand or Material, or one entity without relationships)
+there is no WHEN branch, and `CASE ELSE 0 END` is invalid SQL. The page
+query failed, so `/triples/find` returned HTTP 502 and `describe_entity`
+returned "Triple search failed". The unit tests only checked the SQL text
+with several levels and never executed it.
+
+Changes:
+
+1. src/back/core/graphdb/props.py
+   `_level_case_sql` returns "" when every URI has the same level, and
+   `props_page_sql` then leaves out `_ob_lvl` (the plain subject order is
+   the same), as suggested in the PR review.
+2. tests/units/graphdb/test_adjacency_sql.py
+   A single-level `levels` produces no `_ob_lvl`; three tests execute the
+   page SQL on SQLite: one level for every subject, empty levels, and
+   seeds-first with several levels.
+
+Modified files:
+- src/back/core/graphdb/props.py
+- tests/units/graphdb/test_adjacency_sql.py
+
+Tests: pytest tests/units/graphdb tests/units/architecture → 657 passed, 0 failed.
+
+================================================================================
+## Keep the page order of entities in describe_entity output (#357)
+================================================================================
+
+Context: PR #358 review (non-blocking): `_format_find_response` collected
+the matching and related subjects in sets, so the rendered text lost the
+order the store now returns (BFS level, then URI).
+
+Changes:
+
+1. src/mcp-server/server/formatting.py
+   `_split_seed_subjects` returns ordered lists, and a page with
+   `offset > 0` lists its subjects in page order.
+2. tests/units/mcp/test_find_response_formatting.py
+   The rendered text keeps the page order for matches on the first page
+   and for subjects on a later page.
+
+Modified files:
+- src/mcp-server/server/formatting.py
+- tests/units/mcp/test_find_response_formatting.py
+
+Tests: pytest tests/units/graphdb tests/units/mcp tests/mcp
+tests/units/architecture tests/back/core/digitaltwin → 1416 passed, 0 failed.

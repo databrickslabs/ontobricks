@@ -31,6 +31,8 @@ from server.constants import (
     API_V1_DT_STATS,
     API_V1_DT_STATUS,
     API_V1_DT_TRIPLES_FIND,
+    DESCRIBE_LIMIT_DEFAULT,
+    DESCRIBE_LIMIT_MAX,
     MAX_DEPTH,
 )
 from server.formatting import (
@@ -99,6 +101,15 @@ def _format_domain_listing(domains: list, current: Optional[str]) -> str:
     else:
         lines.append("No domain selected yet — call select_domain(<name>) next.")
     return "\n".join(lines)
+
+
+def _find_page_params(depth: int, limit: int, offset: int) -> dict:
+    """Clamp describe_entity traversal and paging arguments for /triples/find."""
+    return {
+        "depth": min(max(depth, 1), 10),
+        "limit": min(max(limit, 1), DESCRIBE_LIMIT_MAX),
+        "offset": max(offset, 0),
+    }
 
 
 def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
@@ -507,6 +518,8 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         depth: int = MAX_DEPTH,
         cache: Optional[bool] = None,
         domain_name: Optional[str] = None,
+        limit: int = DESCRIBE_LIMIT_DEFAULT,
+        offset: int = 0,
     ) -> str:
         """Search for an entity and return a full-text description.
 
@@ -545,13 +558,15 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
                 the live triple store. Omit to use the domain Search cache
                 setting.
             domain_name: Registry domain name, or omit to use the selected one.
+            limit: Triples per page (default 100, max 500). Matching entities
+                come first, then neighbours by hop.
+            offset: Triples to skip; use the value the previous page suggests.
 
         Returns:
             A full-text description of the matching entities, their
             attributes, and their relationships, organized hop by hop.
-            When the output ends with "Showing X of Y triples", the backend
-            reported ``has_more=true`` for this page; narrow the query and/or
-            keep ``depth=1`` for broad type scans before deepening traversal.
+            When the output says "Showing X of Y triples", call again with
+            the suggested ``offset`` for the next page, or narrow the query.
         """
         blocked = await session.require_domain("describe_entity", domain_name)
         if blocked:
@@ -560,17 +575,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         if not search and not entity_type:
             return "Please provide at least a search term or an entity type."
 
-        params = session.domain_params(
-            {
-                "depth": min(max(depth, 1), 10),
-                # Keep the LLM payload tight: 100 triples is plenty to
-                # describe an entity + its immediate neighbours, and cuts
-                # both backend fetch size and token cost. The backend still
-                # reports ``total`` so the model can page for more.
-                "limit": 100,
-                "offset": 0,
-            }
-        )
+        params = session.domain_params(_find_page_params(depth, limit, offset))
         if search:
             params["search"] = search
         if entity_type:

@@ -149,6 +149,43 @@ async def test_graphql_schema_resource_forwards_identity_and_encodes_name(harnes
 
 
 # ---------------------------------------------------------------------------
+# describe_entity paging
+
+
+async def _find_params(harness, **kwargs) -> httpx.QueryParams:
+    harness.routes[("GET", "/api/v1/digitaltwin/triples/find")] = httpx.Response(
+        200, json={"success": True, "seed_count": 0, "triples": []}
+    )
+    await (await harness.tool("describe_entity"))(search="x", **kwargs)
+    request = next(r for r in harness.requests if b"/triples/find" in r.url.raw_path)
+    return request.url.params
+
+
+async def test_describe_entity_asks_for_the_first_page_by_default(harness) -> None:
+    params = await _find_params(harness)
+
+    assert (params["limit"], params["offset"]) == ("100", "0")
+
+
+async def test_describe_entity_forwards_the_requested_page(harness) -> None:
+    params = await _find_params(harness, limit=250, offset=100)
+
+    assert (params["limit"], params["offset"]) == ("250", "100")
+
+
+async def test_describe_entity_caps_the_page_size(harness) -> None:
+    params = await _find_params(harness, limit=5000)
+
+    assert params["limit"] == "500"
+
+
+async def test_describe_entity_clamps_a_negative_offset(harness) -> None:
+    params = await _find_params(harness, offset=-10)
+
+    assert params["offset"] == "0"
+
+
+# ---------------------------------------------------------------------------
 # Safe error text
 
 

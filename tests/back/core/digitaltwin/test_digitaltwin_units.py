@@ -251,7 +251,7 @@ class TestFindTriplesBfsPaging:
             return self._alias_rows
 
         def get_triples_page_for_subjects(
-            self, _table, subjects, *, limit: int, offset: int
+            self, _table, subjects, *, limit: int, offset: int, levels=None
         ):
             self.paged_call_count += 1
             self.paged_call_subjects = list(subjects)

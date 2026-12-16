@@ -66,3 +66,5 @@ API_V1_DT_NODE_SHACL = "/api/v1/digitaltwin/nodes/shacl"
 RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
 RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 MAX_DEPTH = 1  # Maximum depth of the BFS traversal
+DESCRIBE_LIMIT_DEFAULT = 100  # describe_entity triples per page
+DESCRIBE_LIMIT_MAX = 500  # Upper bound on describe_entity page size

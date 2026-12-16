@@ -422,12 +422,14 @@ class Store(MaterializedGraphBackend):
         *,
         limit: int,
         offset: int = 0,
+        levels: Optional[Dict[str, int]] = None,
     ) -> Dict[str, Any]:
         return self._reads.get_triples_page_for_subjects(
             table_name,
             subjects,
             limit=limit,
             offset=offset,
+            levels=levels,
         )
 
     def get_predicates_for_type(self, table_name: str, type_uri: str) -> List[str]:

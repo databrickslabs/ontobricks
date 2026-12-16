@@ -183,7 +183,7 @@
     "back/objects/registry/store/lakebase/Schedules.py::Schedules._ensure_schedule_task_columns": 117,
     "back/objects/registry/store/lakebase/Schedules.py::Schedules._import_legacy_cohort_schedules": 128,
     "jobs/graph_analytics_job.py::_run_analysis_stages": 112,
-    "mcp-server/server/tools.py::register_tools": 843,
+    "mcp-server/server/tools.py::register_tools": 837,
     "shared/fastapi/health.py::_check_lakebase_permissions": 108,
     "shared/fastapi/health.py::_check_lakebase_registry_tables": 110,
     "shared/fastapi/health.py::run_diagnostics_checks": 226,
