@@ -53,13 +53,13 @@ dependencies = [
     #   GHSA-m952-2w3f-6r8h (CVE-2026-107727)  graphql-ws retains completed
     #     subscription slots (fixed in 0.327.2)
     "strawberry-graphql[fastapi]>=0.327.2",
-    # mlflow>=3.17.2 is outside the AI Gateway SSRF range (GHSA-h7x2-h6g9-p789 /
+    # mlflow>=3.18.0 is outside the AI Gateway SSRF range (GHSA-h7x2-h6g9-p789 /
     # CVE-2026-71211, affected 3.13.0–3.15.2), relaxes cryptography to <51
     # (so the PKCS#7 oracle floor, cryptography>=50, is satisfiable), fixes
     # the unauthenticated scorer-kwargs SSRF (GHSA-2wqp-q3c6-ccj5, Dependabot
     # #268) and the FileStore trace-id path traversal (GHSA-wqmh-qccw-pqwf,
-    # Dependabot #263).
-    "mlflow>=3.17.2",
+    # Dependabot #263; full fix only in 3.18.0, CVE-2026-53995, Dependabot #360).
+    "mlflow>=3.18.0",
     "apscheduler>=3.10,<4",
     "owlrl>=7.1.1",
     "pyshacl>=0.26.0",

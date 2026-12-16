@@ -307,3 +307,30 @@ Test results:
 
 
 
+## Dependency security fix — mlflow 3.18.0+ (Dependabot #360)
+
+Context:
+Dependabot alert #360 (GHSA-wqmh-qccw-pqwf / CVE-2026-53995, high) reports a
+FileStore trace-ID path traversal in MLflow < 3.18.0. The existing pin
+`mlflow>=3.17.2` (comment referencing Dependabot #263) did not cover this fix.
+
+Changes:
+1. `pyproject.toml`
+   - Raised the floor to `mlflow>=3.18.0` and updated the rationale comment
+     with the new advisory reference.
+2. `uv.lock`
+   - Re-locked `mlflow`, `mlflow-skinny`, `mlflow-tracing` 3.17.2 -> 3.18.1.
+   - `hypothesis` (dev/test only) also re-resolved 6.153.2 -> 6.173.2 as a
+     side effect of the re-lock.
+   - Registry URLs restored to `files.pythonhosted.org` / `pypi.org` (the
+     re-lock ran through the internal index proxy; those references were
+     rewritten so the lock stays portable).
+
+Modified files:
+- pyproject.toml
+- uv.lock
+- changelogs/v0.10.0/benoitcayladbx_2026-12-16.log
+
+Test results:
+- `uv run --frozen python -c "import mlflow"`: mlflow 3.18.1
+- `uv run --frozen pytest -q -m "not scenario"`: 14075 passed, 336 skipped, 9 deselected (0 failed)
