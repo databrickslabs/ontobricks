@@ -138,3 +138,48 @@ Modified files:
 
 Tests: pytest tests/units/graphdb tests/units/mcp tests/mcp
 tests/units/architecture tests/back/core/digitaltwin → 1416 passed, 0 failed.
+
+================================================================================
+## GraphQL: return graphql-core validation errors instead of the generic text (#359)
+================================================================================
+
+Context: `_graphql_safe_error_message` replaced every error that was not an
+`OntoBricksError` with "The query could not be executed.". That also hid
+graphql-core's own validation, syntax and variable errors (for example
+"Cannot query field 'allBrand' on type 'Query'. Did you mean 'brands'?"), so an
+agent using `query_graphql` could not correct a wrong field name and retried
+blindly. The masking (v0.2.0) is deliberate and stays for resolver and database
+exceptions. Validation messages contain only schema names (already public via
+introspection and the SDL endpoint) and the client's own input. Reported
+upstream as databrickslabs/ontobricks#359.
+
+Changes:
+
+1. src/back/fastapi/graphql_routes.py
+   `_graphql_safe_error_message` follows `original_error` to the root cause.
+   An `OntoBricksError` root returns its message (as before); a `GraphQLError`
+   root (graphql-core validation / syntax / variable coercion) returns the
+   error's message; anything else (resolver or database exception) still
+   returns the generic text. Docstring states that resolvers must raise
+   `OntoBricksError` for client-readable text.
+2. tests/units/api/test_graphql_error_messages.py (new)
+   Seven helper tests against a real strawberry schema (unknown field,
+   unknown sub-field, syntax error, wrong argument type, missing variable,
+   resolver RuntimeError stays masked, OntoBricksError kept) and one route
+   test (`graphql_execute` returns 400 with the validation message).
+
+Modified files:
+- src/back/fastapi/graphql_routes.py
+- tests/units/api/test_graphql_error_messages.py
+
+Tests:
+- RED before the fix: 6 failed, 2 passed (the two masking tests).
+- GREEN after the fix: tests/units/api/test_graphql_error_messages.py 8 passed;
+  with tests/units/api/test_graphql.py and tests/units/architecture: 50 passed.
+- Full suite on 0.10.0 (`pytest -q -m "not scenario"`): 14099 passed,
+  337 skipped, 2 failed, 10 deselected. The 2 failures
+  (tests/units/scripts/test_deploy_sp_auth.py) also fail on 0.10.0 without
+  this change: `mktemp` cannot write to /tmp in the sandbox the suite ran in.
+  test_routes.py::TestHealthRoutes::test_readiness_route_returns_checks was
+  deselected: its readiness probes call test.databricks.com, which the sandbox
+  blocks, so the SDK retries for several minutes. Unrelated to this change.
