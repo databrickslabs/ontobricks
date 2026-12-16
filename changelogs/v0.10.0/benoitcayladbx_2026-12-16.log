@@ -141,3 +141,25 @@ Test results:
 - `uv run --frozen pytest -q -m "not scenario"`: 14071 passed, 336 skipped, 9 deselected, 0 failed.
 - `node --check src/front/static/config/js/schedule.js`: OK.
 - `ruff check` on touched files: only pre-existing `UP006/UP035` (typing.Dict/List style used across the codebase) and import-order notes; the one new F541 was fixed.
+
+================================================================================
+2026-12-16 — Add tests/README.md inventory of all tests and E2E scenarios
+================================================================================
+
+Context:
+Added a comprehensive `tests/README.md` documenting how to run the test suite,
+describing all live E2E scenarios under `tests/e2e/scenarios/`, and listing all
+817 test files grouped by directory with a one-sentence description for each.
+
+Changes:
+1. `tests/README.md` (new)
+   - Added test runner commands (`pytest -q -m "not scenario"`, `make scenario-campaign`, single-scenario invocation).
+   - Added a dedicated Live E2E Scenarios table describing all 9 scenario files.
+   - Added a directory summary table and complete one-sentence inventory of all 817 test files.
+
+Modified files:
+- tests/README.md (new)
+
+Test results:
+- Documentation-only change; no code files modified.
+
