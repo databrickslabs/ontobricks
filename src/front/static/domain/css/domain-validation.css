@@ -178,6 +178,88 @@
     color: var(--stage-fg);
 }
 
+#stageStepServed .review-stage-icon,
+#stagePublishedCard .stage-acc-icon {
+    background: transparent;
+    border-color: transparent;
+}
+
+/* ── Publication process mini status boxes ───── */
+#stageStepPublication {
+    flex: 1.55 1 0;
+}
+.pub-mini-flow {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-wrap: nowrap;
+}
+.pub-mini-stage {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.28rem 0.35rem;
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-control);
+    background: #fff;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.15;
+    color: var(--db-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: border-color .15s, background-color .15s, opacity .15s;
+}
+.pub-mini-stage i {
+    font-size: 0.68rem;
+    flex-shrink: 0;
+}
+.pub-mini-stage.tone-draft {
+    --stage: #ffc107;
+    --stage-bg: rgba(255, 193, 7, 0.14);
+    --stage-fg: #997404;
+}
+.pub-mini-stage.tone-inreview {
+    --stage: #0dcaf0;
+    --stage-bg: rgba(13, 202, 240, 0.14);
+    --stage-fg: #055160;
+}
+.pub-mini-stage.tone-published {
+    --stage: #198754;
+    --stage-bg: rgba(25, 135, 84, 0.14);
+    --stage-fg: #0a3622;
+}
+.pub-mini-stage.is-todo {
+    opacity: 0.55;
+}
+.pub-mini-stage.is-done {
+    border-color: var(--stage);
+    background: var(--stage-bg);
+    color: var(--stage-fg);
+}
+.pub-mini-stage.is-current {
+    border-color: var(--stage);
+    border-width: 1.5px;
+    background: var(--stage-bg);
+    color: var(--stage-fg);
+    font-weight: 700;
+    box-shadow: 0 0 0 2px var(--stage-bg);
+}
+.pub-mini-arrow {
+    font-size: 0.62rem;
+    color: var(--db-text-muted);
+    opacity: 0.45;
+    flex-shrink: 0;
+}
+.pub-mini-arrow.is-active {
+    color: var(--db-text);
+    opacity: 0.85;
+}
+
 /* ── Context Stage accordion rows ────────────── */
 .stage-accordion {
     display: flex;

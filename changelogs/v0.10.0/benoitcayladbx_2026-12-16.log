@@ -186,4 +186,124 @@ Test results:
 - `DATABRICKS_CONFIG_PROFILE=DEFAULT make scenario-campaign ONTOBRICKS_LIVE_BASE=https://ontobricks-10x-2508734981122804.aws.databricksapps.com`: 7 passed (`scenario_0`..`scenario_5`, `scenario_validation`), 1 failed (`scenario_6` before URI fix).
 - Re-run `test_scenario_06_virtual_entities.py` against deployed app after URI fix: **1 passed in 75.77s** (`virtual_entities=['Customer', 'Account', 'Product', 'Region'], materialized=1`).
 
+================================================================================
+2026-12-16 — Add R2RML tab (Copy, Download, Regenerate) to Prepare page
+================================================================================
+
+Context:
+Added an R2RML tab to the Prepare page (`_query_build.html`) matching the OWL
+tab in Ontology (`_ontology_owl_content.html`), providing a read-only R2RML
+preview along with Copy, Download, and Regenerate actions.
+
+Changes:
+1. `src/front/templates/partials/mapping/_mapping_r2rml_content.html` (new)
+   - Added R2RML tab body with header, Copy (`#copyR2rml`), Download
+     (`#downloadR2rml`), Regenerate (`#regenerateR2rml`) buttons, status alert
+     (`#r2rmlStatusMessage`), and read-only monospace textarea (`#r2rmlPreview`).
+2. `src/front/templates/partials/dtwin/_query_build.html`
+   - Added `R2RML` tab button (`#buildTabR2rmlBtn`, `data-build-tab="r2rml"`)
+     and tab pane (`#buildPaneR2rml`) including `_mapping_r2rml_content.html`.
+3. `src/front/static/mapping/js/mapping-r2rml.js`
+   - Wired `#buildTabR2rmlBtn` (`shown.bs.tab`) to populate `#r2rmlPreview`
+     (auto-generating via `POST /mapping/generate` directly from server-side
+     session mappings even before client-side `MappingState.config.entities` is
+     hydrated), plus `#copyR2rml`, `#downloadR2rml`, and `#regenerateR2rml`
+     click handlers.
+4. `src/front/static/global/css/pages.css`
+   - Styled `#r2rmlPreview` and `#buildPaneR2rml.active` identically to
+     `#owlPreview` / `#general-pane-owl.active` (`0.85rem` monospace, full-height
+     flex-fill scrolling textarea).
+5. `tests/units/front/test_mapping_studio_tabs.py`
+   - Updated `TAB_ORDER` and tab-label assertions for `R2RML` and added
+     `test_r2rml_tab_has_preview_copy_download_and_regenerate`.
+
+Modified files:
+- src/front/templates/partials/mapping/_mapping_r2rml_content.html (new)
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/static/mapping/js/mapping-r2rml.js
+- tests/units/front/test_mapping_studio_tabs.py
+
+Test results:
+- `node --check src/front/static/mapping/js/mapping-r2rml.js`: OK
+- `uv run --frozen pytest -q tests/units/front/test_mapping_studio_tabs.py`: 22 passed
+- `uv run --frozen pytest -q -m "not scenario"`: 14074 passed, 336 skipped, 9 deselected (0 failed)
+
+--------------------------------------------------------------------------------
+## Context General — Publication process mini status boxes
+
+Context:
+On the Context → General (`domain/?section=validation`) page, renamed the
+Publication stage box to "Publication process" and embedded compact versions of
+the three lifecycle status boxes (`Draft`, `In Review`, `Published`) from the
+Context Publication Workflow page.
+
+Changes:
+1. `src/front/templates/partials/domain/_domain_validation.html`
+   - Renamed `#stageStepPublication` label from `Publication` to `Publication process`.
+   - Added `.pub-mini-flow` (`#stagePubMiniFlow`) containing the three compact
+     status boxes (`#stagePubMiniDraft`, `#stagePubMiniInReview`,
+     `#stagePubMiniPublished`) with connecting chevron arrows.
+2. `src/front/static/domain/css/domain-validation.css`
+   - Added compact `.pub-mini-flow`, `.pub-mini-stage` (`tone-draft`,
+     `tone-inreview`, `tone-published` + `is-todo`/`is-done`/`is-current`), and
+     `.pub-mini-arrow` styles, and widened `#stageStepPublication` slightly
+     (`flex: 1.55 1 0`) so all three mini boxes fit cleanly on one row.
+3. `src/front/static/domain/js/domain-validation.js`
+   - Added `_updatePubMiniStages(status)` to sync the three mini status boxes
+     and connecting arrows with the active version's lifecycle status
+     (`DRAFT`, `IN_REVIEW`, `PUBLISHED`) and reset them while loading.
+4. `tests/units/front/test_validation_review_style_parity.py`
+   - Added `test_publication_process_stage_includes_three_mini_status_boxes`.
+
+Modified files:
+- src/front/templates/partials/domain/_domain_validation.html
+- src/front/static/domain/css/domain-validation.css
+- src/front/static/domain/js/domain-validation.js
+- tests/units/front/test_validation_review_style_parity.py
+
+Test results:
+- `node --check src/front/static/domain/js/domain-validation.js`: OK
+- `uv run --frozen pytest -q tests/units/front/test_validation_review_style_parity.py`: 5 passed
+- `uv run --frozen pytest -q -m "not scenario"`: 14075 passed, 336 skipped, 9 deselected (0 failed)
+
+--------------------------------------------------------------------------------
+## Context General — Published Graph backend logo & cleaner Publication process box
+
+Context:
+Refined the Context Stage pipeline on Context → General (`domain/?section=validation`):
+switched the Published Graph stage box icon to the configured backend brand logo
+and removed the redundant bottom version/status badge from the Publication process
+box since the mini status boxes already highlight the active status.
+
+Changes:
+1. `src/front/templates/partials/domain/_domain_validation.html`
+   - Replaced `<i class="bi bi-hdd-rack"></i>` in `#stageStepServed` with
+     `<i id="stageStepServedIcon" class="ob-brand-icon ob-icon-postgresql" aria-hidden="true"></i>`.
+   - Removed the redundant `#stageStepPublicationState` footer row from
+     `#stageStepPublication`.
+2. `src/front/static/domain/js/domain-validation.js`
+   - Updated `loadStagePublished()` to sync `#stageStepServedIcon` via
+     `_psSetBackendBrandIcon(stepIconEl, backend)`.
+   - Passed `null` as `stateId` for `#stageStepPublication` in
+     `_setStageStepLoading` / `_setStageStep`.
+3. `src/front/static/domain/css/domain-validation.css`
+   - Removed background and border on `#stageStepServed .review-stage-icon` and
+     `#stagePublishedCard .stage-acc-icon` so the backend brand logo renders
+     without a tinted box behind it.
+4. `tests/units/front/test_validation_review_style_parity.py`
+   - Asserted `#stageStepServedIcon` presence/wiring and `#stageStepPublicationState`
+     removal.
+
+Modified files:
+- src/front/templates/partials/domain/_domain_validation.html
+- src/front/static/domain/js/domain-validation.js
+- tests/units/front/test_validation_review_style_parity.py
+
+Test results:
+- `node --check src/front/static/domain/js/domain-validation.js`: OK
+- `uv run --frozen pytest -q tests/units/front/test_validation_review_style_parity.py tests/units/front/test_backend_brand_icons.py`: 15 passed
+
+
+
+
 

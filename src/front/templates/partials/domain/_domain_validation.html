@@ -275,15 +275,24 @@
                     <span class="review-stage-badge" id="stageStepPublicationBadge"></span>
                     <div class="review-stage-head">
                         <span class="review-stage-icon"><i class="bi bi-patch-check"></i></span>
-                        <span class="review-stage-label">Publication</span>
+                        <span class="review-stage-label">Publication process</span>
                         <span class="review-stage-now d-none" id="stageStepPublicationNow">you are here</span>
                     </div>
                     <div class="review-stage-desc">Review &amp; sign-off</div>
-                    <div class="review-stage-foot">
-                        <div class="review-stage-line">
-                            <span class="review-stage-state" id="stageStepPublicationState">
-                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
-                            </span>
+                    <div class="pub-mini-flow" id="stagePubMiniFlow" role="list" aria-label="Publication process statuses">
+                        <div class="pub-mini-stage is-todo tone-draft" id="stagePubMiniDraft" role="listitem">
+                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                            <span>Draft</span>
+                        </div>
+                        <i class="bi bi-chevron-right pub-mini-arrow" id="stagePubMiniArrowReview" aria-hidden="true"></i>
+                        <div class="pub-mini-stage is-todo tone-inreview" id="stagePubMiniInReview" role="listitem">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
+                            <span>In Review</span>
+                        </div>
+                        <i class="bi bi-chevron-right pub-mini-arrow" id="stagePubMiniArrowPublish" aria-hidden="true"></i>
+                        <div class="pub-mini-stage is-todo tone-published" id="stagePubMiniPublished" role="listitem">
+                            <i class="bi bi-broadcast" aria-hidden="true"></i>
+                            <span>Published</span>
                         </div>
                     </div>
                 </div>
@@ -296,7 +305,7 @@
                 <div class="review-stage is-todo tone-published" id="stageStepServed" role="listitem">
                     <span class="review-stage-badge" id="stageStepServedBadge"></span>
                     <div class="review-stage-head">
-                        <span class="review-stage-icon"><i class="bi bi-hdd-rack"></i></span>
+                        <span class="review-stage-icon"><i id="stageStepServedIcon" class="ob-brand-icon ob-icon-postgresql" aria-hidden="true"></i></span>
                         <span class="review-stage-label">Published Graph</span>
                         <span class="review-stage-now d-none" id="stageStepServedNow">you are here</span>
                     </div>

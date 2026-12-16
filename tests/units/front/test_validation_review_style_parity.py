@@ -58,3 +58,20 @@ def test_validation_js_drives_lifecycle_stage_states_and_arrows():
     assert "is-active" in js
     assert "_renderStageStateBadge(" in js
     assert "badge border bg-success-subtle text-dark border-success" in js
+
+
+def test_publication_process_stage_includes_three_mini_status_boxes():
+    html = HTML.read_text(encoding="utf-8")
+    css = CSS.read_text(encoding="utf-8")
+    js = JS.read_text(encoding="utf-8")
+
+    assert ">Publication process<" in html
+    assert 'id="stagePubMiniFlow"' in html
+    for mini_id in ("stagePubMiniDraft", "stagePubMiniInReview", "stagePubMiniPublished"):
+        assert f'id="{mini_id}"' in html
+    assert ".pub-mini-flow" in css
+    assert ".pub-mini-stage" in css
+    assert "_updatePubMiniStages(" in js
+    assert 'id="stageStepServedIcon"' in html
+    assert "stageStepServedIcon" in js
+    assert 'id="stageStepPublicationState"' not in html

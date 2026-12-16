@@ -81,7 +81,7 @@ function showValidationSectionSpinners() {
     _toggleBoxLoading(null, null, 'contextStageBadge', true);
     _setStageStepLoading('stageStepDesign', 'stageStepDesignState');
     _setStageStepLoading('stageStepPrepare', 'stageStepPrepareState');
-    _setStageStepLoading('stageStepPublication', 'stageStepPublicationState');
+    _setStageStepLoading('stageStepPublication', null);
     _setStageStepLoading('stageStepServed', 'stageStepServedState');
 }
 
@@ -617,6 +617,33 @@ function _renderContextStageFlow() {
     });
 }
 
+function _updatePubMiniStages(status) {
+    var st = String(status || '').toUpperCase().replace(/_/g, '-').replace(/\s+/g, '-');
+    var curIdx = -1;
+    if (st === 'DRAFT') curIdx = 0;
+    else if (st === 'IN-REVIEW') curIdx = 1;
+    else if (st === 'PUBLISHED') curIdx = 2;
+
+    var items = [
+        { id: 'stagePubMiniDraft', tone: 'draft' },
+        { id: 'stagePubMiniInReview', tone: 'inreview' },
+        { id: 'stagePubMiniPublished', tone: 'published' }
+    ];
+    items.forEach(function (cfg, idx) {
+        var el = document.getElementById(cfg.id);
+        if (!el) return;
+        var stClass = curIdx === -1
+            ? 'todo'
+            : (idx < curIdx ? 'done' : (idx === curIdx ? 'current' : 'todo'));
+        el.className = 'pub-mini-stage is-' + stClass + ' tone-' + cfg.tone;
+    });
+
+    var arrowReview = document.getElementById('stagePubMiniArrowReview');
+    if (arrowReview) arrowReview.classList.toggle('is-active', curIdx >= 1);
+    var arrowPublish = document.getElementById('stagePubMiniArrowPublish');
+    if (arrowPublish) arrowPublish.classList.toggle('is-active', curIdx >= 2);
+}
+
 function _setStageStepLoading(stepId, stateId) {
     _stageStepMeta[stepId] = { tone: 'muted', text: '' };
     var step = document.getElementById(stepId);
@@ -630,6 +657,9 @@ function _setStageStepLoading(stepId, stateId) {
     if (nowEl) nowEl.classList.add('d-none');
     if (stateEl) {
         stateEl.innerHTML = '<span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>';
+    }
+    if (stepId === 'stageStepPublication') {
+        _updatePubMiniStages(null);
     }
     ['stageArrowPrepare', 'stageArrowPublish', 'stageArrowServe'].forEach(function (id) {
         var el = document.getElementById(id);
@@ -776,17 +806,19 @@ async function loadStageVersions() {
                 content.innerHTML = '<div class="small text-muted py-2">No saved versions yet. Save the context to create V1.</div>';
             }
             _stageState.publication = 'DRAFT';
-            _setStageStep('stageStepPublication', 'stageStepPublicationState', 'muted', 'Unsaved');
+            _updatePubMiniStages(null);
+            _setStageStep('stageStepPublication', null, 'muted', 'Unsaved');
         } else {
             var currentVer = versions.find(function (v) { return v.is_current; }) || versions[0];
             var curStatus = String((currentVer && currentVer.status) || 'DRAFT').toUpperCase();
             _stageState.publication = curStatus;
+            _updatePubMiniStages(curStatus);
             if (curStatus === 'PUBLISHED') {
-                _setStageStep('stageStepPublication', 'stageStepPublicationState', 'success', 'V' + currentVer.version + ' · Published');
+                _setStageStep('stageStepPublication', null, 'success', 'Published');
             } else if (curStatus === 'IN_REVIEW' || curStatus === 'IN REVIEW') {
-                _setStageStep('stageStepPublication', 'stageStepPublicationState', 'warning', 'V' + currentVer.version + ' · In Review');
+                _setStageStep('stageStepPublication', null, 'warning', 'In Review');
             } else {
-                _setStageStep('stageStepPublication', 'stageStepPublicationState', 'info', 'V' + currentVer.version + ' · Draft');
+                _setStageStep('stageStepPublication', null, 'info', 'Draft');
             }
 
             if (content) {
@@ -817,7 +849,8 @@ async function loadStageVersions() {
         if (content) {
             content.innerHTML = '<div class="small text-muted py-2">Versions unavailable (save context to registry first).</div>';
         }
-        _setStageStep('stageStepPublication', 'stageStepPublicationState', 'muted', 'Unavailable');
+        _updatePubMiniStages(null);
+        _setStageStep('stageStepPublication', null, 'muted', 'Unavailable');
     } finally {
         _toggleBoxLoading('stageVersionsSpinner', 'stageVersionsContent', null, false);
         _updateOverallStageBadge();
@@ -961,6 +994,7 @@ async function loadStagePublished(objectsPromise) {
     var content = document.getElementById('stagePublishedContent');
     var badge = document.getElementById('stagePublishedBadge');
     var iconEl = document.getElementById('stagePublishedBackendIcon');
+    var stepIconEl = document.getElementById('stageStepServedIcon');
     try {
         var results = await Promise.all([
             fetch('/domain/version-status', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
@@ -988,6 +1022,7 @@ async function loadStagePublished(objectsPromise) {
         var backend = plan.backend || serve.backend || (detail && detail.build_mode === 'none' ? 'none' : '') || 'lakebase';
         var graphless = backend === 'none' || (detail && detail.build_mode === 'none');
         _psSetBackendBrandIcon(iconEl, backend);
+        _psSetBackendBrandIcon(stepIconEl, backend);
 
         var serveStatus = String(serve.status || '').toLowerCase();
         var badgeClass = _subtleBadgeClass('secondary') + ' stage-acc-badge';
