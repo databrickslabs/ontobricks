@@ -361,3 +361,29 @@ Modified files:
 Test results:
 - `uv run --frozen python -c "import mlflow"`: mlflow 3.18.1
 - `uv run --frozen pytest -q -m "not scenario"`: 14075 passed, 336 skipped, 9 deselected (0 failed)
+
+
+================================================================================
+## Product tagline: the Context Factory enables change and adjustment
+================================================================================
+
+Context:
+The home hero tagline described the product as a factory but did not say that
+contexts can be changed afterwards. The README subtitle still said "knowledge
+store", a name that 0.10.0 renamed to Documents.
+
+Changes:
+1. src/front/templates/home.html
+   Hero tagline: "The Context Factory for your Databricks data" →
+   "The Context Factory for your Databricks data: change it, adjust it, evolve it".
+2. README.md
+   Subtitle: "Design, build, understand and test your knowledge store — on Databricks." →
+   "Build, adjust and evolve your contexts — the Context Factory for Databricks data."
+
+Modified files:
+- src/front/templates/home.html
+- README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-16.log
+
+Test results:
+- `uv run --frozen pytest -q -p no:cacheprovider tests/units/front`: 3018 passed, 1 skipped, 0 failed
