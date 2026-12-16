@@ -662,6 +662,7 @@ class TestScenario6VirtualEntities:
                     "/ontology/property/add",
                     {
                         "name": rel_name,
+                        "uri": f"{_DST_BASE_URI}{rel_name}",
                         "type": "object",
                         "domain": domain_uri,
                         "range": range_uri,

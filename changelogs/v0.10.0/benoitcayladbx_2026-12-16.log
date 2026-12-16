@@ -163,3 +163,27 @@ Modified files:
 Test results:
 - Documentation-only change; no code files modified.
 
+================================================================================
+2026-12-16 — Fix property URI in Scenario 6 & run deployed scenario campaign
+================================================================================
+
+Context:
+During the live scenario campaign against the deployed `ontobricks-10x` app,
+adding multiple cross-context properties in `test_scenario_06_virtual_entities.py`
+collided on empty `uri` because `/ontology/property/add` requires explicit unique
+URIs when adding more than one property.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_06_virtual_entities.py`
+   - Passed `"uri": f"{_DST_BASE_URI}{rel_name}"` in the `/ontology/property/add`
+     payload for each cross-context relationship.
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_06_virtual_entities.py
+
+Test results:
+- Deployed `ontobricks-10x` (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`): `RUNNING`, `/healthz` HTTP 200.
+- `DATABRICKS_CONFIG_PROFILE=DEFAULT make scenario-campaign ONTOBRICKS_LIVE_BASE=https://ontobricks-10x-2508734981122804.aws.databricksapps.com`: 7 passed (`scenario_0`..`scenario_5`, `scenario_validation`), 1 failed (`scenario_6` before URI fix).
+- Re-run `test_scenario_06_virtual_entities.py` against deployed app after URI fix: **1 passed in 75.77s** (`virtual_entities=['Customer', 'Account', 'Product', 'Region'], materialized=1`).
+
+
