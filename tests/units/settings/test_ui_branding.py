@@ -159,16 +159,19 @@ class TestGlobalConfigUiBranding:
 
     def test_global_save_force_refreshes_before_merge(self):
         svc = GlobalConfigService()
-        with patch.object(svc, "load", return_value=GlobalConfigService._empty()) as loader, patch.object(
-            svc, "_store_for"
-        ) as store_for:
+        stored = GlobalConfigService._empty()
+        stored["graph_engine_config"] = {"lakebase": {"schema": "graph_sc"}}
+        with patch.object(svc, "_store_for") as store_for:
             store = MagicMock()
             store.backend = "lakebase"
+            store.load_global_config.return_value = stored
             store.save_global_config.return_value = (True, "ok")
             store_for.return_value = store
             ok, _ = svc._save("h", "t", REGISTRY_CFG, {"default_emoji": "🚀"})
         assert ok is True
-        assert loader.call_args.kwargs["force"] is True
+        saved = store.save_global_config.call_args.args[0]
+        assert saved["graph_engine_config"] == {"lakebase": {"schema": "graph_sc"}}
+        assert saved["default_emoji"] == "🚀"
 
     def test_set_ui_branding_does_not_overwrite_force_refreshed_cache_union(self):
         svc = GlobalConfigService()

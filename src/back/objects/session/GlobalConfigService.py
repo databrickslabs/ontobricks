@@ -45,11 +45,23 @@ _CACHE_TTL = 300  # seconds — admin-only settings rarely change
 # request hangs across every endpoint that resolves the graph engine.
 _STALE_CACHE_TTL = 30 * 60  # 30 minutes
 
-# A store read that yields nothing (the Lakebase store swallows connection
-# errors and returns ``{}``) is retried after this short window rather than
-# pinning the empty template for ``_CACHE_TTL``: an empty ``graph_engine_config``
-# makes every consumer resolve the wrong Lakebase graph schema.
+# After a failed read, non-forced loads serve the fallback (the last successful
+# read, else the empty template) for this long before hitting the store again,
+# so a Lakebase cold start neither hammers the store nor pins the empty template
+# for ``_CACHE_TTL``: an empty ``graph_engine_config`` makes every consumer
+# resolve the wrong Lakebase graph schema.
 _EMPTY_RETRY_S = 15
+
+# The first failed read of a process that has never read the store (fresh
+# start, Lakebase compute waking from scale-to-zero) is retried after these
+# pauses before falling back, so its first requests get the stored config
+# rather than the empty template. Later failures fail fast (the
+# ``_EMPTY_RETRY_S`` fallback paces them) until a read succeeds, so a store
+# that stays down does not block every request; a warm process serves its
+# last good read instead.
+_COLD_START_RETRY_DELAYS_S = (1.0, 2.0)
+
+_UNREADABLE_MSG = "Could not read the current global config — not saved, retry shortly"
 
 
 def _parse_bool(raw: Any) -> Optional[bool]:
@@ -127,39 +139,74 @@ class GlobalConfigService:
         if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
             return self._empty()
 
-        try:
-            store = self._store_for(host, token, registry_cfg)
-            data = store.load_global_config()
-            if data:
-                self._cache = data
-                self._cache_ts = now
-                self._retry_after = 0.0
-                if "registry_cache_ttl" in data:
-                    set_registry_cache_ttl(int(data["registry_cache_ttl"]))
-                # Apply the persisted graph-read bounds so admin overrides
-                # survive a cold restart (0 / unset clears the override, so
-                # the env var / built-in default applies).
-                if "graph_query_timeout_s" in data:
-                    set_graph_query_timeout_override(
-                        int(data["graph_query_timeout_s"] or 0) or None
-                    )
-                if "graph_chat_result_cap" in data:
-                    set_graph_chat_result_cap_override(
-                        int(data["graph_chat_result_cap"] or 0) or None
-                    )
-                logger.info("Loaded global config (backend=%s)", store.backend)
-                return data
-        except Exception as e:
-            logger.warning("Error loading global config: %s", e)
-
-        # The read failed or came back empty: retry soon, never cache the
-        # empty template.
-        self._retry_after = now + _EMPTY_RETRY_S
-        logger.warning("Global config unavailable, retrying in %ss", _EMPTY_RETRY_S)
+        data, read_ok = self._read_store(host, token, registry_cfg)
+        if read_ok:
+            return data
         return self._fallback(now)
 
+    def _read_store(
+        self, host: str, token: str, registry_cfg: Dict[str, str]
+    ) -> Tuple[Dict[str, Any], bool]:
+        """Read the store once; return ``(data, read_ok)`` for this call only.
+
+        ``read_ok`` is ``True`` only when this call read the store; ``data`` is
+        then the stored config (the empty template when none is saved) and
+        becomes the cache. On a read error the cache is left untouched and
+        ``({}, False)`` is returned, so writers decide from this result rather
+        than from shared instance state another request could change.
+
+        Only the first failure of a process that has never read the store
+        waits: it is retried after ``_COLD_START_RETRY_DELAYS_S``. Once that
+        episode is exhausted, reads fail fast until one succeeds.
+        """
+        cold = self._cache is None and self._retry_after == 0.0
+        retry_delays = list(_COLD_START_RETRY_DELAYS_S) if cold else []
+        while True:
+            try:
+                store = self._store_for(host, token, registry_cfg)
+                data = store.load_global_config()
+                break
+            except Exception as e:
+                if not retry_delays:
+                    logger.warning("Error loading global config: %s", e)
+                    self._retry_after = time.time() + _EMPTY_RETRY_S
+                    logger.warning(
+                        "Global config unavailable, retrying in %ss", _EMPTY_RETRY_S
+                    )
+                    return {}, False
+                delay = retry_delays.pop(0)
+                logger.info(
+                    "Global config read failed before any successful read (%s); "
+                    "retrying in %.1fs",
+                    e,
+                    delay,
+                )
+                time.sleep(delay)
+
+        if data:
+            # Apply the persisted process-wide settings so admin overrides
+            # survive a cold restart (0 / unset clears the override, so the env
+            # var / built-in default applies).
+            if "registry_cache_ttl" in data:
+                set_registry_cache_ttl(int(data["registry_cache_ttl"]))
+            if "graph_query_timeout_s" in data:
+                set_graph_query_timeout_override(
+                    int(data["graph_query_timeout_s"] or 0) or None
+                )
+            if "graph_chat_result_cap" in data:
+                set_graph_chat_result_cap_override(
+                    int(data["graph_chat_result_cap"] or 0) or None
+                )
+            logger.info("Loaded global config (backend=%s)", store.backend)
+        else:
+            data = self._empty()
+        self._cache = data
+        self._cache_ts = time.time()
+        self._retry_after = 0.0
+        return data, True
+
     def _fallback(self, now: float) -> Dict[str, Any]:
-        """Stale-while-revalidate: the last good config while fresh enough, else defaults."""
+        """Last successful read while fresh enough (stale-while-revalidate), else defaults."""
         if self._cache and (now - self._cache_ts) < _STALE_CACHE_TTL:
             return self._cache
         return self._empty()
@@ -269,14 +316,22 @@ class GlobalConfigService:
         registry_cfg: Dict[str, str],
         updates: Dict[str, Any],
     ) -> Tuple[bool, str]:
-        """Merge *updates* into the global config and persist via the store."""
+        """Merge *updates* into the stored global config and persist it.
+
+        Refuses to write unless this call read the store: the updates are never
+        merged into the cache (possibly stale) or the empty template from a
+        failed read, which would overwrite the stored config.
+        """
         if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
             return (
                 False,
                 "Registry not configured — set catalog and schema in Settings first",
             )
 
-        data = dict(self.load(host, token, registry_cfg, force=True))
+        current, read_ok = self._read_store(host, token, registry_cfg)
+        if not read_ok:
+            return False, _UNREADABLE_MSG
+        data = dict(current)
         data["version"] = data.get("version", 1)
         data.update(updates)
 

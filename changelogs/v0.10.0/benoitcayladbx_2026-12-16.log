@@ -417,3 +417,58 @@ Modified files:
 
 Test results:
 - `uv run --frozen pytest -q -p no:cacheprovider tests/units/front`: 3018 passed, 1 skipped, 0 failed
+
+
+================================================================================
+## Global config: cold-start read retry and refused saves on an unreadable config (#319)
+================================================================================
+
+Context: Issue #319 (failed global-config read cached as empty and can overwrite
+saved settings) was fixed on master / 0.9.5 by #313 and its follow-up
+558115a7. The 0.10.0 port (#347) only had the first step: a save still merged
+its updates into the forced load's result, which is the stale cache or the
+empty template when the read fails. The store re-reads the config inside
+save_global_config, so the overwrite happens when the second read succeeds
+(Lakebase compute waking up). A first read on a cold process also gave up
+immediately and served the empty template.
+
+Changes:
+
+1. src/back/objects/session/GlobalConfigService.py
+   - New `_read_store()` reads the store once and returns `(data, read_ok)`
+     for that call only. A successful read (including the empty template when
+     no row exists) becomes the cache; a failed read leaves the cache alone.
+   - The first failure of a process that never read the store is retried
+     after `_COLD_START_RETRY_DELAYS_S` (1 s, 2 s). Later failures fail fast
+     and are paced by `_EMPTY_RETRY_S`.
+   - `_save()` reads through `_read_store()` and refuses to write
+     (`_UNREADABLE_MSG`) unless this call read the store. It never merges into
+     the stale cache or the empty template.
+2. tests/conftest.py
+   Autouse fixture that disables the cold-start pauses; tests opt back in.
+3. tests/units/settings/test_global_config_cache.py
+   Failed reads are modelled as raised exceptions (the store no longer returns
+   `{}` on error). New cases: cold-start recovery, cold-start exhaustion then
+   fail-fast, no pause on a warm failure, `force` bypasses the window, refused
+   save on an unreadable store, refused save against a stale cache, and a save
+   that merges into the freshly read config.
+4. tests/units/settings/test_ui_branding.py
+   `test_global_save_force_refreshes_before_merge` checked that `_save` calls
+   `load(force=True)`. It now checks the saved document, which is the behaviour
+   that matters.
+
+Not ported in this change (follow-ups from 558115a7):
+- set_registry_cache_ttl / set_graph_query_timeout_s / set_graph_chat_result_cap
+  still apply the process-wide override before the save.
+- GitHubMirror.config_for still caches a failed config read for 60 s.
+
+Modified files:
+- src/back/objects/session/GlobalConfigService.py
+- tests/conftest.py
+- tests/units/settings/test_global_config_cache.py
+- tests/units/settings/test_ui_branding.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-16.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/settings tests/units/registry tests/units/api tests/units/architecture`: 3011 passed, 1 skipped, 0 failed (after updating test_ui_branding; one failure before the update)
+- `uv run --frozen pytest -q -m "not scenario"`: 14100 passed, 337 skipped, 9 deselected (0 failed)
