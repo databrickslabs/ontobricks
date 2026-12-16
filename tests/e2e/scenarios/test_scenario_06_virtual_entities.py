@@ -6,24 +6,31 @@ on virtual entities.
 One connected journey against a running app and a real SQL warehouse:
 
     1. create and prepare a **source context** (``ZzTestVirtualSource``) on the
-       Lakehouse zero-copy backend with a ``Customer`` entity (``fullName``,
-       ``loyaltyPoints``) backed by a scratch UC table (one high-loyalty
-       customer and one low-loyalty customer)
-    2. create a **consumer context** (``ZzTestVirtualConsumer``) with a local
-       ``SupportTicket`` entity (``subject``) and a ``VipCustomer`` class
-    3. **import ``Customer`` as a virtual entity** (reference class) from
-       ``ZzTestVirtualSource`` via ``/ontology/entity-import`` (``links``),
-       verify it is marked ``reference=True`` and that
-       ``/ontology/entity-import/source-entity`` returns its inherited source
+       Lakehouse zero-copy backend with **4 entities** (``Customer``,
+       ``Account``, ``Product``, ``Region``) and **3 relationships**
+       (``belongsToAccount``, ``locatedInRegion``, ``subscribesTo``) backed by
+       scratch UC tables
+    2. create a **consumer context** (``ZzTestVirtualConsumer``) that extends
+       the model with **3 local entities** (``SupportTicket``,
+       ``SupportAgent``, ``Escalation``) plus ``PriorityTicket`` (subclass of
+       ``SupportTicket``) and ``VipCustomer``
+    3. **import all 4 source entities as virtual entities** (reference classes)
+       from ``ZzTestVirtualSource`` via ``/ontology/entity-import``
+       (``links``), verify every one is marked ``reference=True`` and that
+       ``/ontology/entity-import/source-entity`` returns their inherited source
        attributes
-    4. wire a relationship ``reportedBy`` from local ``SupportTicket`` to
-       virtual ``Customer``, map it, and **prepare** the consumer graph
-    5. declare an **IF-THEN business rule** reading the virtual entity's
-       inherited ``loyaltyPoints`` attribute:
-       ``Customer(?c) ^ loyaltyPoints(?c, ?lp) ^ builtin:greaterThan(?lp, 1000) -> VipCustomer(?c)``
+    4. wire **6 relationships** in the consumer context — 4 cross-context links
+       to the virtual entities (``reportedBy``, ``concernsProduct``,
+       ``coversRegion``, ``impactsAccount``) and 2 local relationships
+       (``assignedTo``, ``escalatesTicket``) — map them, and **prepare** the
+       consumer graph
+    5. verify the read-only guard rejects an IF-THEN rule writing to a virtual
+       entity, then declare an **IF-THEN business rule** reading the virtual
+       entity's inherited ``loyaltyPoints`` attribute:
+       ``SupportTicket(?t) ^ reportedBy(?t, ?c) ^ Customer(?c) ^ loyaltyPoints(?c, ?lp) ^ builtin:greaterThan(?lp, 1000) -> PriorityTicket(?t)``
     6. **run reasoning & materialise** on ``ZzTestVirtualConsumer``: verify the
-       high-loyalty customer is inferred as ``VipCustomer``, the low-loyalty
-       customer is not, and the source context is untouched
+       ticket reported by the high-loyalty virtual customer is inferred as
+       ``PriorityTicket`` and materialised into consumer overrides
 
 Like scenarios 4 and 5 this journey is self-contained: it builds its own source
 and consumer domains over scratch Unity Catalog tables it creates and drops
@@ -79,10 +86,37 @@ _DST_BASE_URI = f"http://ontobricks.ai/{_DST_NAME}#"
 _CATALOG = os.environ.get("ONTOBRICKS_SCENARIO_CATALOG", "benoit_cayla")
 _SCHEMA = os.environ.get("ONTOBRICKS_SCENARIO_SCHEMA", "customer")
 _PREFIX = os.environ.get("ONTOBRICKS_SCENARIO6_PREFIX", "virtual_scratch")
+
+# Source scratch tables (4 entities)
+_TBL_REGIONS = f"{_PREFIX}_regions"
+_TBL_ACCOUNTS = f"{_PREFIX}_accounts"
+_TBL_PRODUCTS = f"{_PREFIX}_products"
 _TBL_CUSTOMERS = f"{_PREFIX}_customers"
+
+# Consumer scratch tables (3 local entities)
+_TBL_AGENTS = f"{_PREFIX}_agents"
 _TBL_TICKETS = f"{_PREFIX}_tickets"
+_TBL_ESCALATIONS = f"{_PREFIX}_escalations"
+
+_FQ_REGIONS = f"{_CATALOG}.{_SCHEMA}.{_TBL_REGIONS}"
+_FQ_ACCOUNTS = f"{_CATALOG}.{_SCHEMA}.{_TBL_ACCOUNTS}"
+_FQ_PRODUCTS = f"{_CATALOG}.{_SCHEMA}.{_TBL_PRODUCTS}"
 _FQ_CUSTOMERS = f"{_CATALOG}.{_SCHEMA}.{_TBL_CUSTOMERS}"
+_FQ_AGENTS = f"{_CATALOG}.{_SCHEMA}.{_TBL_AGENTS}"
 _FQ_TICKETS = f"{_CATALOG}.{_SCHEMA}.{_TBL_TICKETS}"
+_FQ_ESCALATIONS = f"{_CATALOG}.{_SCHEMA}.{_TBL_ESCALATIONS}"
+
+_ALL_SCRATCH_TABLES = (
+    _FQ_ESCALATIONS,
+    _FQ_TICKETS,
+    _FQ_AGENTS,
+    _FQ_CUSTOMERS,
+    _FQ_PRODUCTS,
+    _FQ_ACCOUNTS,
+    _FQ_REGIONS,
+)
+
+_VIRTUAL_ENTITY_NAMES = ("Customer", "Account", "Product", "Region")
 
 _BUILD_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO6_BUILD_TIMEOUT", "420"))
 _REASONING_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO6_REASONING_TIMEOUT", "420"))
@@ -98,6 +132,15 @@ _SRC_OWL = f"""@prefix owl: <http://www.w3.org/2002/07/owl#> .
 :Customer a owl:Class ;
     rdfs:label "Customer" .
 
+:Account a owl:Class ;
+    rdfs:label "Account" .
+
+:Product a owl:Class ;
+    rdfs:label "Product" .
+
+:Region a owl:Class ;
+    rdfs:label "Region" .
+
 :fullName a owl:DatatypeProperty ;
     rdfs:label "fullName" ;
     rdfs:domain :Customer ;
@@ -107,6 +150,51 @@ _SRC_OWL = f"""@prefix owl: <http://www.w3.org/2002/07/owl#> .
     rdfs:label "loyaltyPoints" ;
     rdfs:domain :Customer ;
     rdfs:range xsd:integer .
+
+:accountName a owl:DatatypeProperty ;
+    rdfs:label "accountName" ;
+    rdfs:domain :Account ;
+    rdfs:range xsd:string .
+
+:tier a owl:DatatypeProperty ;
+    rdfs:label "tier" ;
+    rdfs:domain :Account ;
+    rdfs:range xsd:string .
+
+:productName a owl:DatatypeProperty ;
+    rdfs:label "productName" ;
+    rdfs:domain :Product ;
+    rdfs:range xsd:string .
+
+:category a owl:DatatypeProperty ;
+    rdfs:label "category" ;
+    rdfs:domain :Product ;
+    rdfs:range xsd:string .
+
+:regionName a owl:DatatypeProperty ;
+    rdfs:label "regionName" ;
+    rdfs:domain :Region ;
+    rdfs:range xsd:string .
+
+:countryCode a owl:DatatypeProperty ;
+    rdfs:label "countryCode" ;
+    rdfs:domain :Region ;
+    rdfs:range xsd:string .
+
+:belongsToAccount a owl:ObjectProperty ;
+    rdfs:label "belongsToAccount" ;
+    rdfs:domain :Customer ;
+    rdfs:range :Account .
+
+:locatedInRegion a owl:ObjectProperty ;
+    rdfs:label "locatedInRegion" ;
+    rdfs:domain :Account ;
+    rdfs:range :Region .
+
+:subscribesTo a owl:ObjectProperty ;
+    rdfs:label "subscribesTo" ;
+    rdfs:domain :Customer ;
+    rdfs:range :Product .
 """
 
 _SRC_MAPPING = {
@@ -124,8 +212,90 @@ _SRC_MAPPING = {
                 "loyaltyPoints": "loyalty_points",
             },
         },
+        {
+            "ontology_class": f"{_SRC_BASE_URI}Account",
+            "ontology_class_label": "Account",
+            "catalog": _CATALOG,
+            "schema": _SCHEMA,
+            "table": _TBL_ACCOUNTS,
+            "id_column": "account_id",
+            "label_column": "account_name",
+            "attribute_mappings": {
+                "accountName": "account_name",
+                "tier": "tier",
+            },
+        },
+        {
+            "ontology_class": f"{_SRC_BASE_URI}Product",
+            "ontology_class_label": "Product",
+            "catalog": _CATALOG,
+            "schema": _SCHEMA,
+            "table": _TBL_PRODUCTS,
+            "id_column": "product_id",
+            "label_column": "product_name",
+            "attribute_mappings": {
+                "productName": "product_name",
+                "category": "category",
+            },
+        },
+        {
+            "ontology_class": f"{_SRC_BASE_URI}Region",
+            "ontology_class_label": "Region",
+            "catalog": _CATALOG,
+            "schema": _SCHEMA,
+            "table": _TBL_REGIONS,
+            "id_column": "region_id",
+            "label_column": "region_name",
+            "attribute_mappings": {
+                "regionName": "region_name",
+                "countryCode": "country_code",
+            },
+        },
     ],
-    "relationships": [],
+    "relationships": [
+        {
+            "property": f"{_SRC_BASE_URI}belongsToAccount",
+            "property_label": "belongsToAccount",
+            "source_class": f"{_SRC_BASE_URI}Customer",
+            "source_class_label": "Customer",
+            "target_class": f"{_SRC_BASE_URI}Account",
+            "target_class_label": "Account",
+            "source_table": _FQ_CUSTOMERS,
+            "target_table": _FQ_ACCOUNTS,
+            "sql_query": f"SELECT customer_id, account_id FROM {_FQ_CUSTOMERS}",
+            "source_id_column": "customer_id",
+            "target_id_column": "account_id",
+            "direction": "forward",
+        },
+        {
+            "property": f"{_SRC_BASE_URI}locatedInRegion",
+            "property_label": "locatedInRegion",
+            "source_class": f"{_SRC_BASE_URI}Account",
+            "source_class_label": "Account",
+            "target_class": f"{_SRC_BASE_URI}Region",
+            "target_class_label": "Region",
+            "source_table": _FQ_ACCOUNTS,
+            "target_table": _FQ_REGIONS,
+            "sql_query": f"SELECT account_id, region_id FROM {_FQ_ACCOUNTS}",
+            "source_id_column": "account_id",
+            "target_id_column": "region_id",
+            "direction": "forward",
+        },
+        {
+            "property": f"{_SRC_BASE_URI}subscribesTo",
+            "property_label": "subscribesTo",
+            "source_class": f"{_SRC_BASE_URI}Customer",
+            "source_class_label": "Customer",
+            "target_class": f"{_SRC_BASE_URI}Product",
+            "target_class_label": "Product",
+            "source_table": _FQ_CUSTOMERS,
+            "target_table": _FQ_PRODUCTS,
+            "sql_query": f"SELECT customer_id, product_id FROM {_FQ_CUSTOMERS}",
+            "source_id_column": "customer_id",
+            "target_id_column": "product_id",
+            "direction": "forward",
+        },
+    ],
 }
 
 _DST_OWL = f"""@prefix owl: <http://www.w3.org/2002/07/owl#> .
@@ -143,6 +313,12 @@ _DST_OWL = f"""@prefix owl: <http://www.w3.org/2002/07/owl#> .
     rdfs:label "PriorityTicket" ;
     rdfs:subClassOf :SupportTicket .
 
+:SupportAgent a owl:Class ;
+    rdfs:label "SupportAgent" .
+
+:Escalation a owl:Class ;
+    rdfs:label "Escalation" .
+
 :VipCustomer a owl:Class ;
     rdfs:label "VipCustomer" .
 
@@ -150,6 +326,31 @@ _DST_OWL = f"""@prefix owl: <http://www.w3.org/2002/07/owl#> .
     rdfs:label "subject" ;
     rdfs:domain :SupportTicket ;
     rdfs:range xsd:string .
+
+:severity a owl:DatatypeProperty ;
+    rdfs:label "severity" ;
+    rdfs:domain :SupportTicket ;
+    rdfs:range xsd:string .
+
+:agentName a owl:DatatypeProperty ;
+    rdfs:label "agentName" ;
+    rdfs:domain :SupportAgent ;
+    rdfs:range xsd:string .
+
+:reason a owl:DatatypeProperty ;
+    rdfs:label "reason" ;
+    rdfs:domain :Escalation ;
+    rdfs:range xsd:string .
+
+:assignedTo a owl:ObjectProperty ;
+    rdfs:label "assignedTo" ;
+    rdfs:domain :SupportTicket ;
+    rdfs:range :SupportAgent .
+
+:escalatesTicket a owl:ObjectProperty ;
+    rdfs:label "escalatesTicket" ;
+    rdfs:domain :Escalation ;
+    rdfs:range :SupportTicket .
 """
 
 _step = make_step("scenario_6")
@@ -176,42 +377,95 @@ def _scratch_tables():
     """Create scratch UC tables before the journey and drop them on teardown."""
     wh = _open_warehouse()
     _step(f"creating scratch tables under {_CATALOG}.{_SCHEMA} ({_PREFIX}_*)")
-    wh.execute_statement(f"DROP TABLE IF EXISTS {_FQ_CUSTOMERS}")
-    wh.execute_statement(f"DROP TABLE IF EXISTS {_FQ_TICKETS}")
+    for fq in _ALL_SCRATCH_TABLES:
+        wh.execute_statement(f"DROP TABLE IF EXISTS {fq}")
+
+    # Source tables (4 entities with FK columns for 3 relationships)
+    wh.execute_statement(
+        f"CREATE TABLE {_FQ_REGIONS} "
+        "(region_id STRING, region_name STRING, country_code STRING) USING DELTA"
+    )
+    wh.execute_statement(
+        f"INSERT INTO {_FQ_REGIONS} VALUES "
+        "('r1', 'EMEA West', 'FR'), "
+        "('r2', 'North America', 'US')"
+    )
+
+    wh.execute_statement(
+        f"CREATE TABLE {_FQ_ACCOUNTS} "
+        "(account_id STRING, account_name STRING, tier STRING, region_id STRING) USING DELTA"
+    )
+    wh.execute_statement(
+        f"INSERT INTO {_FQ_ACCOUNTS} VALUES "
+        "('a1', 'Acme Global', 'Enterprise', 'r1'), "
+        "('a2', 'Beta Retail', 'Standard', 'r2')"
+    )
+
+    wh.execute_statement(
+        f"CREATE TABLE {_FQ_PRODUCTS} "
+        "(product_id STRING, product_name STRING, category STRING) USING DELTA"
+    )
+    wh.execute_statement(
+        f"INSERT INTO {_FQ_PRODUCTS} VALUES "
+        "('p1', 'Lakehouse Pro', 'Platform'), "
+        "('p2', 'Analytics Starter', 'BI')"
+    )
+
     wh.execute_statement(
         f"CREATE TABLE {_FQ_CUSTOMERS} "
-        "(customer_id STRING, full_name STRING, loyalty_points INT) USING DELTA"
+        "(customer_id STRING, full_name STRING, loyalty_points INT, "
+        "account_id STRING, product_id STRING) USING DELTA"
     )
     wh.execute_statement(
         f"INSERT INTO {_FQ_CUSTOMERS} VALUES "
-        "('c1', 'Alice VIP', 2500), "
-        "('c2', 'Bob Standard', 200)"
+        "('c1', 'Alice VIP', 2500, 'a1', 'p1'), "
+        "('c2', 'Bob Standard', 200, 'a2', 'p2')"
+    )
+
+    # Consumer tables (3 local entities with FK columns to virtual & local entities)
+    wh.execute_statement(
+        f"CREATE TABLE {_FQ_AGENTS} "
+        "(agent_id STRING, agent_name STRING, region_id STRING) USING DELTA"
     )
     wh.execute_statement(
+        f"INSERT INTO {_FQ_AGENTS} VALUES "
+        "('ag1', 'Claire Support', 'r1'), "
+        "('ag2', 'David Ops', 'r2')"
+    )
+
+    wh.execute_statement(
         f"CREATE TABLE {_FQ_TICKETS} "
-        "(ticket_id STRING, customer_id STRING, subject STRING) USING DELTA"
+        "(ticket_id STRING, customer_id STRING, product_id STRING, "
+        "agent_id STRING, subject STRING, severity STRING) USING DELTA"
     )
     wh.execute_statement(
         f"INSERT INTO {_FQ_TICKETS} VALUES "
-        "('t1', 'c1', 'Priority onboarding'), "
-        "('t2', 'c2', 'Password reset')"
+        "('t1', 'c1', 'p1', 'ag1', 'Priority onboarding', 'High'), "
+        "('t2', 'c2', 'p2', 'ag2', 'Password reset', 'Low')"
     )
+
+    wh.execute_statement(
+        f"CREATE TABLE {_FQ_ESCALATIONS} "
+        "(escalation_id STRING, ticket_id STRING, account_id STRING, reason STRING) USING DELTA"
+    )
+    wh.execute_statement(
+        f"INSERT INTO {_FQ_ESCALATIONS} VALUES "
+        "('e1', 't1', 'a1', 'Executive SLA breach risk')"
+    )
+
     try:
         yield wh
     finally:
         _step("dropping scratch tables")
-        for stmt in (
-            f"DROP TABLE IF EXISTS {_FQ_TICKETS}",
-            f"DROP TABLE IF EXISTS {_FQ_CUSTOMERS}",
-        ):
+        for fq in _ALL_SCRATCH_TABLES:
             try:
-                wh.execute_statement(stmt)
+                wh.execute_statement(f"DROP TABLE IF EXISTS {fq}")
             except Exception as exc:  # noqa: BLE001
-                _step(f"warning: cleanup failed for {stmt!r}: {exc}")
+                _step(f"warning: cleanup failed for DROP TABLE IF EXISTS {fq!r}: {exc}")
 
 
 class TestScenario6VirtualEntities:
-    """Source context → link virtual entity → cross-context rule → reasoning."""
+    """Source context (4 entities, 3 rels) → link 4 virtual entities → extend consumer → rule."""
 
     def test_virtual_entity_link_and_business_rule(
         self, scenario_page, scenario_base, _scratch_tables
@@ -262,14 +516,17 @@ class TestScenario6VirtualEntities:
         delete_domain_if_exists(_SRC_FOLDER)
 
         # ── 2. Create & prepare source context (ZzTestVirtualSource) ─────────
-        _step(f"creating source context '{_SRC_NAME}'")
+        _step(f"creating source context '{_SRC_NAME}' (4 entities, 3 relationships)")
         assert post("/domain/reset").status == 200
         ok(
             post(
                 "/domain/info",
                 {
                     "name": _SRC_NAME,
-                    "description": "Live scenario: source context for virtual entity tests",
+                    "description": (
+                        "Live scenario: source context with 4 entities and 3 relationships "
+                        "for virtual entity tests"
+                    ),
                     "base_uri": _SRC_BASE_URI,
                     "graph_backend": "databricks",
                     "lakehouse_materialization": "view",
@@ -282,7 +539,12 @@ class TestScenario6VirtualEntities:
                 {
                     "catalog": _CATALOG,
                     "schema": _SCHEMA,
-                    "selected_tables": [_TBL_CUSTOMERS],
+                    "selected_tables": [
+                        _TBL_CUSTOMERS,
+                        _TBL_ACCOUNTS,
+                        _TBL_PRODUCTS,
+                        _TBL_REGIONS,
+                    ],
                 },
                 timeout=120_000,
             )
@@ -299,14 +561,17 @@ class TestScenario6VirtualEntities:
         assert src_task.get("status") == "completed", src_task
 
         # ── 3. Create consumer context (ZzTestVirtualConsumer) ───────────────
-        _step(f"creating consumer context '{_DST_NAME}'")
+        _step(f"creating consumer context '{_DST_NAME}' (3 local entities + extensions)")
         assert post("/domain/reset").status == 200
         ok(
             post(
                 "/domain/info",
                 {
                     "name": _DST_NAME,
-                    "description": "Live scenario: consumer context linking virtual Customer",
+                    "description": (
+                        "Live scenario: consumer context linking 4 virtual entities and "
+                        "extending with local entities and cross-context relationships"
+                    ),
                     "base_uri": _DST_BASE_URI,
                     "graph_backend": "databricks",
                     "lakehouse_materialization": "view",
@@ -319,14 +584,18 @@ class TestScenario6VirtualEntities:
                 {
                     "catalog": _CATALOG,
                     "schema": _SCHEMA,
-                    "selected_tables": [_TBL_TICKETS],
+                    "selected_tables": [
+                        _TBL_TICKETS,
+                        _TBL_AGENTS,
+                        _TBL_ESCALATIONS,
+                    ],
                 },
                 timeout=120_000,
             )
         )
         assert post("/ontology/parse-owl", {"content": _DST_OWL}).status == 200
 
-        # ── 4. Link Customer as a virtual entity from ZzTestVirtualSource ────
+        # ── 4. Link all 4 entities as virtual entities from ZzTestVirtualSource
         _step(f"listing versions and catalog of '{_SRC_FOLDER}' for entity import")
         versions_body = ok(get(f"/ontology/entity-import/domains/{_SRC_FOLDER}/versions"))
         versions = versions_body.get("versions") or []
@@ -339,9 +608,10 @@ class TestScenario6VirtualEntities:
             get(f"/ontology/entity-import/domains/{_SRC_FOLDER}/catalog?version={src_version}")
         )
         catalog_names = {e.get("name") for e in (catalog_body.get("entities") or [])}
-        assert "Customer" in catalog_names, catalog_body
+        for name in _VIRTUAL_ENTITY_NAMES:
+            assert name in catalog_names, (name, catalog_body)
 
-        _step("linking 'Customer' as a virtual entity")
+        _step(f"linking {len(_VIRTUAL_ENTITY_NAMES)} virtual entities: {_VIRTUAL_ENTITY_NAMES}")
         imp = ok(
             post(
                 "/ontology/entity-import",
@@ -349,7 +619,7 @@ class TestScenario6VirtualEntities:
                     "domain": _SRC_FOLDER,
                     "version": src_version,
                     "entities": [],
-                    "links": ["Customer"],
+                    "links": list(_VIRTUAL_ENTITY_NAMES),
                 },
             )
         )
@@ -357,32 +627,48 @@ class TestScenario6VirtualEntities:
 
         onto = _json(get("/ontology/load"))["config"]
         classes_by_name = {c.get("name"): c for c in onto.get("classes", [])}
-        assert "Customer" in classes_by_name, sorted(classes_by_name)
-        assert classes_by_name["Customer"].get("reference") is True, classes_by_name["Customer"]
-        customer_uri = classes_by_name["Customer"]["uri"]
+        virtual_uris: dict[str, str] = {}
+        for name in _VIRTUAL_ENTITY_NAMES:
+            assert name in classes_by_name, sorted(classes_by_name)
+            assert classes_by_name[name].get("reference") is True, classes_by_name[name]
+            virtual_uris[name] = classes_by_name[name]["uri"]
 
-        _step("verifying read-only source-entity view returns inherited attributes")
-        src_view = ok(get("/ontology/entity-import/source-entity?name=Customer"))
-        entity_view = src_view.get("entity") or {}
-        inherited_attrs = {
-            a.get("name")
-            for a in (entity_view.get("dataProperties") or [])
+        _step("verifying read-only source-entity views return inherited attributes")
+        expected_attrs = {
+            "Customer": "loyaltyPoints",
+            "Account": "tier",
+            "Product": "category",
+            "Region": "countryCode",
         }
-        assert "loyaltyPoints" in inherited_attrs, src_view
+        for entity_name, attr_name in expected_attrs.items():
+            src_view = ok(get(f"/ontology/entity-import/source-entity?name={entity_name}"))
+            entity_view = src_view.get("entity") or {}
+            inherited_attrs = {
+                a.get("name") for a in (entity_view.get("dataProperties") or [])
+            }
+            assert attr_name in inherited_attrs, (entity_name, attr_name, src_view)
 
-        # ── 5. Wire reportedBy (SupportTicket → virtual Customer) & prepare ─
-        _step("adding reportedBy relationship to virtual Customer and preparing consumer graph")
-        ok(
-            post(
-                "/ontology/property/add",
-                {
-                    "name": "reportedBy",
-                    "type": "object",
-                    "domain": f"{_DST_BASE_URI}SupportTicket",
-                    "range": customer_uri,
-                },
-            )
+        # ── 5. Wire 4 cross-context relationships + 2 local relationships ────
+        _step("adding cross-context relationships to all 4 virtual entities and preparing graph")
+        cross_context_rels = (
+            ("reportedBy", f"{_DST_BASE_URI}SupportTicket", virtual_uris["Customer"]),
+            ("concernsProduct", f"{_DST_BASE_URI}SupportTicket", virtual_uris["Product"]),
+            ("coversRegion", f"{_DST_BASE_URI}SupportAgent", virtual_uris["Region"]),
+            ("impactsAccount", f"{_DST_BASE_URI}Escalation", virtual_uris["Account"]),
         )
+        for rel_name, domain_uri, range_uri in cross_context_rels:
+            ok(
+                post(
+                    "/ontology/property/add",
+                    {
+                        "name": rel_name,
+                        "type": "object",
+                        "domain": domain_uri,
+                        "range": range_uri,
+                    },
+                )
+            )
+
         dst_mapping = {
             "entities": [
                 {
@@ -395,6 +681,31 @@ class TestScenario6VirtualEntities:
                     "label_column": "subject",
                     "attribute_mappings": {
                         "subject": "subject",
+                        "severity": "severity",
+                    },
+                },
+                {
+                    "ontology_class": f"{_DST_BASE_URI}SupportAgent",
+                    "ontology_class_label": "SupportAgent",
+                    "catalog": _CATALOG,
+                    "schema": _SCHEMA,
+                    "table": _TBL_AGENTS,
+                    "id_column": "agent_id",
+                    "label_column": "agent_name",
+                    "attribute_mappings": {
+                        "agentName": "agent_name",
+                    },
+                },
+                {
+                    "ontology_class": f"{_DST_BASE_URI}Escalation",
+                    "ontology_class_label": "Escalation",
+                    "catalog": _CATALOG,
+                    "schema": _SCHEMA,
+                    "table": _TBL_ESCALATIONS,
+                    "id_column": "escalation_id",
+                    "label_column": "reason",
+                    "attribute_mappings": {
+                        "reason": "reason",
                     },
                 },
             ],
@@ -404,13 +715,83 @@ class TestScenario6VirtualEntities:
                     "property_label": "reportedBy",
                     "source_class": f"{_DST_BASE_URI}SupportTicket",
                     "source_class_label": "SupportTicket",
-                    "target_class": customer_uri,
+                    "target_class": virtual_uris["Customer"],
                     "target_class_label": "Customer",
                     "source_table": _FQ_TICKETS,
                     "target_table": _FQ_CUSTOMERS,
                     "sql_query": f"SELECT ticket_id, customer_id FROM {_FQ_TICKETS}",
                     "source_id_column": "ticket_id",
                     "target_id_column": "customer_id",
+                    "direction": "forward",
+                },
+                {
+                    "property": f"{_DST_BASE_URI}concernsProduct",
+                    "property_label": "concernsProduct",
+                    "source_class": f"{_DST_BASE_URI}SupportTicket",
+                    "source_class_label": "SupportTicket",
+                    "target_class": virtual_uris["Product"],
+                    "target_class_label": "Product",
+                    "source_table": _FQ_TICKETS,
+                    "target_table": _FQ_PRODUCTS,
+                    "sql_query": f"SELECT ticket_id, product_id FROM {_FQ_TICKETS}",
+                    "source_id_column": "ticket_id",
+                    "target_id_column": "product_id",
+                    "direction": "forward",
+                },
+                {
+                    "property": f"{_DST_BASE_URI}assignedTo",
+                    "property_label": "assignedTo",
+                    "source_class": f"{_DST_BASE_URI}SupportTicket",
+                    "source_class_label": "SupportTicket",
+                    "target_class": f"{_DST_BASE_URI}SupportAgent",
+                    "target_class_label": "SupportAgent",
+                    "source_table": _FQ_TICKETS,
+                    "target_table": _FQ_AGENTS,
+                    "sql_query": f"SELECT ticket_id, agent_id FROM {_FQ_TICKETS}",
+                    "source_id_column": "ticket_id",
+                    "target_id_column": "agent_id",
+                    "direction": "forward",
+                },
+                {
+                    "property": f"{_DST_BASE_URI}coversRegion",
+                    "property_label": "coversRegion",
+                    "source_class": f"{_DST_BASE_URI}SupportAgent",
+                    "source_class_label": "SupportAgent",
+                    "target_class": virtual_uris["Region"],
+                    "target_class_label": "Region",
+                    "source_table": _FQ_AGENTS,
+                    "target_table": _FQ_REGIONS,
+                    "sql_query": f"SELECT agent_id, region_id FROM {_FQ_AGENTS}",
+                    "source_id_column": "agent_id",
+                    "target_id_column": "region_id",
+                    "direction": "forward",
+                },
+                {
+                    "property": f"{_DST_BASE_URI}escalatesTicket",
+                    "property_label": "escalatesTicket",
+                    "source_class": f"{_DST_BASE_URI}Escalation",
+                    "source_class_label": "Escalation",
+                    "target_class": f"{_DST_BASE_URI}SupportTicket",
+                    "target_class_label": "SupportTicket",
+                    "source_table": _FQ_ESCALATIONS,
+                    "target_table": _FQ_TICKETS,
+                    "sql_query": f"SELECT escalation_id, ticket_id FROM {_FQ_ESCALATIONS}",
+                    "source_id_column": "escalation_id",
+                    "target_id_column": "ticket_id",
+                    "direction": "forward",
+                },
+                {
+                    "property": f"{_DST_BASE_URI}impactsAccount",
+                    "property_label": "impactsAccount",
+                    "source_class": f"{_DST_BASE_URI}Escalation",
+                    "source_class_label": "Escalation",
+                    "target_class": virtual_uris["Account"],
+                    "target_class_label": "Account",
+                    "source_table": _FQ_ESCALATIONS,
+                    "target_table": _FQ_ACCOUNTS,
+                    "sql_query": f"SELECT escalation_id, account_id FROM {_FQ_ESCALATIONS}",
+                    "source_id_column": "escalation_id",
+                    "target_id_column": "account_id",
                     "direction": "forward",
                 },
             ],
@@ -486,7 +867,7 @@ class TestScenario6VirtualEntities:
         assert rsn_task.get("status") == "completed", rsn_task
         result = rsn_task.get("result") or {}
         inferred_count = int(result.get("inferred_count", 0) or 0)
-        assert inferred_count >= 1, f"Expected VipCustomer inference for Alice VIP, got: {result}"
+        assert inferred_count >= 1, f"Expected PriorityTicket inference for Alice VIP, got: {result}"
         _step(f"virtual entity reasoning inferred {inferred_count} triple(s)")
 
         # Materialise into consumer overrides
@@ -499,6 +880,6 @@ class TestScenario6VirtualEntities:
         )
         assert int(mat.get("materialize_graph_count", 0) or 0) >= 1, mat
         _step(
-            f"virtual entity scenario passed (customer_uri={customer_uri}, "
+            f"virtual entity scenario passed (virtual_entities={list(virtual_uris)}, "
             f"materialized={mat.get('materialize_graph_count')})"
         )
