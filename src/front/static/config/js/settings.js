@@ -3409,11 +3409,11 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             function objectBase(name, kind) {
-                const sim = simulationSuffix(name);
+                let base = String(name || '');
+                const sim = simulationSuffix(base);
                 if (sim) {
-                    return name.slice(0, -(3 + sim.marker.length + sim.id.length));
-                }
-                if (kind === 'table') {
+                    base = base.slice(0, -(3 + sim.marker.length + sim.id.length));
+                } else if (kind === 'table') {
                     const domainSuffixes = [
                         '_entity_search_asserted',
                         '_entity_search',
@@ -3423,12 +3423,17 @@ document.addEventListener('DOMContentLoaded', function () {
                         '_props',
                         '_adj_out',
                         '_adj_in',
+                        '__overrides',
                         '__app',
                         '_sync',
                     ];
-                    const suffix = domainSuffixes.find(candidate => name.endsWith(candidate));
-                    if (suffix) return name.slice(0, -suffix.length);
+                    const suffix = domainSuffixes.find(candidate => base.endsWith(candidate));
+                    if (suffix) base = base.slice(0, -suffix.length);
+                } else if (kind === 'view' && base.endsWith('_asserted')) {
+                    base = base.slice(0, -'_asserted'.length);
                 }
+                const contextBase = base.replace(/_v\d+$/i, '');
+                if (contextBase) return contextBase;
                 return name;
             }
 

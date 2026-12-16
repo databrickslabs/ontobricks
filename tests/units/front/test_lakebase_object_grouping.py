@@ -21,6 +21,7 @@ def test_lakebase_domain_grouping_recognizes_all_owned_table_suffixes():
     for suffix in (
         "_sync",
         "__app",
+        "__overrides",
         "_adj_in",
         "_adj_out",
         "_entity_search",
@@ -28,6 +29,8 @@ def test_lakebase_domain_grouping_recognizes_all_owned_table_suffixes():
         "_props",
     ):
         assert f"'{suffix}'" in block
+    assert "'_asserted'" in block
+    assert "/_v\\d+$/i" in block
 
 
 def test_lakebase_domain_grouping_entity_search_asserted_precedes_entity_search():

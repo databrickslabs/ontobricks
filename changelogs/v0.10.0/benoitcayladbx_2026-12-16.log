@@ -228,6 +228,33 @@ Test results:
 - `uv run --frozen pytest -q tests/units/front/test_mapping_studio_tabs.py`: 22 passed
 - `uv run --frozen pytest -q -m "not scenario"`: 14074 passed, 336 skipped, 9 deselected (0 failed)
 
+================================================================================
+2026-12-16 — Group Lakebase objects by context in Settings → Lakebase
+================================================================================
+
+Context:
+In `Settings → Lakebase → Objects`, tables with `__overrides`, views with
+`_asserted`, and multiple versions (`_v1`, `_v2`, ...) of the same context were
+rendered as separate cards instead of being grouped under their context.
+
+Changes:
+1. `src/front/static/config/js/settings.js`
+   - Updated `objectBase(name, kind)` in `loadLakebaseObjects()` to strip
+     `__overrides` (tables), `_asserted` (views), and trailing `_v<N>` version
+     suffixes so all physical objects for a context collapse into one context
+     card.
+2. `tests/units/front/test_lakebase_object_grouping.py`
+   - Added contract assertions for `__overrides`, `_asserted`, and `/_v\d+$/i`.
+
+Modified files:
+- src/front/static/config/js/settings.js
+- tests/units/front/test_lakebase_object_grouping.py
+
+Test results:
+- `node --check src/front/static/config/js/settings.js`: OK
+- `uv run --frozen pytest -q tests/units/front/test_lakebase_object_grouping.py`: 6 passed
+
+
 --------------------------------------------------------------------------------
 ## Context General — Publication process mini status boxes
 
