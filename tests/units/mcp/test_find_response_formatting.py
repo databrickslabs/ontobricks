@@ -59,3 +59,27 @@ def test_format_find_does_not_claim_matches_on_a_later_page():
     text = _format_find_response(_page(offset=2))
 
     assert "Matching Entities" not in text
+
+
+def _two_subject_page(offset: int) -> dict:
+    page = _page(offset=offset)
+    page["triples"] = [
+        {"subject": "https://ex/T/z-first", "predicate": "https://ex/name", "object": "Z"},
+        {"subject": "https://ex/T/a-second", "predicate": "https://ex/name", "object": "A"},
+    ]
+    return page
+
+
+def test_format_find_keeps_the_page_order_on_a_later_page():
+    text = _format_find_response(_two_subject_page(offset=2))
+
+    assert text.index("z-first") < text.index("a-second")
+
+
+def test_format_find_keeps_the_page_order_of_matches():
+    page = _two_subject_page(offset=0)
+    page["seed_count"] = 2
+
+    text = _format_find_response(page)
+
+    assert text.index("z-first") < text.index("a-second")

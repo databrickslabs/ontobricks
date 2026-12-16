@@ -700,24 +700,15 @@ def _merge_uri_aliases(by_subject: dict[str, list[dict]]) -> dict[str, list[dict
 
 def _split_seed_subjects(
     by_subject: dict[str, list[dict]], seed_count: int
-) -> tuple[set[str], set[str]]:
-    """Split a first page's subjects into likely matches and neighbours."""
-    seed_uris: set[str] = set()
-    related_uris: set[str] = set()
-    for uri, subj_triples in by_subject.items():
-        has_attributes = any(
-            not _is_uri(t["object"]) and t["predicate"] != RDF_TYPE
-            for t in subj_triples
-        )
-        if has_attributes and len(seed_uris) < seed_count:
-            seed_uris.add(uri)
-        else:
-            related_uris.add(uri)
-
-    if not seed_uris:
-        seed_uris = set(list(by_subject.keys())[:seed_count])
-        related_uris = set(by_subject.keys()) - seed_uris
-    return seed_uris, related_uris
+) -> tuple[list[str], list[str]]:
+    """Split a first page's subjects into likely matches and neighbours, in page order."""
+    seed_uris = [
+        uri
+        for uri, subj_triples in by_subject.items()
+        if any(not _is_uri(t["object"]) and t["predicate"] != RDF_TYPE for t in subj_triples)
+    ][:seed_count] or list(by_subject)[:seed_count]
+    seeds = set(seed_uris)
+    return seed_uris, [uri for uri in by_subject if uri not in seeds]
 
 
 def _format_find_response(
@@ -750,8 +741,8 @@ def _format_find_response(
     if offset > 0:
         # The store orders matches first, so a later page holds neighbours
         # (or the tail of a large match set): do not label any as matches.
-        seed_uris: set[str] = set()
-        related_uris = set(by_subject)
+        seed_uris: list[str] = []
+        related_uris = list(by_subject)
         related_heading = f"── Continued: triples {offset + 1}–{next_offset} of {total} ──"
     else:
         seed_uris, related_uris = _split_seed_subjects(by_subject, seed_count)

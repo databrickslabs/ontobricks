@@ -114,3 +114,27 @@ Modified files:
 - tests/units/graphdb/test_adjacency_sql.py
 
 Tests: pytest tests/units/graphdb tests/units/architecture → 657 passed, 0 failed.
+
+================================================================================
+## Keep the page order of entities in describe_entity output (#357)
+================================================================================
+
+Context: PR #358 review (non-blocking): `_format_find_response` collected
+the matching and related subjects in sets, so the rendered text lost the
+order the store now returns (BFS level, then URI).
+
+Changes:
+
+1. src/mcp-server/server/formatting.py
+   `_split_seed_subjects` returns ordered lists, and a page with
+   `offset > 0` lists its subjects in page order.
+2. tests/units/mcp/test_find_response_formatting.py
+   The rendered text keeps the page order for matches on the first page
+   and for subjects on a later page.
+
+Modified files:
+- src/mcp-server/server/formatting.py
+- tests/units/mcp/test_find_response_formatting.py
+
+Tests: pytest tests/units/graphdb tests/units/mcp tests/mcp
+tests/units/architecture tests/back/core/digitaltwin → 1416 passed, 0 failed.
