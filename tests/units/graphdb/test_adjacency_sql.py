@@ -341,3 +341,52 @@ def test_props_page_sql_puts_uris_without_level_last() -> None:
 
     assert "WHEN subject IN ('http://ex/seed') THEN 0" in sql
     assert "ELSE 1 END AS _ob_lvl" in sql
+
+
+def _run_page(levels):
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE g (subject TEXT, predicate TEXT, object TEXT)")
+    conn.executemany(
+        "INSERT INTO g VALUES (?, ?, ?)",
+        [("a-neighbour", "p", "1"), ("z-seed", "p", "2"), ("m-alias", "p", "3")],
+    )
+    sql = props_page_sql(
+        payload_relation="g",
+        uris=["a-neighbour", "z-seed", "m-alias"],
+        limit=10,
+        offset=0,
+        escape=lambda value: value.replace("'", "''"),
+        levels=levels,
+    )
+    return [row[0] for row in conn.execute(sql).fetchall()]
+
+
+def test_props_page_sql_runs_when_every_subject_has_one_level() -> None:
+    assert _run_page({"a-neighbour": 0, "z-seed": 0, "m-alias": 0}) == [
+        "a-neighbour",
+        "m-alias",
+        "z-seed",
+    ]
+
+
+def test_props_page_sql_skips_the_level_column_for_one_level() -> None:
+    sql = props_page_sql(
+        payload_relation="g",
+        uris=["http://ex/a", "http://ex/b"],
+        limit=10,
+        offset=0,
+        escape=lambda value: value,
+        levels={"http://ex/a": 0, "http://ex/b": 0},
+    )
+
+    assert "_ob_lvl" not in sql
+
+
+def test_props_page_sql_runs_with_empty_levels() -> None:
+    assert _run_page({}) == ["a-neighbour", "m-alias", "z-seed"]
+
+
+def test_props_page_sql_runs_and_puts_seeds_first() -> None:
+    assert _run_page({"z-seed": 0, "a-neighbour": 1}) == ["z-seed", "a-neighbour", "m-alias"]

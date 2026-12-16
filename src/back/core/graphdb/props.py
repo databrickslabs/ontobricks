@@ -109,6 +109,8 @@ def _level_case_sql(
 
     URIs without a level sort after the deepest known level. The largest
     bucket becomes the ELSE branch so the longest URI list is not repeated.
+    Returns "" when every URI has the same level: there is nothing to order
+    by, and CASE needs at least one WHEN.
     """
     unknown = max(levels.values(), default=-1) + 1
     buckets: dict[int, list[str]] = {}
@@ -120,6 +122,8 @@ def _level_case_sql(
         for level, members in sorted(buckets.items())
         if level != default
     )
+    if not whens:
+        return ""
     return f"CASE {whens}ELSE {default} END AS _ob_lvl"
 
 
@@ -149,8 +153,9 @@ def props_page_sql(
     page_offset = int(offset)
     level_column = level_select = ""
     order = "subject, predicate, object"
-    if levels is not None:
-        level_column = f", {_level_case_sql(distinct_uris, levels, escape)}"
+    level_case = _level_case_sql(distinct_uris, levels, escape) if levels is not None else ""
+    if level_case:
+        level_column = f", {level_case}"
         level_select = ", _ob_lvl"
         order = f"_ob_lvl, {order}"
     outer_order = ", ".join(f"page.{column}" for column in order.split(", "))

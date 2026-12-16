@@ -84,3 +84,33 @@ test_deploy_sp_auth::TestUseDeployServicePrincipal tests (mktemp could not
 write to a read-only /tmp in the sandbox). Agent checks:
 tests/units/agents/test_agent_dtwin_chat.py and
 tests/eval/test_run_agent_dtwin_chat_depth.py → 45 passed.
+
+================================================================================
+## Fix: describe_entity fails when every subject has the same BFS level (#357)
+================================================================================
+
+Context: The level ordering added above builds `CASE WHEN … ELSE n END AS
+_ob_lvl`, with the largest level bucket as the ELSE branch. When every
+subject has the same level (a lookup type with no neighbours outside the
+matches, such as Brand or Material, or one entity without relationships)
+there is no WHEN branch, and `CASE ELSE 0 END` is invalid SQL. The page
+query failed, so `/triples/find` returned HTTP 502 and `describe_entity`
+returned "Triple search failed". The unit tests only checked the SQL text
+with several levels and never executed it.
+
+Changes:
+
+1. src/back/core/graphdb/props.py
+   `_level_case_sql` returns "" when every URI has the same level, and
+   `props_page_sql` then leaves out `_ob_lvl` (the plain subject order is
+   the same), as suggested in the PR review.
+2. tests/units/graphdb/test_adjacency_sql.py
+   A single-level `levels` produces no `_ob_lvl`; three tests execute the
+   page SQL on SQLite: one level for every subject, empty levels, and
+   seeds-first with several levels.
+
+Modified files:
+- src/back/core/graphdb/props.py
+- tests/units/graphdb/test_adjacency_sql.py
+
+Tests: pytest tests/units/graphdb tests/units/architecture → 657 passed, 0 failed.
