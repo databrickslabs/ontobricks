@@ -408,7 +408,13 @@ class TestServeRefreshSchedule:
             "status": status, "build_mode": build_mode,
             "serve_config": {"backend": backend, "overrides": {}},
         })
-        return SimpleNamespace(domain=domain, progress=lambda *_: None)
+        return SimpleNamespace(
+            domain=domain,
+            domain_name="Acme",
+            loaded_version="1",
+            registry_service=MagicMock(),
+            progress=lambda *_: None,
+        )
 
     def test_requires_a_published_version(self):
         from back.objects.registry.schedule import serve_refresh
@@ -425,20 +431,15 @@ class TestServeRefreshSchedule:
     def test_runs_a_refresh_serve(self):
         from back.objects.registry.schedule import serve_refresh
 
+        ctx = self._ctx("PUBLISHED")
         with patch.object(
             ServeRun, "execute_exclusive", return_value={"triple_count": 9}
         ) as run:
-            out = serve_refresh.run(self._ctx("PUBLISHED"))
+            out = serve_refresh.run(ctx)
         assert out.status == "success" and out.count == 9
         assert run.call_args.kwargs["refresh"] is True
         assert run.call_args.kwargs["backend"] == "lakebase"
-
-    def test_build_schedule_accepts_auto_refresh_served(self):
-        from back.objects.registry.schedule import build
-
-        assert build.normalize_config({"auto_refresh_served": 1})["auto_refresh_served"] is True
-        assert build.normalize_config({})["auto_refresh_served"] is False
-
+        assert ctx.registry_service.record_review_event.call_args.args[2] == "scheduler"
 
 class TestReopen:
     def _reopen(self, svc, **kwargs):

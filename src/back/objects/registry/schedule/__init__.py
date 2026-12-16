@@ -9,6 +9,11 @@ Adding a task type means writing one module with ``run(ctx)`` and
 ``normalize_config(config)`` and registering it below. The store, the
 scheduler, the routes, and the settings UI all pick it up from the
 registry.
+
+Every type runs against the context's PUBLISHED version (see
+:data:`~back.objects.registry.schedule.TaskContext.PUBLISHED_VERSION`).
+Building and publishing are interactive (Prepare / Publish) and are never
+scheduled: only refreshes of a context that is already published are.
 """
 
 from __future__ import annotations
@@ -18,19 +23,18 @@ from typing import Any, Callable, Dict, List, Optional
 
 from back.core.errors import ValidationError
 
-from . import analytics, build, cache_refresh, cohort, reasoning, serve_refresh
+from . import analytics, cache_refresh, cohort, serve_refresh
 from back.objects.registry.schedule.RunOutcome import RunOutcome
 from back.objects.registry.schedule.TaskContext import (
+    PUBLISHED_VERSION,
     TaskContext,
     load_domain_headless,
 )
 
-TASK_BUILD = "build"
+TASK_SERVE_REFRESH = "serve_refresh"
 TASK_COHORT = "cohort"
 TASK_ANALYTICS = "analytics"
-TASK_REASONING = "reasoning"
 TASK_CACHE_REFRESH = "cache_refresh"
-TASK_SERVE_REFRESH = "serve_refresh"
 
 
 @dataclass(frozen=True)
@@ -39,7 +43,7 @@ class TaskTypeSpec:
 
     key: str
     label: str
-    #: ``task_type`` tag on the TaskManager task, e.g. ``scheduled_build``.
+    #: ``task_type`` tag on the TaskManager task, e.g. ``scheduled_cohort``.
     task_tag: str
     #: Progress steps shown while the task runs.
     steps: List[Dict[str, str]]
@@ -64,25 +68,18 @@ class TaskTypeSpec:
     count_key: str = ""
 
 
+#: Serve Refresh is the default type: it re-projects a published version's
+#: Lakehouse graph to its serving backend after the data has changed.
 TASK_TYPES: Dict[str, TaskTypeSpec] = {
-    TASK_BUILD: TaskTypeSpec(
-        key=TASK_BUILD,
-        label="Knowledge Graph Build",
-        task_tag="scheduled_build",
+    TASK_SERVE_REFRESH: TaskTypeSpec(
+        key=TASK_SERVE_REFRESH,
+        label="Serve Refresh",
+        task_tag="scheduled_serve_refresh",
         steps=[
-            {"name": "prepare", "description": "Preparing mappings and generating queries"},
-            {"name": "view", "description": "Creating the R2RML SQL view"},
-            {"name": "materialize", "description": "Building the Lakehouse data relation"},
-            {"name": "inferred", "description": "Preparing the overrides table"},
-            {"name": "graph_view", "description": "Creating knowledge graph view"},
-            {"name": "optimize", "description": "Optimizing Delta table"},
-            {"name": "adjacency", "description": "Building adjacency indexes"},
+            {"name": "serve", "description": "Projecting the Lakehouse graph to the serving backend"},
         ],
-        normalize_config=build.normalize_config,
-        run=build.run,
-        delegates_task_lifecycle=True,
-        detail_keys=["triple_count"],
-        count_key="triple_count",
+        normalize_config=serve_refresh.normalize_config,
+        run=serve_refresh.run,
     ),
     TASK_COHORT: TaskTypeSpec(
         key=TASK_COHORT,
@@ -113,21 +110,6 @@ TASK_TYPES: Dict[str, TaskTypeSpec] = {
         detail_keys=["node_count", "duration_ms"],
         count_key="node_count",
     ),
-    TASK_REASONING: TaskTypeSpec(
-        key=TASK_REASONING,
-        label="Inference",
-        task_tag="scheduled_reasoning",
-        steps=[
-            {"name": "prepare", "description": "Loading context from registry"},
-            {"name": "infer", "description": "Running inference phases"},
-            {"name": "write", "description": "Materialising inferred triples"},
-        ],
-        normalize_config=reasoning.normalize_config,
-        run=reasoning.run,
-        delegates_task_lifecycle=True,
-        detail_keys=["inferred_count", "append_graph_count", "materialize_count"],
-        count_key="inferred_count",
-    ),
     TASK_CACHE_REFRESH: TaskTypeSpec(
         key=TASK_CACHE_REFRESH,
         label="Graph Cache Refresh",
@@ -139,17 +121,12 @@ TASK_TYPES: Dict[str, TaskTypeSpec] = {
         normalize_config=cache_refresh.normalize_config,
         run=cache_refresh.run,
     ),
-    TASK_SERVE_REFRESH: TaskTypeSpec(
-        key=TASK_SERVE_REFRESH,
-        label="Serve Refresh",
-        task_tag="scheduled_serve_refresh",
-        steps=[
-            {"name": "serve", "description": "Projecting the Lakehouse graph to the serving backend"},
-        ],
-        normalize_config=serve_refresh.normalize_config,
-        run=serve_refresh.run,
-    ),
 }
+
+
+def is_registered(key: str) -> bool:
+    """Whether *key* names a task type this build can run."""
+    return (key or "").strip() in TASK_TYPES
 
 
 def get_task_type(key: str) -> TaskTypeSpec:
@@ -182,18 +159,18 @@ from back.objects.registry.schedule.BuildScheduler import (  # noqa: E402
 
 __all__ = [
     "BuildScheduler",
+    "PUBLISHED_VERSION",
     "RunOutcome",
     "TASK_ANALYTICS",
-    "TASK_BUILD",
     "TASK_CACHE_REFRESH",
     "TASK_COHORT",
-    "TASK_REASONING",
     "TASK_SERVE_REFRESH",
     "TASK_TYPES",
     "TaskContext",
     "TaskTypeSpec",
     "get_scheduler",
     "get_task_type",
+    "is_registered",
     "load_domain_headless",
     "task_type_catalog",
 ]

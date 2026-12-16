@@ -1,0 +1,143 @@
+================================================================================
+2026-12-16 — Expand Scenario 6 (Virtual Entities) to 4 Virtual Entities & Richer Consumer Context
+================================================================================
+
+Context:
+Expanded the live E2E scenario 6 (`test_scenario_06_virtual_entities.py`) from a
+single virtual entity (`Customer`) to a multi-entity source context with 4
+interconnected entities and a consumer context that links all 4 as virtual
+entities while extending the model with additional local entities and
+cross-context/local relationships.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_06_virtual_entities.py`
+   - Expanded `ZzTestVirtualSource` to 4 entities (`Customer`, `Account`,
+     `Product`, `Region`) backed by 4 scratch UC tables and connected by 3
+     source relationships (`belongsToAccount`, `locatedInRegion`,
+     `subscribesTo`).
+   - Linked all 4 source entities as virtual entities (`reference=True`) into
+     `ZzTestVirtualConsumer` and verified inherited source attributes for each
+     (`Customer.loyaltyPoints`, `Account.tier`, `Product.category`,
+     `Region.countryCode`).
+   - Extended `ZzTestVirtualConsumer` with 3 local mapped entities
+     (`SupportTicket`, `SupportAgent`, `Escalation`, plus `PriorityTicket` and
+     `VipCustomer`) and 6 mapped relationships: 4 cross-context relationships
+     targeting all 4 virtual entities (`reportedBy`, `concernsProduct`,
+     `coversRegion`, `impactsAccount`) and 2 local relationships
+     (`assignedTo`, `escalatesTicket`).
+   - Retained the read-only guard check and IF-THEN business rule reasoning +
+     materialization over virtual `Customer.loyaltyPoints`.
+2. `tests/e2e/scenarios/README.md`
+   - Updated the Scenario 6 summary row to reflect the 4 virtual entities and
+     expanded consumer context.
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_06_virtual_entities.py
+- tests/e2e/scenarios/README.md
+
+Test results:
+- `uv run --frozen pytest tests/e2e/scenarios/test_scenario_06_virtual_entities.py --collect-only -q`: 1 test collected
+- `uv run --frozen pytest -q -m "not scenario"`: 14052 passed, 336 skipped, 9 deselected (exit code 0)
+
+================================================================================
+2026-12-16 — Scheduler aligned with Prepare / Publish: refreshes of published contexts only
+================================================================================
+
+Context:
+Under the Prepare / Publish workflow, a build and a publish are interactive
+and cannot be scheduled any more; only refreshes of an already-published
+context make sense on a timer. The Scheduler task-type registry is trimmed to
+the four refresh types and every type now targets the context's PUBLISHED
+version, resolved when the run starts. A scheduled Serve refresh is recorded
+in the Publication audit, as a manual refresh is, with actor `scheduler`.
+
+Changes:
+1. `src/back/objects/registry/schedule/__init__.py`
+   - `TASK_TYPES` is now `serve_refresh` (default), `cohort`, `analytics`,
+     `cache_refresh`. Added `is_registered(key)` so legacy rows can be told
+     apart from live types.
+2. `src/back/objects/registry/schedule/build.py`, `reasoning.py` (deleted)
+   - Build and Inference task types removed (interactive under Prepare / Publish).
+3. `src/back/objects/registry/schedule/TaskContext.py`
+   - Added the `PUBLISHED_VERSION` sentinel and `registry_service_for(...)`.
+   - `load_domain_headless` resolves `PUBLISHED_VERSION` through
+     `RegistryService.load_published_domain_data`; a context with no PUBLISHED
+     version raises `NotFoundError`.
+4. `src/back/objects/registry/schedule/BuildScheduler.py`
+   - `save_schedule` no longer takes a version; it stores `version = "published"`
+     and refuses contexts with no PUBLISHED version or ontology-only
+     (`_require_published`).
+   - Legacy `build` / `reasoning` rows are returned with `retired = true`, are
+     not armed at startup (`_restore_jobs`) and carry no next-run time.
+   - `_run_scheduled_task` builds its `TaskContext` on the PUBLISHED version.
+5. `src/back/objects/registry/schedule/serve_refresh.py`
+   - After a successful scheduled serve, `_record_publication_audit` writes a
+     `ACTION_COMMENTED` review event as `SCHEDULER_ACTOR = "scheduler"`
+     (best effort: a failed audit write is logged and does not fail the run).
+6. `src/back/objects/registry/ServeRun.py`
+   - New `refresh_summary(backend, result)` static method, shared wording for
+     manual and scheduled refreshes.
+7. `src/back/objects/registry/collab/ServePublication.py`
+   - `_on_refresh_success` uses `ServeRun.refresh_summary`.
+8. `src/back/objects/domain/settings/ScheduleSettings.py`
+   - `save_schedule_result` defaults to `serve_refresh`, ignores a body version.
+   - Cohort-rule listing reads the PUBLISHED version.
+9. `src/api/routers/internal/settings.py`
+   - Router comment updated to the four task types (no behaviour change).
+10. `src/front/templates/partials/settings/_settings_schedule.html`
+    - Four type radios (Serve refresh checked by default); no Build / Inference
+      fields and no version picker; "Published context" selector that says only
+      published contexts are listed.
+11. `src/front/static/config/js/schedule.js`
+    - Type descriptors for the four types only; `loadDomainsForModal` lists only
+      contexts with a PUBLISHED version (`publishedVersion()`); the reasoning and
+      version code paths are removed.
+12. Tests
+    - `tests/units/registry/test_scheduled_serve_refresh.py` (new): published
+      resolution, `scheduler` audit entry, `refresh_summary`.
+    - `tests/units/registry/test_scheduler_tasks.py`, `test_scheduler_crud.py`:
+      four types, retired legacy rows, publish gate, delegated handoff.
+    - `tests/units/registry/test_serve_publication.py`: removed the build
+      `auto_refresh_served` test; the Serve refresh test now asserts the audit
+      entry (fixture gained `domain_name`, `loaded_version`, `registry_service`).
+    - `tests/units/settings/test_settings_schedule.py`,
+      `test_schedule_endpoints.py`: four types, default `serve_refresh`, version
+      in body not forwarded, rejected-config and run-now use current types.
+    - `tests/units/front/test_settings_schedule_page.py`: four radios, default
+      Serve refresh, no build / inference / version fields, published-only picker.
+13. Documentation
+    - `docs/architecture.md`: Scheduler section rewritten (four types, published
+      target, retired rows, field table); component table and tree comment.
+    - `docs/api.md`: Scheduler endpoints rewritten to the real routes (the
+      previous section documented `cron` / `project_name` routes that do not exist).
+    - `docs/backend.md`: serve_refresh / `auto_refresh_served` note; cache refresh
+      runs on a published context.
+    - `docs/user-guide.md`: Settings → Automation → Scheduler wording.
+    - `docs/development.md`: APScheduler and registry descriptions.
+
+Modified files:
+- src/back/objects/registry/schedule/__init__.py
+- src/back/objects/registry/schedule/build.py (deleted)
+- src/back/objects/registry/schedule/reasoning.py (deleted)
+- src/back/objects/registry/schedule/TaskContext.py
+- src/back/objects/registry/schedule/BuildScheduler.py
+- src/back/objects/registry/schedule/serve_refresh.py
+- src/back/objects/registry/ServeRun.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/domain/settings/ScheduleSettings.py
+- src/api/routers/internal/settings.py
+- src/front/templates/partials/settings/_settings_schedule.html
+- src/front/static/config/js/schedule.js
+- tests/units/registry/test_scheduled_serve_refresh.py (new)
+- tests/units/registry/test_scheduler_tasks.py
+- tests/units/registry/test_scheduler_crud.py
+- tests/units/registry/test_serve_publication.py
+- tests/units/settings/test_settings_schedule.py
+- tests/units/settings/test_schedule_endpoints.py
+- tests/units/front/test_settings_schedule_page.py
+- docs/architecture.md, docs/api.md, docs/backend.md, docs/user-guide.md, docs/development.md
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14071 passed, 336 skipped, 9 deselected, 0 failed.
+- `node --check src/front/static/config/js/schedule.js`: OK.
+- `ruff check` on touched files: only pre-existing `UP006/UP035` (typing.Dict/List style used across the codebase) and import-order notes; the one new F541 was fixed.

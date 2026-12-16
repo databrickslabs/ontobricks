@@ -13,11 +13,13 @@ started, so jobs are inspected rather than executed.
 
 from __future__ import annotations
 
+import importlib
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from back.core.errors import ValidationError
 from back.objects.registry.schedule.BuildScheduler import BuildScheduler
 from back.objects.registry.store.base import schedule_key
 
@@ -59,8 +61,31 @@ def store() -> _FakeStore:
     return _FakeStore()
 
 
+def _published_info(build_mode="view", backend="lakebase"):
+    return {
+        "info": {
+            "status": "PUBLISHED",
+            "build_mode": build_mode,
+            "serve_config": {"backend": backend, "overrides": {}},
+        }
+    }
+
+
 @pytest.fixture
-def sched(store, monkeypatch):
+def registry(monkeypatch):
+    """The registry the publish check reads. Every context is published on a
+    Lakebase serve target unless a test says otherwise."""
+    # The package re-exports the class under the module's name, so the module
+    # has to be fetched explicitly.
+    module = importlib.import_module("back.objects.registry.schedule.BuildScheduler")
+    svc = MagicMock()
+    svc.find_published_version.return_value = ("2", _published_info())
+    monkeypatch.setattr(module, "registry_service_for", lambda host, token, cfg: svc)
+    return svc
+
+
+@pytest.fixture
+def sched(store, registry, monkeypatch):
     """A BuildScheduler wired to the fake store.
 
     APScheduler is started *paused*: jobs get real triggers and next-run
@@ -82,13 +107,113 @@ def sched(store, monkeypatch):
     s._sched.shutdown(wait=False)
 
 
-def _save(sched, task_type="build", domain="Acme", **over):
-    kwargs = dict(target_key="", enabled=True, version="latest", config={})
+def _save(sched, task_type="serve_refresh", domain="Acme", **over):
+    kwargs = dict(target_key="", enabled=True, config={})
     kwargs.update(over)
     interval = kwargs.pop("interval_minutes", 60)
     return sched.save_schedule(
         HOST, TOKEN, REG, MagicMock(), task_type, domain, interval, **kwargs
     )
+
+
+class TestPublishGate:
+    """Only a published context can be scheduled, so a refresh always has a
+    live version to act on. The check runs before anything is stored."""
+
+    def test_a_context_with_no_published_version_is_refused(self, sched, store, registry):
+        registry.find_published_version.return_value = (None, {})
+
+        ok, msg = _save(sched)
+
+        assert ok is False
+        assert "no PUBLISHED version" in msg
+        assert store.schedules == {}
+        assert sched._sched.get_jobs() == []
+
+    def test_an_ontology_only_context_is_refused(self, sched, store, registry):
+        registry.find_published_version.return_value = ("2", _published_info(build_mode="none"))
+
+        ok, msg = _save(sched, task_type="analytics")
+
+        assert ok is False
+        assert "ontology-only" in msg
+        assert store.schedules == {}
+
+    def test_a_serve_target_of_none_counts_as_ontology_only(self, sched, store, registry):
+        registry.find_published_version.return_value = ("2", _published_info(backend="none"))
+
+        ok, msg = _save(sched, task_type="serve_refresh")
+
+        assert ok is False
+        assert "ontology-only" in msg
+        assert store.schedules == {}
+
+    def test_a_lakehouse_context_can_be_scheduled_for_any_type(self, sched, registry):
+        registry.find_published_version.return_value = ("2", _published_info(backend="lakehouse"))
+
+        assert _save(sched, task_type="serve_refresh")[0] is True
+        assert _save(sched, task_type="analytics")[0] is True
+
+    def test_a_published_context_is_stored_on_the_published_version(self, sched, store):
+        assert _save(sched, task_type="serve_refresh")[0] is True
+
+        row = store.schedules["serve_refresh::Acme::"]
+        assert row["version"] == "published"
+        assert sched.get_all_schedules(HOST, TOKEN, REG)[0]["version"] == "published"
+
+
+class TestRetiredRows:
+    """Build and inference rows written before they became interactive stay in
+    the store so they can be removed, but they are never armed."""
+
+    def _legacy(self, store, task_type="build"):
+        store.schedules[f"{task_type}::Acme::"] = {
+            "task_type": task_type,
+            "domain_name": "Acme",
+            "target_key": "",
+            "interval_minutes": 60,
+            "enabled": True,
+            "version": "latest",
+            "config": {"auto_refresh_served": True},
+        }
+
+    def test_they_are_listed_as_retired_with_no_next_run(self, sched, store):
+        self._legacy(store, "build")
+        self._legacy(store, "reasoning")
+
+        entries = {e["task_type"]: e for e in sched.get_all_schedules(HOST, TOKEN, REG)}
+
+        assert entries["build"]["retired"] is True
+        assert entries["reasoning"]["retired"] is True
+        assert entries["build"]["next_run"] is None
+        assert sched._sched.get_jobs() == []
+
+    def test_a_current_type_is_not_retired(self, sched):
+        _save(sched, task_type="analytics")
+
+        assert sched.get_all_schedules(HOST, TOKEN, REG)[0]["retired"] is False
+
+    def test_they_are_never_re_armed_at_startup(self, sched, store):
+        self._legacy(store, "build")
+
+        TestRestoreOnStartup()._restore(sched)
+
+        assert sched._sched.get_jobs() == []
+
+    def test_they_cannot_be_run_by_hand(self, sched, store):
+        self._legacy(store, "build")
+        sched._started = True
+
+        with pytest.raises(ValidationError):
+            sched.run_schedule_now(HOST, TOKEN, REG, MagicMock(), "build", "Acme")
+
+    def test_they_can_still_be_removed(self, sched, store):
+        self._legacy(store, "build")
+
+        ok, _msg = sched.remove_schedule(HOST, TOKEN, REG, "build", "Acme")
+
+        assert ok is True
+        assert store.schedules == {}
 
 
 class TestJobIds:
@@ -104,7 +229,7 @@ class TestJobIds:
         half of lifting that limit."""
         ids = {
             BuildScheduler._job_id(t, "Acme", "")
-            for t in ("build", "cohort", "analytics", "reasoning")
+            for t in ("serve_refresh", "cohort", "analytics", "cache_refresh")
         }
         assert len(ids) == 4
 
@@ -149,11 +274,12 @@ class TestSaveValidation:
     def test_the_config_is_validated_by_the_type(self, sched, store):
         ok, msg = _save(
             sched,
-            task_type="reasoning",
-            config={"phases": {"if_then": True}, "materialize_graph": False},
+            task_type="cohort",
+            target_key="rule_1",
+            config={"output_graph": False, "output_uc": False},
         )
         assert ok is False
-        assert "discard" in msg
+        assert "output target" in msg
         assert store.schedules == {}
 
     def test_the_config_is_normalised_before_it_is_stored(self, sched, store):
@@ -172,21 +298,21 @@ class TestSavePersistenceAndJobs:
         job = sched._sched.get_job("sched_analytics_Acme__")
         assert job is not None
         assert job.kwargs["task_type"] == "analytics"
-        assert job.kwargs["version"] == "latest"
+        assert "version" not in job.kwargs
         assert job.trigger.interval.total_seconds() == 180 * 60
 
     def test_saving_disabled_stores_it_but_registers_nothing(self, sched, store):
         _save(sched, enabled=False)
 
-        assert store.schedules["build::Acme::"]["enabled"] is False
-        assert sched._sched.get_job("sched_build_Acme__") is None
+        assert store.schedules["serve_refresh::Acme::"]["enabled"] is False
+        assert sched._sched.get_job("sched_serve_refresh_Acme__") is None
 
     def test_disabling_an_existing_schedule_unregisters_its_job(self, sched):
         _save(sched)
-        assert sched._sched.get_job("sched_build_Acme__") is not None
+        assert sched._sched.get_job("sched_serve_refresh_Acme__") is not None
 
         _save(sched, enabled=False)
-        assert sched._sched.get_job("sched_build_Acme__") is None
+        assert sched._sched.get_job("sched_serve_refresh_Acme__") is None
 
     def test_a_failed_write_registers_no_job(self, sched, store):
         """A job whose definition was never persisted would vanish on the
@@ -196,11 +322,11 @@ class TestSavePersistenceAndJobs:
         ok, msg = _save(sched)
 
         assert (ok, msg) == (False, "lakebase unreachable")
-        assert sched._sched.get_job("sched_build_Acme__") is None
+        assert sched._sched.get_job("sched_serve_refresh_Acme__") is None
 
     def test_updating_preserves_the_last_run_columns(self, sched, store):
         _save(sched)
-        store.schedules["build::Acme::"].update(
+        store.schedules["serve_refresh::Acme::"].update(
             last_run="2026-08-04T10:00:00+00:00",
             last_status="success",
             last_message="42 triples",
@@ -209,31 +335,26 @@ class TestSavePersistenceAndJobs:
 
         _save(sched, interval_minutes=15)
 
-        row = store.schedules["build::Acme::"]
+        row = store.schedules["serve_refresh::Acme::"]
         assert row["interval_minutes"] == 15
         assert row["last_status"] == "success"
         assert row["last_count"] == 42
 
     def test_four_types_coexist_on_one_domain(self, sched, store):
         for task_type, target in (
-            ("build", ""),
+            ("serve_refresh", ""),
             ("cohort", "rule_1"),
             ("analytics", ""),
-            ("reasoning", ""),
+            ("cache_refresh", ""),
         ):
-            cfg = (
-                {"phases": {"if_then": True}, "materialize_graph": True}
-                if task_type == "reasoning"
-                else {}
-            )
-            ok, msg = _save(sched, task_type=task_type, target_key=target, config=cfg)
+            ok, msg = _save(sched, task_type=task_type, target_key=target)
             assert ok is True, msg
 
         assert set(store.schedules) == {
-            "build::Acme::",
+            "serve_refresh::Acme::",
             "cohort::Acme::rule_1",
             "analytics::Acme::",
-            "reasoning::Acme::",
+            "cache_refresh::Acme::",
         }
         assert len(sched._sched.get_jobs()) == 4
 
@@ -249,16 +370,16 @@ class TestRemove:
         assert sched._sched.get_job("sched_cohort_Acme__rule_1") is None
 
     def test_removing_one_type_leaves_the_others(self, sched, store):
-        _save(sched, task_type="build")
+        _save(sched, task_type="serve_refresh")
         _save(sched, task_type="analytics")
 
         sched.remove_schedule(HOST, TOKEN, REG, "analytics", "Acme")
 
-        assert list(store.schedules) == ["build::Acme::"]
-        assert sched._sched.get_job("sched_build_Acme__") is not None
+        assert list(store.schedules) == ["serve_refresh::Acme::"]
+        assert sched._sched.get_job("sched_serve_refresh_Acme__") is not None
 
     def test_removing_an_absent_schedule_reports_it(self, sched):
-        ok, msg = sched.remove_schedule(HOST, TOKEN, REG, "reasoning", "Acme")
+        ok, msg = sched.remove_schedule(HOST, TOKEN, REG, "cache_refresh", "Acme")
         assert ok is False
         assert "No schedule found" in msg
 
@@ -266,14 +387,14 @@ class TestRemove:
         _save(sched)
         store.save_error = "lakebase unreachable"
 
-        ok, _msg = sched.remove_schedule(HOST, TOKEN, REG, "build", "Acme")
+        ok, _msg = sched.remove_schedule(HOST, TOKEN, REG, "serve_refresh", "Acme")
 
         assert ok is False
-        assert sched._sched.get_job("sched_build_Acme__") is not None
+        assert sched._sched.get_job("sched_serve_refresh_Acme__") is not None
 
 
 class TestRunNow:
-    def _run_now(self, sched, task_type="build", target=""):
+    def _run_now(self, sched, task_type="serve_refresh", target=""):
         return sched.run_schedule_now(
             HOST, TOKEN, REG, MagicMock(), task_type, "Acme", target
         )
@@ -291,12 +412,12 @@ class TestRunNow:
 
     def test_the_recurring_job_and_the_stored_row_are_untouched(self, sched, store):
         _save(sched, interval_minutes=30)
-        before = dict(store.schedules["build::Acme::"])
+        before = dict(store.schedules["serve_refresh::Acme::"])
 
         self._run_now(sched)
 
-        assert store.schedules["build::Acme::"] == before
-        assert sched._sched.get_job("sched_build_Acme__") is not None
+        assert store.schedules["serve_refresh::Acme::"] == before
+        assert sched._sched.get_job("sched_serve_refresh_Acme__") is not None
 
     def test_it_carries_the_stored_config_not_the_defaults(self, sched):
         """The manual run has to be the same run the timer would do."""
@@ -358,8 +479,8 @@ class TestListing:
     def test_a_missing_job_is_registered_lazily(self, sched, store):
         """Env credentials are often absent at boot, so the first visit to
         the Scheduler tab is what actually arms the jobs."""
-        store.schedules["reasoning::Acme::"] = {
-            "task_type": "reasoning",
+        store.schedules["analytics::Acme::"] = {
+            "task_type": "analytics",
             "domain_name": "Acme",
             "target_key": "",
             "interval_minutes": 60,
@@ -367,15 +488,15 @@ class TestListing:
             "version": "latest",
             "config": {},
         }
-        assert sched._sched.get_job("sched_reasoning_Acme__") is None
+        assert sched._sched.get_job("sched_analytics_Acme__") is None
 
         entry = sched.get_all_schedules(HOST, TOKEN, REG)[0]
 
-        assert sched._sched.get_job("sched_reasoning_Acme__") is not None
+        assert sched._sched.get_job("sched_analytics_Acme__") is not None
         assert entry["next_run"]
 
     def test_a_stopped_scheduler_registers_nothing(self, sched, store):
-        store.schedules["build::Acme::"] = {"domain_name": "Acme", "enabled": True}
+        store.schedules["serve_refresh::Acme::"] = {"domain_name": "Acme", "enabled": True}
         sched._started = False
 
         entry = sched.get_all_schedules(HOST, TOKEN, REG)[0]
@@ -397,7 +518,7 @@ class TestEntryShape:
         assert entry["target_key"] == "rule_1"
         assert entry["interval_minutes"] == 60
         assert entry["enabled"] is True
-        assert entry["version"] == "latest"
+        assert entry["version"] == "published"
 
     def test_an_unknown_type_degrades_to_its_own_name(self):
         """A row written by a newer version must not break the listing."""
@@ -418,7 +539,7 @@ class TestHistory:
         assert [h["timestamp"] for h in history] == ["2026-08-02", "2026-08-01"]
 
     def test_it_is_scoped_to_one_type_on_a_shared_domain(self, sched, store):
-        store.history[schedule_key("build", "Acme")] = [{"status": "success"}]
+        store.history[schedule_key("serve_refresh", "Acme")] = [{"status": "success"}]
         store.history[schedule_key("analytics", "Acme")] = [{"status": "error"}]
 
         history = sched.get_schedule_history(HOST, TOKEN, REG, "analytics", "Acme")
@@ -428,7 +549,7 @@ class TestHistory:
     def test_a_store_failure_yields_no_history_rather_than_a_500(self, sched, store):
         store.load_schedule_history = MagicMock(side_effect=RuntimeError("down"))
 
-        assert sched.get_schedule_history(HOST, TOKEN, REG, "build", "Acme") == []
+        assert sched.get_schedule_history(HOST, TOKEN, REG, "serve_refresh", "Acme") == []
 
 
 class TestStatusWriteBack:
@@ -486,7 +607,7 @@ class TestRestoreOnStartup:
             sched._restore_jobs(settings or MagicMock())
 
     def test_enabled_schedules_of_every_type_are_re_armed(self, sched, store):
-        for task_type, target in (("build", ""), ("cohort", "rule_1")):
+        for task_type, target in (("serve_refresh", ""), ("cohort", "rule_1")):
             store.schedules[schedule_key(task_type, "Acme", target)] = {
                 "task_type": task_type,
                 "domain_name": "Acme",
@@ -498,26 +619,26 @@ class TestRestoreOnStartup:
         self._restore(sched)
 
         assert {j.id for j in sched._sched.get_jobs()} == {
-            "sched_build_Acme__",
+            "sched_serve_refresh_Acme__",
             "sched_cohort_Acme__rule_1",
         }
 
     def test_disabled_schedules_are_skipped(self, sched, store):
-        store.schedules["build::Acme::"] = {"domain_name": "Acme", "enabled": False}
+        store.schedules["serve_refresh::Acme::"] = {"domain_name": "Acme", "enabled": False}
 
         self._restore(sched)
 
         assert sched._sched.get_jobs() == []
 
     def test_a_row_without_a_domain_is_skipped(self, sched, store):
-        store.schedules["build::::"] = {"enabled": True, "interval_minutes": 60}
+        store.schedules["serve_refresh::::"] = {"enabled": True, "interval_minutes": 60}
 
         self._restore(sched)
 
         assert sched._sched.get_jobs() == []
 
     def test_no_credentials_means_no_jobs_and_no_crash(self, sched, store):
-        store.schedules["build::Acme::"] = {"domain_name": "Acme", "enabled": True}
+        store.schedules["serve_refresh::Acme::"] = {"domain_name": "Acme", "enabled": True}
 
         with patch.object(
             BuildScheduler, "_resolve_creds", staticmethod(lambda s: ("", "", {}))

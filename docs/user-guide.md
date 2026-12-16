@@ -2084,8 +2084,8 @@ the URL (`?section=review&tab=objects`, `tab=audit`).
     its sign-offs, the error is shown, and you can retry.
   - **Refresh** — once a version is *online*, **Refresh** re-projects the Lakehouse graph
     to the backend. A failed refresh keeps the version online and records the error.
-    **Settings → Schedule** offers a *Serve refresh* task and an *auto-refresh served
-    graph* option on build schedules.
+    **Settings → Automation → Scheduler** can run a *Serve refresh* on a schedule. Scheduled
+    tasks only apply to published contexts: Build and Publish are never scheduled.
   - **Published versions read from the backend** — while a version is **PUBLISHED**,
     Graph → **Overview**, **Explorer**, **Query** and **Chat** read the serve backend only;
     the prepared graph is no longer reachable from the UI, and a backend that cannot be

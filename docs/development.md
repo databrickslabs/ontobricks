@@ -84,7 +84,7 @@ This document describes all external dependencies used by OntoBricks, including 
 | **requests** | ≥2.33.0 | HTTP library for Python | Apache-2.0 | [requests.readthedocs.io](https://requests.readthedocs.io/) |
 | **neo4j** | ≥5.0 | Neo4j Bolt driver — connects OntoBricks to external Neo4j graph instances | Apache-2.0 | [neo4j.com/docs/python-manual](https://neo4j.com/docs/python-manual/) |
 | **psycopg[binary,pool]** | ≥3.2.0 | Postgres driver + connection pool used by the [Lakebase](https://docs.databricks.com/aws/en/oltp/) Graph DB engine and the Lakebase registry backend | LGPL-3.0 | [psycopg.org/psycopg3](https://www.psycopg.org/psycopg3/) |
-| **APScheduler** | ≥3.10.0 | Advanced Python Scheduler for background jobs (used by BuildScheduler for scheduled triple store builds) | MIT | [pypi.org/project/APScheduler](https://pypi.org/project/APScheduler/) |
+| **APScheduler** | ≥3.10.0 | Advanced Python Scheduler for background jobs (used by BuildScheduler for scheduled refreshes of published contexts) | MIT | [pypi.org/project/APScheduler](https://pypi.org/project/APScheduler/) |
 | **owlrl** | ≥7.0.0 | OWL 2 RL forward-chaining reasoner — performs deductive closure on RDFLib graphs for ontology-level inference | W3C | [owl-rl.readthedocs.io](https://owl-rl.readthedocs.io/) |
 | **pyshacl** | ≥0.26.0 | W3C SHACL validator for RDFLib graphs — validates RDF data against SHACL shapes for data quality checks | Apache-2.0 | [github.com/RDFLib/pySHACL](https://github.com/RDFLib/pySHACL) |
 | **NetworkX** | ≥3.0 | Graph analysis library — cohort discovery (connected components over compatibility links) | BSD-3-Clause | [networkx.org](https://networkx.org/) |
@@ -1389,7 +1389,7 @@ src/front/
 
 ```
 back/objects/
-├── registry/         <- UC domain registry, permissions, scheduled builds, gitsync/ GitHub mirror
+├── registry/         <- UC domain registry, permissions, scheduled refreshes, gitsync/ GitHub mirror
 ├── session/          <- HTTP session storage, domain state, instance config
 ├── domain/           <- Session-scoped UC/metadata/layout operations
 ├── ontology/         <- Ontology domain class (+ ClassModel, EntityImport, ReferenceClass)

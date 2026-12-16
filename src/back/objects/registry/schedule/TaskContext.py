@@ -21,6 +21,22 @@ from shared.config.constants import DEFAULT_GRAPH_NAME
 
 logger = get_logger(__name__)
 
+#: The only version a schedule targets: the context's current PUBLISHED one.
+#: Publishing a new version demotes the previous one, so the schedule follows
+#: whichever version is live without being rewritten.
+PUBLISHED_VERSION = "published"
+
+
+def registry_service_for(host: str, token: str, registry_cfg: Dict[str, str]):
+    """Build the :class:`RegistryService` a scheduled run reads its context from."""
+    from back.core.databricks.uc import VolumeFileService
+    from back.objects.registry.RegistryCfg import RegistryCfg
+    from back.objects.registry.RegistryService import RegistryService
+
+    cfg = RegistryCfg.from_dict(registry_cfg)
+    uc = VolumeFileService(host=host, token=token)
+    return RegistryService(cfg, uc)
+
 
 class _FakeSessionMgr:
     """Minimal stand-in so DomainSession can load without a real session."""
@@ -38,12 +54,18 @@ class _FakeSessionMgr:
 def load_domain_headless(svc, domain_name: str, version: str, host: str, reg: dict):
     """Load a domain from the registry into a session-free DomainSession.
 
-    Returns ``(domain, loaded_version)``. *version* ``"latest"`` resolves
-    to the newest stored version.
+    Returns ``(domain, loaded_version)``. *version* ``"published"`` resolves
+    to the context's PUBLISHED version, ``"latest"`` to the newest stored one.
     """
     from back.objects.session.DomainSession import DomainSession
 
-    if version and version != "latest":
+    if version == PUBLISHED_VERSION:
+        ok, data, loaded_version, err = svc.load_published_domain_data(domain_name)
+        if not ok:
+            raise NotFoundError(
+                err or f"Context '{domain_name}' has no PUBLISHED version"
+            )
+    elif version and version != "latest":
         ok, data, err = svc.read_version(domain_name, version)
         loaded_version = version
         if not ok:
@@ -100,13 +122,7 @@ class TaskContext:
     def registry_service(self):
         """The :class:`RegistryService` bound to this run's registry."""
         if self._svc is None:
-            from back.core.databricks.uc import VolumeFileService
-            from back.objects.registry.RegistryCfg import RegistryCfg
-            from back.objects.registry.RegistryService import RegistryService
-
-            cfg = RegistryCfg.from_dict(self.registry_cfg)
-            uc = VolumeFileService(host=self.host, token=self.token)
-            self._svc = RegistryService(cfg, uc)
+            self._svc = registry_service_for(self.host, self.token, self.registry_cfg)
         return self._svc
 
     @property

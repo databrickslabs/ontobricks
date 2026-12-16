@@ -77,17 +77,18 @@ class ScheduleSettings:
         """Create or update a schedule of any task type.
 
         Per-type options arrive in ``config`` and are validated by the
-        task type itself, so this method never branches on the type.
+        task type itself, so this method never branches on the type. Every
+        schedule targets the context's PUBLISHED version; there is no
+        version to choose.
         """
         try:
-            task_type = (data.get("task_type") or "build").strip()
+            task_type = (data.get("task_type") or "serve_refresh").strip()
             domain_name = (
                 data.get("domain_name") or data.get("project_name") or ""
             ).strip()
             target_key = (data.get("target_key") or "").strip()
             interval_minutes = int(data.get("interval_minutes", 60))
             enabled = bool(data.get("enabled", True))
-            version = (data.get("version") or "latest").strip()
             config = data.get("config")
             if not isinstance(config, dict):
                 config = {}
@@ -110,7 +111,6 @@ class ScheduleSettings:
                 interval_minutes,
                 target_key=target_key,
                 enabled=enabled,
-                version=version,
                 config=config,
             )
             if not ok:
@@ -370,9 +370,8 @@ class ScheduleSettings:
     ) -> Dict[str, Any]:
         """Return ``[{id, label}]`` for the saved cohort rules of *domain_name*.
 
-        Reads the latest version of the domain headlessly (no session
-        switch) so the schedule modal can list rules for any domain
-        in the registry.
+        Reads the PUBLISHED version of the domain headlessly (no session
+        switch): only published rules can be materialised on a schedule.
         """
         try:
             _, host, token, _registry_cfg = SettingsService._resolve_context(
@@ -383,7 +382,7 @@ class ScheduleSettings:
             if not svc.cfg.is_configured:
                 raise ValidationError("Registry not configured")
 
-            ok, data, version, err = svc.load_latest_domain_data(domain_name)
+            ok, data, version, err = svc.load_published_domain_data(domain_name)
             if not ok:
                 raise NotFoundError(
                     err or f"Context '{domain_name}' not found in registry"

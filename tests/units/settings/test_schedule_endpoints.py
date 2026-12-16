@@ -44,12 +44,10 @@ class TestListing:
         assert out["success"] is True
         assert out["schedules"][0]["task_type"] == "analytics"
         assert {t["key"] for t in out["task_types"]} == {
-            "build",
+            "serve_refresh",
             "cohort",
             "analytics",
-            "reasoning",
             "cache_refresh",
-            "serve_refresh",
         }
 
 
@@ -73,9 +71,14 @@ class TestSaving:
         assert kwargs["config"] == {"output_graph": True, "output_uc": False}
         assert scheduler.save_schedule.call_args[0][4] == "cohort"
 
-    def test_it_defaults_to_a_build(self, scheduler):
+    def test_it_defaults_to_serve_refresh(self, scheduler):
         self._save(scheduler)
-        assert scheduler.save_schedule.call_args[0][4] == "build"
+        assert scheduler.save_schedule.call_args[0][4] == "serve_refresh"
+
+    def test_a_version_in_the_body_is_not_forwarded(self, scheduler):
+        """Schedules always target the published version; the body cannot pin one."""
+        self._save(scheduler, version="3")
+        assert "version" not in scheduler.save_schedule.call_args[1]
 
     def test_a_missing_domain_is_a_validation_error(self, scheduler):
         with pytest.raises(ValidationError):
@@ -84,15 +87,15 @@ class TestSaving:
     def test_a_rejected_config_surfaces_as_a_validation_error(self, scheduler):
         """The task type validates its own options; a 400 is the honest
         answer, not a 500."""
-        scheduler.save_schedule.return_value = (False, "Enable at least one phase")
+        scheduler.save_schedule.return_value = (False, "Pick at least one output target")
 
         with pytest.raises(ValidationError) as exc:
             SettingsService.save_schedule_result(
-                {"task_type": "reasoning", "domain_name": "Acme"},
+                {"task_type": "cohort", "target_key": "rule_1", "domain_name": "Acme"},
                 MagicMock(),
                 MagicMock(),
             )
-        assert "phase" in str(exc.value)
+        assert "output target" in str(exc.value)
 
     def test_a_non_dict_config_is_ignored_rather_than_crashing(self, scheduler):
         self._save(scheduler, config="not a dict")
@@ -127,12 +130,12 @@ class TestHistoryDeleteAndRunNow:
         scheduler.run_schedule_now.return_value = (True, "queued")
 
         out = SettingsService.trigger_schedule_now_result(
-            "reasoning", "Acme", MagicMock(), MagicMock()
+            "cache_refresh", "Acme", MagicMock(), MagicMock()
         )
 
         assert out["success"] is True
         assert scheduler.run_schedule_now.call_args[0][4:] == (
-            "reasoning",
+            "cache_refresh",
             "Acme",
             "",
         )

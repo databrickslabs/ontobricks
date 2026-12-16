@@ -434,21 +434,15 @@ class ServePublication:
         email = ReviewService._email(request)
 
         def _on_refresh_success(result: Dict[str, Any]) -> None:
+            from back.objects.registry.ServeRun import ServeRun
             from back.objects.registry.collab.ReviewService import ACTION_COMMENTED
 
-            rules = (result or {}).get("rules") or {}
-            inferred = int(rules.get("inferred_count") or 0)
-            removed = int(rules.get("removed_count") or 0)
-            selected = int(rules.get("rules_selected") or 0)
-            summary = f"Serve refreshed on {cfg['backend']}"
-            if selected:
-                summary += f" ({selected} rule(s): +{inferred} inferred, -{removed} removed)"
             svc.record_review_event(
                 folder,
                 version,
                 email,
                 ACTION_COMMENTED,
-                comment=summary,
+                comment=ServeRun.refresh_summary(cfg["backend"], result),
                 meta={"serve_backend": cfg["backend"], "serve": result},
             )
 

@@ -16,11 +16,16 @@ from back.core.graphdb.serve_config import (
     normalize_domain_backend_info,
     serve_business_rules,
 )
+from back.core.logging import get_logger
 
 from back.objects.registry.schedule.RunOutcome import RunOutcome
 from back.objects.registry.schedule.TaskContext import TaskContext
 
+logger = get_logger(__name__)
+
 _STATUS_PUBLISHED = "PUBLISHED"
+#: Publication-audit actor for runs the scheduler starts (no signed-in user).
+SCHEDULER_ACTOR = "scheduler"
 
 
 def normalize_config(config: Dict[str, Any]) -> Dict[str, Any]:
@@ -55,9 +60,36 @@ def run(ctx: TaskContext) -> RunOutcome:
         business_rules=business_rules,
         refresh=True,
     )
+    _record_publication_audit(ctx, backend, result)
     return RunOutcome(
         status="success",
         message=f"Served to {backend}",
         count=int(result.get("triple_count") or result.get("triples") or 0),
         task_result={"backend": backend, **result},
     )
+
+
+def _record_publication_audit(ctx: TaskContext, backend: str, result: Dict[str, Any]) -> None:
+    """Log the refresh in the context's Publication audit, as a manual refresh does.
+
+    Best effort: the serve has already succeeded, so an audit write failure
+    is logged and never turns the run into an error.
+    """
+    from back.objects.registry.ServeRun import ServeRun
+    from back.objects.registry.collab.ReviewService import ACTION_COMMENTED
+
+    try:
+        ctx.registry_service.record_review_event(
+            ctx.domain_name,
+            ctx.loaded_version,
+            SCHEDULER_ACTOR,
+            ACTION_COMMENTED,
+            comment=ServeRun.refresh_summary(backend, result),
+            meta={"serve_backend": backend, "serve": result, "trigger": "scheduled"},
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Scheduled serve refresh [%s]: audit entry not recorded: %s",
+            ctx.domain_name,
+            exc,
+        )

@@ -531,7 +531,7 @@ src/
 │       │   ├── SessionManager.py       # Request-scoped session get/set/delete wrapper
 │       │   ├── DomainSession.py       # DomainSession (current OntoBricks domain payload)
 │       │   └── GlobalConfigService.py  # Instance-level GlobalConfigService
-│               └── registry/                   # Registry, permissions & scheduled builds
+│               └── registry/                   # Registry, permissions & scheduled refreshes
 │           ├── RegistryService.py      # RegistryService + RegistryCfg at root
 │           ├── PermissionService.py    # roles and domain-level overrides
 │           ├── collab/                 # CommentService, ReviewService, EditLockService
@@ -906,22 +906,39 @@ Long-running operations use the **TaskManager** pattern (`src/back/core/task_man
 4. On completion, the task result is returned to the frontend, which saves mappings and updates the UI
 5. If the user navigates away and returns, the frontend resumes monitoring from `sessionStorage`
 
-### Scheduled Builds (BuildScheduler)
+### Scheduler (BuildScheduler)
 
-The **BuildScheduler** (`src/back/objects/registry/schedule/BuildScheduler.py`) provides per-domain scheduled triple store builds using APScheduler's `BackgroundScheduler`. Schedule definitions are persisted in `.global_config.json` on the UC Volume alongside other instance-level settings.
+The **BuildScheduler** (`src/back/objects/registry/schedule/BuildScheduler.py`) runs recurring background refreshes using APScheduler's `BackgroundScheduler`. Schedules are persisted in the registry's `schedules` table (keyed by task type, context and target), and run history in `schedule_runs`.
+
+Scheduling only covers refreshes of contexts that are already published. Build and publish are interactive (Prepare / Publish), so they are never scheduled.
+
+The task types are declared once in the registry `src/back/objects/registry/schedule/__init__.py` (`TASK_TYPES`). The store, the scheduler, the routes and the Settings UI all read that registry:
+
+| Task type | What it refreshes |
+|-----------|-------------------|
+| `serve_refresh` (default) | Re-projects the published version's Lakehouse graph to its serving backend. Writes a Publication audit event with actor `scheduler`. |
+| `cohort` | Re-runs a saved cohort rule against the published version, writing to the graph and/or Unity Catalog. |
+| `analytics` | Submits the analytics run as a serverless Databricks job and waits for it. |
+| `cache_refresh` | Rebuilds the search companion indexes (Graph Cache Refresh). |
+
+Every type targets the context's **PUBLISHED** version, resolved when the run starts (`version = "published"`). Saving a schedule is refused when the context has no PUBLISHED version or is ontology-only. Schedules created before this model with the retired `build` or `reasoning` types stay listed as retired, are never armed, and can be removed.
 
 Each schedule entry contains:
 
 | Field | Description |
 |-------|-------------|
-| `interval_minutes` | How often to run (2, 5, 10, 30, 60, 360, 720, 1440) |
-| `drop_existing` | Whether to replace data on each build |
-| `enabled` | Whether the schedule is active |
+| `task_type` | One of the four task types above |
+| `domain_name` | The context to refresh |
+| `target_key` | Sub-object of the context (the cohort rule id for `cohort`), empty otherwise |
+| `interval_minutes` | How often to run (minimum 2) |
+| `enabled` | Whether the schedule is armed |
+| `config` | Type-specific options, validated by the type's `normalize_config` |
+| `version` | Always `published` |
 | `last_run` | ISO timestamp of the last execution |
 | `last_status` | `"success"` / `"error"` / `null` |
 | `last_message` | Human-readable outcome of the last run |
 
-Jobs are restored at startup from environment-variable credentials when available. If registry config is session-only, jobs are lazily registered when a user opens the Schedule tab.
+Jobs are restored at startup from environment-variable credentials when available. If registry config is session-only, jobs are lazily registered when a user opens the Scheduler tab.
 
 ### Session State
 
@@ -2902,7 +2919,7 @@ and the engine that ultimately runs (column **Engine**).
 | UI Feature | Page / JS file | Endpoint(s) | Wrapper | Engine |
 |---|---|---|---|---|
 | Browse / open / create / save domain | Home Registry tabs (`templates/home.html`, `partials/registry/_registry_domains.html`), `templates/domain.html` | `GET/POST /api/v1/domain/...`, `/settings/registry/...`, `/domain/...` | REST | Python services (`DomainService`, `RegistryService`); files on UC Volumes |
-| Schedule (background actions) | `settings` (Automation → Scheduler) | `/settings/schedules`, `/settings/cohort-schedules` | REST | Python `BuildScheduler` + Databricks Jobs SDK |
+| Schedule (background refreshes) | `settings` (Automation → Scheduler) | `/settings/schedules` | REST | Python `BuildScheduler` + Databricks Jobs SDK |
 | Cockpit / readiness | `domain-validation` | `GET /api/v1/domain/design-status` | REST | Python aggregator over OWL / R2RML / metadata |
 | Data Assets (UC tables / views / metric views preview) | `domain-metadata` | Internal REST → `databricks-sql-connector` | REST → Spark SQL | **Spark SQL** on UC tables, views and **metric views** (sample queries). Each source is tagged with `object_kind` (`table` / `view` / `metric_view`); metric-view columns also carry a `role` (`dimension` / `measure`) resolved via `SHOW CREATE TABLE`. |
 | Data source deletion guard | `domain-metadata` | `POST /domain/metadata/removal-impact` | REST | `Mapping.find_mappings_referencing` over the session `assignment` (no warehouse call) |

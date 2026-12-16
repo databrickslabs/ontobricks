@@ -1,11 +1,11 @@
-<!-- Settings → Automation → Scheduler (builds, cohorts, analytics, inference, cache refresh) -->
+<!-- Settings → Automation → Scheduler (serve refresh, cohorts, analytics, cache refresh) -->
 <div class="content-section">
     <div class="section-header d-flex justify-content-between align-items-center mb-4">
         <div>
             <h4 class="mb-1"><i class="bi bi-clock-history me-2"></i>Scheduler</h4>
             <p class="text-muted mb-0 small">
-                Recurring Knowledge Graph builds, Cohort materialisations, Graph Analytics,
-                Inference runs, and Graph Cache Refresh per context
+                Recurring refreshes of <strong>published</strong> contexts: Serve Refresh, Cohort materialisations,
+                Graph Analytics and Graph Cache Refresh. Build and publish stay interactive.
             </p>
         </div>
         <div class="d-flex gap-2">
@@ -43,9 +43,9 @@
                 <div class="mb-3">
                     <label class="form-label fw-semibold small mb-1">Type</label>
                     <div class="btn-group w-100 flex-wrap" role="group" aria-label="Schedule type" id="scheduleTypeGroup">
-                        <input type="radio" class="btn-check" name="scheduleType" id="scheduleTypeBuild" value="build" autocomplete="off" checked>
-                        <label class="btn btn-outline-primary btn-sm" for="scheduleTypeBuild">
-                            <i class="bi bi-diagram-3 me-1"></i> Build
+                        <input type="radio" class="btn-check" name="scheduleType" id="scheduleTypeServeRefresh" value="serve_refresh" autocomplete="off" checked>
+                        <label class="btn btn-outline-primary btn-sm" for="scheduleTypeServeRefresh">
+                            <i class="bi bi-broadcast me-1"></i> Serve
                         </label>
 
                         <input type="radio" class="btn-check" name="scheduleType" id="scheduleTypeCohort" value="cohort" autocomplete="off">
@@ -58,16 +58,6 @@
                             <i class="bi bi-graph-up me-1"></i> Analytics
                         </label>
 
-                        <input type="radio" class="btn-check" name="scheduleType" id="scheduleTypeReasoning" value="reasoning" autocomplete="off">
-                        <label class="btn btn-outline-primary btn-sm" for="scheduleTypeReasoning">
-                            <i class="bi bi-lightbulb me-1"></i> Inference
-                        </label>
-
-                        <input type="radio" class="btn-check" name="scheduleType" id="scheduleTypeServeRefresh" value="serve_refresh" autocomplete="off">
-                        <label class="btn btn-outline-primary btn-sm" for="scheduleTypeServeRefresh">
-                            <i class="bi bi-broadcast me-1"></i> Serve
-                        </label>
-
                         <input type="radio" class="btn-check" name="scheduleType" id="scheduleTypeCacheRefresh" value="cache_refresh" autocomplete="off">
                         <label class="btn btn-outline-primary btn-sm" for="scheduleTypeCacheRefresh">
                             <i class="bi bi-arrow-repeat me-1"></i> Cache
@@ -76,10 +66,13 @@
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label fw-semibold small mb-1">Context</label>
+                    <label class="form-label fw-semibold small mb-1">Published context</label>
                     <select class="form-select form-select-sm" id="scheduleDomain">
                         <option value="">Loading contexts...</option>
                     </select>
+                    <small class="text-muted">
+                        Only contexts with a published version are listed. The schedule always runs on that version.
+                    </small>
                 </div>
 
                 <div class="mb-3 schedule-type-cohort">
@@ -114,22 +107,12 @@
                     </small>
                 </div>
 
-                <div class="mb-3 schedule-type-build">
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" id="scheduleAutoRefreshServed">
-                        <label class="form-check-label small" for="scheduleAutoRefreshServed">
-                            <i class="bi bi-broadcast me-1 text-primary"></i>
-                            <strong>Re-serve after a successful build</strong>
-                            <span class="text-muted">&mdash; push the new graph to the Lakebase / Neo4j serve target of a published version</span>
-                        </label>
-                    </div>
-                </div>
-
                 <div class="mb-3 schedule-type-serve_refresh">
                     <div class="alert alert-light border small mb-0">
                         <i class="bi bi-broadcast me-1"></i>
-                        Re-projects the latest build of a <strong>published</strong> version to its serve
-                        target. A failed refresh keeps the previously served data online.
+                        Re-projects the latest Lakehouse graph of the <strong>published</strong> version to its serve
+                        target (Lakehouse, Lakebase or Neo4j). Each successful refresh is logged in the context's
+                        Publication audit. A failed refresh keeps the previously served data online.
                     </div>
                 </div>
 
@@ -140,70 +123,6 @@
                         for it to finish, so keep the interval comfortably longer than a typical run
                         (usually several minutes). Results land on the Analytics tab and the Runs page.
                     </div>
-                </div>
-
-                <div class="mb-3 schedule-type-reasoning">
-                    <label class="form-label fw-semibold small mb-1">Inference Phases</label>
-                    <div class="border rounded p-2 bg-light-subtle" id="scheduleReasoningPhases">
-                        <div class="form-check mb-1">
-                            <input class="form-check-input schedule-phase" type="checkbox" id="schedulePhaseTbox" data-phase="tbox" checked>
-                            <label class="form-check-label small" for="schedulePhaseTbox">
-                                <strong>Ontology (TBox)</strong>
-                                <span class="text-muted">— subclass / domain / range entailments</span>
-                            </label>
-                        </div>
-                        <div class="form-check mb-1">
-                            <input class="form-check-input schedule-phase" type="checkbox" id="schedulePhaseIfThen" data-phase="if_then" checked>
-                            <label class="form-check-label small" for="schedulePhaseIfThen">
-                                <strong>Simple rules</strong>
-                            </label>
-                        </div>
-                        <div class="form-check mb-1">
-                            <input class="form-check-input schedule-phase" type="checkbox" id="schedulePhaseGraph" data-phase="graph" checked>
-                            <label class="form-check-label small" for="schedulePhaseGraph">
-                                <strong>Graph rules</strong>
-                            </label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input schedule-phase" type="checkbox" id="schedulePhaseSparqlRules" data-phase="sparql_rules">
-                            <label class="form-check-label small" for="schedulePhaseSparqlRules">
-                                <strong>Complex rules</strong>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="mb-3 schedule-type-reasoning">
-                    <label class="form-label fw-semibold small mb-1">Materialise Inferred Triples</label>
-                    <div class="border rounded p-2 bg-light-subtle">
-                        <div class="form-check mb-1">
-                            <input class="form-check-input" type="checkbox" id="scheduleMaterializeGraph" checked>
-                            <label class="form-check-label small" for="scheduleMaterializeGraph">
-                                <i class="bi bi-diagram-3 me-1 text-primary"></i>
-                                <strong>Append to graph</strong>
-                                <span class="text-muted">— write inferred triples to the inferred companion</span>
-                            </label>
-                        </div>
-                        <div class="form-check mb-1">
-                            <input class="form-check-input" type="checkbox" id="scheduleMaterializeDelta">
-                            <label class="form-check-label small" for="scheduleMaterializeDelta">
-                                <i class="bi bi-table me-1 text-primary"></i>
-                                <strong>Write to a Delta table</strong>
-                            </label>
-                        </div>
-                        <input type="text" class="form-control form-control-sm font-monospace" id="scheduleMaterializeTable"
-                               placeholder="catalog.schema.table" disabled>
-                    </div>
-                    <small class="text-muted">
-                        Scheduled runs have no UI to review results in, so at least one target is required.
-                    </small>
-                </div>
-
-                <div class="mb-3">
-                    <label class="form-label fw-semibold small mb-1">Version</label>
-                    <select class="form-select form-select-sm" id="scheduleVersion">
-                        <option value="latest">Latest</option>
-                    </select>
                 </div>
 
                 <div class="mb-3">

@@ -1179,7 +1179,7 @@ This document describes the REST API endpoints available in OntoBricks.
 | Core/Navbar | `/` | Session status, file browsing |
 | Settings | `/settings` | Databricks connection, settings |
 | GitHub mirror | `/settings/github` | Instance repository config, test/claim, sync-all, OBX rebuild (admin) |
-| Scheduled Builds | `/settings/schedules` | Automated triple store build scheduling |
+| Scheduler | `/settings/schedules` | Scheduled refreshes of published contexts (serve, cohort, analytics, cache refresh) |
 | Ontology | `/ontology` | Ontology design, OWL operations |
 | IF-THEN Rules | `/ontology/if_then` | IF-THEN rule management |
 | Constraints | `/ontology/constraints` | Property constraints |
@@ -3165,15 +3165,17 @@ and include exact `total`, alias-expanded `entity_count`, and additive
 
 ---
 
-### Scheduled Builds Endpoints
+### Scheduler Endpoints
 
-Manage scheduled triple store builds (requires APScheduler).
+Recurring refreshes of **published** contexts (requires APScheduler). One generic surface covers every task type: `serve_refresh` (default), `cohort`, `analytics` and `cache_refresh`. Builds and publishes are never scheduled. The task type travels in the path or body, and type-specific options travel in `config`.
 
 #### List Schedules
 
 ```http
 GET /settings/schedules
 ```
+
+Returns every schedule, of every task type, plus the task-type catalogue.
 
 #### Create/Update Schedule
 
@@ -3184,17 +3186,52 @@ POST /settings/schedules
 **Request Body:**
 ```json
 {
-  "project_name": "my_domain",
-  "cron": "0 2 * * *",
-  "enabled": true
+  "task_type": "serve_refresh",
+  "domain_name": "my_domain",
+  "target_key": "",
+  "interval_minutes": 60,
+  "enabled": true,
+  "config": {}
 }
+```
+
+The target is always the context's PUBLISHED version, so the body cannot pin a version. The request is refused when the context has no PUBLISHED version or is ontology-only. `task_type` defaults to `serve_refresh`; `target_key` is the cohort rule id for `cohort`.
+
+#### Scheduler Status
+
+```http
+GET /settings/schedules/status
+```
+
+Diagnostic: APScheduler state (running, jobs, next-run times).
+
+#### Cohort Rules for a Context
+
+```http
+GET /settings/schedules/rules/{domain_name}
+```
+
+Lists the saved cohort rules of a context, for the schedule modal.
+
+#### Run History
+
+```http
+GET /settings/schedules/{task_type}/{domain_name}/history?target=
 ```
 
 #### Delete Schedule
 
 ```http
-DELETE /settings/schedules/{schedule_id}
+DELETE /settings/schedules/{task_type}/{domain_name}?target=
 ```
+
+#### Run Now
+
+```http
+POST /settings/schedules/{task_type}/{domain_name}/run-now?target=
+```
+
+Fires the schedule immediately, off its own clock.
 
 ---
 

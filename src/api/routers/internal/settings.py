@@ -1761,10 +1761,11 @@ async def set_graph_engine_config(
 
 
 # ===========================================
-# Scheduled tasks (builds, cohorts, analytics, inference)
+# Scheduled tasks (serve refresh, cohorts, analytics, cache refresh)
 #
 # One generic surface for every task type: the type is a path/body
-# field, and its options travel in the ``config`` object.
+# field, and its options travel in the ``config`` object. Every type
+# targets a context's PUBLISHED version.
 # ===========================================
 
 

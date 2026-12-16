@@ -1009,7 +1009,7 @@ in the Publication audit event metadata, and stamps `serve_status`
 `ServePublication` orchestrates Publish & Serve (blocking publish if any
 referenced virtual-entity source context is not yet published) and `ReviewService`
 exposes `publish`, `refresh_serve`, `test_serve_target` and `reopen(drop_served=...)`.
-The scheduler has a `serve_refresh` task type and an `auto_refresh_served` build option.
+The scheduler runs refreshes of a PUBLISHED version as its `serve_refresh` task type (see [Scheduler](architecture.md#scheduler-buildscheduler)); a scheduled serve refresh is recorded in the Publication audit with actor `scheduler`.
 
 **One PUBLISHED version per context.** `RegistryService.set_version_status(…,
 "PUBLISHED")` (via `PublishExclusivity`) goes through the store's
@@ -2076,7 +2076,7 @@ All four companions share one refresh clock:
 - cohort writes that change graph edges/properties.
 
 Graph Cache Refresh can also run as a standalone Scheduler task for a selected
-domain and version. It invokes the same full companion-index rebuild as the
+published context (scheduled tasks always target the PUBLISHED version). It invokes the same full companion-index rebuild as the
 interactive **Refresh cache** action. The task is available for Lakehouse and
 Lakebase graphs; Neo4j does not use these companions.
 

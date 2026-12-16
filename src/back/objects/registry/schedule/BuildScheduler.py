@@ -1,9 +1,11 @@
 """Scheduled task service for OntoBricks.
 
-Runs recurring per-domain jobs — Knowledge Graph builds, cohort
-materialisations, graph analytics, and inference — on APScheduler's
-``BackgroundScheduler``. Schedules are persisted in the registry's
-``schedules`` table and their run history in ``schedule_runs``.
+Runs recurring jobs on APScheduler's ``BackgroundScheduler``: Serve
+Refresh, cohort materialisations, graph analytics and graph cache refresh.
+Every job targets a context's **PUBLISHED** version — building and
+publishing are interactive, so a context can only be scheduled once it is
+published. Schedules are persisted in the registry's ``schedules`` table and
+their run history in ``schedule_runs``.
 
 The scheduler itself knows nothing about what any given job *does*: a
 schedule carries a ``task_type`` that selects a
@@ -14,15 +16,19 @@ means adding a spec, not touching this module.
 Each schedule entry contains:
 
 - ``task_type``        -- which executor to run
-- ``domain_name``      -- the domain it targets
-- ``target_key``       -- sub-object inside the domain (cohort rule id), or ``""``
+- ``domain_name``      -- the context it targets
+- ``target_key``       -- sub-object inside the context (cohort rule id), or ``""``
 - ``interval_minutes`` -- how often to run (minimum 2)
-- ``version``          -- domain version, or ``"latest"``
+- ``version``          -- always ``"published"`` (see ``PUBLISHED_VERSION``)
 - ``config``           -- type-specific options
 - ``enabled``          -- whether the schedule is active
 - ``last_run`` / ``last_status`` / ``last_message`` / ``last_count``
 
 Jobs are restored at startup from env-var credentials when available.
+Rows of a type this build no longer runs (``build`` and ``reasoning``,
+which are now interactive) are listed as *retired* so they can be removed,
+but they are never armed.
+
 If registry config is session-only, jobs are lazily registered when a
 user opens the Scheduler tab (:meth:`BuildScheduler.get_all_schedules`).
 """
@@ -50,8 +56,9 @@ from back.core.errors import InfrastructureError, ValidationError
 from back.core.logging import get_logger
 
 from .RunOutcome import RunOutcome
-from .TaskContext import TaskContext
-from . import get_task_type
+from .TaskContext import PUBLISHED_VERSION, TaskContext, registry_service_for
+from . import get_task_type, is_registered
+from back.core.graphdb.serve_config import normalize_domain_backend_info
 from back.objects.registry.store.base import parse_schedule_key, schedule_key
 
 logger = get_logger(__name__)
@@ -200,6 +207,10 @@ class BuildScheduler:
         result = []
         for key, cfg in schedules.items():
             entry = self._entry_from_config(key, cfg)
+            if entry["retired"]:
+                entry["next_run"] = None
+                result.append(entry)
+                continue
             job_id = self._job_id(
                 entry["task_type"], entry["domain_name"], entry["target_key"]
             )
@@ -240,10 +251,13 @@ class BuildScheduler:
         *,
         target_key: str = "",
         enabled: bool = True,
-        version: str = "latest",
         config: Optional[Dict[str, Any]] = None,
     ) -> Tuple[bool, str]:
-        """Create or update a schedule. Returns ``(ok, message)``."""
+        """Create or update a schedule. Returns ``(ok, message)``.
+
+        A schedule can only target a PUBLISHED context: the check happens
+        here, so a refused schedule is never stored.
+        """
         try:
             spec = get_task_type(task_type)
             if not domain_name:
@@ -258,6 +272,7 @@ class BuildScheduler:
             if not spec.needs_target:
                 target_key = ""
             normalized = spec.normalize_config(config or {})
+            self._require_published(host, token, registry_cfg, domain_name)
         except ValidationError as exc:
             return False, str(exc)
 
@@ -270,7 +285,7 @@ class BuildScheduler:
             "target_key": target_key,
             "interval_minutes": interval_minutes,
             "enabled": enabled,
-            "version": version or "latest",
+            "version": PUBLISHED_VERSION,
             "config": normalized,
             "last_run": prev.get("last_run"),
             "last_status": prev.get("last_status"),
@@ -290,10 +305,9 @@ class BuildScheduler:
             self._remove_job(spec.key, domain_name, target_key)
 
         logger.info(
-            "Schedule saved for %s: every %d min, version=%s, enabled=%s",
+            "Schedule saved for %s: every %d min, enabled=%s",
             key,
             interval_minutes,
-            version,
             enabled,
         )
         return True, f"{spec.label} schedule for '{domain_name}' saved"
@@ -382,18 +396,47 @@ class BuildScheduler:
             "target_key": cfg.get("target_key") or target_key,
             "interval_minutes": int(cfg.get("interval_minutes", 60)),
             "enabled": bool(cfg.get("enabled", True)),
-            "version": cfg.get("version") or "latest",
+            # Every schedule targets the published version, whatever an older
+            # row recorded ("latest" or a pinned number).
+            "version": PUBLISHED_VERSION,
             "config": dict(cfg.get("config") or {}),
             "last_run": cfg.get("last_run"),
             "last_status": cfg.get("last_status"),
             "last_message": cfg.get("last_message"),
             "last_count": int(cfg.get("last_count") or 0),
         }
+        entry["retired"] = not is_registered(entry["task_type"])
         try:
             entry["label"] = get_task_type(entry["task_type"]).label
         except ValidationError:
             entry["label"] = entry["task_type"]
         return entry
+
+    @staticmethod
+    def _require_published(
+        host: str,
+        token: str,
+        registry_cfg: Dict[str, str],
+        domain_name: str,
+    ) -> None:
+        """Refuse a schedule unless the context has a PUBLISHED version with a graph.
+
+        An ontology-only version (build mode ``none``, or serve backend ``none``,
+        which the backend normaliser reconciles to the same thing) has no graph
+        to refresh, so it cannot be scheduled either.
+        """
+        svc = registry_service_for(host, token, registry_cfg)
+        ver, data = svc.find_published_version(domain_name)
+        if not ver:
+            raise ValidationError(
+                f"Context '{domain_name}' has no PUBLISHED version — publish it "
+                "before scheduling a refresh"
+            )
+        norm = normalize_domain_backend_info((data or {}).get("info") or {})
+        if norm["build_mode"] == "none":
+            raise ValidationError(
+                f"Context '{domain_name}' is ontology-only: it has no graph to refresh"
+            )
 
     @staticmethod
     def _store_for(host: str, token: str, registry_cfg: Dict[str, str]):
@@ -526,7 +569,6 @@ class BuildScheduler:
             "target_key": entry["target_key"],
             "settings": settings,
             "registry_cfg": registry_cfg,
-            "version": entry["version"],
             "config": entry["config"],
         }
 
@@ -586,7 +628,7 @@ class BuildScheduler:
             if not cfg.get("enabled"):
                 continue
             entry = self._entry_from_config(key, cfg)
-            if not entry["domain_name"]:
+            if not entry["domain_name"] or entry["retired"]:
                 continue
             self._add_or_update_job(settings, entry, reg)
             count += 1
@@ -642,10 +684,9 @@ def _run_scheduled_task(
     target_key: str = "",
     settings=None,
     registry_cfg: Optional[Dict[str, str]] = None,
-    version: str = "latest",
     config: Optional[Dict[str, Any]] = None,
 ) -> None:
-    """Run one scheduled task of any type.
+    """Run one scheduled task of any type against the context's PUBLISHED version.
 
     Owns the whole envelope every task type shares: the TaskManager
     task, credential resolution, the execution context, and the
@@ -658,10 +699,9 @@ def _run_scheduled_task(
     key = schedule_key(task_type, domain_name, target_key)
     label = f"{domain_name}/{target_key}" if target_key else domain_name
     logger.info(
-        "Scheduled %s FIRED for '%s' version=%s (thread=%s)",
+        "Scheduled %s FIRED for '%s' (thread=%s)",
         task_type,
         label,
-        version,
         threading.current_thread().name,
     )
     start = time.time()
@@ -705,7 +745,7 @@ def _run_scheduled_task(
             task_type=spec.key,
             domain_name=domain_name,
             target_key=target_key or "",
-            version=version or "latest",
+            version=PUBLISHED_VERSION,
             config=dict(config or {}),
             settings=settings,
             registry_cfg=reg,

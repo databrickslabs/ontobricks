@@ -106,6 +106,18 @@ class ServeRun:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Serve state stamp failed for %s/%s: %s", folder, version, exc)
 
+    @staticmethod
+    def refresh_summary(backend: str, result: Optional[Dict[str, Any]]) -> str:
+        """One-line Publication audit comment for a re-serve, with its rule counts."""
+        rules = (result or {}).get("rules") or {}
+        inferred = int(rules.get("inferred_count") or 0)
+        removed = int(rules.get("removed_count") or 0)
+        selected = int(rules.get("rules_selected") or 0)
+        summary = f"Serve refreshed on {backend}"
+        if selected:
+            summary += f" ({selected} rule(s): +{inferred} inferred, -{removed} removed)"
+        return summary
+
     # ------------------------------------------------------------------
     # Execution
     # ------------------------------------------------------------------

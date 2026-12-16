@@ -1,4 +1,4 @@
-"""ScheduleSettings: scheduled tasks (build, graph cache refresh, ...),
+"""ScheduleSettings: scheduled tasks (serve refresh, graph cache refresh, ...),
 run history, build analytics, scheduler status, and the cohort-rule picker."""
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from back.core.errors import (
 )
 from back.objects.domain.settings.ScheduleSettings import ScheduleSettings
 from back.objects.domain.settings.SettingsService import SettingsService
-from back.objects.registry.schedule import TASK_BUILD, TASK_CACHE_REFRESH
+from back.objects.registry.schedule import TASK_CACHE_REFRESH, TASK_SERVE_REFRESH
 
 pytestmark = pytest.mark.unit
 
@@ -75,14 +75,15 @@ def test_human_size(nbytes, expected):
 
 class TestListSchedules:
     def test_returns_entries_and_task_type_catalogue(self, scheduler):
-        scheduler.get_all_schedules.return_value = [{"task_type": "build"}]
+        scheduler.get_all_schedules.return_value = [{"task_type": "serve_refresh"}]
 
         result = ScheduleSettings.list_schedules_result(MagicMock(), MagicMock())
 
-        assert result["schedules"] == [{"task_type": "build"}]
+        assert result["schedules"] == [{"task_type": "serve_refresh"}]
         labels = {t["key"]: t["label"] for t in result["task_types"]}
         assert labels[TASK_CACHE_REFRESH] == "Graph Cache Refresh"
-        assert labels[TASK_BUILD] == "Knowledge Graph Build"
+        assert labels[TASK_SERVE_REFRESH] == "Serve Refresh"
+        assert "build" not in labels and "reasoning" not in labels
         scheduler.get_all_schedules.assert_called_once_with("h", "t", CFG)
 
     def test_unexpected_error_is_wrapped(self, scheduler):
@@ -107,8 +108,8 @@ class TestSaveSchedule:
 
         assert result == {"success": True, "message": "saved"}
         scheduler.save_schedule.assert_called_once_with(
-            "h", "t", CFG, settings, "build", "claims", 60,
-            target_key="", enabled=True, version="latest", config={},
+            "h", "t", CFG, settings, "serve_refresh", "claims", 60,
+            target_key="", enabled=True, config={},
         )
 
     def test_graph_cache_refresh_options_are_forwarded(self, scheduler):
@@ -120,7 +121,7 @@ class TestSaveSchedule:
                 "target_key": "rule-1",
                 "interval_minutes": "15",
                 "enabled": False,
-                "version": "3",
+                "version": "3",  # legacy field: schedules always target the published version
                 "config": {"warm": True},
             },
             MagicMock(),
@@ -128,11 +129,11 @@ class TestSaveSchedule:
         )
         args, kwargs = scheduler.save_schedule.call_args
         assert args[4:] == (TASK_CACHE_REFRESH, "claims", 15)
-        assert kwargs == {"target_key": "rule-1", "enabled": False, "version": "3", "config": {"warm": True}}
+        assert kwargs == {"target_key": "rule-1", "enabled": False, "config": {"warm": True}}
 
     def test_missing_domain_raises_validation(self, scheduler):
         with pytest.raises(ValidationError, match="Context name is required"):
-            ScheduleSettings.save_schedule_result({"task_type": "build"}, MagicMock(), MagicMock())
+            ScheduleSettings.save_schedule_result({"task_type": "serve_refresh"}, MagicMock(), MagicMock())
         scheduler.save_schedule.assert_not_called()
 
     def test_rejected_schedule_raises_validation_with_message(self, scheduler):
@@ -151,45 +152,45 @@ class TestScheduleHistory:
     def test_returns_history_with_echoed_keys(self, scheduler):
         scheduler.get_schedule_history.return_value = [{"status": "ok"}]
         result = ScheduleSettings.get_schedule_history_result(
-            "build", "claims", MagicMock(), MagicMock(), target_key="k"
+            "serve_refresh", "claims", MagicMock(), MagicMock(), target_key="k"
         )
         assert result == {
             "success": True,
-            "task_type": "build",
+            "task_type": "serve_refresh",
             "domain_name": "claims",
             "target_key": "k",
             "history": [{"status": "ok"}],
         }
-        scheduler.get_schedule_history.assert_called_once_with("h", "t", CFG, "build", "claims", "k")
+        scheduler.get_schedule_history.assert_called_once_with("h", "t", CFG, "serve_refresh", "claims", "k")
 
     def test_unexpected_error_is_wrapped(self, scheduler):
         scheduler.get_schedule_history.side_effect = RuntimeError("x")
         with pytest.raises(InfrastructureError, match="schedule history"):
-            ScheduleSettings.get_schedule_history_result("build", "c", MagicMock(), MagicMock())
+            ScheduleSettings.get_schedule_history_result("serve_refresh", "c", MagicMock(), MagicMock())
 
     def test_domain_errors_propagate(self, scheduler):
         scheduler.get_schedule_history.side_effect = NotFoundError("gone")
         with pytest.raises(NotFoundError):
-            ScheduleSettings.get_schedule_history_result("build", "c", MagicMock(), MagicMock())
+            ScheduleSettings.get_schedule_history_result("serve_refresh", "c", MagicMock(), MagicMock())
 
 
 class TestDeleteSchedule:
     def test_success(self, scheduler):
         scheduler.remove_schedule.return_value = (True, "removed")
         assert ScheduleSettings.delete_schedule_result(
-            "build", "claims", MagicMock(), MagicMock(), target_key="k"
+            "serve_refresh", "claims", MagicMock(), MagicMock(), target_key="k"
         ) == {"success": True, "message": "removed"}
-        scheduler.remove_schedule.assert_called_once_with("h", "t", CFG, "build", "claims", "k")
+        scheduler.remove_schedule.assert_called_once_with("h", "t", CFG, "serve_refresh", "claims", "k")
 
     def test_missing_schedule_raises_not_found(self, scheduler):
         scheduler.remove_schedule.return_value = (False, "no such schedule")
         with pytest.raises(NotFoundError, match="no such schedule"):
-            ScheduleSettings.delete_schedule_result("build", "c", MagicMock(), MagicMock())
+            ScheduleSettings.delete_schedule_result("serve_refresh", "c", MagicMock(), MagicMock())
 
     def test_unexpected_error_is_wrapped(self, scheduler):
         scheduler.remove_schedule.side_effect = RuntimeError("x")
         with pytest.raises(InfrastructureError, match="Failed to remove schedule"):
-            ScheduleSettings.delete_schedule_result("build", "c", MagicMock(), MagicMock())
+            ScheduleSettings.delete_schedule_result("serve_refresh", "c", MagicMock(), MagicMock())
 
 
 class TestTriggerScheduleNow:
@@ -206,13 +207,13 @@ class TestTriggerScheduleNow:
     def test_refused_trigger_raises_infrastructure(self, scheduler):
         scheduler.run_schedule_now.return_value = (False, "already running")
         with pytest.raises(InfrastructureError) as exc_info:
-            ScheduleSettings.trigger_schedule_now_result("build", "c", MagicMock(), MagicMock())
+            ScheduleSettings.trigger_schedule_now_result("serve_refresh", "c", MagicMock(), MagicMock())
         assert exc_info.value.detail == "already running"
 
     def test_unexpected_error_is_wrapped(self, scheduler):
         scheduler.run_schedule_now.side_effect = RuntimeError("x")
         with pytest.raises(InfrastructureError, match="Failed to trigger schedule"):
-            ScheduleSettings.trigger_schedule_now_result("build", "c", MagicMock(), MagicMock())
+            ScheduleSettings.trigger_schedule_now_result("serve_refresh", "c", MagicMock(), MagicMock())
 
 
 def test_scheduler_status_payload_merges_status(scheduler):
@@ -344,7 +345,7 @@ class TestListCohortRulesForDomain:
                 }
             },
         }
-        svc.load_latest_domain_data.return_value = (True, doc, "2", "")
+        svc.load_published_domain_data.return_value = (True, doc, "2", "")
 
         result = self._call()
 
@@ -371,7 +372,7 @@ class TestListCohortRulesForDomain:
                 "1.10": {"ontology": {"cohort_rules": [_rule("new")]}},
             }
         }
-        svc.load_latest_domain_data.return_value = (True, doc, "missing", "")
+        svc.load_published_domain_data.return_value = (True, doc, "missing", "")
         assert [r["id"] for r in self._call()["rules"]] == ["new"]
 
     def test_non_numeric_version_keys_use_first_entry(self, svc):
@@ -381,24 +382,24 @@ class TestListCohortRulesForDomain:
                 "beta": {"ontology": {"cohort_rules": [_rule("b")]}},
             }
         }
-        svc.load_latest_domain_data.return_value = (True, doc, "zzz", "")
+        svc.load_published_domain_data.return_value = (True, doc, "zzz", "")
         assert [r["id"] for r in self._call()["rules"]] == ["a"]
 
     def test_legacy_flat_shapes(self, svc):
-        svc.load_latest_domain_data.return_value = (
+        svc.load_published_domain_data.return_value = (
             True, {"ontology": {"cohort_rules": [_rule("flat")]}}, "1", ""
         )
         assert [r["id"] for r in self._call()["rules"]] == ["flat"]
 
-        svc.load_latest_domain_data.return_value = (True, {"cohort_rules": [_rule("top")]}, "1", "")
+        svc.load_published_domain_data.return_value = (True, {"cohort_rules": [_rule("top")]}, "1", "")
         assert [r["id"] for r in self._call()["rules"]] == ["top"]
 
     def test_non_dict_payload_yields_no_rules(self, svc):
-        svc.load_latest_domain_data.return_value = (True, "garbage", "1", "")
+        svc.load_published_domain_data.return_value = (True, "garbage", "1", "")
         assert self._call() == {"success": True, "rules": []}
 
     def test_missing_domain_raises_not_found(self, svc):
-        svc.load_latest_domain_data.return_value = (False, None, None, "")
+        svc.load_published_domain_data.return_value = (False, None, None, "")
         with pytest.raises(NotFoundError, match="'claims' not found"):
             self._call()
 
@@ -408,6 +409,6 @@ class TestListCohortRulesForDomain:
             self._call()
 
     def test_unexpected_error_is_wrapped(self, svc):
-        svc.load_latest_domain_data.side_effect = RuntimeError("x")
+        svc.load_published_domain_data.side_effect = RuntimeError("x")
         with pytest.raises(InfrastructureError, match="Failed to list cohort rules"):
             self._call()

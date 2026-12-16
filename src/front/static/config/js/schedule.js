@@ -18,9 +18,8 @@ document.addEventListener('DOMContentLoaded', function () {
             '<i class="bi bi-' + icon + ' me-1"></i>' + text + '</span>';
     }
 
-    function versionBadge(version) {
-        return '<span class="badge bg-secondary-subtle text-secondary border">' +
-            (version && version !== 'latest' ? 'v' + escapeHtml(version) : 'Latest') + '</span>';
+    function publishedBadge() {
+        return badge('success', 'check2-circle', 'Published');
     }
 
     function checked(id) {
@@ -33,19 +32,18 @@ document.addEventListener('DOMContentLoaded', function () {
         if (el) el.checked = !!value;
     }
 
+    // Each scheduled type is one descriptor. Serve Refresh is the default:
+    // it re-projects a published context, which is the one refresh a
+    // published context needs. Build and publish are interactive, so they
+    // have no descriptor here.
     const TYPES = {
-        build: {
-            label: 'Knowledge Graph build',
-            badge: () => badge('primary', 'diagram-3', 'Build'),
-            details: (s) => versionBadge(s.version) +
-                (((s.config || {}).auto_refresh_served)
-                    ? ' ' + badge('secondary', 'broadcast', 'Re-serve') : ''),
+        serve_refresh: {
+            label: 'serve refresh',
+            badge: () => badge('success', 'broadcast', 'Serve'),
+            details: () => publishedBadge(),
             historyColumns: [],
-            readConfig: () => ({
-                drop_existing: true,
-                auto_refresh_served: checked('scheduleAutoRefreshServed'),
-            }),
-            applyConfig: (cfg) => setChecked('scheduleAutoRefreshServed', !!cfg.auto_refresh_served),
+            readConfig: () => ({}),
+            applyConfig: () => {},
         },
         cohort: {
             label: 'cohort materialisation',
@@ -57,7 +55,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (cfg.output_uc !== false) out += ' ' + badge('primary', 'table', 'UC');
                 return '<span class="text-muted small me-1">Rule:</span><code class="small">' +
                     escapeHtml(s.target_key || '') + '</code>' + out +
-                    '<span class="ms-2">' + versionBadge(s.version) + '</span>';
+                    '<span class="ms-2">' + publishedBadge() + '</span>';
             },
             historyColumns: [
                 { header: 'UC Rows', value: (h) => (h.detail || {}).uc_rows_written },
@@ -77,71 +75,7 @@ document.addEventListener('DOMContentLoaded', function () {
         analytics: {
             label: 'graph analytics run',
             badge: () => badge('warning', 'graph-up', 'Analytics'),
-            details: (s) => versionBadge(s.version),
-            historyColumns: [],
-            readConfig: () => ({}),
-            applyConfig: () => {},
-        },
-        reasoning: {
-            label: 'inference run',
-            badge: () => badge('success', 'lightbulb', 'Inference'),
-            details: (s) => {
-                const cfg = s.config || {};
-                const phases = cfg.phases || {};
-                const on = Object.keys(phases).filter(k => phases[k]);
-                let out = '';
-                if (cfg.materialize_graph) out += ' ' + badge('primary', 'diagram-3', 'Graph');
-                if (cfg.materialize_delta) out += ' ' + badge('primary', 'table', 'Delta');
-                return '<span class="text-muted small me-1">Phases:</span>' +
-                    '<code class="small">' + escapeHtml(on.join(', ') || 'none') + '</code>' +
-                    out + '<span class="ms-2">' + versionBadge(s.version) + '</span>';
-            },
-            historyColumns: [
-                { header: 'To Graph', value: (h) => (h.detail || {}).append_graph_count },
-                { header: 'To Delta', value: (h) => (h.detail || {}).materialize_count },
-            ],
-            readConfig: () => {
-                const phases = {};
-                document.querySelectorAll('.schedule-phase').forEach(el => {
-                    phases[el.dataset.phase] = el.checked;
-                });
-                return {
-                    phases: phases,
-                    materialize_graph: checked('scheduleMaterializeGraph'),
-                    materialize_delta: checked('scheduleMaterializeDelta'),
-                    materialize_table: (document.getElementById('scheduleMaterializeTable') || {}).value || '',
-                };
-            },
-            applyConfig: (cfg) => {
-                const phases = cfg.phases || {};
-                document.querySelectorAll('.schedule-phase').forEach(el => {
-                    el.checked = !!phases[el.dataset.phase];
-                });
-                setChecked('scheduleMaterializeGraph', cfg.materialize_graph !== false);
-                setChecked('scheduleMaterializeDelta', !!cfg.materialize_delta);
-                const table = document.getElementById('scheduleMaterializeTable');
-                if (table) {
-                    table.value = cfg.materialize_table || '';
-                    table.disabled = !cfg.materialize_delta;
-                }
-            },
-            validate: (cfg) => {
-                if (!Object.keys(cfg.phases || {}).some(k => cfg.phases[k])) {
-                    return 'Enable at least one inference phase';
-                }
-                if (!cfg.materialize_graph && !cfg.materialize_delta) {
-                    return 'Pick at least one materialisation target';
-                }
-                if (cfg.materialize_delta && (cfg.materialize_table || '').split('.').length !== 3) {
-                    return 'The Delta target must be a fully qualified catalog.schema.table';
-                }
-                return '';
-            },
-        },
-        serve_refresh: {
-            label: 'serve refresh',
-            badge: () => badge('success', 'broadcast', 'Serve'),
-            details: (s) => versionBadge(s.version),
+            details: () => publishedBadge(),
             historyColumns: [],
             readConfig: () => ({}),
             applyConfig: () => {},
@@ -149,17 +83,20 @@ document.addEventListener('DOMContentLoaded', function () {
         cache_refresh: {
             label: 'graph cache refresh',
             badge: () => badge('secondary', 'arrow-repeat', 'Cache'),
-            details: (s) => versionBadge(s.version),
+            details: () => publishedBadge(),
             historyColumns: [],
             readConfig: () => ({}),
             applyConfig: () => {},
         },
     };
 
+    // Rows of a type this build no longer runs (build, reasoning). They stay
+    // listed so they can be removed, but they are never armed.
     const DEFAULT_TYPE = {
-        label: 'task',
-        badge: (s) => badge('secondary', 'clock', escapeHtml(s.task_type || '?')),
-        details: (s) => versionBadge(s.version),
+        label: 'retired',
+        badge: () => badge('warning', 'exclamation-triangle', 'Retired'),
+        details: (s) => '<span class="text-muted small">Type <code>' +
+            escapeHtml(s.task_type || '?') + '</code> is no longer scheduled; remove it.</span>',
         historyColumns: [],
         readConfig: () => ({}),
         applyConfig: () => {},
@@ -227,7 +164,7 @@ document.addEventListener('DOMContentLoaded', function () {
         editing = null;
         document.getElementById('scheduleModalLabel').innerHTML =
             '<i class="bi bi-clock-history me-2"></i>Add Schedule';
-        setType('build');
+        setType('serve_refresh');
         setTypeDisabled(false);
 
         document.getElementById('scheduleDomain').disabled = false;
@@ -240,8 +177,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         document.getElementById('scheduleEnabled').checked = true;
         resetOutputs();
-        resetReasoningFields();
-        resetVersionSelect();
         applyTypeVisibility();
         loadDomainsForModal();
         new bootstrap.Modal(document.getElementById('scheduleModal')).show();
@@ -249,11 +184,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     document.getElementById('scheduleCohortRule')?.addEventListener('change', function () {
         prefillOutputsFromRule(this.value);
-    });
-
-    document.getElementById('scheduleMaterializeDelta')?.addEventListener('change', function () {
-        const table = document.getElementById('scheduleMaterializeTable');
-        if (table) table.disabled = !this.checked;
     });
 
     document.querySelectorAll('input[name="scheduleType"]').forEach(input => {
@@ -269,12 +199,10 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('scheduleDomain')?.addEventListener('change', function () {
         var domainName = this.value;
         if (domainName) {
-            loadVersionsForDomain(domainName);
             if (currentType() === 'cohort') {
                 loadRulesForDomain(domainName);
             }
         } else {
-            resetVersionSelect();
             const ruleSel = document.getElementById('scheduleCohortRule');
             ruleSel.disabled = true;
             ruleSel.innerHTML = '<option value="">Select a context first</option>';
@@ -285,7 +213,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function currentType() {
         const checkedInput = document.querySelector('input[name="scheduleType"]:checked');
-        return (checkedInput && checkedInput.value) || 'build';
+        return (checkedInput && checkedInput.value) || 'serve_refresh';
     }
 
     function setType(taskType) {
@@ -317,15 +245,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         const hint = document.getElementById('scheduleOutputUcHint');
         if (hint) hint.textContent = " — uses the rule's saved target";
-    }
-
-    function resetReasoningFields() {
-        TYPES.reasoning.applyConfig({
-            phases: { tbox: true, if_then: true, graph: true },
-            materialize_graph: true,
-            materialize_delta: false,
-            materialize_table: '',
-        });
     }
 
     function prefillOutputsFromRule(ruleId) {
@@ -387,9 +306,13 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             const order = Object.keys(TYPES);
+            const rank = (t) => {
+                const i = order.indexOf(t);
+                return i < 0 ? order.length : i;
+            };
             rows.sort((a, b) => {
-                const ta = order.indexOf(a.task_type);
-                const tb = order.indexOf(b.task_type);
+                const ta = rank(a.task_type);
+                const tb = rank(b.task_type);
                 if (ta !== tb) return ta - tb;
                 return (a.domain_name || '').localeCompare(b.domain_name || '');
             });
@@ -422,7 +345,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 const spec = typeOf(s.task_type);
                 const domainName = s.domain_name || '';
 
-                const enabledStatus = s.enabled
+                const enabledStatus = s.retired
+                    ? '<span class="ob-run-status is-pending"><i class="bi bi-slash-circle" aria-hidden="true"></i>Retired</span>'
+                    : s.enabled
                     ? '<span class="ob-run-status is-success"><i class="bi bi-play-circle-fill" aria-hidden="true"></i>Active</span>'
                     : '<span class="ob-run-status is-pending"><i class="bi bi-pause-circle" aria-hidden="true"></i>Paused</span>';
 
@@ -499,7 +424,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function openEditModal(s) {
-        const taskType = s.task_type || 'build';
+        const taskType = s.task_type || 'serve_refresh';
         const domainName = s.domain_name || '';
         const targetKey = s.target_key || '';
         const config = s.config || {};
@@ -518,7 +443,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const ruleSel = document.getElementById('scheduleCohortRule');
         resetOutputs();
-        resetReasoningFields();
         if (taskType === 'cohort') {
             ruleSel.innerHTML = '<option value="' + escapeHtml(targetKey) + '" selected>' +
                 escapeHtml(targetKey) + '</option>';
@@ -541,41 +465,8 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('scheduleIntervalUnit').value = uv.unit;
 
         document.getElementById('scheduleEnabled').checked = !!s.enabled;
-        loadVersionsForDomain(domainName, s.version || 'latest');
         applyTypeVisibility();
         new bootstrap.Modal(document.getElementById('scheduleModal')).show();
-    }
-
-    function resetVersionSelect(selectedValue) {
-        var vSelect = document.getElementById('scheduleVersion');
-        if (!vSelect) return;
-        vSelect.innerHTML = '<option value="latest">Latest</option>';
-        if (selectedValue && selectedValue !== 'latest') {
-            vSelect.value = selectedValue;
-        }
-    }
-
-    async function loadVersionsForDomain(domainName, selectedValue) {
-        var vSelect = document.getElementById('scheduleVersion');
-        if (!vSelect) return;
-        vSelect.innerHTML = '<option value="latest">Loading...</option>';
-        try {
-            var resp = await fetch('/domain/list-versions?domain_name=' + encodeURIComponent(domainName),
-                { credentials: 'same-origin' });
-            var data = await resp.json();
-            vSelect.innerHTML = '<option value="latest">Latest</option>';
-            if (data.success && data.versions) {
-                data.versions.forEach(function (v) {
-                    var opt = document.createElement('option');
-                    opt.value = v;
-                    opt.textContent = 'v' + v;
-                    vSelect.appendChild(opt);
-                });
-            }
-            if (selectedValue) vSelect.value = selectedValue;
-        } catch (e) {
-            vSelect.innerHTML = '<option value="latest">Latest</option>';
-        }
     }
 
     async function loadRulesForDomain(domainName, selectedValue) {
@@ -622,19 +513,30 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             const resp = await fetch('/settings/registry/domains', { credentials: 'same-origin' });
             const data = await resp.json();
-            select.innerHTML = '<option value="">Select a domain</option>';
-            const schedRows = data.domains || data.projects || [];
-            if (data.success && schedRows.length) {
-                schedRows.forEach(p => {
-                    const opt = document.createElement('option');
-                    opt.value = p.name;
-                    opt.textContent = p.name;
-                    select.appendChild(opt);
-                });
+            select.innerHTML = '<option value="">Select a published context</option>';
+            const contexts = (data.success && Array.isArray(data.domains)) ? data.domains : [];
+            contexts.forEach(p => {
+                const live = publishedVersion(p);
+                if (!live) return;
+                const opt = document.createElement('option');
+                opt.value = p.name;
+                opt.textContent = p.name + ' (v' + live + ')';
+                select.appendChild(opt);
+            });
+            if (select.options.length === 1) {
+                select.innerHTML = '<option value="">No published contexts</option>';
             }
         } catch (e) {
-            select.innerHTML = '<option value="">Error loading domains</option>';
+            select.innerHTML = '<option value="">Error loading contexts</option>';
         }
+    }
+
+    // The number of a context's PUBLISHED version, or '' when it has none.
+    function publishedVersion(context) {
+        const live = (context.versions || []).find(
+            v => String(v.status || '').toUpperCase() === 'PUBLISHED'
+        );
+        return live ? String(live.version) : '';
     }
 
     async function saveSchedule() {
@@ -681,7 +583,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     target_key: targetKey,
                     interval_minutes: intervalMinutes,
                     enabled: document.getElementById('scheduleEnabled').checked,
-                    version: (document.getElementById('scheduleVersion') || {}).value || 'latest',
                     config: config,
                 }),
             });
@@ -722,7 +623,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         try {
             const resp = await fetch(
-                scheduleUrl(s.task_type || 'build', s.domain_name || '', 'run-now', s.target_key),
+                scheduleUrl(s.task_type || 'serve_refresh', s.domain_name || '', 'run-now', s.target_key),
                 { method: 'POST', credentials: 'same-origin' }
             );
             const data = await resp.json().catch(() => ({}));
@@ -746,7 +647,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     async function deleteSchedule(s) {
-        const taskType = s.task_type || 'build';
+        const taskType = s.task_type || 'serve_refresh';
         const confirmed = await showConfirmDialog({
             title: 'Remove Schedule',
             message: 'Remove the scheduled ' + typeOf(taskType).label +
@@ -775,7 +676,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     async function openHistoryModal(s) {
-        const taskType = s.task_type || 'build';
+        const taskType = s.task_type || 'serve_refresh';
         const spec = typeOf(taskType);
         const extraColumns = spec.historyColumns || [];
 
