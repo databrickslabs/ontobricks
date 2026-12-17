@@ -1077,6 +1077,116 @@ def _bounded_document_reads(chars: int) -> bool:
     )
 
 
+def _c_source_columns_from_detection(_e, constraint) -> bool:
+    """Source-grounded detection (issue #173 c): the model names each
+    candidate's ``source_tables`` / optional ``column_prefixes`` and the
+    platform resolves the real columns from the selected metadata into
+    ``GenerateEntity.source_columns`` (bounded output — never a column list).
+
+    ``value`` = ``{"tables": [{name, full_name, columns: [{name, type}]}],
+    "pages": [{"candidates": [{canonical_label, source_tables?,
+    column_prefixes?}], "has_more": bool}], "expect_columns": {label:
+    [column names]}, "expect_empty": [labels]}``. Deterministic — scripts the
+    real ``detect_entities`` resolution path."""
+    value = constraint["value"]
+    tables = value.get("tables", [])
+    pages = list(value["pages"])
+    finals: List[int] = []
+
+    def _llm(_host, _token, _endpoint, _messages, **kwargs):
+        if kwargs.get("tools"):
+            return _answer("")
+        page = pages[len(finals)]
+        finals.append(1)
+        return _answer(
+            json.dumps(
+                {
+                    "candidate_entities": page.get("candidates", []),
+                    "has_more": bool(page.get("has_more")),
+                }
+            )
+        )
+
+    with patch.object(staged, "call_serving_endpoint", side_effect=_llm):
+        result = staged.detect_entities(
+            host="h",
+            token="t",
+            endpoint_name="e",
+            metadata={"tables": tables},
+            selected_tables=[t["full_name"] for t in tables] or None,
+            registry={},
+        )
+    if not result.success:
+        return False
+    by_label = {c.canonical_label: c for c in result.candidate_entities}
+    for label, names in value.get("expect_columns", {}).items():
+        if label not in by_label:
+            return False
+        if by_label[label].source_column_names() != set(names):
+            return False
+    for label in value.get("expect_empty", []):
+        if label not in by_label or by_label[label].source_columns:
+            return False
+    return True
+
+
+def _c_grounded_attributes(_e, constraint) -> bool:
+    """Source-grounded Stage-3 attributes (issue #173 c): each grounded
+    entity's columns are mapped per entity in bounded chunks; the platform
+    injects the entity id and checks every source column is covered or
+    explicitly skipped (reject-only).
+
+    ``value`` = ``{"entities": [{id, canonical_label, source_columns:
+    [{table, column, type}]}], "pages": [{attributes, skipped_columns}] served
+    one per chunk call, "outcome": "success"|"rejected", "chunk_size": int?,
+    "expect_calls": int?, "expect_coverage": {...}?, "expect_labels": [...]?,
+    "expect_domains": [...]?}``. Deterministic — scripts the real
+    ``infer_attributes``."""
+    value = constraint["value"]
+    entities = [
+        GenerateEntity.new_candidate(
+            e.get("canonical_label", e["id"]),
+            entity_id=e["id"],
+            source_columns=e.get("source_columns", []),
+        )
+        for e in value["entities"]
+    ]
+    draft = GenerateDraft.new(
+        source_fingerprint="s", candidate_entities=entities
+    ).with_checkpoint("relations", CHECKPOINT_DONE, result={"relations": []})
+    pages = iter(value["pages"])
+
+    def _llm(_host, _token, _endpoint, _messages, **kwargs):
+        return _answer(json.dumps(next(pages)))
+
+    options = (
+        {"attribute_column_chunk_size": value["chunk_size"]}
+        if "chunk_size" in value
+        else None
+    )
+    with patch.object(staged, "call_serving_endpoint", side_effect=_llm) as mock_llm:
+        result = staged.infer_attributes(
+            host="h", token="t", endpoint_name="e", draft=draft, options=options
+        )
+    if str(value.get("outcome", "success")) == "rejected":
+        return result.rejected and not result.success
+    if not result.success:
+        return False
+    if "expect_calls" in value and mock_llm.call_count != int(value["expect_calls"]):
+        return False
+    if "expect_coverage" in value and result.result.get("coverage") != value["expect_coverage"]:
+        return False
+    if "expect_labels" in value:
+        got = sorted(a["label"] for a in result.result["attributes"])
+        if got != sorted(value["expect_labels"]):
+            return False
+    if "expect_domains" in value:
+        got = {a["domain"] for a in result.result["attributes"]}
+        if got != set(value["expect_domains"]):
+            return False
+    return True
+
+
 _CHECKS: Dict[str, Callable[[dict, dict], bool]] = {
     "all_candidates_included_by_default": _c_all_included,
     "excludes_existing_anchor_as_new": _c_excludes_anchor,
@@ -1122,6 +1232,8 @@ _CHECKS: Dict[str, Callable[[dict, dict], bool]] = {
     "paged_completion": _c_paged_completion,
     "paged_detection": _c_paged_detection,
     "bounded_detection_sources": _c_bounded_detection_sources,
+    "source_columns_from_detection": _c_source_columns_from_detection,
+    "grounded_attributes": _c_grounded_attributes,
 }
 
 

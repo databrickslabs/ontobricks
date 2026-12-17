@@ -110,6 +110,11 @@ DETECT_GROUP_MAX_COLUMNS = 300
 _MAX_GATHERED_CHARS = 120_000
 # Detection finalization pages per pass (40 candidates fit in ~1-2 pages).
 _MAX_DETECTION_PAGES = 4
+# Source-grounded attributes (issue #173 c): columns per attribute call. Each
+# call maps one entity's column slice, so input AND output stay bounded no
+# matter how wide the table is. Overridable via
+# options["attribute_column_chunk_size"]; <= 0 falls back to the default.
+_ATTRIBUTE_COLUMN_CHUNK = 40
 
 
 # =====================================================
@@ -131,6 +136,11 @@ class DetectionResult:
     # over-budget detection pages: "selection too large: reduce to …").
     # ``error`` is stripped in production, as for CompletionResult.
     user_message: str = ""
+    # Per-candidate source hints (issue #173 c): ``{entity_id: {"tables":
+    # [...], "prefixes": [...]}}`` from the detection answer, resolved into
+    # ``GenerateEntity.source_columns`` against the selected metadata before
+    # the result is returned.
+    source_hints: Dict[str, Dict[str, List[str]]] = field(default_factory=dict)
 
 
 @dataclass
@@ -455,6 +465,7 @@ def _finalize_detection(
     malformed page is rejected, never re-prompted."""
     base = list(messages)
     found: List[GenerateEntity] = []
+    source_hints: Dict[str, Dict[str, List[str]]] = {}
     pages = dup_streak = 0
     while True:
         try:
@@ -488,6 +499,7 @@ def _finalize_detection(
                 success=False, steps=steps, usage=usage, error=str(exc), rejected=True
             )
         found.extend(page["candidate_entities"])
+        source_hints.update(page.get("source_hints") or {})
         if not page["has_more"]:
             break
         if max_candidates and len(found) >= max_candidates:
@@ -508,7 +520,13 @@ def _finalize_detection(
                 "candidate_entities", [c.canonical_label for c in found]
             ),
         )
-    return DetectionResult(success=True, candidate_entities=found, steps=steps, usage=usage)
+    return DetectionResult(
+        success=True,
+        candidate_entities=found,
+        steps=steps,
+        usage=usage,
+        source_hints=source_hints,
+    )
 
 
 @trace_agent(name="owl_generator.detect", stage="detect")
@@ -608,7 +626,11 @@ def detect_entities(
         if not outcome.success:
             return outcome
         run.candidate_entities.extend(outcome.candidate_entities)
+        run.source_hints.update(outcome.source_hints)
 
+    run.candidate_entities = _resolve_source_columns(
+        run.candidate_entities, run.source_hints, md
+    )
     _notify(on_step, f"Detected {len(run.candidate_entities)} candidate ent(y/ies).")
     return run
 
@@ -695,6 +717,77 @@ def _run_detection_pass(
         steps=steps,
         on_step=on_step,
     )
+
+
+# =====================================================
+# Stage 1 — source-column resolution (issue #173 c)
+# =====================================================
+
+# Comments are clipped to the same bound the detection tools use, so a
+# resolved source column carries exactly what the model saw.
+_SOURCE_COMMENT_CHARS = 200
+
+
+def _resolve_source_columns(
+    candidates: List[GenerateEntity],
+    source_hints: Dict[str, Dict[str, List[str]]],
+    metadata: dict,
+) -> List[GenerateEntity]:
+    """Attach platform-resolved ``source_columns`` to each candidate.
+
+    The detection answer names only tables and optional column-name prefixes
+    (bounded output); the actual columns come from the selected metadata, so
+    they are ground truth the model never invents. A candidate with no hint
+    (document-only, or a model that omitted ``source_tables``) keeps empty
+    ``source_columns`` and falls back to description-inferred attributes.
+    """
+    tables_by_name: Dict[str, dict] = {}
+    for table in metadata.get("tables") or []:
+        for key in (table.get("full_name"), table.get("name")):
+            if key:
+                tables_by_name[key] = table
+
+    resolved: List[GenerateEntity] = []
+    for candidate in candidates:
+        hint = source_hints.get(candidate.id)
+        if not hint:
+            resolved.append(candidate)
+            continue
+        prefixes = [p.casefold() for p in hint.get("prefixes") or [] if p]
+        columns: List[Dict[str, str]] = []
+        seen: set = set()
+        for table_name in hint.get("tables") or []:
+            table = tables_by_name.get(table_name)
+            if table is None:
+                logger.warning(
+                    "detect_entities: source table %r not in selected metadata",
+                    table_name,
+                )
+                continue
+            full_name = table.get("full_name") or table.get("name")
+            for column in table.get("columns") or []:
+                name = column.get("name")
+                if not name or name in seen:
+                    continue
+                if prefixes and not any(
+                    name.casefold().startswith(p) for p in prefixes
+                ):
+                    continue
+                seen.add(name)
+                columns.append(
+                    {
+                        "table": full_name,
+                        "column": name,
+                        "type": str(column.get("type") or ""),
+                        "comment": str(column.get("comment") or "")[
+                            :_SOURCE_COMMENT_CHARS
+                        ],
+                    }
+                )
+        resolved.append(
+            candidate.with_updates(source_columns=columns) if columns else candidate
+        )
+    return resolved
 
 
 # =====================================================
@@ -1100,31 +1193,287 @@ def infer_attributes(
 ) -> CompletionResult:
     """Stage 3b: infer datatype attributes (requires relations done).
 
-    Paged (issue #173): a wide table's attributes — or attributes across a
-    40-entity draft — cannot fit one completion; the answer arrives in
-    ``has_more``-flagged pages, merged and deduped by (label, domain).
+    **Source-grounded (issue #173 c).** Entities carrying platform-resolved
+    ``source_columns`` are mapped per entity in bounded column chunks
+    (:func:`_run_grounded_attributes`): the model maps each real column to an
+    attribute or explicitly skips it, and the platform checks full coverage —
+    a 450-column table never overflows one completion and no attribute is
+    invented from a description. Entities without source columns (locked
+    anchors, document-only/manual candidates) keep the paged description-
+    inferred path (issue #173 a), restricted to their own ids.
     """
-    return _run_completion(
+    ordering_reason = _ordering_error(draft, SUBSTAGE_ATTRIBUTES)
+    if ordering_reason:
+        return CompletionResult(
+            success=False,
+            substage=SUBSTAGE_ATTRIBUTES,
+            error=ordering_reason,
+            rejected=True,
+            rejection_reason=ordering_reason,
+        )
+
+    closed = [
+        e
+        for e in (*draft.existing_anchors, *draft.candidate_entities)
+        if e.included
+    ]
+    grounded = [e for e in closed if e.source_columns]
+    ungrounded = [e for e in closed if not e.source_columns]
+
+    parts: List[CompletionResult] = []
+    if grounded:
+        grounded_result = _run_grounded_attributes(
+            host=host,
+            token=token,
+            endpoint_name=endpoint_name,
+            draft=draft,
+            entities=grounded,
+            options=options,
+            on_step=on_step,
+        )
+        if not grounded_result.success:
+            return grounded_result
+        parts.append(grounded_result)
+    if ungrounded:
+        ungrounded_ids = [e.id for e in ungrounded]
+        legacy = _run_completion(
+            substage=SUBSTAGE_ATTRIBUTES,
+            host=host,
+            token=token,
+            endpoint_name=endpoint_name,
+            draft=draft,
+            system_prompt=prompts.build_attributes_system_prompt(),
+            user_prompt=prompts.build_attributes_user_prompt(draft, ungrounded),
+            items_key="attributes",
+            key_fn=lambda attr: (
+                str(attr.get("label") or "").casefold(),
+                str(attr.get("domain") or ""),
+            ),
+            label_fn=lambda attr: f"{attr.get('domain')}.{attr.get('label')}",
+            parse_fn=schemas.parse_attributes_payload,
+            refs_fn=schemas.attributes_referenced_ids,
+            response_format=schemas.build_attributes_response_format(ungrounded_ids),
+            options=options,
+            on_step=on_step,
+        )
+        if not legacy.success:
+            return legacy
+        parts.append(legacy)
+
+    attributes: List[Dict[str, Any]] = []
+    seen: set = set()
+    steps: List[AgentStep] = []
+    usage = _new_usage()
+    coverage: Dict[str, Any] = {}
+    for part in parts:
+        for attr in part.result.get("attributes", []):
+            key = (
+                str(attr.get("label") or "").casefold(),
+                str(attr.get("domain") or ""),
+            )
+            if key not in seen:
+                seen.add(key)
+                attributes.append(attr)
+        steps.extend(part.steps)
+        accumulate_usage(usage, part.usage)
+        if part.result.get("coverage"):
+            coverage = part.result["coverage"]
+
+    try:
+        draft.validate_references(
+            schemas.attributes_referenced_ids({"attributes": attributes}),
+            context=SUBSTAGE_ATTRIBUTES,
+        )
+    except DraftValidationError as exc:
+        return _completion_failure(
+            SUBSTAGE_ATTRIBUTES, steps, usage, str(exc), rejected=True
+        )
+
+    # Platform-owned grounding invariant (issue #173 c): every attribute on a
+    # column-grounded entity must map one of its real source columns. The
+    # per-chunk check already guarantees this for the grounded path; this
+    # re-check also catches a stray description-inferred attribute the legacy
+    # pass might emit for a grounded entity (its prompt lists only ungrounded
+    # ids, but never trust the wire).
+    grounded_names = {e.id: e.source_column_names() for e in grounded}
+    for attr in attributes:
+        domain = str(attr.get("domain") or "")
+        if domain in grounded_names:
+            source = str(attr.get("source_column") or "")
+            if source not in grounded_names[domain]:
+                return _completion_failure(
+                    SUBSTAGE_ATTRIBUTES, steps, usage,
+                    f"attributes: attribute {attr.get('label')!r} on grounded "
+                    f"entity {domain!r} does not map one of its source columns",
+                    rejected=True,
+                )
+
+    result: Dict[str, Any] = {"attributes": attributes}
+    if coverage:
+        result["coverage"] = coverage
+    return CompletionResult(
+        success=True,
         substage=SUBSTAGE_ATTRIBUTES,
-        host=host,
-        token=token,
-        endpoint_name=endpoint_name,
-        draft=draft,
-        system_prompt=prompts.build_attributes_system_prompt(),
-        user_prompt=prompts.build_attributes_user_prompt(draft),
-        items_key="attributes",
-        key_fn=lambda attr: (
-            str(attr.get("label") or "").casefold(),
-            str(attr.get("domain") or ""),
-        ),
-        label_fn=lambda attr: f"{attr.get('domain')}.{attr.get('label')}",
-        parse_fn=schemas.parse_attributes_payload,
-        refs_fn=schemas.attributes_referenced_ids,
-        response_format=_completion_response_format(
-            schemas.build_attributes_response_format, draft
-        ),
-        options=options,
-        on_step=on_step,
+        result=result,
+        steps=steps,
+        usage=usage,
+    )
+
+
+def _grounded_coverage_error(
+    chunk: Sequence[Dict[str, str]], page: Dict[str, Any]
+) -> str:
+    """Reject-only coverage check for one source-grounded attribute chunk.
+
+    Every column in the slice must be either an attribute's ``source_column``
+    or an explicitly skipped ``column`` — never both, never neither, and no
+    reference to a column outside the slice. This is the platform-owned
+    completeness guarantee that replaces trusting a model ``has_more`` flag
+    (issue #173 c). Returns a non-empty reason on violation, else ``""``.
+    """
+    chunk_names = {str(c.get("column") or "") for c in chunk}
+    attr_cols = {str(a.get("source_column") or "") for a in page["attributes"]}
+    skip_cols = {str(s.get("column") or "") for s in page["skipped_columns"]}
+    unknown = sorted((attr_cols | skip_cols) - chunk_names)
+    if unknown:
+        return (
+            "attributes: references column(s) outside the entity's source "
+            "slice: " + ", ".join(unknown)
+        )
+    both = sorted(attr_cols & skip_cols)
+    if both:
+        return (
+            "attributes: column(s) both mapped and skipped: " + ", ".join(both)
+        )
+    missing = sorted(chunk_names - attr_cols - skip_cols)
+    if missing:
+        shown = ", ".join(missing[:10]) + (" …" if len(missing) > 10 else "")
+        return (
+            f"attributes: {len(missing)} source column(s) were neither mapped "
+            f"to an attribute nor explicitly skipped: {shown}. Every source "
+            "column must be covered or skipped."
+        )
+    return ""
+
+
+def _run_grounded_attributes(
+    *,
+    host: str,
+    token: str,
+    endpoint_name: str,
+    draft: GenerateDraft,
+    entities: Sequence[GenerateEntity],
+    options: Optional[dict],
+    on_step: Optional[Callable[[str], None]],
+) -> CompletionResult:
+    """Map each grounded entity's source columns to attributes, in chunks.
+
+    One bounded LLM call per column chunk; the platform injects the entity id
+    as ``domain`` and enforces full column coverage per chunk. A truncated
+    chunk gets the same single smaller-page retry as paged completion, then
+    fails with a user-safe message. Reject-only throughout.
+    """
+    options = options or {}
+    try:
+        chunk_size = int(options.get("attribute_column_chunk_size") or 0)
+    except (TypeError, ValueError):
+        chunk_size = 0
+    if chunk_size <= 0:
+        chunk_size = _ATTRIBUTE_COLUMN_CHUNK
+
+    system_prompt = prompts.build_grounded_attributes_system_prompt()
+    response_format = schemas.build_grounded_attributes_response_format()
+    usage = _new_usage()
+    steps: List[AgentStep] = []
+    attributes: List[Dict[str, Any]] = []
+    seen: set = set()
+    total = covered = skipped = 0
+    trace_name = "owl_generator.attributes"
+
+    _notify(on_step, "Inferring attributes from source columns…")
+    for entity in entities:
+        columns = entity.source_columns
+        accepted_labels: List[str] = []
+        n_chunks = -(-len(columns) // chunk_size)
+        for chunk_index, start in enumerate(range(0, len(columns), chunk_size), start=1):
+            chunk = columns[start : start + chunk_size]
+            user_prompt = prompts.build_grounded_attributes_user_prompt(
+                entity, chunk, accepted_labels
+            )
+            messages: List[dict] = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ]
+            _notify(
+                on_step,
+                f"Inferring attributes… {entity.canonical_label} "
+                f"(chunk {chunk_index}/{n_chunks})",
+            )
+            trunc_retries = 0
+            while True:
+                content, finish_reason, req_err = _completion_call(
+                    host, token, endpoint_name, messages, response_format,
+                    trace_name, usage, steps,
+                )
+                if req_err is not None:
+                    return _completion_failure(
+                        SUBSTAGE_ATTRIBUTES, steps, usage, req_err
+                    )
+                if finish_reason == "length":
+                    if trunc_retries < _MAX_PAGE_TRUNCATION_RETRIES:
+                        trunc_retries += 1
+                        messages[-1]["content"] = (
+                            user_prompt
+                            + "\n\n"
+                            + prompts.build_truncated_page_retry_prompt(
+                                SUBSTAGE_ATTRIBUTES, accepted_labels
+                            )
+                        )
+                        continue
+                    return _completion_failure(
+                        SUBSTAGE_ATTRIBUTES, steps, usage,
+                        "attributes output was truncated and could not be "
+                        "completed; reduce the column chunk size or retry.",
+                        safe=True,
+                    )
+                try:
+                    page = schemas.parse_grounded_attributes_payload(content)
+                except schemas.SchemaValidationError as exc:
+                    return _completion_failure(
+                        SUBSTAGE_ATTRIBUTES, steps, usage, str(exc), rejected=True
+                    )
+                coverage_error = _grounded_coverage_error(chunk, page)
+                if coverage_error:
+                    return _completion_failure(
+                        SUBSTAGE_ATTRIBUTES, steps, usage,
+                        coverage_error, rejected=True,
+                    )
+                for attr in page["attributes"]:
+                    attr = {**attr, "domain": entity.id}
+                    key = (str(attr.get("label") or "").casefold(), entity.id)
+                    if key not in seen:
+                        seen.add(key)
+                        attributes.append(attr)
+                        accepted_labels.append(str(attr.get("label") or ""))
+                total += len(chunk)
+                covered += len({a["source_column"] for a in page["attributes"]})
+                skipped += len({s["column"] for s in page["skipped_columns"]})
+                break
+
+    return CompletionResult(
+        success=True,
+        substage=SUBSTAGE_ATTRIBUTES,
+        result={
+            "attributes": attributes,
+            "coverage": {
+                "grounded_entities": len(entities),
+                "source_columns_total": total,
+                "covered": covered,
+                "skipped": skipped,
+            },
+        },
+        steps=steps,
+        usage=usage,
     )
 
 

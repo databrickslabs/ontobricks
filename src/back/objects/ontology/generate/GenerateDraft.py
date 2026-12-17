@@ -141,6 +141,24 @@ def _normalize_checkpoints(raw: Optional[Dict[str, Any]]) -> Dict[str, Dict[str,
     return normalized
 
 
+def _normalize_source_columns(raw: Any) -> List[Dict[str, str]]:
+    """Self-healing ``source_columns`` on the deserialize path: keep only
+    entries that name a column, coerce values to str (older persisted drafts
+    predate the field and simply have none)."""
+    out: List[Dict[str, str]] = []
+    for item in raw or []:
+        if isinstance(item, dict) and str(item.get("column", "") or "").strip():
+            out.append(
+                {
+                    "table": str(item.get("table", "") or ""),
+                    "column": str(item.get("column", "") or ""),
+                    "type": str(item.get("type", "") or ""),
+                    "comment": str(item.get("comment", "") or ""),
+                }
+            )
+    return out
+
+
 @dataclass
 class GenerateEntity:
     """One entity in a Generate draft: a locked existing anchor or a candidate.
@@ -165,6 +183,14 @@ class GenerateEntity:
     # candidates and for existing roots. The ontology model supports only
     # one parent per class — Generate must never propose a second.
     parent: str = ""
+    # Platform-resolved source columns grounding this entity (issue #173 c):
+    # ``{"table", "column", "type", "comment"}`` per column, attached by
+    # Stage-1 detection from the selected metadata (never model-emitted).
+    # Stage-3 attributes map these columns to datatype properties and the
+    # platform checks every one is covered or explicitly skipped. Empty for
+    # document-only/manual candidates and locked anchors, whose attributes
+    # stay description-inferred.
+    source_columns: List[Dict[str, str]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -181,6 +207,7 @@ class GenerateEntity:
             raise DraftValidationError("Locked anchors are always included.")
         self.evidence = [dict(e) for e in self.evidence]
         self.alternate_labels = [str(a) for a in self.alternate_labels]
+        self.source_columns = [dict(c) for c in self.source_columns]
 
     def normalized_labels(self) -> Set[str]:
         """Case/space-normalized canonical + alternate labels (dedup key set)."""
@@ -190,6 +217,12 @@ class GenerateEntity:
         )
         labels.discard("")
         return labels
+
+    def source_column_names(self) -> Set[str]:
+        """Names of this entity's platform-resolved source columns (issue
+        #173 c) — the ground-truth set Stage-3 attribute coverage is checked
+        against. Empty when the entity is not column-grounded."""
+        return {str(c.get("column", "") or "") for c in self.source_columns} - {""}
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -203,6 +236,7 @@ class GenerateEntity:
             "included": self.included,
             "locked": self.locked,
             "parent": self.parent,
+            "source_columns": [dict(c) for c in self.source_columns],
         }
 
     @classmethod
@@ -234,6 +268,7 @@ class GenerateEntity:
             included=included,
             locked=locked,
             parent=str(data.get("parent", "") or ""),
+            source_columns=_normalize_source_columns(data.get("source_columns")),
         )
 
     @classmethod
@@ -248,6 +283,7 @@ class GenerateEntity:
         origin: str = ORIGIN_DETECTED,
         included: bool = True,
         entity_id: Optional[str] = None,
+        source_columns: Optional[List[Dict[str, str]]] = None,
     ) -> "GenerateEntity":
         """Build a new (non-locked) candidate — detected by Stage 1 or manual."""
         if origin not in (ORIGIN_DETECTED, ORIGIN_MANUAL):
@@ -264,6 +300,7 @@ class GenerateEntity:
             origin=origin,
             included=included,
             locked=False,
+            source_columns=list(source_columns or []),
         )
 
     @classmethod

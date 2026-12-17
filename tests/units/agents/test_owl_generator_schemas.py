@@ -186,7 +186,8 @@ class TestDetectionResponseFormat:
     def test_item_schema_matches_the_parser_contract(self):
         # The exact fields `parse_detection_payload` reads: canonical_label,
         # description, type_hint (class-only for Stage 1), evidence
-        # (source/excerpt), alternate_labels.
+        # (source/excerpt), alternate_labels — plus the optional source
+        # grounding hints (issue #173 c): source_tables / column_prefixes.
         items = schemas.DETECTION_RESPONSE_FORMAT["json_schema"]["schema"][
             "properties"
         ]["candidate_entities"]["items"]
@@ -196,10 +197,25 @@ class TestDetectionResponseFormat:
             "type_hint",
             "evidence",
             "alternate_labels",
+            "source_tables",
+            "column_prefixes",
         }
-        assert set(items["required"]) == set(items["properties"])
+        # The five core fields stay required; the source hints are optional
+        # (a document-only candidate has no source table).
+        assert set(items["required"]) == {
+            "canonical_label",
+            "description",
+            "type_hint",
+            "evidence",
+            "alternate_labels",
+        }
         assert items["additionalProperties"] is False
         assert items["properties"]["type_hint"]["enum"] == [TYPE_CLASS]
+        for hint in ("source_tables", "column_prefixes"):
+            assert items["properties"][hint] == {
+                "type": "array",
+                "items": {"type": "string"},
+            }
 
         evidence_item = items["properties"]["evidence"]["items"]
         assert set(evidence_item["properties"]) == {"source", "excerpt"}

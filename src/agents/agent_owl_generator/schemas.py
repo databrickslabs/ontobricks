@@ -110,6 +110,19 @@ DETECTION_RESPONSE_FORMAT: Dict[str, Any] = {
                                 "type": "array",
                                 "items": {"type": "string"},
                             },
+                            # Source-grounded attributes (issue #173 c): the
+                            # model names the candidate's source table(s) and
+                            # optional column-name prefixes; the PLATFORM
+                            # resolves the actual columns from the selected
+                            # metadata (bounded output — never a column list).
+                            "source_tables": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                            "column_prefixes": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
                         },
                         "required": [
                             "canonical_label",
@@ -232,6 +245,13 @@ def _coerce_alt_labels(raw: Any) -> List[str]:
     return []
 
 
+def _coerce_str_list(raw: Any) -> List[str]:
+    """Non-empty strings from a model-emitted list field (source hints)."""
+    if isinstance(raw, list):
+        return [str(a).strip() for a in raw if a is not None and str(a).strip()]
+    return []
+
+
 def parse_detection_payload(
     text: str,
     *,
@@ -264,6 +284,12 @@ def parse_detection_page(
     detection (issue #173) passes the candidates of earlier pages and earlier
     table groups in ``existing_anchors`` so they dedupe like anchors. A
     missing ``has_more`` means a single page.
+
+    Also returns ``source_hints`` (``{entity_id: {"tables": [...],
+    "prefixes": [...]}}``) from each candidate's optional ``source_tables`` /
+    ``column_prefixes`` (issue #173 c): the platform resolves these against
+    the selected metadata into ``GenerateEntity.source_columns`` — the model
+    never emits a column list, so detection output stays bounded.
     """
     data = parse_json_object(text)
     raw = data.get("candidate_entities")
@@ -283,6 +309,7 @@ def parse_detection_page(
         seen_labels |= anchor.normalized_labels()
 
     candidates: List[GenerateEntity] = []
+    source_hints: Dict[str, Dict[str, List[str]]] = {}
     for item in raw:
         if not isinstance(item, dict):
             raise SchemaValidationError(
@@ -319,11 +346,16 @@ def parse_detection_page(
             continue
         seen_labels |= labels
         candidates.append(entity)
+        tables = _coerce_str_list(item.get("source_tables"))
+        prefixes = _coerce_str_list(item.get("column_prefixes"))
+        if tables:
+            source_hints[entity.id] = {"tables": tables, "prefixes": prefixes}
         if max_candidates and len(candidates) >= max_candidates:
             break
     return {
         "candidate_entities": candidates,
         "has_more": _coerce_has_more(data.get("has_more")),
+        "source_hints": source_hints,
     }
 
 
@@ -626,6 +658,92 @@ def parse_attributes_payload(text: str) -> Dict[str, Any]:
         "attributes": attributes,
         "has_more": _coerce_has_more(data.get("has_more")),
     }
+
+
+# ---------------------------------------------------------------------------
+# Stage 3 — source-grounded attributes (issue #173 c)
+# ---------------------------------------------------------------------------
+#
+# One chunk of an entity's platform-resolved source columns is mapped to
+# datatype attributes in a single bounded call. The model emits, per column,
+# either an attribute (``source_column`` names the column it maps) or an
+# explicit skip. There is no ``has_more`` and no ``domain``: the platform
+# drives the column chunks and injects the entity id, then checks that every
+# chunk column is covered or explicitly skipped and that no attribute lacks
+# a source — completeness is platform-owned, never trusted to a model flag.
+
+
+def build_grounded_attributes_response_format() -> Dict[str, Any]:
+    """Strict ``json_schema`` for one source-grounded attribute chunk.
+
+    Mirrors :func:`parse_grounded_attributes_payload`'s field contract:
+    attributes carry ``label``/``datatype``/``source_column`` (+ nullable
+    ``evidence``); ``skipped_columns`` carry ``column``/``reason``. ``domain``
+    is absent by design — the orchestrator injects the chunk's entity id.
+    """
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "grounded_attributes_output",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "attributes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "label": {"type": "string"},
+                                "datatype": {"type": "string"},
+                                "source_column": {"type": "string"},
+                                "evidence": {"type": ["string", "null"]},
+                            },
+                            "required": [
+                                "label",
+                                "datatype",
+                                "source_column",
+                                "evidence",
+                            ],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "skipped_columns": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "column": {"type": "string"},
+                                "reason": {"type": "string"},
+                            },
+                            "required": ["column", "reason"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["attributes", "skipped_columns"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def parse_grounded_attributes_payload(text: str) -> Dict[str, Any]:
+    """Parse one source-grounded attribute chunk answer.
+
+    Returns ``{"attributes": [...], "skipped_columns": [...]}``. Each
+    attribute must name its ``source_column``; each skip must name its
+    ``column``. Coverage against the chunk's actual columns is checked by
+    the orchestrator (reject-only), not here.
+    """
+    data = parse_json_object(text)
+    attributes = _require_list(data, "attributes")
+    for attr in attributes:
+        _require_fields(attr, ("label", "datatype", "source_column"), "attribute")
+    skipped = _require_list(data, "skipped_columns")
+    for skip in skipped:
+        _require_fields(skip, ("column",), "skipped column")
+    return {"attributes": attributes, "skipped_columns": skipped}
 
 
 def drop_multi_parent_subclass_axioms(

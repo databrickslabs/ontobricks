@@ -460,19 +460,35 @@ class FakeEndpoint:
         ]
         return _response(tool_calls=calls)
 
-    def _labels_seen(self, messages) -> List[str]:
-        labels: Dict[str, None] = {}
+    def _labels_seen(self, messages) -> Dict[str, Dict[str, list]]:
+        """Labels the model SAW, with source provenance (issue #173 c): the
+        table(s) and column-name prefix each column-subject label came from,
+        so detection can emit ``source_tables`` / ``column_prefixes`` and the
+        platform resolves real columns. Document-section labels have no
+        table."""
+        labels: Dict[str, Dict[str, list]] = {}
+
+        def note(label: str, table: str = "", prefix: str = "") -> None:
+            entry = labels.setdefault(label, {"tables": [], "prefixes": []})
+            if table and table not in entry["tables"]:
+                entry["tables"].append(table)
+            if prefix and prefix not in entry["prefixes"]:
+                entry["prefixes"].append(prefix)
+
+        def note_column(name: str, table: str) -> None:
+            subject = name.split("_")[0]
+            if subject and subject != "id":
+                note(_pascal(subject), table, subject)
+
         for r in self._results(messages):
-            columns = [
-                c if isinstance(c, str) else c.get("name", "")
-                for c in r.get("columns") or []
-            ]
             for t in r.get("tables") or []:
-                columns += t["columns"]
-            for col in columns:
-                subject = col.split("_")[0]
-                if subject and subject not in ("id",):
-                    labels[_pascal(subject)] = None
+                for col in t.get("columns") or []:
+                    name = col if isinstance(col, str) else col.get("name", "")
+                    note_column(name, t.get("full_name", ""))
+            if r.get("full_name") and "columns" in r:
+                for c in r.get("columns") or []:
+                    name = c if isinstance(c, str) else c.get("name", "")
+                    note_column(name, r["full_name"])
             sections = (r.get("outline") or {}).get("sections") or []
             texts = [s["title"] for s in sections] + (
                 r.get("content") or ""
@@ -485,8 +501,8 @@ class FakeEndpoint:
                     "Appendix",
                     "Business specification",
                 ):
-                    labels[_pascal(match.group(1))] = None
-        return list(labels)
+                    note(_pascal(match.group(1)))
+        return labels
 
     def _finalize(self, messages):
         prompt = "\n".join(
@@ -495,18 +511,23 @@ class FakeEndpoint:
         emitted = set(_EMITTED_RE.findall(prompt))
         for line in _ALREADY_RE.findall(prompt):
             emitted.update(x.strip() for x in line.split(","))
-        todo = [label for label in self._labels_seen(messages) if label not in emitted]
+        seen = self._labels_seen(messages)
+        todo = [label for label in seen if label not in emitted]
         page = todo[: self.page_size]
-        candidates = [
-            {
+        candidates = []
+        for label in page:
+            info = seen[label]
+            entry = {
                 "canonical_label": label,
                 "description": f"{label} seen in the selected sources.",
                 "type_hint": "class",
                 "evidence": [{"source": "fake", "excerpt": label}],
                 "alternate_labels": [],
+                "source_tables": info["tables"],
             }
-            for label in page
-        ]
+            if info["prefixes"]:
+                entry["column_prefixes"] = info["prefixes"]
+            candidates.append(entry)
         return _response(
             json.dumps(
                 {"candidate_entities": candidates, "has_more": len(todo) > len(page)}
@@ -514,6 +535,26 @@ class FakeEndpoint:
         )
 
     def _complete(self, stage, messages):
+        if stage == "attributes" and "SOURCE COLUMNS" in messages[-1]["content"]:
+            # Source-grounded chunk (issue #173 c): map every non-key column,
+            # explicitly skip keys/FKs — full coverage of the chunk.
+            cols = re.findall(r"^- column: (\S+)", messages[-1]["content"], re.MULTILINE)
+            attrs, skips = [], []
+            for name in cols:
+                if name.endswith("_id"):
+                    skips.append({"column": name, "reason": "key or FK"})
+                else:
+                    attrs.append(
+                        {
+                            "label": name,
+                            "datatype": "xsd:string",
+                            "source_column": name,
+                            "evidence": None,
+                        }
+                    )
+            return _response(
+                json.dumps({"attributes": attrs, "skipped_columns": skips})
+            )
         ids = re.findall(r"id: ([\w-]+)", messages[1]["content"])
         continuation = "Items already emitted" in messages[-1]["content"]
         if stage == "relations":
@@ -610,6 +651,12 @@ def run_scenario(
             **recorder.stage_stats("detect"),
             "items": len(detection.candidate_entities),
             "success": detection.success,
+            "grounded_candidates": sum(
+                1 for c in detection.candidate_entities if c.source_columns
+            ),
+            "source_columns_total": sum(
+                len(c.source_columns) for c in detection.candidate_entities
+            ),
         }
         if not detection.success:
             return _failure(report, "detect", detection)
@@ -627,6 +674,10 @@ def run_scenario(
                 "items": len(items),
                 "success": result.success,
             }
+            if substage == "attributes":
+                report["stages"][substage]["coverage"] = (
+                    (result.result or {}).get("coverage") or {}
+                )
             if not result.success:
                 return _failure(report, substage, result)
             draft = draft.with_checkpoint(
@@ -663,6 +714,20 @@ def _print_report(report: Dict[str, Any]) -> None:
             f"max_input_chars={stats['max_input_chars']:<7} "
             f"tokens(in/out)={stats['prompt_tokens']}/{stats['completion_tokens']}"
         )
+        if stage == "detect":
+            print(
+                f"             grounded={stats.get('grounded_candidates', 0)}/"
+                f"{stats['items']} candidates, "
+                f"{stats.get('source_columns_total', 0)} source columns resolved"
+            )
+        coverage = stats.get("coverage") or {}
+        if coverage:
+            print(
+                f"             coverage: {coverage.get('covered', 0)} mapped + "
+                f"{coverage.get('skipped', 0)} skipped = "
+                f"{coverage.get('source_columns_total', 0)} source columns "
+                f"({coverage.get('grounded_entities', 0)} grounded entities)"
+            )
     if not report["success"]:
         print(f"  error: {report['error']}")
         if report["user_message"]:
@@ -690,8 +755,13 @@ def _log_mlflow(
                     "max_input_chars",
                     "prompt_tokens",
                     "completion_tokens",
+                    "grounded_candidates",
+                    "source_columns_total",
                 ):
-                    mlflow.log_metric(f"{prefix}.{stage}.{key}", float(stats[key]))
+                    if key in stats:
+                        mlflow.log_metric(f"{prefix}.{stage}.{key}", float(stats[key]))
+                for key, value in (stats.get("coverage") or {}).items():
+                    mlflow.log_metric(f"{prefix}.{stage}.coverage.{key}", float(value))
         mlflow.log_dict({"reports": reports}, "large_schema_stress.json")
         return f"runs:/{run.info.run_id}"
 
