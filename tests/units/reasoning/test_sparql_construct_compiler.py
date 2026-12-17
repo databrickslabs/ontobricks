@@ -114,6 +114,17 @@ class TestInference:
         )
         assert out == {("o1", RDF_TYPE, "http://other.org/Seen")}
 
+    def test_ontology_namespace_spelled_out_reaches_the_data_properties(self):
+        # ``PREFIX : <base#>`` names the ontology namespace, but properties are
+        # stored under ``base/``: the explicit prefix must resolve the same way
+        # as an undeclared one. Classes keep their ontology IRI.
+        out = _infer(
+            f"PREFIX : <{NS}> "
+            "CONSTRUCT { ?o a :Flagged } WHERE { ?o a :Order . ?o :name ?n "
+            'FILTER(?n = "bigger") }'
+        )
+        assert out == _flagged("o2")
+
 
 class TestSqlShape:
     def test_numeric_filter_casts_on_spark(self):

@@ -1,8 +1,7 @@
 """``shorten_ontology_iris``: full ontology IRIs in a rule become ``:name``.
 
-The regression case is a removal written with ``<…#name>``: the rule compiler
-resolves ``:name`` to the data namespace (``base/``) that the R2RML generator
-writes, while the ``#`` IRI matches no stored triple.
+The R2RML generator writes properties under the data namespace (``base/``);
+a removal written with ``<…#name>`` must still match those stored triples.
 """
 
 import re
@@ -101,14 +100,15 @@ def test_no_base_uri_or_no_names_returns_the_query_unchanged():
     assert shorten_ontology_iris(_FULL_REMOVAL, BASE, []) == _FULL_REMOVAL
 
 
-def test_shortened_removal_matches_the_data_namespace_the_full_iri_missed():
-    # The R2RML generator writes predicates under ``base/``; the full IRI with
-    # ``#`` matches none of them, so the shortened form must be the one used.
+def test_full_and_shortened_removals_both_reach_the_data_namespace():
+    # The R2RML generator writes predicates under ``base/``. The compiler maps
+    # a full ``#`` IRI to the same stored predicate as the shortened ``:name``.
+    data_ns = "https://databricks-ontology.com/Cust360Auto/"
+    expected = {data_ns + n for n in ("owns", "hascontract", "status", "hasmeter")}
     full = _predicates(_removal_sql(_FULL_REMOVAL))
     shortened = _predicates(_removal_sql(shorten_ontology_iris(_FULL_REMOVAL, BASE, NAMES)))
-    data_ns = "https://databricks-ontology.com/Cust360Auto/"
-    assert full and all(p.startswith(BASE) for p in full)
-    assert shortened == {data_ns + n for n in ("owns", "hascontract", "status", "hasmeter")}
+    assert shortened == expected
+    assert full == expected
 
 
 def test_shortened_construct_resolves_to_the_data_namespace():

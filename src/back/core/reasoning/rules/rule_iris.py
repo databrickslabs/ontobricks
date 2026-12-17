@@ -1,11 +1,9 @@
 """Shorten ontology IRIs in a Complex (SPARQL) rule to prefix-less ``:name`` form.
 
-A rule written with a full IRI such as ``<https://x/onto#owns>`` is compared
-verbatim, but the triple store holds ontology properties under the **data
-namespace** (``base_uri`` with a trailing ``/``, see ``rule_uri_map``). The
-``#`` IRI therefore matches nothing and a removal silently hides no triple.
-A ``:owns`` name is resolved through the rule URI map to the data namespace,
-so it always matches the stored triples.
+The triple store holds ontology properties under the **data namespace**
+(``base_uri`` with a trailing ``/``, see ``rule_uri_map``). The compiler maps a
+full ``<https://x/onto#owns>`` IRI to that namespace as well, so both forms
+match the stored triples; shortening keeps the stored rule text readable.
 
 The rewrite is limited to IRIs in the ontology namespace whose local name is a
 known class or property: other IRIs, string literals and comparison operators

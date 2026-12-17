@@ -278,7 +278,21 @@ class SparqlPatternCompiler:
         return sql_literal(str(term), self._dialect)
 
     def _resolve(self, uri: str) -> str:
-        """Map an undeclared-prefix IRI to the ontology URI of its local name."""
+        """Map an IRI to the URI the graph stores for its local name.
+
+        Data properties are declared under the ontology namespace (``base#``)
+        but stored under the ``base/`` data namespace, so an IRI spelled in the
+        ontology namespace resolves through the same map as an undeclared
+        prefix. Classes resolve to themselves.
+        """
+        if self._base_uri and uri.startswith(self._base_uri):
+            local = uri[len(self._base_uri) :]
+            if local and "/" not in local and "#" not in local:
+                resolved = self._uri_map.get(local.lower())
+                data_ns = self._base_uri.rstrip("#").rstrip("/") + "/"
+                if resolved and resolved != uri and resolved.startswith(data_ns):
+                    return resolved
+            return uri
         if not uri.startswith(_LOCAL_NS):
             return uri
         local = uri.split("#", 1)[1]

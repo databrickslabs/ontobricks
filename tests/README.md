@@ -935,10 +935,10 @@ The scenario suite is an ordered, opt-in (`-m scenario`, `ONTOBRICKS_SCENARIO_LI
 - `test_if_then_to_shacl_regression.py` — Regression suite: IF-THEN -> SHACL-AF behavioural parity.
 - `test_parallel_rule_execution.py` — Parallel rule execution must match running the rules one by one.
 - `test_reasoning_service_removals.py` — `ReasoningService.materialize_inferred` applies removal rules after the inserts.
-- `test_rule_iris.py` — `shorten_ontology_iris`: full ontology IRIs in a rule become `:name`.
+- `test_rule_iris.py` — `shorten_ontology_iris`: full ontology IRIs in a rule become `:name`; a full `<base#prop>` removal reaches the same stored predicates as the shortened form.
 - `test_rule_serializer.py` — Unit tests for the IF/THEN → SHACL-AF serialiser (read-only views).
 - `test_shacl_rule_engine.py` — Unit tests for the SHACL-AF rule engine.
-- `test_sparql_construct_compiler.py` — Complex rules: SPARQL CONSTRUCT compiled to SQL on the flat triple table.
+- `test_sparql_construct_compiler.py` — Complex rules: SPARQL CONSTRUCT compiled to SQL on the flat triple table; an explicit ontology-namespace prefix (`PREFIX : <base#>`) reaches the stored data properties.
 - `test_sparql_removal_rules.py` — Unit tests for sparql removal rules (FakeStore).
 - `test_sparql_rule_kind.py` — A Complex rule's kind is read from its query: CONSTRUCT infers, DELETE removes.
 - `test_sparql_update_compiler.py` — Tests for sparql update compiler (8 test cases).
