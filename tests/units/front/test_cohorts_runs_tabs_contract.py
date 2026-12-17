@@ -142,3 +142,13 @@ def test_cohorts_checks_consistency_and_marks_rail_and_fields():
     css = _read(FRONT / "static/query/css/query-cohorts.css")
     assert ".cohort-field-invalid" in css
     assert ".cohort-field-error" in css
+
+
+def test_cohorts_rail_shows_spinner_while_loading_rules():
+    shell = _read(SHELL)
+    assert 'id="cohortRulesLoading"' in shell
+    assert "spinner-border spinner-border-sm" in shell
+    js = _read(COHORT_JS)
+    assert "_showRulesLoading()" in js
+    load_rules = js.split("async loadRules() {", 1)[1].split("_renderRulesList()", 1)[0]
+    assert "this._showRulesLoading();" in load_rules

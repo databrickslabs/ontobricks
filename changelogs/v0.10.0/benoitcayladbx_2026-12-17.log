@@ -653,3 +653,35 @@ Modified files:
 Test results:
 - `uv run --frozen pytest -q -m "not scenario"`: 14,122 passed, 336 skipped,
   10 deselected, 0 failed.
+
+================================================================================
+## Cohorts: show loading spinner in left Saved rules pane while fetching rules
+================================================================================
+
+Context:
+The Cohorts left rail (`#cohortRulesList`) previously rendered the empty state
+("No rules yet. Click New to create one.") on initial load and did not show a
+loading indicator while `/dtwin/cohorts/rules` was being fetched.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_cohorts.html`
+   - Replaced the initial `#cohortRulesEmpty` placeholder inside
+     `#cohortRulesList` with a `#cohortRulesLoading` Bootstrap spinner
+     (`spinner-border spinner-border-sm`) and "Loading rules…".
+2. `src/front/static/query/js/query-cohorts.js`
+   - Added `_showRulesLoading()` and called it at the start of `loadRules()` so
+     the spinner is displayed on initial load and reloads.
+   - Updated `_fillRulesList()` to render `#cohortRulesEmpty` directly when no
+     rules are returned.
+3. `tests/units/front/test_cohorts_runs_tabs_contract.py`
+   - Added `test_cohorts_rail_shows_spinner_while_loading_rules`.
+
+Modified files:
+- src/front/templates/partials/ontology/_ontology_cohorts.html
+- src/front/static/query/js/query-cohorts.js
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,137 passed, 336 skipped,
+  10 deselected, 0 failed.

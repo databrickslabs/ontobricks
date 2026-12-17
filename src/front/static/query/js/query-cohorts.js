@@ -385,7 +385,19 @@ const CohortModule = {
 
     // ---- Saved rules list ----------------------------------------------
 
+    _showRulesLoading() {
+        const list = document.getElementById('cohortRulesList');
+        if (!list) return;
+        list.innerHTML = `
+            <div class="text-center py-4 text-muted small" id="cohortRulesLoading">
+                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                Loading rules…
+            </div>
+        `;
+    },
+
     async loadRules() {
+        this._showRulesLoading();
         try {
             const r = await fetch('/dtwin/cohorts/rules', { credentials: 'include' });
             if (!r.ok) throw new Error(await r.text());
@@ -410,7 +422,15 @@ const CohortModule = {
         if (!list) return;
         list.innerHTML = '';
         if (!this.rules.length) {
-            if (empty) list.appendChild(empty.cloneNode(true));
+            if (empty) {
+                list.appendChild(empty.cloneNode(true));
+            } else {
+                list.innerHTML = `
+                    <div class="text-center py-4 text-muted small" id="cohortRulesEmpty">
+                        No rules yet. Click <em>New</em> to create one.
+                    </div>
+                `;
+            }
             return;
         }
         for (const r of this.rules) {
