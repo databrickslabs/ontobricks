@@ -297,3 +297,11 @@ class TestSettingsPage:
     def test_unhydrated_box_is_never_saved(self):
         js = SETTINGS_JS.read_text(encoding="utf-8")
         assert "communitiesInput && communitiesHydrated" in js
+
+    def test_page_title_has_experimental_badge(self):
+        html = (
+            REPO_ROOT
+            / "src/front/templates/partials/intelligence/_intel_communities.html"
+        ).read_text(encoding="utf-8")
+        assert "Experimental feature" in html
+        assert "bi-flask" in html

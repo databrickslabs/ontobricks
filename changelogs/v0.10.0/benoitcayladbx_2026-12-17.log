@@ -783,3 +783,34 @@ Test results:
 - `uv run --frozen pytest -q tests/units/settings/test_evolution_toggle.py tests/units/settings/test_communities_toggle.py tests/units/settings/test_patterns_toggle.py`: passed.
 - Full suite (`uv run --frozen pytest -q -m "not scenario"`): 14,177 passed,
   336 skipped, 10 deselected, 0 failed.
+
+================================================================================
+## Intelligence: add Experimental feature badge to Communities & Patterns titles
+================================================================================
+
+Context:
+Added the "Experimental feature" badge (matching Ontology → Evaluate) to the
+page titles of Community detection and Pattern detection (both list and
+details views).
+
+Changes:
+1. `src/front/templates/partials/intelligence/_intel_communities.html`,
+   `src/front/templates/partials/intelligence/_intel_patterns_saved.html`,
+   `src/front/templates/partials/intelligence/_intel_patterns.html`
+   - Added the `bg-warning-subtle text-warning-emphasis` "Experimental feature"
+     badge with `bi-flask` icon to each section header `<h4>`.
+2. `tests/units/settings/test_communities_toggle.py`,
+   `tests/units/settings/test_patterns_toggle.py`
+   - Added assertions verifying the Experimental feature badge on the page
+     titles.
+
+Modified files:
+- src/front/templates/partials/intelligence/_intel_communities.html
+- src/front/templates/partials/intelligence/_intel_patterns_saved.html
+- src/front/templates/partials/intelligence/_intel_patterns.html
+- tests/units/settings/test_communities_toggle.py
+- tests/units/settings/test_patterns_toggle.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/settings/test_communities_toggle.py tests/units/settings/test_patterns_toggle.py`: 78 passed.

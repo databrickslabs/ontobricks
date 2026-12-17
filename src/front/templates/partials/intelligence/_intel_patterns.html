@@ -8,6 +8,11 @@
         <div>
             <h4 class="mb-1" id="patDiscoverTitle">
                 <i class="bi bi-grid-3x3-gap me-2"></i><span id="patDiscoverTitleText">Pattern discovery</span>{% include "partials/dtwin/_kg_status_indicator.html" %}
+                <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 align-middle fw-semibold"
+                      style="font-size: 0.6875rem;"
+                      title="Experimental: Pattern detection may change. An admin can toggle it in Settings → Global → Experimental features.">
+                    <i class="bi bi-flask me-1"></i>Experimental feature
+                </span>
             </h4>
             <p class="text-muted mb-0 small" id="patDiscoverSubtitle">
                 Discover recurring neighbourhood shapes for a chosen entity type on Databricks.

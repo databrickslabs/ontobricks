@@ -299,3 +299,12 @@ class TestSettingsPage:
     def test_unhydrated_box_is_never_saved(self):
         js = SETTINGS_JS.read_text(encoding="utf-8")
         assert "patternsInput && patternsHydrated" in js
+
+    def test_page_titles_have_experimental_badge(self):
+        for rel in (
+            "src/front/templates/partials/intelligence/_intel_patterns_saved.html",
+            "src/front/templates/partials/intelligence/_intel_patterns.html",
+        ):
+            html = (REPO_ROOT / rel).read_text(encoding="utf-8")
+            assert "Experimental feature" in html, rel
+            assert "bi-flask" in html, rel
