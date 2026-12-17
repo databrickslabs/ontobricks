@@ -873,3 +873,34 @@ Test results:
 - `uv run --frozen pytest -q tests/units/front/test_intelligence_page_contract.py tests/units/settings/`: 1,270 passed.
 - Full suite (`uv run --frozen pytest -q -m "not scenario"`): 14,183 passed,
   336 skipped, 10 deselected, 0 failed (after the CSS-class fix).
+
+================================================================================
+## GraphDB: unroll SPO fallback BFS CTEs to avoid Databricks SQL XXR04 error
+================================================================================
+
+Context:
+`GET /dtwin/triples/find` (used by Graph Chat's `describe_entity`) failed with
+HTTP 502 on Databricks SQL Warehouse when falling back to the SPO query:
+`[OPTIMIZER_INTERNAL_ERROR.PLAN_STRUCTURE] ... CteLoopRef loop_id=1 is outside
+its owner's step case. SQLSTATE: XXR04`. That optimizer bug is triggered by
+`WITH RECURSIVE` combined with an `OR` join in `TraversalMixin.bfs_traversal`.
+
+Changes:
+1. `src/back/core/graphdb/interfaces/TraversalMixin.py`
+   - Replaced the `WITH RECURSIVE` + `OR`-join SPO fallback in `bfs_traversal`
+     with unrolled non-recursive CTEs (`level_0`, ..., `level_<depth>`) using
+     two equi-joins (`UNION ALL`) per hop — matching `seeded_bfs_sql` and
+     avoiding the Databricks SQL `CteLoopRef` optimizer bug.
+2. `tests/units/dtwin/test_digitaltwin_api.py`,
+   `tests/units/graphdb/test_graphdb_adjacency_contract.py`
+   - Updated the SPO fallback SQL assertions from `WITH RECURSIVE` to the
+     unrolled `level_0`..`level_N` CTE shape.
+
+Modified files:
+- src/back/core/graphdb/interfaces/TraversalMixin.py
+- tests/units/dtwin/test_digitaltwin_api.py
+- tests/units/graphdb/test_graphdb_adjacency_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/dtwin/test_digitaltwin_api.py tests/units/graphdb/test_graphdb_adjacency_contract.py tests/units/core/test_lakebase_flat_store.py`: 143 passed.

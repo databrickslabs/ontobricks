@@ -87,20 +87,39 @@ class TraversalMixin:
             f"AND t.predicate != '{RDFS_LABEL}' "
             f"AND (t.object LIKE 'http://%' OR t.object LIKE 'https://%')"
         )
+        # Unroll BFS levels into non-recursive CTEs instead of WITH RECURSIVE:
+        # Databricks SQL's optimizer fails with CteLoopRef (SQLSTATE XXR04) on
+        # recursive CTEs with OR-joins, and splitting the OR into two equi-joins
+        # is faster on both Spark SQL and Postgres.
+        rel = self._sql_relation(table_name)
+        max_depth = max(0, int(depth))
+        ctes = [f"level_0 AS (\n  SELECT DISTINCT subject AS entity FROM {rel}{seed_where}\n)"]
+        for lvl in range(1, max_depth + 1):
+            prev = f"level_{lvl - 1}"
+            ctes.append(
+                f"level_{lvl} AS (\n"
+                f"  SELECT DISTINCT entity FROM (\n"
+                f"    SELECT t.object AS entity FROM {rel} t\n"
+                f"    JOIN {prev} b ON t.subject = b.entity\n"
+                f"    WHERE {edge_filters}\n"
+                f"    UNION ALL\n"
+                f"    SELECT t.subject AS entity FROM {rel} t\n"
+                f"    JOIN {prev} b ON t.object = b.entity\n"
+                f"    WHERE {edge_filters}\n"
+                f"  ) hop_{lvl}\n"
+                f")"
+            )
+        level_union = "\n  UNION ALL\n  ".join(
+            f"SELECT entity, {lvl} AS lvl FROM level_{lvl}"
+            for lvl in range(max_depth + 1)
+        )
         sql = (
-            f"WITH RECURSIVE seeds AS (\n"
-            f"  SELECT DISTINCT subject AS entity FROM {self._sql_relation(table_name)}{seed_where}\n"
-            f"), bfs(entity, lvl) AS (\n"
-            f"  SELECT entity, 0 FROM seeds\n"
-            f"  UNION ALL\n"
-            f"  SELECT\n"
-            f"    CASE WHEN t.subject = b.entity THEN t.object ELSE t.subject END,\n"
-            f"    b.lvl + 1\n"
-            f"  FROM bfs b\n"
-            f"  JOIN {self._sql_relation(table_name)} t ON (t.subject = b.entity OR t.object = b.entity)\n"
-            f"  WHERE b.lvl < {depth} AND {edge_filters}\n"
-            f")\n"
-            f"SELECT entity, MIN(lvl) AS min_lvl FROM bfs GROUP BY entity"
+            "WITH "
+            + ",\n".join(ctes)
+            + "\nSELECT entity, MIN(lvl) AS min_lvl FROM (\n"
+            + f"  {level_union}\n"
+            + ") bfs\n"
+            + "GROUP BY entity"
         )
         return self.execute_query(sql) or []
 

@@ -243,7 +243,8 @@ def test_bfs_falls_back_to_spo_when_existence_probe_raises(flavor):
     store.table_exists = boom  # type: ignore[method-assign]
     store.bfs_traversal("g", " WHERE 1=1", 1, search="ada")
     assert len(store.queries) == 1
-    assert "WITH RECURSIVE" in store.queries[0]
+    assert "WITH RECURSIVE" not in store.queries[0]
+    assert "FROM g WHERE 1=1" in store.queries[0]
     assert "g_entity_search" not in store.queries[0]
     assert "g_adj_out" not in store.queries[0]
 
@@ -496,7 +497,8 @@ def test_bfs_traversal_falls_back_when_adjacency_not_ready():
     store._search_ready = True
     store.bfs_traversal("g", " WHERE subject = 'x'", depth=2)
     assert len(store.queries) == 1
-    assert "WITH RECURSIVE" in store.queries[0]
+    assert "WITH RECURSIVE" not in store.queries[0]
+    assert "FROM g WHERE subject = 'x'" in store.queries[0]
     assert "g_entity_search" not in store.queries[0]
 
 
@@ -506,7 +508,8 @@ def test_bfs_traversal_falls_back_when_entity_search_not_ready():
     store._search_ready = False
     store.bfs_traversal("g", " WHERE subject = 'x'", depth=2)
     assert len(store.queries) == 1
-    assert "WITH RECURSIVE" in store.queries[0]
+    assert "WITH RECURSIVE" not in store.queries[0]
+    assert "FROM g WHERE subject = 'x'" in store.queries[0]
 
 
 def test_bfs_traversal_falls_back_on_missing_table_error():
@@ -525,4 +528,5 @@ def test_bfs_traversal_falls_back_on_missing_table_error():
     assert rows == [{"entity": "http://seed", "min_lvl": 0}]
     assert execute.call_count == 2
     assert "g_entity_search" in execute.call_args_list[0].args[0]
-    assert "WITH RECURSIVE" in execute.call_args_list[1].args[0]
+    assert "WITH RECURSIVE" not in execute.call_args_list[1].args[0]
+    assert "FROM g WHERE subject = 'x'" in execute.call_args_list[1].args[0]

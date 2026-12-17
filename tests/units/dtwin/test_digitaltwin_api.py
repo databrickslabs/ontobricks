@@ -383,9 +383,12 @@ class TestBfsTraversalSql:
         store.bfs_traversal(table, seed_where, depth)
         return captured["sql"]
 
-    def test_contains_recursive_cte(self):
+    def test_uses_unrolled_non_recursive_ctes(self):
         sql = self._capture_sql("my_table", " WHERE subject = 'x'", 2)
-        assert "WITH RECURSIVE" in sql
+        assert "WITH RECURSIVE" not in sql
+        assert "WITH level_0 AS" in sql
+        assert "level_1 AS" in sql
+        assert "level_2 AS" in sql
         assert "bfs" in sql
 
     def test_seed_where_embedded(self):
@@ -395,7 +398,8 @@ class TestBfsTraversalSql:
 
     def test_depth_limit_in_query(self):
         sql = self._capture_sql("tbl", " WHERE 1=1", 3)
-        assert "b.lvl < 3" in sql
+        assert "level_3 AS" in sql
+        assert "level_4" not in sql
 
     def test_excludes_type_and_label_predicates(self):
         sql = self._capture_sql("tbl", " WHERE 1=1", 1)
