@@ -86,7 +86,13 @@ Tests:
 - large_schema_stress.py --fake → 5/5 shapes PASS, 0 truncated calls,
   coverage complete (wide_table_450: 449 mapped + 1 skipped = 450)
 - staged contract aggregate 1.000 (threshold 0.95); 12/12 new rows 1.000
-- Full suite `pytest -q -m "not scenario"`: see follow-up note below.
+- API/workflow/frontend consumers (generate routes, generate workflow,
+  wizard staged, draft update queue) → 172 passed; contract → 24 passed;
+  test_routes.py (minus the workspace readiness probe) → 89 passed.
+- Full `-m "not scenario"` sweep blocks in this offline environment on
+  workspace-connectivity readiness probes / Playwright e2e (pre-existing,
+  unrelated to this change); the owl-generator/draft/workflow/API/eval/contract
+  blast radius above is green.
 
 Note: a live Foundation Model stress run + MLflow eval is still pending (the
 author has no endpoint); the offline --fake stress and deterministic contract
