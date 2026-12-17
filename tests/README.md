@@ -1,6 +1,6 @@
 # OntoBricks Test Suite
 
-This directory contains **817 test files** covering unit tests, agent evaluations, contract tests, property-based tests, MCP integration tests, Playwright UI/API E2E flows, and live Databricks scenario campaigns.
+This directory contains **818 test files** covering unit tests, agent evaluations, contract tests, property-based tests, MCP integration tests, Playwright UI/API E2E flows, and live Databricks scenario campaigns.
 
 ## Running Tests
 
@@ -30,6 +30,7 @@ The scenario suite is an ordered, opt-in (`-m scenario`, `ONTOBRICKS_SCENARIO_LI
 | `test_scenario_04_metadata_integrity.py` | **Metadata refresh & integrity** — self-contained domain over scratch UC tables verifying metadata discovery, schema-drift detection, and integrity checks. |
 | `test_scenario_05_zero_copy_entity_features.py` | **Lakehouse zero-copy entity features** — builds `ZzTestZeroCopy` with `VIEW`-backed zero-copy tables, proves live UC inserts appear without rebuild, and exercises virtual attributes (UC table function), a UC function action, and an IF-THEN business rule. |
 | `test_scenario_06_virtual_entities.py` | **Virtual entities & cross-context rules** — prepares `ZzTestVirtualSource` (4 entities: `Customer`, `Account`, `Product`, `Region`; 3 relationships), links all 4 as virtual entities into `ZzTestVirtualConsumer`, extends it with 3 local entities and 6 relationships (4 cross-context + 2 local), verifies inherited attributes and read-only guards, and runs IF-THEN reasoning + materialization. |
+| `test_scenario_07_business_rules_publish.py` | **Business rules: prepare, then publish parity** — builds `ZzTestBusinessRules` with 5 Simple (IF-THEN) and 5 Complex (SPARQL CONSTRUCT) rules created through the UI, runs and materialises them, publishes V1, and asserts that the triple counts (initial, after Preparation, after Publishing) match exactly. Writes `artifacts/scenarios/scenario_07_business_rules_report.md`. |
 | `test_scenario_validation.py` | **Campaign validation & report** — read-only final step asserting the cumulative state produced by prior scenarios and emitting `campaign_report.md`. |
 
 ## Directory Summary
@@ -55,7 +56,7 @@ The scenario suite is an ordered, opt-in (`-m scenario`, `ONTOBRICKS_SCENARIO_LI
 | `e2e/navigation` | 3 |
 | `e2e/ontology` | 8 |
 | `e2e/registry` | 1 |
-| `e2e/scenarios` | 9 |
+| `e2e/scenarios` | 10 |
 | `e2e/security` | 2 |
 | `e2e/settings` | 2 |
 | `eval` | 6 |
@@ -202,7 +203,7 @@ The scenario suite is an ordered, opt-in (`-m scenario`, `ONTOBRICKS_SCENARIO_LI
 
 - `test_registry_flows.py` — Layer 2 UI Tests -- Registry on the Home page (Playwright).
 
-### `e2e/scenarios` (9)
+### `e2e/scenarios` (10)
 
 - `test_full_lifecycle.py` — **Deterministic full-lifecycle smoke** — session-only end-to-end journey through ontology creation, mapping, and explorer flows without mutating the registry.
 - `test_scenario_00_purge.py` — **Preflight purge** — deletes leftover `Zz*` / `ZZ_*` campaign domains (and legacy test folders) so the scenario campaign starts from a clean registry.
@@ -212,6 +213,7 @@ The scenario suite is an ordered, opt-in (`-m scenario`, `ONTOBRICKS_SCENARIO_LI
 - `test_scenario_04_metadata_integrity.py` — **Metadata refresh & integrity** — self-contained domain over scratch UC tables verifying metadata discovery, schema-drift detection, and integrity checks.
 - `test_scenario_05_zero_copy_entity_features.py` — **Lakehouse zero-copy entity features** — builds `ZzTestZeroCopy` with `VIEW`-backed zero-copy tables, proves live UC inserts appear without rebuild, and exercises virtual attributes (UC table function), a UC function action, and an IF-THEN business rule.
 - `test_scenario_06_virtual_entities.py` — **Virtual entities & cross-context rules** — prepares `ZzTestVirtualSource` (4 entities: `Customer`, `Account`, `Product`, `Region`; 3 relationships), links all 4 as virtual entities into `ZzTestVirtualConsumer`, extends it with 3 local entities and 6 relationships (4 cross-context + 2 local), verifies inherited attributes and read-only guards, and runs IF-THEN reasoning + materialization.
+- `test_scenario_07_business_rules_publish.py` — **Business rules: prepare, then publish parity** — 5 Simple + 5 Complex rules created in the UI; Initial -> Preparation -> Published triple counts must match exactly (28 inferred triples: Simple 3/1/3/3/2, Complex 4/3/3/3/3).
 - `test_scenario_validation.py` — **Campaign validation & report** — read-only final step asserting the cumulative state produced by prior scenarios and emitting `campaign_report.md`.
 
 ### `e2e/security` (2)

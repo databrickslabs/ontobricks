@@ -1,4 +1,109 @@
 ================================================================================
+## Scenario 7 — Business Rules (5 Simple + 5 Complex) UI, Prepare & Publish Parity
+================================================================================
+
+Context:
+Added an independent live E2E scenario covering end-to-end creation of 5 Simple
+(IF-THEN) and 5 Complex (SPARQL CONSTRUCT) business rules through the UI,
+executing and materialising them in Prepare (Draft) via the UI, publishing V1
+with all 10 rules wired into Serve, verifying exact count parity between
+Preparation and Publishing, and generating a detailed Markdown report.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_07_business_rules_publish.py`
+   - Self-contained scenario (`ZzTestBusinessRules`, 3 deterministic scratch UC
+     tables dropped on teardown).
+   - Captures Stage 1 (Initial data counts before rules), creates 5 Simple
+     rules via `#ifThenEditorModal` and 5 Complex rules via `#sparqlEditorModal`
+     (with UI validation), runs & materialises all 10 rules via
+     `/dtwin/?section=reasoning`, captures Stage 2 (Preparation counts: 12
+     Simple + 16 Complex = 28 inferred triples), wires all 10 rules into Serve
+     and publishes V1, captures Stage 3 (Published counts), asserts exact
+     Initial / Preparation / Published parity per rule and in total, and emits
+     `artifacts/scenarios/scenario_07_business_rules_report.md`.
+2. `tests/e2e/scenarios/_harness.py`
+   - Added `BUSINESS_RULES_DOMAIN_NAME = "ZzTestBusinessRules"`.
+3. `tests/e2e/scenarios/README.md`
+   - Documented Scenario 7 in the campaign journey table.
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py
+- tests/e2e/scenarios/_harness.py
+- tests/e2e/scenarios/README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest --collect-only -q tests/e2e/scenarios/test_scenario_07_business_rules_publish.py`: 1 test collected
+- `SPARQLRuleEngine.validate_rule` on all 5 Complex rules: 5/5 OK
+- `uv run --frozen pytest -q tests/units/architecture tests/units/reasoning/test_sparql_construct_compiler.py`: 37 passed, 0 failed
+
+================================================================================
+## Scenario 7 — first live run: harness fixes and app findings (no app code changed)
+================================================================================
+
+Context:
+First live execution of test_scenario_07 against the local app
+(http://localhost:8000, warehouse from .env). The scenario was failing on
+guessed endpoints and selectors; it now runs the full journey through Publish.
+The run surfaced two app-level defects and one stats inconsistency. The app
+code is NOT changed here; the defects are documented below for a decision.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_07_business_rules_publish.py`
+   - Backend calls aligned to the routes verified in src/api/routers:
+     `/domain/reset` + `/domain/info`, `/domain/metadata/initialize`,
+     `/ontology/parse-owl`, `/mapping/save` (`{config}`), `/domain/save-to-uc`,
+     `/dtwin/databricks-build/start`, `/domain/load-from-uc` (folder slug).
+   - Session primed with `page.goto(base)` before the first POST (CSRF).
+   - UI selectors fixed: Simple editor is `#ifThenGraphEditorModal`;
+     `ReasoningModule` is a top-level const (not on `window`); SPARQL save is
+     two-step (Save, then "Confirm & Save").
+   - Relationship mapping switched to the shape used by scenario 6 (full IRIs,
+     `sql_query`, id columns). The previous `fk_column` shape was silently
+     ignored: no `placedBy` / `belongsToAccount` triples were built.
+   - SPARQL property references use the `base/` namespace (`p:` prefix) that
+     the build writes; see finding F2.
+   - Preparation expectations are collected and asserted after the report is
+     written, so the Published stage is always captured.
+   - Inferred count = total - asserted (graph truth); the stats endpoint's own
+     value is kept as `reported_inferred` (see F3).
+   - Materialise result text is logged; `ONTOBRICKS_SCENARIO7_KEEP_TABLES=1`
+     keeps the scratch UC tables for inspection; B012 lint fix.
+
+Findings (app, not changed):
+- F1 (defect): Materialise drops literal attribute triples. The graph path in
+  src/back/objects/digitaltwin/build/TwinInferredMaterialize.py (lines ~112,
+  135, 149) uses `uri_triples`, which keeps URI objects only. The 5 Simple
+  (IF-THEN) attribute results (vipFlag, dormantFlag, sizeBand, slaTier,
+  accountSegment; 12 triples) are never written. The UI still reports
+  "OK 16 triples appended to graph". NodeBusinessRuleService uses
+  `writable_triples` and is not affected.
+- F2 (defect): IRI namespace mismatch. OntologyGenerator declares data
+  properties as `base#prop`; the build writes predicates as `base/prop`
+  (TwinMapping._normalize_base_uri). A SPARQL CONSTRUCT written against the
+  ontology namespace matches no rows and reports status "ok" with 0 inferred.
+- F3 (unverified): `/dtwin/sync/stats?refresh=true` returned total 78 right
+  after the UI confirmed 16 triples appended (an earlier run showed 94 for the
+  same step). Its own `inferred_triples` disagreed with total - asserted
+  (16 vs 0). Cause not yet identified.
+- Publish works: Published total 106, inferred 28, per-rule counts equal the
+  rule engine output (Simple 3/1/3/3/2, Complex 4/3/3/3/3).
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+- artifacts/scenarios/scenario_07_business_rules_report.md (generated by the run)
+
+Test results:
+- `uv run --frozen ruff check` on the scenario file: all checks passed
+- `uv run --frozen ruff format` on the scenario file: formatted
+- `uv run --frozen pytest --collect-only -q` on the scenario file: 1 test collected
+- Live run: `ONTOBRICKS_SCENARIO_LIVE=1 uv run --frozen pytest
+  tests/e2e/scenarios/test_scenario_07_business_rules_publish.py -m scenario`:
+  FAILED at the Preparation parity check (F1 + F3), with Initial 78 asserted,
+  Published 106 total / 28 inferred. Expected failure until F1 is fixed.
+
+================================================================================
 ## Scenario 7 — F1 fix: Materialise writes set-attribute triples to the graph
 ================================================================================
 
@@ -51,7 +156,6 @@ Test results:
   Initial 78 (asserted 78, inferred 0) -> Materialise "OK 28 triples appended to graph"
   -> Preparation 106 (inferred 28) -> Published 106 (inferred 28). Exact match.
   Per rule: Simple 3/1/3/3/2 and Complex 4/3/3/3/3 in Preparation and Published.
-
 
 ================================================================================
 ## F2 fix: compiler maps ontology-namespace properties to the stored namespace
@@ -121,6 +225,31 @@ Test results:
 - `ruff check` on the changed files: no new findings versus HEAD (existing
   import-order and UP findings in the pre-existing files are unchanged).
 
+================================================================================
+## Docs: tests/README.md updated for scenario 7 and the F2 compiler fix
+================================================================================
+
+Context:
+tests/README.md did not list scenario 7 and still had stale counts and
+descriptions for the reasoning tests changed by the F1/F2 fixes.
+
+Changes:
+1. `tests/README.md`
+   - Test file total: 817 -> 818.
+   - Live scenario table and inventory: added `test_scenario_07_business_rules_publish.py`.
+   - `e2e/scenarios` count: 9 -> 10 (directory summary and inventory heading).
+   - `units/reasoning` descriptions: `test_rule_iris.py` and
+     `test_sparql_construct_compiler.py` describe the explicit ontology-namespace
+     fix; `units/dtwin` `test_twin_build_prepare.py` notes that literal attribute
+     triples go to the graph, not Delta.
+
+Modified files:
+- tests/README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- Docs-only change; no code or test changes. Counts checked against the tree
+  (818 `test_*.py` files, 10 scenario files, 14 reasoning files).
 
 ================================================================================
 ## Scenarios: default to the shared `example_customer` dataset via `.env`
@@ -173,7 +302,6 @@ Test results:
 - `uv run --frozen pytest -q -m "not scenario"`: 14096 passed, 336 skipped,
   10 deselected, 0 failed.
 
-
 ================================================================================
 ## Domain review: remove "Open General" button from the Workflow tab
 ================================================================================
@@ -196,7 +324,6 @@ Modified files:
 Test results:
 - `uv run --frozen pytest -q -m "not scenario"`: 14096 passed, 336 skipped,
   10 deselected, 0 failed.
-
 
 ================================================================================
 ## Prepare page: remove backend brand logo from title, keep Prepare icon
@@ -235,7 +362,6 @@ Test results:
 - Full suite (`uv run --frozen pytest -q -m "not scenario"`): 14095 passed,
   336 skipped, 10 deselected, 1 failed before the test update above (now passing).
 
-
 ================================================================================
 ## Scenario 1: wait for AutoAssignModule._preparing before calling start()
 ================================================================================
@@ -267,7 +393,6 @@ Test results:
     generator schema rejection (`output must contain a 'axioms' list` in
     `src/agents/agent_owl_generator/schemas.py:564`), which skipped chained
     scenarios 2, 3, and validation.
-
 
 ================================================================================
 Disable Playground links and routes when context is not prepared
@@ -319,6 +444,7 @@ Modified files:
 Test results:
 - `uv run --frozen pytest -q tests/units/architecture/test_size_budget.py tests/units/front/test_unprepared_playground_gate.py tests/units/front/test_no_backend_ui.py tests/units/front/test_runs_page.py tests/units/front/test_unloaded_workspace_redirect.py tests/units/api/test_ui_rendering.py`: 231 passed.
 - `uv run --frozen pytest -q -m "not scenario"`: 14,116 passed, 336 skipped, 1 unrelated failure (`test_status_without_domain` due to expired local Databricks access token).
+
 
 
 ================================================================================
