@@ -181,7 +181,9 @@ class TestInferredMaterialize:
         with pytest.raises(ValidationError, match="no inferred triples"):
             _materialize(triples=())
 
-    def test_graph_write_receives_only_uri_triples_with_provenance(self):
+    def test_graph_write_receives_uri_and_literal_triples_with_provenance(self):
+        # Set-attribute consequents (literal objects) must reach the graph too,
+        # otherwise Materialise silently drops the Simple (IF-THEN) attributes.
         result, cls, svc, get_store, _gc, store, _c = _materialize(do_delta=False)
 
         assert result == {
@@ -192,7 +194,8 @@ class TestInferredMaterialize:
         assert cls.call_args.args[1] is store
         rr = svc.materialize_result.call_args.args[0]
         assert [(t.subject, t.predicate, t.object, t.provenance) for t in rr.inferred_triples] == [
-            ("http://ex.org/s1", "http://ex.org/p", "http://ex.org/o1", "if_then:rule1")
+            ("http://ex.org/s1", "http://ex.org/p", "http://ex.org/o1", "if_then:rule1"),
+            ("http://ex.org/s2", "http://ex.org/p", "42", ""),
         ]
 
     def test_graph_write_opens_the_store_on_the_build_warehouse(self):
@@ -296,11 +299,17 @@ class TestInferredMaterialize:
             )
         assert result["materialize_graph_error"] == "Materialise to graph failed"
 
-    def test_only_literal_triples_writes_nothing(self):
-        result, cls, svc, get_store, get_client, *_ = _materialize(triples=(_LITERAL,))
-        get_store.assert_not_called()
+    def test_literal_only_triples_go_to_graph_not_delta(self):
+        # The Delta export stays URI-only: with no URI triples it is skipped.
+        result, cls, svc, _gs, get_client, *_ = _materialize(triples=(_LITERAL,))
         get_client.assert_not_called()
-        assert result == {"success": True}
+        cls.materialize_to_delta.assert_not_called()
+        rr = svc.materialize_result.call_args.args[0]
+        assert [(t.subject, t.object) for t in rr.inferred_triples] == [
+            ("http://ex.org/s2", "42")
+        ]
+        assert result["materialize_graph_count"] == 1
+        assert "materialize_count" not in result
 
 
 # ---------------------------------------------------------------------------

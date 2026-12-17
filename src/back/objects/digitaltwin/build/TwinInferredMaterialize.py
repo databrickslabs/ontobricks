@@ -110,6 +110,9 @@ class TwinInferredMaterialize:
             raise ValidationError("There are no inferred triples to materialise")
 
         uri_triples = TwinInferredMaterialize.uri_triples(raw_triples)
+        # The graph store also takes set-attribute consequents (literal objects);
+        # the Delta export stays URI-only.
+        graph_triples = TwinInferredMaterialize.writable_triples(raw_triples)
         domain.ensure_generated_content()
         domain_snap = DomainSnapshot(domain)
         if do_delta:
@@ -132,7 +135,7 @@ class TwinInferredMaterialize:
                 result["materialize_error"] = "Materialise to Delta failed"
                 result["materialize_table"] = mat_table
 
-        if do_graph and (uri_triples or raw_removed):
+        if do_graph and (graph_triples or raw_removed):
             try:
                 store = get_store(domain_snap, settings, for_write=True)
                 if store is None:
@@ -146,7 +149,7 @@ class TwinInferredMaterialize:
                             object=t.get("object", ""),
                             provenance=t.get("provenance", ""),
                         )
-                        for t in uri_triples
+                        for t in graph_triples
                     ]
                     count, hidden = svc.materialize_result(
                         ReasoningResult(

@@ -520,7 +520,7 @@ The scenario suite is an ordered, opt-in (`-m scenario`, `ONTOBRICKS_SCENARIO_LI
 - `test_triplestore_factory.py` — Tests for the merged graph DB factory (auto-resolve + view paths).
 - `test_twin_analytics.py` — TwinAnalytics: community detection payload, job-metrics wiring through the Build warehouse, metric series read-back, interpretation and KG indicator.
 - `test_twin_background_tasks.py` — TwinBackgroundTasks: TaskManager progress / completion / failure contracts for build, adjacency refresh, data quality, graph metrics and inference.
-- `test_twin_build_prepare.py` — TwinLakehouseBuild session preparation, inferred-triple materialisation (Delta + graph) and Knowledge Graph stats assembly.
+- `test_twin_build_prepare.py` — TwinLakehouseBuild session preparation, inferred-triple materialisation (Delta + graph; literal attribute triples go to the graph, not Delta) and Knowledge Graph stats assembly.
 - `test_twin_inferred_materialize_removals.py` — Materialise applies a removal-only run and reports how many triples it hid.
 - `test_twin_mapping.py` — TwinMapping: SELECT column extraction, VIEW error diagnosis, entity / relationship mapping augmentation from config, and SPARQL-on-Spark.
 - `test_twin_sandbox_sparql.py` — SPARQL over a ready simulation sandbox snapshot.

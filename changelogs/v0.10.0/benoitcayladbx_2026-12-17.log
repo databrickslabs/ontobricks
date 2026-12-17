@@ -1,4 +1,59 @@
 ================================================================================
+## Scenario 7 — F1 fix: Materialise writes set-attribute triples to the graph
+================================================================================
+
+Context:
+Finding F1 from the first live run of scenario 7: the batch Materialise
+(graph target) used `TwinInferredMaterialize.uri_triples`, which dropped the
+literal-object consequents of the Simple (IF-THEN) rules. The UI reported
+"OK 16 triples appended to graph" while the 12 attribute triples were lost.
+The batch path now writes the same triples as the node-level business-rule
+path (`writable_triples`). The Delta export stays URI-only.
+
+Changes:
+1. `src/back/objects/digitaltwin/build/TwinInferredMaterialize.py`
+   - `run()`: new `graph_triples = writable_triples(raw_triples)`; the graph
+     write and its guard use `graph_triples` instead of `uri_triples`.
+     The Delta branch still uses `uri_triples`.
+2. `tests/units/dtwin/test_twin_build_prepare.py`
+   - `test_graph_write_receives_only_uri_triples_with_provenance` renamed to
+     `test_graph_write_receives_uri_and_literal_triples_with_provenance`; the
+     graph write now expects both the URI and the literal triple.
+   - `test_only_literal_triples_writes_nothing` replaced by
+     `test_literal_only_triples_go_to_graph_not_delta`: literal triples reach the
+     graph, the Delta export is skipped.
+
+Design note (for review):
+The previous batch behaviour was deliberate (see the `uri_triples` docstring:
+"the batch Delta/graph materialise UI only writes object-property edges"). That
+design silently discarded the Simple (IF-THEN) attributes. This change reverses
+it for the graph target only. Known follow-up: the batch path has no replace
+semantics for literal attributes (the node-level path does, via
+`NodeBusinessRuleService._replace_literal_attributes`). Re-running Materialise
+after changing an attribute value can leave the previous literal in place.
+
+F2 (namespace mismatch) was left open in this section; it is resolved in the
+"F2 fix: compiler maps ontology-namespace properties to the stored namespace"
+section below. The build namespace is unchanged.
+
+Modified files:
+- src/back/objects/digitaltwin/build/TwinInferredMaterialize.py
+- tests/units/dtwin/test_twin_build_prepare.py
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py (B012 fix;
+  ONTOBRICKS_SCENARIO7_KEEP_TABLES stays opt-in)
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/dtwin/test_twin_build_prepare.py tests/units/dtwin/test_twin_inferred_materialize_removals.py`: 45 passed
+- `uv run --frozen pytest -q -m "not scenario"`: 14095 passed, 336 skipped, 10 deselected, 0 failed
+  (the passed/skipped totals differ from the 14100/337 baseline of the earlier run; not investigated)
+- Live `ONTOBRICKS_SCENARIO_LIVE=1 uv run --frozen pytest tests/e2e/scenarios/test_scenario_07_business_rules_publish.py -m scenario`: 1 passed.
+  Initial 78 (asserted 78, inferred 0) -> Materialise "OK 28 triples appended to graph"
+  -> Preparation 106 (inferred 28) -> Published 106 (inferred 28). Exact match.
+  Per rule: Simple 3/1/3/3/2 and Complex 4/3/3/3/3 in Preparation and Published.
+
+
+================================================================================
 ## F2 fix: compiler maps ontology-namespace properties to the stored namespace
 ================================================================================
 
