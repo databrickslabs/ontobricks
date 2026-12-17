@@ -13,6 +13,7 @@ Routes (mounted at ``/graphql`` on the main app and at the external prefix from 
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from graphql import GraphQLError
 from pydantic import BaseModel, Field
 from html import escape
 import json
@@ -56,12 +57,24 @@ def assert_public_graph_read(request, domain, settings) -> None:
 
 
 def _graphql_safe_error_message(exc: BaseException) -> str:
-    """Return a client-safe GraphQL error message (no raw exception strings)."""
-    if isinstance(exc, OntoBricksError):
+    """Return a client-safe GraphQL error message (no raw exception strings).
+
+    Shown as is: ``OntoBricksError`` messages, and errors graphql-core raised
+    itself (validation, syntax, variable coercion). The latter name the
+    offending field and the closest valid one, which a client needs to correct
+    its query. Anything else (resolver or database exceptions) stays masked.
+
+    The split is by root cause, not by message text. A resolver must therefore
+    raise ``OntoBricksError`` for anything a client may read: a ``GraphQLError``
+    raised from a resolver would pass through unmasked.
+    """
+    root = exc
+    while isinstance(root, GraphQLError) and root.original_error is not None:
+        root = root.original_error
+    if isinstance(root, OntoBricksError):
+        return root.message
+    if isinstance(root, GraphQLError):
         return exc.message
-    original = getattr(exc, "original_error", None)
-    if isinstance(original, OntoBricksError):
-        return original.message
     return "The query could not be executed."
 
 
