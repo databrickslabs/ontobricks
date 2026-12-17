@@ -124,6 +124,14 @@ def test_purge_waits_for_its_background_task():
     assert "task.result" in js
 
 
+def test_purge_shows_spinner_while_busy():
+    js = _read("src/front/static/query/js/query-purge-inferences.js")
+    assert "spinner-border spinner-border-sm" in js
+    assert "ob-dbx-menu-toggle" in js
+    assert "aria-busy" in js
+    assert "obOriginalHtml" in js
+
+
 def test_publication_rules_modal_and_ontology_toggles_removed():
     review_html = _read("src/front/templates/partials/domain/_domain_review.html")
     domain_html = _read("src/front/templates/domain.html")

@@ -15,7 +15,7 @@ const InferencePurgeModule = {
             return;
         }
 
-        this._setBusy(true);
+        this._setBusy(true, 'Loading overrides…');
         try {
             const status = await this._loadStatus();
             if (!status.purge_supported) {
@@ -41,6 +41,7 @@ const InferencePurgeModule = {
             });
             if (!confirmed) return;
 
+            this._setBusy(true, 'Purging overrides…');
             const response = await fetch('/dtwin/reasoning/inferred', {
                 method: 'DELETE',
                 credentials: 'include',
@@ -90,10 +91,53 @@ const InferencePurgeModule = {
             });
     },
 
-    _setBusy(busy) {
+    _setBusy(busy, label = 'Purging overrides…') {
         this.busy = busy;
+        const spinnerHtml = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
         document.querySelectorAll('.js-purge-inferences-btn').forEach((button) => {
             button.disabled = busy;
+            if (busy) {
+                button.setAttribute('aria-busy', 'true');
+                if (button.dataset.obOriginalHtml === undefined) {
+                    button.dataset.obOriginalHtml = button.innerHTML;
+                }
+                if (button.classList.contains('dropdown-item')) {
+                    const iconEl = button.querySelector('.ob-dbx-menu-icon');
+                    const labelEl = button.querySelector('.ob-dbx-menu-label');
+                    if (iconEl) iconEl.innerHTML = spinnerHtml;
+                    if (labelEl) labelEl.textContent = label;
+                    const toggle = button.closest('.dropdown')?.querySelector('.ob-dbx-menu-toggle');
+                    if (toggle) {
+                        if (toggle.dataset.obOriginalHtml === undefined) {
+                            toggle.dataset.obOriginalHtml = toggle.innerHTML;
+                            toggle.dataset.obOriginalTitle = toggle.title || '';
+                        }
+                        toggle.disabled = true;
+                        toggle.setAttribute('aria-busy', 'true');
+                        toggle.title = label;
+                        toggle.innerHTML = spinnerHtml;
+                    }
+                } else {
+                    button.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>${this._escapeHtml(label)}`;
+                }
+            } else {
+                button.removeAttribute('aria-busy');
+                if (button.dataset.obOriginalHtml !== undefined) {
+                    button.innerHTML = button.dataset.obOriginalHtml;
+                    delete button.dataset.obOriginalHtml;
+                }
+                const toggle = button.closest('.dropdown')?.querySelector('.ob-dbx-menu-toggle');
+                if (toggle && toggle.dataset.obOriginalHtml !== undefined) {
+                    toggle.disabled = false;
+                    toggle.removeAttribute('aria-busy');
+                    toggle.innerHTML = toggle.dataset.obOriginalHtml;
+                    delete toggle.dataset.obOriginalHtml;
+                    if (toggle.dataset.obOriginalTitle !== undefined) {
+                        toggle.title = toggle.dataset.obOriginalTitle;
+                        delete toggle.dataset.obOriginalTitle;
+                    }
+                }
+            }
         });
     },
 

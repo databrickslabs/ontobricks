@@ -904,3 +904,58 @@ Modified files:
 
 Test results:
 - `uv run --frozen pytest -q tests/units/dtwin/test_digitaltwin_api.py tests/units/graphdb/test_graphdb_adjacency_contract.py tests/units/core/test_lakebase_flat_store.py`: 143 passed.
+
+================================================================================
+## UI: show loading spinner during Purge overrides
+================================================================================
+
+Context:
+Triggering "Purge overrides" from the Prepare header kebab menu closed the
+dropdown and showed no visible loading indicator while fetching the override
+count or waiting for the background purge task (`waitForTask`) to finish.
+
+Changes:
+1. `src/front/static/query/js/query-purge-inferences.js`
+   - Updated `InferencePurgeModule._setBusy(busy, label)` to swap the kebab
+     toggle icon (`.ob-dbx-menu-toggle`) and `.js-purge-inferences-btn`
+     icon/content with the shared `.spinner-border.spinner-border-sm` brand
+     spinner, set `aria-busy="true"`, disable the toggle while busy, and
+     restore the original markup and title in `finally`.
+   - Passed explicit status labels (`Loading overrides…` and
+     `Purging overrides…`) during status fetch and background purge execution.
+2. `tests/units/front/test_purge_inferences_ui.py`
+   - Added `test_purge_shows_spinner_while_busy` covering the spinner markup,
+     kebab toggle targeting, `aria-busy`, and restore contract.
+
+Modified files:
+- src/front/static/query/js/query-purge-inferences.js
+- tests/units/front/test_purge_inferences_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14184 passed, 336 skipped, 10 deselected.
+
+================================================================================
+## Explorer: reload full graph after running an entity business rule
+================================================================================
+
+Context:
+When executing an entity business rule in Graph Explorer without an active
+filter expansion (`_graphFilterActive === false`), `_brRefreshGraph` fell back
+to `SigmaGraph.expandHop(entityUri, 1)` instead of reloading the triple store.
+`expandHop` only appends unseen neighbor triples and does not replace updated
+literal attributes or re-render when no new neighbor edge is added.
+
+Changes:
+1. `src/front/static/query/js/query-business-rules.js`
+   - Updated `_brRefreshGraph(entityUri)` to fall back to
+     `loadTripleStore({ silent: true, navigate: false })` (matching
+     `query-reasoning.js`) when `SigmaGraph.refreshCurrentExpansion()` returns
+     `false`, before falling back to `expandHop`.
+
+Modified files:
+- src/front/static/query/js/query-business-rules.js
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/front/test_entity_business_rules_ui.py`: 8 passed.
