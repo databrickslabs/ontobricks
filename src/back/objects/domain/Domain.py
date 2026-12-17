@@ -289,11 +289,10 @@ class Domain:
         return self._settings
 
     def get_domain_info(self) -> Dict[str, Any]:
-        """Get current project information.
-
-        Returns:
-            dict: Project info with stats
-        """
+        """Get current project information."""
+        from back.objects.digitaltwin.cache.TwinStoreCache import (
+            is_context_prepared,
+        )
         delta = self._s.delta
 
         _version = getattr(self._s, "current_version", "1") or "1"
@@ -328,6 +327,7 @@ class Domain:
             "review_quorum": self._s.info.get("review_quorum", 1),
             "mcp_policy": coerce_mcp_policy(self._s.info.get("mcp_policy")),
             **self._graph_settings_info(),
+            "is_prepared": is_context_prepared(self._s),
             "view_table": view_table,
             "graph_name": graph_name,
         }

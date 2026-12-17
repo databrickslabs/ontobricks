@@ -38,13 +38,34 @@ _WORKSPACE_PAGE_PREFIXES = (
 )
 
 
-def ensure_loaded_domain(client) -> None:
-    """Give the test session a named domain so workspace HTML pages render."""
-    if getattr(client, "_ob_workspace_domain_seeded", False):
+def _stamp_session_last_build(client, value: str) -> None:
+    """Set ``domain.last_build`` in the active FileSessionMiddleware session."""
+    from back.objects.session.FileSessionMiddleware import FileSessionMiddleware
+
+    sid = next(iter(client.cookies.values()), None)
+    if not sid:
         return
-    resp = client.post("/domain/info", json={"name": "TestDomain"})
-    assert resp.status_code == 200, resp.text
-    client._ob_workspace_domain_seeded = True
+    mw = getattr(client.app, "middleware_stack", None)
+    while mw is not None:
+        if isinstance(mw, FileSessionMiddleware):
+            data = mw._load_session(sid)
+            data.setdefault("domain_data", {}).setdefault("domain", {})[
+                "last_build"
+            ] = value
+            mw._save_session(sid, data)
+            return
+        mw = getattr(mw, "app", None)
+
+
+def ensure_loaded_domain(client, *, prepared: bool = True) -> None:
+    """Give the test session a named domain so workspace HTML pages render."""
+    if not getattr(client, "_ob_workspace_domain_seeded", False):
+        resp = client.post("/domain/info", json={"name": "TestDomain"})
+        assert resp.status_code == 200, resp.text
+        client._ob_workspace_domain_seeded = True
+    _stamp_session_last_build(
+        client, "2026-12-17T00:00:00+00:00" if prepared else ""
+    )
 
 
 def _is_workspace_page(path: str) -> bool:

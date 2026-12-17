@@ -38,6 +38,32 @@ def _digital_twin():
 _READ_BACKEND_KEY = "_read_backend"
 
 
+def is_context_prepared(domain_session) -> bool:
+    """Return True when the context's Knowledge Graph has been prepared.
+
+    Zero-I/O check:
+    1. Graphless ("No Backend") contexts are never prepared.
+    2. If a fresh triplestore ``status`` cache entry exists with a definitive
+       ``has_data`` boolean, trust it (reflects post-drop or live probes).
+    3. Otherwise fall back to ``domain.last_build`` (stamped on build,
+       cleared on new/reset/clone/rename).
+    """
+    from back.core.graphdb.GraphDBFactory import is_graphless_backend
+
+    info = getattr(domain_session, "info", None) or {}
+    if is_graphless_backend(info.get("graph_backend")):
+        return False
+    try:
+        cached = TwinStoreCache(domain_session).get_ts_cache("status")
+        if isinstance(cached, dict) and cached.get("has_data") is not None:
+            return bool(cached.get("has_data"))
+    except Exception:
+        pass
+    return bool(
+        getattr(domain_session, "last_build", "") or info.get("last_build")
+    )
+
+
 class TwinStoreCache:
     """Per-section TTL cache plus Original Graph / Lakebase / Neo4j existence probes."""
 

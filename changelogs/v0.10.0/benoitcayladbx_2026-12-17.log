@@ -185,6 +185,58 @@ Test results:
 
 
 ================================================================================
+Disable Playground links and routes when context is not prepared
+================================================================================
+
+Context:
+When a context has not been prepared (no graph built yet), Playground links and
+routes (app switcher, Workspace Map modal, sidebar menus, `/dtwin/` Playground
+sections, and `/intelligence/` routes) remained clickable and accessible.
+
+Changes:
+1. `src/back/objects/digitaltwin/cache/TwinStoreCache.py`
+   - Added zero-I/O helper `is_context_prepared(domain_session)` checking
+     graphless backend, fresh cached triplestore `status.has_data`, and
+     `domain.last_build`.
+2. `src/back/objects/domain/Domain.py`
+   - Exposed `info.is_prepared` in `Domain.get_domain_info()` (served via
+     `/navbar/state`).
+3. `src/front/routes/dtwin.py` & `src/front/routes/intelligence.py`
+   - Added server-side route guards redirecting unprepared contexts to
+     `/dtwin/?section=sync&tab=build` (303), while keeping `section=sync`
+     (Prepare) accessible.
+4. `src/front/static/global/js/navbar.js` & `src/front/static/query/js/query-sync.js`
+   - Extended `updateMenusForGraphBackend(backend, isPrepared)` to disable
+     `.nav-requires-graph` (app switcher + Workspace Map Playground items) and
+     `.sidebar-requires-graph` when the context is not prepared, with an
+     explanatory tooltip.
+   - Exposed `window.updateMenusForPreparedStatus` and wired `query-sync.js`
+     to sync navbar Playground links as soon as triplestore status settles.
+5. `src/front/static/global/css/components.css`
+   - Added `.ob-workspace-map-item.nav-disabled` visual disabled styling.
+6. `tests/units/front/test_unprepared_playground_gate.py` & `tests/units/api/test_ui_rendering.py`
+   - Added 21 unit tests covering `is_context_prepared`, `/navbar/state`,
+     route redirects, and frontend/CSS contracts; updated `ensure_loaded_domain`
+     to support `prepared=True/False`.
+
+Modified files:
+- src/back/objects/digitaltwin/cache/TwinStoreCache.py
+- src/back/objects/domain/Domain.py
+- src/front/routes/dtwin.py
+- src/front/routes/intelligence.py
+- src/front/static/global/js/navbar.js
+- src/front/static/query/js/query-sync.js
+- src/front/static/global/css/components.css
+- tests/units/api/test_ui_rendering.py
+- tests/units/front/test_unprepared_playground_gate.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/architecture/test_size_budget.py tests/units/front/test_unprepared_playground_gate.py tests/units/front/test_no_backend_ui.py tests/units/front/test_runs_page.py tests/units/front/test_unloaded_workspace_redirect.py tests/units/api/test_ui_rendering.py`: 231 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 14,116 passed, 336 skipped, 1 unrelated failure (`test_status_without_domain` due to expired local Databricks access token).
+
+
+================================================================================
 ## OWL generator: treat a missing or null `axioms` field as an empty list
 ================================================================================
 

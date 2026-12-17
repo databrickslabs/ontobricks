@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from back.core.graphdb.GraphDBFactory import is_graphless_backend
 from back.objects.digitaltwin import DigitalTwin
+from back.objects.digitaltwin.cache.TwinStoreCache import is_context_prepared
 from back.objects.session import SessionManager, get_domain, get_session_manager
 from back.objects.intelligence import Simulation
 from front.fastapi.dependencies import (
@@ -34,6 +35,8 @@ async def intelligence_page(
         return redirect
     if is_graphless_backend((domain_session.info or {}).get("graph_backend")):
         return RedirectResponse("/domain/?section=home", status_code=303)
+    if not is_context_prepared(domain_session):
+        return RedirectResponse("/dtwin/?section=sync&tab=build", status_code=303)
     # Playground Home lives on /dtwin/?section=home so both halves share one landing.
     section = (request.query_params.get("section") or "").strip()
     if not section or section == "home":

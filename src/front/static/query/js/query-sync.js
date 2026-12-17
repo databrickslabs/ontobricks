@@ -876,6 +876,10 @@ function updateDataMenus() {
         }
     });
 
+    if (typeof window.updateMenusForPreparedStatus === 'function' && !tripleStoreStatusPending) {
+        window.updateMenusForPreparedStatus(tripleStoreHasData);
+    }
+
     updateKgReadyIndicators();
     _updateSyncAdjacencyActionState();
 }

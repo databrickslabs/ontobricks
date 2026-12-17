@@ -13,6 +13,7 @@ from back.objects.session import SessionManager, get_session_manager, get_domain
 from back.core.graphdb.GraphDBFactory import GraphDBFactory, is_graphless_backend
 from back.core.helpers import effective_view_table
 from back.objects.digitaltwin import DigitalTwin
+from back.objects.digitaltwin.cache.TwinStoreCache import is_context_prepared
 from shared.config.settings import Settings, get_settings
 
 router = APIRouter(prefix="/dtwin", tags=["Query"])
@@ -60,6 +61,11 @@ async def query_page(
     legacy_target = legacy_prepare_url(request.query_params)
     if legacy_target:
         return RedirectResponse(legacy_target, status_code=303)
+    if (
+        request.query_params.get("section") != "sync"
+        and not is_context_prepared(domain_session)
+    ):
+        return RedirectResponse("/dtwin/?section=sync&tab=build", status_code=303)
 
     ont = domain_session.ontology or {}
     props = ont.get("properties", [])

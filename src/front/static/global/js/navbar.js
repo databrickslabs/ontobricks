@@ -457,19 +457,32 @@ function applyDomainInfo(data) {
     updateMenusForDomainStatus(hasDomain);
 
     // Ontology-only ("No Backend") domains have no graph, so Graph (incl. Mapping) and
-    // Knowledge Graph are disabled entirely.
-    updateMenusForGraphBackend(hasDomain ? (data.info && data.info.graph_backend) : null);
+    // Knowledge Graph / Playground are disabled when graphless or unprepared.
+    const isPrepared = hasDomain ? Boolean(data.info && data.info.is_prepared) : false;
+    updateMenusForGraphBackend(
+        hasDomain ? (data.info && data.info.graph_backend) : null,
+        isPrepared
+    );
 }
 
+let _lastGraphBackend = null;
+
 /**
- * Disable Graph (incl. Mapping) + Intelligence navigation for "No Backend" domains.
+ * Disable Playground navigation for "No Backend" (ontology-only) contexts
+ * or when the context has not been prepared yet.
  * @param {string|null} backend - The per-domain graph backend, or null.
+ * @param {boolean} [isPrepared=true] - Whether the context has been prepared.
  */
-function updateMenusForGraphBackend(backend) {
+function updateMenusForGraphBackend(backend, isPrepared = true) {
+    _lastGraphBackend = backend;
     const graphless = backend === 'none';
-    const title = 'Not available for a No Backend (ontology-only) context';
+    const unprepared = !graphless && !isPrepared;
+    const disabled = graphless || unprepared;
+    const title = graphless
+        ? 'Not available for a No Backend (ontology-only) context'
+        : 'Prepare the context first to access Playground features';
     document.querySelectorAll('.nav-requires-graph').forEach(link => {
-        if (graphless) {
+        if (disabled) {
             link.classList.add('nav-disabled');
             link.setAttribute('aria-disabled', 'true');
             link.style.pointerEvents = 'none';
@@ -482,17 +495,23 @@ function updateMenusForGraphBackend(backend) {
         }
     });
     document.querySelectorAll('.sidebar-requires-graph').forEach(link => {
-        if (graphless) {
+        if (disabled) {
             link.classList.add('sidebar-disabled', 'disabled');
+            link.setAttribute('aria-disabled', 'true');
             link.style.pointerEvents = 'none';
             link.setAttribute('title', title);
         } else {
             link.classList.remove('sidebar-disabled', 'disabled');
+            link.removeAttribute('aria-disabled');
             link.style.pointerEvents = '';
             link.removeAttribute('title');
         }
     });
 }
+
+window.updateMenusForPreparedStatus = function (isPrepared) {
+    updateMenusForGraphBackend(_lastGraphBackend, Boolean(isPrepared));
+};
 
 /**
  * Legacy helper: load domain name by fetching the consolidated state.
