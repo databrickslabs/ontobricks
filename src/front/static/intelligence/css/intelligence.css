@@ -1715,6 +1715,11 @@ a.sim-uri-link:focus-visible {
     pointer-events: none;
 }
 
+.intel-experimental-badge {
+    font-size: 0.6875rem;
+    font-weight: 600;
+}
+
 .pat-saved-card:focus-visible {
     outline: none;
     box-shadow: var(--db-focus-ring, 0 0 0 0.2rem rgba(115, 115, 115, 0.35));
