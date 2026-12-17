@@ -103,21 +103,20 @@ class TestGraphPages:
     SYNC_CSS = REPO_ROOT / "src/front/static/query/css/query-sync.css"
     INFO_HTML = INFO_HTML
 
-    def test_build_header_uses_configuration_backend_brand_icon(self):
+    def test_build_header_uses_prepare_icon(self):
         html = _read(self.BUILD_HTML)
-        assert 'id="buildBackendIcon"' in html
-        assert "ob-brand-icon" in html
-        assert "ob-icon-postgresql" in html
-        assert "build-backend-logo" in html
+        assert '<h4 class="mb-1"><i class="bi bi-hammer me-2"></i>Prepare</h4>' in html
+        assert 'id="buildBackendIcon"' not in html
+        assert "build-backend-logo" not in html
         info = _read(self.INFO_HTML)
         assert "ob-icon-postgresql" in info
         assert "ob-icon-lakehouse" in info
         assert "ob-icon-neo4j" in info
         js = _read(self.SYNC_JS)
-        assert "buildBackendIcon" in js
+        assert "buildBackendIcon" not in js
         assert "_setBackendBrandIcon" in js
         css = _read(self.SYNC_CSS)
-        assert ".build-backend-logo" in css
+        assert ".build-backend-logo" not in css
 
     def test_overview_lists_cache_companions_and_intelligence(self):
         html = _read(self.INSIGHTS_HTML)

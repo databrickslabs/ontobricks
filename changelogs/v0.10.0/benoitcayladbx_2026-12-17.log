@@ -123,6 +123,44 @@ Test results:
 
 
 ================================================================================
+## Prepare page: remove backend brand logo from title, keep Prepare icon
+================================================================================
+
+Context:
+The Prepare page (/dtwin/?section=sync&tab=build) rendered a large backend brand
+icon (#buildBackendLogo / #buildBackendIcon) next to the page title. Removed it
+so the header uses the Prepare icon (`bi-hammer`) in the title, consistent with
+the other pages.
+
+Changes:
+1. `src/front/templates/partials/dtwin/_query_build.html`
+   - Removed `#buildBackendLogo` / `#buildBackendIcon` and its flex wrapper from
+     the section header, leaving `<h4 class="mb-1"><i class="bi bi-hammer me-2"></i>Prepare</h4>`.
+2. `src/front/static/query/css/query-sync.css`
+   - Removed the unused `#sync-section .build-backend-logo` CSS rules.
+3. `src/front/static/query/js/query-databricks-build.js`,
+   `src/front/static/query/js/query-sync.js`
+   - Removed the dead `_setBackendBrandIcon(document.getElementById('buildBackendIcon'), ...)`
+     calls.
+4. `tests/units/front/test_search_cache_ui.py`
+   - Replaced `test_build_header_uses_configuration_backend_brand_icon` with
+     `test_build_header_uses_prepare_icon`.
+
+Modified files:
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/static/query/css/query-sync.css
+- src/front/static/query/js/query-databricks-build.js
+- src/front/static/query/js/query-sync.js
+- tests/units/front/test_search_cache_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/front/test_search_cache_ui.py`: 16 passed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 14095 passed,
+  336 skipped, 10 deselected, 1 failed before the test update above (now passing).
+
+
+================================================================================
 ## OWL generator: treat a missing or null `axioms` field as an empty list
 ================================================================================
 

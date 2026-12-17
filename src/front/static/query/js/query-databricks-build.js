@@ -122,9 +122,6 @@ function _dbxBuildPollDelay(task) {
 
 function applyTripleStoreBackendPanels() {
     const backend = _tsxBackend();
-    if (typeof _setBackendBrandIcon === 'function') {
-        _setBackendBrandIcon(document.getElementById('buildBackendIcon'), backend);
-    }
     const lakePanel = document.getElementById('sync-lakebase-panel');
     const dbxPanel = document.getElementById('sync-databricks-panel');
     const isDbx = backend === 'databricks';
