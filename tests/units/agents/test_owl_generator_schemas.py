@@ -661,6 +661,16 @@ class TestFieldLevelDoubleEncodingTolerance:
         with pytest.raises(schemas.SchemaValidationError):
             schemas.parse_axioms_payload(payload)
 
+    def test_axioms_missing_or_null_coerces_to_empty_list(self):
+        assert schemas.parse_axioms_payload(json.dumps({"has_more": False})) == {
+            "axioms": [],
+            "has_more": False,
+        }
+        assert schemas.parse_axioms_payload(json.dumps({"axioms": None, "has_more": False})) == {
+            "axioms": [],
+            "has_more": False,
+        }
+
     def test_detection_candidate_entities_field_double_encoded_string_is_unwrapped(self):
         inner = [{"canonical_label": "Carrier"}]
         payload = json.dumps({"candidate_entities": json.dumps(inner)})

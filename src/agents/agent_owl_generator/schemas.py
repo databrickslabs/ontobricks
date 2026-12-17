@@ -674,7 +674,10 @@ def parse_axioms_payload(
     dropped so Generate never proposes multiple inheritance.
     """
     data = parse_json_object(text)
-    axioms = _require_list(data, "axioms")
+    if data.get("axioms") is None:
+        axioms: List[Dict[str, Any]] = []
+    else:
+        axioms = _require_list(data, "axioms")
     for axiom in axioms:
         _require_fields(axiom, ("kind", "subject", "object"), "axiom")
     return {

@@ -65,3 +65,29 @@ Test results:
   `p:` workaround.
 - `ruff check` on the changed files: no new findings versus HEAD (existing
   import-order and UP findings in the pre-existing files are unchanged).
+
+
+================================================================================
+## OWL generator: treat a missing or null `axioms` field as an empty list
+================================================================================
+
+Context:
+Stage-3 completion of the OWL generator aborted with "output must contain a
+'axioms' list" when the model returned a payload without `axioms` (or with
+`axioms: null`). An empty axiom list is a valid answer ("no extra axioms"), so
+the parser now coerces it instead of rejecting the whole generation.
+
+Changes:
+1. src/agents/agent_owl_generator/schemas.py
+   - `parse_axioms_payload`: a missing or `null` `axioms` field yields `[]`.
+     A present non-list value still raises `SchemaValidationError`.
+2. tests/units/agents/test_owl_generator_schemas.py
+   - Added `test_axioms_missing_or_null_coerces_to_empty_list`.
+
+Modified files:
+- src/agents/agent_owl_generator/schemas.py
+- tests/units/agents/test_owl_generator_schemas.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/agents/test_owl_generator_schemas.py`: 72 passed, 0 failed.
