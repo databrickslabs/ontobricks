@@ -95,19 +95,31 @@ def resolve_analytics_source(domain: Any, settings: Any) -> Tuple[str, str]:
     return table, ""
 
 
+def _has_virtual_entities(domain: Any) -> bool:
+    """Return True when *domain* defines at least one active virtual (reference) class."""
+    ont = getattr(domain, "ontology", None)
+    if not isinstance(ont, dict):
+        return False
+    return any(
+        isinstance(c, dict) and bool(c.get("reference")) and not c.get("excluded")
+        for c in (ont.get("classes") or [])
+    )
+
+
 @contextmanager
 def analytics_snapshot(domain: Any, settings: Any, source_table: str) -> Iterator[str]:
     """Yield a table the analytics job can scan repeatedly, cleaning up after.
 
-    In the default materialization, with no user override, ``source_table`` is
-    already a Delta table and this yields it unchanged. Under view-only
-    materialization it is a pass-through view over the R2RML gateway, and the
-    job's iterative BFS would re-run that whole query on every scan — so a
-    disposable snapshot is materialized for the run and dropped on the way out,
-    including when the run raises.
+    In the default materialization, with no user override and no virtual
+    entities, ``source_table`` is already a Delta table and this yields it
+    unchanged. Under view-only materialization it is a pass-through view over
+    the R2RML gateway, and the job's iterative BFS would re-run that whole
+    query on every scan — so a disposable snapshot is materialized for the run
+    and dropped on the way out, including when the run raises.
 
-    Once users have overridden triples, the job must score the *asserted* graph
-    (mapped triples plus user overrides, no derived triples). That graph is a
+    Once users have overridden triples or the context declares virtual
+    (reference) entities, the job must score the *asserted* graph (mapped +
+    virtual triples plus user overrides, no derived triples). That graph is a
     VIEW, so it is snapshotted the same way, in either materialization.
 
     A failure to drop is logged rather than raised: the run's result matters
@@ -120,9 +132,10 @@ def analytics_snapshot(domain: Any, settings: Any, source_table: str) -> Iterato
         GraphDBFactory.resolve_lakehouse_materialization(domain, settings) == "view"
     )
     overridden = bool(builder.has_client() and builder.has_user_overrides())
-    if overridden:
+    has_virtual = _has_virtual_entities(domain)
+    if overridden or has_virtual:
         source_table = builder.asserted_view_fqn() or source_table
-    if not (view_only or overridden):
+    if not (view_only or overridden or has_virtual):
         yield source_table
         return
 

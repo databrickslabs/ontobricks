@@ -243,6 +243,54 @@ def test_a_view_only_domain_without_a_warehouse_says_so(monkeypatch):
             pass
 
 
+def test_a_domain_with_virtual_entities_snapshots_the_asserted_view(monkeypatch):
+    """Virtual entities live in ..._virtual, which is unioned into ..._asserted."""
+    statements: list[str] = []
+    client = SimpleNamespace(
+        execute_statement=lambda sql: statements.append(sql),
+        execute_query=lambda sql: {"data": [[0]]},
+    )
+    monkeypatch.setattr(
+        "back.core.graphdb.delta.Base.create_databricks_client",
+        lambda domain, settings=None, *, for_write=False: client,
+    )
+    domain = SimpleNamespace(
+        info={"name": "Dom", **_SERVED_AS_TABLE},
+        current_version=3,
+        delta={"catalog": "cat", "schema": "sch"},
+        ontology={
+            "classes": [
+                {"name": "Customer", "uri": "http://ex/Customer", "reference": True}
+            ]
+        },
+    )
+
+    with analytics_snapshot(domain, None, "cat.sch.t_data") as table:
+        assert table == "cat.sch.triplestore_dom_V3_analytics"
+        assert "FROM cat.sch.triplestore_dom_V3_asserted" in statements[0]
+
+    assert statements[-1].startswith("DROP TABLE IF EXISTS")
+
+
+def test_excluded_virtual_entities_do_not_trigger_asserted_snapshot():
+    """An excluded reference class is not active and should not force a snapshot."""
+    domain = SimpleNamespace(
+        info={"name": "Dom", **_SERVED_AS_TABLE},
+        ontology={
+            "classes": [
+                {
+                    "name": "Customer",
+                    "uri": "http://ex/Customer",
+                    "reference": True,
+                    "excluded": True,
+                }
+            ]
+        },
+    )
+    with analytics_snapshot(domain, None, "cat.sch.t_data") as table:
+        assert table == "cat.sch.t_data"
+
+
 # ---------------------------------------------------------------------------
 # Read-back SQL, executed for real against SQLite
 # ---------------------------------------------------------------------------
