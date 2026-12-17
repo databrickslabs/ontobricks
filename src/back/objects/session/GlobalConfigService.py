@@ -773,6 +773,32 @@ class GlobalConfigService:
             host, token, registry_cfg, {"communities_enabled": bool(enabled)}
         )
 
+    def get_patterns_enabled(
+        self, host: str, token: str, registry_cfg: Dict[str, str]
+    ) -> bool:
+        """Return whether Intelligence → Patterns is on (default ``True``).
+
+        Same contract as :meth:`get_communities_enabled`: an experimental
+        feature that ships **on**, so only an explicit admin "off" hides it.
+        Unset and unparseable values mean "on".
+        """
+        parsed = _parse_bool(
+            self.load(host, token, registry_cfg).get("patterns_enabled")
+        )
+        return True if parsed is None else parsed
+
+    def set_patterns_enabled(
+        self,
+        host: str,
+        token: str,
+        registry_cfg: Dict[str, str],
+        enabled: bool,
+    ) -> Tuple[bool, str]:
+        """Persist the admin's Intelligence → Patterns on/off toggle."""
+        return self._save(
+            host, token, registry_cfg, {"patterns_enabled": bool(enabled)}
+        )
+
     def get_github_config(
         self, host: str, token: str, registry_cfg: Dict[str, str]
     ) -> Dict[str, Any]:

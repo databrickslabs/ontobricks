@@ -1080,6 +1080,26 @@
                                     <hr>
                                     <div class="mb-4">
                                         <label class="form-label fw-semibold">
+                                            Intelligence Patterns
+                                            <span class="badge bg-secondary-subtle text-secondary-emphasis border ms-2">On by default</span>
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 settings-badge-admin-note">
+                                                <i class="bi bi-shield-lock me-1"></i>Admin only &ndash; applies to all users
+                                            </span>
+                                        </label>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="patternsEnabled" disabled>
+                                            <label class="form-check-label" for="patternsEnabled">
+                                                Enable Intelligence &rarr; Discovery &rarr; Patterns (experimental)
+                                            </label>
+                                        </div>
+                                        <small class="text-muted d-block mt-1">
+                                            <i class="bi bi-info-circle"></i> Patterns discovers recurring neighbourhood structures around an anchor entity type. On by default: when you turn it off, <strong>Patterns</strong> is hidden from the Intelligence menus and starting a new detection or saving a snapshot is refused. Saved pattern snapshots remain readable and can still be deleted.
+                                        </small>
+                                        <small id="patternsEnabledNote" class="text-muted d-block mt-1"></small>
+                                    </div>
+                                    <hr>
+                                    <div class="mb-4">
+                                        <label class="form-label fw-semibold">
                                             Ontology Evaluate
                                             <span class="badge bg-secondary-subtle text-secondary-emphasis border ms-2">Off by default</span>
                                             <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 settings-badge-admin-note">

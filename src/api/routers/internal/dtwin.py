@@ -72,6 +72,7 @@ from back.core.helpers import (
     get_triplestore_sql_credentials,
     require_domain_llm,
     resolve_communities_enabled,
+    resolve_patterns_enabled,
     run_blocking,
 )
 
@@ -573,6 +574,20 @@ async def delete_current_clusters(
 # ---------------------------------------------------------------------------
 
 
+def _require_patterns_enabled(settings: Settings) -> None:
+    """Refuse new pattern work while an admin has switched the feature off.
+
+    Only the routes that start a detection or save a snapshot are gated:
+    reads and delete stay open so saved patterns remain accessible and
+    cleanable.
+    """
+    if not resolve_patterns_enabled(settings):
+        raise ValidationError(
+            "Patterns is turned off",
+            detail="An admin can turn it on in Settings → Global → Experimental features",
+        )
+
+
 @router.post("/patterns/detect")
 async def detect_patterns(
     request: Request,
@@ -585,6 +600,7 @@ async def detect_patterns(
     from back.core.task_manager import get_task_manager
 
     assert_domain_graph_read(request)
+    _require_patterns_enabled(settings)
     try:
         data = await request.json()
     except Exception:
@@ -878,6 +894,7 @@ async def save_pattern(
     from back.core.task_manager import get_task_manager
 
     assert_domain_graph_read(request)
+    _require_patterns_enabled(settings)
     try:
         data = await request.json()
     except Exception:

@@ -37,6 +37,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // although the feature is on by default, so an unread box must never be
     // saved: that would silently turn the feature off for everyone.
     let communitiesHydrated = false;
+    let patternsHydrated = false;
     // Same contract for the graph-read bounds: their inputs live in the Global
     // section but the Save handler posts them from every section, and a blank
     // input means "clear the admin override". Without the flag a failed
@@ -191,6 +192,7 @@ document.addEventListener('DOMContentLoaded', function () {
     loadAnalyticsJobEnabled();
     loadEvolutionEnabled();
     loadCommunitiesEnabled();
+    loadPatternsEnabled();
     // Preload the Delta warehouse selection + registry location so the Delta
     // panel reflects the saved SQL warehouse. Also preload graph_engine_config
     // so Neo4j / Lakebase connection forms hydrate from the registry before
@@ -796,6 +798,31 @@ document.addEventListener('DOMContentLoaded', function () {
             console.log('Could not read the Communities setting', error);
         } finally {
             if (!communitiesHydrated && note) {
+                note.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>'
+                    + 'Could not read the current setting, so it cannot be changed '
+                    + 'from this page. Reload to try again.';
+            }
+        }
+    }
+
+    async function loadPatternsEnabled() {
+        const input = document.getElementById('patternsEnabled');
+        if (!input) return;
+        const note = document.getElementById('patternsEnabledNote');
+        patternsHydrated = false;
+        input.disabled = true;
+        try {
+            const resp = await fetch('/settings/patterns-enabled', { credentials: 'same-origin' });
+            const result = await resp.json();
+            if (!result.success) return;
+            input.checked = !!result.patterns_enabled;
+            patternsHydrated = true;
+            input.disabled = false;
+            if (note) note.textContent = '';
+        } catch (error) {
+            console.log('Could not read the Patterns setting', error);
+        } finally {
+            if (!patternsHydrated && note) {
                 note.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>'
                     + 'Could not read the current setting, so it cannot be changed '
                     + 'from this page. Reload to try again.';
@@ -5182,6 +5209,22 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!r.success) errors.push('Intelligence Communities: ' + r.message);
                 else loadCommunitiesEnabled();
             } catch (e) { errors.push('Intelligence Communities: ' + e.message); }
+        }
+
+        // 3g. Save the Intelligence → Patterns toggle (same hydration guard).
+        const patternsInput = document.getElementById('patternsEnabled');
+        if (patternsInput && patternsHydrated) {
+            try {
+                const resp = await fetch('/settings/save-patterns-enabled', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ patterns_enabled: patternsInput.checked })
+                });
+                const r = await resp.json();
+                if (!r.success) errors.push('Intelligence Patterns: ' + r.message);
+                else loadPatternsEnabled();
+            } catch (e) { errors.push('Intelligence Patterns: ' + e.message); }
         }
 
         // 4. Graph DB connection config + Delta warehouse (same tab; top Save only)

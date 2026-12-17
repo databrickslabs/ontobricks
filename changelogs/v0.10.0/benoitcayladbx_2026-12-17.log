@@ -685,3 +685,101 @@ Modified files:
 Test results:
 - `uv run --frozen pytest -q -m "not scenario"`: 14,137 passed, 336 skipped,
   10 deselected, 0 failed.
+
+================================================================================
+## Graph analytics: include virtual entities in the temporary `_analytics` snapshot
+================================================================================
+
+Context:
+Running Community detection, Pattern detection, or Graph Metrics scoped to a
+virtual (reference) entity such as `Customer` returned 0 nodes / 0 anchors
+because `analytics_snapshot()` only switched from `…_data` to `…_asserted`
+(which unions `…_data` and `…_virtual`) when user overrides were present.
+
+Changes:
+1. `src/back/core/graph_analysis/metrics/JobMetrics.py`
+   - Added `_has_virtual_entities(domain)` checking for active (non-excluded)
+     `reference` classes in `domain.ontology`.
+   - Updated `analytics_snapshot()` to snapshot `builder.asserted_view_fqn()`
+     whenever `overridden or has_virtual` is true, so virtual entities'
+     `rdf:type`, `rdfs:label`, and literal attributes are included in the
+     disposable `_analytics` table scanned by Metrics, Communities, and
+     Patterns jobs.
+2. `tests/units/core/test_job_metrics.py`
+   - Added `test_a_domain_with_virtual_entities_snapshots_the_asserted_view`
+     and `test_excluded_virtual_entities_do_not_trigger_asserted_snapshot`.
+
+Modified files:
+- src/back/core/graph_analysis/metrics/JobMetrics.py
+- tests/units/core/test_job_metrics.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/core/test_job_metrics.py`: 76 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 14,139 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Settings: add Pattern detection as an Experimental feature (on by default)
+================================================================================
+
+Context:
+Community detection (`communities_enabled`) was already an admin-only
+Experimental feature toggle in Settings → Global → Experimental features
+(on by default). Added the matching toggle for Pattern detection
+(`patterns_enabled`), also on by default.
+
+Changes:
+1. `src/back/objects/session/GlobalConfigService.py`
+   - Added `get_patterns_enabled()` (default `True`) and
+     `set_patterns_enabled()`.
+2. `src/back/objects/domain/settings/WorkspaceUiSettings.py`
+   - Added `get_patterns_enabled_result()` and
+     `save_patterns_enabled_result()` (admin-only).
+3. `src/back/core/helpers/DatabricksHelpers.py` & `src/back/core/helpers/__init__.py`
+   - Added and exported `resolve_patterns_enabled(settings)` (fails open to
+     `True`).
+4. `src/api/routers/internal/settings.py`
+   - Added `GET /settings/patterns-enabled` and
+     `POST /settings/save-patterns-enabled`.
+5. `src/api/routers/internal/dtwin.py`
+   - Added `_require_patterns_enabled(settings)` and gated
+     `POST /patterns/detect` and `POST /patterns/save` (reads and deletes stay
+     open so saved pattern snapshots remain accessible and cleanable).
+6. `src/front/fastapi/dependencies.py` & `src/front/config/menu_config.json`
+   - Registered `"patterns": resolve_patterns_enabled` in `_FEATURE_RESOLVERS`
+     and added `"feature": "patterns"` to the `patterns` menu item.
+7. `src/front/templates/intelligence.html`
+   - Gated `#patterns-section`, its modals, and `intelligence-patterns.js`
+     behind `{% if feature_enabled('patterns') %}`.
+8. `src/front/templates/settings.html` & `src/front/static/config/js/settings.js`
+   - Added the `#patternsEnabled` checkbox ("On by default", admin-only) under
+     Settings → Global → Experimental features, hydrated via
+     `/settings/patterns-enabled` and saved via `/settings/save-patterns-enabled`
+     with the same hydration guard as Communities.
+9. `tests/units/settings/test_patterns_toggle.py` &
+   `tests/units/settings/test_evolution_toggle.py`
+   - Added full unit coverage for the Patterns toggle (mirroring
+     `test_communities_toggle.py`) and updated the shipped-menu gated list
+     assertion to `["evolve", "communities", "patterns"]`.
+
+Modified files:
+- src/back/objects/session/GlobalConfigService.py
+- src/back/objects/domain/settings/WorkspaceUiSettings.py
+- src/back/core/helpers/DatabricksHelpers.py
+- src/back/core/helpers/__init__.py
+- src/api/routers/internal/settings.py
+- src/api/routers/internal/dtwin.py
+- src/front/fastapi/dependencies.py
+- src/front/config/menu_config.json
+- src/front/templates/intelligence.html
+- src/front/templates/settings.html
+- src/front/static/config/js/settings.js
+- tests/units/settings/test_patterns_toggle.py
+- tests/units/settings/test_evolution_toggle.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/settings/test_evolution_toggle.py tests/units/settings/test_communities_toggle.py tests/units/settings/test_patterns_toggle.py`: passed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 14,177 passed,
+  336 skipped, 10 deselected, 0 failed.

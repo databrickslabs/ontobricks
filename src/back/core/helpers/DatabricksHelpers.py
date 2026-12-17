@@ -452,6 +452,32 @@ class DatabricksHelpers:
             return True
 
     @staticmethod
+    def resolve_patterns_enabled(settings) -> bool:
+        """Return whether Intelligence → Patterns is on (default ``True``).
+
+        Same instance-wide lookup as :meth:`resolve_communities_enabled`: the
+        feature ships **on**, so no registry configured yet, an unreachable
+        store or an unset toggle all mean "on". Only an explicit admin "off" in
+        **Settings › Global › Experimental features** hides it.
+        """
+        from back.objects.session import global_config_service
+
+        try:
+            host, token, registry_cfg = DatabricksHelpers.resolve_app_registry_context(
+                settings
+            )
+            if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
+                return True
+            return bool(
+                global_config_service.get_patterns_enabled(host, token, registry_cfg)
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort, fail open
+            logger.debug(
+                "Could not resolve the Patterns toggle, treating as on: %s", exc
+            )
+            return True
+
+    @staticmethod
     def resolve_analytics_job_name(settings) -> str:
         """Return the graph-analytics job name, or ``""`` if none can be formed.
 

@@ -1120,6 +1120,34 @@ async def save_communities_enabled(
     )
 
 
+@router.get("/patterns-enabled")
+async def get_patterns_enabled(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Get whether Intelligence → Patterns is turned on (on by default)."""
+    return await run_blocking(
+        WorkspaceUiSettings.get_patterns_enabled_result, session_mgr, settings
+    )
+
+
+@router.post("/save-patterns-enabled")
+async def save_patterns_enabled(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Save the Intelligence → Patterns toggle (admin only, global)."""
+    data = await request.json()
+    enabled = bool(data.get("patterns_enabled", True))
+    email, _display_name, user_token, _user_role, _user_domain_role = (
+        _settings_request_identity(request)
+    )
+    return WorkspaceUiSettings.save_patterns_enabled_result(
+        enabled, email, user_token, session_mgr, settings
+    )
+
+
 @router.post("/save-cloud-fetch")
 async def save_cloud_fetch(
     request: Request,

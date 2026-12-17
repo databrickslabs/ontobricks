@@ -14,7 +14,11 @@ import time as _time
 
 from typing import Optional
 
-from back.core.helpers import resolve_communities_enabled, resolve_evolution_enabled
+from back.core.helpers import (
+    resolve_communities_enabled,
+    resolve_evolution_enabled,
+    resolve_patterns_enabled,
+)
 from back.core.logging import get_logger
 from front.config import filter_menu, get_menu_by_id, get_menu_config
 from shared.config.constants import APP_VERSION
@@ -185,6 +189,7 @@ templates.env.globals["ui_branding_css_vars"] = ui_branding_css_vars
 _FEATURE_RESOLVERS = {
     "evolution": resolve_evolution_enabled,
     "communities": resolve_communities_enabled,
+    "patterns": resolve_patterns_enabled,
 }
 
 

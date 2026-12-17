@@ -736,6 +736,7 @@
                             "icon": "bi-grid-3x3-gap",
                             "default": false,
                             "requires": null,
+                            "feature": "patterns",
                             "route": "/intelligence/?section=patterns",
                             "description": "Discover recurring structures in the knowledge graph.",
                             "help_jump": "docs",

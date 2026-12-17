@@ -68,6 +68,7 @@ resolve_build_use_sea = DatabricksHelpers.resolve_build_use_sea
 resolve_analytics_job_enabled = DatabricksHelpers.resolve_analytics_job_enabled
 resolve_evolution_enabled = DatabricksHelpers.resolve_evolution_enabled
 resolve_communities_enabled = DatabricksHelpers.resolve_communities_enabled
+resolve_patterns_enabled = DatabricksHelpers.resolve_patterns_enabled
 resolve_analytics_job_name = DatabricksHelpers.resolve_analytics_job_name
 resolve_community_job_name = DatabricksHelpers.resolve_community_job_name
 resolve_pattern_job_name = DatabricksHelpers.resolve_pattern_job_name
@@ -98,6 +99,7 @@ __all__ = [
     "resolve_analytics_job_enabled",
     "resolve_evolution_enabled",
     "resolve_communities_enabled",
+    "resolve_patterns_enabled",
     "resolve_analytics_job_name",
     "resolve_community_job_name",
     "resolve_pattern_job_name",

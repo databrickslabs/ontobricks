@@ -43,6 +43,8 @@
                 {% include "partials/ontology/_ontology_cohorts.html" %}
             </div>
 
+            {% if feature_enabled('patterns') %}
+            <!-- Patterns — experimental, on by default; hide in Settings → Global -->
             <div id="patterns-section" class="sidebar-section">
                 <div id="patPatternsList" class="content-section">
                     {% include "partials/intelligence/_intel_patterns_saved.html" %}
@@ -54,6 +56,7 @@
             {# Detect / members modals live outside the details pane so they work from list or details. #}
             {% include "partials/intelligence/_intel_patterns_detect_modal.html" %}
             {% include "partials/intelligence/_intel_patterns_members_modal.html" %}
+            {% endif %}
 
             <div id="scenarios-section" class="sidebar-section">
                 <div id="simScenariosList" class="content-section">
@@ -111,7 +114,7 @@
 
 <script defer src="{{ url_for('static', filename='intelligence/js/simulation.js') }}?v={{ asset_version }}"></script>
 {% if feature_enabled('communities') %}<script defer src="{{ url_for('static', filename='intelligence/js/intelligence-communities.js') }}?v={{ asset_version }}"></script>{% endif %}
-<script defer src="{{ url_for('static', filename='intelligence/js/intelligence-patterns.js') }}?v={{ asset_version }}"></script>
+{% if feature_enabled('patterns') %}<script defer src="{{ url_for('static', filename='intelligence/js/intelligence-patterns.js') }}?v={{ asset_version }}"></script>{% endif %}
 <script defer src="{{ url_for('static', filename='global/js/phase-tree.js') }}?v={{ asset_version }}"></script>
 <script defer src="{{ url_for('static', filename='global/js/rule-editor-loader.js') }}?v={{ asset_version }}" data-asset-version="{{ asset_version }}"></script>
 <script defer src="{{ url_for('static', filename='intelligence/js/simulation-rules.js') }}?v={{ asset_version }}"></script>
