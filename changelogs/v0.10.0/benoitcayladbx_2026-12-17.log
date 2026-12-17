@@ -123,6 +123,30 @@ Test results:
 
 
 ================================================================================
+## Domain review: remove "Open General" button from the Workflow tab
+================================================================================
+
+Context:
+The Context Publication Workflow tab (/domain/?section=review&tab=workflow) had
+an "Open General" button under the Consistency checks card, linking to the
+General (validation) page. Removed it at the request of the user.
+
+Changes:
+1. `src/front/templates/partials/domain/_domain_review.html`
+   - Removed the "Open General" anchor (`/domain/?section=validation`) and its
+     wrapper `<div class="d-flex gap-2 mt-3">` from the Consistency checks card.
+     `#reviewReadiness` (filled by domain-review.js) is unchanged.
+
+Modified files:
+- src/front/templates/partials/domain/_domain_review.html
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14096 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+
+================================================================================
 ## Prepare page: remove backend brand logo from title, keep Prepare icon
 ================================================================================
 
