@@ -141,6 +141,10 @@ class DetectionResult:
     # ``GenerateEntity.source_columns`` against the selected metadata before
     # the result is returned.
     source_hints: Dict[str, Dict[str, List[str]]] = field(default_factory=dict)
+    # Columns of the referenced source tables that matched no detected
+    # entity's prefixes (issue #173 c review): surfaced so nothing is silently
+    # dropped. ``{"table", "column"}`` per unassigned column.
+    unassigned_source_columns: List[Dict[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -628,11 +632,36 @@ def detect_entities(
         run.candidate_entities.extend(outcome.candidate_entities)
         run.source_hints.update(outcome.source_hints)
 
-    run.candidate_entities = _resolve_source_columns(
+    run.candidate_entities, run.unassigned_source_columns = _resolve_source_columns(
         run.candidate_entities, run.source_hints, md
     )
     _notify(on_step, f"Detected {len(run.candidate_entities)} candidate ent(y/ies).")
+    if run.unassigned_source_columns:
+        _notify_unassigned_columns(run.unassigned_source_columns, on_step)
     return run
+
+
+def _notify_unassigned_columns(
+    unassigned: List[Dict[str, str]], on_step: Optional[Callable[[str], None]]
+) -> None:
+    """Surface columns that matched no detected entity (issue #173 c review):
+    a user-visible warning plus a server log, so nothing is silently dropped.
+    The full list stays on ``DetectionResult.unassigned_source_columns``."""
+    count = len(unassigned)
+    examples = ", ".join(
+        f"{c['table']}.{c['column']}" for c in unassigned[:5]
+    ) + (" …" if count > 5 else "")
+    logger.warning(
+        "detect_entities: %d source column(s) matched no detected entity: %s",
+        count,
+        examples,
+    )
+    _notify(
+        on_step,
+        f"{count} source column(s) matched no detected entity and were not "
+        f"mapped: {examples}. Add an entity for them or re-run detection if "
+        "they should be modelled.",
+    )
 
 
 def _announce_detection_pass(
@@ -732,7 +761,7 @@ def _resolve_source_columns(
     candidates: List[GenerateEntity],
     source_hints: Dict[str, Dict[str, List[str]]],
     metadata: dict,
-) -> List[GenerateEntity]:
+) -> Tuple[List[GenerateEntity], List[Dict[str, str]]]:
     """Attach platform-resolved ``source_columns`` to each candidate.
 
     The detection answer names only tables and optional column-name prefixes
@@ -740,6 +769,11 @@ def _resolve_source_columns(
     they are ground truth the model never invents. A candidate with no hint
     (document-only, or a model that omitted ``source_tables``) keeps empty
     ``source_columns`` and falls back to description-inferred attributes.
+
+    Returns ``(resolved_candidates, unassigned_columns)``. ``unassigned_columns``
+    (``{table, column}``) lists columns of the referenced source tables that
+    matched no detected entity's prefixes — surfaced so nothing is silently
+    dropped (issue #173 c review: the platform owns completeness).
     """
     tables_by_name: Dict[str, dict] = {}
     for table in metadata.get("tables") or []:
@@ -747,7 +781,20 @@ def _resolve_source_columns(
             if key:
                 tables_by_name[key] = table
 
+    # The grounded universe: every column of every table a candidate named.
+    universe: set = set()
+    for hint in source_hints.values():
+        for table_name in hint.get("tables") or []:
+            table = tables_by_name.get(table_name)
+            if table is None:
+                continue
+            full_name = table.get("full_name") or table.get("name")
+            for column in table.get("columns") or []:
+                if column.get("name"):
+                    universe.add((full_name, column["name"]))
+
     resolved: List[GenerateEntity] = []
+    assigned: set = set()
     for candidate in candidates:
         hint = source_hints.get(candidate.id)
         if not hint:
@@ -774,6 +821,7 @@ def _resolve_source_columns(
                 ):
                     continue
                 seen.add(name)
+                assigned.add((full_name, name))
                 columns.append(
                     {
                         "table": full_name,
@@ -787,7 +835,11 @@ def _resolve_source_columns(
         resolved.append(
             candidate.with_updates(source_columns=columns) if columns else candidate
         )
-    return resolved
+    unassigned = [
+        {"table": table, "column": column}
+        for table, column in sorted(universe - assigned)
+    ]
+    return resolved, unassigned
 
 
 # =====================================================

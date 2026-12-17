@@ -162,3 +162,54 @@ Tests:
 - workflow + generate routes + staged contract + stress → 136 passed
 - staged contract aggregate 1.000; 15/15 new rows 1.000
 - large_schema_stress.py --fake → 5/5 PASS, coverage complete
+
+================================================================================
+## Review feedback: unassigned-column report + bounded prior results (#173 c)
+================================================================================
+
+Context: benoitcayladbx's triage review on PR #363 approved the detection
+source_tables/column_prefixes mechanism and asked for (1) a platform-side
+report of columns that matched no detected entity (so nothing is silently
+dropped) and (2) a non-blocking fix to keep Stage-3c input bounded — the full
+attributes dict was embedded verbatim in the axioms prompt (~67k chars on
+wide_table_450).
+
+Changes:
+
+1. src/agents/agent_owl_generator/staged.py
+   _resolve_source_columns now also returns the columns of the referenced
+   source tables that matched no detected entity's prefixes. DetectionResult
+   gains unassigned_source_columns; detect_entities surfaces a user-visible
+   warning (on_step) plus a server log listing the count and examples.
+
+2. src/agents/agent_owl_generator/prompts.py
+   _prior_results_block summarizes a prior substage past _PRIOR_RESULTS_MAX_ITEMS
+   (60) as a count instead of embedding the full dict. wide_table_450 axioms
+   input drops from ~67k to ~3.9k chars.
+
+3. tests/eval/large_schema_stress.py
+   The detect stage report adds unassigned_source_columns (also printed).
+
+4. tests/units/agents/test_owl_generator_source_grounded.py
+   TestUnassignedColumnReport (reported + fully-assigned) and
+   TestPriorResultsSummary (large summarized, small listed).
+
+5. tests/eval/staged_contract.py + baseline.jsonl
+   source_columns_from_detection check asserts expect_unassigned; +1 eval row.
+
+Modified files:
+- src/agents/agent_owl_generator/staged.py
+- src/agents/agent_owl_generator/prompts.py
+- tests/eval/large_schema_stress.py
+- tests/units/agents/test_owl_generator_source_grounded.py
+- tests/eval/staged_contract.py
+- tests/eval/datasets/agent_owl_generator/baseline.jsonl
+
+Tests:
+- blast radius (agents + draft + workflow + routes + frontend + eval) → 468 passed
+- staged contract aggregate 1.000; 16/16 new rows 1.000
+- large_schema_stress.py --fake → 5/5 PASS, 0 truncations, 0 unassigned on the
+  acceptance shapes; wide_table_450 axioms max_input_chars ~3.9k (was ~67k)
+
+Remaining before merge (maintainer runs on their side, as with #355): live
+Foundation Model stress run + MLflow eval run URI.

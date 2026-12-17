@@ -1127,6 +1127,9 @@ def _c_source_columns_from_detection(_e, constraint) -> bool:
     for label in value.get("expect_empty", []):
         if label not in by_label or by_label[label].source_columns:
             return False
+    if "expect_unassigned" in value:
+        if result.unassigned_source_columns != value["expect_unassigned"]:
+            return False
     return True
 
 

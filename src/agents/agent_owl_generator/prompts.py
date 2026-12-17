@@ -456,14 +456,30 @@ closed set of entities.
 ], "has_more": false}}"""
 
 
+# Prior substage results are shown to later substages as context. Past this
+# many items the full dict is replaced by a count summary (issue #173 review):
+# embedding e.g. 449 attributes verbatim pushed the axioms input to ~67k chars.
+# The closed entity set already carries every id; the prior items only need to
+# be restated when few enough to fit comfortably.
+_PRIOR_RESULTS_MAX_ITEMS = 60
+
+
 def _prior_results_block(draft: GenerateDraft, substages: Sequence[str]) -> str:
     lines = []
     for substage in substages:
         checkpoint = draft.completion_checkpoints.get(substage) or {}
-        if checkpoint.get("status") == "done" and checkpoint.get("result"):
+        result = checkpoint.get("result")
+        if checkpoint.get("status") != "done" or not result:
+            continue
+        items = result.get(substage) if isinstance(result, dict) else None
+        if isinstance(items, list) and len(items) > _PRIOR_RESULTS_MAX_ITEMS:
             lines.append(
-                f"Already computed {substage}: {checkpoint['result']}"
+                f"Already computed {substage}: {len(items)} items (summary only "
+                "— too many to list; reference the closed entity set, do not "
+                "restate them)."
             )
+        else:
+            lines.append(f"Already computed {substage}: {result}")
     return "\n".join(lines)
 
 

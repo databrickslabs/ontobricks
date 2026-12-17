@@ -614,3 +614,124 @@ class TestReviewStepSelector:
             "customer_name",
             "customer_code",
         }  # ground truth intact
+
+
+class TestUnassignedColumnReport:
+    """Issue #173 c review: columns matching no detected entity are surfaced,
+    never silently dropped."""
+
+    def _detect(self, llm, tables):
+        with patch.object(staged, "call_serving_endpoint", side_effect=llm):
+            return staged.detect_entities(
+                host="h",
+                token="t",
+                endpoint_name="e",
+                metadata={"tables": tables},
+                selected_tables=[t["full_name"] for t in tables],
+                registry={},
+            )
+
+    def test_columns_matching_no_entity_are_reported(self):
+        tables = [
+            {
+                "name": "fact",
+                "full_name": "main.s.fact",
+                "columns": [
+                    {"name": "customer_id"},
+                    {"name": "customer_name"},
+                    {"name": "orphan_col"},
+                ],
+            }
+        ]
+
+        def llm(_h, _t, _e, messages, **kwargs):
+            if kwargs.get("tools"):
+                return _answer("")
+            return _answer(
+                json.dumps(
+                    {
+                        "candidate_entities": [
+                            {
+                                "canonical_label": "Customer",
+                                "source_tables": ["main.s.fact"],
+                                "column_prefixes": ["customer"],
+                            }
+                        ],
+                        "has_more": False,
+                    }
+                )
+            )
+
+        steps = []
+        with patch.object(staged, "call_serving_endpoint", side_effect=llm):
+            result = staged.detect_entities(
+                host="h",
+                token="t",
+                endpoint_name="e",
+                metadata={"tables": tables},
+                selected_tables=["main.s.fact"],
+                registry={},
+                on_step=steps.append,
+            )
+        assert result.success
+        assert result.unassigned_source_columns == [
+            {"table": "main.s.fact", "column": "orphan_col"}
+        ]
+        assert any("matched no detected entity" in s for s in steps)
+
+    def test_fully_assigned_table_reports_nothing(self):
+        tables = [
+            {
+                "name": "customer",
+                "full_name": "main.s.customer",
+                "columns": [{"name": "customer_id"}, {"name": "customer_name"}],
+            }
+        ]
+
+        def llm(_h, _t, _e, messages, **kwargs):
+            if kwargs.get("tools"):
+                return _answer("")
+            return _answer(
+                json.dumps(
+                    {
+                        "candidate_entities": [
+                            {
+                                "canonical_label": "Customer",
+                                "source_tables": ["main.s.customer"],
+                            }
+                        ],
+                        "has_more": False,
+                    }
+                )
+            )
+
+        result = self._detect(llm, tables)
+        assert result.success
+        assert result.unassigned_source_columns == []
+
+
+class TestPriorResultsSummary:
+    """Issue #173 review: prior substage results past ~60 items are summarized
+    (counts only) so the axioms input stays bounded."""
+
+    def _draft_with_attributes(self, n):
+        entity = _grounded_candidate("Thing", "cand-1", _columns("t", ["c"]))
+        draft = GenerateDraft.new(source_fingerprint="fp", candidate_entities=[entity])
+        draft = draft.with_checkpoint("relations", CHECKPOINT_DONE, result={"relations": []})
+        attrs = [
+            {"label": f"a{i}", "domain": "cand-1", "datatype": "xsd:string"}
+            for i in range(n)
+        ]
+        return draft.with_checkpoint(
+            "attributes", CHECKPOINT_DONE, result={"attributes": attrs}
+        )
+
+    def test_large_prior_attributes_are_summarized(self):
+        text = prompts.build_axioms_user_prompt(self._draft_with_attributes(100))
+        assert "100 items (summary only" in text
+        assert "a99" not in text  # not embedded verbatim
+
+    def test_small_prior_attributes_are_listed(self):
+        text = prompts.build_axioms_user_prompt(self._draft_with_attributes(5))
+        assert "a4" in text
+        assert "summary only" not in text

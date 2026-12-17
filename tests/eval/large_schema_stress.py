@@ -657,6 +657,7 @@ def run_scenario(
             "source_columns_total": sum(
                 len(c.source_columns) for c in detection.candidate_entities
             ),
+            "unassigned_source_columns": len(detection.unassigned_source_columns),
         }
         if not detection.success:
             return _failure(report, "detect", detection)
@@ -718,7 +719,8 @@ def _print_report(report: Dict[str, Any]) -> None:
             print(
                 f"             grounded={stats.get('grounded_candidates', 0)}/"
                 f"{stats['items']} candidates, "
-                f"{stats.get('source_columns_total', 0)} source columns resolved"
+                f"{stats.get('source_columns_total', 0)} source columns resolved, "
+                f"{stats.get('unassigned_source_columns', 0)} unassigned"
             )
         coverage = stats.get("coverage") or {}
         if coverage:
