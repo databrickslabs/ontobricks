@@ -123,6 +123,58 @@ Test results:
 
 
 ================================================================================
+## Scenarios: default to the shared `example_customer` dataset via `.env`
+================================================================================
+
+Context:
+The live E2E scenarios previously defaulted to `benoit_cayla.customer`, while
+`make install-example` (`examples/example_customer/install.sh`) and
+`scripts/deploy.config.sh` install the shared `example_customer` dataset into
+`<EXAMPLE_CATALOG>.<EXAMPLE_SCHEMA>` (default `<REGISTRY_CATALOG>.example_customer`).
+Centralised the scenario catalog/schema resolution so every contributor runs
+against the same dataset configured in `.env`.
+
+Changes:
+1. `.env.example`
+   - Added `EXAMPLE_CATALOG` (empty = falls back to `REGISTRY_CATALOG`) and
+     `EXAMPLE_SCHEMA=example_customer` under a dedicated "Example Dataset &
+     Live E2E Scenarios" section.
+2. `tests/e2e/scenarios/_harness.py`
+   - Added `scenario_catalog()` (`ONTOBRICKS_SCENARIO_CATALOG` ->
+     `EXAMPLE_CATALOG` -> `REGISTRY_CATALOG` -> `"benoit_cayla"`) and
+     `scenario_schema()` (`ONTOBRICKS_SCENARIO_SCHEMA` -> `EXAMPLE_SCHEMA` ->
+     `"example_customer"`).
+3. `tests/e2e/scenarios/test_scenario_01_generate_live.py`,
+   `test_scenario_04_metadata_integrity.py`,
+   `test_scenario_05_zero_copy_entity_features.py`,
+   `test_scenario_06_virtual_entities.py`,
+   `test_scenario_07_business_rules_publish.py`
+   - Replaced duplicated `os.environ.get("ONTOBRICKS_SCENARIO_*", ...)` calls
+     with `scenario_catalog()` and `scenario_schema()`, and updated docstrings.
+4. `tests/e2e/scenarios/README.md`
+   - Documented `EXAMPLE_CATALOG` / `EXAMPLE_SCHEMA` and `make install-example`
+     as the shared dataset prerequisite.
+
+Modified files:
+- .env.example
+- tests/e2e/scenarios/_harness.py
+- tests/e2e/scenarios/test_scenario_01_generate_live.py
+- tests/e2e/scenarios/test_scenario_04_metadata_integrity.py
+- tests/e2e/scenarios/test_scenario_05_zero_copy_entity_features.py
+- tests/e2e/scenarios/test_scenario_06_virtual_entities.py
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py
+- tests/e2e/scenarios/README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/e2e/test_scenario_campaign_wiring.py`:
+  19 passed.
+- `uv run --frozen pytest --collect-only -q tests/e2e/scenarios`: 10 tests collected.
+- `uv run --frozen pytest -q -m "not scenario"`: 14096 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+
+================================================================================
 ## Domain review: remove "Open General" button from the Workflow tab
 ================================================================================
 

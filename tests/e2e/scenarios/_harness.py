@@ -81,6 +81,35 @@ def base_url() -> str:
     ).rstrip("/")
 
 
+def scenario_catalog() -> str:
+    """Resolve the Unity Catalog catalog for live scenario datasets & scratch tables.
+
+    Precedence: ``ONTOBRICKS_SCENARIO_CATALOG`` (per-run override) →
+    ``EXAMPLE_CATALOG`` (shared ``.env`` / ``deploy.config.sh`` coordinate) →
+    ``REGISTRY_CATALOG`` → ``"benoit_cayla"``.
+    """
+    return (
+        os.environ.get("ONTOBRICKS_SCENARIO_CATALOG")
+        or os.environ.get("EXAMPLE_CATALOG")
+        or os.environ.get("REGISTRY_CATALOG")
+        or "benoit_cayla"
+    ).strip()
+
+
+def scenario_schema() -> str:
+    """Resolve the Unity Catalog schema for live scenario datasets & scratch tables.
+
+    Precedence: ``ONTOBRICKS_SCENARIO_SCHEMA`` (per-run override) →
+    ``EXAMPLE_SCHEMA`` (shared ``.env`` / ``deploy.config.sh`` coordinate) →
+    ``"example_customer"``.
+    """
+    return (
+        os.environ.get("ONTOBRICKS_SCENARIO_SCHEMA")
+        or os.environ.get("EXAMPLE_SCHEMA")
+        or "example_customer"
+    ).strip()
+
+
 def is_campaign_leftover(name: str) -> bool:
     """True for ``Zz*`` / ``ZZ_*`` campaign domains (and the pre-rename folders)."""
     key = (name or "").strip().lower()

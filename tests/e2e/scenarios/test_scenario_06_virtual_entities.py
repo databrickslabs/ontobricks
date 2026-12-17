@@ -62,6 +62,8 @@ from tests.e2e.scenarios._harness import (
     json_body,
     make_step,
     poll_task,
+    scenario_catalog,
+    scenario_schema,
 )
 
 # ── Gate: this is a live, mutating journey against a real warehouse ─────────
@@ -83,8 +85,8 @@ _DST_NAME = VIRTUAL_CONSUMER_DOMAIN_NAME
 _DST_FOLDER = _DST_NAME.lower()
 _DST_BASE_URI = f"http://ontobricks.ai/{_DST_NAME}#"
 
-_CATALOG = os.environ.get("ONTOBRICKS_SCENARIO_CATALOG", "benoit_cayla")
-_SCHEMA = os.environ.get("ONTOBRICKS_SCENARIO_SCHEMA", "customer")
+_CATALOG = scenario_catalog()
+_SCHEMA = scenario_schema()
 _PREFIX = os.environ.get("ONTOBRICKS_SCENARIO6_PREFIX", "virtual_scratch")
 
 # Source scratch tables (4 entities)

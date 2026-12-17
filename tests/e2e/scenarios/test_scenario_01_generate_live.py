@@ -20,7 +20,8 @@ The journey:
     1. prime the session (sets the CSRF cookie)
     2. reset to a clean slate, then create domain ``ZzTestScenario1`` with the
        Claude serving endpoint attached (so the wizard has an LLM)
-    3. import the data sources (``benoit_cayla.customer`` tables) — *beforehand*,
+    3. import the data sources (``example_customer`` tables, default
+       ``<EXAMPLE_CATALOG>.example_customer``) — *beforehand*,
        so the Generate page can see them
     4. open the real **Generate** page, confirm the imported tables render, and
        click **Detect Entities** (Stage 1). Poll the durable draft until it
@@ -49,8 +50,8 @@ Run (against the local dev server):
 
 Override the target / inputs via env:
     ONTOBRICKS_LIVE_BASE          base URL (default http://localhost:8000)
-    ONTOBRICKS_SCENARIO_CATALOG   data-source catalog (default benoit_cayla)
-    ONTOBRICKS_SCENARIO_SCHEMA    data-source schema  (default customer)
+    ONTOBRICKS_SCENARIO_CATALOG   data-source catalog (defaults to EXAMPLE_CATALOG / REGISTRY_CATALOG)
+    ONTOBRICKS_SCENARIO_SCHEMA    data-source schema  (defaults to EXAMPLE_SCHEMA / example_customer)
     ONTOBRICKS_SCENARIO_LLM       serving endpoint    (default databricks-claude-sonnet-4-5)
     ONTOBRICKS_SCENARIO_GEN_TIMEOUT      max seconds to wait for Stage 1 detection (default 420)
     ONTOBRICKS_SCENARIO_COMPLETE_TIMEOUT max seconds to wait for Stage 3 completion (default 420)
@@ -73,8 +74,9 @@ from tests.e2e.scenarios._harness import (
     json_body,
     make_step,
     poll_task,
+    scenario_catalog,
+    scenario_schema,
 )
-
 
 # ── Gate: this is a live, mutating, billable journey ─────────────────────────
 # skipif gates the whole suite off unless ONTOBRICKS_SCENARIO_LIVE=1; the
@@ -94,15 +96,15 @@ pytestmark = [
 # appears in registry listings and REST paths.
 _DOMAIN_NAME = CAMPAIGN_DOMAIN_NAME
 _DOMAIN_FOLDER = _DOMAIN_NAME.lower()
-_CATALOG = os.environ.get("ONTOBRICKS_SCENARIO_CATALOG", "benoit_cayla")
-_SCHEMA = os.environ.get("ONTOBRICKS_SCENARIO_SCHEMA", "customer")
+_CATALOG = scenario_catalog()
+_SCHEMA = scenario_schema()
 _LLM_ENDPOINT = os.environ.get("ONTOBRICKS_SCENARIO_LLM", "databricks-claude-sonnet-4-5")
 _GEN_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO_GEN_TIMEOUT", "420"))
 _COMPLETE_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO_COMPLETE_TIMEOUT", "420"))
 _AUTOMAP_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO_AUTOMAP_TIMEOUT", "600"))
 _BUILD_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO_BUILD_TIMEOUT", "420"))
 
-# Base tables in benoit_cayla.customer (views excluded — they add noise and the
+# Base tables in example_customer (views excluded — they add noise and the
 # wizard works best off concrete tables). Override the schema via env if your
 # layout differs.
 _SELECTED_TABLES = [

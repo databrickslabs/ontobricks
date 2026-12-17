@@ -43,8 +43,8 @@ directly. Export ``DATABRICKS_CONFIG_PROFILE`` (or ``DATABRICKS_HOST`` +
 
 Override the target / inputs via env:
     ONTOBRICKS_LIVE_BASE            base URL (default http://localhost:8000)
-    ONTOBRICKS_SCENARIO_CATALOG     scratch catalog (default benoit_cayla)
-    ONTOBRICKS_SCENARIO_SCHEMA      scratch schema  (default customer)
+    ONTOBRICKS_SCENARIO_CATALOG     scratch catalog (defaults to EXAMPLE_CATALOG / REGISTRY_CATALOG)
+    ONTOBRICKS_SCENARIO_SCHEMA      scratch schema  (defaults to EXAMPLE_SCHEMA / example_customer)
     ONTOBRICKS_SCENARIO5_PREFIX     scratch object name prefix (default zerocopy_scratch)
     ONTOBRICKS_SCENARIO5_BUILD_TIMEOUT  max seconds for the Lakehouse build (default 420)
 """
@@ -64,6 +64,8 @@ from tests.e2e.scenarios._harness import (
     json_body,
     make_step,
     poll_task,
+    scenario_catalog,
+    scenario_schema,
 )
 
 # ── Gate: this is a live, mutating journey against a real warehouse ─────────
@@ -81,8 +83,8 @@ _DOMAIN_NAME = ZERO_COPY_DOMAIN_NAME
 _DOMAIN_FOLDER = _DOMAIN_NAME.lower()
 _BASE_URI = f"http://ontobricks.ai/{_DOMAIN_NAME}#"
 
-_CATALOG = os.environ.get("ONTOBRICKS_SCENARIO_CATALOG", "benoit_cayla")
-_SCHEMA = os.environ.get("ONTOBRICKS_SCENARIO_SCHEMA", "customer")
+_CATALOG = scenario_catalog()
+_SCHEMA = scenario_schema()
 _PREFIX = os.environ.get("ONTOBRICKS_SCENARIO5_PREFIX", "zerocopy_scratch")
 _TBL_CUSTOMERS = f"{_PREFIX}_customers"
 _TBL_ORDERS = f"{_PREFIX}_orders"
