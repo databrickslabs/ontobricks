@@ -23,6 +23,7 @@ from unittest.mock import patch
 import pytest
 
 from agents.agent_owl_generator import prompts, schemas, staged
+from back.objects.ontology.generate.DraftValidationError import DraftValidationError
 from back.objects.ontology.generate.GenerateDraft import (
     CHECKPOINT_DONE,
     GenerateDraft,
@@ -539,3 +540,77 @@ class TestGroundedPromptsAndSchema:
                     }
                 )
             )
+
+
+class TestReviewStepSelector:
+    """Review-step per-entity attribute selector (issue #173 c, bullet 4):
+    users drop noise source columns before any LLM call."""
+
+    def test_excluded_columns_are_not_sent_and_count_as_skipped(self):
+        entity = _grounded_candidate(
+            "Customer",
+            "cand-1",
+            _columns("t", ["customer_id", "customer_name", "customer_code"]),
+        ).with_updates(excluded_source_columns=["customer_code"])
+        page = _grounded_page(["customer_id", "customer_name"], skip=["customer_id"])
+        result, mock_llm = _infer_attributes(_ready_draft(entity), _grounded_llm([page]))
+        assert result.success
+        prompt = mock_llm.call_args_list[0].args[3][1]["content"]
+        assert "customer_code" not in prompt  # dropped before any LLM call
+        assert {a["label"] for a in result.result["attributes"]} == {"customer_name"}
+        assert result.result["coverage"] == {
+            "grounded_entities": 1,
+            "source_columns_total": 3,
+            "covered": 1,
+            "skipped": 2,  # customer_id (model) + customer_code (user)
+        }
+
+    def test_all_columns_excluded_makes_no_llm_call(self):
+        entity = _grounded_candidate(
+            "Customer", "cand-1", _columns("t", ["customer_id", "customer_name"])
+        ).with_updates(excluded_source_columns=["customer_id", "customer_name"])
+        result, mock_llm = _infer_attributes(_ready_draft(entity), _grounded_llm([]))
+        assert result.success
+        assert mock_llm.call_count == 0
+        assert result.result["attributes"] == []
+        assert result.result["coverage"] == {
+            "grounded_entities": 1,
+            "source_columns_total": 2,
+            "covered": 0,
+            "skipped": 2,
+        }
+
+    def test_excluding_unknown_column_is_rejected(self):
+        entity = _grounded_candidate(
+            "Customer", "cand-1", _columns("t", ["customer_name"])
+        )
+        with pytest.raises(DraftValidationError):
+            entity.with_updates(excluded_source_columns=["ghost"])
+
+    def test_excluded_source_columns_round_trip_and_self_heal(self):
+        entity = _grounded_candidate(
+            "Customer", "cand-1", _columns("t", ["customer_name", "customer_code"])
+        ).with_updates(excluded_source_columns=["customer_code"])
+        restored = GenerateEntity.from_dict(entity.to_dict())
+        assert restored.excluded_source_columns == ["customer_code"]
+        assert restored.active_source_column_names() == {"customer_name"}
+        raw = entity.to_dict()
+        raw["excluded_source_columns"] = ["customer_code", "ghost"]
+        assert GenerateEntity.from_dict(raw).excluded_source_columns == ["customer_code"]
+
+    def test_review_update_op_can_set_exclusions(self):
+        from back.objects.ontology.generate.GenerateWorkflow import _EDITABLE_FIELDS
+
+        assert "excluded_source_columns" in _EDITABLE_FIELDS
+        entity = _grounded_candidate(
+            "Customer", "cand-1", _columns("t", ["customer_name", "customer_code"])
+        )
+        draft = GenerateDraft.new(source_fingerprint="fp", candidate_entities=[entity])
+        updated = draft.with_candidate_updated(
+            "cand-1", excluded_source_columns=["customer_code"]
+        )
+        assert updated.candidate_entities[0].excluded_source_columns == ["customer_code"]
+        assert updated.candidate_entities[0].source_column_names() == {
+            "customer_name",
+            "customer_code",
+        }  # ground truth intact

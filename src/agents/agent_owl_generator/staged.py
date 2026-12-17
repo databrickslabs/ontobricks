@@ -1295,7 +1295,7 @@ def infer_attributes(
     # re-check also catches a stray description-inferred attribute the legacy
     # pass might emit for a grounded entity (its prompt lists only ungrounded
     # ids, but never trust the wire).
-    grounded_names = {e.id: e.source_column_names() for e in grounded}
+    grounded_names = {e.id: e.active_source_column_names() for e in grounded}
     for attr in attributes:
         domain = str(attr.get("domain") or "")
         if domain in grounded_names:
@@ -1392,7 +1392,12 @@ def _run_grounded_attributes(
 
     _notify(on_step, "Inferring attributes from source columns…")
     for entity in entities:
-        columns = entity.source_columns
+        # Review-step exclusions (issue #173 c) are dropped before any LLM
+        # call and count as explicitly skipped; only active columns are sent.
+        columns = entity.active_source_columns()
+        excluded_count = len(entity.source_columns) - len(columns)
+        total += excluded_count
+        skipped += excluded_count
         accepted_labels: List[str] = []
         n_chunks = -(-len(columns) // chunk_size)
         for chunk_index, start in enumerate(range(0, len(columns), chunk_size), start=1):

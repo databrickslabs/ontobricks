@@ -167,6 +167,10 @@ _EDITABLE_FIELDS = frozenset(
         "evidence",
         "alternate_labels",
         "included",
+        # Review-step attribute selector (issue #173 c): drop noise source
+        # columns before any LLM call. Validated against the entity's
+        # platform-resolved source_columns by GenerateEntity.with_updates.
+        "excluded_source_columns",
     }
 )
 

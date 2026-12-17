@@ -96,5 +96,69 @@ Tests:
 
 Note: a live Foundation Model stress run + MLflow eval is still pending (the
 author has no endpoint); the offline --fake stress and deterministic contract
-eval pass. The optional review-step per-entity column selector is left as a
-follow-up.
+eval pass. The detection-answer change (source_tables / column_prefixes) is a
+design decision flagged for maintainer input on PR #363 — (c) was approved as
+a draft-contract change, and populating source_columns required a mechanism the
+discussion did not specify.
+
+================================================================================
+## Review-step per-entity attribute selector (issue #173 c, bullet 4)
+================================================================================
+
+Context: the proposal's part (c) includes an optional review-step selector so
+users can drop noise columns on a 400-column table before any LLM call. This
+adds it: a per-entity column filter persisted as excluded_source_columns,
+honored by the grounded attribute pass (excluded columns never reach the model
+and count as explicitly skipped). Ground truth (source_columns) stays intact.
+
+Changes:
+
+1. src/back/objects/ontology/generate/GenerateDraft.py
+   GenerateEntity gains excluded_source_columns (serialized, self-healing to
+   the known source columns on deserialize) plus active_source_columns() /
+   active_source_column_names(). with_updates validates exclusions are a subset
+   of the entity's source columns.
+
+2. src/back/objects/ontology/generate/GenerateWorkflow.py
+   excluded_source_columns added to _EDITABLE_FIELDS, so the existing review
+   `update` op sets the filter (no new route/op).
+
+3. src/agents/agent_owl_generator/staged.py
+   _run_grounded_attributes chunks over active_source_columns(); exclusions
+   are counted as skipped before any LLM call (an all-excluded entity makes
+   zero calls). The grounding invariant checks active source columns.
+
+4. src/front/static/ontology/js/ontology-wizard-review.js
+   Column-grounded candidates render a "Source columns (N/M mapped)" details
+   section with a toggle per column; unchecking posts excluded_source_columns
+   through the same queued update op. Mirrors the evidence/alt-label pattern.
+
+5. tests/units/agents/test_owl_generator_source_grounded.py
+   TestReviewStepSelector: exclusions dropped before the model + counted
+   skipped, all-excluded → zero calls, unknown-column rejection, round-trip /
+   self-heal, review update op.
+
+6. tests/units/front/test_wizard_source_column_selector.py
+   Node-vm behavior contract: toggling a column posts the exclusion update;
+   no selector rendered for ungrounded candidates. Plus a wiring contract.
+
+7. tests/eval/staged_contract.py + baseline.jsonl
+   grounded_attributes check honors excluded_source_columns; +3 selector rows.
+
+Modified files:
+- src/back/objects/ontology/generate/GenerateDraft.py
+- src/back/objects/ontology/generate/GenerateWorkflow.py
+- src/agents/agent_owl_generator/staged.py
+- src/front/static/ontology/js/ontology-wizard-review.js
+- tests/units/agents/test_owl_generator_source_grounded.py
+- tests/units/front/test_wizard_source_column_selector.py
+- tests/eval/staged_contract.py
+- tests/eval/datasets/agent_owl_generator/baseline.jsonl
+
+Tests:
+- pytest tests/units/agents/test_owl_generator_source_grounded.py → 27 passed
+- pytest tests/units/front/test_wizard_source_column_selector.py → 3 passed
+- wizard staged + draft update queue + selector → 77 passed
+- workflow + generate routes + staged contract + stress → 136 passed
+- staged contract aggregate 1.000; 15/15 new rows 1.000
+- large_schema_stress.py --fake → 5/5 PASS, coverage complete

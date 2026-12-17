@@ -1148,6 +1148,7 @@ def _c_grounded_attributes(_e, constraint) -> bool:
             e.get("canonical_label", e["id"]),
             entity_id=e["id"],
             source_columns=e.get("source_columns", []),
+            excluded_source_columns=e.get("excluded_source_columns", []),
         )
         for e in value["entities"]
     ]

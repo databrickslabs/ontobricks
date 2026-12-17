@@ -191,6 +191,11 @@ class GenerateEntity:
     # document-only/manual candidates and locked anchors, whose attributes
     # stay description-inferred.
     source_columns: List[Dict[str, str]] = field(default_factory=list)
+    # Review-step attribute selector (issue #173 c): source column names the
+    # user dropped before any LLM call. They are never sent to the attribute
+    # model and count as explicitly skipped in the coverage check. A subset
+    # of ``source_columns``; ground truth itself stays intact.
+    excluded_source_columns: List[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -208,6 +213,9 @@ class GenerateEntity:
         self.evidence = [dict(e) for e in self.evidence]
         self.alternate_labels = [str(a) for a in self.alternate_labels]
         self.source_columns = [dict(c) for c in self.source_columns]
+        self.excluded_source_columns = [
+            str(c) for c in self.excluded_source_columns
+        ]
 
     def normalized_labels(self) -> Set[str]:
         """Case/space-normalized canonical + alternate labels (dedup key set)."""
@@ -224,6 +232,16 @@ class GenerateEntity:
         against. Empty when the entity is not column-grounded."""
         return {str(c.get("column", "") or "") for c in self.source_columns} - {""}
 
+    def active_source_columns(self) -> List[Dict[str, str]]:
+        """Source columns minus the user's review-step exclusions (issue
+        #173 c) — the slice actually sent to the attribute model. Excluded
+        columns are dropped before any LLM call and count as skipped."""
+        excluded = set(self.excluded_source_columns)
+        return [c for c in self.source_columns if c.get("column") not in excluded]
+
+    def active_source_column_names(self) -> Set[str]:
+        return {str(c.get("column", "") or "") for c in self.active_source_columns()} - {""}
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
@@ -237,6 +255,7 @@ class GenerateEntity:
             "locked": self.locked,
             "parent": self.parent,
             "source_columns": [dict(c) for c in self.source_columns],
+            "excluded_source_columns": list(self.excluded_source_columns),
         }
 
     @classmethod
@@ -257,6 +276,14 @@ class GenerateEntity:
         if locked:
             included = True  # anchors are always counted (design invariant)
 
+        source_columns = _normalize_source_columns(data.get("source_columns"))
+        known_columns = {c["column"] for c in source_columns}
+        excluded = [
+            str(c)
+            for c in (data.get("excluded_source_columns") or [])
+            if str(c) in known_columns
+        ]
+
         return cls(
             id=str(data.get("id", "") or ""),
             canonical_label=str(data.get("canonical_label", "") or ""),
@@ -268,7 +295,8 @@ class GenerateEntity:
             included=included,
             locked=locked,
             parent=str(data.get("parent", "") or ""),
-            source_columns=_normalize_source_columns(data.get("source_columns")),
+            source_columns=source_columns,
+            excluded_source_columns=excluded,
         )
 
     @classmethod
@@ -284,6 +312,7 @@ class GenerateEntity:
         included: bool = True,
         entity_id: Optional[str] = None,
         source_columns: Optional[List[Dict[str, str]]] = None,
+        excluded_source_columns: Optional[List[str]] = None,
     ) -> "GenerateEntity":
         """Build a new (non-locked) candidate — detected by Stage 1 or manual."""
         if origin not in (ORIGIN_DETECTED, ORIGIN_MANUAL):
@@ -301,6 +330,7 @@ class GenerateEntity:
             included=included,
             locked=False,
             source_columns=list(source_columns or []),
+            excluded_source_columns=list(excluded_source_columns or []),
         )
 
     @classmethod
@@ -352,6 +382,16 @@ class GenerateEntity:
             ):
                 raise DraftValidationError(f"{immutable_field!r} is immutable.")
         merged = {**self.to_dict(), **kwargs}
+        if "excluded_source_columns" in kwargs:
+            known = {
+                str(c.get("column", "") or "") for c in merged["source_columns"]
+            }
+            unknown = sorted({str(c) for c in kwargs["excluded_source_columns"]} - known)
+            if unknown:
+                raise DraftValidationError(
+                    "excluded_source_columns names column(s) not in this entity's "
+                    "source columns: " + ", ".join(unknown)
+                )
         return GenerateEntity(**merged)
 
 
