@@ -365,13 +365,21 @@ class TestScenario1GenerateLive:
         )
         # Deep-link opens the Batch Auto-Map modal and init() hydrates mapping config.
         page.wait_for_selector("#autoAssignModal.show", timeout=15_000)
-        page.wait_for_timeout(1500)
+        # On a deployed app, modal hydration (`_preparing`) can take >1.5s; calling
+        # `start()` while `_preparing` is true returns `false` and never submits.
+        page.wait_for_function(
+            "() => typeof AutoAssignModule !== 'undefined' && !AutoAssignModule._preparing",
+            timeout=60_000,
+        )
 
         _step("starting Auto-Map → AI generates SQL + column mappings (can take minutes)")
         # Invoke the module directly rather than clicking the button: the button
         # re-renders its label/gauges on every status tick, so a DOM click races
         # with "element not stable". start() is the exact handler the button calls.
-        page.evaluate("() => AutoAssignModule.start()")
+        started = page.evaluate("async () => await AutoAssignModule.start()")
+        assert started is not False, (
+            "AutoAssignModule.start() returned false (modal still preparing or nothing unassigned)"
+        )
 
         # Poll the session mapping config until entities carry generated SQL.
         deadline = time.monotonic() + _AUTOMAP_TIMEOUT_S

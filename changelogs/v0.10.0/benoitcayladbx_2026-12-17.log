@@ -237,6 +237,39 @@ Test results:
 
 
 ================================================================================
+## Scenario 1: wait for AutoAssignModule._preparing before calling start()
+================================================================================
+
+Context:
+During the live scenario campaign against the deployed `ontobricks-10x` app,
+Scenario 1 timed out after 600s in Auto-Map with 0 entities mapped. On a
+deployed app, modal hydration (`AutoAssignModule._preparing`) can take longer
+than the hardcoded 1500ms sleep; calling `AutoAssignModule.start()` while
+`_preparing` is true returns `false` without submitting the task, causing the
+test to poll for 10 minutes.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_01_generate_live.py`
+   - Replaced the fixed `1500ms` sleep with `wait_for_function` waiting for
+     `!AutoAssignModule._preparing` (up to 60s).
+   - Awaited `AutoAssignModule.start()` and asserted `started is not False` so
+     any early-return fails fast instead of polling 600s.
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_01_generate_live.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- Live campaign against `https://ontobricks-10x-2508734981122804.aws.databricksapps.com`:
+  - Scenarios 0, 4, 5, 6, 7: PASSED (Scenario 7 passed twice in a row with
+    exact match `Initial 78 -> Preparation 106 (+28) -> Published 106 (+28)`).
+  - Scenario 1: blocked earlier at Stage 3 completion by an existing OWL
+    generator schema rejection (`output must contain a 'axioms' list` in
+    `src/agents/agent_owl_generator/schemas.py:564`), which skipped chained
+    scenarios 2, 3, and validation.
+
+
+================================================================================
 Disable Playground links and routes when context is not prepared
 ================================================================================
 
