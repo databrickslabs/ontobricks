@@ -64,9 +64,9 @@ const OntologyViewer = (() => {
     }
 
     async function _fetchOntology() {
-        const resp = await fetch('/ontology/load', { credentials: 'same-origin' });
+        const resp = await fetch('/ontology/get-loaded-ontology?rules=true', { credentials: 'same-origin' });
         const data = await resp.json();
-        return data.success ? data.config : null;
+        return data.success ? (data.ontology || data.config || null) : null;
     }
 
     async function _fetchMapLayout() {

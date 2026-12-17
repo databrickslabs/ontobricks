@@ -14,6 +14,12 @@
             </p>
         </div>
         <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-primary"
+                    id="cohortOntologyBtn"
+                    onclick="if (window.OntologyViewer) OntologyViewer.open();"
+                    title="View ontology model">
+                <i class="bi bi-bezier2 me-1"></i>Ontology
+            </button>
             <div class="d-flex align-items-center gap-2" data-cohort-actions="design">
                 <button type="button" class="btn btn-sm btn-outline-secondary onto-discuss-btn"
                         title="Open the ontology discussion" aria-label="Open the ontology discussion"

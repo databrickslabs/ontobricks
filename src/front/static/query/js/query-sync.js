@@ -1811,10 +1811,15 @@ function _renderInsightsCache(data) {
     var row = document.getElementById('insightsCacheRow');
     var cache = data.graph_cache || {};
     renderBuildGraphCacheStatus(cache);
+    if (!(window.OB && window.OB.versionPublished)) {
+        if (block) block.classList.add('d-none');
+        if (row) row.innerHTML = '';
+        return;
+    }
+    if (block) block.classList.remove('d-none');
     if (status) status.textContent = _insightCacheStateLabel(cache);
     if (!row) return;
     if (!cache.supported) {
-        if (block) block.classList.remove('d-none');
         row.innerHTML = '';
         return;
     }

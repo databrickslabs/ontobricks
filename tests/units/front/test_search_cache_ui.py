@@ -131,3 +131,10 @@ class TestGraphPages:
         assert "Properties" in js
         assert "Inferred triples" in js
         assert "Communities" in js
+
+    def test_overview_hides_graph_cache_when_not_published(self):
+        html = _read(self.INSIGHTS_HTML)
+        assert 'id="insightsCacheBlock" class="mb-3{% if not version_published %} d-none{% endif %}"' in html
+        js = _read(self.SYNC_JS)
+        assert "window.OB && window.OB.versionPublished" in js
+        assert "block.classList.add('d-none')" in js

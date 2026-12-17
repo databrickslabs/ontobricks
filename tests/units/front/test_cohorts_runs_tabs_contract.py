@@ -102,3 +102,25 @@ def test_js_drives_tabs_from_the_tab_param_and_keeps_rule_selection_on_tab():
     load_rule = js.split("loadRule(rule_id) {", 1)[1].split("newRule(reset", 1)[0]
     assert "_showTab" not in load_rule
     assert "_showBuildTab" not in load_rule
+
+
+def test_js_loads_virtual_entity_attributes_for_cohort_paths():
+    js = _read(COHORT_JS)
+    assert "/ontology/get-loaded-ontology?rules=true" in js
+    data_props_fn = js.split("_dataPropsForClass(classUri) {", 1)[1].split(
+        "_compatibleViaProperties", 1
+    )[0]
+    assert "cls.dataProperties" in data_props_fn
+    assert "return matched.length ? matched : dataProps" not in data_props_fn
+
+
+def test_cohorts_has_ontology_viewer_button_and_virtual_attributes():
+    cohorts_html = _read(SHELL)
+    assert 'id="cohortOntologyBtn"' in cohorts_html
+    assert "OntologyViewer.open()" in cohorts_html
+    intel_html = _read(PAGE)
+    assert "ontology/css/ontology-map.css" in intel_html
+    assert "ontology/js/ontology-entity-info.js" in intel_html
+    assert "query/js/query-ontology-viewer.js" in intel_html
+    viewer_js = _read(FRONT / "static/query/js/query-ontology-viewer.js")
+    assert "/ontology/get-loaded-ontology?rules=true" in viewer_js

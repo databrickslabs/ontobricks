@@ -471,3 +471,108 @@ Modified files:
 
 Test results:
 - `uv run --frozen pytest -q tests/units/agents/test_owl_generator_schemas.py`: 72 passed, 0 failed.
+
+================================================================================
+## Graph Overview: hide "Graph cache" section when version is not published
+================================================================================
+
+Context:
+Search-cache companions are only created and served for PUBLISHED versions, so
+the "Graph cache" section on `/dtwin/?section=insight` is not relevant while
+viewing a DRAFT or IN-REVIEW version.
+
+Changes:
+1. `src/front/templates/partials/dtwin/_query_insights.html`
+   - Added `{% if not version_published %} d-none{% endif %}` on
+     `#insightsCacheBlock` so the section is hidden on initial render when the
+     loaded version is not published.
+2. `src/front/static/query/js/query-sync.js`
+   - Updated `_renderInsightsCache(data)` to keep `#insightsCacheBlock` hidden
+     (`d-none`) and clear `#insightsCacheRow` whenever
+     `!(window.OB && window.OB.versionPublished)`.
+3. `tests/units/front/test_search_cache_ui.py`
+   - Added `test_overview_hides_graph_cache_when_not_published`.
+
+Modified files:
+- src/front/templates/partials/dtwin/_query_insights.html
+- src/front/static/query/js/query-sync.js
+- tests/units/front/test_search_cache_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,119 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Cohorts: load virtual-entity attributes for path `where` property dropdowns
+================================================================================
+
+Context:
+In the Cohort editor, picking a virtual entity (such as `Agent`) as a hop
+target in a link path showed the wrong attributes in the `where` property
+dropdown (falling back to all ontology data properties, e.g. from the parent
+entity `Interactions`). Two causes combined: `query-cohorts.js` fetched
+`/ontology/get-loaded-ontology` without `?rules=true` (so virtual entities'
+source attributes were omitted), and `_dataPropsForClass` fell back to all
+ontology data properties whenever a class had zero matched properties.
+
+Changes:
+1. `src/front/static/query/js/query-cohorts.js`
+   - `_loadOntology()`: fetch `/ontology/get-loaded-ontology?rules=true` so
+     virtual entities include their live source attributes (same as the
+     business rule editor).
+   - `_dataPropsForClass(classUri)`: match `p.domain` against both class name
+     and class URI, also merge `cls.dataProperties` (where
+     `EntityImport.with_virtual_attributes` attaches virtual-entity source
+     attributes), and return only the class's own properties instead of
+     falling back to all ontology data properties when none match.
+   - `_renderHopWhereRow()`: fall back to `p.name` when `p.uri`/`p.iri`/`p.id`
+     is absent on a `cls.dataProperties` entry.
+2. `tests/units/front/test_cohorts_runs_tabs_contract.py`
+   - Added `test_js_loads_virtual_entity_attributes_for_cohort_paths` (checking
+     `?rules=true`, `cls.dataProperties`, and removal of the fallback).
+
+Modified files:
+- src/front/static/query/js/query-cohorts.js
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,120 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Cohorts & Ontology Viewer: add Ontology button and show virtual-entity attributes
+================================================================================
+
+Context:
+The Cohorts page (`/intelligence/?section=cohorts`) lacked the top-right
+"Ontology" popup button available in Explorer, and the shared OntologyViewer
+popup fetched `/ontology/load` which omits virtual entities' source attributes
+(making virtual entities appear without attributes, inconsistent with Studio).
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_cohorts.html`
+   - Added the top-right `#cohortOntologyBtn` button calling
+     `OntologyViewer.open()`, matching Explorer's Ontology button.
+2. `src/front/templates/intelligence.html`
+   - Loaded `ontology/css/ontology-map.css`, `ontology/js/ontology-entity-info.js`,
+     and `query/js/query-ontology-viewer.js` so `OntologyViewer` renders with
+     the exact same styling as Explorer.
+3. `src/front/static/query/js/query-ontology-viewer.js`
+   - `_fetchOntology()`: switched from `/ontology/load` to
+     `/ontology/get-loaded-ontology?rules=true` so virtual entities include
+     their live source attributes in the popup, consistent with Studio.
+4. `tests/units/front/test_cohorts_runs_tabs_contract.py`
+   - Added `test_cohorts_has_ontology_viewer_button_and_virtual_attributes`.
+
+Modified files:
+- src/front/templates/partials/ontology/_ontology_cohorts.html
+- src/front/templates/intelligence.html
+- src/front/static/query/js/query-ontology-viewer.js
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,121 passed, 336 skipped,
+  10 deselected, 0 failed.

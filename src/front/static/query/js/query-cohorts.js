@@ -74,7 +74,7 @@ const CohortModule = {
 
     async _loadOntology() {
         try {
-            const r = await fetch('/ontology/get-loaded-ontology', { credentials: 'include' });
+            const r = await fetch('/ontology/get-loaded-ontology?rules=true', { credentials: 'include' });
             if (r.ok) {
                 const data = await r.json();
                 const ont = data?.ontology || data || {};
@@ -148,13 +148,24 @@ const CohortModule = {
     },
 
     _dataPropsForClass(classUri) {
-        const clsName = this._classNameByUri(classUri || '');
+        const cls = this._classByUri(classUri || '');
+        const clsName = cls ? (cls.name || cls.label || '') : '';
         const dataProps = (this.properties || []).filter(p =>
             !(p.type || p.kind || '').toLowerCase().includes('object')
         );
         if (!clsName) return dataProps;
-        const matched = dataProps.filter(p => (p.domain || '') === clsName);
-        return matched.length ? matched : dataProps;
+        const matched = dataProps.filter(p => {
+            const dom = (p.domain || '').trim();
+            return dom === clsName || dom === (classUri || '');
+        });
+        const seen = new Set(matched.map(p => p.uri || p.iri || p.id || p.name || ''));
+        for (const dp of (cls && Array.isArray(cls.dataProperties) ? cls.dataProperties : [])) {
+            const key = dp.uri || dp.iri || dp.id || dp.name || '';
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            matched.push(dp);
+        }
+        return matched;
     },
 
     _compatibleViaProperties(sourceUri, targetUri) {
@@ -921,7 +932,7 @@ const CohortModule = {
         const row = document.createElement('div');
         row.className = 'cohort-row cohort-hop-where-row';
         const propOptions = this._dataPropsForClass(targetClassUri).map(p => {
-            const uri = p.uri || p.iri || p.id || '';
+            const uri = p.uri || p.iri || p.id || p.name || '';
             const lbl = p.label || p.name || uri;
             return `<option value="${this._esc(uri)}" ${uri === w.property ? 'selected' : ''}>${this._esc(lbl)}</option>`;
         }).join('');
