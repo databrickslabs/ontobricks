@@ -13,9 +13,10 @@ def _read(relative: str) -> str:
     return (REPO_ROOT / relative).read_text(encoding="utf-8")
 
 
-def test_shared_purge_button_is_in_cohorts_and_omitted_from_reasoning():
+def test_shared_purge_button_is_omitted_from_cohorts_and_reasoning():
     include = '{% include "partials/dtwin/_purge_inferences_button.html" %}'
-    assert include in _read("src/front/templates/partials/ontology/_ontology_cohorts.html")
+    assert include not in _read("src/front/templates/partials/ontology/_ontology_cohorts.html")
+    assert include not in _read("src/front/templates/partials/dtwin/_query_cohorts.html")
     assert include not in _read("src/front/templates/partials/dtwin/_query_reasoning.html")
 
 

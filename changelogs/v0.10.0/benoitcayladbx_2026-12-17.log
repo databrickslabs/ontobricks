@@ -576,3 +576,80 @@ Modified files:
 Test results:
 - `uv run --frozen pytest -q -m "not scenario"`: 14,121 passed, 336 skipped,
   10 deselected, 0 failed.
+
+================================================================================
+## Cohorts: consistency validation on load with inline errors and rail status icons
+================================================================================
+
+Context:
+Loading a cohort rule previously silently cleared invalid hop predicates or
+targets and gave no visual indication of whether a saved cohort rule was
+consistent with the loaded ontology.
+
+Changes:
+1. `src/front/static/query/js/query-cohorts.js`
+   - Added `_validateRuleConsistency(rule)` checking the source entity, link
+     paths, hop predicates, hop target entities, hop `where` filters (attribute
+     + value), and compatibility constraints (attribute + value) against the
+     loaded ontology (including virtual-entity `dataProperties`).
+   - Added `_markFieldError()` and `_applyConsistencyErrors()` to highlight
+     invalid fields in red (`is-invalid` / `cohort-field-invalid`) with inline
+     error details (`.cohort-field-error`), while preserving invalid option
+     values (`⚠ <name> (invalid)`) so broken references are visible.
+   - Updated `_fillRulesList()` to display a green check
+     (`bi-check-circle-fill text-success`) when consistent or a red cross
+     (`bi-x-circle-fill text-danger`) with a tooltip of errors when not.
+   - Wired `_applyConsistencyErrors()` into `_hydrateForm()` and `markDirty()`
+     so loading or editing a rule updates both inline errors and the left rail.
+2. `src/front/static/query/css/query-cohorts.css`
+   - Added `.cohort-rule-status-icon`, `.cohort-field-invalid`, and
+     `.cohort-field-error` styles.
+3. `tests/units/front/test_cohorts_runs_tabs_contract.py`
+   - Added `test_cohorts_checks_consistency_and_marks_rail_and_fields`.
+
+Modified files:
+- src/front/static/query/js/query-cohorts.js
+- src/front/static/query/css/query-cohorts.css
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,122 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Cohorts: move Preview and Outputs buttons into Runs tab, remove Purge button
+================================================================================
+
+Context:
+In Intelligence → Configuration → Cohorts, the `Preview`, `Outputs`, and `Purge`
+buttons were rendered in the top-right page header alongside `Materialise`.
+Moved `Preview` and `Outputs` into the `Runs` tab body and removed the `Purge`
+button from Cohorts.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_cohorts.html`
+   - Removed the `_purge_inferences_button.html` include and the `Outputs` and
+     `Preview` buttons from `data-cohort-actions="runs"`, leaving `Materialise`
+     as the Runs header action.
+2. `src/front/templates/partials/dtwin/_query_cohorts.html`
+   - Added a top-right action bar inside `.cohort-run-pane` hosting
+     `#cohortOutputsBtn` (`Outputs`) and `#cohortPreviewBtn` (`Preview`).
+3. `tests/units/front/test_cohorts_runs_tabs_contract.py`,
+   `tests/units/front/test_cohort_run_busy_buttons.py`,
+   `tests/units/front/test_purge_inferences_ui.py`
+   - Updated UI contract tests to assert `Preview` and `Outputs` live in the
+     Runs pane (`_query_cohorts.html`), `Materialise` stays in the header, and
+     `_purge_inferences_button.html` is omitted from Cohorts.
+
+Modified files:
+- src/front/templates/partials/ontology/_ontology_cohorts.html
+- src/front/templates/partials/dtwin/_query_cohorts.html
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- tests/units/front/test_cohort_run_busy_buttons.py
+- tests/units/front/test_purge_inferences_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,122 passed, 336 skipped,
+  10 deselected, 0 failed.

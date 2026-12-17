@@ -36,18 +36,6 @@
                 </button>
             </div>
             <div class="d-flex align-items-center gap-2 d-none" data-cohort-actions="runs">
-                {% include "partials/dtwin/_purge_inferences_button.html" %}
-                <button class="btn btn-sm btn-outline-secondary"
-                        id="cohortOutputsBtn"
-                        onclick="CohortModule.openOutputsModal()"
-                        title="Configure outputs (graph triples, UC table)">
-                    <i class="bi bi-sliders me-1"></i>Outputs
-                </button>
-                <button class="btn btn-sm btn-outline-secondary"
-                        id="cohortPreviewBtn"
-                        onclick="CohortModule.preview()" disabled>
-                    <i class="bi bi-eye me-1"></i>Preview
-                </button>
                 <button class="btn btn-sm btn-primary"
                         id="cohortMaterializeBtn"
                         onclick="CohortModule.openMaterializeModal()" disabled>

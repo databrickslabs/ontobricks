@@ -1,11 +1,26 @@
 <!--
     Cohort Discovery — Runs tab body (Intelligence → Configuration → Cohorts).
 
-    Header actions (Purge, Outputs, Preview, Materialise) and the shared
-    saved-rules rail live in partials/ontology/_ontology_cohorts.html.
-    This pane shows the selected rule, its preview and the diagnostics.
+    Header action (Materialise) and the shared saved-rules rail live in
+    partials/ontology/_ontology_cohorts.html. This pane hosts the Outputs and
+    Preview actions alongside the selected rule, its preview, and diagnostics.
 -->
 <div class="cohort-run-pane">
+
+    <!-- Runs tab actions -->
+    <div class="d-flex justify-content-end align-items-center gap-2 mb-3">
+        <button class="btn btn-sm btn-outline-secondary"
+                id="cohortOutputsBtn"
+                onclick="CohortModule.openOutputsModal()"
+                title="Configure outputs (graph triples, UC table)">
+            <i class="bi bi-sliders me-1"></i>Outputs
+        </button>
+        <button class="btn btn-sm btn-outline-secondary"
+                id="cohortPreviewBtn"
+                onclick="CohortModule.preview()" disabled>
+            <i class="bi bi-eye me-1"></i>Preview
+        </button>
+    </div>
 
     <!-- Selected rule summary (auto-populated when a rule is picked) -->
     <div id="cohortRuleSummary" class="cohort-rule-summary mb-3"></div>

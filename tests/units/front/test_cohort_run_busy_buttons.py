@@ -8,7 +8,8 @@ pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 COHORT_JS = REPO_ROOT / "src/front/static/query/js/query-cohorts.js"
-RUN_HTML = REPO_ROOT / "src/front/templates/partials/ontology/_ontology_cohorts.html"
+SHELL_HTML = REPO_ROOT / "src/front/templates/partials/ontology/_ontology_cohorts.html"
+RUN_HTML = REPO_ROOT / "src/front/templates/partials/dtwin/_query_cohorts.html"
 MODALS = REPO_ROOT / "src/front/templates/partials/_cohort_modals.html"
 
 
@@ -17,9 +18,10 @@ def _js() -> str:
 
 
 def test_preview_and_materialize_buttons_have_stable_ids():
+    shell = SHELL_HTML.read_text(encoding="utf-8")
     run = RUN_HTML.read_text(encoding="utf-8")
     assert 'id="cohortPreviewBtn"' in run
-    assert 'id="cohortMaterializeBtn"' in run
+    assert 'id="cohortMaterializeBtn"' in shell
     assert 'id="cohortMaterializeNowBtn"' in MODALS.read_text(encoding="utf-8")
 
 

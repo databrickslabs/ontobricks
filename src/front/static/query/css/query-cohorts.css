@@ -598,3 +598,20 @@
     background: rgba(0, 0, 0, 0.04);
     border-radius: 3px;
 }
+
+/* Rule consistency indicators (left rail + inline field errors) */
+.cohort-rule-status-icon {
+    font-size: 0.85rem;
+    flex-shrink: 0;
+}
+.cohort-field-invalid {
+    border-color: var(--bs-danger, #dc3545) !important;
+    box-shadow: 0 0 0 0.15rem rgba(220, 53, 69, 0.18);
+}
+.cohort-field-error {
+    color: var(--bs-danger, #dc3545);
+    font-size: 0.75rem;
+    line-height: 1.25;
+    margin-top: 2px;
+    flex-basis: 100%;
+}

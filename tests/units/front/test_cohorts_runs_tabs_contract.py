@@ -65,9 +65,14 @@ def test_header_actions_swap_with_the_active_tab():
         'id="cohortTabs"', 1
     )[0]
     assert 'id="cohortNewBtn"' in design and 'id="cohortSaveBtn"' in design
-    assert 'id="cohortPreviewBtn"' in runs and 'id="cohortMaterializeBtn"' in runs
-    assert 'id="cohortOutputsBtn"' in runs
-    assert "_purge_inferences_button.html" in runs
+    assert 'id="cohortMaterializeBtn"' in runs
+    assert 'id="cohortPreviewBtn"' not in runs
+    assert 'id="cohortOutputsBtn"' not in runs
+    assert "_purge_inferences_button.html" not in shell
+    runs_pane = _read(RUNS_PANE)
+    assert 'id="cohortPreviewBtn"' in runs_pane
+    assert 'id="cohortOutputsBtn"' in runs_pane
+    assert "_purge_inferences_button.html" not in runs_pane
 
 
 def test_runs_pane_keeps_preview_and_diagnostics_ids():
@@ -124,3 +129,16 @@ def test_cohorts_has_ontology_viewer_button_and_virtual_attributes():
     assert "query/js/query-ontology-viewer.js" in intel_html
     viewer_js = _read(FRONT / "static/query/js/query-ontology-viewer.js")
     assert "/ontology/get-loaded-ontology?rules=true" in viewer_js
+
+
+def test_cohorts_checks_consistency_and_marks_rail_and_fields():
+    js = _read(COHORT_JS)
+    assert "_validateRuleConsistency(rule)" in js
+    assert "_applyConsistencyErrors()" in js
+    assert "bi-check-circle-fill text-success cohort-rule-status-icon" in js
+    assert "bi-x-circle-fill text-danger cohort-rule-status-icon" in js
+    assert "cohort-field-invalid" in js
+    assert "cohort-field-error" in js
+    css = _read(FRONT / "static/query/css/query-cohorts.css")
+    assert ".cohort-field-invalid" in css
+    assert ".cohort-field-error" in css
