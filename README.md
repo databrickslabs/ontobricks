@@ -5,7 +5,7 @@
 <h1 align="center">OntoBricks 0.10.0</h1>
 
 <p align="center">
-  <strong>Build, adjust and evolve your contexts — the Context Factory for Databricks data.</strong>
+  <strong>Build, adjust and evolve your contexts — the Context Forge for Databricks data.</strong>
 </p>
 
 <p align="center">

@@ -387,3 +387,33 @@ Modified files:
 
 Test results:
 - `uv run --frozen pytest -q -p no:cacheprovider tests/units/front`: 3018 passed, 1 skipped, 0 failed
+
+
+================================================================================
+## Rename the product term "Context Factory" to "Context Forge"
+================================================================================
+
+Context:
+The "Context Factory" tagline is replaced by "Context Forge" everywhere the
+product presents itself. The new term stresses shaping and adjusting contexts
+by hand, not only producing them.
+
+Changes:
+1. src/front/templates/home.html
+   Hero tagline: "The Context Factory for your Databricks data: change it,
+   adjust it, evolve it" → "The Context Forge for your Databricks data: change
+   it, adjust it, evolve it".
+2. README.md
+   Subtitle: "... the Context Factory for Databricks data." → "... the Context
+   Forge for Databricks data."
+3. Historical changelog entries (benoitcayladbx_2026-12-12.log and the entry
+   above) still mention "Context Factory". They record what was true at the
+   time and are left unchanged.
+
+Modified files:
+- src/front/templates/home.html
+- README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-16.log
+
+Test results:
+- `uv run --frozen pytest -q -p no:cacheprovider tests/units/front`: 3018 passed, 1 skipped, 0 failed
