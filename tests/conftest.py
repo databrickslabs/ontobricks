@@ -54,6 +54,15 @@ def setup_test_env(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_global_config_cold_start_sleep(monkeypatch):
+    """Skip the global-config cold-start retry pauses (tests opt back in)."""
+    import importlib
+
+    module = importlib.import_module("back.objects.session.GlobalConfigService")
+    monkeypatch.setattr(module, "_COLD_START_RETRY_DELAYS_S", ())
+
+
+@pytest.fixture(autouse=True)
 def reset_lakebase_store_shared_state():
     """Isolate the process-wide Lakebase store state (registry id, lazy-heal flags)."""
     from back.objects.registry.store.lakebase.store import _reset_shared_state
