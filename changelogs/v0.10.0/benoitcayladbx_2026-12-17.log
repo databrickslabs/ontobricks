@@ -814,3 +814,62 @@ Modified files:
 
 Test results:
 - `uv run --frozen pytest -q tests/units/settings/test_communities_toggle.py tests/units/settings/test_patterns_toggle.py`: 78 passed.
+
+================================================================================
+## Virtual entities: keep the minting namespace of chained links & refresh snapshot on repin
+================================================================================
+
+Context:
+Pattern detection rendered virtual `Agent` targets as `?` in Cust360Auto.
+Agent is virtual in ContactCenter (instances minted under
+`https://ontology.databricks.com/MasterOntology/Agent/`), and Cust360Auto links
+it from ContactCenter. `_snapshot` took the source context's base
+(`ContactCenter/`) instead of the namespace the source class is actually
+minted in, so the frozen `importedFrom` snapshot pointed at the wrong prefix.
+The `_virtual` view then matched 0 rows for `Agent` and the handled-by targets
+could not be typed.
+
+Changes:
+1. `src/back/objects/ontology/EntityImport.py` (`_snapshot`)
+   - A source class that is itself virtual reuses its own frozen
+     `instance_base` and `segment` (chained link A -> B -> C), matching the
+     namespace the source R2RML mints its instances in. Local classes keep the
+     source base.
+2. `src/back/objects/ontology/EntityImport.py` (`repin_reference`)
+   - The refreshed snapshot was written under a nested `origin["snapshot"]` key
+     that no reader consults, so `instance_base`/`segment` stayed stale after a
+     repin. It is now merged into `importedFrom` top-level like link creation.
+3. `tests/units/ontology/test_entity_import.py`
+   - `TestChainedSnapshot`: virtual source reuses its frozen base; local source
+     unchanged; link through a virtual source points at the minting namespace.
+   - `TestRepinRefreshesSnapshot`: repin updates `instance_base`/`segment` in
+     place and leaves no nested `snapshot` key.
+4. `src/front/templates/partials/intelligence/_intel_communities.html`,
+   `_intel_patterns.html`, `_intel_patterns_saved.html`
+   - Moved the badge font size from an inline `style` attribute to the
+     `intel-experimental-badge` CSS class (the no-inline-styles contract
+     test flagged it).
+5. `src/front/static/intelligence/css/intelligence.css`
+   - Added `.intel-experimental-badge` (font-size 0.6875rem, weight 600), the
+     same look as `.evo-experimental-badge` on Evaluate.
+
+Modified files:
+- src/back/objects/ontology/EntityImport.py
+- tests/units/ontology/test_entity_import.py
+- src/front/templates/partials/intelligence/_intel_communities.html
+- src/front/templates/partials/intelligence/_intel_patterns.html
+- src/front/templates/partials/intelligence/_intel_patterns_saved.html
+- src/front/static/intelligence/css/intelligence.css
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Follow-up (user action):
+- Refresh the Cust360Auto link to ContactCenter (or re-link Agent) and prepare
+  the context so the new snapshot is written, then re-run Pattern detection to
+  confirm `Agent` is no longer shown as `?`.
+
+Test results:
+- `uv run --frozen pytest -q tests/units/ontology/test_entity_import.py`: 73 passed.
+  The 3 new tests fail on the previous `EntityImport.py` and pass with the fix.
+- `uv run --frozen pytest -q tests/units/front/test_intelligence_page_contract.py tests/units/settings/`: 1,270 passed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 14,183 passed,
+  336 skipped, 10 deselected, 0 failed (after the CSS-class fix).

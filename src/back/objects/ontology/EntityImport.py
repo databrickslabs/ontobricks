@@ -148,7 +148,15 @@ def _virtual_ancestors(
 
 
 def _snapshot(source: Dict[str, Any], cls: Dict[str, Any]) -> Dict[str, str]:
-    """Where the source context mints the instance IRIs of *cls* (frozen at link time)."""
+    """Where the source context mints the instance IRIs of *cls* (frozen at link time).
+
+    A source class that is itself virtual is minted in the namespace of its own
+    frozen snapshot (chained link: A → B → C), not in the source context's base:
+    the source's R2RML uses that snapshot for the class's instances.
+    """
+    origin = cls.get("importedFrom") or {}
+    if cls.get("reference") and origin.get("instance_base") and origin.get("segment"):
+        return {"instance_base": origin["instance_base"], "segment": origin["segment"]}
     return {
         "instance_base": R2RMLGenerator.normalize_base(R2RMLGenerator.base_uri_of(source)),
         "segment": InstanceIdentity.instance_segment(source, cls),
@@ -548,7 +556,7 @@ class EntityImport:
         origin["version"] = target_version
         if src_cls.get("uri"):
             origin["uri"] = src_cls["uri"]
-        origin["snapshot"] = _snapshot(norm_source, src_cls)
+        origin.update(_snapshot(norm_source, src_cls))
         cls["importedFrom"] = origin
         s.ontology["classes"] = classes
         s.clear_generated_content()

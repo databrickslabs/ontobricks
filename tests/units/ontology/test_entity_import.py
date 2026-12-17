@@ -396,6 +396,62 @@ class TestCatalogMapping:
         assert next(e for e in cat["entities"] if e["name"] == "Address")["existing_mapped"] is False
 
 
+class TestChainedSnapshot:
+    """A source class that is itself virtual keeps the namespace it was frozen with."""
+
+    MASTER = "http://master.org/onto/"
+
+    @classmethod
+    def _chained_source(cls):
+        source = _source()
+        source["classes"] = [
+            c for c in source["classes"] if c["name"] != "Address"
+        ] + [{
+            "name": "Address", "uri": f"{SRC}Address", "label": "Address", "parent": "",
+            "reference": True, "dataProperties": [],
+            "importedFrom": {"domain": "Master", "version": "1", "uri": "http://master.org/onto#Address",
+                             "instance_base": cls.MASTER, "segment": "Address"},
+        }]
+        return source
+
+    def test_snapshot_of_a_virtual_class_reuses_its_frozen_base(self):
+        from back.objects.ontology.EntityImport import _snapshot
+
+        source = self._chained_source()
+        addr = next(c for c in source["classes"] if c["name"] == "Address")
+        assert _snapshot(source, addr) == {"instance_base": self.MASTER, "segment": "Address"}
+
+    def test_snapshot_of_a_local_class_still_uses_the_source_base(self):
+        from back.objects.ontology.EntityImport import _snapshot
+
+        source = _source()
+        order = next(c for c in source["classes"] if c["name"] == "Order")
+        assert _snapshot(source, order) == {
+            "instance_base": "http://src.org/onto/", "segment": "Order",
+        }
+
+    def test_link_through_a_virtual_source_points_at_the_minting_namespace(self, target):
+        result = _link(target, links=["Address"], source=self._chained_source())
+        assert result["linked"] == ["Address"]
+        origin = _cls(target, "Address")["importedFrom"]
+        assert origin["domain"] == "Sales"
+        assert origin["instance_base"] == self.MASTER
+        assert origin["segment"] == "Address"
+
+
+class TestRepinRefreshesSnapshot:
+    def test_repin_updates_the_frozen_snapshot_in_place(self, target):
+        _link(target, links=["Address"])
+        moved = _source()
+        moved["base_uri"] = "http://new.org/onto#"
+        EntityImport(target).repin_reference("Address", moved, "4")
+        origin = _cls(target, "Address")["importedFrom"]
+        assert origin["version"] == "4"
+        assert origin["instance_base"] == "http://new.org/onto/"
+        assert origin["segment"] == "Address"
+        assert "snapshot" not in origin
+
+
 class TestUnlink:
     def test_unlink_clears_reference_and_keeps_provenance(self, target):
         _link(target, links=["Address"])
