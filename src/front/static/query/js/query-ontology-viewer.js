@@ -40,6 +40,12 @@ const OntologyViewer = (() => {
                             <span id="ontologyViewerName" class="text-muted small ms-2"></span>
                         </h5>
                         <div class="d-flex align-items-center gap-2">
+                            <a href="/ontology/?section=map"
+                               id="ontologyViewerEditBtn"
+                               class="btn btn-sm btn-primary d-none"
+                               title="Edit in Ontology Studio">
+                                <i class="bi bi-pencil-square me-1"></i>Edit in Studio
+                            </a>
                             <button class="btn btn-sm btn-outline-secondary" onclick="OntologyViewer.zoomIn()" title="Zoom in">
                                 <i class="bi bi-zoom-in"></i>
                             </button>
@@ -269,8 +275,25 @@ const OntologyViewer = (() => {
         _svg.transition().duration(500).call(_zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
     }
 
+    function _canEditOntology() {
+        const b = document.body;
+        if (!b) return false;
+        if (b.classList.contains('role-viewer') ||
+            b.classList.contains('read-only-version') ||
+            b.classList.contains('read-only-locked')) {
+            return false;
+        }
+        const perms = window.OB && window.OB.permissions;
+        return perms ? perms.hasDomainRole('editor') : true;
+    }
+
     async function open() {
         _ensureModal();
+
+        const editBtn = document.getElementById('ontologyViewerEditBtn');
+        if (editBtn) {
+            editBtn.classList.toggle('d-none', !_canEditOntology());
+        }
 
         const container = document.getElementById(CONTAINER_ID);
         container.innerHTML = `

@@ -107,3 +107,18 @@ class TestWorkflowHeaderRefreshServe:
         assert "document.querySelectorAll('#reviewActions [data-review-action]')" in js
         assert "window.ReviewServe = { render, watch, stateBadge, refresh };" in js
 
+
+class TestOntologyViewerEditLink:
+    """The Playground Ontology Viewer offers an Edit in Studio button gated to writable sessions."""
+
+    def test_ontology_viewer_has_gated_edit_in_studio_link(self):
+        viewer_js = _read(
+            REPO_ROOT / "src/front/static/query/js/query-ontology-viewer.js"
+        )
+        assert 'id="ontologyViewerEditBtn"' in viewer_js
+        assert 'href="/ontology/?section=map"' in viewer_js
+        assert "function _canEditOntology()" in viewer_js
+        assert "hasDomainRole('editor')" in viewer_js
+        assert 'data-requires="editor"' not in viewer_js
+
+
