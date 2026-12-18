@@ -3340,9 +3340,9 @@ function showMapCanvasContextMenu(event, container, nodes) {
             <span class="map-context-title">Canvas</span>
         </div>
         <div class="map-context-divider"></div>
-        <div class="map-context-item" data-action="create-entity">
+        <div class="map-context-item" data-action="add-entity">
             <i class="bi bi-plus-lg text-primary"></i>
-            <span>Create Entity</span>
+            <span>Add Entity</span>
         </div>
         <div class="map-context-divider"></div>
         <div class="map-context-item" data-action="zoom-in">
@@ -3380,11 +3380,11 @@ function showMapCanvasContextMenu(event, container, nodes) {
     }
     
     // Handle menu item clicks
-    menu.querySelector('[data-action="create-entity"]')?.addEventListener('click', () => {
+    menu.querySelector('[data-action="add-entity"]')?.addEventListener('click', () => {
         hideMapContextMenu();
-        // Use the entity edit panel to create a new entity
-        if (typeof openEntityPanel === 'function') {
-            openEntityPanel({ onSave: () => { initOntologyMap(); } });
+        // Same Add Entity modal as the toolbar "+ Entity" button.
+        if (typeof openAddEntityModal === 'function') {
+            openAddEntityModal({ onSave: () => { initOntologyMap(); } });
         }
     });
     

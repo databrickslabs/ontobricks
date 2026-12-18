@@ -15,3 +15,67 @@ Running an entity IF-THEN business rule in Graph Explorer wrote inferred triples
 
 ## Test Result
 `uv run --frozen pytest -q -m "not scenario"`: **14185 passed, 336 skipped, 10 deselected** (exit code 0).
+
+## Studio Add Entity: one modal for create and reuse (#285)
+
+Context: Studio had two ways to add an entity. The toolbar `+ Entity` button only
+imported entities from another context, while the canvas right-click `Create Entity`
+opened the entity form. Both now open one **Add Entity** modal. Creating from scratch
+checks the name in this context and in the other registry contexts first, so a name
+already used elsewhere can be copied or linked instead of duplicated. Tracks #285
+(term reuse, under #126).
+
+Changes:
+1. `src/back/objects/ontology/EntityImport.py`: new `EntityImport.find_matches(name, sources)`
+   returns the entities with the same name (case-insensitive) in each `(domain, version, ontology)`.
+2. `src/api/routers/internal/ontology.py`: new `GET /ontology/entity-import/matches?name=`.
+   It loads the latest version of every other context, skips contexts that fail to load
+   (`OntoBricksError`, logged as a warning), and returns the matches. A blank name returns
+   no match without loading anything. The "other contexts" filter is factored into
+   `_other_domain_details`, shared with `GET /ontology/bridges/domains`.
+3. `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`: the modal is now
+   **Add Entity** with two tabs: *Create from scratch* (name field, local and cross-context
+   checks) and *Reuse existing* (the previous import UI, unchanged).
+4. `src/front/static/ontology/js/ontology-entity-import.js`: create-tab logic. The name is looked
+   up 300 ms after typing (stale responses are dropped). A name used in this context is refused.
+   A name used in another context offers **Copy** and **Link**. **Create entity** hands the
+   checked name to the full entity form. The import request is shared by both tabs
+   (`postImport`, `notifyImport`). Exposes `window.openAddEntityModal`.
+5. `src/front/static/ontology/js/ontology-shared-panels.js`: `openEntityPanel({ name })` prefills
+   the name field before dirty tracking starts.
+6. `src/front/static/ontology/js/ontology-map.js`: canvas menu item `Create Entity` is renamed
+   `Add Entity` and opens the same modal.
+7. `src/front/templates/partials/ontology/_ontology_map.html`: `+ Entity` tooltip and aria-label
+   now say "Add an entity".
+8. Help Center and docs (`help_modal.html`, `docs/user-guide.md`, `docs/architecture.md`,
+   `docs/development.md`) describe the new flow and the *Link* label.
+
+Not done in this change: the canvas position is not used for the new entity (the previous canvas
+flow did not use it either); the *Rename* option of the reuse tab is still available there, and
+the create tab handles a clash by changing the typed name.
+
+Modified files:
+- changelogs/v0.10.0/benoitcayladbx_2026-12-18.log (new)
+- docs/architecture.md
+- docs/development.md
+- docs/user-guide.md
+- src/api/routers/internal/ontology.py
+- src/back/objects/ontology/EntityImport.py
+- src/front/static/ontology/js/ontology-entity-import.js
+- src/front/static/ontology/js/ontology-map.js
+- src/front/static/ontology/js/ontology-shared-panels.js
+- src/front/templates/partials/layout/help_modal.html
+- src/front/templates/partials/ontology/_ontology_entity_import_modal.html
+- src/front/templates/partials/ontology/_ontology_map.html
+- tests/units/api/test_entity_import_matches_endpoint.py (new)
+- tests/units/front/test_entity_import_ui.py
+- tests/units/ontology/test_entity_import.py
+
+Tests:
+- Full suite, run in the feature worktree: `uv run --frozen pytest -q -m "not scenario"`
+  -> 14193 passed, 337 skipped, 10 deselected, exit 0.
+- Targeted: `tests/units/ontology/test_entity_import.py`, `tests/units/front/test_entity_import_ui.py`,
+  `tests/units/api/test_entity_import_matches_endpoint.py`, `tests/units/api/test_virtual_entity_source_view_endpoint.py`,
+  `tests/units/front/test_frontend_xss_hardening.py` -> 147 passed.
+- `node --check` on the three edited JS files: OK.
+- Not verified in a browser: the modal UI was not exercised end to end.

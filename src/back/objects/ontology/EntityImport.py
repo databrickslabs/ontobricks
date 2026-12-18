@@ -257,6 +257,33 @@ class EntityImport:
         return {"entities": entities, "relationships": relationships}
 
     @staticmethod
+    def find_matches(
+        name: str, sources: List[Tuple[str, str, Dict[str, Any]]]
+    ) -> List[Dict[str, Any]]:
+        """Entities called *name* (case-insensitive) in each ``(domain, version, ontology)``.
+
+        Used by Studio "Add Entity" to warn that a new name already exists in
+        another context, before the user chooses to copy, link or create it.
+        """
+        key = (name or "").strip().lower()
+        if not key:
+            return []
+        matches: List[Dict[str, Any]] = []
+        for domain_name, version, source in sources:
+            for cls in _normalized(source).get("classes") or []:
+                if (cls.get("name") or "").lower() != key:
+                    continue
+                matches.append({
+                    "domain": domain_name,
+                    "version": version,
+                    "name": cls["name"],
+                    "label": cls.get("label") or cls["name"],
+                    "emoji": cls.get("emoji") or "📦",
+                    "attributes": len(cls.get("dataProperties") or []),
+                })
+        return matches
+
+    @staticmethod
     def source_view(source: Dict[str, Any], reference: Dict[str, Any]) -> Dict[str, Any]:
         """What a virtual entity shows, read-only, from its source context.
 

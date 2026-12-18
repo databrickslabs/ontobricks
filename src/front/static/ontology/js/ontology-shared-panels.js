@@ -982,6 +982,11 @@ async function openEntityPanel(options = {}) {
         ''
     );
     await renderEntityForm(panel, null);
+    // A name already checked by Add Entity is prefilled, before dirty tracking starts.
+    if (options.name) {
+        const nameInput = panel.querySelector('#sharedEntityName');
+        if (nameInput) nameInput.value = options.name;
+    }
     attachDirtyTracking();
 }
 

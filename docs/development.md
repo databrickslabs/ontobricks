@@ -154,7 +154,7 @@ No front-end library is vendored. The former OntoViz editor was removed in
 - Entity creation from the canvas context menu (opens the entity panel)
 - Relationship and inheritance creation by connection mode (right-click an entity, click the target)
 - Business View filter, entity groups (collapse/expand), multi-select and entity search
-- **+ Entity** (import) from another context (copy or virtual — `ontology-entity-import.js`)
+- **+ Entity** / *Add Entity*: create from scratch with a name check against this and the other contexts, or reuse an entity of another context (copy or link — `ontology-entity-import.js`)
 - Zoom, pan, auto-layout, dot grid, and debounced layout auto-save
 
 ---

@@ -1946,6 +1946,17 @@ async def get_dashboard_parameters(
 # ===========================================
 
 
+def _other_domain_details(domain, details):
+    """Registry domain details without the current context."""
+    current_name = (domain.info.get("name") or "").strip().lower()
+    current_folder = (domain.domain_folder or "").strip().lower()
+    return [
+        p
+        for p in details
+        if p["name"].strip().lower() not in (current_name, current_folder)
+    ]
+
+
 @router.get("/bridges/domains")
 async def list_bridge_domains(
     session_mgr: SessionManager = Depends(get_session_manager),
@@ -1962,14 +1973,7 @@ async def list_bridge_domains(
         if not ok:
             raise InfrastructureError("Listing registry contexts failed", detail=msg)
 
-        current_name = (domain.info.get("name") or "").strip().lower()
-        current_folder = (domain.domain_folder or "").strip().lower()
-
-        domains = [
-            p
-            for p in details
-            if p["name"].strip().lower() not in (current_name, current_folder)
-        ]
+        domains = _other_domain_details(domain, details)
         return {"success": True, "domains": domains, "projects": domains}
 
 
@@ -2108,6 +2112,47 @@ async def entity_import_catalog(
         )
         catalog = EntityImport.build_catalog(source, domain.ontology, domain.assignment)
         return {"success": True, "domain": domain_name, "version": version, **catalog}
+
+
+@router.get("/entity-import/matches")
+async def entity_import_matches(
+    name: str = "",
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Entities called *name* in the latest version of every other context (Add Entity check).
+
+    A context whose ontology cannot be loaded is skipped, so one broken
+    context does not hide the matches of the others.
+    """
+    with map_route_errors("Looking up entity in other contexts failed", logger):
+        from back.objects.ontology import EntityImport
+        from back.objects.registry import RegistryService
+        from back.core.helpers import run_blocking
+
+        if not (name or "").strip():
+            return {"success": True, "name": name, "matches": []}
+        domain = get_domain(session_mgr)
+        svc = RegistryService.from_context(domain, settings)
+        ok, details, msg = await run_blocking(svc.list_domain_details_cached)
+        if not ok:
+            raise InfrastructureError("Listing registry contexts failed", detail=msg)
+        sources = []
+        for other in _other_domain_details(domain, details):
+            domain_name = other["name"]
+            versions = await run_blocking(svc.list_versions_sorted, domain_name)
+            if not versions:
+                continue
+            try:
+                source, version = await _load_source_ontology(
+                    domain, settings, domain_name, versions[0]
+                )
+            except OntoBricksError as exc:
+                logger.warning("entity-import matches: skipping context %r: %s", domain_name, exc.message)
+                continue
+            sources.append((domain_name, version, source))
+        matches = EntityImport.find_matches(name, sources)
+        return {"success": True, "name": name, "matches": matches}
 
 
 @router.post("/entity-import")

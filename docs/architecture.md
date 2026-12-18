@@ -609,8 +609,8 @@ form-based panels.
 
 Canvas behaviour:
 
-- **Entities** — right-click the empty canvas → *Create Entity* opens the
-  entity panel; clicking a node opens it on its tabs. Nodes carry badges for
+- **Entities** — right-click the empty canvas → *Add Entity* opens the same
+  modal as the toolbar **+ Entity** button (create from scratch with a name check, or reuse); clicking a node opens it on its tabs. Nodes carry badges for
   external configuration and for virtual entities (↗ "Mapped in another
   context").
 - **Relationships and inheritance** — right-click an entity → *Create
