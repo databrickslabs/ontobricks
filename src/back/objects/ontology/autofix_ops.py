@@ -31,6 +31,15 @@ ALLOWED_OPS = frozenset(
 # renames or removals.
 EVOLVE_OPS = frozenset({"add_relationship", "set_relationship_mapping"})
 
+CLOSED_LOOP_OPS = EVOLVE_OPS | frozenset(
+    {
+        "add_horn_rule",
+        "retract_horn_rule",
+        "tighten_action_precondition",
+        "relax_action_precondition",
+    }
+)
+
 RULE_PLANNER: Dict[str, str] = {
     "DC-E01": "rule",
     "DC-E02": "rule",
