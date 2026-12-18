@@ -75,21 +75,21 @@ def test_knowledge_graph_workflow_uses_current_item_labels():
         assert label in hw4_body, f"Knowledge Graph workflow doc is missing '{label}'"
 
 
-def test_explorer_uses_share_icon_consistently():
+def test_explorer_uses_compass_icon_consistently():
     digitaltwin = _menus()["digitaltwin"]
     navigation = next(group for group in digitaltwin["groups"] if group["id"] == "digitaltwin-data")
     explorer = next(item for item in navigation["items"] if item["id"] == "sigmagraph")
 
-    assert explorer["icon"] == "bi-share"
-    assert '<i class="bi bi-share me-2"></i>Graph Explorer' in _EXPLORER.read_text(
+    assert explorer["icon"] == "bi-compass"
+    assert '<i class="bi bi-compass me-2"></i>Graph Explorer' in _EXPLORER.read_text(
         encoding="utf-8"
     )
-    assert '<div class="help-feature-icon"><i class="bi bi-share"></i></div>' in _help_html()
+    assert '<div class="help-feature-icon"><i class="bi bi-compass"></i></div>' in _help_html()
 
 
 def test_kg_viewer_buttons_use_menu_icons():
     """Explorer canvas and Query-shell Ontology button reuse menu icons."""
-    explorer_icon = "bi-share"
+    explorer_icon = "bi-compass"
     ontology_icon = _menus()["ontology"]["icon"]
 
     sigma_js = _SIGMA_JS.read_text(encoding="utf-8")
