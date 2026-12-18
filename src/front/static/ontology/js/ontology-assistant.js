@@ -139,6 +139,22 @@
         if (w) w.style.display = 'none';
     }
 
+    function formatStepLabel(step) {
+        let args = {};
+        try { args = JSON.parse(step.args || '{}'); } catch (_) { args = {}; }
+        switch (step.tool) {
+            case 'get_ontology_classes': return 'Checked entities in this context';
+            case 'get_ontology_properties': return 'Checked relationships in this context';
+            case 'find_entity_matches': return `Searched other contexts for "${args.name || ''}"`;
+            case 'link_entity_from_context': return `Linked ${args.entity_name || ''} from ${args.source_domain || ''} v${args.source_version || ''}`;
+            case 'copy_entity_from_context': return `Copied ${args.entity_name || ''} from ${args.source_domain || ''} v${args.source_version || ''}`;
+            case 'add_entity': return `Created entity "${args.name || ''}"`;
+            case 'remove_entity': return `Removed entity "${args.name || ''}"`;
+            case 'rename_entity': return `Renamed "${args.old_name || ''}" → "${args.new_name || ''}"`;
+            default: return step.tool || 'Step';
+        }
+    }
+
     function appendMessage(role, text, extra) {
         const container = messagesEl();
         if (!container) return;
@@ -157,10 +173,28 @@
         const body = document.createElement('div');
         body.className = 'assistant-msg-body';
 
+        if (!isUser && Array.isArray(extra?.steps) && extra.steps.length) {
+            const details = document.createElement('details');
+            details.className = 'assistant-steps';
+            const summary = document.createElement('summary');
+            summary.textContent = `${extra.steps.length} step${extra.steps.length > 1 ? 's' : ''} taken`;
+            details.appendChild(summary);
+            const ul = document.createElement('ul');
+            extra.steps.forEach(s => {
+                const li = document.createElement('li');
+                li.textContent = formatStepLabel(s);
+                ul.appendChild(li);
+            });
+            details.appendChild(ul);
+            body.appendChild(details);
+        }
+
         if (isUser) {
             body.textContent = text;
         } else {
-            body.innerHTML = renderMarkdown(text);
+            const md = document.createElement('div');
+            md.innerHTML = renderMarkdown(text);
+            body.appendChild(md);
         }
 
         if (extra?.ontologyChanged) {
@@ -168,6 +202,36 @@
             badge.className = 'assistant-changed-badge';
             badge.innerHTML = '<i class="bi bi-check-circle-fill"></i> Ontology updated';
             body.appendChild(badge);
+        }
+
+        if (!isUser && extra?.options && Array.isArray(extra.options.options) && extra.options.options.length) {
+            container.querySelectorAll('.assistant-option-btn').forEach(b => { b.disabled = true; });
+            const wrap = document.createElement('div');
+            wrap.className = 'assistant-options';
+            const q = (extra.options.question || '').trim();
+            if (q && !text.includes(q)) {
+                const qEl = document.createElement('div');
+                qEl.className = 'assistant-options-question';
+                qEl.textContent = q;
+                wrap.appendChild(qEl);
+            }
+            const list = document.createElement('div');
+            list.className = 'assistant-options-list';
+            extra.options.options.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                const isCancel = /^(cancel|no\b|annuler|non\b)/i.test(opt);
+                btn.className = `btn btn-sm ${isCancel ? 'btn-outline-secondary' : 'btn-outline-primary'} assistant-option-btn`;
+                btn.textContent = opt;
+                btn.addEventListener('click', () => {
+                    list.querySelectorAll('button').forEach(b => { b.disabled = true; });
+                    btn.classList.add('active');
+                    sendMessage(opt);
+                });
+                list.appendChild(btn);
+            });
+            wrap.appendChild(list);
+            body.appendChild(wrap);
         }
 
         div.appendChild(avatar);
@@ -251,6 +315,8 @@
             if (data.success) {
                 appendMessage('assistant', data.reply, {
                     ontologyChanged: data.ontology_changed,
+                    options: data.options || null,
+                    steps: data.steps || [],
                 });
                 conversationHistory.push({ role: 'assistant', content: data.reply });
 

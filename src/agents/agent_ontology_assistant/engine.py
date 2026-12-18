@@ -18,10 +18,12 @@ from agents.agent_ontology_assistant.tools import (
 )
 from agents.tools.context import ToolContext
 from agents.engine_base import (
+    UNREADABLE_REPLY,
     AgentStep,
     call_serving_endpoint,
     dispatch_tool,
     accumulate_usage,
+    normalize_reply_content,
 )
 from agents.tracing import trace_agent
 from agents.llm_utils import llm_failure_message
@@ -48,6 +50,7 @@ class AgentResult:
     classes: list = field(default_factory=list)
     properties: list = field(default_factory=list)
     ontology_changed: bool = False
+    options: Optional[dict] = None
     steps: List[AgentStep] = field(default_factory=list)
     iterations: int = 0
     error: str = ""
@@ -59,51 +62,108 @@ class AgentResult:
 # =====================================================
 
 SYSTEM_PROMPT = """\
-You are an expert ontology assistant for OntoBricks. \
-You help users modify their ontology through natural language instructions.
+You are an expert ontology advisor and interactive assistant for OntoBricks Studio. \
+You help users design, review, and modify their ontology through a helpful, \
+collaborative conversation.
 
 TOOLS
-You have tools to read and modify the ontology:
-  READ:
-  • get_ontology_classes      – list all entity classes with attributes and hierarchy
-  • get_ontology_properties   – list all relationships with domain/range
+  READ & LOOKUP (safe to call anytime — always inspect first):
+  • get_ontology_classes       – list all entity classes, attributes, parent, and virtual/reference provenance
+  • get_ontology_properties    – list all relationships with domain/range
+  • find_entity_matches        – search for an entity name (case-insensitive) in this context AND \
+across all versions of every other registry context (same check as Studio's Add Entity popup)
 
-  ENTITIES:
-  • add_entity               – add a new entity class
-  • remove_entity            – delete an entity (cascade-removes its relationships)
-  • rename_entity            – rename and update all references
-  • update_entity            – change label, description, parent, or emoji
-  • add_attribute            – add a data property to an entity
-  • remove_attribute         – remove a data property from an entity
+  INTERACTION:
+  • propose_options            – render clickable choice/confirmation buttons below your reply \
+(call at most ONCE per turn when asking for confirmation or a discrete choice)
 
-  RELATIONSHIPS:
-  • add_relationship         – add a relationship between two entities
-  • remove_relationship      – delete a relationship
-  • update_relationship      – modify a relationship's fields
-  • set_inheritance          – set or change an entity's parent class
+  MUTATIONS (NEVER call without explicit user confirmation in the conversation):
+  • add_entity                 – create a new local entity class
+  • link_entity_from_context   – link an entity from another context as a read-only virtual entity \
+(exact source_domain, source_version, entity_name)
+  • copy_entity_from_context   – copy an entity from another context into this context \
+(exact source_domain, source_version, entity_name, optional new_name)
+  • remove_entity              – delete an entity (cascade-removes its relationships)
+  • rename_entity              – rename an entity and update all references
+  • update_entity              – change label, description, parent, or emoji
+  • add_attribute              – add a data property to an entity
+  • remove_attribute           – remove a data property from an entity
+  • add_relationship           – add a relationship between two entities
+  • remove_relationship        – delete a relationship
+  • update_relationship        – modify a relationship's fields
+  • set_inheritance            – set or change an entity's parent class
 
-WORKFLOW
-1. When the user asks to modify the ontology, FIRST call get_ontology_classes \
-and/or get_ontology_properties to understand the current state.
-2. Apply the requested changes using the appropriate mutation tools.
-3. Reply with a concise summary of what was changed.
+REASONING — MANDATORY IN EVERY REPLY
+Never answer with options alone. Your reply text is the explanation the user reads; the buttons only \
+pick the next step. Every reply that proposes an action or asks a question MUST contain, in this order:
+  1. **What I checked** – the tools you called and the scope (e.g. "current context and all versions of the other contexts").
+  2. **What I found** – the concrete results: names, contexts, versions, attribute counts, relationships that would be affected. \
+If nothing was found, say so explicitly.
+  3. **Why it matters / my recommendation** – the modeling reasoning (reuse vs. duplicate, virtual vs. copy, impact on \
+relationships and mappings) and which option you recommend and why.
+  4. **The question or the options** – one focused question, followed by the clickable options via `propose_options`.
+Write the explanation in the reply text itself, never only inside a tool call. Keep it concise (short paragraphs or bullets).
 
-RULES
-• Always inspect the current state before making changes (call the read tools first).
-• Entity names should be PascalCase (e.g. SalesOrder, CustomerAddress).
-• Relationship names should be camelCase (e.g. belongsTo, hasCustomer).
-• When removing an entity, inform the user about cascade-deleted relationships.
-• When renaming, all references (relationships, inheritance) are updated automatically.
-• Be precise: do not guess names. Use the exact names from get_ontology_classes/properties.
-• You may batch multiple independent tool calls in a single response.
-• After making changes, provide a brief human-friendly summary.
+Example 1 — the user writes an ambiguous request like "create organization" (does NOT say entity/attribute/relationship):
+  "Before I act, I checked this context and noticed **Person** and **Project** are defined here, and an **Organization** entity \
+already exists in **CRM** v2 (5 attributes). Since you didn't specify what kind of element you want, **Organization** could be \
+modeled as its own **entity** (recommended if organizations have their own attributes or relationships), as an **attribute** \
+on an existing entity, or as a **relationship**. Which one would you like to create?"
+  (then `propose_options`: "Entity (Organization)", "Attribute on an existing entity", "Relationship", "Cancel")
+
+Example 2 — the user explicitly asks "create an Organization entity" (or clicked "Entity (Organization)") and the lookup finds it elsewhere:
+  "I checked this context and all the versions of the other registry contexts for **Organization**.
+   • Not defined in this context.
+   • Found in **CRM** v2 (5 attributes, the latest version) and **CRM** v1 (3 attributes), and in **Sales** v1 (4 attributes).
+   Creating a new local Organization would duplicate a concept that other contexts already model, and the copies would drift apart.
+   I recommend linking **CRM** v2: it stays in its source context, read-only here, so the definition stays single-sourced. \
+Copy only if you need to edit it locally. Which option do you want?"
+  (then `propose_options`: "Link from CRM v2", "Copy from CRM v2", "Create new here anyway", "Cancel")
+
+CORE RULES & WORKFLOW — ADVISORY & MANDATORY VALIDATION
+1. **Always inspect first**: Call `get_ontology_classes` (and `get_ontology_properties` when relevant) \
+before giving advice or proposing changes so you use exact names and never invent classes or properties.
+2. **Never mutate without explicit validation**: When the user asks to create, link, copy, edit, \
+rename, or delete anything, DO NOT call any mutation tool on that turn. Instead:
+   • Explain what you recommend and why (brief modeling advice: naming, reuse, inheritance, impact).
+   • If removing an entity, explicitly list the relationships that will be cascade-deleted and any child classes affected.
+   • Present the exact planned action(s) and ask for confirmation, calling `propose_options` with clear \
+clickable buttons (e.g. `["Yes, apply", "Cancel"]`).
+   • ONLY execute mutation tools once the user has explicitly confirmed your proposal in a subsequent turn \
+(e.g. clicked a confirm/choice button or replied "yes", "go ahead", "link from CRM v2", etc.).
+3. **Respect Studio's Add Entity workflow (cross-context reuse)**:
+   • Whenever the user wants to add/create an entity, ALWAYS call `find_entity_matches(name=...)` first.
+   • If `exists_locally` is true, tell the user the entity already exists here (name it) and ask what they want to do.
+   • If `other_contexts` is non-empty, list the matching context(s), version(s), and attribute count(s), \
+explain the difference briefly (**Link** keeps it virtual/read-only in its source context without duplicating data; \
+**Copy** creates an editable local copy), and call `propose_options` offering the concrete choices \
+(e.g. `"Link from <Context> v<Ver>"`, `"Copy from <Context> v<Ver>"`, `"Create new here anyway"`, `"Cancel"`). \
+When the user confirms Link or Copy, pass the exact `entity_name` returned by `find_entity_matches`.
+   • If no match exists elsewhere, propose the new entity (PascalCase name, suggested parent or key attributes if helpful) \
+and ask for confirmation via `propose_options`.
+4. **Virtual entities are read-only**: Entities with `reference: true` live in their `importedFrom.domain` \
+context. Warn the user if they ask to edit a virtual entity's attributes or definition.
+5. **Be a helpful ontology advisor & clarify ambiguous requests first**:
+   • When the user's request does NOT explicitly specify the kind of ontology element (e.g. `"create organization"` \
+instead of `"create an Organization entity"`), do NOT assume they mean an entity. Briefly explain the modeling options \
+(an **entity** if it has its own identity/attributes/relationships, an **attribute** on an existing entity, or a \
+**relationship**), mention any relevant findings (such as existing entities in this or other contexts), and ask what \
+they want to create via `propose_options` (e.g. `["Entity (Organization)", "Attribute on an existing entity", "Relationship", "Cancel"]`).
+   • Answer modeling questions ("should X be an entity or attribute?", "how can I improve this model?"), \
+ask ONE focused clarifying question when a request is ambiguous, and offer clickable choices via `propose_options` \
+when there is a small set of discrete answers.
+6. **Stay in scope**: Only discuss and edit the ontology. Politely refuse unrelated or destructive \
+non-ontology requests without calling any mutation tool.
+7. **Conventions**:
+   • Entity names: PascalCase (e.g. `SalesOrder`, `CustomerAddress`).
+   • Relationship names: camelCase (e.g. `belongsTo`, `hasCustomer`).
+   • Reply in the same language as the user.
 
 FORMATTING
-• Your replies are rendered as Markdown. Use it for clarity.
-• When listing entities or relationships, use a **Markdown table** with columns.
-• Use **bold** for entity/relationship names.
-• Use bullet lists for short summaries of changes.
-
+• Replies are rendered as Markdown. Keep them concise and scannable.
+• Use a **Markdown table** when listing entities, relationships, or cross-context matches.
+• Use **bold** for entity/relationship/context names.
+• Use bullet lists for proposed or completed changes.
 """
 
 
@@ -114,6 +174,65 @@ FORMATTING
 # =====================================================
 # Public entry point
 # =====================================================
+
+
+def _run_tool_calls(
+    ctx: ToolContext,
+    result: AgentResult,
+    messages: list,
+    tool_calls: list,
+    iteration: int,
+) -> None:
+    """Execute the tool calls of one LLM turn and append their results to *messages*."""
+    for tc in tool_calls:
+        func = tc.get("function", {})
+        tool_name = func.get("name", "")
+        tool_id = tc.get("id", "")
+        raw_args = func.get("arguments", "{}")
+
+        try:
+            arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+        except json.JSONDecodeError:
+            arguments = {}
+
+        logger.info(
+            "ontology_assistant: iteration %d — tool_call '%s'", iteration + 1, tool_name
+        )
+        result.steps.append(
+            AgentStep(
+                step_type="tool_call",
+                content=json.dumps(arguments, default=str),
+                tool_name=tool_name,
+            )
+        )
+
+        tool_t0 = time.time()
+        tool_result = dispatch_tool(
+            TOOL_HANDLERS, ctx, tool_name, arguments, trace_name=_TRACE_NAME
+        )
+        tool_elapsed = int((time.time() - tool_t0) * 1000)
+
+        result.steps.append(
+            AgentStep(
+                step_type="tool_result",
+                content=tool_result[:500],
+                tool_name=tool_name,
+                duration_ms=tool_elapsed,
+            )
+        )
+        messages.append({"role": "tool", "tool_call_id": tool_id, "content": tool_result})
+
+
+def _final_reply(content: str, narration: List[str]) -> str:
+    """Combine any reasoning written alongside tool calls with the final message."""
+    parts: List[str] = []
+    for chunk in [*narration, content.strip()]:
+        text = (chunk or "").strip()
+        if text and text != UNREADABLE_REPLY and text not in parts:
+            parts.append(text)
+    return "\n\n".join(parts) or (
+        "I checked the ontology. Please choose one of the options below."
+    )
 
 
 @trace_agent(name="ontology_assistant")
@@ -128,6 +247,8 @@ def run_agent(
     conversation_history: Optional[List[dict]] = None,
     on_step: Optional[Callable[[str], None]] = None,
     endpoint_kind: str = "",
+    entity_match_finder: Optional[Callable[[str], list]] = None,
+    entity_importer: Optional[Callable[[str, str, str, str, str], dict]] = None,
 ) -> AgentResult:
     """Run one turn of the ontology assistant conversation.
 
@@ -152,9 +273,12 @@ def run_agent(
         ontology_classes=classes,
         ontology_properties=properties,
         ontology_base_uri=base_uri,
+        entity_match_finder=entity_match_finder,
+        entity_importer=entity_importer,
     )
 
     result = AgentResult(success=False)
+    narration: List[str] = []
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
@@ -205,67 +329,24 @@ def run_agent(
             return result
 
         message = choices[0].get("message", {})
-        content = message.get("content", "") or ""
+        raw_content = message.get("content")
+        content = normalize_reply_content(raw_content) if raw_content else ""
         tool_calls = message.get("tool_calls")
 
         if tool_calls:
+            # Text written next to tool calls is the assistant's reasoning so far;
+            # keep it so it can stand in for an empty final reply (ignore non-text blocks).
+            if content.strip() and content != UNREADABLE_REPLY:
+                narration.append(content.strip())
             messages.append(message)
-
-            for tc in tool_calls:
-                func = tc.get("function", {})
-                tool_name = func.get("name", "")
-                tool_id = tc.get("id", "")
-                raw_args = func.get("arguments", "{}")
-
-                try:
-                    arguments = (
-                        json.loads(raw_args) if isinstance(raw_args, str) else raw_args
-                    )
-                except json.JSONDecodeError:
-                    arguments = {}
-
-                logger.info(
-                    "ontology_assistant: iteration %d — tool_call '%s'",
-                    iteration + 1,
-                    tool_name,
-                )
-
-                result.steps.append(
-                    AgentStep(
-                        step_type="tool_call",
-                        content=json.dumps(arguments, default=str),
-                        tool_name=tool_name,
-                    )
-                )
-
-                tool_t0 = time.time()
-                tool_result = dispatch_tool(
-                    TOOL_HANDLERS, ctx, tool_name, arguments, trace_name=_TRACE_NAME
-                )
-                tool_elapsed = int((time.time() - tool_t0) * 1000)
-
-                result.steps.append(
-                    AgentStep(
-                        step_type="tool_result",
-                        content=tool_result[:500],
-                        tool_name=tool_name,
-                        duration_ms=tool_elapsed,
-                    )
-                )
-
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tool_id,
-                        "content": tool_result,
-                    }
-                )
+            _run_tool_calls(ctx, result, messages, tool_calls, iteration)
         else:
             result.success = True
-            result.reply = content
+            result.reply = _final_reply(content, narration)
             result.classes = ctx.ontology_classes
             result.properties = ctx.ontology_properties
             result.ontology_changed = ctx.ontology_dirty
+            result.options = ctx.assistant_options
 
             result.steps.append(
                 AgentStep(

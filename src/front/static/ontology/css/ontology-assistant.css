@@ -399,3 +399,51 @@
     border: none;
     border-top: 1px solid var(--bs-border-color, #dee2e6);
 }
+
+/* ---- Clickable choice / confirmation buttons inside assistant replies ---- */
+.assistant-options {
+    margin-top: 0.55rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.assistant-options-question {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color, #6c757d);
+    margin-bottom: 0.35rem;
+}
+
+.assistant-options-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.assistant-option-btn {
+    font-size: 0.78rem;
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+}
+
+/* ---- Collapsible steps trail above assistant reply ---- */
+.assistant-steps {
+    margin-bottom: 0.45rem;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+.assistant-steps summary {
+    cursor: pointer;
+    font-weight: 500;
+    user-select: none;
+}
+
+.assistant-steps ul {
+    margin: 0.25rem 0 0;
+    padding-left: 1.1rem;
+}
+
+.assistant-steps li {
+    margin: 0.1rem 0;
+}

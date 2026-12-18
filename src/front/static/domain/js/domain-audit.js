@@ -521,9 +521,22 @@
         return value == null || value === '' || value === '—';
     }
 
+    function isEmptyVal(value) {
+        if (value == null || value === '' || value === '—') return true;
+        if (Array.isArray(value)) return value.length === 0;
+        if (typeof value === 'object') return Object.keys(value).length === 0;
+        return false;
+    }
+
     function sortedDiffKeys(before, after) {
-        const preferred = ['name', 'label', 'table', 'sql_query', 'description', 'comment', 'parent'];
-        const keys = Object.keys(Object.assign({}, before, after));
+        const preferred = ['name', 'label', 'dataProperties', 'table', 'sql_query', 'description', 'comment', 'parent'];
+        const keys = Object.keys(Object.assign({}, before, after)).filter((k) => {
+            const b = Object.prototype.hasOwnProperty.call(before, k) ? before[k] : undefined;
+            const a = Object.prototype.hasOwnProperty.call(after, k) ? after[k] : undefined;
+            if (isEmptyVal(b) && isEmptyVal(a)) return false;
+            if (JSON.stringify(b) === JSON.stringify(a)) return false;
+            return true;
+        });
         keys.sort((a, b) => {
             const ia = preferred.indexOf(a);
             const ib = preferred.indexOf(b);
@@ -547,35 +560,80 @@
         return 'update';
     }
 
-    function defaultField(c) {
-        const type = String(c.entity_type || '');
-        const action = String(c.action || '');
-        if (type === 'class' || action.indexOf('class_') === 0) return 'entity';
-        if (type === 'property' || action.indexOf('property_') === 0) return 'relationship';
-        if (type.indexOf('mapping') === 0 || action.indexOf('mapping_') === 0) return 'mapping';
-        if (type === 'shacl' || action.indexOf('shacl_') === 0) return 'shape';
-        if (type === 'if_then' || action.indexOf('if_then_') === 0) return 'rule';
-        if (type === 'group' || action.indexOf('group_') === 0) return 'group';
-        if (type === 'axiom' || action.indexOf('axiom_') === 0) return 'axiom';
-        if (type === 'expression' || action.indexOf('expression_') === 0) return 'expression';
-        if (type.indexOf('rule') !== -1 || action.indexOf('rule') !== -1
-                || action.indexOf('decision_') === 0
-                || action.indexOf('sparql_') === 0
-                || action.indexOf('aggregate_') === 0) return 'rule';
-        return 'value';
+    function itemKey(item) {
+        if (item == null) return '';
+        if (typeof item === 'string' || typeof item === 'number') return String(item);
+        if (typeof item === 'object') {
+            return String(item.name || item.localName || item.label || localName(item.uri) || '');
+        }
+        return '';
+    }
+
+    function diffNamedArray(beforeVal, afterVal) {
+        if (!Array.isArray(beforeVal) && !Array.isArray(afterVal)) return null;
+        const bList = Array.isArray(beforeVal) ? beforeVal : [];
+        const aList = Array.isArray(afterVal) ? afterVal : [];
+        if (!bList.length && !aList.length) return null;
+        const allObjects = bList.concat(aList).every((x) => x && typeof x === 'object' && itemKey(x));
+        if (!allObjects) return null;
+
+        const bMap = new Map();
+        bList.forEach((x) => bMap.set(itemKey(x), x));
+        const aMap = new Map();
+        aList.forEach((x) => aMap.set(itemKey(x), x));
+
+        const added = [];
+        const removed = [];
+        const modified = [];
+        aMap.forEach((val, key) => {
+            if (!bMap.has(key)) added.push(key);
+            else if (JSON.stringify(bMap.get(key)) !== JSON.stringify(val)) modified.push(key);
+        });
+        bMap.forEach((_val, key) => {
+            if (!aMap.has(key)) removed.push(key);
+        });
+        if (!added.length && !removed.length && !modified.length) return null;
+        return { added, removed, modified };
     }
 
     function diffRowHtml(asset, field, beforeVal, afterVal, showAsset) {
-        const oldText = missingVal(beforeVal) ? '' : fmtValue(beforeVal);
-        const newText = missingVal(afterVal) ? '' : fmtValue(afterVal);
+        const arrDiff = diffNamedArray(beforeVal, afterVal);
+        if (arrDiff) {
+            const bits = [];
+            if (showAsset && asset) bits.push('<span class="audit-asset">' + esc(asset) + '</span>');
+            if (field) bits.push('<span class="audit-field">' + esc(field) + '</span>');
+            const summaryParts = [];
+            if (arrDiff.removed.length) {
+                const txt = '− ' + arrDiff.removed.join(', ');
+                bits.push('<span class="audit-old">' + esc(txt) + '</span>');
+                summaryParts.push(txt);
+            }
+            if (arrDiff.removed.length && arrDiff.added.length) {
+                bits.push('<span class="audit-arrow" aria-hidden="true">→</span>');
+            }
+            if (arrDiff.added.length) {
+                const txt = '+ ' + arrDiff.added.join(', ');
+                bits.push('<span class="audit-new">' + esc(txt) + '</span>');
+                summaryParts.push(txt);
+            }
+            if (arrDiff.modified.length) {
+                const txt = 'updated: ' + arrDiff.modified.join(', ');
+                bits.push('<span class="audit-new">' + esc(txt) + '</span>');
+                summaryParts.push(txt);
+            }
+            const title = [showAsset ? asset : '', field, summaryParts.join(' · ')].filter(Boolean).join(' ');
+            return '<div class="audit-diff-row" title="' + esc(title) + '">' + bits.join(' ') + '</div>';
+        }
+        const oldText = isEmptyVal(beforeVal) ? 'empty' : fmtValue(beforeVal);
+        const newText = isEmptyVal(afterVal) ? 'empty' : fmtValue(afterVal);
         const bits = [];
         if (showAsset && asset) {
             bits.push('<span class="audit-asset">' + esc(asset) + '</span>');
         }
         if (field) bits.push('<span class="audit-field">' + esc(field) + '</span>');
-        if (oldText) bits.push('<span class="audit-old">' + esc(oldText) + '</span>');
+        bits.push('<span class="audit-old">' + esc(oldText) + '</span>');
         bits.push('<span class="audit-arrow" aria-hidden="true">→</span>');
-        if (newText) bits.push('<span class="audit-new">' + esc(newText) + '</span>');
+        bits.push('<span class="audit-new">' + esc(newText) + '</span>');
         const title = [showAsset ? asset : '', field, oldText, '→', newText]
             .filter(Boolean).join(' ');
         return '<div class="audit-diff-row" title="' + esc(title) + '">' +
@@ -584,23 +642,29 @@
 
     function changeDetail(c) {
         const asset = localName(c.summary || c.entity_ref) || '—';
+        const kind = actionKind(c.action);
+        if (kind === 'remove' || kind === 'add') {
+            return '<div class="audit-diffs"><div class="audit-diff-row" title="' + esc(asset) + '">' +
+                '<span class="audit-asset">' + esc(asset) + '</span></div></div>';
+        }
+        const attr = attributeOnlyChange(c);
+        if (attr) {
+            const names = attr.names.join(', ');
+            return '<div class="audit-diffs"><div class="audit-diff-row" title="' + esc(asset + ' ' + names) + '">' +
+                '<span class="audit-asset">' + esc(asset) + '</span> ' +
+                '<span class="audit-field">' + esc(names) + '</span></div></div>';
+        }
         const meta = asMeta(c.meta);
         const before = Object.assign({}, meta.before || {});
         const after = Object.assign({}, meta.after || {});
         if (!Object.keys(after).length && before.name !== undefined && asset) {
             after.name = asset;
         }
-        let keys = sortedDiffKeys(before, after);
-        const kind = actionKind(c.action);
+        const keys = sortedDiffKeys(before, after);
         if (!keys.length) {
-            const field = defaultField(c);
-            keys = [field];
-            if (kind === 'add') after[field] = asset;
-            else if (kind === 'remove') before[field] = asset;
-            else {
-                before[field] = '—';
-                after[field] = asset;
-            }
+            // No field-level diff was recorded: show the asset name only, never a guessed field.
+            return '<div class="audit-diffs"><div class="audit-diff-row" title="' + esc(asset) + '">' +
+                '<span class="audit-asset">' + esc(asset) + '</span></div></div>';
         }
         return '<div class="audit-diffs">' +
             keys.slice(0, 4).map((key, i) => diffRowHtml(
@@ -613,10 +677,32 @@
             '</div>';
     }
 
+    function attributeOnlyChange(c) {
+        if (c.action !== 'class_updated') return null;
+        const m = asMeta(c.meta);
+        const before = m.before || {};
+        const after = m.after || {};
+        const keys = sortedDiffKeys(before, after);
+        if (keys.length !== 1 || keys[0] !== 'dataProperties') return null;
+        const d = diffNamedArray(before.dataProperties, after.dataProperties);
+        if (!d || d.modified.length) return null;
+        if (d.added.length && !d.removed.length) return { verb: 'added', names: d.added };
+        if (d.removed.length && !d.added.length) return { verb: 'removed', names: d.removed };
+        return null;
+    }
+
+    function changeActionLabel(c, meta) {
+        const attr = attributeOnlyChange(c);
+        if (attr) return 'Attribute ' + attr.verb;
+        return meta.label;
+    }
+
     function changeItem(c) {
         const meta = CHANGE_META[c.action] ||
             { icon: isRemoveAction(c.action) ? 'trash' : 'pencil-square',
               cls: 'text-primary', label: prettyAction(c.action) };
+        const actionLabel = changeActionLabel(c, meta);
+        const actionChip = '<span class="audit-action ' + esc(meta.cls) + '">' + esc(actionLabel) + '</span>';
         const agent = (c.source === 'agent')
             ? '<span class="badge bg-info-subtle text-info-emphasis" title="Change made by the AI assistant">' +
               '<i class="bi bi-robot me-1"></i>AI</span>'
@@ -631,11 +717,11 @@
                 marker,
                 meta.icon,
                 head + agentRunReport(c.meta || {}, c.summary || '') + who,
-                meta.label
+                actionLabel
             );
         }
-        const head = '<div class="audit-head">' + changeDetail(c) + agent + time + '</div>';
-        return node(marker, meta.icon, head + who, meta.label);
+        const head = '<div class="audit-head">' + actionChip + changeDetail(c) + agent + time + '</div>';
+        return node(marker, meta.icon, head + who, actionLabel);
     }
 
     function prepareItem(run, idx) {

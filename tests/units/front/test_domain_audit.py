@@ -65,7 +65,12 @@ def test_audit_js_splits_ontology_and_mapping_and_renders_before_value():
     assert "audit-title" not in change_fn
     assert "badge bg-secondary" not in change_fn
     assert "function missingVal" in js
-    assert "return 'relationship'" in js or 'return "relationship"' in js
+    assert "function diffNamedArray" in js
+    assert "function attributeOnlyChange" in js
+    assert "Attribute ' + attr.verb" in js or "'Attribute ' + attr.verb" in js
+    assert "audit-action" in js
+    assert "No field-level diff was recorded" in js
+    assert "defaultField" not in js
     assert "class_removed: { icon: 'trash'" in js
     assert "audit-marker-remove" in js
     assert ".audit-marker-remove" in _read(AUDIT_CSS)

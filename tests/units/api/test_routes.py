@@ -279,6 +279,7 @@ class TestOntologyRoutes:
             success=True,
             reply="No relationships found.",
             ontology_changed=False,
+            options=None,
         )
 
         with patch.object(ontology, "get_domain", return_value=domain), patch.object(

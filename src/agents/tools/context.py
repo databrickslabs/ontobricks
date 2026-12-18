@@ -52,6 +52,9 @@ class ToolContext:
     ontology_groups: list = field(default_factory=list)
     ontology_base_uri: str = ""
     ontology_dirty: bool = False
+    assistant_options: Optional[dict] = None  # {question, options: [str], multi}
+    entity_match_finder: Optional[Callable[[str], list]] = None
+    entity_importer: Optional[Callable[[str, str, str, str, str], dict]] = None
 
     # Complex rule builder fields (``agent_complex_rule_builder``) – the live
     # CONSTRUCT draft written through ``update_draft`` and surfaced to the UI.

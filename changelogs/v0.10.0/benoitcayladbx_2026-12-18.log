@@ -164,6 +164,34 @@ Tests:
 - `uv run --frozen pytest -q tests/units/api/test_entity_import_matches_endpoint.py tests/units/front/test_entity_import_ui.py` -> 21 passed.
 - Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14196 passed, 336 skipped, 10 deselected, exit 0.
 
+## Studio toolbar — add Hide Tooltips toggle button (unchecked by default)
+
+Context: allow users to suppress entity hover tooltips in Ontology Studio via a toolbar toggle button,
+unchecked by default.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: added `#mapToggleHideTooltips` button
+   (`aria-pressed="false"`, not active by default) in the Studio "Layout and display" toolbar group.
+2. `src/front/static/ontology/js/ontology-entity-info.js`: added `tooltipsHidden` flag (default
+   `false`), `setTooltipsHidden(hidden)` (which also hides any visible tooltip), and
+   `areTooltipsHidden()`; `attachTooltip` skips `mouseenter`/`mousemove` when hidden.
+3. `src/front/static/ontology/js/ontology-map.js`: added `mapHideTooltips = false`,
+   `applyMapHideTooltips()`, and `initMapHideTooltipsToggle()` wired into `initOntologyMap()`.
+4. `tests/units/front/test_ontology_entity_info.py`: added
+   `test_studio_toolbar_has_hide_tooltips_toggle_unchecked_by_default`.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/js/ontology-entity-info.js`
+- `src/front/static/ontology/js/ontology-map.js`
+- `tests/units/front/test_ontology_entity_info.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check` on `ontology-entity-info.js` and `ontology-map.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_ontology_entity_info.py tests/units/front/test_button_design_contract.py` -> 34 passed.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14198 passed, 2 failed (unrelated Python tests from other uncommitted edits in the worktree), 336 skipped, 10 deselected.
+
 ## Studio — remove the toolbar "+ Entity" button (#285 follow-up)
 
 Context: Add Entity is now reached from the canvas right-click menu only, so the duplicate
@@ -226,3 +254,272 @@ Modified files:
 Tests:
 - `node --check src/front/static/ontology/js/ontology-assistant.js`: OK.
 - `uv run --frozen pytest -q tests/units/front/test_button_design_contract.py tests/units/front/test_no_llm_ui_gate.py tests/units/front/test_ontology_split_panel_layout.py tests/units/front/test_frontend_xss_hardening.py` -> 106 passed.
+
+## Studio AI Assistant — advisory chatbot, mandatory validation, and Add Entity parity
+
+Context: Upgrade `agent_ontology_assistant` from a direct-mutation command runner into an
+advisory chatbot that gives modeling guidance, asks clarifying questions with clickable buttons,
+always asks for explicit validation before executing any mutation, and mirrors Studio's Add Entity
+workflow (searching all versions of all other registry contexts and offering Link / Copy / Create new).
+
+Changes:
+1. `src/agents/tools/context.py`: added `assistant_options`, `entity_match_finder`, and
+   `entity_importer` hooks on `ToolContext`.
+2. `src/agents/agent_ontology_assistant/tools.py`:
+   - Exposed `reference` and `importedFrom` in `tool_get_ontology_classes`.
+   - Added `find_entity_matches`, `link_entity_from_context`, `copy_entity_from_context`,
+     and `propose_options` tools and schemas.
+3. `src/agents/agent_ontology_assistant/engine.py`:
+   - Rewrote `SYSTEM_PROMPT` with advisory guidance, mandatory confirmation before any mutation,
+     virtual-entity read-only awareness, and full Add Entity cross-context lookup parity.
+   - Added `options` to `AgentResult` and wired `entity_match_finder` / `entity_importer` into `run_agent`.
+4. `src/api/routers/internal/ontology.py`: factored `_find_entity_matches_async` (shared by
+   `GET /ontology/entity-import/matches` and `POST /ontology/assistant/chat`), wired `EntityImport`
+   link/copy into `ontology_assistant_chat`, and returned `options` in the chat response.
+5. `src/front/static/ontology/js/ontology-assistant.js`, `ontology-assistant.css`,
+   `src/front/templates/partials/ontology/_ontology_map.html`: rendered clickable choice/confirmation
+   buttons inside the left chat pane and updated the welcome prompt/suggestions.
+6. `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`,
+   `tests/eval/run_agent_ontology_assistant.py`, and
+   `tests/units/agents/test_agent_ontology_assistant_engine.py`: added 12-case eval dataset,
+   offline/live eval harness, and unit tests (plus local `.planning/ontology-assistant-advisory/SPEC.md`).
+
+Modified files:
+- `src/agents/tools/context.py`
+- `src/agents/agent_ontology_assistant/tools.py`
+- `src/agents/agent_ontology_assistant/engine.py`
+- `src/api/routers/internal/ontology.py`
+- `src/front/static/ontology/js/ontology-assistant.js`
+- `src/front/static/ontology/css/ontology-assistant.css`
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`
+- `tests/eval/run_agent_ontology_assistant.py` (new)
+- `tests/units/agents/test_agent_ontology_assistant_engine.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/ontology/js/ontology-assistant.js`: OK.
+- `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 12/12 (100%).
+- Targeted unit tests (assistant engine, matches endpoint, button design, LLM gate, XSS) -> 93 passed.
+
+================================================================================
+2026-12-18 - Port PR #336: dialect-aware SQL & Cypher literal escaping in SHACL rules
+================================================================================
+
+Context:
+Ported the literal-escaping fix from PR #336 onto the 0.10.0 `shacl_rules` package
+and addressed the remaining review blockers: Spark backslash escaping (preventing
+`\'` quote-escape SQL injection), dialect awareness for Spark vs Postgres, and
+strict numeric detection via `SQLHelpers.is_sql_numeric`.
+
+Changes:
+1. `src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`:
+   - Added `_strip_literal_quotes` helper.
+   - Updated `literal_sql(token, dialect=SQL_DIALECT_SPARK)` to delegate to
+     `SQLHelpers.is_sql_numeric` and `SQLHelpers.sql_literal(inner, dialect)`.
+   - Updated `literal_cypher(token)` to escape backslashes and double quotes and
+     use `SQLHelpers.is_sql_numeric`.
+2. `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`:
+   - Threaded `dialect` through `_resolve_arg`, `_build_builtin_filters`,
+     `_literal_object_sql`, `_consequent_inference_selects`, and
+     `_consequent_materialize_stmts`.
+3. `tests/units/ontology/test_rule_literal_escaping.py`:
+   - Added 28 regression unit tests covering quote escaping, Spark backslash
+     escaping / injection attempts, Postgres backslash preservation, non-SQL
+     numeric quoting (`nan`, `inf`, `1_000`), Cypher escaping, and
+     `ShaclFlatSqlBackend._build_builtin_filters`.
+
+Modified files:
+- `src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`
+- `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`
+- `tests/units/ontology/test_rule_literal_escaping.py` (new)
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest tests/units/ontology/test_rule_literal_escaping.py tests/units/ontology/test_business_rules.py -q` -> passed.
+- `uv run --frozen pytest -q -m "not scenario"` -> 14226 passed, 336 skipped, 2 pre-existing failures unrelated to this change (`test_assistant_chat_passes_saved_endpoint_kind`, `test_no_function_grows_beyond_budget` for `ontology_assistant`).
+
+
+## Studio AI Assistant — explain reasoning before every proposal
+
+Context: The assistant proposed options without first explaining what it had checked and found
+(e.g. an Organization already present in other contexts). Replies must now carry the reasoning
+in the reply text, with the buttons only selecting the next step.
+
+Changes:
+1. `src/agents/agent_ontology_assistant/engine.py`:
+   - New "REASONING — MANDATORY IN EVERY REPLY" prompt section (what I checked, what I found,
+     why it matters / recommendation, then the question or options) with a worked "create Organization" example.
+   - Text the model writes next to tool calls is kept as narration and used as the reply when the
+     final message is empty, instead of showing an empty bubble.
+2. `tests/eval/run_agent_ontology_assistant.py`: new `min_reply_chars` constraint (proxy for explained
+   reasoning); fake replies for the action/question cases now explain findings and reasoning.
+3. `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`: `min_reply_chars` on action/question
+   cases; findings check on the cross-context case.
+4. `tests/units/agents/test_agent_ontology_assistant_engine.py`: prompt section contract and narration fallback test.
+5. `.planning/ontology-assistant-advisory/SPEC.md` (local, not committed): new `explained_reasoning` eval dimension.
+
+Modified files:
+- `src/agents/agent_ontology_assistant/engine.py`
+- `tests/eval/run_agent_ontology_assistant.py`
+- `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`
+- `tests/units/agents/test_agent_ontology_assistant_engine.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 12/12 (100%).
+- Targeted unit tests (assistant engine, matches endpoint, button design, LLM gate, XSS) -> 95 passed.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14230 passed, 336 skipped, 10 deselected, exit 0.
+
+Follow-up within the same change (size budget and route test):
+6. `src/agents/agent_ontology_assistant/engine.py`: extracted `_run_tool_calls` and `_final_reply`
+   from `run_agent` so it stays within the 100-LOC function budget (`tests/units/architecture/test_size_budget.py`).
+7. `src/api/routers/internal/ontology.py`: moved the assistant's match/import bridges out of
+   `ontology_assistant_chat` into `_assistant_entity_bridges` and `_assistant_import_entity`.
+8. `tests/units/api/test_routes.py`: the fake agent result now carries `options=None`.
+9. `src/agents/agent_ontology_assistant/engine.py` & `tests/units/agents/test_agent_ontology_assistant_engine.py`:
+   normalized `message["content"]` via `normalize_reply_content` so list-of-blocks responses (e.g. Claude Sonnet 5
+   on AI Gateway) no longer raise `AttributeError: 'list' object has no attribute 'strip'`.
+10. `src/agents/agent_ontology_assistant/engine.py`, `src/api/routers/internal/ontology.py`,
+   `src/front/static/ontology/js/ontology-assistant.js`, `src/front/static/ontology/css/ontology-assistant.css`:
+   combined intermediate reasoning (`narration` written alongside tool calls) with the final reply so
+   explanations are never dropped when the final turn is a short closing sentence, and exposed a collapsible
+   "N steps taken" trail above each assistant reply in the left chat pane.
+11. `src/agents/agent_ontology_assistant/engine.py`, `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`,
+   `tests/eval/run_agent_ontology_assistant.py`, `tests/units/agents/test_agent_ontology_assistant_engine.py`:
+   clarify ambiguous create requests (Example 1 for `"create organization"` vs Example 2 for `"create an Organization entity"`),
+   and filter out `UNREADABLE_REPLY` placeholders when tool-call turns carry only non-text reasoning blocks.
+Re-run after these changes: 14 targeted tests passed (`test_size_budget` + `test_agent_ontology_assistant_engine`), offline eval 13/13 (100%).
+
+## Studio — hide entity hover tooltips by default
+
+Context: Default the Studio toolbar toggle `#mapToggleHideTooltips` to active so entity hover
+tooltips stay hidden unless the user explicitly turns them on.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: marked `#mapToggleHideTooltips`
+   `active` with `aria-pressed="true"` and `title="Show entity tooltips on hover"`.
+2. `src/front/static/ontology/js/ontology-map.js`: initialized `mapHideTooltips = true`.
+3. `tests/units/front/test_ontology_entity_info.py`: updated default-state contract test.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/js/ontology-map.js`
+- `tests/units/front/test_ontology_entity_info.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/ontology/js/ontology-map.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_ontology_entity_info.py` -> passed.
+
+## Audit trail — clear action labels and named attribute diffs
+
+Context: Adding or removing an attribute (e.g. `OrganizationName`) on an entity appeared in
+the Audit trail as `attributes 2 items -> 3 items` / `3 items -> 2 items` with no action label,
+making it hard to tell what changed.
+
+Changes:
+1. `src/front/static/domain/js/domain-audit.js`:
+   - Added `diffNamedArray()` so object-array diffs (`dataProperties`, `properties`,
+     `virtualAttributes`, `attribute_mappings`) display exact added/removed/updated names
+     (`+ OrganizationName`, `− OrganizationName`) instead of `N items`.
+   - Added `changeActionLabel()` and `.audit-action` in `changeItem()` so every row clearly
+     states the action performed (`Attribute added`, `Attribute removed`, `Entity added`, etc.).
+   - Simplified `changeDetail()` for add/removal actions (`kind === 'add' || kind === 'remove'`)
+     to show only the asset name instead of dumping every field.
+2. `src/front/static/domain/css/domain-audit.css`: added compact `.audit-action` styling.
+3. `tests/units/front/test_domain_audit.py`: added contract assertions for `diffNamedArray`,
+   `Attribute added`/`Attribute removed`, and `audit-action`.
+
+Modified files:
+- `src/front/static/domain/js/domain-audit.js`
+- `src/front/static/domain/css/domain-audit.css`
+- `tests/units/front/test_domain_audit.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/domain/js/domain-audit.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> passed.
+
+## Audit trail — attribute added/removed rows show entity and attribute names only
+
+Context: Adding or removing a single attribute on an entity still rendered the whole
+`dataProperties` diff. The row should state the entity and the attribute name, like
+Entity added / Entity removed.
+
+Changes:
+1. `src/front/static/domain/js/domain-audit.js`:
+   - Added `attributeOnlyChange()` that detects a `class_updated` event whose only changed field
+     is `dataProperties` with pure additions or pure removals.
+   - `changeActionLabel()` now reuses it (`Attribute added` / `Attribute removed`).
+   - `changeDetail()` renders `<entity> <attribute name(s)>` for those events (e.g. `Organization OrganizationName`).
+2. `tests/units/front/test_domain_audit.py`: contract assertions for `attributeOnlyChange`.
+
+Modified files:
+- `src/front/static/domain/js/domain-audit.js`
+- `tests/units/front/test_domain_audit.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/domain/js/domain-audit.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> 6 passed.
+
+## Audit trail — filter empty-to-empty noise and always show before -> after
+
+Context: Entity update rows showed noisy empty-to-empty fields (`group ->`, `actions empty ->`,
+`bridges empty ->`, `dashboard ->`) that crowded out the actual changed field.
+
+Changes:
+1. `src/front/static/domain/js/domain-audit.js`:
+   - Added `isEmptyVal()` and filtered `sortedDiffKeys()` to skip keys where both `before` and
+     `after` are empty (`null`, `""`, `[]`, `{}`) or equal, and prioritized `dataProperties`.
+   - `attributeOnlyChange()` now uses `sortedDiffKeys()` so empty-to-empty sibling keys do not
+     prevent `Attribute added` / `Attribute removed` detection.
+   - `diffRowHtml()` always shows both sides (`empty -> newVal` or `oldVal -> empty`) so before
+     and after are explicit.
+
+Modified files:
+- `src/front/static/domain/js/domain-audit.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/domain/js/domain-audit.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> 6 passed.
+
+## Audit trail — no guessed field for updates without a recorded diff
+
+Context: Some `class_updated` events carry no field-level `before`/`after`. The UI invented a
+generic `entity` row (`Customer entity empty → Customer`), which read as if the entity had been
+empty before. Since the empty-value change, that fake "before" was rendered as `empty`.
+
+Changes:
+1. `src/front/static/domain/js/domain-audit.js`:
+   - `changeDetail()` no longer invents a field when no diff was recorded; it shows only the
+     asset name (same as Entity added / removed).
+   - Removed the now-unused `defaultField()` helper.
+2. `tests/units/front/test_domain_audit.py`: contract updated for the new fallback and the removed helper.
+
+Modified files:
+- `src/front/static/domain/js/domain-audit.js`
+- `tests/units/front/test_domain_audit.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/domain/js/domain-audit.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> 6 passed.
+
+## Audit trail — boxed before/after values with arrow on updates
+
+Context: Render update diffs in the Audit trail with clear bordered before/after boxes and an
+arrow between them, next to the updated asset and field name.
+
+Changes:
+1. `src/front/static/domain/css/domain-audit.css`: styled `.audit-diff-row` as a compact flex row
+   and `.audit-old` / `.audit-new` as bordered, tinted before/after boxes separated by `.audit-arrow`.
+
+Modified files:
+- `src/front/static/domain/css/domain-audit.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> 6 passed.

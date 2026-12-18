@@ -2114,6 +2114,61 @@ async def entity_import_catalog(
         return {"success": True, "domain": domain_name, "version": version, **catalog}
 
 
+async def _find_entity_matches_async(domain, settings, name: str):
+    """Find entities matching *name* (case-insensitive) across every version of every other context."""
+    import asyncio
+    from back.objects.ontology import EntityImport
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+    from back.core.helpers import run_blocking
+
+    if not (name or "").strip():
+        return []
+    svc = RegistryService.from_context(domain, settings)
+    ok, details, msg = await run_blocking(svc.list_domain_details_cached)
+    if not ok:
+        raise InfrastructureError("Listing registry contexts failed", detail=msg)
+
+    async def _load_version(domain_name: str, version: str):
+        try:
+            ok_src, source, src_msg = await run_blocking(
+                load_pinned_ontology, svc, domain_name, version
+            )
+            if not ok_src:
+                logger.warning(
+                    "entity-import matches: skipping context %r v%s: %s",
+                    domain_name, version, src_msg,
+                )
+                return None
+            return (domain_name, version, source)
+        except OntoBricksError as exc:
+            logger.warning(
+                "entity-import matches: skipping context %r v%s: %s",
+                domain_name, version, exc.message,
+            )
+            return None
+
+    async def _load_context(domain_name: str):
+        try:
+            versions = await run_blocking(svc.list_versions_sorted, domain_name)
+            if not versions:
+                return []
+            loaded_versions = await asyncio.gather(
+                *(_load_version(domain_name, v) for v in versions)
+            )
+            return [item for item in loaded_versions if item is not None]
+        except OntoBricksError as exc:
+            logger.warning(
+                "entity-import matches: skipping context %r: %s", domain_name, exc.message
+            )
+            return []
+
+    others = _other_domain_details(domain, details)
+    per_context = await asyncio.gather(*(_load_context(other["name"]) for other in others))
+    sources = [item for ctx_items in per_context for item in ctx_items]
+    return EntityImport.find_matches(name, sources)
+
+
 @router.get("/entity-import/matches")
 async def entity_import_matches(
     name: str = "",
@@ -2127,58 +2182,10 @@ async def entity_import_matches(
     skipped, so one broken context or version does not hide the matches of the others.
     """
     with map_route_errors("Looking up entity in other contexts failed", logger):
-        import asyncio
-        from back.objects.ontology import EntityImport
-        from back.objects.registry import RegistryService
-        from back.objects.registry.read_version_selection import load_pinned_ontology
-        from back.core.helpers import run_blocking
-
         if not (name or "").strip():
             return {"success": True, "name": name, "matches": []}
         domain = get_domain(session_mgr)
-        svc = RegistryService.from_context(domain, settings)
-        ok, details, msg = await run_blocking(svc.list_domain_details_cached)
-        if not ok:
-            raise InfrastructureError("Listing registry contexts failed", detail=msg)
-
-        async def _load_version(domain_name: str, version: str):
-            try:
-                ok_src, source, src_msg = await run_blocking(
-                    load_pinned_ontology, svc, domain_name, version
-                )
-                if not ok_src:
-                    logger.warning(
-                        "entity-import matches: skipping context %r v%s: %s",
-                        domain_name, version, src_msg,
-                    )
-                    return None
-                return (domain_name, version, source)
-            except OntoBricksError as exc:
-                logger.warning(
-                    "entity-import matches: skipping context %r v%s: %s",
-                    domain_name, version, exc.message,
-                )
-                return None
-
-        async def _load_context(domain_name: str):
-            try:
-                versions = await run_blocking(svc.list_versions_sorted, domain_name)
-                if not versions:
-                    return []
-                loaded_versions = await asyncio.gather(
-                    *(_load_version(domain_name, v) for v in versions)
-                )
-                return [item for item in loaded_versions if item is not None]
-            except OntoBricksError as exc:
-                logger.warning(
-                    "entity-import matches: skipping context %r: %s", domain_name, exc.message
-                )
-                return []
-
-        others = _other_domain_details(domain, details)
-        per_context = await asyncio.gather(*(_load_context(other["name"]) for other in others))
-        sources = [item for ctx_items in per_context for item in ctx_items]
-        matches = EntityImport.find_matches(name, sources)
+        matches = await _find_entity_matches_async(domain, settings, name)
         return {"success": True, "name": name, "matches": matches}
 
 
@@ -2831,6 +2838,67 @@ async def auto_assign_icons(
 # ===========================================
 
 
+def _assistant_entity_bridges(domain, settings, loop):
+    """Sync callables the assistant tools use to reach Add Entity's lookup and import.
+
+    The agent runs in a worker thread, so the async lookup is scheduled on *loop*.
+    """
+    def _find_matches_sync(entity_name: str):
+        return asyncio.run_coroutine_threadsafe(
+            _find_entity_matches_async(domain, settings, entity_name), loop
+        ).result(timeout=60)
+
+    def _import_entity_sync(action, source_domain, source_version, entity_name, new_name=""):
+        return _assistant_import_entity(
+            domain, settings, action, source_domain, source_version, entity_name, new_name
+        )
+
+    return _find_matches_sync, _import_entity_sync
+
+
+def _assistant_import_entity(
+    domain, settings, action, source_domain, source_version, entity_name, new_name=""
+):
+    """Link or copy *entity_name* from a pinned source version, as Add Entity does."""
+    from back.objects.ontology import EntityImport
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+
+    _refuse_current_domain(domain, source_domain)
+    if not source_version:
+        raise ValidationError(f'A version of context "{source_domain}" is required')
+    svc = RegistryService.from_context(domain, settings)
+    ok, source, msg = load_pinned_ontology(svc, source_domain, source_version)
+    if not ok:
+        raise InfrastructureError("Loading source context ontology failed", detail=msg)
+    names = [entity_name] if action == "copy" else []
+    links = [entity_name] if action == "link" else []
+    renames = {entity_name: new_name} if (action == "copy" and new_name) else {}
+    res = EntityImport(domain).import_entities(
+        source,
+        names,
+        renames,
+        source_domain=source_domain,
+        source_version=source_version,
+        links=links,
+    )
+    return {
+        **res,
+        "classes": list(domain.get_classes()),
+        "properties": list(domain.get_properties()),
+    }
+
+
+def _serialize_assistant_steps(agent_result) -> list:
+    """Return user-visible tool steps (excluding ``propose_options``, rendered as buttons)."""
+    return [
+        {"tool": s.tool_name, "args": s.content}
+        for s in (getattr(agent_result, "steps", None) or [])
+        if getattr(s, "step_type", "") == "tool_call"
+        and getattr(s, "tool_name", "") != "propose_options"
+    ]
+
+
 @router.post("/assistant/chat")
 async def ontology_assistant_chat(
     request: Request,
@@ -2880,6 +2948,10 @@ async def ontology_assistant_chat(
         len(properties),
     )
 
+    match_finder, entity_importer = _assistant_entity_bridges(
+        domain, settings, asyncio.get_running_loop()
+    )
+
     with map_route_errors("Ontology assistant request failed", logger):
         agent_result = await asyncio.to_thread(
             run_assistant,
@@ -2892,6 +2964,8 @@ async def ontology_assistant_chat(
             base_uri=base_uri,
             user_message=user_message,
             conversation_history=history,
+            entity_match_finder=match_finder,
+            entity_importer=entity_importer,
         )
 
     if not agent_result.success:
@@ -2904,6 +2978,8 @@ async def ontology_assistant_chat(
         "success": True,
         "reply": agent_result.reply,
         "ontology_changed": agent_result.ontology_changed,
+        "options": agent_result.options,
+        "steps": _serialize_assistant_steps(agent_result),
     }
 
     if agent_result.ontology_changed:
