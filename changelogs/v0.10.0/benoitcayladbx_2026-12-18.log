@@ -1,3 +1,930 @@
+# 2026-12-18 — Auto-refresh Explorer canvas after running a business rule
+
+## Context
+Running an entity IF-THEN business rule in Graph Explorer wrote inferred triples to the graph, but when the Explorer view was not backed by an active search expansion (`_lastExpandedSeedUris`), `_brRefreshGraph()` fell back to `loadTripleStore({ silent: true, navigate: false })`, which fetched `/dtwin/sync/load` without updating `lastQueryResults`, rebuilding the graph, or re-rendering the Sigma canvas. It also unconditionally marked the refresh as done, skipping the `SigmaGraph.expandHop()` fallback when `loadTripleStore` returned early.
+
+## Changes
+1. `src/front/static/query/js/query-sync.js` — Updated `loadTripleStore()` to update `lastQueryResults`, call `await buildGraph(results, columns)`, re-render the canvas in place via `await SigmaGraph.reload()` when `navigate` is `false`, and return a boolean indicating whether the reload succeeded.
+2. `src/front/static/query/js/query-business-rules.js` — Updated `_brRefreshGraph()` to check the boolean return value of `loadTripleStore()` so it falls back to `SigmaGraph.expandHop(entityUri, 1)` if the full triple-store reload does not run.
+3. `tests/units/front/test_entity_business_rules_ui.py` — Added `test_business_rule_refresh_rebuilds_canvas_and_falls_back_to_expand_hop` to verify the canvas rebuild/reload contract and fallback behavior.
+
+## Modified Files
+- `src/front/static/query/js/query-sync.js`
+- `src/front/static/query/js/query-business-rules.js`
+- `tests/units/front/test_entity_business_rules_ui.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"`: **14185 passed, 336 skipped, 10 deselected** (exit code 0).
+
+## Studio Add Entity: one modal for create and reuse (#285)
+
+Context: Studio had two ways to add an entity. The toolbar `+ Entity` button only
+imported entities from another context, while the canvas right-click `Create Entity`
+opened the entity form. Both now open one **Add Entity** modal. Creating from scratch
+checks the name in this context and in the other registry contexts first, so a name
+already used elsewhere can be copied or linked instead of duplicated. Tracks #285
+(term reuse, under #126).
+
+Changes:
+1. `src/back/objects/ontology/EntityImport.py`: new `EntityImport.find_matches(name, sources)`
+   returns the entities with the same name (case-insensitive) in each `(domain, version, ontology)`.
+2. `src/api/routers/internal/ontology.py`: new `GET /ontology/entity-import/matches?name=`.
+   It loads the latest version of every other context, skips contexts that fail to load
+   (`OntoBricksError`, logged as a warning), and returns the matches. A blank name returns
+   no match without loading anything. The "other contexts" filter is factored into
+   `_other_domain_details`, shared with `GET /ontology/bridges/domains`.
+3. `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`: the modal is now
+   **Add Entity** with two tabs: *Create from scratch* (name field, local and cross-context
+   checks) and *Reuse existing* (the previous import UI, unchanged).
+4. `src/front/static/ontology/js/ontology-entity-import.js`: create-tab logic. The name is looked
+   up 300 ms after typing (stale responses are dropped). A name used in this context is refused.
+   A name used in another context offers **Copy** and **Link**. **Create entity** hands the
+   checked name to the full entity form. The import request is shared by both tabs
+   (`postImport`, `notifyImport`). Exposes `window.openAddEntityModal`.
+5. `src/front/static/ontology/js/ontology-shared-panels.js`: `openEntityPanel({ name })` prefills
+   the name field before dirty tracking starts.
+6. `src/front/static/ontology/js/ontology-map.js`: canvas menu item `Create Entity` is renamed
+   `Add Entity` and opens the same modal.
+7. `src/front/templates/partials/ontology/_ontology_map.html`: `+ Entity` tooltip and aria-label
+   now say "Add an entity".
+8. Help Center and docs (`help_modal.html`, `docs/user-guide.md`, `docs/architecture.md`,
+   `docs/development.md`) describe the new flow and the *Link* label.
+
+Not done in this change: the canvas position is not used for the new entity (the previous canvas
+flow did not use it either); the *Rename* option of the reuse tab is still available there, and
+the create tab handles a clash by changing the typed name.
+
+Modified files:
+- changelogs/v0.10.0/benoitcayladbx_2026-12-18.log (new)
+- docs/architecture.md
+- docs/development.md
+- docs/user-guide.md
+- src/api/routers/internal/ontology.py
+- src/back/objects/ontology/EntityImport.py
+- src/front/static/ontology/js/ontology-entity-import.js
+- src/front/static/ontology/js/ontology-map.js
+- src/front/static/ontology/js/ontology-shared-panels.js
+- src/front/templates/partials/layout/help_modal.html
+- src/front/templates/partials/ontology/_ontology_entity_import_modal.html
+- src/front/templates/partials/ontology/_ontology_map.html
+- tests/units/api/test_entity_import_matches_endpoint.py (new)
+- tests/units/front/test_entity_import_ui.py
+- tests/units/ontology/test_entity_import.py
+
+Tests:
+- Full suite, run in the feature worktree: `uv run --frozen pytest -q -m "not scenario"`
+  -> 14193 passed, 337 skipped, 10 deselected, exit 0.
+- Targeted: `tests/units/ontology/test_entity_import.py`, `tests/units/front/test_entity_import_ui.py`,
+  `tests/units/api/test_entity_import_matches_endpoint.py`, `tests/units/api/test_virtual_entity_source_view_endpoint.py`,
+  `tests/units/front/test_frontend_xss_hardening.py` -> 147 passed.
+- `node --check` on the three edited JS files: OK.
+- Not verified in a browser: the modal UI was not exercised end to end.
+
+## Studio Add Entity — parallel match lookup, real creation, and exact source casing (#285)
+
+Context: Live testing of the new Studio **Add Entity** modal surfaced three issues:
+(1) `GET /ontology/entity-import/matches` took ~8.5 s sequentially across all contexts with no spinner, so clicking **Create entity** before the check returned skipped the match banner;
+(2) `createFromScratch()` only opened the side panel without saving the new entity;
+(3) clicking **Copy** or **Link** on a case-insensitive match sent the user's typed casing instead of the source entity's exact name, causing `Unknown entities in source context`.
+
+Changes:
+1. `src/api/routers/internal/ontology.py`: `entity_import_matches` now reuses one `RegistryService` and loads all other contexts concurrently with `asyncio.gather`.
+2. `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`: added `#entityCreateChecking` spinner shown while checking other contexts.
+3. `src/front/static/ontology/js/ontology-entity-import.js`:
+   - `lookupMatches` tracks `state.checking` and `state.checkedName`; `createFromScratch` awaits an unfinished lookup and keeps the modal open when matches exist (switching the primary button to **Create new here anyway**).
+   - `createFromScratch` now pushes the new entity into `OntologyState.config.classes`, calls `saveConfigToSession()` + `autoGenerateOwl()`, refreshes Studio, closes the modal, and opens the new entity in the edit panel.
+   - `matchRow` embeds `data-entity-name="${entityName}"` and `importMatch` sends the source entity's exact `m.name` to `POST /ontology/entity-import`.
+4. `tests/units/api/test_entity_import_matches_endpoint.py` and `tests/units/front/test_entity_import_ui.py`: updated endpoint mock for concurrent `load_pinned_ontology` and added contract assertions for creation and `data-entity-name`.
+
+Modified files:
+- `src/api/routers/internal/ontology.py`
+- `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `tests/units/api/test_entity_import_matches_endpoint.py`
+- `tests/units/front/test_entity_import_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/ontology/js/ontology-entity-import.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_entity_import_ui.py tests/units/ontology/test_entity_import.py tests/units/api/test_entity_import_matches_endpoint.py` -> 97 passed.
+
+## Entity import — relationships only between selected entities (#285 follow-up)
+
+Context: after a Copy/Link of `Organization` from another context, the relationship `isShareholderOf`
+was imported into the current context even though its other endpoint was not part of the import.
+`_import_relationships` resolved each endpoint by name against the local classes, so any relationship
+with one new endpoint and one local class of the same name was copied.
+
+Changes:
+1. `src/back/objects/ontology/EntityImport.py`: `_import_relationships` now takes the selection
+   (`names` + `links`) and imports a source relationship only when both endpoints are in that selection
+   and at least one of them is new (copied or linked). A local class that only shares the name is no
+   longer enough.
+2. `tests/units/ontology/test_entity_import.py`: `test_to_existing_same_name_class_not_selected` now
+   asserts that `livesAt` is not imported when `Address` is not part of the import.
+
+Modified files:
+- `src/back/objects/ontology/EntityImport.py`
+- `tests/units/ontology/test_entity_import.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- Targeted (entity import, UI, routes, virtual entity checks): 139 passed.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14195 passed, 336 skipped, 10 deselected, exit 0.
+
+## Add Entity modal — group cross-context matches by context with version dropdown
+
+Context: when typing an entity name in the Studio "Add Entity" modal, cross-context matches only
+checked the latest version of each other context. When an entity exists across multiple versions of
+another context, the popup should show one line per context with a version dropdown to pick which
+version to copy or link.
+
+Changes:
+1. `src/api/routers/internal/ontology.py`: `GET /ontology/entity-import/matches` now loads all
+   versions of every other context concurrently (newest first per context), skipping unreadable
+   versions without hiding other matches.
+2. `src/front/static/ontology/js/ontology-entity-import.js`:
+   - Added `groupMatchesByContext(matches)` (exported on `window.EntityImport`).
+   - Updated `matchRow` and `renderMatches` to render one row per context; when multiple versions
+     match, a compact `<select data-match-version>` lists them (`v<n> (latest)` first) and updates
+     the attribute count and `Copy`/`Link` buttons' `data-version` / `data-entity-name` on change.
+   - `importMatch` now disables both buttons and selects while importing.
+3. `tests/units/api/test_entity_import_matches_endpoint.py` and `tests/units/front/test_entity_import_ui.py`:
+   updated endpoint tests for multi-version matches and added node unit test for
+   `groupMatchesByContext`.
+
+Modified files:
+- `src/api/routers/internal/ontology.py`
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `tests/units/api/test_entity_import_matches_endpoint.py`
+- `tests/units/front/test_entity_import_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/api/test_entity_import_matches_endpoint.py tests/units/front/test_entity_import_ui.py` -> 21 passed.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14196 passed, 336 skipped, 10 deselected, exit 0.
+
+## Studio toolbar — add Hide Tooltips toggle button (unchecked by default)
+
+Context: allow users to suppress entity hover tooltips in Ontology Studio via a toolbar toggle button,
+unchecked by default.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: added `#mapToggleHideTooltips` button
+   (`aria-pressed="false"`, not active by default) in the Studio "Layout and display" toolbar group.
+2. `src/front/static/ontology/js/ontology-entity-info.js`: added `tooltipsHidden` flag (default
+   `false`), `setTooltipsHidden(hidden)` (which also hides any visible tooltip), and
+   `areTooltipsHidden()`; `attachTooltip` skips `mouseenter`/`mousemove` when hidden.
+3. `src/front/static/ontology/js/ontology-map.js`: added `mapHideTooltips = false`,
+   `applyMapHideTooltips()`, and `initMapHideTooltipsToggle()` wired into `initOntologyMap()`.
+4. `tests/units/front/test_ontology_entity_info.py`: added
+   `test_studio_toolbar_has_hide_tooltips_toggle_unchecked_by_default`.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/js/ontology-entity-info.js`
+- `src/front/static/ontology/js/ontology-map.js`
+- `tests/units/front/test_ontology_entity_info.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check` on `ontology-entity-info.js` and `ontology-map.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_ontology_entity_info.py tests/units/front/test_button_design_contract.py` -> 34 passed.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14198 passed, 2 failed (unrelated Python tests from other uncommitted edits in the worktree), 336 skipped, 10 deselected.
+
+## Studio — remove the toolbar "+ Entity" button (#285 follow-up)
+
+Context: Add Entity is now reached from the canvas right-click menu only, so the duplicate
+toolbar button is removed. The modal and `window.openAddEntityModal` stay in use by that menu item.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: removed the `#mapImportEntity` button
+   (and its layout comment, which only applied to it).
+2. `src/front/static/ontology/js/ontology-entity-import.js`: removed the button click wiring; the
+   modal's own listeners are unchanged.
+3. `tests/units/front/test_entity_import_ui.py`: replaced the toolbar-button contract test with one that
+   asserts the button is gone and `window.openAddEntityModal` is still exposed.
+4. Help and docs now point to right-click → Add Entity: `src/front/templates/partials/layout/help_modal.html`,
+   `src/front/static/ontology/js/ontology-map.js` (comment), `docs/user-guide.md`, `docs/getting-started.md`,
+   `docs/advanced_features.md`, `docs/development.md`, `docs/architecture.md`, `docs/api.md`.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `src/front/static/ontology/js/ontology-map.js`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_entity_import_ui.py`
+- `docs/user-guide.md`
+- `docs/getting-started.md`
+- `docs/advanced_features.md`
+- `docs/development.md`
+- `docs/architecture.md`
+- `docs/api.md`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- Targeted (entity import UI, split panel layout, front-end XSS hardening): 88 passed.
+- `node --check` on `ontology-entity-import.js` and `ontology-map.js`: OK.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14196 passed, 336 skipped, 10 deselected, exit 0.
+
+## Studio — AI Assistant canvas top-left trigger and left chat pane
+
+Context: Move the Studio AI Assistant trigger out of the top toolbar into the top-left corner of
+the canvas as a larger colored button, and open the chat as a docked left pane inside the canvas.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: moved `#mapToggleAssistant` from
+   the section header toolbar into `.ob-split-shell > .card-body` with `btn btn-primary assistant-canvas-trigger`
+   and an `AI Assistant` label (`data-requires-llm` and viewer/read-only hiding preserved).
+2. `src/front/static/ontology/css/ontology-assistant.css`: added `.assistant-canvas-trigger`
+   (top-left inside the canvas, pill-shaped, elevated) and converted `.assistant-popup` from a
+   bottom-right floating draggable box into a full-height docked left pane (`top: 0; left: 0; bottom: 0; width: 380px`).
+3. `src/front/static/ontology/js/ontology-assistant.js`: stopped calling `initDrag` on the docked
+   pane and synced `aria-expanded` on `#mapToggleAssistant`.
+4. `tests/units/front/test_button_design_contract.py`: updated the assistant UI contract test for
+   the canvas top-left trigger and docked left pane.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/css/ontology-assistant.css`
+- `src/front/static/ontology/js/ontology-assistant.js`
+- `tests/units/front/test_button_design_contract.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/ontology/js/ontology-assistant.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_button_design_contract.py tests/units/front/test_no_llm_ui_gate.py tests/units/front/test_ontology_split_panel_layout.py tests/units/front/test_frontend_xss_hardening.py` -> 106 passed.
+
+## Studio AI Assistant — advisory chatbot, mandatory validation, and Add Entity parity
+
+Context: Upgrade `agent_ontology_assistant` from a direct-mutation command runner into an
+advisory chatbot that gives modeling guidance, asks clarifying questions with clickable buttons,
+always asks for explicit validation before executing any mutation, and mirrors Studio's Add Entity
+workflow (searching all versions of all other registry contexts and offering Link / Copy / Create new).
+
+Changes:
+1. `src/agents/tools/context.py`: added `assistant_options`, `entity_match_finder`, and
+   `entity_importer` hooks on `ToolContext`.
+2. `src/agents/agent_ontology_assistant/tools.py`:
+   - Exposed `reference` and `importedFrom` in `tool_get_ontology_classes`.
+   - Added `find_entity_matches`, `link_entity_from_context`, `copy_entity_from_context`,
+     and `propose_options` tools and schemas.
+3. `src/agents/agent_ontology_assistant/engine.py`:
+   - Rewrote `SYSTEM_PROMPT` with advisory guidance, mandatory confirmation before any mutation,
+     virtual-entity read-only awareness, and full Add Entity cross-context lookup parity.
+   - Added `options` to `AgentResult` and wired `entity_match_finder` / `entity_importer` into `run_agent`.
+4. `src/api/routers/internal/ontology.py`: factored `_find_entity_matches_async` (shared by
+   `GET /ontology/entity-import/matches` and `POST /ontology/assistant/chat`), wired `EntityImport`
+   link/copy into `ontology_assistant_chat`, and returned `options` in the chat response.
+5. `src/front/static/ontology/js/ontology-assistant.js`, `ontology-assistant.css`,
+   `src/front/templates/partials/ontology/_ontology_map.html`: rendered clickable choice/confirmation
+   buttons inside the left chat pane and updated the welcome prompt/suggestions.
+6. `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`,
+   `tests/eval/run_agent_ontology_assistant.py`, and
+   `tests/units/agents/test_agent_ontology_assistant_engine.py`: added 12-case eval dataset,
+   offline/live eval harness, and unit tests (plus local `.planning/ontology-assistant-advisory/SPEC.md`).
+
+Modified files:
+- `src/agents/tools/context.py`
+- `src/agents/agent_ontology_assistant/tools.py`
+- `src/agents/agent_ontology_assistant/engine.py`
+- `src/api/routers/internal/ontology.py`
+- `src/front/static/ontology/js/ontology-assistant.js`
+- `src/front/static/ontology/css/ontology-assistant.css`
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`
+- `tests/eval/run_agent_ontology_assistant.py` (new)
+- `tests/units/agents/test_agent_ontology_assistant_engine.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/ontology/js/ontology-assistant.js`: OK.
+- `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 12/12 (100%).
+- Targeted unit tests (assistant engine, matches endpoint, button design, LLM gate, XSS) -> 93 passed.
+
+================================================================================
+2026-12-18 - Port PR #336: dialect-aware SQL & Cypher literal escaping in SHACL rules
+================================================================================
+
+Context:
+Ported the literal-escaping fix from PR #336 onto the 0.10.0 `shacl_rules` package
+and addressed the remaining review blockers: Spark backslash escaping (preventing
+`\'` quote-escape SQL injection), dialect awareness for Spark vs Postgres, and
+strict numeric detection via `SQLHelpers.is_sql_numeric`.
+
+Changes:
+1. `src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`:
+   - Added `_strip_literal_quotes` helper.
+   - Updated `literal_sql(token, dialect=SQL_DIALECT_SPARK)` to delegate to
+     `SQLHelpers.is_sql_numeric` and `SQLHelpers.sql_literal(inner, dialect)`.
+   - Updated `literal_cypher(token)` to escape backslashes and double quotes and
+     use `SQLHelpers.is_sql_numeric`.
+2. `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`:
+   - Threaded `dialect` through `_resolve_arg`, `_build_builtin_filters`,
+     `_literal_object_sql`, `_consequent_inference_selects`, and
+     `_consequent_materialize_stmts`.
+3. `tests/units/ontology/test_rule_literal_escaping.py`:
+   - Added 28 regression unit tests covering quote escaping, Spark backslash
+     escaping / injection attempts, Postgres backslash preservation, non-SQL
+     numeric quoting (`nan`, `inf`, `1_000`), Cypher escaping, and
+     `ShaclFlatSqlBackend._build_builtin_filters`.
+
+Modified files:
+- `src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`
+- `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`
+- `tests/units/ontology/test_rule_literal_escaping.py` (new)
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest tests/units/ontology/test_rule_literal_escaping.py tests/units/ontology/test_business_rules.py -q` -> passed.
+- `uv run --frozen pytest -q -m "not scenario"` -> 14226 passed, 336 skipped, 2 pre-existing failures unrelated to this change (`test_assistant_chat_passes_saved_endpoint_kind`, `test_no_function_grows_beyond_budget` for `ontology_assistant`).
+
+
+## Studio AI Assistant — explain reasoning before every proposal
+
+Context: The assistant proposed options without first explaining what it had checked and found
+(e.g. an Organization already present in other contexts). Replies must now carry the reasoning
+in the reply text, with the buttons only selecting the next step.
+
+Changes:
+1. `src/agents/agent_ontology_assistant/engine.py`:
+   - New "REASONING — MANDATORY IN EVERY REPLY" prompt section (what I checked, what I found,
+     why it matters / recommendation, then the question or options) with a worked "create Organization" example.
+   - Text the model writes next to tool calls is kept as narration and used as the reply when the
+     final message is empty, instead of showing an empty bubble.
+2. `tests/eval/run_agent_ontology_assistant.py`: new `min_reply_chars` constraint (proxy for explained
+   reasoning); fake replies for the action/question cases now explain findings and reasoning.
+3. `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`: `min_reply_chars` on action/question
+   cases; findings check on the cross-context case.
+4. `tests/units/agents/test_agent_ontology_assistant_engine.py`: prompt section contract and narration fallback test.
+5. `.planning/ontology-assistant-advisory/SPEC.md` (local, not committed): new `explained_reasoning` eval dimension.
+
+Modified files:
+- `src/agents/agent_ontology_assistant/engine.py`
+- `tests/eval/run_agent_ontology_assistant.py`
+- `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`
+- `tests/units/agents/test_agent_ontology_assistant_engine.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 12/12 (100%).
+- Targeted unit tests (assistant engine, matches endpoint, button design, LLM gate, XSS) -> 95 passed.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14230 passed, 336 skipped, 10 deselected, exit 0.
+
+Follow-up within the same change (size budget and route test):
+6. `src/agents/agent_ontology_assistant/engine.py`: extracted `_run_tool_calls` and `_final_reply`
+   from `run_agent` so it stays within the 100-LOC function budget (`tests/units/architecture/test_size_budget.py`).
+7. `src/api/routers/internal/ontology.py`: moved the assistant's match/import bridges out of
+   `ontology_assistant_chat` into `_assistant_entity_bridges` and `_assistant_import_entity`.
+8. `tests/units/api/test_routes.py`: the fake agent result now carries `options=None`.
+9. `src/agents/agent_ontology_assistant/engine.py` & `tests/units/agents/test_agent_ontology_assistant_engine.py`:
+   normalized `message["content"]` via `normalize_reply_content` so list-of-blocks responses (e.g. Claude Sonnet 5
+   on AI Gateway) no longer raise `AttributeError: 'list' object has no attribute 'strip'`.
+10. `src/agents/agent_ontology_assistant/engine.py`, `src/api/routers/internal/ontology.py`,
+   `src/front/static/ontology/js/ontology-assistant.js`, `src/front/static/ontology/css/ontology-assistant.css`:
+   combined intermediate reasoning (`narration` written alongside tool calls) with the final reply so
+   explanations are never dropped when the final turn is a short closing sentence, and exposed a collapsible
+   "N steps taken" trail above each assistant reply in the left chat pane.
+11. `src/agents/agent_ontology_assistant/engine.py`, `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`,
+   `tests/eval/run_agent_ontology_assistant.py`, `tests/units/agents/test_agent_ontology_assistant_engine.py`:
+   clarify ambiguous create requests (Example 1 for `"create organization"` vs Example 2 for `"create an Organization entity"`),
+   and filter out `UNREADABLE_REPLY` placeholders when tool-call turns carry only non-text reasoning blocks.
+Re-run after these changes: 14 targeted tests passed (`test_size_budget` + `test_agent_ontology_assistant_engine`), offline eval 13/13 (100%).
+
+## Studio — hide entity hover tooltips by default
+
+Context: Default the Studio toolbar toggle `#mapToggleHideTooltips` to active so entity hover
+tooltips stay hidden unless the user explicitly turns them on.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: marked `#mapToggleHideTooltips`
+   `active` with `aria-pressed="true"` and `title="Show entity tooltips on hover"`.
+2. `src/front/static/ontology/js/ontology-map.js`: initialized `mapHideTooltips = true`.
+3. `tests/units/front/test_ontology_entity_info.py`: updated default-state contract test.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/js/ontology-map.js`
+- `tests/units/front/test_ontology_entity_info.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/ontology/js/ontology-map.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_ontology_entity_info.py` -> passed.
+
+## Audit trail — clear action labels and named attribute diffs
+
+Context: Adding or removing an attribute (e.g. `OrganizationName`) on an entity appeared in
+the Audit trail as `attributes 2 items -> 3 items` / `3 items -> 2 items` with no action label,
+making it hard to tell what changed.
+
+Changes:
+1. `src/front/static/domain/js/domain-audit.js`:
+   - Added `diffNamedArray()` so object-array diffs (`dataProperties`, `properties`,
+     `virtualAttributes`, `attribute_mappings`) display exact added/removed/updated names
+     (`+ OrganizationName`, `− OrganizationName`) instead of `N items`.
+   - Added `changeActionLabel()` and `.audit-action` in `changeItem()` so every row clearly
+     states the action performed (`Attribute added`, `Attribute removed`, `Entity added`, etc.).
+   - Simplified `changeDetail()` for add/removal actions (`kind === 'add' || kind === 'remove'`)
+     to show only the asset name instead of dumping every field.
+2. `src/front/static/domain/css/domain-audit.css`: added compact `.audit-action` styling.
+3. `tests/units/front/test_domain_audit.py`: added contract assertions for `diffNamedArray`,
+   `Attribute added`/`Attribute removed`, and `audit-action`.
+
+Modified files:
+- `src/front/static/domain/js/domain-audit.js`
+- `src/front/static/domain/css/domain-audit.css`
+- `tests/units/front/test_domain_audit.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/domain/js/domain-audit.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> passed.
+
+## Audit trail — attribute added/removed rows show entity and attribute names only
+
+Context: Adding or removing a single attribute on an entity still rendered the whole
+`dataProperties` diff. The row should state the entity and the attribute name, like
+Entity added / Entity removed.
+
+Changes:
+1. `src/front/static/domain/js/domain-audit.js`:
+   - Added `attributeOnlyChange()` that detects a `class_updated` event whose only changed field
+     is `dataProperties` with pure additions or pure removals.
+   - `changeActionLabel()` now reuses it (`Attribute added` / `Attribute removed`).
+   - `changeDetail()` renders `<entity> <attribute name(s)>` for those events (e.g. `Organization OrganizationName`).
+2. `tests/units/front/test_domain_audit.py`: contract assertions for `attributeOnlyChange`.
+
+Modified files:
+- `src/front/static/domain/js/domain-audit.js`
+- `tests/units/front/test_domain_audit.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/domain/js/domain-audit.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> 6 passed.
+
+## Audit trail — filter empty-to-empty noise and always show before -> after
+
+Context: Entity update rows showed noisy empty-to-empty fields (`group ->`, `actions empty ->`,
+`bridges empty ->`, `dashboard ->`) that crowded out the actual changed field.
+
+Changes:
+1. `src/front/static/domain/js/domain-audit.js`:
+   - Added `isEmptyVal()` and filtered `sortedDiffKeys()` to skip keys where both `before` and
+     `after` are empty (`null`, `""`, `[]`, `{}`) or equal, and prioritized `dataProperties`.
+   - `attributeOnlyChange()` now uses `sortedDiffKeys()` so empty-to-empty sibling keys do not
+     prevent `Attribute added` / `Attribute removed` detection.
+   - `diffRowHtml()` always shows both sides (`empty -> newVal` or `oldVal -> empty`) so before
+     and after are explicit.
+
+Modified files:
+- `src/front/static/domain/js/domain-audit.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/domain/js/domain-audit.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> 6 passed.
+
+## Audit trail — no guessed field for updates without a recorded diff
+
+Context: Some `class_updated` events carry no field-level `before`/`after`. The UI invented a
+generic `entity` row (`Customer entity empty → Customer`), which read as if the entity had been
+empty before. Since the empty-value change, that fake "before" was rendered as `empty`.
+
+Changes:
+1. `src/front/static/domain/js/domain-audit.js`:
+   - `changeDetail()` no longer invents a field when no diff was recorded; it shows only the
+     asset name (same as Entity added / removed).
+   - Removed the now-unused `defaultField()` helper.
+2. `tests/units/front/test_domain_audit.py`: contract updated for the new fallback and the removed helper.
+
+Modified files:
+- `src/front/static/domain/js/domain-audit.js`
+- `tests/units/front/test_domain_audit.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/domain/js/domain-audit.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> 6 passed.
+
+## Audit trail — boxed before/after values with arrow on updates
+
+Context: Render update diffs in the Audit trail with clear bordered before/after boxes and an
+arrow between them, next to the updated asset and field name.
+
+Changes:
+1. `src/front/static/domain/css/domain-audit.css`: styled `.audit-diff-row` as a compact flex row
+   and `.audit-old` / `.audit-new` as bordered, tinted before/after boxes separated by `.audit-arrow`.
+
+Modified files:
+- `src/front/static/domain/css/domain-audit.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> 6 passed.
+
+## SHACL rules — dialect-aware, escaped literals
+
+Context: Literal constants in SHACL IF-THEN rules were quoted by hand, so a value containing a quote
+or a backslash produced broken SQL, and Cypher literals were not escaped. Literal rendering now goes
+through the shared SQL helpers for the target dialect.
+
+Changes:
+1. `src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`: added `_strip_literal_quotes()`;
+   `literal_sql(token, dialect)` delegates to `SQLHelpers.sql_literal` (numerics kept as-is);
+   `literal_cypher()` escapes backslashes and double quotes.
+2. `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`: threads the backend `dialect`
+   through `_literal_object_sql`, `_resolve_arg`, `_build_builtin_filters` and the consequent
+   SELECT / materialisation builders.
+3. `tests/units/ontology/test_rule_literal_escaping.py` (new): regression tests for SQL and Cypher
+   literal escaping across Spark and Postgres.
+
+Modified files:
+- `src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`
+- `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`
+- `tests/units/ontology/test_rule_literal_escaping.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/ontology/test_rule_literal_escaping.py` -> 28 passed.
+
+## Ontology assistant — model review workflow
+
+Context: "Review my ontology" answers did not consistently list issues with a concrete fix. The
+system prompt now defines a review procedure, and the modeling-question rule points to it.
+
+Changes:
+1. `src/agents/agent_ontology_assistant/engine.py` (`SYSTEM_PROMPT`, `MAX_TOKENS`, `_final_reply`):
+   - New rule 6 "Review / improve the model" (inspect with `get_ontology_classes` and
+     `get_ontology_properties`, check the listed issue types, report each issue as a numbered item
+     with its fix, end with one `propose_options` call, no mutation before confirmation). Scope and
+     conventions renumbered to rules 7 and 8.
+   - Bumped `MAX_TOKENS` from 2048 to 8192 so reasoning models (e.g. `claude-sonnet-5`) do not
+     exhaust the output budget on thinking blocks before emitting text or `propose_options`.
+   - Fixed `_final_reply` so `"I checked the ontology. Please choose one of the options below."` is
+     only used when `propose_options` actually returned options; otherwise logs `finish_reason` and
+     reports token-limit exhaustion cleanly.
+2. `tests/units/agents/test_agent_ontology_assistant_engine.py`: added regression test for
+   `MAX_TOKENS >= 8192` and empty `finish_reason="length"` replies without options.
+3. `tests/eval/run_agent_ontology_assistant.py`: deterministic fake replies for the review cases
+   (`review-model-*`), including a clean-model case and a confirmed apply case.
+3. `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`: 10 review cases (`review-model-generic-001`,
+   `-broken-parent-002`, `-orphan-003`, `-duplicate-004`, `-bad-range-005`, `-missing-docs-006`,
+   `-cross-context-007`, `-sound-008`, `-french-009`, `-apply-confirmed-010`). Baseline now 23 cases.
+   The live eval delta (judge score vs. baseline and MLflow run URI) is still pending: it needs a
+   serving endpoint and Databricks credentials.
+
+Modified files:
+- `src/agents/agent_ontology_assistant/engine.py`
+- `tests/eval/run_agent_ontology_assistant.py`
+- `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 23/23 (100%).
+- `uv run --frozen pytest -q tests/units/agents tests/units/ontology tests/units/architecture` -> 2268 passed.
+- `uv run --frozen pytest -q -m "not scenario"` -> 14232 passed, 336 skipped, 10 deselected.
+
+## Ontology assistant — live streaming of model and tool steps
+
+Context: in Studio's AI assistant a single model call can run for a long time (reasoning models),
+and the popup only showed "Thinking…" until the whole turn finished. The turn now streams its steps
+as they happen: each model call (start, duration, finish reason, tokens), each tool call and result,
+plus a ticking "Waiting for the model… N s" status. The same trace stays on the final reply, collapsed.
+
+Changes:
+1. `src/agents/agent_ontology_assistant/engine.py`: `run_agent(..., on_event=None)` emits live
+   `AgentStep`s: `model_request` before each LLM call, `model_response` after it (with `duration_ms`,
+   `finish_reason`, tool-call count, `has_text`, usage), and the existing `tool_call` / `tool_result`
+   now also go to `on_event`. Helpers `_model_request_step`, `_model_response_step`, `_emit`. The
+   `result.steps` list is unchanged (live-only events are not stored).
+2. `src/api/routers/internal/ontology.py`: new `POST /ontology/assistant/chat/stream` (SSE, same
+   request body as the blocking endpoint). Forwards each step, sends `: keep-alive` every 15 s during
+   a silent model call, and ends with a `done` frame carrying the same payload as the blocking endpoint
+   (or an `error` frame). Shared helpers `_assistant_message`, `_assistant_turn`,
+   `_assistant_turn_payload`, `_assistant_sse`, `_assistant_final_frame`. The blocking endpoint reuses
+   them. `require_domain_llm(...)` stays called in each route body (source-contract test).
+3. `src/front/static/global/js/utils.js`: new shared `readSseStream(response, onEvent)` SSE reader.
+4. `src/front/static/query/js/query-chat.js`: `_consumeStream` now uses `readSseStream` (no behaviour change).
+5. `src/front/static/ontology/js/ontology-assistant.js`: `sendMessage` uses the stream endpoint. A live
+   bubble (`createLiveTurn`, `applyLiveEvent`, `renderLiveTurn`) shows the trace with model and tool
+   entries, labels built with `textContent`. On `done` the trace stays on the reply (`extra.trace`);
+   on error it is kept on the error bubble (`appendError(text, trace)`). `showThinking` and
+   `hideThinking` are removed.
+6. `src/front/static/ontology/css/ontology-assistant.css`: styles for the trace and the live status line.
+
+Modified files:
+- `src/agents/agent_ontology_assistant/engine.py`
+- `src/api/routers/internal/ontology.py`
+- `src/front/static/global/js/utils.js`
+- `src/front/static/query/js/query-chat.js`
+- `src/front/static/ontology/js/ontology-assistant.js`
+- `src/front/static/ontology/css/ontology-assistant.css`
+- `tests/units/agents/test_agent_ontology_assistant_engine.py`
+- `tests/units/api/test_ontology_assistant_stream.py` (new)
+- `tests/units/api/test_no_llm_route_contract.py`
+- `tests/units/front/test_ontology_assistant_stream_ui.py` (new)
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/agents/test_agent_ontology_assistant_engine.py` -> 14 passed
+  (new: live step order, no `on_event` unchanged).
+- `uv run --frozen pytest -q tests/units/api/test_ontology_assistant_stream.py` -> 5 passed (new: step
+  forwarding then `done`, keep-alive during a slow call, error frame, empty message refused, routes).
+- `uv run --frozen pytest -q tests/units/front/test_ontology_assistant_stream_ui.py` -> 8 passed
+  (new: contract strings and a `node` run of `readSseStream` on frames split every 3 bytes).
+- `uv run --frozen pytest -q tests/units/api/test_no_llm_route_contract.py tests/units/architecture/test_size_budget.py`
+  -> passed (after moving step builders out of `run_agent` and splitting the stream endpoint).
+- `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 23/23 (100%).
+- `uv run --frozen pytest -q -m "not scenario"` -> 14251 passed, 336 skipped, 10 deselected.
+- Not verified in a browser: the popup layout was checked by reading the code and CSS only.
+
+## Ontology assistant — unit tests for all 16 tool handlers
+
+Context: `src/agents/agent_ontology_assistant/tools.py` had 16 tool handlers with no dedicated unit
+test file.
+
+Changes:
+1. `tests/units/agents/test_agent_ontology_assistant_tools.py` (new): 19 unit tests covering
+   `TOOL_DEFINITIONS`/`TOOL_HANDLERS` parity and all 16 handlers (`get_ontology_classes`,
+   `get_ontology_properties`, `find_entity_matches`, `propose_options`,
+   `link_entity_from_context`, `copy_entity_from_context`, `add_entity`, `remove_entity` cascade
+   delete & child parent clearing, `rename_entity` reference updates, `update_entity`,
+   `add_attribute`, `remove_attribute`, `add_relationship`, `remove_relationship` endpoint matching,
+   `update_relationship`, `set_inheritance`).
+
+Modified files:
+- `tests/units/agents/test_agent_ontology_assistant_tools.py` (new)
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/agents/test_agent_ontology_assistant_tools.py tests/units/agents/test_agent_ontology_assistant_engine.py tests/units/api/test_ontology_assistant_stream.py tests/units/front/test_ontology_assistant_stream_ui.py` -> 46 passed.
+
+## Studio AI Assistant — horizontally resizable left pane
+
+Context: The docked Ontology Studio AI Assistant left pane had a fixed 380px width. Users can now drag its right edge to resize its width (horizontal only) and double-click the handle to reset to default.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: added `#assistantPopupResizeHandle` (`role="separator"`, `aria-orientation="vertical"`) inside `#assistantPopup`.
+2. `src/front/static/ontology/css/ontology-assistant.css`: added `min-width: 280px` on `.assistant-popup` and right-edge resize handle styling (`.assistant-popup-resize-handle` with `cursor: col-resize` and `.resize-handle-bar` using Clarity border/primary tokens).
+3. `src/front/static/ontology/js/ontology-assistant.js`: added `initResize(popup)` wired from `init()` to drag-resize `popup.style.width` clamped between `280px` and `parent.clientWidth - 16px`, plus double-click to reset to default width.
+4. `tests/units/front/test_assistant_resize_handle.py`: added unit contract tests for the resize handle markup, width-only CSS, and JS wiring.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/css/ontology-assistant.css`
+- `src/front/static/ontology/js/ontology-assistant.js`
+- `tests/units/front/test_assistant_resize_handle.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_assistant_resize_handle.py tests/units/front/test_ontology_split_panel_layout.py` -> 26 passed.
+
+## Context Publication Workflow — promote Refresh serve to header CTA
+
+Context: On a published context version (`/domain/?section=review&tab=workflow`), the top-right Workflow header only showed "Back to Draft", while the "Refresh serve" button was tucked inside the Serve card. Promoted "Refresh serve" to the Workflow header as the primary CTA and removed the duplicate button from the Serve card.
+
+Changes:
+1. `src/front/static/domain/js/domain-review.js`: added the primary `Refresh serve` button (`data-review-action="serve_refresh"`) in `actionButtons()` when `actions.can_serve_refresh` is true, routed `onAction('serve_refresh')` to `window.ReviewServe.refresh()`, and disabled all top-right `#reviewActions` buttons (`Publish`, `Back to Draft`, `Request changes`, `Approve`, `Submit for review`, `Refresh serve`) while publishing/serving is active (`serve.status === 'serving' && serve.active`) or while an action POST is in flight.
+2. `src/front/static/domain/js/domain-review-serve.js`: exported `refresh` on `window.ReviewServe`, disabled all `#reviewActions [data-review-action]` buttons while a serve refresh request is in flight, and removed the duplicate `#btnServeRefresh` button from the Serve card.
+3. `tests/units/front/test_adjacency_refresh_ui.py`: added `TestWorkflowHeaderRefreshServe` covering the Workflow header CTA wiring, disabling all header actions while serving, and removal of the duplicate Serve card button.
+
+Modified files:
+- `src/front/static/domain/js/domain-review.js`
+- `src/front/static/domain/js/domain-review-serve.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q -m "not scenario"` -> 14272 passed, 336 skipped, 10 deselected.
+
+## Workflow header — rename "Refresh serve" button to "Refresh Backend"
+
+Context: The primary header button on published versions (`/domain/?section=review&tab=workflow`) is renamed from "Refresh serve" to "Refresh Backend" per user request. Behaviour is unchanged (same `serve-refresh` endpoint).
+
+Changes:
+1. `src/front/static/domain/js/domain-review.js`: button label in `actionButtons()` changed to `Refresh Backend`.
+2. `tests/units/front/test_adjacency_refresh_ui.py`: assertion updated to the new label.
+
+Modified files:
+- `src/front/static/domain/js/domain-review.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py`
+
+## SyncedTableManager — fix `'NoneType' object is not callable` on `_DictNamespace` in `_to_dict`
+
+Context: In the Publication → Objects tab (`/dtwin/build/objects`), probing a Lakebase `_sync` table failed with `ERROR: 'NoneType' object is not callable` even though the synced table was healthy. `_DictNamespace.__getattr__` returns `None` for any missing attribute without raising `AttributeError`, so `hasattr(obj, "as_dict")` evaluated to `True` in `_to_dict()` and then called `None()`.
+
+Changes:
+1. `src/back/core/graphdb/lakebase/SyncedTableManager.py`: added `as_dict()` on `_DictNamespace` and updated `_to_dict()` to unwrap `_DictNamespace` directly and guard `callable(getattr(obj, "as_dict", None))`.
+2. `tests/units/core/test_synced_table_manager.py`: added `TestDictNamespaceToDict` regression tests.
+
+Modified files:
+- `src/back/core/graphdb/lakebase/SyncedTableManager.py`
+- `tests/units/core/test_synced_table_manager.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/core/test_synced_table_manager.py tests/units/front/test_adjacency_refresh_ui.py` -> 45 passed.
+
+## Playground Ontology Viewer — add "Edit in Studio" button
+
+Context: Users inspecting the ontology model in the Playground (Explorer, Query, Intelligence) Ontology Viewer modal could not jump directly to Ontology Studio to edit it. Added a primary "Edit in Studio" button (`/ontology/`) gated by `data-requires="editor"` and `.ontology-edit-btn` so it only appears when the user has write access on an editable Draft version.
+
+Changes:
+1. `src/front/static/query/js/query-ontology-viewer.js`: added `#ontologyViewerEditBtn` (`href="/ontology/?section=map"`, `class="btn btn-sm btn-primary d-none"`) in the Ontology Viewer modal header and toggled visibility in `open()` via `_canEditOntology()` (checks `role-viewer`, `read-only-version`, `read-only-locked`, and `OB.permissions.hasDomainRole('editor')`, avoiding `permissions.css`'s `cursor: auto !important` override on `[data-requires="editor"]`).
+2. `tests/units/front/test_adjacency_refresh_ui.py`: added `TestOntologyViewerEditLink` verifying the link and its write-access gates.
+
+Modified files:
+- `src/front/static/query/js/query-ontology-viewer.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py` -> 13 passed.
+
+## Explorer — switch icon from `bi-share` to `bi-compass`
+
+Context: Explorer shared the `bi-share` icon with Mapping. Switched Explorer to `bi-compass` across the menu config, Graph Explorer page header, Sigma canvas empty state, and Help Center.
+
+Changes:
+1. `src/front/config/menu_config.json`: updated `sigmagraph` (`Explorer`) icon from `bi-share` to `bi-compass`.
+2. `src/front/templates/partials/dtwin/_query_sigmagraph.html`: updated Graph Explorer header icon to `bi-compass`.
+3. `src/front/static/query/js/query-sigmagraph.js`: updated Graph Viewer empty-state icon to `bi-compass`.
+4. `src/front/templates/partials/layout/help_modal.html`: updated Help Center Explorer feature icon to `bi-compass`.
+5. `tests/units/front/test_help_center_menu_sync.py`: updated Explorer icon consistency tests for `bi-compass`.
+
+Modified files:
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/dtwin/_query_sigmagraph.html`
+- `src/front/static/query/js/query-sigmagraph.js`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py` -> passed.
+
+## Publication Workflow — hide Configure (Business rules) on published versions
+
+Context: On `/domain/?section=review&tab=workflow`, the Serve card's "Configure" button for business rules was still shown on `PUBLISHED` versions because `ServePublication.detail_fields()` did not gate `can_edit_serve_rules` on `status != STATUS_PUBLISHED`.
+
+Changes:
+1. `src/back/objects/registry/collab/ServePublication.py`: gated `can_edit_serve_rules` on `status != STATUS_PUBLISHED`.
+2. `tests/units/registry/test_serve_publication.py`: updated `test_detail_fields_exposes_available_business_rules` to assert `can_edit_serve_rules` is `False` for `PUBLISHED` and `True` for `DRAFT`.
+
+Modified files:
+- `src/back/objects/registry/collab/ServePublication.py`
+- `tests/units/registry/test_serve_publication.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/registry/test_serve_publication.py` -> passed.
+
+## Ontology Studio — Playground shortcuts in right pane when context is prepared
+
+Context: When a context is at least prepared (`is_prepared` and not `graph_backend === 'none'`), users in Ontology Studio's right-hand Ontology Overview pane (nothing selected / canvas selection) can now jump directly to Playground Explorer, Query, and Chat.
+
+Changes:
+1. `src/front/static/ontology/js/ontology-shared-panels.js`: added `_fetchContextPlaygroundReady()` (reads `/navbar/state`) and rendered a `Playground` shortcut section (`Explorer`, `Query`, `Chat`) in `_renderOntologyOverviewBody()`, revealed only when the context is prepared and has a graph backend.
+2. `tests/units/front/test_adjacency_refresh_ui.py`: added `TestStudioOverviewPlaygroundShortcuts`.
+
+Modified files:
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py` -> 14 passed.
+
+## Ontology Studio — match font size in "Used by other contexts" list
+
+Context: In the Ontology Studio right-hand Overview pane, the `[data-role="incoming-list"]` container carried `class="small text-muted"` while its child `.list-group-item` / empty-state `<p>` also carried `small`, compounding `0.875em` twice and making "Used by other contexts" smaller than "Dependencies (Virtual entities)".
+
+Changes:
+1. `src/front/static/ontology/js/ontology-shared-panels.js`: removed `small text-muted` from `<div data-role="incoming-list">` (kept it only on the loading `<span>`).
+2. `tests/units/front/test_adjacency_refresh_ui.py`: asserted `<div data-role="incoming-list">` has no outer `small` class.
+
+Modified files:
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py` -> 14 passed.
+
+
+## Prepare page — Simplify View / Delta table status card to prepared state only
+
+Context: On the Prepare page, the View status / Delta table status card showed verbose existence, triple count ("Data loaded · triple count not available"), and view-mode explanatory copy instead of clearly indicating whether the graph is prepared or not.
+
+Changes:
+1. `src/front/static/query/js/query-databricks-build.js`: simplified `#dbxBuildStatusCard` to display a single clear `Graph` status badge (`Prepared`, `Not prepared`, or `Status unavailable`) matching the `Readiness Status` badge style, removing the triple-count line and the view-mode explanatory paragraph.
+2. `tests/units/front/test_lakehouse_materialization_ui.py`: added `test_the_build_page_status_card_shows_only_prepared_state`.
+
+Modified files:
+- `src/front/static/query/js/query-databricks-build.js`
+- `tests/units/front/test_lakehouse_materialization_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q -m "not scenario"` -> 14278 passed, 336 skipped, 10 deselected.
+
+# 2026-12-18 — Release preparation v0.10.0 (runbook, steps 1 to 6)
+
+## Context
+Release preparation for v0.10.0, following the release runbook. The release notes were
+written up to 2026-12-02 and the changelog window now runs to 2026-12-18, so the
+release window, highlights and upgrade notes were brought up to date. The README and the
+docs hub were checked against the December changes. The Sphinx build reported 28
+warnings on a fresh environment (MyST links that the Help Center resolves but Sphinx
+does not, plus three docstring issues). The 0.10.0 Roadmap was rebuilt from the GitHub
+issues, PRs and project board. The license audit found transitive security-floor
+packages that were not listed in `licenses/`.
+
+## Changes
+1. `README.md` — "What's new in 0.10.0" adds the Prepare and Publish & Serve redesign,
+   the Studio AI Assistant and Add Entity modal, Ontology Evaluate (experimental), and
+   the admin-only Clone a context.
+2. `docs/README.md` — "What's new in 0.10.0" table gains rows for the Prepare / one
+   PUBLISHED version change, the Studio AI Assistant and Add Entity modal, Ontology
+   Evaluate, and Clone a context.
+3. `docs/user-guide.md` — the publication page now names the Refresh Backend header
+   button (the same action as Refresh serve on Context Backend).
+4. `docs/sphinx/conf.py` — `doctree-read` hook that rewrites the Help Center style
+   Markdown links (`getting-started.md`, `../README.md`, `images/`, ...) to the Sphinx guide
+   pages or to GitHub URLs, so the guides build without rewriting the Markdown that the
+   in-app Help Center serves as-is.
+5. `docs/advanced_features.md`, `docs/architecture.md`, `docs/mcp.md`, `docs/examples.md`,
+   `docs/product.md` — links to files that are not in the repository
+   (`releasereq/`, a level-5 heading anchor, a dataset README path, the value-proposition
+   anchor) fixed or turned into plain text; a duplicate horizontal rule removed.
+6. `src/back/core/w3c/shacl/SHACLService.py` — docstring of `suggest_from_ontology` fixed
+   for Sphinx (bullet list spacing; paragraph rewrapped so the size-budget baseline holds).
+7. `src/api/routers/internal/ontology.py` — docstring of `suggest_shapes` fixed for Sphinx.
+8. `src/back/core/databricks/uc/identifiers.py` — docstring of `rewrite_collapsed_uc_fqn`
+   rewritten without nested inline literals (docstring only, no behaviour change).
+9. `src/back/core/graphql/models.py`, `src/back/core/graphql/ResolverFactory.py`,
+   `src/back/core/errors/OntoBricksError.py` — `type` annotations replaced by
+   `Type[Any]` / `Type[BaseException]` (typing only, no behaviour change); removes an
+   ambiguous Sphinx cross-reference.
+10. `releases/ReleaseNotes_V0.10.0.md` — release window to 2026-12-18; December
+    highlights (Prepare and Publish & Serve, Studio AI Assistant and Add Entity, Ontology
+    Evaluate, clone a context, Marketplace packaging, opt-in enterprise deploy options,
+    MCP published-only); new "Prepare, publication, and Studio (December)" section;
+    December upgrade notes (MCP published-only, one PUBLISHED version per context,
+    search cache off by default, Evaluate toggle in Settings → Global, renamed menus).
+11. `CONTRIBUTORS.md` — added Praneeth16 (Ontology Evolve, on-behalf-of clients, trace
+    naming) and antgei (MCP describe_entity paging, GraphQL validation errors); credited
+    diego-antonelli for #344 and #345.
+12. `licenses/README.md` — MLflow floor corrected to >=3.18.0; new section for the
+    transitive security-floor packages from `[tool.uv] constraint-dependencies`; License
+    Summary refreshed. `certifi` (MPL-2.0, used unmodified) is flagged as file-level
+    copyleft; no strong-copyleft dependency added.
+13. `licenses/python/*-LICENSE.txt` — 23 new license files for the packages above
+    (aiohttp, anyio, authlib, certifi, click, dnspython, filelock, gitpython, graphql-core,
+    idna, joserfc, mako, mcp, msgpack, multidict, oauthlib, opentelemetry-api, pillow,
+    pyasn1, pygments, pyjwt, sqlparse, urllib3, werkzeug). FastMCP Slim reuses the
+    FastMCP license file (same project).
+14. `releases/Roadmap_2026-12.md` — new monthly roadmap built from the open issues, open
+    and merged PRs and the project board (#28). No delivery dates.
+15. `docs/development.md` — MLflow floor (>=3.18.0), filelock (>=4.3.0) and dnspython
+    (>=2.9.2) aligned with `pyproject.toml`.
+
+## Modified Files
+- README.md
+- docs/README.md
+- docs/user-guide.md
+- docs/advanced_features.md
+- docs/architecture.md
+- docs/mcp.md
+- docs/examples.md
+- docs/product.md
+- docs/development.md
+- docs/sphinx/conf.py
+- src/api/routers/internal/ontology.py
+- src/back/core/databricks/uc/identifiers.py
+- src/back/core/errors/OntoBricksError.py
+- src/back/core/graphql/ResolverFactory.py
+- src/back/core/graphql/models.py
+- src/back/core/w3c/shacl/SHACLService.py
+- releases/ReleaseNotes_V0.10.0.md
+- releases/Roadmap_2026-12.md (new)
+- CONTRIBUTORS.md
+- licenses/README.md
+- licenses/python/*-LICENSE.txt (23 new files)
+
+## Test Result
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed.
+- `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py tests/units/front/test_help_center_jsonld.py tests/units/front/test_help_center_neo4j.py`: 22 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: **14278 passed, 336 skipped, 10 deselected, 0 failed** (exit code 0).
+- `bash ci/build_docs.sh` (fresh environment, `sphinx -E`): 0 warnings, 0 errors.
+- `uv.lock` checks: no internal PyPI URL; `UV_INDEX_URL=https://pypi.org/simple uv lock --check` exit 0.
+
 ================================================================================
 ## Live Foundation Model fix for source-grounded Generate detection (issue #173, PR #363)
 ================================================================================

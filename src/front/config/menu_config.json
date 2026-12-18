@@ -644,7 +644,7 @@
                         {
                             "id": "sigmagraph",
                             "label": "Explorer",
-                            "icon": "bi-share",
+                            "icon": "bi-compass",
                             "default": false,
                             "requires": null,
                             "description": "Walk the knowledge graph visually and inspect entities.",

@@ -589,3 +589,29 @@ class TestDelete:
         mgr = _make_manager(client)
         with pytest.raises(InfrastructureError):
             mgr.delete("cat.sch.tab")
+
+
+class TestDictNamespaceToDict:
+    def test_to_dict_unwraps_dict_namespace_without_calling_none(self):
+        from back.core.graphdb.lakebase.SyncedTableManager import (
+            _DictNamespace,
+            _to_dict,
+        )
+
+        payload = {
+            "name": "cat.sch.tbl_sync",
+            "spec": {"source_table_full_name": "cat.sch.tbl"},
+            "data_synchronization_status": {"detailed_state": "ONLINE"},
+        }
+        ns = _DictNamespace(payload)
+        assert ns.as_dict() == payload
+        assert _to_dict(ns) == payload
+
+    def test_to_dict_ignores_non_callable_as_dict(self):
+        from back.core.graphdb.lakebase.SyncedTableManager import _to_dict
+
+        class _Weird:
+            as_dict = None
+
+        assert _to_dict(_Weird()) == {}
+

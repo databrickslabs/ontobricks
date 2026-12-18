@@ -1159,8 +1159,6 @@ source in the prompt (`use OntoBricks`, `use list_domains`).
 
 ---
 
----
-
 ### Troubleshooting
 
 | Symptom | Check |

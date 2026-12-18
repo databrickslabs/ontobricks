@@ -13,7 +13,7 @@ references or literal values.
 import re
 from typing import Dict, Optional
 
-from back.core.helpers import SQL_DIALECT_POSTGRES
+from back.core.helpers import SQL_DIALECT_POSTGRES, SQL_DIALECT_SPARK, SQLHelpers
 from back.core.reasoning.shacl_rules.RuleBuiltin import RuleBuiltin
 
 # POSIX character class so the pattern is safe inside a Postgres string
@@ -355,30 +355,32 @@ class RuleBuiltinRegistry:
         return not token.startswith("?")
 
     @staticmethod
-    def literal_sql(token: str) -> str:
+    def _strip_literal_quotes(token: str) -> Optional[str]:
+        """Return the inner text if *token* is wrapped in matching quotes, else ``None``."""
+        if len(token) >= 2 and token[0] == token[-1] and token[0] in ('"', "'"):
+            return token[1:-1]
+        return None
+
+    @staticmethod
+    def literal_sql(token: str, dialect: str = SQL_DIALECT_SPARK) -> str:
         """Convert an IF-THEN literal token to a SQL literal expression."""
-        if token.startswith('"') and token.endswith('"'):
-            return f"'{token[1:-1]}'"
-        if token.startswith("'") and token.endswith("'"):
-            return token
-        try:
-            float(token)
-            return token
-        except ValueError:
-            return f"'{token}'"
+        inner = RuleBuiltinRegistry._strip_literal_quotes(token)
+        if inner is None:
+            if SQLHelpers.is_sql_numeric(token):
+                return token
+            inner = token
+        return SQLHelpers.sql_literal(inner, dialect)
 
     @staticmethod
     def literal_cypher(token: str) -> str:
         """Convert an IF-THEN literal token to a Cypher literal expression."""
-        if token.startswith('"') and token.endswith('"'):
-            return token
-        if token.startswith("'") and token.endswith("'"):
-            return f'"{token[1:-1]}"'
-        try:
-            float(token)
-            return token
-        except ValueError:
-            return f'"{token}"'
+        inner = RuleBuiltinRegistry._strip_literal_quotes(token)
+        if inner is None:
+            if SQLHelpers.is_sql_numeric(token):
+                return token
+            inner = token
+        escaped = inner.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
 
 
 # Populate the registry once at import time

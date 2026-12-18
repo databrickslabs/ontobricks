@@ -1,6 +1,6 @@
 """GraphQL resolver factory functions."""
 
-from typing import Callable, List, Optional
+from typing import Any, Callable, List, Optional, Type
 
 import strawberry
 from strawberry.types import Info
@@ -18,7 +18,7 @@ class ResolverFactory:
     def make_list_resolver(
         metadata: SchemaMetadata,
         type_name: str,
-        gql_type: type,
+        gql_type: Type[Any],
     ) -> Callable:
         """Create a root list resolver for a given entity type."""
 
@@ -42,7 +42,7 @@ class ResolverFactory:
     def make_single_resolver(
         metadata: SchemaMetadata,
         type_name: str,
-        gql_type: type,
+        gql_type: Type[Any],
     ) -> Callable:
         """Create a root single-entity resolver for a given type."""
 

@@ -1,41 +1,71 @@
-<!-- Studio "Import entity" modal. JS: /static/ontology/js/ontology-entity-import.js -->
+<!-- Studio "Add Entity" modal: create from scratch, or reuse an entity of another context.
+     JS: /static/ontology/js/ontology-entity-import.js -->
 <div class="modal fade" id="entityImportModal" tabindex="-1" aria-labelledby="entityImportTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="entityImportTitle">
-                    <i class="bi bi-box-arrow-in-down me-2"></i>Add entity from another context
+                    <i class="bi bi-plus-lg me-2"></i>Add Entity
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <div class="row g-3 mb-3">
-                    <div class="col-md-8">
-                        <label for="entityImportDomain" class="form-label">Source context</label>
-                        <select class="form-select" id="entityImportDomain">
-                            <option value="">Select a context…</option>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label for="entityImportVersion" class="form-label">Version</label>
-                        <select class="form-select" id="entityImportVersion" disabled>
-                            <option value="">Select a version…</option>
-                        </select>
-                    </div>
-                </div>
+                <ul class="nav nav-tabs mb-3" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button type="button" class="nav-link active" data-add-tab="create" role="tab" id="addEntityTabCreate">
+                            Create from scratch
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button type="button" class="nav-link" data-add-tab="reuse" role="tab" id="addEntityTabReuse">
+                            Reuse existing
+                        </button>
+                    </li>
+                </ul>
                 <div class="alert alert-danger d-none" id="entityImportError" role="alert"></div>
-                <div class="d-none" id="entityImportBody">
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <h6 class="mb-2">Entities</h6>
-                            <input type="search" class="form-control form-control-sm mb-2" id="entityImportSearch"
-                                   placeholder="Filter entities" aria-label="Filter entities">
-                            <div class="list-group entity-import-list" id="entityImportList"></div>
+
+                <div id="addEntityPaneCreate">
+                    <label for="entityCreateName" class="form-label">Entity name</label>
+                    <input type="text" class="form-control" id="entityCreateName" placeholder="e.g. Customer"
+                           autocomplete="off" aria-describedby="entityCreateHint">
+                    <div class="form-text" id="entityCreateHint">
+                        Starts with a letter or underscore; letters, digits and underscores only.
+                    </div>
+                    <div class="text-muted small d-none mt-2" id="entityCreateChecking" role="status">
+                        <span class="spinner-border spinner-border-sm me-1"></span>Checking other contexts…
+                    </div>
+                    <div class="alert alert-danger d-none mt-3 mb-0" id="entityCreateLocal" role="alert"></div>
+                    <div class="alert alert-warning d-none mt-3 mb-0" id="entityCreateMatches" role="status"></div>
+                </div>
+
+                <div class="d-none" id="addEntityPaneReuse">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-8">
+                            <label for="entityImportDomain" class="form-label">Source context</label>
+                            <select class="form-select" id="entityImportDomain">
+                                <option value="">Select a context…</option>
+                            </select>
                         </div>
-                        <div class="col-md-6">
-                            <h6 class="mb-2">Related entities</h6>
-                            <div class="entity-import-list" id="entityImportRelated">
-                                <p class="text-muted small mb-0">Select an entity to see its related entities.</p>
+                        <div class="col-md-4">
+                            <label for="entityImportVersion" class="form-label">Version</label>
+                            <select class="form-select" id="entityImportVersion" disabled>
+                                <option value="">Select a version…</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="d-none" id="entityImportBody">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <h6 class="mb-2">Entities</h6>
+                                <input type="search" class="form-control form-control-sm mb-2" id="entityImportSearch"
+                                       placeholder="Filter entities" aria-label="Filter entities">
+                                <div class="list-group entity-import-list" id="entityImportList"></div>
+                            </div>
+                            <div class="col-md-6">
+                                <h6 class="mb-2">Related entities</h6>
+                                <div class="entity-import-list" id="entityImportRelated">
+                                    <p class="text-muted small mb-0">Select an entity to see its related entities.</p>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -44,7 +74,8 @@
             <div class="modal-footer">
                 <span class="text-muted small me-auto" id="entityImportSummary"></span>
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-primary" id="entityImportConfirm" disabled>Import</button>
+                <button type="button" class="btn btn-primary" id="entityCreateConfirm" disabled>Create entity</button>
+                <button type="button" class="btn btn-primary d-none" id="entityImportConfirm" disabled>Import</button>
             </div>
         </div>
     </div>

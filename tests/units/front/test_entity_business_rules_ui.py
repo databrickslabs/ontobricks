@@ -109,3 +109,13 @@ process.stdout.write(JSON.stringify({{ html, attr }}));
     assert "<li>x owns w</li>" in html
     assert '<li>x priority = "high"</li>' in out["attr"]
     assert "<li>n ≥ 1000</li>" in out["attr"]
+
+
+def test_business_rule_refresh_rebuilds_canvas_and_falls_back_to_expand_hop():
+    br_js = BR_JS.read_text(encoding="utf-8")
+    assert "refreshed = Boolean(await loadTripleStore({ silent: true, navigate: false }));" in br_js
+    sync_js = (STATIC / "query/js/query-sync.js").read_text(encoding="utf-8")
+    body = sync_js[sync_js.index("async function loadTripleStore(") :]
+    assert "await buildGraph(results, columns);" in body
+    assert "await SigmaGraph.reload();" in body
+

@@ -60,10 +60,11 @@ def find_collapsed_uc_fqn(sql: str) -> list[str]:
 
 
 def rewrite_collapsed_uc_fqn(sql: str) -> str:
-    """Rewrite ``FROM `a.b.c` `` to ``FROM `a`.`b`.`c` ``.
+    """Rewrite a collapsed UC name quoted as one identifier into split parts.
 
-    Leaves bare ``catalog.schema.table`` and already-split
-    `` `catalog`.`schema`.`table` `` unchanged.
+    The collapsed form (a single quoted dotted name after FROM) becomes three
+    separately quoted parts. Bare catalog.schema.table names and names that are
+    already split are returned unchanged.
     """
     if not sql:
         return sql

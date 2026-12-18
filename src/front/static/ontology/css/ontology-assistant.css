@@ -1,10 +1,6 @@
 /* =====================================================
-   Ontology Assistant – FAB + Floating Popup (bottom-right)
+   Ontology Assistant – Canvas Top-Left Trigger + Left Chat Pane
    ===================================================== */
-
-/* The assistant is opened from a regular icon button in the section header
-   (`#mapToggleAssistant`), like every other section action — there is no
-   floating action button. */
 
 /* Wrapper: simple flex row for map */
 .ontology-map-wrapper {
@@ -16,43 +12,91 @@
     overflow: hidden;
 }
 
-/* ---- Floating popup container, bottom-right of the canvas, clear of the
-       detail panel via --ob-panel-offset ---- */
+/* ---- Prominent colored trigger button, top-left inside the canvas ---- */
+.assistant-canvas-trigger {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    z-index: 1040;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.5rem 0.95rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    border-radius: 999px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+
+.assistant-canvas-trigger i {
+    font-size: 1rem;
+}
+
+/* ---- Docked left chat pane inside the canvas ---- */
 .assistant-popup {
     display: none;
     flex-direction: column;
     position: absolute;
-    bottom: 16px;
-    right: calc(16px + var(--ob-panel-offset, 0px));
-    width: 400px;
-    max-width: calc(100% - 32px);
-    height: 480px;
-    max-height: calc(100% - 100px);
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 380px;
+    min-width: 280px;
+    max-width: calc(100% - 16px);
+    height: 100%;
     background: var(--bs-body-bg, #fff);
-    border: 1px solid var(--bs-border-color, #dee2e6);
-    border-radius: var(--db-radius-card);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
+    border: none;
+    border-right: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.12), 1px 0 6px rgba(0, 0, 0, 0.06);
     z-index: 1050;
     overflow: hidden;
-    animation: assistantPopupIn 0.2s ease-out;
+    animation: assistantPaneIn 0.2s ease-out;
 }
 
-@keyframes assistantPopupIn {
-    from { opacity: 0; transform: translateY(12px) scale(0.97); }
-    to   { opacity: 1; transform: translateY(0) scale(1); }
+.assistant-popup-resize-handle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 8px;
+    cursor: col-resize;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 2px;
+    z-index: 10;
+    -webkit-user-select: none;
+    user-select: none;
 }
 
-/* ---- Popup header (drag handle) ---- */
+.assistant-popup-resize-handle .resize-handle-bar {
+    width: 2px;
+    height: 40px;
+    background: var(--db-border, #dee2e6);
+    border-radius: 1px;
+    transition: background 0.15s ease;
+}
+
+.assistant-popup-resize-handle:hover .resize-handle-bar,
+.assistant-popup-resize-handle.active .resize-handle-bar {
+    background: var(--db-primary, #FF3621);
+}
+
+@keyframes assistantPaneIn {
+    from { opacity: 0; transform: translateX(-16px); }
+    to   { opacity: 1; transform: translateX(0); }
+}
+
+/* ---- Pane header ---- */
 .assistant-popup-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.55rem 0.75rem;
+    padding: 0.65rem 0.85rem;
     border-bottom: 1px solid var(--bs-border-color, #dee2e6);
     background: #ffffff;
     flex-shrink: 0;
-    border-radius: var(--db-radius-card) var(--db-radius-card) 0 0;
-    cursor: grab;
     user-select: none;
 }
 
@@ -384,4 +428,95 @@
     margin: 0.5em 0;
     border: none;
     border-top: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+/* ---- Clickable choice / confirmation buttons inside assistant replies ---- */
+.assistant-options {
+    margin-top: 0.55rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.assistant-options-question {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color, #6c757d);
+    margin-bottom: 0.35rem;
+}
+
+.assistant-options-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.assistant-option-btn {
+    font-size: 0.78rem;
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+}
+
+/* ---- Collapsible steps trail above assistant reply ---- */
+.assistant-steps {
+    margin-bottom: 0.45rem;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+.assistant-steps summary {
+    cursor: pointer;
+    font-weight: 500;
+    user-select: none;
+}
+
+.assistant-steps ul {
+    margin: 0.25rem 0 0;
+    padding-left: 1.1rem;
+}
+
+.assistant-steps li {
+    margin: 0.1rem 0;
+}
+
+/* ---- Turn trace: model calls and tools, live while running, kept on the reply ---- */
+.assistant-trace {
+    margin-bottom: 0.45rem;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+.assistant-trace summary {
+    cursor: pointer;
+    font-weight: 500;
+    user-select: none;
+}
+
+.assistant-trace-list {
+    list-style: none;
+    margin: 0.25rem 0 0;
+    padding-left: 0.2rem;
+}
+
+.assistant-trace-item {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    margin: 0.15rem 0;
+}
+
+.assistant-trace-item.running {
+    color: var(--bs-body-color, #212529);
+}
+
+.assistant-trace-item.model > i {
+    color: #6366F1;
+}
+
+.assistant-live-status {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #6c757d);
 }

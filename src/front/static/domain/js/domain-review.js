@@ -724,27 +724,31 @@
     /* ── Actions (surfaced in the header) ──────────── */
     function actionButtons(d) {
         const a = d.actions || {};
+        const serving = Boolean(d.serve && d.serve.status === 'serving' && d.serve.active);
         const buttons = [];
         // Secondary actions first: the filled primary CTA stays right-most.
         if (a.can_reopen) {
             buttons.push(btn('reopen', 'btn-outline-secondary',
-                'arrow-counterclockwise', 'Back to Draft'));
+                'arrow-counterclockwise', 'Back to Draft', serving));
         }
         if (a.can_request_changes) {
             buttons.push(btn('request_changes', 'btn-outline-danger',
-                'arrow-counterclockwise', 'Request changes'));
+                'arrow-counterclockwise', 'Request changes', serving));
         }
         if (a.can_approve) {
-            buttons.push(btn('approve', 'btn-outline-success', 'hand-thumbs-up', 'Approve'));
+            buttons.push(btn('approve', 'btn-outline-success', 'hand-thumbs-up', 'Approve', serving));
         }
         if (a.can_submit) {
-            buttons.push(btn('submit', 'btn-primary', 'eye', 'Submit for review'));
+            buttons.push(btn('submit', 'btn-primary', 'eye', 'Submit for review', serving));
         }
         if (a.can_publish && d.publish_override) {
             buttons.push(btn('publish', 'btn-primary', 'broadcast',
-                'Publish (override quorum)'));
+                'Publish (override quorum)', serving));
         } else if (a.can_publish) {
-            buttons.push(btn('publish', 'btn-primary', 'broadcast', 'Publish'));
+            buttons.push(btn('publish', 'btn-primary', 'broadcast', 'Publish', serving));
+        }
+        if (a.can_serve_refresh) {
+            buttons.push(btn('serve_refresh', 'btn-primary', 'arrow-repeat', 'Refresh Backend', serving));
         }
         return buttons;
     }
@@ -829,9 +833,12 @@
         return notes;
     }
 
-    function btn(action, cls, icon, label) {
+    function btn(action, cls, icon, label, disabled) {
+        const attrs = disabled
+            ? ' disabled title="Unavailable while serving is in progress"'
+            : '';
         return '<button type="button" class="btn btn-sm ' + cls + '" ' +
-            'data-review-action="' + action + '">' +
+            'data-review-action="' + action + '"' + attrs + '>' +
             '<i class="bi bi-' + icon + ' me-1"></i>' + escapeHtml(label) + '</button>';
     }
 
@@ -842,6 +849,12 @@
     }
 
     async function onAction(action) {
+        if (action === 'serve_refresh') {
+            if (window.ReviewServe && typeof window.ReviewServe.refresh === 'function') {
+                await window.ReviewServe.refresh();
+            }
+            return;
+        }
         if (action === 'approve') {
             const r = await ReviewModals.promptComment({
                 title: 'Approve version', confirmText: 'Approve',
@@ -900,7 +913,14 @@
         await postAction(action, payload, true);
     }
 
+    function setActionButtonsDisabled(disabled) {
+        document.querySelectorAll('#reviewActions [data-review-action]').forEach((b) => {
+            b.disabled = disabled;
+        });
+    }
+
     async function postAction(endpoint, payload, statusChanging) {
+        setActionButtonsDisabled(true);
         try {
             const resp = await fetch(
                 '/review/' + encodeURIComponent(state.folder) + '/' +
@@ -914,6 +934,7 @@
             );
             const data = await resp.json();
             if (!resp.ok || !data.success) {
+                setActionButtonsDisabled(false);
                 showNotification(data.message || 'Action failed', 'error');
                 return;
             }
@@ -935,6 +956,7 @@
                 loadReview();
             }
         } catch (err) {
+            setActionButtonsDisabled(false);
             showNotification('Error: ' + err.message, 'error');
         }
     }

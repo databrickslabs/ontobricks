@@ -602,15 +602,15 @@ form-based panels.
 | Piece | File | Role |
 |-------|------|------|
 | Canvas | `src/front/static/ontology/js/ontology-map.js`, `src/front/static/ontology/css/ontology-map.css` | `initOntologyMap()` draws entities (nodes), relationships and inheritance links; zoom, pan, auto-layout, dot grid, entity search, multi-select, context menus |
-| Template | `src/front/templates/partials/ontology/_ontology_map.html` | Toolbar (Business View filter, groups, zoom/layout, Select, search, **+ Entity**, icons, assistant, discussion), canvas container, floating AI Assistant |
+| Template | `src/front/templates/partials/ontology/_ontology_map.html` | Toolbar (Business View filter, groups, zoom/layout, Select, search, icons, assistant, discussion), canvas container, floating AI Assistant |
 | Groups | `src/front/static/ontology/js/ontology-groups.js`, `partials/ontology/_ontology_groups.html` | Group create/edit modal opened from the Studio toolbar or right-click menu (`/ontology/groups/list`, `/save`, `/members`, `/delete`) |
 | Entity import | `src/front/static/ontology/js/ontology-entity-import.js`, `partials/ontology/_ontology_entity_import_modal.html` | Copy or link entities from another context (see [Virtual entities](#virtual-entities-reference-classes)) |
 | Shared state | `src/front/static/global/js/ontology-core.js`, `ontology-persistence.js` | `saveConfigToSession()` (`POST /ontology/save`) and the registry auto-save (`POST /domain/save-to-uc`) |
 
 Canvas behaviour:
 
-- **Entities** — right-click the empty canvas → *Create Entity* opens the
-  entity panel; clicking a node opens it on its tabs. Nodes carry badges for
+- **Entities** — right-click the empty canvas → *Add Entity* opens the same
+  modal as the canvas right-click **Add Entity** item (create from scratch with a name check, or reuse); clicking a node opens it on its tabs. Nodes carry badges for
   external configuration and for virtual entities (↗ "Mapped in another
   context").
 - **Relationships and inheritance** — right-click an entity → *Create
@@ -1344,7 +1344,7 @@ Build, scheduled builds, Purge inferences, cohorts and communities rebuild fully
 > adjacency snapshot while SPARQL sees `_graph` including `_overrides`.  A full
 > **Build** reconciles both.
 
-Full detail: [`docs/graphdb-integration.md` § Adjacency index objects](backend.md#adjacency-index-objects).
+Full detail: [Graph backends, Lakehouse (Delta) Unity Catalog objects](backend.md#lakehouse-delta-unity-catalog-objects) (adjacency index objects).
 
 ### Backend Abstraction
 

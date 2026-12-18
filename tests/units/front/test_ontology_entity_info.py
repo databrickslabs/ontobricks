@@ -117,3 +117,22 @@ def test_explorer_viewer_uses_shared_badges_and_tooltip():
     assert "OntologyEntityInfo.attachTooltip(nodeEls, d => d.cls);" in js
     assert "nodeEls.append('title')" not in js
     assert "hide.bs.modal" in js
+
+
+def test_studio_toolbar_has_hide_tooltips_toggle_checked_by_default():
+    map_html = _read(REPO_ROOT / "src/front/templates/partials/ontology/_ontology_map.html")
+    assert 'id="mapToggleHideTooltips"' in map_html
+    idx = map_html.index('id="mapToggleHideTooltips"')
+    tag = map_html[idx - 80 : idx + 200]
+    assert 'aria-pressed="true"' in tag
+    assert " active" in tag.split('id="mapToggleHideTooltips"')[0]
+
+    map_js = _read(MAP_JS)
+    assert "let mapHideTooltips" in map_js and "= true;" in map_js
+    assert "initMapHideTooltipsToggle();" in map_js
+    assert "OntologyEntityInfo.setTooltipsHidden(mapHideTooltips)" in map_js
+
+    info_js = _read(REPO_ROOT / "src/front/static/ontology/js/ontology-entity-info.js")
+    assert "let tooltipsHidden = false;" in info_js
+    assert "if (tooltipsHidden) return;" in info_js
+    assert "setTooltipsHidden" in info_js

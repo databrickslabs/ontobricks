@@ -200,9 +200,21 @@ const OntologyEntityInfo = (() => {
      * @param {d3.Selection} selection - entity node group elements
      * @param {function(Object): Object|null} getCls - returns the class config for a node datum
      */
+    let tooltipsHidden = false;
+
+    function setTooltipsHidden(hidden) {
+        tooltipsHidden = !!hidden;
+        if (tooltipsHidden) hideTooltip();
+    }
+
+    function areTooltipsHidden() {
+        return tooltipsHidden;
+    }
+
     function attachTooltip(selection, getCls) {
         selection
             .on('mouseenter.entityinfo', function (event, d) {
+                if (tooltipsHidden) return;
                 const cls = getCls(d);
                 if (!cls) return;
                 const el = _ensureTooltip();
@@ -211,12 +223,13 @@ const OntologyEntityInfo = (() => {
                 _position(event);
             })
             .on('mousemove.entityinfo', function (event) {
+                if (tooltipsHidden) return;
                 _position(event);
             })
             .on('mouseleave.entityinfo', hideTooltip);
     }
 
-    return { isVirtual, behaviourCount, renderBadges, attachTooltip, buildHtml, hideTooltip };
+    return { isVirtual, behaviourCount, renderBadges, attachTooltip, buildHtml, hideTooltip, setTooltipsHidden, areTooltipsHidden };
 })();
 
 window.OntologyEntityInfo = OntologyEntityInfo;

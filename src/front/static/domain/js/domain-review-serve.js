@@ -5,9 +5,9 @@
  * configured on Context Backend) and the build status of the served graph:
  * the progress of the running Serve (bar + its steps), then the last served time or the error.
  * Lists the objects the Serve creates (GET /dtwin/serve/plan) under the target.
- * Also hosts the Refresh serve action.
+ * Also provides the Refresh serve handler (triggered from the Workflow header).
  *
- * Exposes window.ReviewServe: render(detail, ctx), watch(ctx), stateBadge(serve).
+ * Exposes window.ReviewServe: render(detail, ctx), watch(ctx), stateBadge(serve), refresh().
  */
 (function () {
     'use strict';
@@ -173,12 +173,7 @@
                 (detail.status === 'IN-REVIEW' ? 'Publish again to retry.' : 'Refresh the serve to retry.') + '</div>';
         }
         body += '<div id="reviewServePlanSlot"></div>';
-        if (a.can_serve_refresh) {
-            body += '<div class="mt-3"><button type="button" class="btn btn-sm btn-outline-primary" id="btnServeRefresh">' +
-                '<i class="bi bi-arrow-repeat me-1"></i>Refresh serve</button></div>';
-        }
         slot.innerHTML = body;
-        document.getElementById('btnServeRefresh')?.addEventListener('click', refresh);
         loadPlan(serve.status === 'online');
         renderBusinessRules(detail);
 
@@ -425,9 +420,14 @@
         }
     }
 
+    function setHeaderActionsDisabled(disabled) {
+        document.querySelectorAll('#reviewActions [data-review-action]').forEach((b) => {
+            b.disabled = disabled;
+        });
+    }
+
     async function refresh() {
-        const btn = document.getElementById('btnServeRefresh');
-        if (btn) btn.disabled = true;
+        setHeaderActionsDisabled(true);
         try {
             const r = await fetch(url(current.ctx, 'serve-refresh'), {
                 method: 'POST', credentials: 'same-origin',
@@ -440,7 +440,7 @@
             if (current.ctx.reload) current.ctx.reload();
         } catch (e) {
             showNotification('Error: ' + e.message, 'error');
-            if (btn) btn.disabled = false;
+            setHeaderActionsDisabled(false);
         }
     }
 
@@ -477,5 +477,5 @@
         }
     }
 
-    window.ReviewServe = { render, watch, stateBadge };
+    window.ReviewServe = { render, watch, stateBadge, refresh };
 })();

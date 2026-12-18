@@ -50,6 +50,10 @@
 - **Lakebase Autoscaling**: synced tables go through the Postgres API, and a bare branch name resolves against its project.
 - **Safer mapping edits**: unmapping keeps hidden entities and relationships, and set-attribute literals are materialised on entities.
 - **Guided Publication Workflow**: the Draft stage shows a live readiness checklist with direct shortcuts to Ontology Studio, Prepare, Rules, and Context Backend (including graphless *No Backend* contexts), and the Consistency, Serve, External Contexts, and Access cards link straight to their settings.
+- **Prepare and Publish & Serve**: Prepare is reorganised into Informations, Mapping and Status tabs, and publishing keeps one PUBLISHED version per context, demoting the previous one automatically.
+- **Studio AI Assistant and Add Entity**: one **Add Entity** modal creates an entity from scratch or reuses one from another context (Copy or Link), and the floating AI Assistant explains and validates every proposal before it is applied.
+- **Ontology Evaluate (experimental)**: check whether the ontology can answer a business question, get a proposed fix, and test it before accepting it as a new DRAFT version. Off by default; enable it in **Settings → Global → Experimental features**.
+- **Clone a context** (admin): duplicate a context from **Registry → Browse**, starting from a single DRAFT version.
 - **Dependency security floors**: raised for several Dependabot advisories (oauthlib, dnspython, opentelemetry-api, authlib and others).
 
 Full details are in the [documentation](docs/README.md#whats-new-in-0100).

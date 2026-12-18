@@ -307,7 +307,7 @@ Implementation: `OntologyRdfExtras` (`CONSUMED_PREDICATES` +
   minted OWL `name`, and unique normalized labels.
 - **Industry import** (FIBO / CDISC / IOF / FHIR) goes through the same
   parser; conflict merge keys are **URI then name**.
-- **Cross-context import** (Studio → **+ Entity**) keeps source IRIs
+- **Cross-context import** (Studio → right-click → **Add Entity**) keeps source IRIs
   (rename rewrites the local name under the source namespace), keeps the
   existing entity on a name collision unless you pick **Rename** or
   **Virtual**, keeps attributes/icon/description/parent, records
@@ -482,7 +482,7 @@ rules); cohort rules live in their own slot
 
 This document is the canonical user/developer reference.  The release-
 requirement specification that drove the implementation lives at
-[`releasereq/cohort_design.md`](../releasereq/cohort_design.md).
+`releasereq/cohort_design.md` (not shipped in this repository).
 
 ---
 
@@ -725,7 +725,7 @@ counters and the Why? explainer:
 
 For algorithmic detail (SQL dispatch, complexity, schema-drift handling,
 worked example), see
-[`releasereq/cohort_design.md` §9](../releasereq/cohort_design.md).
+`releasereq/cohort_design.md` §9 (not shipped in this repository).
 
 ---
 

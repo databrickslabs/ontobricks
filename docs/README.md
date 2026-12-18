@@ -32,6 +32,10 @@ Operator guides for this version.
 | Ready-made `example_customer` context in `examples/`: install script, Unity Catalog functions and views, seeding at startup and deploy | [Examples](examples.md#loading-the-data), [Deployment](deployment.md#example-context), [examples/](../examples/README.md) |
 | Lakebase Autoscaling: synced tables via the Postgres API, bare branch names resolved against the project, schema-access check | [Backends](backend.md#lakebase-graph-store), [Deployment](deployment.md) |
 | Publication Workflow Draft readiness checklist and actionable cards (direct edit links, graphless *No Backend* support) | [User Guide](user-guide.md#validation--review-workflow-my-tasks--context--governance--publication) |
+| Prepare reorganised into Informations, Mapping and Status; one PUBLISHED version per context (previous version demoted automatically) | [User Guide](user-guide.md#validation--review-workflow-my-tasks--context--governance--publication), [Backend](backend.md) |
+| Studio AI Assistant (explains and validates each proposal) and the single Add Entity modal (create from scratch, or Copy / Link from another context) | [User Guide](user-guide.md#ai-assistant-studio), [API](api.md) |
+| Ontology Evaluate (experimental, off by default): question coverage, proposed fixes, candidate evaluation, accept as DRAFT | [User Guide](user-guide.md#evolve), [API](api.md#evolve-endpoints-evolution), [Deployment](deployment.md) |
+| Clone a context from Registry → Browse (admin) | [User Guide](user-guide.md#cloning-a-context) |
 
 The in-app Help Center serves these same files. [ontobricks.org](https://ontobricks.org/)
 mirrors the last published `master` snapshot and stays on the previous

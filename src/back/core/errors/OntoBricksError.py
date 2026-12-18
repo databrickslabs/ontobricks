@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import Optional, Type
 
 
 class OntoBricksError(Exception):
@@ -31,7 +31,7 @@ class OntoBricksError(Exception):
         self.detail = detail
 
     @classmethod
-    def error_code_from_class(cls, exc_cls: type) -> str:
+    def error_code_from_class(cls, exc_cls: Type[BaseException]) -> str:
         """Derive a machine-readable error code from the exception class name.
 
         ``NotFoundError`` -> ``"not_found"``

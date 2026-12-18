@@ -257,6 +257,33 @@ class EntityImport:
         return {"entities": entities, "relationships": relationships}
 
     @staticmethod
+    def find_matches(
+        name: str, sources: List[Tuple[str, str, Dict[str, Any]]]
+    ) -> List[Dict[str, Any]]:
+        """Entities called *name* (case-insensitive) in each ``(domain, version, ontology)``.
+
+        Used by Studio "Add Entity" to warn that a new name already exists in
+        another context, before the user chooses to copy, link or create it.
+        """
+        key = (name or "").strip().lower()
+        if not key:
+            return []
+        matches: List[Dict[str, Any]] = []
+        for domain_name, version, source in sources:
+            for cls in _normalized(source).get("classes") or []:
+                if (cls.get("name") or "").lower() != key:
+                    continue
+                matches.append({
+                    "domain": domain_name,
+                    "version": version,
+                    "name": cls["name"],
+                    "label": cls.get("label") or cls["name"],
+                    "emoji": cls.get("emoji") or "📦",
+                    "attributes": len(cls.get("dataProperties") or []),
+                })
+        return matches
+
+    @staticmethod
     def source_view(source: Dict[str, Any], reference: Dict[str, Any]) -> Dict[str, Any]:
         """What a virtual entity shows, read-only, from its source context.
 
@@ -470,7 +497,7 @@ class EntityImport:
             source_domain, source_version, classes,
         )
         relationships, skipped_relationships = self._import_relationships(
-            source, base, resolve, properties,
+            source, base, resolve, properties, set(names) | set(links),
         )
 
         if imported or linked or relationships:
@@ -706,11 +733,21 @@ class EntityImport:
         base: str,
         resolve: Resolver,
         properties: List[Dict[str, Any]],
+        selected: set,
     ) -> Tuple[List[str], List[Dict[str, str]]]:
+        """Import the source relationships between entities selected in this import.
+
+        Both endpoints must be in *selected*: a local class that merely shares
+        its name with an endpoint does not bring the relationship along. At least
+        one endpoint must be new (copied or linked) so nothing is duplicated when
+        both already exist.
+        """
         used_names = {p.get("name") for p in properties if p.get("name")}
         relationships: List[str] = []
         skipped_relationships: List[Dict[str, str]] = []
         for prop in _relationships(source):
+            if prop["domain"] not in selected or prop["range"] not in selected:
+                continue
             domain, domain_new = resolve(prop["domain"])
             range_, range_new = resolve(prop["range"])
             if not domain or not range_ or not (domain_new or range_new):

@@ -34,9 +34,158 @@ def tool_get_ontology_classes(ctx: ToolContext, **_kwargs) -> str:
                 dp.get("name", dp.get("localName", ""))
                 for dp in cls.get("dataProperties", [])
             ],
+            "reference": bool(cls.get("reference")),
+            "importedFrom": cls.get("importedFrom") or None,
         }
         summary.append(entry)
     return json.dumps({"classes": summary, "count": len(summary)})
+
+
+def tool_find_entity_matches(ctx: ToolContext, *, name: str, **_kwargs) -> str:
+    """Check whether *name* exists in this context or in any version of another context.
+
+    Mirrors Studio's Add Entity lookup (``GET /ontology/entity-import/matches``):
+    case-insensitive match across the current context and every version of every
+    other registry context, grouped by context.
+    """
+    cleaned = (name or "").strip()
+    if not cleaned:
+        return json.dumps({"error": "Entity name is required"})
+
+    key = cleaned.lower()
+    local_match = next(
+        (c.get("name") for c in ctx.ontology_classes if (c.get("name") or "").lower() == key),
+        None,
+    )
+
+    raw_matches = []
+    if ctx.entity_match_finder is not None:
+        try:
+            raw_matches = list(ctx.entity_match_finder(cleaned) or [])
+        except Exception as exc:
+            logger.warning("tool_find_entity_matches failed: %s", exc)
+            return json.dumps({
+                "name": cleaned,
+                "exists_locally": local_match is not None,
+                "local_name": local_match,
+                "other_contexts": [],
+                "lookup_error": str(exc),
+            })
+
+    grouped: Dict[str, dict] = {}
+    for m in raw_matches:
+        dom = m.get("domain") or ""
+        if not dom:
+            continue
+        if dom not in grouped:
+            grouped[dom] = {"domain": dom, "versions": []}
+        grouped[dom]["versions"].append({
+            "version": str(m.get("version") or ""),
+            "name": m.get("name") or cleaned,
+            "label": m.get("label") or m.get("name") or cleaned,
+            "emoji": m.get("emoji") or "📦",
+            "attributes": int(m.get("attributes") or 0),
+        })
+
+    return json.dumps({
+        "name": cleaned,
+        "exists_locally": local_match is not None,
+        "local_name": local_match,
+        "other_contexts": list(grouped.values()),
+        "match_count": len(raw_matches),
+    })
+
+
+def _run_entity_import(
+    ctx: ToolContext,
+    action: str,
+    source_domain: str,
+    source_version: str,
+    entity_name: str,
+    new_name: str = "",
+) -> str:
+    if ctx.entity_importer is None:
+        return json.dumps({
+            "error": "Cross-context entity import is not available in this session."
+        })
+    try:
+        res = ctx.entity_importer(
+            action,
+            (source_domain or "").strip(),
+            str(source_version or "").strip(),
+            (entity_name or "").strip(),
+            (new_name or "").strip(),
+        )
+    except Exception as exc:
+        logger.warning("tool_%s_entity_from_context failed: %s", action, exc)
+        return json.dumps({"error": str(exc)})
+
+    if isinstance(res, dict) and res.get("error"):
+        return json.dumps({"error": res["error"]})
+
+    new_classes = res.get("classes")
+    new_props = res.get("properties")
+    if isinstance(new_classes, list):
+        ctx.ontology_classes[:] = new_classes
+    if isinstance(new_props, list):
+        ctx.ontology_properties[:] = new_props
+    ctx.ontology_dirty = True
+    return json.dumps({
+        "success": True,
+        "action": action,
+        "source_domain": source_domain,
+        "source_version": str(source_version),
+        "entity": entity_name,
+        "imported": res.get("imported", []),
+        "linked": res.get("linked", []),
+        "skipped": res.get("skipped", []),
+        "relationships": res.get("relationships", []),
+    })
+
+
+def tool_link_entity_from_context(
+    ctx: ToolContext,
+    *,
+    source_domain: str,
+    source_version: str,
+    entity_name: str,
+    **_kwargs,
+) -> str:
+    """Link an entity from another registry context as a virtual entity."""
+    return _run_entity_import(ctx, "link", source_domain, source_version, entity_name)
+
+
+def tool_copy_entity_from_context(
+    ctx: ToolContext,
+    *,
+    source_domain: str,
+    source_version: str,
+    entity_name: str,
+    new_name: str = "",
+    **_kwargs,
+) -> str:
+    """Copy an entity from another registry context into this context."""
+    return _run_entity_import(ctx, "copy", source_domain, source_version, entity_name, new_name)
+
+
+def tool_propose_options(
+    ctx: ToolContext,
+    *,
+    question: str,
+    options: List[str],
+    multi: bool = False,
+    **_kwargs,
+) -> str:
+    """Surface clickable choice or confirmation buttons in the Studio chat pane."""
+    cleaned = [str(o).strip() for o in (options or []) if str(o).strip()]
+    if not cleaned:
+        return json.dumps({"error": "At least one option is required"})
+    ctx.assistant_options = {
+        "question": (question or "").strip(),
+        "options": cleaned[:8],
+        "multi": bool(multi),
+    }
+    return json.dumps({"success": True, "count": len(ctx.assistant_options["options"])})
 
 
 def tool_get_ontology_properties(ctx: ToolContext, **_kwargs) -> str:
@@ -682,6 +831,103 @@ _SET_INHERITANCE_DEF = {
 }
 
 
+_FIND_ENTITY_MATCHES_DEF = {
+    "type": "function",
+    "function": {
+        "name": "find_entity_matches",
+        "description": (
+            "Search for an entity name (case-insensitive) in the current context and "
+            "across all versions of every other registry context. Always call this "
+            "before proposing to create a new entity."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Entity name to look up"},
+            },
+            "required": ["name"],
+        },
+    },
+}
+
+_LINK_ENTITY_DEF = {
+    "type": "function",
+    "function": {
+        "name": "link_entity_from_context",
+        "description": (
+            "Link an entity from another registry context as a read-only virtual entity "
+            "(same behavior as Studio Add Entity -> Link). Call only after user confirmation."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source_domain": {"type": "string", "description": "Exact source context name"},
+                "source_version": {"type": "string", "description": "Exact source context version"},
+                "entity_name": {
+                    "type": "string",
+                    "description": "Exact entity name as returned by find_entity_matches",
+                },
+            },
+            "required": ["source_domain", "source_version", "entity_name"],
+        },
+    },
+}
+
+_COPY_ENTITY_DEF = {
+    "type": "function",
+    "function": {
+        "name": "copy_entity_from_context",
+        "description": (
+            "Copy an entity from another registry context into this context "
+            "(same behavior as Studio Add Entity -> Copy). Call only after user confirmation."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source_domain": {"type": "string", "description": "Exact source context name"},
+                "source_version": {"type": "string", "description": "Exact source context version"},
+                "entity_name": {
+                    "type": "string",
+                    "description": "Exact entity name as returned by find_entity_matches",
+                },
+                "new_name": {
+                    "type": "string",
+                    "description": "Optional PascalCase local name if renaming on copy",
+                },
+            },
+            "required": ["source_domain", "source_version", "entity_name"],
+        },
+    },
+}
+
+_PROPOSE_OPTIONS_DEF = {
+    "type": "function",
+    "function": {
+        "name": "propose_options",
+        "description": (
+            "Offer clickable choice or confirmation buttons below your reply in the chat pane. "
+            "Call at most once per turn when asking for confirmation or a discrete choice."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "Short question shown above the buttons"},
+                "options": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "2 to 6 concise clickable labels (e.g. 'Link from CRM v2', 'Copy from CRM v2', 'Create new here anyway', 'Cancel')",
+                },
+                "multi": {
+                    "type": "boolean",
+                    "description": "False for single choice / confirmation (default)",
+                },
+            },
+            "required": ["question", "options"],
+        },
+    },
+}
+
+
 # =====================================================
 # Aggregated lists for the engine
 # =====================================================
@@ -689,7 +935,11 @@ _SET_INHERITANCE_DEF = {
 TOOL_DEFINITIONS: List[dict] = [
     _GET_CLASSES_DEF,
     _GET_PROPERTIES_DEF,
+    _FIND_ENTITY_MATCHES_DEF,
+    _PROPOSE_OPTIONS_DEF,
     _ADD_ENTITY_DEF,
+    _LINK_ENTITY_DEF,
+    _COPY_ENTITY_DEF,
     _REMOVE_ENTITY_DEF,
     _RENAME_ENTITY_DEF,
     _UPDATE_ENTITY_DEF,
@@ -704,7 +954,11 @@ TOOL_DEFINITIONS: List[dict] = [
 TOOL_HANDLERS: Dict[str, Callable] = {
     "get_ontology_classes": tool_get_ontology_classes,
     "get_ontology_properties": tool_get_ontology_properties,
+    "find_entity_matches": tool_find_entity_matches,
+    "propose_options": tool_propose_options,
     "add_entity": tool_add_entity,
+    "link_entity_from_context": tool_link_entity_from_context,
+    "copy_entity_from_context": tool_copy_entity_from_context,
     "remove_entity": tool_remove_entity,
     "rename_entity": tool_rename_entity,
     "update_entity": tool_update_entity,

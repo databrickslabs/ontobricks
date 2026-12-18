@@ -157,16 +157,23 @@ class _DictNamespace:
             return [_DictNamespace(v) if isinstance(v, dict) else v for v in val]
         return val
 
+    def as_dict(self) -> dict:
+        """Return a shallow copy of the underlying dictionary."""
+        return dict(self._data)
+
     def __repr__(self) -> str:  # pragma: no cover
         return f"_DictNamespace({self._data!r})"
 
 
 def _to_dict(obj: Any) -> dict:
-    """Convert an SDK dataclass *or* a plain dict to ``dict``."""
+    """Convert an SDK dataclass, ``_DictNamespace``, or plain dict to ``dict``."""
     if isinstance(obj, dict):
         return obj
-    if hasattr(obj, "as_dict"):
-        return obj.as_dict()
+    if isinstance(obj, _DictNamespace):
+        return dict(obj._data)
+    as_dict = getattr(obj, "as_dict", None)
+    if callable(as_dict):
+        return as_dict()
     return {}
 
 

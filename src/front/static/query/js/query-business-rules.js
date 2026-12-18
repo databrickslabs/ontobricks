@@ -295,6 +295,9 @@ async function _brRefreshGraph(entityUri) {
     if (typeof SigmaGraph.refreshCurrentExpansion === 'function') {
         refreshed = await SigmaGraph.refreshCurrentExpansion();
     }
+    if (!refreshed && typeof loadTripleStore === 'function') {
+        refreshed = Boolean(await loadTripleStore({ silent: true, navigate: false }));
+    }
     if (!refreshed && typeof SigmaGraph.expandHop === 'function') {
         await SigmaGraph.expandHop(entityUri, 1);
     }

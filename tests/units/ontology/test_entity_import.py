@@ -1,4 +1,6 @@
-"""Rules for copying entities from another registry domain (Studio Import entity)."""
+"""Rules for copying entities from another registry domain (Studio Add Entity)."""
+
+import copy
 
 import pytest
 
@@ -127,9 +129,12 @@ class TestRelationships:
         assert (rel["domain"], rel["range"]) == ("Customer", "Order")
         assert rel["uri"] == f"{SRC}places"
 
-    def test_to_existing_same_name_class_not_selected(self, target):
+    def test_to_existing_same_name_class_not_selected_is_not_imported(self, target):
+        # Address exists locally with the same name but is not part of the import:
+        # livesAt must not be pulled in.
         result = _run(target, ["Person"])
-        assert result["relationships"] == ["livesAt"]
+        assert result["relationships"] == []
+        assert target.ontology["properties"] == []
 
     def test_skipped_when_endpoint_unresolved(self, target):
         result = _run(target, ["Customer"])
@@ -694,3 +699,32 @@ class TestPinnedSourceVersion:
         manager = {"name": "Manager", "parent": "Human", "dataProperties": []}
         ontology = {"classes": [parent_v2, parent_v3, employee, manager]}
         assert EntityImport.virtual_parent_pins(ontology) == {("Sales", "2"), ("Sales", "3")}
+
+
+class TestFindMatches:
+    """Add Entity: names already used by other contexts, checked case-insensitively."""
+
+    def test_finds_same_named_class_in_each_source(self):
+        other = {"classes": [{"name": "customer", "label": "Client", "emoji": "👥",
+                              "dataProperties": [{"name": "email", "uri": f"{SRC}email"}]}]}
+        matches = EntityImport.find_matches(
+            "Customer", [("CRM", "2", _source()), ("Sales", "5", other)]
+        )
+        assert [(m["domain"], m["version"], m["name"]) for m in matches] == [
+            ("CRM", "2", "Customer"), ("Sales", "5", "customer")]
+        sales = matches[1]
+        assert sales["label"] == "Client"
+        assert sales["emoji"] == "👥"
+        assert sales["attributes"] == 1
+
+    def test_no_match_returns_empty_list(self):
+        assert EntityImport.find_matches("Invoice", [("CRM", "2", _source())]) == []
+
+    def test_blank_name_matches_nothing(self):
+        assert EntityImport.find_matches("   ", [("CRM", "2", _source())]) == []
+
+    def test_does_not_mutate_the_source(self):
+        source = _source()
+        before = copy.deepcopy(source)
+        EntityImport.find_matches("Customer", [("CRM", "2", source)])
+        assert source == before

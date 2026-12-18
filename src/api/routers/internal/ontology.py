@@ -916,6 +916,7 @@ async def suggest_shapes(session_mgr: SessionManager = Depends(get_session_manag
     """Auto-suggest SHACL shapes from current ontology (read-only, not persisted).
 
     Introspects OWL classes, properties and ``domain.constraints`` to produce:
+
     - completeness (sh:minCount) for class-listed data properties and OWL
       minCardinality / cardinality / someValuesFrom restrictions
     - cardinality (sh:maxCount) from owl:FunctionalProperty and max/exact cardinality
@@ -1946,6 +1947,17 @@ async def get_dashboard_parameters(
 # ===========================================
 
 
+def _other_domain_details(domain, details):
+    """Registry domain details without the current context."""
+    current_name = (domain.info.get("name") or "").strip().lower()
+    current_folder = (domain.domain_folder or "").strip().lower()
+    return [
+        p
+        for p in details
+        if p["name"].strip().lower() not in (current_name, current_folder)
+    ]
+
+
 @router.get("/bridges/domains")
 async def list_bridge_domains(
     session_mgr: SessionManager = Depends(get_session_manager),
@@ -1962,14 +1974,7 @@ async def list_bridge_domains(
         if not ok:
             raise InfrastructureError("Listing registry contexts failed", detail=msg)
 
-        current_name = (domain.info.get("name") or "").strip().lower()
-        current_folder = (domain.domain_folder or "").strip().lower()
-
-        domains = [
-            p
-            for p in details
-            if p["name"].strip().lower() not in (current_name, current_folder)
-        ]
+        domains = _other_domain_details(domain, details)
         return {"success": True, "domains": domains, "projects": domains}
 
 
@@ -2108,6 +2113,81 @@ async def entity_import_catalog(
         )
         catalog = EntityImport.build_catalog(source, domain.ontology, domain.assignment)
         return {"success": True, "domain": domain_name, "version": version, **catalog}
+
+
+async def _find_entity_matches_async(domain, settings, name: str):
+    """Find entities matching *name* (case-insensitive) across every version of every other context."""
+    import asyncio
+    from back.objects.ontology import EntityImport
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+    from back.core.helpers import run_blocking
+
+    if not (name or "").strip():
+        return []
+    svc = RegistryService.from_context(domain, settings)
+    ok, details, msg = await run_blocking(svc.list_domain_details_cached)
+    if not ok:
+        raise InfrastructureError("Listing registry contexts failed", detail=msg)
+
+    async def _load_version(domain_name: str, version: str):
+        try:
+            ok_src, source, src_msg = await run_blocking(
+                load_pinned_ontology, svc, domain_name, version
+            )
+            if not ok_src:
+                logger.warning(
+                    "entity-import matches: skipping context %r v%s: %s",
+                    domain_name, version, src_msg,
+                )
+                return None
+            return (domain_name, version, source)
+        except OntoBricksError as exc:
+            logger.warning(
+                "entity-import matches: skipping context %r v%s: %s",
+                domain_name, version, exc.message,
+            )
+            return None
+
+    async def _load_context(domain_name: str):
+        try:
+            versions = await run_blocking(svc.list_versions_sorted, domain_name)
+            if not versions:
+                return []
+            loaded_versions = await asyncio.gather(
+                *(_load_version(domain_name, v) for v in versions)
+            )
+            return [item for item in loaded_versions if item is not None]
+        except OntoBricksError as exc:
+            logger.warning(
+                "entity-import matches: skipping context %r: %s", domain_name, exc.message
+            )
+            return []
+
+    others = _other_domain_details(domain, details)
+    per_context = await asyncio.gather(*(_load_context(other["name"]) for other in others))
+    sources = [item for ctx_items in per_context for item in ctx_items]
+    return EntityImport.find_matches(name, sources)
+
+
+@router.get("/entity-import/matches")
+async def entity_import_matches(
+    name: str = "",
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Entities called *name* across every version of every other context (Add Entity check).
+
+    Loads all versions of all other contexts concurrently using a single RegistryService
+    (newest version first per context). A version whose ontology cannot be loaded is
+    skipped, so one broken context or version does not hide the matches of the others.
+    """
+    with map_route_errors("Looking up entity in other contexts failed", logger):
+        if not (name or "").strip():
+            return {"success": True, "name": name, "matches": []}
+        domain = get_domain(session_mgr)
+        matches = await _find_entity_matches_async(domain, settings, name)
+        return {"success": True, "name": name, "matches": matches}
 
 
 @router.post("/entity-import")
@@ -2759,6 +2839,67 @@ async def auto_assign_icons(
 # ===========================================
 
 
+def _assistant_entity_bridges(domain, settings, loop):
+    """Sync callables the assistant tools use to reach Add Entity's lookup and import.
+
+    The agent runs in a worker thread, so the async lookup is scheduled on *loop*.
+    """
+    def _find_matches_sync(entity_name: str):
+        return asyncio.run_coroutine_threadsafe(
+            _find_entity_matches_async(domain, settings, entity_name), loop
+        ).result(timeout=60)
+
+    def _import_entity_sync(action, source_domain, source_version, entity_name, new_name=""):
+        return _assistant_import_entity(
+            domain, settings, action, source_domain, source_version, entity_name, new_name
+        )
+
+    return _find_matches_sync, _import_entity_sync
+
+
+def _assistant_import_entity(
+    domain, settings, action, source_domain, source_version, entity_name, new_name=""
+):
+    """Link or copy *entity_name* from a pinned source version, as Add Entity does."""
+    from back.objects.ontology import EntityImport
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+
+    _refuse_current_domain(domain, source_domain)
+    if not source_version:
+        raise ValidationError(f'A version of context "{source_domain}" is required')
+    svc = RegistryService.from_context(domain, settings)
+    ok, source, msg = load_pinned_ontology(svc, source_domain, source_version)
+    if not ok:
+        raise InfrastructureError("Loading source context ontology failed", detail=msg)
+    names = [entity_name] if action == "copy" else []
+    links = [entity_name] if action == "link" else []
+    renames = {entity_name: new_name} if (action == "copy" and new_name) else {}
+    res = EntityImport(domain).import_entities(
+        source,
+        names,
+        renames,
+        source_domain=source_domain,
+        source_version=source_version,
+        links=links,
+    )
+    return {
+        **res,
+        "classes": list(domain.get_classes()),
+        "properties": list(domain.get_properties()),
+    }
+
+
+def _serialize_assistant_steps(agent_result) -> list:
+    """Return user-visible tool steps (excluding ``propose_options``, rendered as buttons)."""
+    return [
+        {"tool": s.tool_name, "args": s.content}
+        for s in (getattr(agent_result, "steps", None) or [])
+        if getattr(s, "step_type", "") == "tool_call"
+        and getattr(s, "tool_name", "") != "propose_options"
+    ]
+
+
 @router.post("/assistant/chat")
 async def ontology_assistant_chat(
     request: Request,
@@ -2786,17 +2927,42 @@ async def ontology_assistant_chat(
     from agents.agent_ontology_assistant import run_agent as run_assistant
 
     data = await request.json()
-    user_message = data.get("message", "").strip()
-    history = data.get("history", [])
-
-    if not user_message:
-        raise ValidationError("No message provided")
-
+    user_message = _assistant_message(data)
     domain = get_domain(session_mgr)
-    host, token, llm_endpoint, llm_endpoint_kind = require_domain_llm(
-        domain, settings
+    llm = require_domain_llm(domain, settings)
+    turn = _assistant_turn(domain, llm, user_message, data.get("history", []))
+    match_finder, entity_importer = _assistant_entity_bridges(
+        domain, settings, asyncio.get_running_loop()
     )
 
+    with map_route_errors("Ontology assistant request failed", logger):
+        agent_result = await asyncio.to_thread(
+            run_assistant,
+            **turn,
+            entity_match_finder=match_finder,
+            entity_importer=entity_importer,
+        )
+
+    if not agent_result.success:
+        raise InfrastructureError(
+            "Ontology assistant failed",
+            detail=agent_result.error or None,
+        )
+
+    return _assistant_turn_payload(domain, agent_result)
+
+
+def _assistant_message(data: dict) -> str:
+    """Return the trimmed user message of a chat request, or refuse an empty one."""
+    user_message = str(data.get("message") or "").strip()
+    if not user_message:
+        raise ValidationError("No message provided")
+    return user_message
+
+
+def _assistant_turn(domain, llm: tuple, user_message: str, history: list) -> dict:
+    """Build the keyword arguments of one assistant turn from the domain and its LLM target."""
+    host, token, llm_endpoint, llm_endpoint_kind = llm
     classes = list(domain.get_classes())
     properties = list(domain.get_properties())
     base_uri = domain.ontology.get("base_uri") or DEFAULT_BASE_URI
@@ -2807,31 +2973,27 @@ async def ontology_assistant_chat(
         len(classes),
         len(properties),
     )
+    return {
+        "host": host,
+        "token": token,
+        "endpoint_name": llm_endpoint,
+        "endpoint_kind": llm_endpoint_kind,
+        "classes": classes,
+        "properties": properties,
+        "base_uri": base_uri,
+        "user_message": user_message,
+        "conversation_history": history,
+    }
 
-    with map_route_errors("Ontology assistant request failed", logger):
-        agent_result = await asyncio.to_thread(
-            run_assistant,
-            host=host,
-            token=token,
-            endpoint_name=llm_endpoint,
-            endpoint_kind=llm_endpoint_kind,
-            classes=classes,
-            properties=properties,
-            base_uri=base_uri,
-            user_message=user_message,
-            conversation_history=history,
-        )
 
-    if not agent_result.success:
-        raise InfrastructureError(
-            "Ontology assistant failed",
-            detail=agent_result.error or None,
-        )
-
+def _assistant_turn_payload(domain, agent_result) -> dict:
+    """Build the client payload of a finished turn and persist any ontology change."""
     response = {
         "success": True,
         "reply": agent_result.reply,
         "ontology_changed": agent_result.ontology_changed,
+        "options": agent_result.options,
+        "steps": _serialize_assistant_steps(agent_result),
     }
 
     if agent_result.ontology_changed:
@@ -2848,6 +3010,126 @@ async def ontology_assistant_chat(
         )
 
     return response
+
+
+# Seconds of silence before the stream sends an SSE comment to keep the
+# connection (and any proxy in front of the app) alive during a long model call.
+_ASSISTANT_KEEPALIVE_S = 15
+
+
+@router.post("/assistant/chat/stream")
+async def ontology_assistant_chat_stream(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Stream one ontology assistant turn as Server-Sent Events.
+
+    Same request body and final payload as ``POST /ontology/assistant/chat``,
+    plus one ``step`` event per agent step as it happens (model call started,
+    model call finished with its duration, tool call, tool result)::
+
+        data: {"type": "step", "step_type": "model_request", "content": "{...}"}
+        data: {"type": "step", "step_type": "model_response", "content": "{...}", "duration_ms": 8400}
+        data: {"type": "step", "step_type": "tool_call", "tool_name": "...", "content": "{...}"}
+        data: {"type": "step", "step_type": "tool_result", "tool_name": "...", "content": "...", "duration_ms": 3}
+        data: {"type": "done", "success": true, "reply": "...", "options": {...}, ...}
+        data: {"type": "error", "message": "..."}
+    """
+    from fastapi.responses import StreamingResponse
+
+    data = await request.json()
+    user_message = _assistant_message(data)
+    domain = get_domain(session_mgr)
+    llm = require_domain_llm(domain, settings)
+    turn = _assistant_turn(domain, llm, user_message, data.get("history", []))
+    match_finder, entity_importer = _assistant_entity_bridges(
+        domain, settings, asyncio.get_running_loop()
+    )
+    return StreamingResponse(
+        _assistant_sse(domain, turn, match_finder, entity_importer),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+def _sse_frame(payload: dict) -> str:
+    return "data: " + json.dumps(payload, default=str) + "\n\n"
+
+
+def _assistant_step_payload(step) -> dict:
+    return {
+        "type": "step",
+        "step_type": step.step_type,
+        "tool_name": step.tool_name,
+        "content": step.content,
+        "duration_ms": step.duration_ms,
+    }
+
+
+async def _assistant_final_frame(domain, kind: str, payload) -> str:
+    """Final SSE frame of a turn: ``done`` with the blocking payload, or ``error``."""
+    if kind == "error":
+        return _sse_frame({"type": "error", "message": payload})
+    if not payload.success:
+        return _sse_frame({
+            "type": "error",
+            "message": payload.error or "Ontology assistant failed",
+        })
+    try:
+        response = await asyncio.to_thread(_assistant_turn_payload, domain, payload)
+    except Exception as exc:
+        logger.exception("OntologyAssistant stream: finalization failed")
+        return _sse_frame({"type": "error", "message": str(exc)})
+    return _sse_frame({"type": "done", **response})
+
+
+async def _assistant_sse(domain, turn: dict, match_finder, entity_importer):
+    """Run one assistant turn in a worker thread and yield its events as SSE frames."""
+    from agents.agent_ontology_assistant import run_agent as run_assistant
+    from agents.engine_base import AgentStep
+
+    loop = asyncio.get_running_loop()
+    event_queue: asyncio.Queue = asyncio.Queue()
+
+    def _on_event(step: AgentStep) -> None:
+        """Forward an AgentStep from the agent worker thread to the event loop."""
+        asyncio.run_coroutine_threadsafe(event_queue.put(step), loop).result(timeout=10)
+
+    async def _run() -> None:
+        try:
+            with map_route_errors("Ontology assistant stream failed", logger):
+                result = await asyncio.to_thread(
+                    run_assistant,
+                    **turn,
+                    entity_match_finder=match_finder,
+                    entity_importer=entity_importer,
+                    on_event=_on_event,
+                )
+            await event_queue.put(("done", result))
+        except Exception as exc:
+            await event_queue.put(("error", str(exc)))
+
+    agent_task = asyncio.create_task(_run())
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(event_queue.get(), timeout=_ASSISTANT_KEEPALIVE_S)
+            except asyncio.TimeoutError:
+                yield ": keep-alive\n\n"
+                continue
+            if isinstance(item, AgentStep):
+                yield _sse_frame(_assistant_step_payload(item))
+                continue
+            yield await _assistant_final_frame(domain, *item)
+            break
+    finally:
+        if not agent_task.done():
+            agent_task.cancel()
 
 
 # ===========================================

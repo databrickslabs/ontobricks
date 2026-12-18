@@ -211,7 +211,8 @@ class ServePublication:
                 status=status,
             ),
             "can_edit_serve_rules": (
-                is_builder
+                status != STATUS_PUBLISHED
+                and is_builder
                 and has_graph
                 and serve["status"] != SERVE_SERVING
             ),

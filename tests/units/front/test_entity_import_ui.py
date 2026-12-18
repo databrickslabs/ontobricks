@@ -83,18 +83,45 @@ def test_is_valid_name():
         True, False, False, False]
 
 
+@needs_node
+def test_group_matches_by_context_preserves_order_and_versions():
+    grouped = _eval(
+        "return EI.groupMatchesByContext(["
+        "{domain: 'CRM', version: '3', name: 'Customer', attributes: 4},"
+        "{domain: 'CRM', version: '2', name: 'Customer', attributes: 2},"
+        "{domain: 'Sales', version: '1', name: 'Customer', attributes: 3}"
+        "]);"
+    )
+    assert grouped == [
+        {
+            "domain": "CRM",
+            "versions": [
+                {"domain": "CRM", "version": "3", "name": "Customer", "attributes": 4},
+                {"domain": "CRM", "version": "2", "name": "Customer", "attributes": 2},
+            ],
+        },
+        {
+            "domain": "Sales",
+            "versions": [
+                {"domain": "Sales", "version": "1", "name": "Customer", "attributes": 3},
+            ],
+        },
+    ]
+
+
 ONTOLOGY_HTML = REPO_ROOT / "src/front/templates/ontology.html"
 MAP_HTML = REPO_ROOT / "src/front/templates/partials/ontology/_ontology_map.html"
 MODAL_HTML = REPO_ROOT / "src/front/templates/partials/ontology/_ontology_entity_import_modal.html"
 
 
-def test_studio_header_has_edit_only_import_button():
+def test_studio_toolbar_has_no_add_entity_button():
     html = MAP_HTML.read_text(encoding="utf-8")
-    assert 'id="mapImportEntity"' in html
-    idx = html.index('id="mapImportEntity"')
-    assert "ontology-edit-btn" in html[idx - 200 : idx]
-    assert 'bi-plus-lg me-1"></i> Entity' in html
+    assert 'id="mapImportEntity"' not in html
     assert "Import entity" not in html
+    js = JS.read_text(encoding="utf-8")
+    assert "mapImportEntity" not in js
+    # Add Entity stays reachable from the canvas right-click menu.
+    assert "window.openAddEntityModal = openModal" in js
 
 
 def test_modal_partial_and_script_are_included():
@@ -102,13 +129,45 @@ def test_modal_partial_and_script_are_included():
     assert "partials/ontology/_ontology_entity_import_modal.html" in page
     assert page.index("ontology/js/ontology-map.js") < page.index("ontology/js/ontology-entity-import.js")
     modal = MODAL_HTML.read_text(encoding="utf-8")
-    for needle in ('id="entityImportModal"', 'Add entity from another context',
+    for needle in ('id="entityImportModal"', 'bi-plus-lg me-2"></i>Add Entity',
+                   'id="entityCreateName"', 'id="entityCreateMatches"', 'id="entityCreateConfirm"',
+                   'data-add-tab="create"', 'data-add-tab="reuse"',
                    'id="entityImportDomain"', 'id="entityImportVersion"',
                    'id="entityImportList"',
                    'id="entityImportRelated"', 'id="entityImportSummary"', 'id="entityImportConfirm"',
                    'data-bs-dismiss="modal"', "modal-lg"):
         assert needle in modal
     assert 'style="' not in modal
+
+
+def test_canvas_menu_adds_entity_through_the_same_modal():
+    canvas = (REPO_ROOT / "src/front/static/ontology/js/ontology-map.js").read_text(encoding="utf-8")
+    assert 'data-action="add-entity"' in canvas
+    assert "<span>Add Entity</span>" in canvas
+    assert "Create Entity" not in canvas
+    assert "openAddEntityModal({ onSave: () => { initOntologyMap(); } })" in canvas
+    js = JS.read_text(encoding="utf-8")
+    assert "window.openAddEntityModal = openModal;" in js
+
+
+def test_create_tab_checks_names_here_and_in_other_contexts():
+    js = JS.read_text(encoding="utf-8")
+    assert "/ontology/entity-import/matches?name=${encodeURIComponent(name)}" in js
+    assert "localClassNames().has(name.toLowerCase())" in js
+    assert "OntologyState.config.classes.push(classData);" in js
+    assert "await window.saveConfigToSession();" in js
+    assert "Create new here anyway" in js
+    assert "data-match-action=\"copy\"" in js and "data-match-action=\"link\"" in js
+    assert "data-entity-name=\"${entityName}\"" in js
+    assert "btn.dataset.entityName" in js
+    assert "entities: action === 'copy' ? [name] : []," in js
+    assert "links: action === 'link' ? [name] : []," in js
+
+
+def test_entity_form_accepts_a_prefilled_name():
+    panels = (REPO_ROOT / "src/front/static/ontology/js/ontology-shared-panels.js").read_text(encoding="utf-8")
+    assert "if (options.name) {" in panels
+    assert "panel.querySelector('#sharedEntityName')" in panels
 
 
 def test_wiring_uses_routes_and_refreshes_studio():

@@ -1,14 +1,15 @@
 /**
  * OntoBricks - ontology-entity-import.js
- * Studio "Import entity": copy entities, or reference them as virtual entities
- * (mapped in their source context), with the relationships between them, from
- * another registry domain. The backend owns the import rules; the helpers
- * below mirror them for the live preview only.
+ * Studio "Add Entity": create an entity from scratch, after checking that its name is
+ * free here and in the other registry contexts; or reuse an entity of another context,
+ * as a copy or a virtual link (with its relationships). The backend owns the import
+ * rules; the helpers below mirror them for the live preview only.
  */
 (function () {
     'use strict';
 
     const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    const MATCH_DELAY_MS = 300;
 
     function isValidName(name) {
         return NAME_RE.test(name || '');
@@ -61,7 +62,18 @@
         return { entities, relationships };
     }
 
-    window.EntityImport = { isValidName, relatedEntities, previewImport };
+    function groupMatchesByContext(matches) {
+        const byDomain = new Map();
+        (matches || []).forEach(m => {
+            if (!byDomain.has(m.domain)) {
+                byDomain.set(m.domain, { domain: m.domain, versions: [] });
+            }
+            byDomain.get(m.domain).versions.push(m);
+        });
+        return [...byDomain.values()];
+    }
+
+    window.EntityImport = { isValidName, relatedEntities, previewImport, groupMatchesByContext };
 
     // ------------------------------------------------------------------
     // Modal wiring
@@ -69,8 +81,12 @@
 
     const ARROWS = { out: '→', in: '←', parent: '↑', child: '↓' };
     const EMPTY_RELATED = '<p class="text-muted small mb-0">Select an entity to see its related entities.</p>';
-    const state = { domain: '', version: '', catalog: null, selected: new Set(), renames: {}, mode: {} };
+    const state = {
+        domain: '', version: '', catalog: null, selected: new Set(), renames: {}, mode: {},
+        onSave: null, matches: [], lookupSeq: 0, checkedName: '', checking: false,
+    };
     const $ = id => document.getElementById(id);
+    let lookupTimer = null;
 
     function counted(n, singular, plural) {
         return `${n} ${n === 1 ? singular : plural}`;
@@ -117,16 +133,222 @@
         return body;
     }
 
-    async function openModal() {
-        resetSelection('');
+    // ------------------------------------------------------------------
+    // Tabs
+    // ------------------------------------------------------------------
+
+    function setAddTab(tab) {
+        const create = tab === 'create';
+        document.querySelectorAll('[data-add-tab]').forEach(b => b.classList.toggle('active', b.dataset.addTab === tab));
+        $('addEntityPaneCreate').classList.toggle('d-none', !create);
+        $('addEntityPaneReuse').classList.toggle('d-none', create);
+        $('entityCreateConfirm').classList.toggle('d-none', !create);
+        $('entityImportConfirm').classList.toggle('d-none', create);
+        $('entityImportSummary').classList.toggle('d-none', create);
         showError('');
-        $('entityImportBody').classList.add('d-none');
-        $('entityImportSearch').value = '';
+        if (create) {
+            renderCreate();
+        } else {
+            loadDomains();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Create from scratch
+    // ------------------------------------------------------------------
+
+    function localClassNames() {
+        const classes = (typeof OntologyState !== 'undefined' && OntologyState.config && OntologyState.config.classes) || [];
+        return new Set(classes.map(c => (c.name || '').toLowerCase()));
+    }
+
+    // The name typed in the create tab, trimmed, and whether it clashes with this context.
+    function createName() {
+        const name = $('entityCreateName').value.trim();
+        const valid = isValidName(name);
+        return { name, valid, local: valid && localClassNames().has(name.toLowerCase()) };
+    }
+
+    function renderCreate() {
+        const { name, valid, local } = createName();
+        const input = $('entityCreateName');
+        input.classList.toggle('is-invalid', name !== '' && !valid);
+        const localError = $('entityCreateLocal');
+        localError.textContent = local
+            ? `"${name}" already exists in this context. Edit that entity instead.`
+            : '';
+        localError.classList.toggle('d-none', !local);
+        const checkingEl = $('entityCreateChecking');
+        if (checkingEl) checkingEl.classList.toggle('d-none', !state.checking);
+        const confirmBtn = $('entityCreateConfirm');
+        confirmBtn.disabled = !valid || local || state.checking;
+        const hasMatches = !local && state.checkedName === name && state.matches.length > 0;
+        confirmBtn.textContent = hasMatches ? 'Create new here anyway' : 'Create entity';
+        renderMatches();
+    }
+
+    function matchRow(group) {
+        const m = group.versions[0];
+        const domain = escapeHtml(group.domain);
+        const version = escapeHtml(m.version);
+        const entityName = escapeHtml(m.name);
+        const versionControl = group.versions.length > 1
+            ? `<select class="form-select form-select-sm d-inline-block w-auto py-0" data-match-version
+                       aria-label="Version in ${domain}">
+                   ${group.versions.map((v, i) => {
+                       const vv = escapeHtml(v.version);
+                       const vn = escapeHtml(v.name);
+                       const label = i === 0 ? `v${vv} (latest)` : `v${vv}`;
+                       return `<option value="${vv}" data-entity-name="${vn}" data-attributes="${v.attributes}">${label}</option>`;
+                   }).join('')}
+               </select>`
+            : `v${version}`;
+        return `
+            <div class="d-flex align-items-center justify-content-between gap-2 py-1" data-match-row>
+                <span class="small d-flex align-items-center flex-wrap gap-1">${escapeHtml(m.emoji || '📦')} <strong>${entityName}</strong>
+                    <span>in <strong>${domain}</strong></span> ${versionControl}
+                    <span>· <span data-match-attrs>${m.attributes}</span> attr.</span></span>
+                <span class="btn-group btn-group-sm" role="group" aria-label="Reuse ${entityName} from ${domain}">
+                    <button type="button" class="btn btn-outline-secondary" data-match-action="copy"
+                            data-domain="${domain}" data-version="${version}" data-entity-name="${entityName}">Copy</button>
+                    <button type="button" class="btn btn-outline-secondary" data-match-action="link"
+                            data-domain="${domain}" data-version="${version}" data-entity-name="${entityName}">Link</button>
+                </span>
+            </div>`;
+    }
+
+    function renderMatches() {
+        const box = $('entityCreateMatches');
+        const { name, local } = createName();
+        const matches = local ? [] : state.matches;
+        const groups = groupMatchesByContext(matches);
+        box.classList.toggle('d-none', !groups.length);
+        if (!groups.length) {
+            box.innerHTML = '';
+            return;
+        }
+        box.innerHTML = `
+            <div class="fw-semibold small mb-1">
+                <i class="bi bi-exclamation-triangle me-1"></i>"${escapeHtml(name)}" already exists in another context.
+            </div>
+            ${groups.map(matchRow).join('')}
+            <div class="text-muted small mt-2">Copy or link it instead, or click <strong>Create new here anyway</strong> to create a separate local entity.</div>`;
+    }
+
+    function scheduleLookup() {
+        clearTimeout(lookupTimer);
+        state.lookupSeq += 1;
+        state.matches = [];
+        state.checkedName = '';
+        state.checking = false;
+        renderCreate();
+        const { valid, local } = createName();
+        if (!valid || local) return;
+        const seq = state.lookupSeq;
+        lookupTimer = setTimeout(() => lookupMatches(seq), MATCH_DELAY_MS);
+    }
+
+    async function lookupMatches(seq) {
+        const name = createName().name;
+        state.checking = true;
+        renderCreate();
+        try {
+            const body = await getJson(`/ontology/entity-import/matches?name=${encodeURIComponent(name)}`);
+            if (seq !== state.lookupSeq) return;
+            state.matches = body.matches || [];
+            state.checkedName = name;
+        } catch (err) {
+            if (seq !== state.lookupSeq) return;
+            state.matches = [];
+            state.checkedName = name;
+            showError(err.message);
+        } finally {
+            if (seq === state.lookupSeq) {
+                state.checking = false;
+                renderCreate();
+            }
+        }
+    }
+
+    function closeModal() {
+        bootstrap.Modal.getOrCreateInstance($('entityImportModal')).hide();
+    }
+
+    // Creates the entity in the current ontology, persists it, refreshes Studio,
+    // and opens the entity detail panel so the user can add attributes right away.
+    // If the cross-context check has not completed yet, awaits it first and stays
+    // in the modal when matches are found so the user can choose Copy / Link / Create anyway.
+    async function createFromScratch() {
+        const { name, valid, local } = createName();
+        if (!valid || local || state.checking) return;
+        if (state.checkedName !== name) {
+            clearTimeout(lookupTimer);
+            state.lookupSeq += 1;
+            await lookupMatches(state.lookupSeq);
+            if (state.matches.length > 0) return;
+        }
+        const confirmBtn = $('entityCreateConfirm');
+        confirmBtn.disabled = true;
+        showError('');
+        try {
+            const classData = {
+                name,
+                localName: name,
+                label: name,
+                comment: '',
+                description: '',
+                emoji: '📦',
+                dataProperties: [],
+            };
+            OntologyState.config.classes.push(classData);
+            const newIdx = OntologyState.config.classes.length - 1;
+            await window.saveConfigToSession();
+            if (typeof autoGenerateOwl === 'function') await autoGenerateOwl();
+            if (typeof updateClassesList === 'function') updateClassesList();
+            if (typeof state.onSave === 'function') {
+                state.onSave({ entityName: name, requiresMapRebuild: true });
+            } else if (typeof initOntologyMap === 'function') {
+                initOntologyMap();
+            }
+            closeModal();
+            showNotification(`Entity "${name}" created`, 'success', 2000);
+            if (typeof openEntityPanelForEdit === 'function') {
+                openEntityPanelForEdit(newIdx, { onSave: state.onSave || (() => initOntologyMap()) });
+            }
+        } catch (err) {
+            showError(err.message || 'Failed to create entity');
+            renderCreate();
+        }
+    }
+
+    async function importMatch(action, domain, version, entityName) {
+        const name = entityName || createName().name;
+        const box = $('entityCreateMatches');
+        box.querySelectorAll('button, select').forEach(el => { el.disabled = true; });
+        showError('');
+        try {
+            const result = await postImport({
+                domain,
+                version,
+                entities: action === 'copy' ? [name] : [],
+                links: action === 'link' ? [name] : [],
+                renames: {},
+            });
+            closeModal();
+            notifyImport(result);
+        } catch (err) {
+            showError(err.message);
+            renderMatches();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Reuse existing
+    // ------------------------------------------------------------------
+
+    async function loadDomains() {
         const select = $('entityImportDomain');
-        select.innerHTML = '<option value="">Select a context…</option>';
-        setVersionOptions([]);
-        render();
-        bootstrap.Modal.getOrCreateInstance($('entityImportModal')).show();
+        if (select.options.length > 1) return;
         try {
             const body = await getJson('/ontology/bridges/domains');
             const domains = body.domains || [];
@@ -322,55 +544,126 @@
         renderSummary();
     }
 
+    // ------------------------------------------------------------------
+    // Import (shared by the reuse tab and the create tab's match actions)
+    // ------------------------------------------------------------------
+
+    async function postImport(payload) {
+        const result = await getJson('/ontology/entity-import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        await loadOntologyFromSession();
+        initOntologyMap();
+        return result;
+    }
+
+    function notifyImport(result) {
+        showNotification(
+            `Imported ${counted(result.imported.length, 'entity', 'entities')}, `
+                + `${counted(result.linked.length, 'virtual entity', 'virtual entities')} and `
+                + `${counted(result.relationships.length, 'relationship', 'relationships')}`,
+            'success'
+        );
+        const renamed = Object.keys(result.uri_renames || {}).length;
+        if (renamed) {
+            showNotification(
+                `${counted(renamed, 'class', 'classes')} now use the IRI of the source context. `
+                    + 'Rebuild the graph to refresh instance IRIs.',
+                'info'
+            );
+        }
+        const skipped = result.skipped.map(s => s.name)
+            .concat(result.skipped_relationships.map(s => s.name));
+        if (skipped.length) {
+            showNotification(`Kept existing / skipped: ${skipped.join(', ')}`, 'warning');
+        }
+    }
+
     async function runImport() {
         $('entityImportConfirm').disabled = true;
         showError('');
         const virtual = virtualNames();
         try {
-            const result = await getJson('/ontology/entity-import', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    domain: state.domain,
-                    version: state.version,
-                    entities: [...state.selected].filter(n => !virtual.includes(n)),
-                    links: virtual,
-                    renames: effectiveRenames(),
-                }),
+            const result = await postImport({
+                domain: state.domain,
+                version: state.version,
+                entities: [...state.selected].filter(n => !virtual.includes(n)),
+                links: virtual,
+                renames: effectiveRenames(),
             });
-            await loadOntologyFromSession();
-            initOntologyMap();
-            bootstrap.Modal.getOrCreateInstance($('entityImportModal')).hide();
-            showNotification(
-                `Imported ${counted(result.imported.length, 'entity', 'entities')}, `
-                    + `${counted(result.linked.length, 'virtual entity', 'virtual entities')} and `
-                    + `${counted(result.relationships.length, 'relationship', 'relationships')}`,
-                'success'
-            );
-            const renamed = Object.keys(result.uri_renames || {}).length;
-            if (renamed) {
-                showNotification(
-                    `${counted(renamed, 'class', 'classes')} now use the IRI of the source context. `
-                        + 'Rebuild the graph to refresh instance IRIs.',
-                    'info'
-                );
-            }
-            const skipped = result.skipped.map(s => s.name)
-                .concat(result.skipped_relationships.map(s => s.name));
-            if (skipped.length) {
-                showNotification(`Kept existing / skipped: ${skipped.join(', ')}`, 'warning');
-            }
+            closeModal();
+            notifyImport(result);
         } catch (err) {
             showError(err.message);
             renderSummary();
         }
     }
 
+    // ------------------------------------------------------------------
+    // Opening and wiring
+    // ------------------------------------------------------------------
+
+    function openModal(options) {
+        state.onSave = (options && options.onSave) || null;
+        resetSelection('');
+        clearTimeout(lookupTimer);
+        state.lookupSeq += 1;
+        state.matches = [];
+        state.checkedName = '';
+        state.checking = false;
+        $('entityCreateName').value = '';
+        $('entityImportSearch').value = '';
+        $('entityImportBody').classList.add('d-none');
+        $('entityImportDomain').innerHTML = '<option value="">Select a context…</option>';
+        setVersionOptions([]);
+        render();
+        setAddTab('create');
+        bootstrap.Modal.getOrCreateInstance($('entityImportModal')).show();
+    }
+
+    // Used by the canvas right-click "Add Entity" menu item.
+    window.openAddEntityModal = openModal;
+
     document.addEventListener('DOMContentLoaded', function () {
-        const button = $('mapImportEntity');
         const modal = $('entityImportModal');
-        if (!button || !modal) return;
-        button.addEventListener('click', openModal);
+        if (!modal) return;
+        modal.addEventListener('shown.bs.modal', () => $('entityCreateName').focus());
+        document.querySelectorAll('[data-add-tab]').forEach(b => {
+            b.addEventListener('click', () => setAddTab(b.dataset.addTab));
+        });
+
+        $('entityCreateName').addEventListener('input', scheduleLookup);
+        $('entityCreateName').addEventListener('keydown', e => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                createFromScratch();
+            }
+        });
+        $('entityCreateConfirm').addEventListener('click', createFromScratch);
+        $('entityCreateMatches').addEventListener('click', e => {
+            const btn = e.target.closest('[data-match-action]');
+            if (btn) importMatch(btn.dataset.matchAction, btn.dataset.domain, btn.dataset.version, btn.dataset.entityName);
+        });
+        $('entityCreateMatches').addEventListener('change', e => {
+            const select = e.target.closest('[data-match-version]');
+            if (!select) return;
+            const row = select.closest('[data-match-row]');
+            if (!row) return;
+            const opt = select.options[select.selectedIndex];
+            const version = select.value;
+            const entityName = (opt && opt.dataset.entityName) || '';
+            const attrsEl = row.querySelector('[data-match-attrs]');
+            if (attrsEl && opt && opt.dataset.attributes !== undefined) {
+                attrsEl.textContent = opt.dataset.attributes;
+            }
+            row.querySelectorAll('[data-match-action]').forEach(btn => {
+                btn.dataset.version = version;
+                if (entityName) btn.dataset.entityName = entityName;
+            });
+        });
+
         $('entityImportDomain').addEventListener('change', e => loadVersions(e.target.value));
         $('entityImportVersion').addEventListener('change', e => loadCatalog(e.target.value));
         $('entityImportSearch').addEventListener('input', render);

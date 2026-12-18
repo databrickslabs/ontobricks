@@ -69,6 +69,9 @@
             <button class="btn btn-outline-secondary active" id="mapToggleGrid" title="Hide dot grid" aria-label="Show or hide the canvas dot grid" aria-pressed="true">
                 <i class="bi bi-grid-3x3-gap"></i>
             </button>
+            <button class="btn btn-outline-secondary active" id="mapToggleHideTooltips" title="Show entity tooltips on hover" aria-label="Show entity tooltips on hover" aria-pressed="true">
+                <i class="bi bi-chat-square-text"></i>
+            </button>
             <button class="btn btn-outline-secondary" id="mapToggleSelect" title="Select entities (or hold Ctrl/Cmd)" aria-label="Select entities (or hold Ctrl/Cmd)" aria-pressed="false">
                 <i class="bi bi-bounding-box"></i>
             </button>
@@ -76,20 +79,9 @@
                 <i class="bi bi-search"></i>
             </button>
         </div>
-        <!-- These two are hidden outright for viewers (permissions.css), so they stay
-             out of the groups above: a hidden member would leave its neighbour with a
-             squared edge. -->
-        <button type="button" class="btn btn-sm btn-outline-secondary ontology-edit-btn" id="mapImportEntity"
-                title="Import entities from another context" aria-label="Import entities from another context">
-            <i class="bi bi-plus-lg me-1"></i> Entity
-        </button>
         <button class="btn btn-sm btn-outline-secondary" id="mapAutoAssignIcons" data-requires-llm
                 title="Auto-map icons based on entity names" aria-label="Auto-assign icons">
             <i class="bi bi-emoji-smile"></i>
-        </button>
-        <button class="btn btn-sm btn-outline-secondary" id="mapToggleAssistant" data-requires-llm
-                title="Ontology assistant" aria-label="Open the ontology assistant">
-            <i class="bi bi-stars"></i>
         </button>
         <button class="btn btn-sm btn-outline-primary" id="mapDiscuss" title="Open the ontology discussion (optionally tag an entity/relationship)" aria-label="Open the ontology discussion">
             <i class="bi bi-chat-dots"></i>
@@ -98,6 +90,11 @@
 </div>
 <div class="card border-0 h-100 ob-split-shell">
     <div class="card-body p-0 position-relative">
+        <button type="button" class="btn btn-primary assistant-canvas-trigger" id="mapToggleAssistant"
+                data-requires-llm title="Ontology AI Assistant" aria-label="Open the ontology AI assistant"
+                aria-expanded="false">
+            <i class="bi bi-stars me-1"></i><span>AI Assistant</span>
+        </button>
         <div id="ontology-map-wrapper" class="ontology-map-wrapper">
             <!-- Main map container -->
             <div id="ontology-map-container" class="ob-split-pane map-grid-visible">
@@ -157,8 +154,12 @@
             <div class="assistant-messages" id="assistantMessages">
                 <div class="assistant-welcome">
                     <div class="assistant-welcome-icon"><img data-brand-icon src="{{ ui_branding_for().logo_url }}" alt="{{ ui_branding_for().app_title }}" width="40" height="40"></div>
-                    <p>Modify your ontology with natural language:</p>
+                    <p>Ask for ontology advice or propose changes — I'll check other contexts and ask before applying.</p>
                     <div class="assistant-suggestions">
+                        <button class="btn btn-sm btn-outline-primary assistant-suggestion" data-requires-llm
+                                data-message="Review my ontology and suggest improvements">
+                            <i class="bi bi-lightbulb me-1"></i>Review model
+                        </button>
                         <button class="btn btn-sm btn-outline-primary assistant-suggestion" data-requires-llm
                                 data-message="Show me all entities and their attributes">
                             <i class="bi bi-list-ul me-1"></i>List entities
@@ -166,10 +167,6 @@
                         <button class="btn btn-sm btn-outline-primary assistant-suggestion" data-requires-llm
                                 data-message="Show me all relationships">
                             <i class="bi bi-arrow-left-right me-1"></i>List relationships
-                        </button>
-                        <button class="btn btn-sm btn-outline-danger assistant-suggestion" data-requires-llm
-                                data-message="Remove all the entities that have no relationship and no inheritance">
-                            <i class="bi bi-trash me-1"></i>Clean orphans
                         </button>
                     </div>
                 </div>
@@ -186,6 +183,12 @@
                 <div class="assistant-input-hint text-muted small mt-1">
                     <kbd>Enter</kbd> to send &middot; <button class="btn btn-link btn-sm p-0 text-muted assistant-clear-btn" id="assistantClearBtn">Clear chat</button>
                 </div>
+            </div>
+            <div class="assistant-popup-resize-handle" id="assistantPopupResizeHandle"
+                 title="Drag to resize width (double-click to reset)"
+                 aria-label="Resize AI Assistant pane"
+                 role="separator" aria-orientation="vertical">
+                <div class="resize-handle-bar"></div>
             </div>
         </div>
     </div>

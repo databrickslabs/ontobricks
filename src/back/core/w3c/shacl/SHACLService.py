@@ -820,15 +820,15 @@ class SHACLService:
 
         When ``constraints`` is the list stored on ``DomainSession.constraints``
         (from ``OntologyParser.get_constraints()``), additional OWL-only tiers:
+
         - **Completeness**: ``owl:minCardinality`` / ``owl:cardinality`` (>= 1)
           and ``owl:someValuesFrom`` — including object properties
         - **Cardinality** (``sh:maxCount``): ``owl:FunctionalProperty``,
           ``owl:maxCardinality``, ``owl:cardinality``
         - **Uniqueness** (``sh:sparql``): ``owl:InverseFunctionalProperty``
 
-        Completeness is **not** invented for every declared property. Requiredness
-        comes from class ``dataProperties[]`` (existing) or an explicit OWL
-        restriction / characteristic.
+        Completeness is **not** invented for every declared property. Requiredness comes from class
+        ``dataProperties[]`` (existing) or an explicit OWL restriction / characteristic.
 
         Returns a list of shape dicts (not persisted).  Each dict carries an extra
         ``"source": "auto"`` field so the UI can distinguish suggestions from manual rules.

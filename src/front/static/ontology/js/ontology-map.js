@@ -19,6 +19,7 @@ let _mapHighlightNeighborhood = null;  // set by initOntologyMap, used by focusM
 let _mapClearHighlights       = null;  // set by initOntologyMap, used by focusMapEntity
 let mapSelectedEntityNames    = new Set();
 let mapSelectMode             = false;
+let mapHideTooltips           = true;
 let _mapCanvasClickSuppressUntil = 0;  // performance.now() deadline; 0 = not armed
 
 // Studio Business View filter (null = All)
@@ -1069,6 +1070,38 @@ function initMapSelectToggle() {
 }
 
 /**
+ * Sync the Hide Tooltips toolbar button and entity hover tooltip state with ``mapHideTooltips``.
+ */
+function applyMapHideTooltips() {
+    const btn = document.getElementById('mapToggleHideTooltips');
+    if (typeof OntologyEntityInfo !== 'undefined' && OntologyEntityInfo.setTooltipsHidden) {
+        OntologyEntityInfo.setTooltipsHidden(mapHideTooltips);
+    }
+    if (btn) {
+        btn.classList.toggle('active', mapHideTooltips);
+        btn.setAttribute('aria-pressed', mapHideTooltips ? 'true' : 'false');
+        btn.title = mapHideTooltips
+            ? 'Show entity tooltips on hover'
+            : 'Hide entity tooltips on hover';
+        btn.setAttribute('aria-label', btn.title);
+    }
+}
+
+/**
+ * Bind the header Hide Tooltips toggle once. Safe to call from every map init.
+ */
+function initMapHideTooltipsToggle() {
+    const btn = document.getElementById('mapToggleHideTooltips');
+    applyMapHideTooltips();
+    if (!btn || btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.onclick = () => {
+        mapHideTooltips = !mapHideTooltips;
+        applyMapHideTooltips();
+    };
+}
+
+/**
  * Initialize the Ontology Designer visualization
  */
 async function initOntologyMap() {
@@ -1079,6 +1112,7 @@ async function initOntologyMap() {
 
     initMapGridToggle();
     initMapSelectToggle();
+    initMapHideTooltipsToggle();
     initStudioGroupsToggle();
     wireStudioViewControls();
     showOntologyMapLoading(true);
@@ -3340,9 +3374,9 @@ function showMapCanvasContextMenu(event, container, nodes) {
             <span class="map-context-title">Canvas</span>
         </div>
         <div class="map-context-divider"></div>
-        <div class="map-context-item" data-action="create-entity">
+        <div class="map-context-item" data-action="add-entity">
             <i class="bi bi-plus-lg text-primary"></i>
-            <span>Create Entity</span>
+            <span>Add Entity</span>
         </div>
         <div class="map-context-divider"></div>
         <div class="map-context-item" data-action="zoom-in">
@@ -3380,11 +3414,11 @@ function showMapCanvasContextMenu(event, container, nodes) {
     }
     
     // Handle menu item clicks
-    menu.querySelector('[data-action="create-entity"]')?.addEventListener('click', () => {
+    menu.querySelector('[data-action="add-entity"]')?.addEventListener('click', () => {
         hideMapContextMenu();
-        // Use the entity edit panel to create a new entity
-        if (typeof openEntityPanel === 'function') {
-            openEntityPanel({ onSave: () => { initOntologyMap(); } });
+        // Opens the Add Entity modal (create or reuse).
+        if (typeof openAddEntityModal === 'function') {
+            openAddEntityModal({ onSave: () => { initOntologyMap(); } });
         }
     });
     
