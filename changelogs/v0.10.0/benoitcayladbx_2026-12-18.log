@@ -801,8 +801,18 @@ Modified files:
 Tests:
 - `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py` -> 14 passed.
 
+## Prepare page — Simplify View / Delta table status card to prepared state only
 
+Context: On the Prepare page, the View status / Delta table status card showed verbose existence, triple count ("Data loaded · triple count not available"), and view-mode explanatory copy instead of clearly indicating whether the graph is prepared or not.
 
+Changes:
+1. `src/front/static/query/js/query-databricks-build.js`: simplified `#dbxBuildStatusCard` to display a single clear `Graph` status badge (`Prepared`, `Not prepared`, or `Status unavailable`) matching the `Readiness Status` badge style, removing the triple-count line and the view-mode explanatory paragraph.
+2. `tests/units/front/test_lakehouse_materialization_ui.py`: added `test_the_build_page_status_card_shows_only_prepared_state`.
 
+Modified files:
+- `src/front/static/query/js/query-databricks-build.js`
+- `tests/units/front/test_lakehouse_materialization_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
 
-
+Tests:
+- `uv run --frozen pytest -q -m "not scenario"` -> 14278 passed, 336 skipped, 10 deselected.

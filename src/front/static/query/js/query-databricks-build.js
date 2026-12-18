@@ -316,30 +316,26 @@ async function loadDatabricksBuildInfo() {
         if (statusCard) {
             const icon = isViewMode ? 'bi-eye' : 'bi-table';
             const title = isViewMode ? 'View status' : 'Delta table status';
-            const objLabel = isViewMode ? 'View' : 'Delta table';
-            const okIcon = '<i class="bi bi-check-circle-fill text-success me-1" aria-hidden="true"></i>';
-            const koIcon = '<i class="bi bi-x-circle-fill text-danger me-1" aria-hidden="true"></i>';
-            const objLine = ts.exists
-                ? okIcon + objLabel + ' exists'
-                : koIcon + objLabel + ' not found';
-            let dataLine;
-            if (ts.has_data === null) {
-                dataLine = '<i class="bi bi-question-circle text-muted me-1" aria-hidden="true"></i>Data status unavailable';
-            } else if (ts.has_data) {
-                const triples = countUnavailable
-                    ? 'triple count not available'
-                    : '<strong>' + count + '</strong> triples';
-                dataLine = okIcon + 'Data loaded · ' + triples;
+            let statusBadge;
+            if (ts.exists) {
+                statusBadge =
+                    '<span class="badge bg-success bg-opacity-10 text-success border border-success">'
+                    + '<i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>Prepared</span>';
+            } else if (ts.has_data === null) {
+                statusBadge =
+                    '<span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">'
+                    + '<i class="bi bi-question-circle me-1" aria-hidden="true"></i>Status unavailable</span>';
             } else {
-                dataLine = '<i class="bi bi-dash-circle text-muted me-1" aria-hidden="true"></i>No data yet';
+                statusBadge =
+                    '<span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">'
+                    + '<i class="bi bi-dash-circle me-1" aria-hidden="true"></i>Not prepared</span>';
             }
             statusCard.innerHTML =
                 '<h6 class="fw-semibold mb-2"><i class="bi ' + icon + ' me-1"></i>' + title + '</h6>' +
-                '<div class="small">' + objLine + '</div>' +
-                '<div class="small">' + dataLine + '</div>' +
-                (isViewMode
-                    ? '<div class="small text-muted mt-1"><i class="bi bi-info-circle me-1" aria-hidden="true"></i>Rows are read live from the source tables through the view. Prepare does not copy any triples. Persistent copies (search cache, Delta copy) are controlled in Context Backend.</div>'
-                    : '');
+                '<div class="d-flex align-items-center gap-2 flex-wrap">' +
+                '<span class="text-muted small"><i class="bi bi-database me-1" aria-hidden="true"></i>Graph</span>' +
+                statusBadge +
+                '</div>';
         }
 
         const btn = document.getElementById('dbxBuildStartBtn');

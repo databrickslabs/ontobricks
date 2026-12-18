@@ -203,6 +203,13 @@ class TestThePagesNameTheObjectCorrectly:
         assert "'View status'" in js
         assert "'Delta table status'" in js
 
+    def test_the_build_page_status_card_shows_only_prepared_state(self):
+        js = _read(BUILD_JS)
+        assert "Prepared</span>" in js
+        assert "Not prepared</span>" in js
+        assert "triple count not available" not in js
+        assert "Rows are read live from the source tables through the view." not in js
+
 
 class TestTheBuildPageNamesTheStorageKind:
     """Knowledge Graph → Prepare must say which of the two objects it shows.
