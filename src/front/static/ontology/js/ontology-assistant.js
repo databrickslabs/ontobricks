@@ -48,14 +48,17 @@
         if (!popup) return;
 
         const isVisible = getComputedStyle(popup).display !== 'none';
-        popup.style.display = isVisible ? 'none' : 'flex';
+        const opening = !isVisible;
+        popup.style.display = opening ? 'flex' : 'none';
 
         const btn = toggleBtn();
-        if (btn) btn.classList.toggle('active', !isVisible);
+        if (btn) {
+            btn.classList.toggle('active', opening);
+            btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        }
 
-        if (!isVisible) {
+        if (opening) {
             init();
-            initDrag(popup);
             const inp = inputEl();
             if (inp) inp.focus();
         }
@@ -66,7 +69,10 @@
         if (popup) popup.style.display = 'none';
 
         const btn = toggleBtn();
-        if (btn) btn.classList.remove('active');
+        if (btn) {
+            btn.classList.remove('active');
+            btn.setAttribute('aria-expanded', 'false');
+        }
     }
 
     // =====================================================

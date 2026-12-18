@@ -80,10 +80,6 @@
                 title="Auto-map icons based on entity names" aria-label="Auto-assign icons">
             <i class="bi bi-emoji-smile"></i>
         </button>
-        <button class="btn btn-sm btn-outline-secondary" id="mapToggleAssistant" data-requires-llm
-                title="Ontology assistant" aria-label="Open the ontology assistant">
-            <i class="bi bi-stars"></i>
-        </button>
         <button class="btn btn-sm btn-outline-primary" id="mapDiscuss" title="Open the ontology discussion (optionally tag an entity/relationship)" aria-label="Open the ontology discussion">
             <i class="bi bi-chat-dots"></i>
         </button>
@@ -91,6 +87,11 @@
 </div>
 <div class="card border-0 h-100 ob-split-shell">
     <div class="card-body p-0 position-relative">
+        <button type="button" class="btn btn-primary assistant-canvas-trigger" id="mapToggleAssistant"
+                data-requires-llm title="Ontology AI Assistant" aria-label="Open the ontology AI assistant"
+                aria-expanded="false">
+            <i class="bi bi-stars me-1"></i><span>AI Assistant</span>
+        </button>
         <div id="ontology-map-wrapper" class="ontology-map-wrapper">
             <!-- Main map container -->
             <div id="ontology-map-container" class="ob-split-pane map-grid-visible">

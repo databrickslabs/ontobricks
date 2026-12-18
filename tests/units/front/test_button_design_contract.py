@@ -146,17 +146,19 @@ def test_grouped_buttons_become_pills_when_they_have_to_wrap():
     )
 
 
-def test_ontology_assistant_has_no_floating_action_button():
-    """The FAB was a circular, hard-coded-orange island; the assistant is now
-    opened from a regular icon button in the section header."""
-    assert "assistant-fab" not in _read(ASSISTANT_CSS)
-    assert "assistant-fab" not in _read(MAP_PARTIAL)
-
+def test_ontology_assistant_opens_left_pane_from_canvas_top_left():
+    """The AI Assistant trigger sits top-left inside the canvas (prominent,
+    colored) and opens a docked left chat pane inside the canvas."""
+    css = _read(ASSISTANT_CSS)
     partial = _read(MAP_PARTIAL)
+    assert "assistant-fab" not in css
+    assert "assistant-fab" not in partial
     assert 'id="mapToggleAssistant"' in partial
-    # Declared in the header cluster, above the canvas shell.
-    assert partial.index('id="mapToggleAssistant"') < partial.index("ob-split-shell")
-    assert "btn btn-sm btn-outline-secondary" in partial
+    # Declared inside the canvas shell (top-left trigger), not in the header toolbar.
+    assert partial.index('id="mapToggleAssistant"') > partial.index("ob-split-shell")
+    assert "btn btn-primary assistant-canvas-trigger" in partial
+    assert ".assistant-canvas-trigger" in css
+    assert "left: 0;" in css and "top: 0;" in css and "bottom: 0;" in css
 
 
 def test_ontology_designer_select_toggle_is_in_the_display_cluster():

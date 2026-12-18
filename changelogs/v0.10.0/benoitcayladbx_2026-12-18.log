@@ -198,3 +198,31 @@ Tests:
 - Targeted (entity import UI, split panel layout, front-end XSS hardening): 88 passed.
 - `node --check` on `ontology-entity-import.js` and `ontology-map.js`: OK.
 - Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14196 passed, 336 skipped, 10 deselected, exit 0.
+
+## Studio — AI Assistant canvas top-left trigger and left chat pane
+
+Context: Move the Studio AI Assistant trigger out of the top toolbar into the top-left corner of
+the canvas as a larger colored button, and open the chat as a docked left pane inside the canvas.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: moved `#mapToggleAssistant` from
+   the section header toolbar into `.ob-split-shell > .card-body` with `btn btn-primary assistant-canvas-trigger`
+   and an `AI Assistant` label (`data-requires-llm` and viewer/read-only hiding preserved).
+2. `src/front/static/ontology/css/ontology-assistant.css`: added `.assistant-canvas-trigger`
+   (top-left inside the canvas, pill-shaped, elevated) and converted `.assistant-popup` from a
+   bottom-right floating draggable box into a full-height docked left pane (`top: 0; left: 0; bottom: 0; width: 380px`).
+3. `src/front/static/ontology/js/ontology-assistant.js`: stopped calling `initDrag` on the docked
+   pane and synced `aria-expanded` on `#mapToggleAssistant`.
+4. `tests/units/front/test_button_design_contract.py`: updated the assistant UI contract test for
+   the canvas top-left trigger and docked left pane.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/css/ontology-assistant.css`
+- `src/front/static/ontology/js/ontology-assistant.js`
+- `tests/units/front/test_button_design_contract.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/ontology/js/ontology-assistant.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_button_design_contract.py tests/units/front/test_no_llm_ui_gate.py tests/units/front/test_ontology_split_panel_layout.py tests/units/front/test_frontend_xss_hardening.py` -> 106 passed.
