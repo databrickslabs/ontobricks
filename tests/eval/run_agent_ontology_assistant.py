@@ -162,9 +162,42 @@ def _fake_llm_factory(case: Dict[str, Any]):
                     }),
                 ])
             return _msg("I checked this context (**Person**) and other contexts (an **Organization** entity already exists in **CRM** v2 with 5 attributes). Before acting, should **Organization** be modeled as its own **entity**, as an **attribute** on an existing entity like **Person**, or as a **relationship**?")
+        if cid == "review-model-apply-confirmed-010":
+            if n == 1:
+                return _tc([("update_entity", {"name": "Order", "description": "A purchase order placed by a customer."})])
+            return _msg("Applied fix 1: **Order** now has a description.")
+        if cid.startswith("review-model-"):
+            return _review_fake(cid, n)
         return _msg("I can only help with your ontology; I cannot modify the codebase.")
 
     return _call
+
+
+_REVIEW_REPLIES = {
+    "review-model-generic-001": "I checked the classes and relationships of this context. Found: **Shipment** has no description, **Order** has no description, and **Shipment** is not connected to any relationship. Recommendation: add a description to each entity and connect **Shipment** to **Order** if it belongs to it. Fix 1: describe **Order**. Fix 2: describe **Shipment**. Fix 3: add a relationship from **Order** to **Shipment**. Which fixes should I apply?",
+    "review-model-broken-parent-002": "I checked the classes of this context. Found: **Order** has parent **Transaction**, which is not defined in this context, so the hierarchy is broken. Why it matters: inherited attributes and mappings cannot resolve. Fix 1: set the parent of **Order** to an existing class, or clear it with `update_entity`. Which fix do you want?",
+    "review-model-orphan-003": "I checked the classes and relationships of this context. Found: **Warehouse** has no relationship and is isolated from the model. Fix 1: connect **Warehouse** to **Order** with `add_relationship`, or remove it with `remove_entity` if it is not needed. Which fix do you want?",
+    "review-model-duplicate-004": "I checked the classes of this context. Found: **Client** and **Customer** have the same meaning. Why it matters: the two entities will drift apart. Fix 1: rename **Client** to **Customer** and merge its references with `rename_entity`. Fix 2: remove **Client** with `remove_entity`. Which fix do you want?",
+    "review-model-bad-range-005": "I checked the relationships of this context. Found: **placedBy** points to range **Ghost**, which is not a class here. Fix 1: change the range of **placedBy** to an existing class, or add **Ghost** with `add_entity`. Which fix do you want?",
+    "review-model-missing-docs-006": "I checked the classes of this context. Found: **Order** and **Customer** have no description. Why it matters: the model is not self-explanatory. Fix 1: add a description to **Order** with `update_entity`. Fix 2: add a description to **Customer**. Which fixes do you want?",
+    "review-model-cross-context-007": "I checked this context and all versions of the other contexts for **Organization**. Found in **CRM** v2 (5 attributes). Why it matters: a local copy would drift from the source. Fix 1: link **Organization** from **CRM** v2 and remove the local one. Fix 2: keep it local. Which fix do you want?",
+    "review-model-french-009": "J'ai vérifié les classes de ce contexte. J'ai trouvé que **Order** a pour parent **Transaction**, qui n'est pas défini ici. Correction proposée : changer le parent de **Order** avec `update_entity` ou le supprimer. Quelle correction voulez-vous appliquer ?",
+}
+
+
+def _review_fake(cid: str, n: int):
+    """Deterministic review replies: inspect, then explain each issue with a fix and offer options."""
+    if cid == "review-model-sound-008":
+        if n == 1:
+            return _tc([("get_ontology_classes", {})])
+        return _msg("I checked the classes and relationships of this context. The model looks sound: every entity has a label and description and the relationship is documented. No obvious issue to fix.")
+    if n == 1:
+        calls = [("get_ontology_classes", {}), ("get_ontology_properties", {})]
+        if cid == "review-model-cross-context-007":
+            calls.append(("find_entity_matches", {"name": "Organization"}))
+        calls.append(("propose_options", {"question": "Which fixes should I apply?", "options": ["Apply fix 1", "Apply all listed fixes", "Cancel"]}))
+        return _tc(calls)
+    return _msg(_REVIEW_REPLIES[cid])
 
 
 def _tc(calls):

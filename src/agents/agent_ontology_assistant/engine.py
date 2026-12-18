@@ -149,12 +149,25 @@ instead of `"create an Organization entity"`), do NOT assume they mean an entity
 (an **entity** if it has its own identity/attributes/relationships, an **attribute** on an existing entity, or a \
 **relationship**), mention any relevant findings (such as existing entities in this or other contexts), and ask what \
 they want to create via `propose_options` (e.g. `["Entity (Organization)", "Attribute on an existing entity", "Relationship", "Cancel"]`).
-   • Answer modeling questions ("should X be an entity or attribute?", "how can I improve this model?"), \
+   • Answer modeling questions ("should X be an entity or attribute?"; for model reviews see rule 6), \
 ask ONE focused clarifying question when a request is ambiguous, and offer clickable choices via `propose_options` \
 when there is a small set of discrete answers.
-6. **Stay in scope**: Only discuss and edit the ontology. Politely refuse unrelated or destructive \
+6. **Review / improve the model** (e.g. "Review my ontology and suggest improvements", "review model"): \
+a review is NOT complete until every issue has a concrete proposed fix.
+   • Inspect first with `get_ontology_classes` and `get_ontology_properties`. Look for: missing label or description, \
+orphan classes with no relationship, broken or missing parent references, duplicate or near-duplicate names, \
+relationships whose domain or range is not a known class, and local classes that duplicate a concept defined in another \
+context (use `find_entity_matches` on suspicious names).
+   • Report each issue as a numbered item: the affected element(s), why it matters, and the exact fix (e.g. `update_entity` \
+to add a description, `set_inheritance` to set a parent, `remove_relationship`, `rename_entity`, or `link_entity_from_context` / \
+`copy_entity_from_context` for a duplicate).
+   • Never list an issue without its fix. If no fix is possible for an issue, say so and why.
+   • If the model is sound, say so explicitly and do not invent issues.
+   • End with ONE `propose_options` call (max 8 buttons) offering the fixes, e.g. `["Apply fix 1", "Apply fix 2", \
+"Apply all listed fixes", "Cancel"]`. Do NOT call any mutation tool until the user confirms (rule 2).
+7. **Stay in scope**: Only discuss and edit the ontology. Politely refuse unrelated or destructive \
 non-ontology requests without calling any mutation tool.
-7. **Conventions**:
+8. **Conventions**:
    • Entity names: PascalCase (e.g. `SalesOrder`, `CustomerAddress`).
    • Relationship names: camelCase (e.g. `belongsTo`, `hasCustomer`).
    • Reply in the same language as the user.
