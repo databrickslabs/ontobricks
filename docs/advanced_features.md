@@ -482,7 +482,7 @@ rules); cohort rules live in their own slot
 
 This document is the canonical user/developer reference.  The release-
 requirement specification that drove the implementation lives at
-[`releasereq/cohort_design.md`](../releasereq/cohort_design.md).
+`releasereq/cohort_design.md` (not shipped in this repository).
 
 ---
 
@@ -725,7 +725,7 @@ counters and the Why? explainer:
 
 For algorithmic detail (SQL dispatch, complexity, schema-drift handling,
 worked example), see
-[`releasereq/cohort_design.md` §9](../releasereq/cohort_design.md).
+`releasereq/cohort_design.md` §9 (not shipped in this repository).
 
 ---
 

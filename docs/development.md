@@ -89,7 +89,7 @@ This document describes all external dependencies used by OntoBricks, including 
 | **pyshacl** | ≥0.26.0 | W3C SHACL validator for RDFLib graphs — validates RDF data against SHACL shapes for data quality checks | Apache-2.0 | [github.com/RDFLib/pySHACL](https://github.com/RDFLib/pySHACL) |
 | **NetworkX** | ≥3.0 | Graph analysis library — cohort discovery (connected components over compatibility links) | BSD-3-Clause | [networkx.org](https://networkx.org/) |
 | **strawberry-graphql[fastapi]** | ≥0.327.2 | GraphQL library for Python — auto-generates typed schema from ontology and integrates with FastAPI | MIT | [strawberry.rocks](https://strawberry.rocks/) |
-| **[MLflow](https://docs.databricks.com/aws/en/mlflow/)** | ≥3.17.2 | ML lifecycle platform — used for agent tracing, evaluation, and the Databricks Agent Framework (ResponsesAgent) | Apache-2.0 | [mlflow.org](https://mlflow.org/) |
+| **[MLflow](https://docs.databricks.com/aws/en/mlflow/)** | ≥3.18.0 | ML lifecycle platform — used for agent tracing, evaluation, and the Databricks Agent Framework (ResponsesAgent) | Apache-2.0 | [mlflow.org](https://mlflow.org/) |
 
 ##### MCP Server Additional Dependencies
 
@@ -352,10 +352,10 @@ and source downloads used by `uv run --frozen` in [Databricks Apps](https://docs
 commands, always pass `--frozen` so uv cannot rewrite the lock.
 
 Current explicit security floors include
-`databricks-sql-connector>=4.4.0`, `mlflow>=3.17.2`, `pip>=26.2.0`,
+`databricks-sql-connector>=4.4.0`, `mlflow>=3.18.0`, `pip>=26.2.0`,
 `gitpython>=3.2.1`, `pyjwt>=2.15.0`, `urllib3>=2.8.0`, `anyio>=4.14.2`,
-`authlib>=1.9.1`, `dnspython>=2.9.0`, `msgpack>=1.2.3`, `pillow>=13.0.0`,
-`filelock>=4.2.1`, `certifi>=2026.10.19`, `cryptography>=50.0.0`,
+`authlib>=1.9.1`, `dnspython>=2.9.2`, `msgpack>=1.2.3`, `pillow>=13.0.0`,
+`filelock>=4.3.0`, `certifi>=2026.10.19`, `cryptography>=50.0.0`,
 `pyasn1>=0.6.5`, `graphql-core>=3.3.1`, and `joserfc>=1.7.6`.
 `oauthlib>=4` is blocked by `databricks-sql-connector` (`oauthlib<4`).
 `pyproject.toml` remains authoritative.

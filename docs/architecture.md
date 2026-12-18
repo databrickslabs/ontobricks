@@ -1344,7 +1344,7 @@ Build, scheduled builds, Purge inferences, cohorts and communities rebuild fully
 > adjacency snapshot while SPARQL sees `_graph` including `_overrides`.  A full
 > **Build** reconciles both.
 
-Full detail: [`docs/graphdb-integration.md` § Adjacency index objects](backend.md#adjacency-index-objects).
+Full detail: [Graph backends, Lakehouse (Delta) Unity Catalog objects](backend.md#lakehouse-delta-unity-catalog-objects) (adjacency index objects).
 
 ### Backend Abstraction
 

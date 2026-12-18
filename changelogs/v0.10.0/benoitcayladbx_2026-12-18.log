@@ -833,3 +833,94 @@ Modified files:
 
 Tests:
 - `uv run --frozen pytest -q -m "not scenario"` -> 14278 passed, 336 skipped, 10 deselected.
+
+# 2026-12-18 — Release preparation v0.10.0 (runbook, steps 1 to 6)
+
+## Context
+Release preparation for v0.10.0, following the release runbook. The release notes were
+written up to 2026-12-02 and the changelog window now runs to 2026-12-18, so the
+release window, highlights and upgrade notes were brought up to date. The README and the
+docs hub were checked against the December changes. The Sphinx build reported 28
+warnings on a fresh environment (MyST links that the Help Center resolves but Sphinx
+does not, plus three docstring issues). The 0.10.0 Roadmap was rebuilt from the GitHub
+issues, PRs and project board. The license audit found transitive security-floor
+packages that were not listed in `licenses/`.
+
+## Changes
+1. `README.md` — "What's new in 0.10.0" adds the Prepare and Publish & Serve redesign,
+   the Studio AI Assistant and Add Entity modal, Ontology Evaluate (experimental), and
+   the admin-only Clone a context.
+2. `docs/README.md` — "What's new in 0.10.0" table gains rows for the Prepare / one
+   PUBLISHED version change, the Studio AI Assistant and Add Entity modal, Ontology
+   Evaluate, and Clone a context.
+3. `docs/user-guide.md` — the publication page now names the Refresh Backend header
+   button (the same action as Refresh serve on Context Backend).
+4. `docs/sphinx/conf.py` — `doctree-read` hook that rewrites the Help Center style
+   Markdown links (`getting-started.md`, `../README.md`, `images/`, ...) to the Sphinx guide
+   pages or to GitHub URLs, so the guides build without rewriting the Markdown that the
+   in-app Help Center serves as-is.
+5. `docs/advanced_features.md`, `docs/architecture.md`, `docs/mcp.md`, `docs/examples.md`,
+   `docs/product.md` — links to files that are not in the repository
+   (`releasereq/`, a level-5 heading anchor, a dataset README path, the value-proposition
+   anchor) fixed or turned into plain text; a duplicate horizontal rule removed.
+6. `src/back/core/w3c/shacl/SHACLService.py` — docstring of `suggest_from_ontology` fixed
+   for Sphinx (bullet list spacing; paragraph rewrapped so the size-budget baseline holds).
+7. `src/api/routers/internal/ontology.py` — docstring of `suggest_shapes` fixed for Sphinx.
+8. `src/back/core/databricks/uc/identifiers.py` — docstring of `rewrite_collapsed_uc_fqn`
+   rewritten without nested inline literals (docstring only, no behaviour change).
+9. `src/back/core/graphql/models.py`, `src/back/core/graphql/ResolverFactory.py`,
+   `src/back/core/errors/OntoBricksError.py` — `type` annotations replaced by
+   `Type[Any]` / `Type[BaseException]` (typing only, no behaviour change); removes an
+   ambiguous Sphinx cross-reference.
+10. `releases/ReleaseNotes_V0.10.0.md` — release window to 2026-12-18; December
+    highlights (Prepare and Publish & Serve, Studio AI Assistant and Add Entity, Ontology
+    Evaluate, clone a context, Marketplace packaging, opt-in enterprise deploy options,
+    MCP published-only); new "Prepare, publication, and Studio (December)" section;
+    December upgrade notes (MCP published-only, one PUBLISHED version per context,
+    search cache off by default, Evaluate toggle in Settings → Global, renamed menus).
+11. `CONTRIBUTORS.md` — added Praneeth16 (Ontology Evolve, on-behalf-of clients, trace
+    naming) and antgei (MCP describe_entity paging, GraphQL validation errors); credited
+    diego-antonelli for #344 and #345.
+12. `licenses/README.md` — MLflow floor corrected to >=3.18.0; new section for the
+    transitive security-floor packages from `[tool.uv] constraint-dependencies`; License
+    Summary refreshed. `certifi` (MPL-2.0, used unmodified) is flagged as file-level
+    copyleft; no strong-copyleft dependency added.
+13. `licenses/python/*-LICENSE.txt` — 23 new license files for the packages above
+    (aiohttp, anyio, authlib, certifi, click, dnspython, filelock, gitpython, graphql-core,
+    idna, joserfc, mako, mcp, msgpack, multidict, oauthlib, opentelemetry-api, pillow,
+    pyasn1, pygments, pyjwt, sqlparse, urllib3, werkzeug). FastMCP Slim reuses the
+    FastMCP license file (same project).
+14. `releases/Roadmap_2026-12.md` — new monthly roadmap built from the open issues, open
+    and merged PRs and the project board (#28). No delivery dates.
+15. `docs/development.md` — MLflow floor (>=3.18.0), filelock (>=4.3.0) and dnspython
+    (>=2.9.2) aligned with `pyproject.toml`.
+
+## Modified Files
+- README.md
+- docs/README.md
+- docs/user-guide.md
+- docs/advanced_features.md
+- docs/architecture.md
+- docs/mcp.md
+- docs/examples.md
+- docs/product.md
+- docs/development.md
+- docs/sphinx/conf.py
+- src/api/routers/internal/ontology.py
+- src/back/core/databricks/uc/identifiers.py
+- src/back/core/errors/OntoBricksError.py
+- src/back/core/graphql/ResolverFactory.py
+- src/back/core/graphql/models.py
+- src/back/core/w3c/shacl/SHACLService.py
+- releases/ReleaseNotes_V0.10.0.md
+- releases/Roadmap_2026-12.md (new)
+- CONTRIBUTORS.md
+- licenses/README.md
+- licenses/python/*-LICENSE.txt (23 new files)
+
+## Test Result
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed.
+- `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py tests/units/front/test_help_center_jsonld.py tests/units/front/test_help_center_neo4j.py`: 22 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: **14278 passed, 336 skipped, 10 deselected, 0 failed** (exit code 0).
+- `bash ci/build_docs.sh` (fresh environment, `sphinx -E`): 0 warnings, 0 errors.
+- `uv.lock` checks: no internal PyPI URL; `UV_INDEX_URL=https://pypi.org/simple uv lock --check` exit 0.

@@ -1,7 +1,7 @@
 # OntoBricks — Release Notes V0.10.0
 
-**Release window:** October 22 – December 2, 2026<br>
-**Test status:** all changes shipped with the non-scenario suite green: 12873 passed, 335 skipped, 8 deselected, 2 xfailed (up from 9518 passed on the first v0.10.0 change).
+**Release window:** October 22 – December 18, 2026<br>
+**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14278 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings (fresh environment). Scenario campaign on the deployed app: pending.
 
 ---
 
@@ -22,6 +22,14 @@
 - **Ready-made example context** — `examples/example_customer` is a customer-journey context for an energy provider (ontology and R2RML mapping, graph not built). It is created in the registry at app startup and deploy when missing, and `make install-example` creates its Delta tables and Unity Catalog functions and views.
 - **Lakebase Autoscaling fixes** — synced tables go through the Postgres API, a bare branch name resolves against the project, and a missing schema privilege fails fast with the exact grant command.
 - **Dependabot security floors** — Pillow, certifi, authlib, dnspython, msgpack, nltk, pyasn1, graphql-core, joserfc, oauthlib, and opentelemetry-api raised to patched releases.
+- **Context Forge** — the product term "Context Factory" is now **Context Forge**, with the tagline "build, adjust and evolve your contexts".
+- **Prepare and Publish & Serve** — the Graph sidebar is reorganised around **Context → Setup → Prepare** (Informations, Mapping, Status). Publishing loads the clean mapped data onto the chosen **Context Backend**, runs the enabled business rules, and keeps **one PUBLISHED version per context**.
+- **Ontology Evaluate (experimental)** — check whether the ontology can answer a business question, get a proposed fix, test it on a candidate, and accept it as a new DRAFT version. Off by default; enable it in **Settings → Global → Experimental features**.
+- **Studio AI Assistant and Add Entity** — one **Add Entity** modal creates an entity from scratch (with a name check across contexts) or reuses one from another context as a Copy or a Link. The floating AI Assistant explains and validates each proposal before it is applied.
+- **Clone a context** — administrators can duplicate a context from **Registry → Browse**, starting from a single DRAFT version.
+- **Databricks Marketplace packaging** — a fixed `marketplace/app.yaml` install with first-run registry setup and prerequisite checks.
+- **Opt-in enterprise deploy options** — private PyPI, service-principal deploys, and an unbound SQL warehouse, for locked-down workspaces. The default deploy is unchanged.
+- **MCP serves published contexts only** — the MCP server lists and reads only contexts that have a PUBLISHED version.
 
 This release is additive on v0.9.x for data and external contracts. Several UI surfaces were removed or moved; see **Upgrade Notes**.
 
@@ -154,6 +162,20 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 
 ---
 
+## Prepare, publication, and Studio (December)
+
+- **Prepare.** **Context → Setup → Prepare** replaces the former Graph → Mapping page. It has Informations, Mapping (Visual), and Status tabs, and Mapping Diagnostics shows *nothing mapped* instead of green zeros. Virtual entities get an automatic `…_virtual` view at Prepare, and business rules read virtual attributes live without writing them.
+- **Build and Serve.** Every build runs through the unified Delta builder, including scheduled builds, and the Lakehouse serve is a `…_served` pivot table. The legacy build and serve authoring code is removed. **Refresh Backend** in the Publication header runs the same action as **Refresh serve** on the Context Backend page.
+- **Publication Workflow.** Workflow and Objects tabs, lifecycle actions in the page header, an Audit tab, a Graph prepared check, and a Purge overrides menu. Submitting for review keeps the backend shown in DRAFT. Publishing is blocked until every external context that a virtual entity references is itself PUBLISHED.
+- **Context General.** The Context Stage accordions show the four-step lifecycle, and the Publication process box shows the served backend.
+- **Navigation.** Graph and Intelligence are merged into **Playground**. Cohorts move under Playground → Management, and Ontology is regrouped into Sources, Model, Rules & constraints, and Validate. Context → Serve is renamed **Context Backend**.
+- **Virtual entities.** Reference entities inherit the bridges of their source context, Explorer shows their pinned source version, and the MCP server labels them with their source context and version.
+- **Business rules.** A Simple (IF-THEN) rule can remove triples, and a Complex rule can delete class membership. Explorer reloads the canvas after a rule runs.
+- **Studio.** Hide Tooltips is a toolbar toggle (off by default). The AI Assistant sits on the canvas with a resizable left chat pane, and the Audit trail shows named attribute diffs with before and after values.
+- **Operations.** Settings → Global holds the Parameters and Experimental features tabs. Pattern detection is an experimental feature, on by default. Cohort Builder counters are bounded so they cannot exhaust app memory.
+
+---
+
 ## Example context
 
 `examples/` ships ready-made contexts. Today it holds **`example_customer`**, the customer journey of an energy provider (customers, contracts, subscriptions, meters, readings, invoices, payments, calls, claims and interactions).
@@ -214,6 +236,15 @@ Raised dependency floors to patched releases for Pillow, certifi, authlib, dnspy
 ---
 
 ## Upgrade Notes
+
+### December behaviour changes
+
+- **MCP and published contexts.** The MCP server only exposes contexts with a PUBLISHED version. Drafts are no longer listed or read through MCP.
+- **One PUBLISHED version per context.** Publishing a version automatically demotes the previously published version to DRAFT.
+- **Search cache off by default.** New contexts start with the Search cache off and read the live triple relation until you turn it on in **Context → Configuration → Backend**. Existing contexts and imports keep their current setting.
+- **Ontology Evaluate toggle.** The `ONTOBRICKS_EVOLUTION_ENABLED` deployment variable is replaced by **Settings → Global → Experimental features** (admin only, off by default).
+- **Renamed menus.** Build is **Prepare**, Context → Serve is **Context Backend**, Graph and Intelligence are merged into **Playground**, and Mapping lives under Prepare. The product term is **Context Forge**.
+- **Enterprise deploy options** are opt-in. Existing `scripts/deploy.config.sh` files keep working without changes.
 
 ### Removed or moved features
 

@@ -716,7 +716,7 @@ With the customer-journey graph built, open **Intelligence** (full guide:
 ### Reference
 
 - **Dataset Documentation**: [data/customer/README.md](../data/customer/README.md)
-- **Data Model Diagram**: See the ASCII diagram in the dataset README
+- **Data Model Diagram**: See the ASCII diagram in the [dataset README](../examples/example_customer/README.md)
 
 ---
 

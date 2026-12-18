@@ -32,7 +32,7 @@ This folder contains the license files for all external libraries used by OntoBr
 | FastAPI | >=0.129.0 | MIT | [python/fastapi-LICENSE.txt](python/fastapi-LICENSE.txt) |
 | ItsDangerous | >=2.1.0 | BSD-3-Clause | [python/itsdangerous-LICENSE.txt](python/itsdangerous-LICENSE.txt) |
 | Jinja2 | >=3.1.0 | BSD-3-Clause | [python/jinja2-LICENSE.txt](python/jinja2-LICENSE.txt) |
-| MLflow | >=3.17.2 | Apache-2.0 | [python/mlflow-LICENSE.txt](python/mlflow-LICENSE.txt) |
+| MLflow | >=3.18.0 | Apache-2.0 | [python/mlflow-LICENSE.txt](python/mlflow-LICENSE.txt) |
 | neo4j (Bolt driver) | >=5.0 | Apache-2.0 (parts under PSF-2.0) | [python/neo4j-LICENSE.txt](python/neo4j-LICENSE.txt) |
 | NetworkX | >=3.0 | BSD-3-Clause | [python/networkx-LICENSE.txt](python/networkx-LICENSE.txt) |
 | OWL-RL | >=7.1.1 | W3C-20150513 (W3C Software Notice and Document License) | [python/owlrl-LICENSE.txt](python/owlrl-LICENSE.txt) |
@@ -70,6 +70,39 @@ This folder contains the license files for all external libraries used by OntoBr
 
 > FastAPI, Uvicorn, Pydantic, and Databricks SDK are also used by the MCP server; their licenses are listed in the main application section above.
 
+## Python Libraries (Transitive Security Floors)
+
+> Pinned in `[tool.uv] constraint-dependencies` of `pyproject.toml` and `src/mcp-server/pyproject.toml`. Installed transitively through the libraries above; the floors keep them on patched releases. Build tooling (pip, setuptools) is excluded because it is not a runtime dependency.
+> **Copyleft notice:** `certifi` is licensed under MPL-2.0 (file-level weak copyleft). OntoBricks uses it unmodified as an installed library, which is compatible with commercial use.
+
+| Library | Version | License | File |
+|---------|---------|---------|------|
+| aiohttp | >=3.14.4 | Apache-2.0 AND MIT (bundled llhttp) | [python/aiohttp-LICENSE.txt](python/aiohttp-LICENSE.txt) |
+| anyio | >=4.14.2 | MIT | [python/anyio-LICENSE.txt](python/anyio-LICENSE.txt) |
+| authlib | >=1.9.1 | BSD-3-Clause | [python/authlib-LICENSE.txt](python/authlib-LICENSE.txt) |
+| certifi | >=2026.10.19 | MPL-2.0 (file-level copyleft, used unmodified) | [python/certifi-LICENSE.txt](python/certifi-LICENSE.txt) |
+| click | >=8.3.3 | BSD-3-Clause | [python/click-LICENSE.txt](python/click-LICENSE.txt) |
+| dnspython | >=2.9.2 | ISC | [python/dnspython-LICENSE.txt](python/dnspython-LICENSE.txt) |
+| filelock | >=4.3.0 | MIT | [python/filelock-LICENSE.txt](python/filelock-LICENSE.txt) |
+| GitPython | >=3.2.1 | BSD-3-Clause | [python/gitpython-LICENSE.txt](python/gitpython-LICENSE.txt) |
+| graphql-core | >=3.3.1 | MIT | [python/graphql-core-LICENSE.txt](python/graphql-core-LICENSE.txt) |
+| idna | >=3.13 | BSD-3-Clause | [python/idna-LICENSE.txt](python/idna-LICENSE.txt) |
+| joserfc | >=1.7.6 | BSD-3-Clause | [python/joserfc-LICENSE.txt](python/joserfc-LICENSE.txt) |
+| Mako | >=1.4.2 | MIT | [python/mako-LICENSE.txt](python/mako-LICENSE.txt) |
+| mcp (Model Context Protocol SDK) | >=1.30.0 | MIT | [python/mcp-LICENSE.txt](python/mcp-LICENSE.txt) |
+| msgpack | >=1.2.3 | Apache-2.0 | [python/msgpack-LICENSE.txt](python/msgpack-LICENSE.txt) |
+| multidict | >=6.9.1 | Apache-2.0 | [python/multidict-LICENSE.txt](python/multidict-LICENSE.txt) |
+| oauthlib | >=4.0.1 | BSD-3-Clause | [python/oauthlib-LICENSE.txt](python/oauthlib-LICENSE.txt) |
+| opentelemetry-api | >=1.45.2 | Apache-2.0 | [python/opentelemetry-api-LICENSE.txt](python/opentelemetry-api-LICENSE.txt) |
+| Pillow | >=13.0.0 | MIT-CMU (HPND) | [python/pillow-LICENSE.txt](python/pillow-LICENSE.txt) |
+| pyasn1 | >=0.6.5 | BSD-2-Clause | [python/pyasn1-LICENSE.txt](python/pyasn1-LICENSE.txt) |
+| PyJWT | >=2.15.0 | MIT | [python/pyjwt-LICENSE.txt](python/pyjwt-LICENSE.txt) |
+| Pygments | >=2.20.0 | BSD-2-Clause | [python/pygments-LICENSE.txt](python/pygments-LICENSE.txt) |
+| sqlparse | >=0.6.0 | BSD-3-Clause | [python/sqlparse-LICENSE.txt](python/sqlparse-LICENSE.txt) |
+| urllib3 | >=2.8.0 | MIT | [python/urllib3-LICENSE.txt](python/urllib3-LICENSE.txt) |
+| Werkzeug | >=3.1.9 | BSD-3-Clause | [python/werkzeug-LICENSE.txt](python/werkzeug-LICENSE.txt) |
+| FastMCP Slim (same project as FastMCP, no separate license file in the wheel) | >=3.4.10 | Apache-2.0 | [python/fastmcp-LICENSE.txt](python/fastmcp-LICENSE.txt) |
+
 ## Fonts
 
 | Font | License | File |
@@ -82,13 +115,16 @@ This folder contains the license files for all external libraries used by OntoBr
 
 | License Type | Libraries |
 |-------------|-----------|
-| **MIT** | Bootstrap, Bootstrap Icons, Chart.js, GraphiQL, Graphology, Graphology Library, Grid.js, Marked, React/ReactDOM, Sigma.js, APScheduler, FastAPI, Pydantic, Pydantic Settings, Strawberry GraphQL |
-| **ISC** | D3.js |
-| **BSD-3-Clause** | HTTPX, ItsDangerous, Jinja2, NetworkX, python-dotenv, RDFLib, scikit-learn, SciPy, Starlette, Uvicorn |
-| **Apache-2.0** | aiofiles, cryptography, Databricks SDK, databricks-sql-connector (and databricks-sql-kernel), FastMCP, MLflow, neo4j, PyArrow, pySHACL, python-multipart, Requests |
+| **MIT** | Bootstrap, Bootstrap Icons, Chart.js, GraphiQL, Graphology, Graphology Library, Grid.js, Marked, React/ReactDOM, Sigma.js, APScheduler, FastAPI, Pydantic, Pydantic Settings, Strawberry GraphQL, Mako, mcp, PyJWT, filelock, urllib3, anyio, graphql-core |
+| **ISC** | D3.js, dnspython |
+| **BSD-3-Clause** | HTTPX, ItsDangerous, Jinja2, NetworkX, python-dotenv, RDFLib, scikit-learn, SciPy, Starlette, Uvicorn, click, GitPython, idna, joserfc, oauthlib, sqlparse, Werkzeug, authlib |
+| **BSD-2-Clause** | pyasn1, Pygments |
+| **MIT-CMU (HPND)** | Pillow |
+| **MPL-2.0** (file-level copyleft, used unmodified) | certifi |
+| **Apache-2.0** | aiofiles, cryptography, Databricks SDK, databricks-sql-connector (and databricks-sql-kernel), FastMCP (and FastMCP Slim), MLflow, neo4j, PyArrow, pySHACL, python-multipart, Requests, msgpack, multidict, opentelemetry-api, aiohttp (with MIT) |
 | **MPL-2.0 OR Apache-2.0** | DOMPurify (used under Apache-2.0) |
 | **LGPL-3.0-only** | psycopg, psycopg-pool, psycopg-binary (unmodified, dynamically linked — see Lakebase section) |
 | **W3C-20150513** (W3C Software Notice and Document License) | OWL-RL |
 | **SIL OFL 1.1** | JetBrains Mono, Outfit (Google Fonts) |
 
-All dependencies use open-source licenses compatible with commercial use. Apart from the LGPL-3.0 psycopg packages (used unmodified as external libraries), all licenses are permissive.
+All dependencies use open-source licenses compatible with commercial use. Apart from the LGPL-3.0 psycopg packages and the MPL-2.0 certifi package (both used unmodified as external libraries), all licenses are permissive. No new strong-copyleft (GPL/AGPL) dependency was added in this release.

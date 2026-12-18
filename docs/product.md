@@ -3,7 +3,7 @@
 <!-- toc -->
 **Contents**
 
-- [OntoBricks -- Value Proposition Deck](#ontobricks----value-proposition-deck)
+- [OntoBricks: Value Proposition Deck](#ontobricks-value-proposition-deck)
   - [Agenda](#agenda)
   - [Slide 1: The Data Semantics Gap](#slide-1-the-data-semantics-gap)
   - [Slide 2: Where OntoBricks Fits](#slide-2-where-ontobricks-fits)
@@ -21,7 +21,7 @@
   - [Additional Information for Support Requested](#additional-information-for-support-requested)
 <!-- /toc -->
 
-## OntoBricks -- Value Proposition Deck
+## OntoBricks: Value Proposition Deck
 
 > Slide-ready content for presenting OntoBricks to enterprise stakeholders.
 > Each section maps to one slide or slide group.

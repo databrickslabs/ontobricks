@@ -173,7 +173,7 @@ If you are building or governing a knowledge graph, it helps to think of **Prepa
   4. **Virtual entities check**: If your context uses virtual entities from another context, that source context must be published first.
   5. **One live version at a time**: Publishing a new version automatically returns any previously published version of the same context to Draft, so consumers (Explorer, APIs, MCP agents) always see one authoritative version.
   6. **Inspect what happened**: Every publish and refresh is logged in **Context → Collaboration → Audit trail → Publication** (and in **Publication → Audit**). Click the eye icon (**View publication details**) on any entry to see total triples loaded, duration, each step's status, and per-rule inferred/removed counts.
-  7. **Keep it fresh**: Whenever your underlying tables or enabled business rules change, click **Refresh serve** on the Publication page (or schedule automatic refreshes in **Settings → Automation → Scheduler**) — no need to create a new version.
+  7. **Keep it fresh**: Whenever your underlying tables or enabled business rules change, click **Refresh Backend** in the Publication page header (the same action as **Refresh serve** on Context Backend; or schedule automatic refreshes in **Settings → Automation → Scheduler**) — no need to create a new version.
 
 ### Settings page navigation behavior
 

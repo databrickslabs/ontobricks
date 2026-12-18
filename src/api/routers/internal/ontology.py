@@ -916,6 +916,7 @@ async def suggest_shapes(session_mgr: SessionManager = Depends(get_session_manag
     """Auto-suggest SHACL shapes from current ontology (read-only, not persisted).
 
     Introspects OWL classes, properties and ``domain.constraints`` to produce:
+
     - completeness (sh:minCount) for class-listed data properties and OWL
       minCardinality / cardinality / someValuesFrom restrictions
     - cardinality (sh:maxCount) from owl:FunctionalProperty and max/exact cardinality
