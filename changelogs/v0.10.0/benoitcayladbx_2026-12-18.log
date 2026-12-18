@@ -1,0 +1,17 @@
+# 2026-12-18 — Auto-refresh Explorer canvas after running a business rule
+
+## Context
+Running an entity IF-THEN business rule in Graph Explorer wrote inferred triples to the graph, but when the Explorer view was not backed by an active search expansion (`_lastExpandedSeedUris`), `_brRefreshGraph()` fell back to `loadTripleStore({ silent: true, navigate: false })`, which fetched `/dtwin/sync/load` without updating `lastQueryResults`, rebuilding the graph, or re-rendering the Sigma canvas. It also unconditionally marked the refresh as done, skipping the `SigmaGraph.expandHop()` fallback when `loadTripleStore` returned early.
+
+## Changes
+1. `src/front/static/query/js/query-sync.js` — Updated `loadTripleStore()` to update `lastQueryResults`, call `await buildGraph(results, columns)`, re-render the canvas in place via `await SigmaGraph.reload()` when `navigate` is `false`, and return a boolean indicating whether the reload succeeded.
+2. `src/front/static/query/js/query-business-rules.js` — Updated `_brRefreshGraph()` to check the boolean return value of `loadTripleStore()` so it falls back to `SigmaGraph.expandHop(entityUri, 1)` if the full triple-store reload does not run.
+3. `tests/units/front/test_entity_business_rules_ui.py` — Added `test_business_rule_refresh_rebuilds_canvas_and_falls_back_to_expand_hop` to verify the canvas rebuild/reload contract and fallback behavior.
+
+## Modified Files
+- `src/front/static/query/js/query-sync.js`
+- `src/front/static/query/js/query-business-rules.js`
+- `tests/units/front/test_entity_business_rules_ui.py`
+
+## Test Result
+`uv run --frozen pytest -q -m "not scenario"`: **14185 passed, 336 skipped, 10 deselected** (exit code 0).

@@ -1621,7 +1621,7 @@ async function loadTripleStore(options = {}) {
 
     if (!triplestoreTable) {
         if (!silent) showNotification('Triple store table not configured. Please set it in Context Settings.', 'warning');
-        return;
+        return false;
     }
 
     // Disable sync load button
@@ -1650,14 +1650,24 @@ async function loadTripleStore(options = {}) {
 
         if (!data.success) {
             if (!silent) showNotification('Error: ' + (data.message || 'Failed to load triple store'), 'error');
-            return;
+            return false;
         }
 
-        const count = data.results ? data.results.length : 0;
+        const results = data.results || [];
+        const columns = data.columns || ['subject', 'predicate', 'object'];
+        const count = results.length;
 
         // Update triple store data flag
         tripleStoreHasData = count > 0;
         updateDataMenus();
+
+        // Refresh in-memory graph data so the Explorer canvas reflects the reloaded triples
+        if (typeof lastQueryResults !== 'undefined') {
+            lastQueryResults = { results: results, columns: columns };
+        }
+        if (typeof buildGraph === 'function') {
+            await buildGraph(results, columns);
+        }
 
         // Flag for visualization to rebuild graph
         if (typeof graphJustBuilt !== 'undefined') {
@@ -1666,13 +1676,17 @@ async function loadTripleStore(options = {}) {
 
         if (!silent) showNotification(`Loaded ${count} triples from triple store`, 'success');
 
-        // Navigate to Graph Viewer only when explicitly requested
+        // Navigate to Graph Viewer when requested, otherwise re-render the canvas in place
         if (navigate && typeof SidebarNav !== 'undefined' && SidebarNav.switchTo) {
             SidebarNav.switchTo('sigmagraph');
+        } else if (typeof SigmaGraph !== 'undefined' && typeof SigmaGraph.reload === 'function') {
+            await SigmaGraph.reload();
         }
+        return true;
 
     } catch (error) {
         if (!silent) showNotification('Error: ' + error.message, 'error');
+        return false;
     } finally {
         if (syncBtn) {
             syncBtn.disabled = !syncIsReady;
