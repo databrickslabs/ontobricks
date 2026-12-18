@@ -7,7 +7,7 @@ from typing import Any, Dict, List
 
 from back.core.errors import ValidationError
 from back.objects.ontology.autofix_apply import apply_operations
-from back.objects.ontology.autofix_ops import EVOLVE_OPS
+from back.objects.ontology.autofix_ops import CLOSED_LOOP_OPS, EVOLVE_OPS
 from back.objects.ontology.evolution.content_hash import design_hash
 from back.objects.registry.schedule.TaskContext import _FakeSessionMgr
 
@@ -34,9 +34,11 @@ class CandidateFactory:
         parent_document: Dict[str, Any],
         parent_version: str,
         operations: List[Dict[str, Any]],
+        *,
+        allowed=EVOLVE_OPS,
     ) -> Dict[str, Any]:
         domain = cls.session_for(parent_document, parent_version)
-        result = apply_operations(domain, copy.deepcopy(operations), allowed=EVOLVE_OPS)
+        result = apply_operations(domain, copy.deepcopy(operations), allowed=allowed)
         if not result.get("success"):
             raise ValidationError(
                 "The proposed change cannot be applied", detail=result.get("error")
@@ -51,3 +53,15 @@ class CandidateFactory:
             "design_hash": design_hash(ontology, assignment),
             "operations": copy.deepcopy(operations),
         }
+
+    @classmethod
+    def build_closed_loop(
+        cls,
+        parent_document: Dict[str, Any],
+        parent_version: str,
+        operations: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Build a candidate design allowing the full typed ``CLOSED_LOOP_OPS`` vocabulary."""
+        return cls.build(
+            parent_document, parent_version, operations, allowed=CLOSED_LOOP_OPS
+        )

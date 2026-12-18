@@ -1357,6 +1357,8 @@ class DomainSession:
             "expressions": self._data["ontology"].get("expressions", []),
             "groups": self._data["ontology"].get("groups", []),
         }
+        if horn_rules := self._data["ontology"].get("horn_rules"):
+            ontology_export["horn_rules"] = horn_rules
 
         # Export mapping WITHOUT r2rml_output (R2RML is generated, not saved)
         assignment_export = {
@@ -1380,9 +1382,7 @@ class DomainSession:
         if metadata_export and metadata_export.get("tables"):
             version_data["metadata"] = metadata_export
 
-        export = {"info": info_export, "versions": {version: version_data}}
-
-        return export
+        return {"info": info_export, "versions": {version: version_data}}
 
     def _reset_content_sections(self, empty: Dict[str, Any]) -> None:
         """Reset all content sections to empty defaults.

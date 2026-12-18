@@ -625,7 +625,10 @@ class TestManagedSyncedRouting:
         with patch.object(synced_store, "_cursor", _cursor_ctx(cur)):
             synced_store.truncate_companion("G_V1")
         sql = cur.execute.call_args_list[-1][0][0]
-        assert sql == "DELETE FROM g_v1__overrides WHERE origin <> 'user'"
+        assert (
+            sql
+            == "DELETE FROM g_v1__overrides WHERE origin NOT IN ('user', 'agent_learning', 'action_outcome')"
+        )
 
 
 class TestResolveLakebaseGraphSchema:

@@ -31,6 +31,9 @@ from back.core.graphdb.interfaces.GraphProvisioner import (  # noqa: F401
 from back.core.graphdb.interfaces.GraphSimulation import (  # noqa: F401
     GraphSimulation,
 )
+from back.core.graphdb.interfaces.TemporalOverrideStore import (  # noqa: F401
+    TemporalOverrideStore,
+)
 
 __all__ = [
     "GraphBackend",
@@ -40,4 +43,5 @@ __all__ = [
     "GraphHealthProbe",
     "GraphProvisioner",
     "GraphSimulation",
+    "TemporalOverrideStore",
 ]
