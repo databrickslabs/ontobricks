@@ -864,3 +864,23 @@ class TestAxiomsResponseFormat:
             "disjointWith",
             "equivalentClass",
         }
+
+
+class TestTrailingHasMoreQuirk:
+    def test_double_encoded_candidate_entities_with_swallowed_has_more_decodes(self):
+        inner = (
+            '[{"canonical_label": "Customer", "description": "Buyer", '
+            '"type_hint": "class", "evidence": [], "alternate_labels": [], '
+            '"source_tables": ["main.s.t"], "column_prefixes": ["customer"]}],\n'
+            '"has_more": false}'
+        )
+        payload = json.dumps({"candidate_entities": inner, "has_more": False})
+        page = schemas.parse_detection_page(payload)
+        assert [c.canonical_label for c in page["candidate_entities"]] == ["Customer"]
+        assert page["has_more"] is False
+
+    def test_double_encoded_candidate_entities_with_arbitrary_trailing_data_rejected(self):
+        inner = '[{"canonical_label": "Customer"}] some trailing prose'
+        payload = json.dumps({"candidate_entities": inner, "has_more": False})
+        with pytest.raises(schemas.SchemaValidationError):
+            schemas.parse_detection_page(payload)

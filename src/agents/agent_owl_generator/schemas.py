@@ -183,19 +183,35 @@ def _strip_fences(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+_TRAILING_HAS_MORE_RE = re.compile(
+    r'^,\s*"has_more"\s*:\s*(true|false)\s*\}?$'
+)
+
+
 def _unwrap_double_encoded(value: Any, *, expected: type) -> Any:
     """Undo at most one level of JSON-string double-encoding.
 
     Returns *value* unchanged unless it is a ``str`` that decodes (via a
     single ``json.loads``) into an instance of *expected* — in which case
     the decoded value is returned instead. Never attempts a second decode.
+
+    Also tolerates the Databricks FM Claude ``json_schema`` quirk where a
+    stringified array field swallows the trailing ``,"has_more": false}``
+    sibling key; any other trailing content is still rejected.
     """
     if not isinstance(value, str):
         return value
     try:
         decoded = json.loads(value)
     except (ValueError, TypeError):
-        return value
+        stripped = value.lstrip()
+        try:
+            decoded, end = json.JSONDecoder().raw_decode(stripped)
+        except (ValueError, TypeError):
+            return value
+        tail = stripped[end:].strip()
+        if not _TRAILING_HAS_MORE_RE.match(tail):
+            return value
     return decoded if isinstance(decoded, expected) else value
 
 

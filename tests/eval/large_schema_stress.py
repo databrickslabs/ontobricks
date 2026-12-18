@@ -589,12 +589,19 @@ class FakeEndpoint:
 
 
 def _failure(report: Dict[str, Any], stage: str, result: Any) -> Dict[str, Any]:
+    steps = getattr(result, "steps", None) or []
+    last_output = ""
+    for step in reversed(steps):
+        if getattr(step, "step_type", None) == "output":
+            last_output = str(getattr(step, "content", ""))[:200]
+            break
     report.update(
         stage_reached=stage,
         success=False,
         rejected=bool(getattr(result, "rejected", False)),
         error=str(getattr(result, "error", ""))[:500],
         user_message=str(getattr(result, "user_message", ""))[:500],
+        last_output=last_output,
     )
     return report
 
@@ -732,6 +739,8 @@ def _print_report(report: Dict[str, Any]) -> None:
             )
     if not report["success"]:
         print(f"  error: {report['error']}")
+        if report.get("last_output"):
+            print(f"  last_output: {report['last_output']!r}")
         if report["user_message"]:
             print(f"  user sees: {report['user_message']}")
 
