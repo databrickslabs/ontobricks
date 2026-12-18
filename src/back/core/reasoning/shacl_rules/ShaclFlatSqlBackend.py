@@ -20,7 +20,7 @@ from back.core.reasoning.virtual_guard import not_virtual_sql
 logger = get_logger(__name__)
 
 
-def _literal_object_sql(token: str) -> Optional[str]:
+def _literal_object_sql(token: str, dialect: str = SQL_DIALECT_SPARK) -> Optional[str]:
     """SQL literal for a consequent object that is a literal constant.
 
     A set-attribute consequent (e.g. ``priority(?x, "high")``) carries a
@@ -37,7 +37,7 @@ def _literal_object_sql(token: str) -> Optional[str]:
     """
     if not token or token.startswith("?"):
         return None
-    sql = RuleBuiltinRegistry.literal_sql(token)
+    sql = RuleBuiltinRegistry.literal_sql(token, dialect=dialect)
     # Quote bare numerics for the text object column.
     if sql and not (sql.startswith("'") and sql.endswith("'")):
         return f"'{sql}'"
@@ -59,6 +59,7 @@ def _has_literal_assignment(cons_atoms: List[Dict]) -> bool:
 def _consequent_inference_selects(
     escape, table, cons_atoms, var_bindings, from_part, join_parts,
     where_parts, ref, next_alias, base_uri, uri_map, retract: bool = False,
+    dialect: str = SQL_DIALECT_SPARK,
 ) -> List[str]:
     """Render each consequent atom as an inference ``SELECT`` (UNION ALL'd).
 
@@ -97,7 +98,7 @@ def _consequent_inference_selects(
             var_s, var_o = atom["args"][0], atom["args"][1]
             if var_s not in var_bindings:
                 continue
-            literal_obj = _literal_object_sql(var_o)
+            literal_obj = _literal_object_sql(var_o, dialect=dialect)
             if var_o in var_bindings:
                 obj_expr = ref(var_o)
             elif literal_obj is not None:
@@ -152,6 +153,7 @@ def _virtual_guard_filters(cons_atoms, var_bindings, ref, params) -> List[str]:
 def _consequent_materialize_stmts(
     escape, table, cons_atoms, var_bindings, from_part, join_parts,
     where_parts, ref, next_alias, base_uri, uri_map,
+    dialect: str = SQL_DIALECT_SPARK,
 ) -> List[str]:
     """Render each consequent atom as materialisation statement(s).
 
@@ -185,7 +187,7 @@ def _consequent_materialize_stmts(
             var_s, var_o = atom["args"][0], atom["args"][1]
             if var_s not in var_bindings:
                 continue
-            literal_obj = _literal_object_sql(var_o)
+            literal_obj = _literal_object_sql(var_o, dialect=dialect)
             if literal_obj is not None and var_o not in var_bindings:
                 subject_select = (
                     f"SELECT DISTINCT {ref(var_s)}\n"
@@ -231,7 +233,11 @@ class ShaclFlatSqlBackend:
         self._dialect = dialect or SQL_DIALECT_SPARK
 
     @staticmethod
-    def _resolve_arg(token: str, var_bindings: Dict[str, tuple]) -> str:
+    def _resolve_arg(
+        token: str,
+        var_bindings: Dict[str, tuple],
+        dialect: str = SQL_DIALECT_SPARK,
+    ) -> str:
         """Resolve an IF-THEN argument to a SQL expression.
 
         Variables (``?x``) are resolved via *var_bindings*.  Literals are
@@ -244,7 +250,7 @@ class ShaclFlatSqlBackend:
                 a, c = var_bindings[key]
                 return f"{a}.{c}"
             return f"'{stripped}'"
-        return RuleBuiltinRegistry.literal_sql(token)
+        return RuleBuiltinRegistry.literal_sql(token, dialect=dialect)
 
     @staticmethod
     def _build_builtin_filters(
@@ -258,7 +264,8 @@ class ShaclFlatSqlBackend:
             if bi is None:
                 continue
             resolved = [
-                ShaclFlatSqlBackend._resolve_arg(a, var_bindings) for a in atom["args"]
+                ShaclFlatSqlBackend._resolve_arg(a, var_bindings, dialect=dialect)
+                for a in atom["args"]
             ]
             template = RuleBuiltinRegistry.sql_template_for(bi, dialect)
             if bi.category == "comparison" and bi.arity == 2:
@@ -272,6 +279,7 @@ class ShaclFlatSqlBackend:
                 result_ref = ShaclFlatSqlBackend._resolve_arg(
                     atom["args"][2],
                     var_bindings,
+                    dialect=dialect,
                 )
                 filters.append(f"{result_ref} = ({expr})")
             elif bi.category == "date" and bi.arity == 2:
@@ -788,6 +796,7 @@ class ShaclFlatSqlBackend:
         stmts = _consequent_materialize_stmts(
             self._escape, table, cons_atoms, var_bindings, from_part,
             join_parts, where_parts, _ref, _next, base_uri, uri_map,
+            dialect=self._dialect,
         )
         return ";\n".join(stmts) if stmts else None
 
@@ -901,7 +910,7 @@ class ShaclFlatSqlBackend:
         where_parts.extend(_virtual_guard_filters(cons_atoms, var_bindings, _ref, params))
         selects = _consequent_inference_selects(
             self._escape, table, cons_atoms, var_bindings, from_part,
-            join_parts, where_parts, _ref, _next, base_uri, uri_map, bool(params.get("retract")),
+            join_parts, where_parts, _ref, _next, base_uri, uri_map, bool(params.get("retract")), dialect=self._dialect,
         )
         if not selects:
             return None
