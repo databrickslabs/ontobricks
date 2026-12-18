@@ -44,7 +44,7 @@ class WorkspaceService:
             logger.warning("Could not get current user email: %s", exc)
             return ""
 
-    def get_current_user_groups(self) -> List[str]:
+    def get_current_user_groups(self, *, raise_on_error: bool = False) -> List[str]:
         """Return the display-names of the groups the caller belongs to.
 
         Reads SCIM ``/Me``, which any user can call for themselves.  The
@@ -55,10 +55,16 @@ class WorkspaceService:
 
         Only groups SCIM reports directly on the user resource are returned;
         nested (group-in-group) membership is not expanded.
+
+        When *raise_on_error* is ``True``, missing auth or HTTP/network
+        failures raise instead of returning ``[]``, allowing callers to
+        distinguish a failed lookup from a user with zero groups.
         """
         import requests as req
 
         if not self._auth.host or not self._auth.has_valid_auth():
+            if raise_on_error:
+                raise RuntimeError("Databricks auth not configured for SCIM /Me")
             return []
 
         host = self._auth.host.rstrip("/")
@@ -75,6 +81,8 @@ class WorkspaceService:
             return groups
         except Exception as exc:
             logger.warning("Could not get current user groups: %s", exc)
+            if raise_on_error:
+                raise
             return []
 
     def list_users(self, max_results: int = 500) -> List[Dict[str, Any]]:

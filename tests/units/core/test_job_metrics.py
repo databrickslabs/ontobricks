@@ -188,7 +188,7 @@ def test_user_overrides_make_the_job_score_the_asserted_graph(monkeypatch):
         assert table == "cat.sch.triplestore_dom_V3_analytics"
         assert "FROM cat.sch.triplestore_dom_V3_asserted" in statements[0]
 
-    assert "origin = 'user'" in queries[0]
+    assert "origin IN ('user')" in queries[0]
     assert statements[-1].startswith("DROP TABLE IF EXISTS")
 
 

@@ -122,7 +122,7 @@ class Builder(GraphBuilder):
         return _table_naming.managed_relation_fqns(self._domain, self._settings)
 
     def has_user_overrides(self) -> bool:
-        """``True`` when at least one ``user`` override row exists.
+        """``True`` when at least one durable override row exists.
 
         Graph Analytics reads the ``…_data`` snapshot directly while nobody has
         edited the graph, so the common case keeps its cost; the asserted view is
@@ -130,14 +130,15 @@ class Builder(GraphBuilder):
         """
         from back.core.graphdb.delta import _table_naming
         from back.core.graphdb.entity_search import is_missing_relation_error
-        from back.core.graphdb.overrides import ORIGIN_USER
+        from back.core.graphdb.overrides import DURABLE_ORIGINS
 
         overrides = _table_naming.overrides_fqn(self._domain, self._settings)
         if not overrides:
             return False
+        durable_sql = ", ".join(f"'{o}'" for o in DURABLE_ORIGINS)
         try:
             rows = self._get_client().execute_query(
-                f"SELECT 1 AS ok FROM {overrides} WHERE origin = '{ORIGIN_USER}' LIMIT 1"
+                f"SELECT 1 AS ok FROM {overrides} WHERE origin IN ({durable_sql}) LIMIT 1"
             )
         except Exception as exc:  # noqa: BLE001
             if is_missing_relation_error(exc):

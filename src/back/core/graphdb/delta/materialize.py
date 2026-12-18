@@ -25,6 +25,7 @@ from back.core.graphdb.entity_search import (
     is_view_not_table_error,
 )
 from back.core.graphdb.overrides import (
+    DURABLE_ORIGINS,
     OP_ADD,
     OP_DEL,
     ORIGIN_USER,
@@ -208,10 +209,15 @@ def build_union_view_sql(
     return f"CREATE OR REPLACE VIEW {graph_fqn} AS {select}"
 
 
+def _durable_origins_sql() -> str:
+    """SQL list literal for :data:`DURABLE_ORIGINS` (e.g. ``'user'``)."""
+    return ", ".join(_lit(origin) for origin in DURABLE_ORIGINS)
+
+
 def build_asserted_view_sql(
     asserted_fqn: str, data_fqn: str, overrides_fqn: str, virtual_fqn: str
 ) -> str:
-    """Asserted graph: mapped and virtual triples plus *user* ``add`` rows, minus ``del``.
+    """Asserted graph: mapped and virtual triples plus durable ``add`` rows, minus ``del``.
 
     Virtual attributes are facts of their source context, so they are asserted
     here. Derived triples (reasoning, cohorts, communities) are left out: this is
@@ -221,7 +227,7 @@ def build_asserted_view_sql(
         validate_table_name(fqn)
     select = _merged_select(
         [data_fqn, virtual_fqn],
-        f"op = {_lit(OP_ADD)} AND origin = {_lit(ORIGIN_USER)}",
+        f"op = {_lit(OP_ADD)} AND origin IN ({_durable_origins_sql()})",
         overrides_fqn,
     )
     return f"CREATE OR REPLACE VIEW {asserted_fqn} AS {select}"
@@ -411,11 +417,11 @@ def _values_source(batch: list[dict[str, str]]) -> str:
 
 
 def build_clear_derived_sql(overrides_fqn: str) -> str:
-    """Delete every row a Build or purge may rewrite (anything not ``user``)."""
+    """Delete every row a Build or purge may rewrite (anything not in ``DURABLE_ORIGINS``)."""
     validate_table_name(overrides_fqn)
     return (
         f"DELETE FROM {overrides_fqn} "
-        f"WHERE COALESCE(origin, '') <> {_lit(ORIGIN_USER)}"
+        f"WHERE COALESCE(origin, '') NOT IN ({_durable_origins_sql()})"
     )
 
 

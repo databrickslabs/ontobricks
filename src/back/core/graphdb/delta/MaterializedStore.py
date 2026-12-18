@@ -28,6 +28,7 @@ from back.core.graphdb.inferred_breakdown import (
 )
 from back.core.graphdb.delta.ReadStore import ReadStore
 from back.core.graphdb.overrides import (
+    DURABLE_ORIGINS,
     OP_ADD,
     OP_DEL,
     ORIGIN_COHORT,
@@ -601,9 +602,10 @@ class MaterializedStore(ReadStore, MaterializedGraphBackend):
         try:
             overrides = self._writable_table_fqn(table_name)
             validate_table_name(overrides)
+            durable_sql = ", ".join(f"'{o}'" for o in DURABLE_ORIGINS)
             rows = self._client.execute_query(
                 f"SELECT COUNT(*) AS cnt FROM {overrides} "
-                f"WHERE op = '{OP_ADD}' AND COALESCE(origin, '') <> '{ORIGIN_USER}'"
+                f"WHERE op = '{OP_ADD}' AND COALESCE(origin, '') NOT IN ({durable_sql})"
             )
             return int(rows[0].get("cnt", 0)) if rows else 0
         except Exception:  # noqa: BLE001

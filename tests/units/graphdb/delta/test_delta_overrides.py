@@ -129,7 +129,7 @@ class TestSqlBuilders:
 
     def test_asserted_view_leaves_derived_rows_out(self):
         sql = materialize.build_asserted_view_sql(ASSERTED, DATA, OVR, VIRTUAL)
-        assert "op = 'add' AND origin = 'user'" in sql
+        assert "op = 'add' AND origin IN ('user')" in sql
         # Virtual attributes are source facts: asserted, like the mapped triples.
         assert f"FROM {VIRTUAL}" in sql
         assert "LEFT ANTI JOIN" in sql
@@ -137,7 +137,7 @@ class TestSqlBuilders:
     def test_clear_derived_never_touches_user_rows(self):
         sql = materialize.build_clear_derived_sql(OVR)
         assert sql == (
-            f"DELETE FROM {OVR} WHERE COALESCE(origin, '') <> 'user'"
+            f"DELETE FROM {OVR} WHERE COALESCE(origin, '') NOT IN ('user')"
         )
 
     def test_clear_origin_is_scoped_to_one_origin_and_prefix(self):
@@ -401,7 +401,7 @@ class TestHasUserOverrides:
         client.execute_query.return_value = [{"ok": 1}]
         assert self._builder(client).has_user_overrides() is True
         sql = client.execute_query.call_args.args[0]
-        assert "origin = 'user'" in sql and "LIMIT 1" in sql
+        assert "origin IN ('user')" in sql and "LIMIT 1" in sql
 
     def test_false_when_no_user_row(self):
         client = MagicMock()
@@ -472,3 +472,100 @@ class TestGraphQueryTable:
                 )
                 == DATA
             )
+
+
+class TestDurableOriginsRetention:
+    """Issue #356: durable origins survive rebuilds and stay visible in asserted
+    views while user edit counts and explicit user precedence stay separate.
+    """
+
+    _EXTENDED_DURABLE = ("user", "agent_learning", "action_outcome")
+
+    def test_clear_derived_preserves_all_durable_origins(self):
+        with patch(
+            "back.core.graphdb.delta.materialize.DURABLE_ORIGINS",
+            self._EXTENDED_DURABLE,
+        ):
+            sql = materialize.build_clear_derived_sql(OVR)
+        assert sql == (
+            f"DELETE FROM {OVR} "
+            "WHERE COALESCE(origin, '') NOT IN "
+            "('user', 'agent_learning', 'action_outcome')"
+        )
+
+    def test_asserted_view_includes_all_durable_origins(self):
+        with patch(
+            "back.core.graphdb.delta.materialize.DURABLE_ORIGINS",
+            self._EXTENDED_DURABLE,
+        ):
+            sql = materialize.build_asserted_view_sql(
+                ASSERTED, DATA, OVR, VIRTUAL
+            )
+        assert (
+            "op = 'add' AND origin IN "
+            "('user', 'agent_learning', 'action_outcome')"
+        ) in sql
+
+    def test_inferred_count_excludes_all_durable_origins(self):
+        store, client = _store()
+        client.execute_query.return_value = [{"cnt": 2}]
+        with patch(
+            "back.core.graphdb.delta.MaterializedStore.DURABLE_ORIGINS",
+            self._EXTENDED_DURABLE,
+        ):
+            cnt = store.get_inferred_triple_count(GRAPH)
+        assert cnt == 2
+        sql = client.execute_query.call_args.args[0]
+        assert (
+            "COALESCE(origin, '') NOT IN "
+            "('user', 'agent_learning', 'action_outcome')"
+        ) in sql
+
+    def test_has_user_overrides_checks_all_durable_origins(self):
+        from back.core.graphdb.delta.Builder import Builder
+
+        client = MagicMock()
+        client.execute_query.return_value = [{"ok": 1}]
+        builder = Builder(domain=_domain(), settings=None, client=client)
+        with patch(
+            "back.core.graphdb.overrides.DURABLE_ORIGINS",
+            self._EXTENDED_DURABLE,
+        ):
+            assert builder.has_user_overrides() is True
+        sql = client.execute_query.call_args.args[0]
+        assert (
+            "origin IN ('user', 'agent_learning', 'action_outcome')" in sql
+        )
+
+    def test_user_edit_counts_and_hide_precedence_remain_user_only(self):
+        from back.core.graphdb.delta.materialize import build_hide_sql
+
+        store, _ = _store()
+        store.execute_query = MagicMock(
+            side_effect=[
+                [{"user_adds": 1, "user_dels": 0}],
+                [{"cnt": 0}],
+            ]
+        )
+        with patch(
+            "back.core.graphdb.delta.MaterializedStore.DURABLE_ORIGINS",
+            self._EXTENDED_DURABLE,
+        ):
+            stats = store.get_override_stats(GRAPH)
+        assert stats["user_adds"] == 1
+        counts_sql = store.execute_query.call_args_list[0].args[0]
+        assert "origin = 'user'" in counts_sql
+        assert "agent_learning" not in counts_sql
+
+        with patch(
+            "back.core.graphdb.delta.materialize.DURABLE_ORIGINS",
+            self._EXTENDED_DURABLE,
+        ):
+            hide_sql = build_hide_sql(
+                OVR,
+                DATA,
+                [{"subject": "s", "predicate": "p", "object": "o"}],
+                origin="reasoning",
+            )
+        assert "u.op = 'add' AND u.origin = 'user'" in hide_sql
+        assert "agent_learning" not in hide_sql

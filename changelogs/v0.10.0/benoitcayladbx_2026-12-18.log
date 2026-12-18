@@ -966,3 +966,59 @@ Test result:
   wide_table_164 PASS; wide_table_360 FAIL (attributes: double-encoded array with
   swallowed siblings; relations on a second run: page budget exceeded). Open.
 
+
+================================================================================
+Fix Delta durable overrides (#356) and Databricks App group CAN_MANAGE (#366)
+================================================================================
+
+Context:
+- Issue #356: Delta retention and asserted-view visibility hardcoded
+  `ORIGIN_USER`, which would drop future durable origins (`agent_learning`,
+  `action_outcome`) on rebuild.
+- Issue #366: `PermissionService._groups_via_scim_me` omitted
+  `on_behalf_of=True` (causing SCIM `/Me` to authenticate as the App Service
+  Principal in Databricks Apps mode) and `WorkspaceService.get_current_user_groups`
+  swallowed errors as `[]` (making the `/Users` fallback unreachable and
+  caching failed lookups).
+
+Changes:
+1. src/back/core/graphdb/overrides.py
+   Added `DURABLE_ORIGINS = (ORIGIN_USER,)` alongside `DERIVED_ORIGINS`.
+2. src/back/core/graphdb/delta/materialize.py
+   Updated `build_asserted_view_sql` and `build_clear_derived_sql` to use
+   `DURABLE_ORIGINS` (`IN` / `NOT IN`), keeping explicit user edit and hide
+   precedence queries scoped to `ORIGIN_USER`.
+3. src/back/core/graphdb/delta/MaterializedStore.py
+   Updated `get_inferred_triple_count` to exclude `DURABLE_ORIGINS` while
+   keeping `get_override_stats` `user_adds` scoped to `ORIGIN_USER`.
+4. src/back/core/graphdb/delta/Builder.py
+   Updated `has_user_overrides` to check `origin IN (DURABLE_ORIGINS)`.
+5. src/back/core/databricks/WorkspaceService.py & DatabricksClient.py
+   Added `raise_on_error: bool = False` to `get_current_user_groups` so callers
+   can distinguish a failed SCIM `/Me` lookup from an empty group list.
+6. src/back/objects/registry/PermissionService.py
+   Passed `on_behalf_of=True` and `raise_on_error=True` in `_groups_via_scim_me`
+   so SCIM `/Me` runs with the caller's forwarded token and errors fall back to
+   `_groups_via_scim_users` without caching `[]`.
+7. tests/units/graphdb/delta/test_delta_overrides.py, tests/units/core/test_job_metrics.py, tests/units/auth/test_permissions.py
+   Updated SQL assertions and added unit tests for durable-origin retention
+   (#356) and SCIM `/Me` group resolution & fallback (#366).
+
+Modified files:
+- src/back/core/graphdb/overrides.py
+- src/back/core/graphdb/delta/materialize.py
+- src/back/core/graphdb/delta/MaterializedStore.py
+- src/back/core/graphdb/delta/Builder.py
+- src/back/core/databricks/WorkspaceService.py
+- src/back/core/databricks/DatabricksClient.py
+- src/back/objects/registry/PermissionService.py
+- tests/units/graphdb/delta/test_delta_overrides.py
+- tests/units/core/test_job_metrics.py
+- tests/units/auth/test_permissions.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-18.log
+
+Test result:
+- uv run --frozen pytest -q -m "not scenario" on 0.10.0 merged with #363: 14,334 passed, 336 skipped, 3 failed.
+  The 3 failures are pre-existing on origin/0.10.0 (c13a377c), not caused by this change:
+  test_run_agent_owl_generator.py (2 tests: detect_entities call count 13 vs 5) and
+  test_size_budget.py::test_no_function_grows_beyond_budget (staged.py detect_entities/infer_attributes/_run_grounded_attributes).
