@@ -122,3 +122,20 @@ class TestOntologyViewerEditLink:
         assert 'data-requires="editor"' not in viewer_js
 
 
+class TestStudioOverviewPlaygroundShortcuts:
+    """Studio Ontology Overview pane exposes Explorer/Query/Chat links when context is prepared."""
+
+    def test_studio_overview_renders_playground_shortcuts_gated_on_is_prepared(self):
+        js = _read(
+            REPO_ROOT / "src/front/static/ontology/js/ontology-shared-panels.js"
+        )
+        assert "function _fetchContextPlaygroundReady()" in js
+        assert "data.domain && data.domain.info" in js
+        assert "info.is_prepared" in js
+        assert 'data-role="playground-shortcuts"' in js
+        assert 'href="/dtwin/?section=sigmagraph"' in js
+        assert 'href="/dtwin/?section=graphql"' in js
+        assert 'href="/dtwin/?section=chat"' in js
+
+
+

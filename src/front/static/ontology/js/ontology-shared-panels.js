@@ -448,6 +448,18 @@ function _contextLinkHtml(domainName, version) {
     return `<a href="#" class="text-decoration-underline fw-semibold" data-domain="${domainAttr}" data-version="${versionAttr}" onclick="openVirtualEntitySource(this.dataset.domain, this.dataset.version); return false;" title="Open ${escapeHtml(label)} in Ontology Studio">${escapeHtml(label)}</a>`;
 }
 
+function _fetchContextPlaygroundReady() {
+    const loader = (typeof fetchCached === 'function')
+        ? fetchCached('/navbar/state', 15000)
+        : fetch('/navbar/state', { credentials: 'same-origin' }).then(r => r.json());
+    return Promise.resolve(loader)
+        .then(data => {
+            const info = (data && data.domain && data.domain.info) || (data && data.info);
+            return Boolean(info && info.is_prepared && info.graph_backend !== 'none');
+        })
+        .catch(() => false);
+}
+
 function _renderOntologyOverviewBody(body) {
     const cfg = (typeof OntologyState !== 'undefined' && OntologyState.config) ? OntologyState.config : {};
     const classes = Array.isArray(cfg.classes) ? cfg.classes : [];
@@ -489,6 +501,23 @@ function _renderOntologyOverviewBody(body) {
                 </div>
             </div>
 
+            <section class="mb-3 d-none" data-role="playground-shortcuts">
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <span class="small fw-semibold"><i class="bi bi-radar me-1 text-primary"></i>Playground</span>
+                </div>
+                <div class="d-flex gap-2">
+                    <a href="/dtwin/?section=sigmagraph" class="btn btn-sm btn-outline-primary flex-fill" title="Open Graph Explorer">
+                        <i class="bi bi-compass me-1"></i>Explorer
+                    </a>
+                    <a href="/dtwin/?section=graphql" class="btn btn-sm btn-outline-primary flex-fill" title="Open GraphQL / SPARQL Query">
+                        <i class="bi bi-braces-asterisk me-1"></i>Query
+                    </a>
+                    <a href="/dtwin/?section=chat" class="btn btn-sm btn-outline-primary flex-fill" title="Open Knowledge Graph Chat">
+                        <i class="bi bi-chat-dots me-1"></i>Chat
+                    </a>
+                </div>
+            </section>
+
             <section class="mb-3">
                 <div class="d-flex align-items-center justify-content-between mb-1">
                     <span class="small fw-semibold"><i class="bi bi-box-arrow-in-right me-1 text-success"></i>Dependencies (Virtual entities)</span>
@@ -512,6 +541,11 @@ function _renderOntologyOverviewBody(body) {
             </p>
         </div>
     `;
+
+    _fetchContextPlaygroundReady().then(ready => {
+        const shortcutsEl = body.querySelector('[data-role="playground-shortcuts"]');
+        if (shortcutsEl) shortcutsEl.classList.toggle('d-none', !ready);
+    });
 
     _fetchOntologyIncomingUsages().then(({ usages }) => {
         const listEl = body.querySelector('[data-role="incoming-list"]');

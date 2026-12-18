@@ -785,6 +785,23 @@ Modified files:
 Tests:
 - `uv run --frozen pytest -q tests/units/registry/test_serve_publication.py` -> passed.
 
+## Ontology Studio — Playground shortcuts in right pane when context is prepared
+
+Context: When a context is at least prepared (`is_prepared` and not `graph_backend === 'none'`), users in Ontology Studio's right-hand Ontology Overview pane (nothing selected / canvas selection) can now jump directly to Playground Explorer, Query, and Chat.
+
+Changes:
+1. `src/front/static/ontology/js/ontology-shared-panels.js`: added `_fetchContextPlaygroundReady()` (reads `/navbar/state`) and rendered a `Playground` shortcut section (`Explorer`, `Query`, `Chat`) in `_renderOntologyOverviewBody()`, revealed only when the context is prepared and has a graph backend.
+2. `tests/units/front/test_adjacency_refresh_ui.py`: added `TestStudioOverviewPlaygroundShortcuts`.
+
+Modified files:
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py` -> 14 passed.
+
+
 
 
 
