@@ -129,9 +129,12 @@ class TestRelationships:
         assert (rel["domain"], rel["range"]) == ("Customer", "Order")
         assert rel["uri"] == f"{SRC}places"
 
-    def test_to_existing_same_name_class_not_selected(self, target):
+    def test_to_existing_same_name_class_not_selected_is_not_imported(self, target):
+        # Address exists locally with the same name but is not part of the import:
+        # livesAt must not be pulled in.
         result = _run(target, ["Person"])
-        assert result["relationships"] == ["livesAt"]
+        assert result["relationships"] == []
+        assert target.ontology["properties"] == []
 
     def test_skipped_when_endpoint_unresolved(self, target):
         result = _run(target, ["Customer"])
