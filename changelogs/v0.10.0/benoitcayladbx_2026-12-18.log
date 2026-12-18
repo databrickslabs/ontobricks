@@ -1,0 +1,41 @@
+================================================================================
+## Live Foundation Model fix for source-grounded Generate detection (issue #173, PR #363)
+================================================================================
+
+Context: Live stress on PR #363 (databricks-claude-sonnet-4-5) failed on
+wide_table_164 at detect: the model double-encoded `candidate_entities` and the
+trailing `"has_more": false` sibling was swallowed inside the string, so the
+single-decode parser rejected the page. A follow-up live run logged to MLflow
+(experiment /Shared/ontobricks/agents/owl_generator) shows wide_table_164 PASS
+and wide_table_360 still failing live (attributes: double-encoded `attributes`
+array with swallowed siblings; relations: 16-page budget exceeded). Those two
+live-only behaviours are not yet fixed.
+
+Changes:
+
+1. src/agents/agent_owl_generator/schemas.py
+   `_unwrap_double_encoded` tolerates a trailing `,"has_more": true|false}`
+   after a double-encoded array (raw_decode + strict tail match). Any other
+   trailing content is still rejected (reject-only).
+
+2. tests/units/agents/test_owl_generator_schemas.py
+   `TestTrailingHasMoreQuirk`: accepts the swallowed has_more tail; rejects
+   arbitrary trailing prose.
+
+3. tests/eval/large_schema_stress.py
+   On a failed stage the report prints `last_output` (first 200 chars of the
+   last model output) to make live failures diagnosable.
+
+Modified files:
+- src/agents/agent_owl_generator/schemas.py
+- tests/units/agents/test_owl_generator_schemas.py
+- tests/eval/large_schema_stress.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-18.log
+
+Test result:
+- uv run --frozen pytest -q (owl generator, draft, wizard selector, eval suites): 348 passed.
+- large_schema_stress.py --fake: 5/5 PASS, 0 truncations.
+- Live (databricks-claude-sonnet-4-5), MLflow run runs:/0833e33fe4d546008f00ac14ae95b697:
+  wide_table_164 PASS; wide_table_360 FAIL (attributes: double-encoded array with
+  swallowed siblings; relations on a second run: page budget exceeded). Open.
+
