@@ -6,6 +6,7 @@ operations are isolated from SQL / UC / file concerns.
 
 from typing import Any, Dict, List
 
+from back.core.errors import InfrastructureError
 from back.core.logging import get_logger
 from .DatabricksAuth import DatabricksAuth
 from .constants import (
@@ -64,7 +65,7 @@ class WorkspaceService:
 
         if not self._auth.host or not self._auth.has_valid_auth():
             if raise_on_error:
-                raise RuntimeError("Databricks auth not configured for SCIM /Me")
+                raise InfrastructureError("Databricks auth not configured for SCIM /Me")
             return []
 
         host = self._auth.host.rstrip("/")

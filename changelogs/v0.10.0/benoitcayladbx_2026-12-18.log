@@ -1022,3 +1022,32 @@ Test result:
   The 3 failures are pre-existing on origin/0.10.0 (c13a377c), not caused by this change:
   test_run_agent_owl_generator.py (2 tests: detect_entities call count 13 vs 5) and
   test_size_budget.py::test_no_function_grows_beyond_budget (staged.py detect_entities/infer_attributes/_run_grounded_attributes).
+
+
+================================================================================
+Map SCIM /Me auth-config failure to InfrastructureError (PR #367 review)
+================================================================================
+
+Context:
+- PR #367 review (checklist §3): `WorkspaceService.get_current_user_groups`
+  raised a bare `RuntimeError` when Databricks auth was missing and
+  `raise_on_error=True`. New error conditions must use an `OntoBricksError`
+  subclass.
+
+Changes:
+1. src/back/core/databricks/WorkspaceService.py
+   Replaced `RuntimeError` with `InfrastructureError` (502) for the
+   missing-auth case in `get_current_user_groups(raise_on_error=True)`.
+
+Modified files:
+- src/back/core/databricks/WorkspaceService.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-18.log
+
+Test result:
+- `uv run --frozen pytest -q -m "not scenario"` on the PR head (ffbb676a) plus
+  this fix: 14,332 passed, 337 skipped, 3 failed. The 3 failures are the same
+  pre-existing ones on origin/0.10.0 (c13a377c): two in
+  `test_run_agent_owl_generator.py` and `test_size_budget.py::test_no_function_grows_beyond_budget`.
+- Targeted: `tests/units/auth/test_permissions.py`,
+  `tests/units/graphdb/delta/test_delta_overrides.py`,
+  `tests/units/core/test_job_metrics.py`: 206 passed.
