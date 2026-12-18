@@ -302,3 +302,52 @@
         when you <a href="/domain/?section=review">publish</a>.
     </div>
 </div>
+
+<!-- Refresh serve options: shown only for an incremental (triggered) Lakebase sync. -->
+<div class="modal fade" id="serveRefreshModal" tabindex="-1" data-bs-backdrop="static"
+     aria-labelledby="serveRefreshModalTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="serveRefreshModalTitle">
+                    <i class="bi bi-arrow-repeat me-2"></i>Refresh serve
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <ul class="small mb-3 ps-3" id="serveRefreshHints"></ul>
+                <div class="fw-semibold small mb-2">Lakebase sync</div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="radio" name="serveRefreshChoice"
+                           id="serveRefreshAuto" value="auto" checked>
+                    <label class="form-check-label" for="serveRefreshAuto">
+                        <span class="fw-semibold">Auto (recommended)</span>
+                        <span class="d-block small text-muted">Count the changes first: incremental unless about half of the triples changed, full otherwise.</span>
+                    </label>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="radio" name="serveRefreshChoice"
+                           id="serveRefreshIncremental" value="incremental">
+                    <label class="form-check-label" for="serveRefreshIncremental">
+                        <span class="fw-semibold">Incremental</span>
+                        <span class="d-block small text-muted">Send only the added and removed triples.</span>
+                    </label>
+                </div>
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="radio" name="serveRefreshChoice"
+                           id="serveRefreshFull" value="full">
+                    <label class="form-check-label" for="serveRefreshFull">
+                        <span class="fw-semibold">Full</span>
+                        <span class="d-block small text-muted">Recopy every triple. Best when the ontology or base URI changed broadly.</span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="serveRefreshStart">
+                    <i class="bi bi-play-fill me-1"></i>Refresh serve
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

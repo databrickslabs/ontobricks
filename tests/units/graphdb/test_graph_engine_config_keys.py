@@ -249,14 +249,16 @@ class TestNormalizeSyncTableMode:
         assert normalize_sync_table_mode("snapshot") == "snapshot"
         assert normalize_sync_table_mode(" SNAPSHOT ") == "snapshot"
 
-    def test_legacy_triggered_and_continuous_coerce(self):
-        assert normalize_sync_table_mode("triggered") == "snapshot"
-        assert normalize_sync_table_mode("continuous") == "snapshot"
+    def test_triggered_is_kept(self):
+        assert normalize_sync_table_mode(" Triggered ") == "triggered"
         cfg = {"sync_table_mode": "triggered"}
         ok, msg = validate_engine_config_keys(cfg)
         assert ok
         assert msg == ""
-        assert cfg["sync_table_mode"] == "snapshot"
+        assert cfg["sync_table_mode"] == "triggered"
+
+    def test_continuous_is_coerced_to_triggered(self):
+        assert normalize_sync_table_mode("continuous") == "triggered"
 
     def test_unknown_rejected(self):
         with pytest.raises(ValueError, match="snapshot"):
@@ -265,3 +267,18 @@ class TestNormalizeSyncTableMode:
         assert not ok
         assert "sync_table_mode" in msg
         assert "snapshot" in msg
+
+
+class TestNormalizeSyncRefresh:
+    def test_missing_choice_means_auto(self):
+        from back.core.graphdb.engine_config import normalize_sync_refresh
+
+        assert normalize_sync_refresh(None) == "auto"
+        assert normalize_sync_refresh(" Full ") == "full"
+
+    def test_unknown_choice_is_rejected(self):
+        from back.core.errors import ValidationError
+        from back.core.graphdb.engine_config import normalize_sync_refresh
+
+        with pytest.raises(ValidationError, match="sync_refresh"):
+            normalize_sync_refresh("sometimes")

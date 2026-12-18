@@ -1,0 +1,86 @@
+## Incremental Lakeflow sync of the served pivot, refresh chosen per Serve
+
+Context: PR #339 rebuilt on the 0.10.0 Lakehouse Build & Serve split. Lakebase
+is now a Serve target that syncs the Delta `…_served` pivot, so the
+incremental sync no longer needs its own `<view>_cdf` copy: in `triggered`
+mode each Serve MERGEs the pivot (its Change Data Feed then holds only the
+real changes) and the Lakeflow refresh is incremental or full per the
+Serve's choice. Also addresses the review of the previous revision: the
+empty-body guard comes from the shared `read_json_body`, the mapping
+fingerprint (and its interpolated TBLPROPERTIES SQL) is gone, and Refresh
+serve stays busy while the plan loads.
+
+Changes:
+1. src/back/core/graphdb/delta/materialize.py, delta/Builder.py -
+   `build_served_merge_sqls` (create the pivot empty with the CTAS schema
+   when missing, then MERGE: insert new, delete vanished, keyed on the
+   synced-table primary key); `materialize_served(merge=...)`.
+2. src/back/core/graphdb/lakebase/SyncRefresh.py (new) - refresh decision
+   (`auto` full at >= 50% changed rows, `incremental`, `full`; a pivot filled
+   from empty is a full load) from the MERGE counts in the pivot's Delta
+   history, skipping maintenance commits such as an automatic OPTIMIZE; the
+   previous-Serve summary for the dialog.
+3. src/back/core/graphdb/lakebase/Base.py, engine_config.py -
+   `sync_table_mode` accepts `triggered` (`continuous` coerced to it);
+   `sync_refresh` choices; `sync_refresh` is a pipeline-only Serve override.
+4. src/back/core/graphdb/lakebase/_sync_registration.py,
+   SyncedTableManager.py - a registration made for the other schedule is
+   stale (deleted and recreated); `trigger_refresh` / `trigger_and_wait`
+   take `full_refresh`.
+5. src/back/core/graphdb/serve/ServePipeline.py, LakebaseServeTarget.py,
+   Neo4jServeTarget.py - the serve store is opened before the pivot so the
+   target decides CTAS vs MERGE (`merges_pivot`); the Lakebase target passes
+   the chosen `full_refresh` and records `sync_refresh` stats;
+   `ServePipeline.refresh_plan()` reads the plan without writing.
+6. src/back/objects/registry/collab/ServePublication.py, ReviewService.py,
+   src/api/routers/internal/review.py - `POST .../serve-refresh` accepts
+   `sync_refresh`; new `GET .../serve-refresh-plan`.
+7. src/front/static/domain/js/domain-serve.js,
+   src/front/templates/partials/domain/_domain_serve.html - Refresh serve
+   shows "Checking changes..." while the plan loads, then the Auto /
+   Incremental / Full dialog for an incremental Lakebase sync.
+8. src/front/static/config/js/settings.js, src/front/templates/settings.html
+   - Lakeflow schedule offers Incremental.
+9. docs/architecture.md, docs/backend.md, docs/deployment.md,
+   docs/user-guide.md - incremental schedule and Serve refresh choice.
+10. Tests: tests/units/graphdb/serve/test_incremental_serve.py (new),
+    tests/units/graphdb/delta/test_materialize_served.py,
+    tests/units/core/test_synced_table_manager.py,
+    tests/units/registry/test_serve_publication.py,
+    tests/units/api/test_review_endpoints.py,
+    tests/units/front/test_settings_lakebase_sync_defaults.py,
+    tests/units/graphdb/test_graph_engine_config_keys.py,
+    tests/units/settings/test_graph_engine_config.py.
+
+Verified on Databricks SQL (scratch tables, dropped): the first MERGE fills
+a missing pivot; a no-op MERGE commits 0/0; a +1/-1 change leaves exactly
+one delete and one insert in the change feed; a MERGE into a Snapshot-mode
+CTAS pivot works; an automatic OPTIMIZE right after the MERGE is skipped
+when reading the counts.
+
+Modified files:
+- changelogs/v0.10.0/SimyungYang_2026-12-15.log
+- docs/architecture.md
+- docs/backend.md
+- docs/deployment.md
+- docs/user-guide.md
+- src/api/routers/internal/review.py
+- src/back/core/graphdb/delta/Builder.py
+- src/back/core/graphdb/delta/materialize.py
+- src/back/core/graphdb/engine_config.py
+- src/back/core/graphdb/lakebase/Base.py
+- src/back/core/graphdb/lakebase/SyncRefresh.py
+- src/back/core/graphdb/lakebase/SyncedTableManager.py
+- src/back/core/graphdb/lakebase/_sync_registration.py
+- src/back/core/graphdb/serve/LakebaseServeTarget.py
+- src/back/core/graphdb/serve/Neo4jServeTarget.py
+- src/back/core/graphdb/serve/ServePipeline.py
+- src/back/objects/registry/collab/ReviewService.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/front/static/config/js/settings.js
+- src/front/static/domain/js/domain-serve.js
+- src/front/templates/partials/domain/_domain_serve.html
+- src/front/templates/settings.html
+- tests (listed above)
+
+Test result: uv run --frozen pytest -q -m "not scenario" -> 14100 passed, 337 skipped, 9 deselected.

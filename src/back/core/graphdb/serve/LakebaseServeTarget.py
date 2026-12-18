@@ -21,7 +21,7 @@ _SYNC_STATE_LABELS = {
     "PROVISIONING": "provisioning pipeline…",
     "PROVISIONING_PIPELINE_RESOURCES": "provisioning pipeline resources…",
     "PROVISIONING_INITIAL_SNAPSHOT": "initial snapshot in progress…",
-    "ONLINE_TRIGGERED_UPDATE": "snapshot update running…",
+    "ONLINE_TRIGGERED_UPDATE": "triggered update running…",
     "ONLINE_CONTINUOUS_UPDATE": "continuous update running…",
     "ONLINE_PIPELINE_FAILED": "pipeline error — retrying…",
     "OFFLINE": "pipeline offline — waiting…",
@@ -30,6 +30,29 @@ _SYNC_STATE_LABELS = {
 
 class LakebaseServeTarget:
     """``managed_synced`` (Lakeflow) or ``app_managed`` (COPY + swap) projection."""
+
+    @staticmethod
+    def merges_pivot(store: Any) -> bool:
+        """True when *store* syncs incrementally, so the pivot must be MERGEd.
+
+        A ``triggered`` Lakeflow synced table applies the pivot's change feed;
+        a CTAS would put every row in it.
+        """
+        from back.core.graphdb.lakebase.Base import SYNC_TABLE_TRIGGERED
+
+        return bool(getattr(store, "is_synced", False)) and (
+            getattr(store, "sync_table_mode", "") == SYNC_TABLE_TRIGGERED
+        )
+
+    @staticmethod
+    def refresh_plan(ctx: ServeContext) -> Dict[str, Any]:
+        """What the next Refresh serve would sync, for its refresh-choice dialog."""
+        from back.core.graphdb.lakebase.SyncRefresh import SyncRefresh
+
+        if not LakebaseServeTarget.merges_pivot(ctx.store):
+            return {"incremental": False}
+        summary = SyncRefresh(ctx.client, ctx.served_fqn).last_serve_summary()
+        return {"incremental": True, **summary}
 
     def serve(self, ctx: ServeContext) -> Dict[str, Any]:
         store = ctx.store
@@ -100,10 +123,12 @@ class LakebaseServeTarget:
             label = _SYNC_STATE_LABELS.get(state, state.lower().replace("_", " "))
             ctx.report(55, f"Lakebase sync — {label}")
 
-        ctx.report(50, "Syncing the served graph from Delta (Lakeflow)…")
+        full_refresh, how = self._refresh_kind(ctx)
+        ctx.report(50, f"Syncing the served graph from Delta (Lakeflow, {how})…")
         mgr.trigger_and_wait(
             actual_uc,
             timeout_s=store.sync_timeout_s,
+            full_refresh=full_refresh,
             cancel_check=ctx.cancel_check,
             on_state_change=_on_state,
         )
@@ -112,6 +137,23 @@ class LakebaseServeTarget:
         override = actual_uc.split(".")[-1] if actual_uc != synced_uc else ""
         store.ensure_served_views(ctx.graph_name, synced_phy_override=override)
         ctx.stats["triple_count"] = self._count_rows(ctx)
+
+    @staticmethod
+    def _refresh_kind(ctx: ServeContext) -> tuple[bool, str]:
+        """``(full_refresh, label)`` of this Serve's Lakeflow refresh.
+
+        Snapshot tables always recopy. Triggered tables follow the Serve's
+        ``sync_refresh`` choice and the counts of the MERGE that just ran.
+        """
+        from back.core.graphdb.lakebase.SyncRefresh import SyncRefresh
+
+        if not LakebaseServeTarget.merges_pivot(ctx.store):
+            return True, "snapshot"
+        refresh = SyncRefresh(ctx.client, ctx.served_fqn, ctx.overrides.get("sync_refresh"))
+        refresh.load_changes()
+        ctx.stats["sync_refresh"] = refresh.as_stats()
+        logger.info("Lakeflow refresh of %s: %s", ctx.served_fqn, refresh.label)
+        return refresh.full_refresh, refresh.label
 
     # -- app_managed -------------------------------------------------------
     def _serve_app_managed(self, ctx: ServeContext) -> None:

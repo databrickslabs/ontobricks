@@ -68,6 +68,45 @@ class ServePipeline:
 
     def run(self) -> Dict[str, Any]:
         """Serve the version; returns a small result dict. Raises on failure."""
+        ctx, builder = self._context()
+        ctx.check_cancelled()
+
+        if self._backend == "lakehouse":
+            return self._serve_in_place(ctx, builder)
+
+        target = _EXTERNAL_TARGETS[self._backend]()
+        ctx.store = self._serve_store()
+        ctx.report(5, "Preparing the served pivot on the Lakehouse…", step=STEP_PIVOT)
+        ctx.served_fqn = builder.materialize_served(merge=target.merges_pivot(ctx.store))
+        ctx.check_cancelled()
+
+        result = target.serve(ctx)
+        steps, duration_s = ctx.finalize_steps("completed")
+        ctx.report(100, "Serve complete")
+        return {
+            "backend": self._backend,
+            "graph_name": ctx.graph_name,
+            "duration_s": duration_s,
+            "steps": steps,
+            **ctx.stats,
+            **result,
+        }
+
+    def refresh_plan(self) -> Dict[str, Any]:
+        """What a Refresh serve would sync, without writing anything.
+
+        ``incremental`` is False unless the target is a ``triggered`` Lakebase
+        synced table; then the previous Serve's MERGE counts are included.
+        """
+        if self._backend != "lakebase":
+            return {"incremental": False}
+        ctx, builder = self._context()
+        ctx.store = self._serve_store()
+        ctx.served_fqn = builder.served_table_fqn()
+        return LakebaseServeTarget.refresh_plan(ctx)
+
+    def _context(self) -> tuple[ServeContext, Any]:
+        """Validate the request and build the shared context and Delta builder."""
         from back.core.graphdb.GraphDBFactory import GraphDBFactory
         from back.core.helpers import effective_graph_name
 
@@ -95,34 +134,21 @@ class ServePipeline:
             cancel_check=self._cancel_check,
             business_rules=self._business_rules,
         )
-        ctx.check_cancelled()
+        return ctx, builder
 
-        if self._backend == "lakehouse":
-            return self._serve_in_place(ctx, builder)
+    def _serve_store(self) -> Any:
+        """The Lakebase / Neo4j store the pivot is projected to."""
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
 
-        ctx.report(5, "Preparing the served pivot on the Lakehouse…", step=STEP_PIVOT)
-        ctx.served_fqn = builder.materialize_served()
-        ctx.check_cancelled()
-
-        ctx.store = self._store or GraphDBFactory().get_serve_store(
+        store = self._store or GraphDBFactory().get_serve_store(
             self._domain, self._settings
         )
-        if ctx.store is None:
+        if store is None:
             raise InfrastructureError(
                 f"Could not open the {self._backend} serve store — check "
                 "Settings → Back end and the Serve overrides"
             )
-        result = _EXTERNAL_TARGETS[self._backend]().serve(ctx)
-        steps, duration_s = ctx.finalize_steps("completed")
-        ctx.report(100, "Serve complete")
-        return {
-            "backend": self._backend,
-            "graph_name": ctx.graph_name,
-            "duration_s": duration_s,
-            "steps": steps,
-            **ctx.stats,
-            **result,
-        }
+        return store
 
     def _serve_in_place(self, ctx: ServeContext, builder: Any) -> Dict[str, Any]:
         """The Lakehouse graph is already the served graph: verify and refresh."""

@@ -1,4 +1,4 @@
-"""Settings → Lakebase Bulk loading: Managed sync default, Snapshot-only schedule."""
+"""Settings → Lakebase Bulk loading defaults and the incremental Refresh serve choice."""
 
 from pathlib import Path
 import re
@@ -37,14 +37,13 @@ def test_bulk_loading_copy_recommends_managed_sync() -> None:
     assert "(default)" not in pane
 
 
-def test_schedule_is_snapshot_only() -> None:
+def test_schedule_offers_snapshot_and_incremental() -> None:
     block = _schedule_select_html()
-    assert 'value="snapshot"' in block
-    assert 'value="triggered"' not in block
+    assert 'value="snapshot" selected' in block
+    assert 'value="triggered"' in block
     assert 'value="continuous"' not in block
     html = SETTINGS_TEMPLATE.read_text(encoding="utf-8")
     assert "Change Data Feed" in html
-    assert "R2RML view" in html
 
 
 def test_apply_from_config_proposes_managed_sync_when_unset() -> None:
@@ -57,8 +56,35 @@ def test_apply_from_config_proposes_managed_sync_when_unset() -> None:
         "(o.sync_mode === 'managed_synced') ? 'managed_synced' : 'app_managed'"
         not in js
     )
-    assert "if (stEl) stEl.value = 'snapshot';" in js
-    assert "o.sync_table_mode = 'snapshot';" in js
+    assert (
+        "if (stEl) stEl.value = (o.sync_table_mode === 'triggered') "
+        "? 'triggered' : 'snapshot';"
+    ) in js
+    assert (
+        "o.sync_table_mode = (stEl.value === 'triggered') ? 'triggered' : 'snapshot';"
+    ) in js
+
+
+def test_refresh_serve_asks_how_an_incremental_sync_refreshes() -> None:
+    js = (SETTINGS_JS.parents[2] / "domain" / "js" / "domain-serve.js").read_text(
+        encoding="utf-8"
+    )
+    assert "reviewUrl('serve-refresh-plan')" in js
+    assert "body: JSON.stringify({ sync_refresh: syncRefresh })" in js
+    html = (
+        REPO_ROOT / "src/front/templates/partials/domain/_domain_serve.html"
+    ).read_text(encoding="utf-8")
+    for choice in ("auto", "incremental", "full"):
+        assert f'name="serveRefreshChoice"\n                           id="serveRefresh{choice.title()}" value="{choice}"' in html
+
+
+def test_refresh_serve_button_is_busy_while_the_plan_loads() -> None:
+    js = (SETTINGS_JS.parents[2] / "domain" / "js" / "domain-serve.js").read_text(
+        encoding="utf-8"
+    )
+    body = js[js.index("async function refreshServe()") :]
+    assert body.index("setRefreshBusy(btn, true)") < body.index("await loadRefreshPlan()")
+    assert body.index("await loadRefreshPlan()") < body.index("setRefreshBusy(btn, false)")
 
 
 def test_lakebase_loading_banner_has_no_alert_background_or_border() -> None:

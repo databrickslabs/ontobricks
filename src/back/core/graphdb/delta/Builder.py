@@ -85,11 +85,12 @@ class Builder(GraphBuilder):
 
         return _table_naming.served_table_fqn(self._domain, self._settings)
 
-    def materialize_served(self) -> str:
-        """Rebuild the ``…_served`` pivot from this context's mapped data only.
+    def materialize_served(self, *, merge: bool = False) -> str:
+        """Refresh the ``…_served`` pivot from this context's mapped data only.
 
         Overrides and virtual entities' attributes/relations are not copied
-        (see :func:`materialize.build_served_ctas_sql`).
+        (see :func:`materialize.build_served_ctas_sql`). ``merge=True`` updates
+        the pivot in place for an incremental Lakeflow sync.
 
         Returns the pivot FQN. Raises ``ValidationError`` when the relation
         names cannot be resolved (no Unity Catalog target configured).
@@ -104,7 +105,7 @@ class Builder(GraphBuilder):
                 "Cannot resolve the Lakehouse graph relations — configure the "
                 "Unity Catalog target first"
             )
-        materialize_served(self._get_client(), data, served)
+        materialize_served(self._get_client(), data, served, merge=merge)
         return served
 
     def clear_overrides(self) -> None:

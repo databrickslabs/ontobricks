@@ -236,3 +236,45 @@ async def test_serve_refresh_and_reopen_drop_flag_are_forwarded():
         )
     refresh.assert_called_once()
     assert reopen.call_args.kwargs["drop_served"] is True
+
+
+async def test_serve_refresh_forwards_the_refresh_choice():
+    with (
+        patch.object(_helpers.SettingsService, "resolve_domain_role", return_value="admin"),
+        patch.object(
+            _review.ReviewService, "refresh_serve", return_value={"success": True}
+        ) as refresh,
+    ):
+        await _review.serve_refresh(
+            "acme", "2", _request({"sync_refresh": "incremental"}),
+            session_mgr=MagicMock(), settings=MagicMock(),
+        )
+    assert refresh.call_args.kwargs["sync_refresh"] == "incremental"
+
+
+async def test_serve_refresh_accepts_an_empty_body():
+    req = _request()
+    req.json = AsyncMock(side_effect=ValueError("Expecting value"))
+    with (
+        patch.object(_helpers.SettingsService, "resolve_domain_role", return_value="admin"),
+        patch.object(
+            _review.ReviewService, "refresh_serve", return_value={"success": True}
+        ) as refresh,
+    ):
+        await _review.serve_refresh("acme", "2", req, session_mgr=MagicMock(), settings=MagicMock())
+    assert refresh.call_args.kwargs["sync_refresh"] is None
+
+
+async def test_serve_refresh_plan_delegates_with_the_caller_roles():
+    with (
+        patch.object(_helpers.SettingsService, "resolve_domain_role", return_value="builder"),
+        patch.object(
+            _review.ReviewService, "serve_refresh_plan",
+            return_value={"success": True, "incremental": False},
+        ) as plan,
+    ):
+        out = await _review.serve_refresh_plan(
+            "acme", "2", _request(), session_mgr=MagicMock(), settings=MagicMock()
+        )
+    assert out["incremental"] is False
+    assert plan.call_args.kwargs["user_domain_role"] == "builder"
