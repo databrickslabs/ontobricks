@@ -731,4 +731,61 @@ Modified files:
 Tests:
 - `uv run --frozen pytest -q tests/units/core/test_synced_table_manager.py tests/units/front/test_adjacency_refresh_ui.py` -> 45 passed.
 
+## Playground Ontology Viewer — add "Edit in Studio" button
+
+Context: Users inspecting the ontology model in the Playground (Explorer, Query, Intelligence) Ontology Viewer modal could not jump directly to Ontology Studio to edit it. Added a primary "Edit in Studio" button (`/ontology/`) gated by `data-requires="editor"` and `.ontology-edit-btn` so it only appears when the user has write access on an editable Draft version.
+
+Changes:
+1. `src/front/static/query/js/query-ontology-viewer.js`: added `#ontologyViewerEditBtn` (`href="/ontology/?section=map"`, `class="btn btn-sm btn-primary d-none"`) in the Ontology Viewer modal header and toggled visibility in `open()` via `_canEditOntology()` (checks `role-viewer`, `read-only-version`, `read-only-locked`, and `OB.permissions.hasDomainRole('editor')`, avoiding `permissions.css`'s `cursor: auto !important` override on `[data-requires="editor"]`).
+2. `tests/units/front/test_adjacency_refresh_ui.py`: added `TestOntologyViewerEditLink` verifying the link and its write-access gates.
+
+Modified files:
+- `src/front/static/query/js/query-ontology-viewer.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py` -> 13 passed.
+
+## Explorer — switch icon from `bi-share` to `bi-compass`
+
+Context: Explorer shared the `bi-share` icon with Mapping. Switched Explorer to `bi-compass` across the menu config, Graph Explorer page header, Sigma canvas empty state, and Help Center.
+
+Changes:
+1. `src/front/config/menu_config.json`: updated `sigmagraph` (`Explorer`) icon from `bi-share` to `bi-compass`.
+2. `src/front/templates/partials/dtwin/_query_sigmagraph.html`: updated Graph Explorer header icon to `bi-compass`.
+3. `src/front/static/query/js/query-sigmagraph.js`: updated Graph Viewer empty-state icon to `bi-compass`.
+4. `src/front/templates/partials/layout/help_modal.html`: updated Help Center Explorer feature icon to `bi-compass`.
+5. `tests/units/front/test_help_center_menu_sync.py`: updated Explorer icon consistency tests for `bi-compass`.
+
+Modified files:
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/dtwin/_query_sigmagraph.html`
+- `src/front/static/query/js/query-sigmagraph.js`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py` -> passed.
+
+## Publication Workflow — hide Configure (Business rules) on published versions
+
+Context: On `/domain/?section=review&tab=workflow`, the Serve card's "Configure" button for business rules was still shown on `PUBLISHED` versions because `ServePublication.detail_fields()` did not gate `can_edit_serve_rules` on `status != STATUS_PUBLISHED`.
+
+Changes:
+1. `src/back/objects/registry/collab/ServePublication.py`: gated `can_edit_serve_rules` on `status != STATUS_PUBLISHED`.
+2. `tests/units/registry/test_serve_publication.py`: updated `test_detail_fields_exposes_available_business_rules` to assert `can_edit_serve_rules` is `False` for `PUBLISHED` and `True` for `DRAFT`.
+
+Modified files:
+- `src/back/objects/registry/collab/ServePublication.py`
+- `tests/units/registry/test_serve_publication.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/registry/test_serve_publication.py` -> passed.
+
+
+
+
 

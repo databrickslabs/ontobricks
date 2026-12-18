@@ -535,7 +535,12 @@ class TestServeBusinessRulesPublication:
         ]
         assert "owlrl_available" in fields["available_business_rules"]
         assert fields["available_business_rules"]["object_properties_count"] == 0
-        assert fields["can_edit_serve_rules"] is True
+        assert fields["can_edit_serve_rules"] is False
+
+        draft_fields = _sp.ServePublication.detail_fields(
+            {"graph_backend": "lakebase"}, "DRAFT", "acme", "2", True, data=data
+        )
+        assert draft_fields["can_edit_serve_rules"] is True
 
     def test_detail_fields_overlays_unsaved_draft_rules_and_legacy_swrl_key(self):
         legacy_data = {"ontology": {"swrl_rules": [{"name": "LegacyRule", "description": ""}]}}
