@@ -160,3 +160,32 @@ def test_truncated_detection_is_a_clear_user_facing_failure():
     assert report["stage_reached"] == "detect"
     assert report["stages"]["detect"]["truncated_calls"] == 1  # never retried
     assert "selection too large" in report["user_message"]
+
+
+@pytest.mark.parametrize(
+    "name", ["wide_table_164", "wide_table_360", "wide_table_450", "many_tables_100x18"]
+)
+def test_fake_endpoint_grounds_attributes_and_covers_every_source_column(name):
+    # Offline acceptance (#173 c): table-grounded candidates carry platform-
+    # resolved source columns, and the attributes stage accounts for EVERY
+    # one (mapped or explicitly skipped) — completeness is platform-owned.
+    report = _run(name, stress.FakeEndpoint())
+    assert report["success"] is True, report
+    detect = report["stages"]["detect"]
+    assert detect["grounded_candidates"] == detect["items"] > 0
+    assert detect["source_columns_total"] > 0
+    coverage = report["stages"]["attributes"]["coverage"]
+    assert coverage["grounded_entities"] == detect["grounded_candidates"]
+    assert coverage["source_columns_total"] == detect["source_columns_total"]
+    assert coverage["covered"] + coverage["skipped"] == coverage["source_columns_total"]
+    assert coverage["covered"] > 0
+
+
+def test_fake_endpoint_doc_only_attributes_stay_description_inferred():
+    # No tables → no source columns → the paged description-inferred path is
+    # preserved (no coverage block), exactly as before #173 c.
+    report = _run("doc_only_large", stress.FakeEndpoint())
+    assert report["success"] is True
+    assert report["stages"]["detect"]["grounded_candidates"] == 0
+    assert report["stages"]["attributes"]["coverage"] == {}
+    assert report["stages"]["attributes"]["items"] > 0

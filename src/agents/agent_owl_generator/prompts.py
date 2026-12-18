@@ -79,6 +79,25 @@ COMPLETE candidates (keep descriptions and evidence excerpts short) and set
 page. Never cut a candidate mid-record. Set "has_more": false on the last
 page. Do not re-emit candidates you already returned."""
 
+# Source-grounded attributes (issue #173 c): the model names each candidate's
+# source table(s) and optional column-name prefixes; the platform resolves the
+# actual columns from the selected metadata. Bounded output — never a column
+# list, so a 450-column table cannot overflow the completion.
+_SOURCE_GROUNDING_RULE = """\
+# SOURCE GROUNDING (CRITICAL FOR THE NEXT STAGE)
+For every candidate grounded in one or more tables, set "source_tables" to the
+FULL table name(s) (catalog.schema.table) it comes from. A later stage maps
+that entity's real columns to attributes, so this is how it knows which
+columns belong to the entity.
+• When a wide table holds SEVERAL entities (customer_*, order_*, invoice_*, …),
+  also set "column_prefixes" to the column-name prefixes that identify THIS
+  entity's columns (e.g. ["customer"] for customer_id, customer_name, …). Only
+  columns starting with one of those prefixes are attached to the entity.
+• When the whole table describes ONE entity, omit "column_prefixes" (all its
+  columns are attached).
+• A candidate grounded only in a document (no table) has "source_tables": [].
+Never list column names yourself — name the tables and prefixes only."""
+
 
 def _anchor_lines(existing_anchors: Sequence[GenerateEntity]) -> str:
     lines = []
@@ -145,6 +164,8 @@ description prose.
 
 {_LARGE_SOURCES_RULE}
 
+{_SOURCE_GROUNDING_RULE}
+
 {_DETECTION_PAGINATION_RULE}
 
 # OUTPUT (JSON ONLY — NO PROSE, NO CODE FENCES)
@@ -158,7 +179,9 @@ Return a single JSON object:
     "description": "Company that ships an Order to a Customer.",
     "type_hint": "class",
     "evidence": [{{"source": "spec.pdf", "excerpt": "Order ships via Carrier."}}],
-    "alternate_labels": ["Shipper", "Freight Company"]}}
+    "alternate_labels": ["Shipper", "Freight Company"],
+    "source_tables": ["main.sales.shipment"],
+    "column_prefixes": ["carrier"]}}
 ], "has_more": false}}
 Prefer 8–25 candidates for a typical domain; hard cap 40. Ground every
 candidate in the metadata or a ready document. If nothing new is grounded
@@ -229,13 +252,17 @@ def build_detection_user_prompt(
 # ---------------------------------------------------------------------------
 
 
-def _entity_catalog(draft: GenerateDraft) -> str:
+def _entity_catalog(
+    draft: GenerateDraft, entities: Optional[Sequence[GenerateEntity]] = None
+) -> str:
     """The closed, id-addressed entity set completion may reference.
 
     Only locked anchors and *included* candidates appear — excluded
     candidates are deliberately absent (they are outside the closure and any
     reference to them is rejected). Alternate labels are surfaced as lexical
-    evidence for naming heuristics.
+    evidence for naming heuristics. ``entities`` overrides the set (used by
+    the source-grounded attribute path to show only the entities that still
+    need description-inferred attributes).
 
     **Bare-id rendering (live-bug fix).** The id is rendered as a plain
     ``id: <value>`` field, never bracketed (``[<value>]``) or quoted. A
@@ -249,7 +276,12 @@ def _entity_catalog(draft: GenerateDraft) -> str:
     mistake for part of the id value itself.
     """
     lines = []
-    for entity in (*draft.existing_anchors, *draft.candidate_entities):
+    pool = (
+        entities
+        if entities is not None
+        else (*draft.existing_anchors, *draft.candidate_entities)
+    )
+    for entity in pool:
         if not entity.included:
             continue
         alt = ", ".join(entity.alternate_labels)
@@ -424,14 +456,30 @@ closed set of entities.
 ], "has_more": false}}"""
 
 
+# Prior substage results are shown to later substages as context. Past this
+# many items the full dict is replaced by a count summary (issue #173 review):
+# embedding e.g. 449 attributes verbatim pushed the axioms input to ~67k chars.
+# The closed entity set already carries every id; the prior items only need to
+# be restated when few enough to fit comfortably.
+_PRIOR_RESULTS_MAX_ITEMS = 60
+
+
 def _prior_results_block(draft: GenerateDraft, substages: Sequence[str]) -> str:
     lines = []
     for substage in substages:
         checkpoint = draft.completion_checkpoints.get(substage) or {}
-        if checkpoint.get("status") == "done" and checkpoint.get("result"):
+        result = checkpoint.get("result")
+        if checkpoint.get("status") != "done" or not result:
+            continue
+        items = result.get(substage) if isinstance(result, dict) else None
+        if isinstance(items, list) and len(items) > _PRIOR_RESULTS_MAX_ITEMS:
             lines.append(
-                f"Already computed {substage}: {checkpoint['result']}"
+                f"Already computed {substage}: {len(items)} items (summary only "
+                "— too many to list; reference the closed entity set, do not "
+                "restate them)."
             )
+        else:
+            lines.append(f"Already computed {substage}: {result}")
     return "\n".join(lines)
 
 
@@ -473,14 +521,98 @@ def build_relations_user_prompt(
     )
 
 
-def build_attributes_user_prompt(draft: GenerateDraft) -> str:
+def build_attributes_user_prompt(
+    draft: GenerateDraft, entities: Optional[Sequence[GenerateEntity]] = None
+) -> str:
     prior = _prior_results_block(draft, ("relations",))
     prior_section = f"\n{prior}\n" if prior else "\n"
     return (
         "Closed entity set (reference ONLY these ids):\n"
-        f"{_entity_catalog(draft)}\n"
+        f"{_entity_catalog(draft, entities)}\n"
         f"{prior_section}"
         "\nNow infer and provide the attributes."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage 3 — source-grounded attributes (issue #173 c)
+# ---------------------------------------------------------------------------
+#
+# One entity, one chunk of its platform-resolved source columns per call. The
+# model maps each column to a datatype attribute or explicitly skips it; the
+# platform injects the entity id and checks full column coverage afterwards.
+# Input and output are both bounded by the chunk size, so a 450-column table
+# never overflows a single completion.
+
+_GROUNDED_ATTRIBUTES_RULES = """\
+# COLUMN MAPPING (CRITICAL)
+You are given ONE entity and a slice of its real source columns. For EVERY
+column in the slice, do exactly one of:
+• Map it to a datatype attribute: emit {"label", "datatype", "source_column"}
+  where "source_column" is the column name EXACTLY as shown. Derive the
+  attribute label from the column (lowerCamelCase, drop the entity prefix),
+  and the xsd datatype from the column type (string→xsd:string, int/bigint→
+  xsd:integer, decimal/double/float→xsd:decimal, date→xsd:date, timestamp→
+  xsd:dateTime, boolean→xsd:boolean).
+• OR explicitly skip it: emit {"column", "reason"} in "skipped_columns".
+  Skip surrogate keys, audit columns (created_at/updated_at/…), and foreign
+  keys already carried by a relation — give a short reason.
+Every column in the slice MUST appear exactly once, as an attribute's
+"source_column" or as a skipped "column". Never invent an attribute without a
+source column, never reference a column that is not in the slice, and never
+re-emit an attribute already listed under ACCEPTED ATTRIBUTES."""
+
+
+def build_grounded_attributes_system_prompt() -> str:
+    return f"""\
+You are an ontology engineer mapping ONE entity's real source columns to
+DATATYPE ATTRIBUTES. The entity id is fixed — every attribute you emit belongs
+to it (the platform sets the domain; do not emit a domain field).
+
+{_NAMING_RULES}
+• Each attribute has an xsd datatype (xsd:string, xsd:integer, xsd:date, …).
+
+{_GROUNDED_ATTRIBUTES_RULES}
+
+# OUTPUT (JSON ONLY — NO PROSE, NO CODE FENCES)
+{{"attributes": [
+  {{"label": "orderDate", "datatype": "xsd:date",
+    "source_column": "order_start_date", "evidence": "short justification"}}
+],
+"skipped_columns": [
+  {{"column": "order_id", "reason": "surrogate key"}}
+]}}"""
+
+
+def _grounded_column_lines(columns: Sequence[dict]) -> str:
+    return "\n".join(
+        f"- column: {c.get('column')} | type: {c.get('type') or 'string'}"
+        + (f" | comment: {c['comment']}" if c.get("comment") else "")
+        for c in columns
+    )
+
+
+def build_grounded_attributes_user_prompt(
+    entity: GenerateEntity,
+    columns: Sequence[dict],
+    accepted_labels: Sequence[str] = (),
+) -> str:
+    """One bounded attribute call: the entity, its column slice, and the
+    attribute labels already accepted for it (so chunks never repeat)."""
+    accepted = (
+        "ACCEPTED ATTRIBUTES (do NOT re-emit any of them):\n"
+        + "\n".join(f"  - {label}" for label in accepted_labels)
+        + "\n\n"
+        if accepted_labels
+        else ""
+    )
+    desc = f"\n  description: {entity.description}" if entity.description else ""
+    return (
+        f"Entity:\n- id: {entity.id}\n  label: {entity.canonical_label}{desc}\n\n"
+        f"{accepted}"
+        f"SOURCE COLUMNS ({len(columns)} — map or skip EVERY one):\n"
+        f"{_grounded_column_lines(columns)}\n\n"
+        "Now map these columns to attributes (or skip them)."
     )
 
 
