@@ -201,8 +201,8 @@ class PermissionService:
             return None
 
         try:
-            client = DatabricksClient(host=host, token=user_token)
-            return client.get_current_user_groups()
+            client = DatabricksClient(host=host, token=user_token, on_behalf_of=True)
+            return client.get_current_user_groups(raise_on_error=True)
         except Exception as e:
             logger.debug("SCIM /Me group lookup failed: %s", e)
             return None
