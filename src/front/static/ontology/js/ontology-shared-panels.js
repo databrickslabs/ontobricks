@@ -531,8 +531,8 @@ function _renderOntologyOverviewBody(body) {
                     <span class="small fw-semibold"><i class="bi bi-box-arrow-up-right me-1 text-primary"></i>Used by other contexts</span>
                     <span class="badge text-bg-light border" data-role="incoming-count">…</span>
                 </div>
-                <div data-role="incoming-list" class="small text-muted">
-                    <span class="spinner-border spinner-border-sm me-1"></span>Checking cross-context usages…
+                <div data-role="incoming-list">
+                    <span class="small text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Checking cross-context usages…</span>
                 </div>
             </section>
 

@@ -136,6 +136,7 @@ class TestStudioOverviewPlaygroundShortcuts:
         assert 'href="/dtwin/?section=sigmagraph"' in js
         assert 'href="/dtwin/?section=graphql"' in js
         assert 'href="/dtwin/?section=chat"' in js
+        assert '<div data-role="incoming-list">' in js
 
 
 

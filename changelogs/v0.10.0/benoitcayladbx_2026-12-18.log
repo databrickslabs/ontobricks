@@ -801,6 +801,23 @@ Modified files:
 Tests:
 - `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py` -> 14 passed.
 
+## Ontology Studio — match font size in "Used by other contexts" list
+
+Context: In the Ontology Studio right-hand Overview pane, the `[data-role="incoming-list"]` container carried `class="small text-muted"` while its child `.list-group-item` / empty-state `<p>` also carried `small`, compounding `0.875em` twice and making "Used by other contexts" smaller than "Dependencies (Virtual entities)".
+
+Changes:
+1. `src/front/static/ontology/js/ontology-shared-panels.js`: removed `small text-muted` from `<div data-role="incoming-list">` (kept it only on the loading `<span>`).
+2. `tests/units/front/test_adjacency_refresh_ui.py`: asserted `<div data-role="incoming-list">` has no outer `small` class.
+
+Modified files:
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py` -> 14 passed.
+
+
 ## Prepare page — Simplify View / Delta table status card to prepared state only
 
 Context: On the Prepare page, the View status / Delta table status card showed verbose existence, triple count ("Data loaded · triple count not available"), and view-mode explanatory copy instead of clearly indicating whether the graph is prepared or not.
