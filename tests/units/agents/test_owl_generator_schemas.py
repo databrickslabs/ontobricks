@@ -17,7 +17,6 @@ import pytest
 from back.objects.ontology.generate.GenerateDraft import (
     GenerateEntity,
     ORIGIN_DETECTED,
-    ORIGIN_MANUAL,
     TYPE_CLASS,
 )
 from agents.agent_owl_generator import schemas
@@ -884,3 +883,82 @@ class TestTrailingHasMoreQuirk:
         payload = json.dumps({"candidate_entities": inner, "has_more": False})
         with pytest.raises(schemas.SchemaValidationError):
             schemas.parse_detection_page(payload)
+
+
+class TestSwallowedSiblingRecovery:
+    """Issue #173 live wide_table_360: the FM bridge double-encodes a list field
+    and swallows ANY trailing sibling key (not only has_more). The page object
+    is reconstructed and the siblings promoted; arbitrary prose is rejected."""
+
+    def test_grounded_attributes_swallowing_skipped_columns_decodes(self):
+        inner = (
+            '[{"label": "name", "datatype": "xsd:string", '
+            '"source_column": "customer_name", "evidence": null}], '
+            '"skipped_columns": [{"column": "customer_id", "reason": "key"}]}'
+        )
+        page = schemas.parse_grounded_attributes_payload(json.dumps({"attributes": inner}))
+        assert [a["label"] for a in page["attributes"]] == ["name"]
+        assert [s["column"] for s in page["skipped_columns"]] == ["customer_id"]
+
+    def test_grounded_attributes_swallowing_skipped_columns_without_closing_brace(self):
+        inner = (
+            '[{"label": "name", "datatype": "xsd:string", '
+            '"source_column": "customer_name", "evidence": null}], '
+            '"skipped_columns": [{"column": "customer_id", "reason": "key"}]'
+        )
+        page = schemas.parse_grounded_attributes_payload(json.dumps({"attributes": inner}))
+        assert [a["label"] for a in page["attributes"]] == ["name"]
+        assert [s["column"] for s in page["skipped_columns"]] == ["customer_id"]
+
+    def test_legacy_attributes_swallowing_has_more_promotes_the_flag(self):
+        inner = (
+            '[{"label": "name", "domain": "cand-1", "datatype": "xsd:string", '
+            '"evidence": null}], "has_more": true}'
+        )
+        page = schemas.parse_attributes_payload(json.dumps({"attributes": inner}))
+        assert [a["label"] for a in page["attributes"]] == ["name"]
+        assert page["has_more"] is True  # promoted, not lost
+
+    def test_relations_swallowing_has_more_promotes_the_flag(self):
+        inner = (
+            '[{"label": "places", "domain": "A", "range": "B", "evidence": null}], '
+            '"has_more": true}'
+        )
+        page = schemas.parse_relations_payload(json.dumps({"relations": inner}))
+        assert [r["label"] for r in page["relations"]] == ["places"]
+        assert page["has_more"] is True
+
+    def test_attributes_swallowing_arbitrary_prose_is_rejected(self):
+        inner = (
+            '[{"label": "name", "domain": "cand-1", "datatype": "xsd:string"}] '
+            "trailing prose"
+        )
+        with pytest.raises(schemas.SchemaValidationError):
+            schemas.parse_attributes_payload(json.dumps({"attributes": inner}))
+
+    def test_bare_double_encoded_array_still_decodes(self):
+        attrs = [
+            {"label": "name", "domain": "cand-1", "datatype": "xsd:string", "evidence": None}
+        ]
+        payload = json.dumps({"attributes": json.dumps(attrs), "has_more": False})
+        page = schemas.parse_attributes_payload(payload)
+        assert [a["label"] for a in page["attributes"]] == ["name"]
+        assert page["has_more"] is False
+
+    def test_existing_page_key_wins_over_swallowed_sibling(self):
+        inner = (
+            '[{"label": "name", "domain": "cand-1", "datatype": "xsd:string", '
+            '"evidence": null}], "has_more": true}'
+        )
+        page = schemas.parse_attributes_payload(
+            json.dumps({"attributes": inner, "has_more": False})
+        )
+        assert page["has_more"] is False  # existing page key is never overwritten
+
+    def test_object_valued_sibling_without_page_brace_is_recovered(self):
+        inner = (
+            '[{"label": "name", "domain": "cand-1", "datatype": "xsd:string", '
+            '"evidence": null}], "meta": {"x": 1}'
+        )
+        page = schemas.parse_attributes_payload(json.dumps({"attributes": inner}))
+        assert [a["label"] for a in page["attributes"]] == ["name"]

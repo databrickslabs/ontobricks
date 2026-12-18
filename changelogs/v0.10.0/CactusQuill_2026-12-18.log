@@ -1,0 +1,52 @@
+================================================================================
+## Generalize double-encoded sibling recovery for Stage-3 completion (#173)
+================================================================================
+
+Context: benoitcayladbx's live MLflow eval (runs:/0833e33fe4d546008f00ac14ae95b697)
+showed wide_table_164 PASS but wide_table_360 FAIL at attributes: the FM Claude
+json_schema bridge double-encodes the `attributes` array AND swallows its
+trailing sibling keys (e.g. `,"skipped_columns": [...]}`), so `_require_list`
+rejected it. The earlier has_more-only tail fix (3a30c9b1) did not cover other
+siblings. This generalizes the recovery to any swallowed sibling key while
+keeping reject-only for arbitrary trailing prose.
+
+Changes:
+
+1. src/agents/agent_owl_generator/schemas.py
+   New `_recover_swallowed_page`: a stringified array that swallowed trailing
+   sibling keys is the page object minus its opening `{"<key>":` — wrapping it
+   back recovers the array AND promotes the siblings (has_more / skipped_columns)
+   into the page (never overwriting an existing key). Only attempted for a
+   stringified array; content that does not form a valid page object is still
+   rejected. `_require_list` tries this first for string fields, so relations /
+   attributes / axioms / grounded attributes all benefit, and a swallowed
+   has_more flag is now promoted (not lost) for the paged substages.
+
+2. tests/units/agents/test_owl_generator_schemas.py
+   TestSwallowedSiblingRecovery: grounded attributes swallowing skipped_columns
+   (with and without the closing brace), legacy attributes/relations swallowing
+   has_more (flag promoted), arbitrary trailing prose rejected, bare
+   double-encoded array still decodes, an existing page key wins over a
+   swallowed sibling, and an object-valued sibling without a page brace is
+   recovered. Removed a pre-existing unused import.
+
+Simplification review (general-purpose fallback; Code Simplifier's model is
+unavailable): removed the now-dead list fallback in _require_list (recovery
+subsumes the bare-array case; the has_more-tail regex stays for
+parse_detection_page), and hardened the trailing-brace handling to try the
+fragment as-is then with one brace removed (covers object-valued siblings).
+
+Modified files:
+- src/agents/agent_owl_generator/schemas.py
+- tests/units/agents/test_owl_generator_schemas.py
+
+Tests:
+- pytest tests/units/agents/test_owl_generator_schemas.py → 82 passed
+- Full blast radius (agents + draft + workflow + routes + frontend + eval +
+  contract) → 590 passed
+- large_schema_stress.py --fake → 5/5 PASS, 0 truncations
+
+Still open (maintainer-owned): re-run the live FM stress until wide_table_360
+and wide_table_450 pass and paste the run URI. The non-deterministic relations
+16-page-budget overrun (989 relations on one live run) is a separate model
+behaviour, not addressed by this parsing fix.

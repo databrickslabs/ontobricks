@@ -574,6 +574,43 @@ def _dict_to_list(obj: Dict[str, Any], key: str, data: Dict[str, Any]) -> Any:
     return obj
 
 
+def _recover_swallowed_page(
+    raw: str, key: str, data: Dict[str, Any]
+) -> Optional[List[Dict[str, Any]]]:
+    """Recover a stringified array that swallowed its trailing sibling keys.
+
+    Databricks FM Claude's ``json_schema`` bridge sometimes double-encodes a
+    list field AND folds the following sibling keys into the same string, e.g.
+    ``'[...], "skipped_columns": [...]}'`` or ``'[...], "has_more": false}'``
+    (issue #173 live ``wide_table_360``). The string is the page object minus
+    its opening ``{"<key>":`` — so wrapping it back recovers both the array and
+    its siblings, which are promoted into *data* (never overwriting an existing
+    key). Only attempted for a stringified array; content that does not form a
+    valid page object is left for the caller to reject (reject-only preserved).
+    """
+    stripped = _strip_fences(raw).strip()
+    if not stripped.startswith("["):
+        return None
+    # The swallowed fragment may already carry the page's closing brace, or
+    # end with an object-valued sibling's own brace — try the fragment as-is
+    # first, then with one trailing brace removed; the first valid page wins.
+    candidates = [stripped]
+    if stripped.endswith("}"):
+        candidates.append(stripped[:-1])
+    for body in candidates:
+        try:
+            obj = json.loads("{" + json.dumps(key) + ":" + body + "}")
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(obj, dict) or not isinstance(obj.get(key), list):
+            continue
+        for sibling, value in obj.items():
+            if sibling != key and sibling not in data:
+                data[sibling] = value
+        return obj[key]
+    return None
+
+
 def _require_list(data: Dict[str, Any], key: str) -> List[Dict[str, Any]]:
     raw = data.get(key)
     if isinstance(raw, str):
@@ -584,11 +621,18 @@ def _require_list(data: Dict[str, Any], key: str) -> List[Dict[str, Any]]:
         #       "{\"attributes\": [...], \"has_more\": false}"}``
         #   (c) a grouped-by-kind object — ``{"axioms":
         #       "{\"subClassOf\": [...], \"disjointWith\": [...]}"}``
-        # Shapes (b)/(c) are what produced live ``output must contain a
-        # '... list`` rejects when only (a) was tolerated.
-        as_list = _unwrap_double_encoded(raw, expected=list)
-        if isinstance(as_list, list):
-            raw = as_list
+        #   (d) a stringified array that swallowed its trailing sibling keys —
+        #       ``{"attributes": "[...], \"skipped_columns\": [...]}"}``
+        #       (issue #173 live wide_table_360).
+        # (a)/(d) are recovered by reconstructing the page object, which also
+        # promotes any swallowed sibling (has_more / skipped_columns) back into
+        # the page; (b)/(c) arrive as a dict string and go through _dict_to_list.
+        # Recovery subsumes the bare-array case, so no separate list fallback
+        # is needed here (the has_more-tail regex in _unwrap_double_encoded is
+        # still used by parse_detection_page).
+        recovered = _recover_swallowed_page(raw, key, data)
+        if recovered is not None:
+            raw = recovered
         else:
             as_obj = _unwrap_double_encoded(raw, expected=dict)
             if isinstance(as_obj, dict):
