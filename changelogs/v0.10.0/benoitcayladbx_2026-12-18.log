@@ -640,6 +640,27 @@ Tests:
 - `uv run --frozen pytest -q -m "not scenario"` -> 14251 passed, 336 skipped, 10 deselected.
 - Not verified in a browser: the popup layout was checked by reading the code and CSS only.
 
+## Ontology assistant — unit tests for all 16 tool handlers
+
+Context: `src/agents/agent_ontology_assistant/tools.py` had 16 tool handlers with no dedicated unit
+test file.
+
+Changes:
+1. `tests/units/agents/test_agent_ontology_assistant_tools.py` (new): 19 unit tests covering
+   `TOOL_DEFINITIONS`/`TOOL_HANDLERS` parity and all 16 handlers (`get_ontology_classes`,
+   `get_ontology_properties`, `find_entity_matches`, `propose_options`,
+   `link_entity_from_context`, `copy_entity_from_context`, `add_entity`, `remove_entity` cascade
+   delete & child parent clearing, `rename_entity` reference updates, `update_entity`,
+   `add_attribute`, `remove_attribute`, `add_relationship`, `remove_relationship` endpoint matching,
+   `update_relationship`, `set_inheritance`).
+
+Modified files:
+- `tests/units/agents/test_agent_ontology_assistant_tools.py` (new)
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/agents/test_agent_ontology_assistant_tools.py tests/units/agents/test_agent_ontology_assistant_engine.py tests/units/api/test_ontology_assistant_stream.py tests/units/front/test_ontology_assistant_stream_ui.py` -> 46 passed.
+
 ## Studio AI Assistant — horizontally resizable left pane
 
 Context: The docked Ontology Studio AI Assistant left pane had a fixed 380px width. Users can now drag its right edge to resize its width (horizontal only) and double-click the handle to reset to default.
