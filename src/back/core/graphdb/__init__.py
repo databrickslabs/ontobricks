@@ -15,18 +15,24 @@ and a raw read-only view store (``view``).  The backend contract (hats +
 capabilities) lives in :mod:`back.core.graphdb.interfaces`.
 """
 
+from back.core.graphdb.FactClaim import FactClaim  # noqa: F401
 from back.core.graphdb.GraphDBFactory import GraphDBFactory  # noqa: F401
 from back.core.graphdb.constants import RDF_TYPE, RDFS_LABEL  # noqa: F401
+from back.core.graphdb.interfaces.TemporalOverrideStore import (  # noqa: F401
+    TemporalOverrideStore,
+)
 
 get_graphdb = GraphDBFactory.get_graphdb
 get_build_graphdb = GraphDBFactory.get_build_graphdb
 GRAPHDB_AVAILABLE = GraphDBFactory.LAKEBASE_AVAILABLE
 
 __all__ = [
+    "FactClaim",
     "GraphDBFactory",
     "GRAPHDB_AVAILABLE",
     "get_graphdb",
     "get_build_graphdb",
     "RDF_TYPE",
     "RDFS_LABEL",
+    "TemporalOverrideStore",
 ]

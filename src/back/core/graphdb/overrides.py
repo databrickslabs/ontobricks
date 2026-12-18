@@ -29,11 +29,14 @@ OP_DEL = "del"
 OPS = (OP_ADD, OP_DEL)
 
 ORIGIN_USER = "user"
+ORIGIN_AGENT_LEARNING = "agent_learning"
+ORIGIN_ACTION_OUTCOME = "action_outcome"
 ORIGIN_REASONING = "reasoning"
 ORIGIN_COHORT = "cohort"
 ORIGIN_COMMUNITY = "community"
-ORIGINS = (ORIGIN_USER, ORIGIN_REASONING, ORIGIN_COHORT, ORIGIN_COMMUNITY)
+DURABLE_ORIGINS = (ORIGIN_USER, ORIGIN_AGENT_LEARNING, ORIGIN_ACTION_OUTCOME)
 DERIVED_ORIGINS = (ORIGIN_REASONING, ORIGIN_COHORT, ORIGIN_COMMUNITY)
+ORIGINS = DURABLE_ORIGINS + DERIVED_ORIGINS
 
 # Provenance vocabulary of the ``…_served`` pivot table: the four override
 # origins collapse to "asserted" (mapped data + user adds) or "derived"
@@ -70,7 +73,7 @@ def validate_derived_origin(origin: str) -> str:
     return origin
 
 
-HIDE_ORIGINS = (ORIGIN_USER, ORIGIN_REASONING)
+HIDE_ORIGINS = DURABLE_ORIGINS + (ORIGIN_REASONING,)
 
 
 def validate_hide_origin(origin: str) -> str:
