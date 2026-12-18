@@ -79,3 +79,87 @@ Tests:
   `tests/units/front/test_frontend_xss_hardening.py` -> 147 passed.
 - `node --check` on the three edited JS files: OK.
 - Not verified in a browser: the modal UI was not exercised end to end.
+
+## Studio Add Entity — parallel match lookup, real creation, and exact source casing (#285)
+
+Context: Live testing of the new Studio **Add Entity** modal surfaced three issues:
+(1) `GET /ontology/entity-import/matches` took ~8.5 s sequentially across all contexts with no spinner, so clicking **Create entity** before the check returned skipped the match banner;
+(2) `createFromScratch()` only opened the side panel without saving the new entity;
+(3) clicking **Copy** or **Link** on a case-insensitive match sent the user's typed casing instead of the source entity's exact name, causing `Unknown entities in source context`.
+
+Changes:
+1. `src/api/routers/internal/ontology.py`: `entity_import_matches` now reuses one `RegistryService` and loads all other contexts concurrently with `asyncio.gather`.
+2. `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`: added `#entityCreateChecking` spinner shown while checking other contexts.
+3. `src/front/static/ontology/js/ontology-entity-import.js`:
+   - `lookupMatches` tracks `state.checking` and `state.checkedName`; `createFromScratch` awaits an unfinished lookup and keeps the modal open when matches exist (switching the primary button to **Create new here anyway**).
+   - `createFromScratch` now pushes the new entity into `OntologyState.config.classes`, calls `saveConfigToSession()` + `autoGenerateOwl()`, refreshes Studio, closes the modal, and opens the new entity in the edit panel.
+   - `matchRow` embeds `data-entity-name="${entityName}"` and `importMatch` sends the source entity's exact `m.name` to `POST /ontology/entity-import`.
+4. `tests/units/api/test_entity_import_matches_endpoint.py` and `tests/units/front/test_entity_import_ui.py`: updated endpoint mock for concurrent `load_pinned_ontology` and added contract assertions for creation and `data-entity-name`.
+
+Modified files:
+- `src/api/routers/internal/ontology.py`
+- `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `tests/units/api/test_entity_import_matches_endpoint.py`
+- `tests/units/front/test_entity_import_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `node --check src/front/static/ontology/js/ontology-entity-import.js`: OK.
+- `uv run --frozen pytest -q tests/units/front/test_entity_import_ui.py tests/units/ontology/test_entity_import.py tests/units/api/test_entity_import_matches_endpoint.py` -> 97 passed.
+
+## Entity import — relationships only between selected entities (#285 follow-up)
+
+Context: after a Copy/Link of `Organization` from another context, the relationship `isShareholderOf`
+was imported into the current context even though its other endpoint was not part of the import.
+`_import_relationships` resolved each endpoint by name against the local classes, so any relationship
+with one new endpoint and one local class of the same name was copied.
+
+Changes:
+1. `src/back/objects/ontology/EntityImport.py`: `_import_relationships` now takes the selection
+   (`names` + `links`) and imports a source relationship only when both endpoints are in that selection
+   and at least one of them is new (copied or linked). A local class that only shares the name is no
+   longer enough.
+2. `tests/units/ontology/test_entity_import.py`: `test_to_existing_same_name_class_not_selected` now
+   asserts that `livesAt` is not imported when `Address` is not part of the import.
+
+Modified files:
+- `src/back/objects/ontology/EntityImport.py`
+- `tests/units/ontology/test_entity_import.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- Targeted (entity import, UI, routes, virtual entity checks): 139 passed.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14195 passed, 336 skipped, 10 deselected, exit 0.
+
+## Add Entity modal — group cross-context matches by context with version dropdown
+
+Context: when typing an entity name in the Studio "Add Entity" modal, cross-context matches only
+checked the latest version of each other context. When an entity exists across multiple versions of
+another context, the popup should show one line per context with a version dropdown to pick which
+version to copy or link.
+
+Changes:
+1. `src/api/routers/internal/ontology.py`: `GET /ontology/entity-import/matches` now loads all
+   versions of every other context concurrently (newest first per context), skipping unreadable
+   versions without hiding other matches.
+2. `src/front/static/ontology/js/ontology-entity-import.js`:
+   - Added `groupMatchesByContext(matches)` (exported on `window.EntityImport`).
+   - Updated `matchRow` and `renderMatches` to render one row per context; when multiple versions
+     match, a compact `<select data-match-version>` lists them (`v<n> (latest)` first) and updates
+     the attribute count and `Copy`/`Link` buttons' `data-version` / `data-entity-name` on change.
+   - `importMatch` now disables both buttons and selects while importing.
+3. `tests/units/api/test_entity_import_matches_endpoint.py` and `tests/units/front/test_entity_import_ui.py`:
+   updated endpoint tests for multi-version matches and added node unit test for
+   `groupMatchesByContext`.
+
+Modified files:
+- `src/api/routers/internal/ontology.py`
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `tests/units/api/test_entity_import_matches_endpoint.py`
+- `tests/units/front/test_entity_import_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/api/test_entity_import_matches_endpoint.py tests/units/front/test_entity_import_ui.py` -> 21 passed.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14196 passed, 336 skipped, 10 deselected, exit 0.

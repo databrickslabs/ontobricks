@@ -2120,14 +2120,17 @@ async def entity_import_matches(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Entities called *name* in the latest version of every other context (Add Entity check).
+    """Entities called *name* across every version of every other context (Add Entity check).
 
-    A context whose ontology cannot be loaded is skipped, so one broken
-    context does not hide the matches of the others.
+    Loads all versions of all other contexts concurrently using a single RegistryService
+    (newest version first per context). A version whose ontology cannot be loaded is
+    skipped, so one broken context or version does not hide the matches of the others.
     """
     with map_route_errors("Looking up entity in other contexts failed", logger):
+        import asyncio
         from back.objects.ontology import EntityImport
         from back.objects.registry import RegistryService
+        from back.objects.registry.read_version_selection import load_pinned_ontology
         from back.core.helpers import run_blocking
 
         if not (name or "").strip():
@@ -2137,20 +2140,44 @@ async def entity_import_matches(
         ok, details, msg = await run_blocking(svc.list_domain_details_cached)
         if not ok:
             raise InfrastructureError("Listing registry contexts failed", detail=msg)
-        sources = []
-        for other in _other_domain_details(domain, details):
-            domain_name = other["name"]
-            versions = await run_blocking(svc.list_versions_sorted, domain_name)
-            if not versions:
-                continue
+
+        async def _load_version(domain_name: str, version: str):
             try:
-                source, version = await _load_source_ontology(
-                    domain, settings, domain_name, versions[0]
+                ok_src, source, src_msg = await run_blocking(
+                    load_pinned_ontology, svc, domain_name, version
                 )
+                if not ok_src:
+                    logger.warning(
+                        "entity-import matches: skipping context %r v%s: %s",
+                        domain_name, version, src_msg,
+                    )
+                    return None
+                return (domain_name, version, source)
             except OntoBricksError as exc:
-                logger.warning("entity-import matches: skipping context %r: %s", domain_name, exc.message)
-                continue
-            sources.append((domain_name, version, source))
+                logger.warning(
+                    "entity-import matches: skipping context %r v%s: %s",
+                    domain_name, version, exc.message,
+                )
+                return None
+
+        async def _load_context(domain_name: str):
+            try:
+                versions = await run_blocking(svc.list_versions_sorted, domain_name)
+                if not versions:
+                    return []
+                loaded_versions = await asyncio.gather(
+                    *(_load_version(domain_name, v) for v in versions)
+                )
+                return [item for item in loaded_versions if item is not None]
+            except OntoBricksError as exc:
+                logger.warning(
+                    "entity-import matches: skipping context %r: %s", domain_name, exc.message
+                )
+                return []
+
+        others = _other_domain_details(domain, details)
+        per_context = await asyncio.gather(*(_load_context(other["name"]) for other in others))
+        sources = [item for ctx_items in per_context for item in ctx_items]
         matches = EntityImport.find_matches(name, sources)
         return {"success": True, "name": name, "matches": matches}
 

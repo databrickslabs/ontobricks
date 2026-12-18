@@ -23,6 +23,7 @@ def client():
 def setup(monkeypatch):
     from api.routers.internal import ontology
     from back.objects.registry import RegistryService
+    from back.objects.registry import read_version_selection
 
     session = MagicMock()
     session.info = {"name": "Here"}
@@ -37,37 +38,47 @@ def setup(monkeypatch):
     svc.list_versions_sorted.side_effect = lambda name: versions[name]
     monkeypatch.setattr(RegistryService, "from_context", staticmethod(lambda *_a, **_k: svc))
 
-    def load(_domain, _settings, name, version):
+    loaded = []
+
+    def load(_svc, name, version):
+        loaded.append((name, version))
         if name == "Broken":
-            raise InfrastructureError("source unreadable")
-        return (CRM if name == "CRM" else EMPTY), version
+            return (False, {}, "source unreadable")
+        return (True, CRM if name == "CRM" else EMPTY, "")
 
-    load_mock = AsyncMock(side_effect=load)
-    monkeypatch.setattr(ontology, "_load_source_ontology", load_mock)
-    return load_mock
+    monkeypatch.setattr(read_version_selection, "load_pinned_ontology", load)
+    return loaded
 
 
-def test_returns_the_latest_version_of_each_other_context(client, setup):
+def test_returns_all_matching_versions_of_each_other_context(client, setup):
     resp = client.get("/ontology/entity-import/matches", params={"name": "customer"})
 
     assert resp.status_code == 200
     body = resp.json()
     assert body["success"] is True
     assert body["name"] == "customer"
-    assert body["matches"] == [{
-        "domain": "CRM", "version": "2", "name": "Customer", "label": "Client",
-        "emoji": "👥", "attributes": 0,
-    }]
+    assert body["matches"] == [
+        {
+            "domain": "CRM", "version": "2", "name": "Customer", "label": "Client",
+            "emoji": "👥", "attributes": 0,
+        },
+        {
+            "domain": "CRM", "version": "1", "name": "Customer", "label": "Client",
+            "emoji": "👥", "attributes": 0,
+        },
+    ]
     # The current context and contexts without a version are never loaded.
-    loaded = [c.args[2:4] for c in setup.await_args_list]
-    assert loaded == [("CRM", "2"), ("Broken", "7")]
+    assert sorted(setup) == [("Broken", "7"), ("CRM", "1"), ("CRM", "2")]
 
 
 def test_a_broken_context_does_not_hide_the_others(client, setup):
     resp = client.get("/ontology/entity-import/matches", params={"name": "Customer"})
 
     assert resp.status_code == 200
-    assert [m["domain"] for m in resp.json()["matches"]] == ["CRM"]
+    assert [(m["domain"], m["version"]) for m in resp.json()["matches"]] == [
+        ("CRM", "2"),
+        ("CRM", "1"),
+    ]
 
 
 def test_no_name_returns_no_match(client, setup):

@@ -83,6 +83,32 @@ def test_is_valid_name():
         True, False, False, False]
 
 
+@needs_node
+def test_group_matches_by_context_preserves_order_and_versions():
+    grouped = _eval(
+        "return EI.groupMatchesByContext(["
+        "{domain: 'CRM', version: '3', name: 'Customer', attributes: 4},"
+        "{domain: 'CRM', version: '2', name: 'Customer', attributes: 2},"
+        "{domain: 'Sales', version: '1', name: 'Customer', attributes: 3}"
+        "]);"
+    )
+    assert grouped == [
+        {
+            "domain": "CRM",
+            "versions": [
+                {"domain": "CRM", "version": "3", "name": "Customer", "attributes": 4},
+                {"domain": "CRM", "version": "2", "name": "Customer", "attributes": 2},
+            ],
+        },
+        {
+            "domain": "Sales",
+            "versions": [
+                {"domain": "Sales", "version": "1", "name": "Customer", "attributes": 3},
+            ],
+        },
+    ]
+
+
 ONTOLOGY_HTML = REPO_ROOT / "src/front/templates/ontology.html"
 MAP_HTML = REPO_ROOT / "src/front/templates/partials/ontology/_ontology_map.html"
 MODAL_HTML = REPO_ROOT / "src/front/templates/partials/ontology/_ontology_entity_import_modal.html"
@@ -127,8 +153,12 @@ def test_create_tab_checks_names_here_and_in_other_contexts():
     js = JS.read_text(encoding="utf-8")
     assert "/ontology/entity-import/matches?name=${encodeURIComponent(name)}" in js
     assert "localClassNames().has(name.toLowerCase())" in js
-    assert "openEntityPanel({ name, onSave:" in js
+    assert "OntologyState.config.classes.push(classData);" in js
+    assert "await window.saveConfigToSession();" in js
+    assert "Create new here anyway" in js
     assert "data-match-action=\"copy\"" in js and "data-match-action=\"link\"" in js
+    assert "data-entity-name=\"${entityName}\"" in js
+    assert "btn.dataset.entityName" in js
     assert "entities: action === 'copy' ? [name] : []," in js
     assert "links: action === 'link' ? [name] : []," in js
 
