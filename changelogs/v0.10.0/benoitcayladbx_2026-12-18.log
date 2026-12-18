@@ -680,3 +680,55 @@ Modified files:
 
 Tests:
 - `uv run --frozen pytest -q tests/units/front/test_assistant_resize_handle.py tests/units/front/test_ontology_split_panel_layout.py` -> 26 passed.
+
+## Context Publication Workflow — promote Refresh serve to header CTA
+
+Context: On a published context version (`/domain/?section=review&tab=workflow`), the top-right Workflow header only showed "Back to Draft", while the "Refresh serve" button was tucked inside the Serve card. Promoted "Refresh serve" to the Workflow header as the primary CTA and removed the duplicate button from the Serve card.
+
+Changes:
+1. `src/front/static/domain/js/domain-review.js`: added the primary `Refresh serve` button (`data-review-action="serve_refresh"`) in `actionButtons()` when `actions.can_serve_refresh` is true, routed `onAction('serve_refresh')` to `window.ReviewServe.refresh()`, and disabled all top-right `#reviewActions` buttons (`Publish`, `Back to Draft`, `Request changes`, `Approve`, `Submit for review`, `Refresh serve`) while publishing/serving is active (`serve.status === 'serving' && serve.active`) or while an action POST is in flight.
+2. `src/front/static/domain/js/domain-review-serve.js`: exported `refresh` on `window.ReviewServe`, disabled all `#reviewActions [data-review-action]` buttons while a serve refresh request is in flight, and removed the duplicate `#btnServeRefresh` button from the Serve card.
+3. `tests/units/front/test_adjacency_refresh_ui.py`: added `TestWorkflowHeaderRefreshServe` covering the Workflow header CTA wiring, disabling all header actions while serving, and removal of the duplicate Serve card button.
+
+Modified files:
+- `src/front/static/domain/js/domain-review.js`
+- `src/front/static/domain/js/domain-review-serve.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q -m "not scenario"` -> 14272 passed, 336 skipped, 10 deselected.
+
+## Workflow header — rename "Refresh serve" button to "Refresh Backend"
+
+Context: The primary header button on published versions (`/domain/?section=review&tab=workflow`) is renamed from "Refresh serve" to "Refresh Backend" per user request. Behaviour is unchanged (same `serve-refresh` endpoint).
+
+Changes:
+1. `src/front/static/domain/js/domain-review.js`: button label in `actionButtons()` changed to `Refresh Backend`.
+2. `tests/units/front/test_adjacency_refresh_ui.py`: assertion updated to the new label.
+
+Modified files:
+- `src/front/static/domain/js/domain-review.js`
+- `tests/units/front/test_adjacency_refresh_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_adjacency_refresh_ui.py`
+
+## SyncedTableManager — fix `'NoneType' object is not callable` on `_DictNamespace` in `_to_dict`
+
+Context: In the Publication → Objects tab (`/dtwin/build/objects`), probing a Lakebase `_sync` table failed with `ERROR: 'NoneType' object is not callable` even though the synced table was healthy. `_DictNamespace.__getattr__` returns `None` for any missing attribute without raising `AttributeError`, so `hasattr(obj, "as_dict")` evaluated to `True` in `_to_dict()` and then called `None()`.
+
+Changes:
+1. `src/back/core/graphdb/lakebase/SyncedTableManager.py`: added `as_dict()` on `_DictNamespace` and updated `_to_dict()` to unwrap `_DictNamespace` directly and guard `callable(getattr(obj, "as_dict", None))`.
+2. `tests/units/core/test_synced_table_manager.py`: added `TestDictNamespaceToDict` regression tests.
+
+Modified files:
+- `src/back/core/graphdb/lakebase/SyncedTableManager.py`
+- `tests/units/core/test_synced_table_manager.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/core/test_synced_table_manager.py tests/units/front/test_adjacency_refresh_ui.py` -> 45 passed.
+
+

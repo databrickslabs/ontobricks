@@ -11,6 +11,8 @@ BUILD_HTML = REPO_ROOT / "src/front/templates/partials/dtwin/_query_build.html"
 SYNC_JS = REPO_ROOT / "src/front/static/query/js/query-sync.js"
 SERVE_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_serve.html"
 DBX_JS = REPO_ROOT / "src/front/static/query/js/query-databricks-build.js"
+REVIEW_JS = REPO_ROOT / "src/front/static/domain/js/domain-review.js"
+REVIEW_SERVE_JS = REPO_ROOT / "src/front/static/domain/js/domain-review-serve.js"
 
 
 def _read(path: Path) -> str:
@@ -81,3 +83,27 @@ class TestAdjacencyRefreshFlow:
         assert "backend === 'databricks'" in fn
         assert "classList.add('d-none')" in fn
         assert "js-dbx-adjacency-refresh" in fn
+
+
+class TestWorkflowHeaderRefreshServe:
+    """Published versions expose Refresh serve in the Workflow header, not duplicated in the Serve card."""
+
+    def test_workflow_header_renders_refresh_serve_cta(self):
+        js = _read(REVIEW_JS)
+        assert "if (a.can_serve_refresh)" in js
+        assert "btn('serve_refresh', 'btn-primary', 'arrow-repeat', 'Refresh Backend', serving)" in js
+        assert "if (action === 'serve_refresh')" in js
+        assert "window.ReviewServe.refresh()" in js
+
+    def test_workflow_header_disables_all_actions_while_serving(self):
+        js = _read(REVIEW_JS)
+        assert "const serving = Boolean(d.serve && d.serve.status === 'serving' && d.serve.active);" in js
+        assert "function setActionButtonsDisabled(disabled)" in js
+        assert "setActionButtonsDisabled(true);" in js
+
+    def test_serve_card_exports_refresh_without_duplicate_button(self):
+        js = _read(REVIEW_SERVE_JS)
+        assert "btnServeRefresh" not in js
+        assert "document.querySelectorAll('#reviewActions [data-review-action]')" in js
+        assert "window.ReviewServe = { render, watch, stateBadge, refresh };" in js
+
