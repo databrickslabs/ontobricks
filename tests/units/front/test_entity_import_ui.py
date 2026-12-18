@@ -114,13 +114,14 @@ MAP_HTML = REPO_ROOT / "src/front/templates/partials/ontology/_ontology_map.html
 MODAL_HTML = REPO_ROOT / "src/front/templates/partials/ontology/_ontology_entity_import_modal.html"
 
 
-def test_studio_header_has_edit_only_import_button():
+def test_studio_toolbar_has_no_add_entity_button():
     html = MAP_HTML.read_text(encoding="utf-8")
-    assert 'id="mapImportEntity"' in html
-    idx = html.index('id="mapImportEntity"')
-    assert "ontology-edit-btn" in html[idx - 200 : idx]
-    assert 'bi-plus-lg me-1"></i> Entity' in html
+    assert 'id="mapImportEntity"' not in html
     assert "Import entity" not in html
+    js = JS.read_text(encoding="utf-8")
+    assert "mapImportEntity" not in js
+    # Add Entity stays reachable from the canvas right-click menu.
+    assert "window.openAddEntityModal = openModal" in js
 
 
 def test_modal_partial_and_script_are_included():

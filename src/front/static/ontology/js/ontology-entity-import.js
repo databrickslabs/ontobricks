@@ -623,14 +623,12 @@
         bootstrap.Modal.getOrCreateInstance($('entityImportModal')).show();
     }
 
-    // Used by the toolbar "+ Entity" button and by the canvas "Add Entity" menu item.
+    // Used by the canvas right-click "Add Entity" menu item.
     window.openAddEntityModal = openModal;
 
     document.addEventListener('DOMContentLoaded', function () {
-        const button = $('mapImportEntity');
         const modal = $('entityImportModal');
         if (!modal) return;
-        if (button) button.addEventListener('click', () => openModal());
         modal.addEventListener('shown.bs.modal', () => $('entityCreateName').focus());
         document.querySelectorAll('[data-add-tab]').forEach(b => {
             b.addEventListener('click', () => setAddTab(b.dataset.addTab));

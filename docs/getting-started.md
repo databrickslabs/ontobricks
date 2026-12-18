@@ -253,8 +253,8 @@ The fastest way to create an ontology is using the visual **Studio** canvas:
 2. Click **Studio** in the sidebar
 
 #### Create Entities
-1. Click **+ Add Entity** button
-2. A new entity appears on the canvas
+1. Right-click the empty canvas and choose **Add Entity**
+2. Enter the name in the modal and confirm; the new entity appears on the canvas
 3. Click on the entity name to edit it (e.g., "Person")
 4. Click the **+** button on the entity to add attributes
 5. Click the **🎨** button to add an icon

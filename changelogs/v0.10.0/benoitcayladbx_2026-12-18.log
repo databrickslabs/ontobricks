@@ -163,3 +163,38 @@ Modified files:
 Tests:
 - `uv run --frozen pytest -q tests/units/api/test_entity_import_matches_endpoint.py tests/units/front/test_entity_import_ui.py` -> 21 passed.
 - Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14196 passed, 336 skipped, 10 deselected, exit 0.
+
+## Studio — remove the toolbar "+ Entity" button (#285 follow-up)
+
+Context: Add Entity is now reached from the canvas right-click menu only, so the duplicate
+toolbar button is removed. The modal and `window.openAddEntityModal` stay in use by that menu item.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: removed the `#mapImportEntity` button
+   (and its layout comment, which only applied to it).
+2. `src/front/static/ontology/js/ontology-entity-import.js`: removed the button click wiring; the
+   modal's own listeners are unchanged.
+3. `tests/units/front/test_entity_import_ui.py`: replaced the toolbar-button contract test with one that
+   asserts the button is gone and `window.openAddEntityModal` is still exposed.
+4. Help and docs now point to right-click → Add Entity: `src/front/templates/partials/layout/help_modal.html`,
+   `src/front/static/ontology/js/ontology-map.js` (comment), `docs/user-guide.md`, `docs/getting-started.md`,
+   `docs/advanced_features.md`, `docs/development.md`, `docs/architecture.md`, `docs/api.md`.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `src/front/static/ontology/js/ontology-map.js`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_entity_import_ui.py`
+- `docs/user-guide.md`
+- `docs/getting-started.md`
+- `docs/advanced_features.md`
+- `docs/development.md`
+- `docs/architecture.md`
+- `docs/api.md`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- Targeted (entity import UI, split panel layout, front-end XSS hardening): 88 passed.
+- `node --check` on `ontology-entity-import.js` and `ontology-map.js`: OK.
+- Full suite `uv run --frozen pytest -q -m "not scenario"` -> 14196 passed, 336 skipped, 10 deselected, exit 0.

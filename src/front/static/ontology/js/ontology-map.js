@@ -3382,7 +3382,7 @@ function showMapCanvasContextMenu(event, container, nodes) {
     // Handle menu item clicks
     menu.querySelector('[data-action="add-entity"]')?.addEventListener('click', () => {
         hideMapContextMenu();
-        // Same Add Entity modal as the toolbar "+ Entity" button.
+        // Opens the Add Entity modal (create or reuse).
         if (typeof openAddEntityModal === 'function') {
             openAddEntityModal({ onSave: () => { initOntologyMap(); } });
         }

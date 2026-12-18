@@ -1765,7 +1765,7 @@ GET /ontology/get-loaded-ontology
 
 #### Import entities from another context
 
-Backs the Studio **+ Entity** modal ([Virtual entities](user-guide.md#virtual-entities),
+Backs the Studio **Add Entity** modal ([Virtual entities](user-guide.md#virtual-entities),
 [architecture](architecture.md#virtual-entities-reference-classes)). The source is the
 latest registry version of another context; the loaded context is refused.
 
