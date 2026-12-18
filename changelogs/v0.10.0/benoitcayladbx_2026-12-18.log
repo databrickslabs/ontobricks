@@ -577,3 +577,23 @@ Tests:
 - `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 23/23 (100%).
 - `uv run --frozen pytest -q tests/units/agents tests/units/ontology tests/units/architecture` -> 2268 passed.
 - `uv run --frozen pytest -q -m "not scenario"` -> 14232 passed, 336 skipped, 10 deselected.
+
+## Studio AI Assistant — horizontally resizable left pane
+
+Context: The docked Ontology Studio AI Assistant left pane had a fixed 380px width. Users can now drag its right edge to resize its width (horizontal only) and double-click the handle to reset to default.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_map.html`: added `#assistantPopupResizeHandle` (`role="separator"`, `aria-orientation="vertical"`) inside `#assistantPopup`.
+2. `src/front/static/ontology/css/ontology-assistant.css`: added `min-width: 280px` on `.assistant-popup` and right-edge resize handle styling (`.assistant-popup-resize-handle` with `cursor: col-resize` and `.resize-handle-bar` using Clarity border/primary tokens).
+3. `src/front/static/ontology/js/ontology-assistant.js`: added `initResize(popup)` wired from `init()` to drag-resize `popup.style.width` clamped between `280px` and `parent.clientWidth - 16px`, plus double-click to reset to default width.
+4. `tests/units/front/test_assistant_resize_handle.py`: added unit contract tests for the resize handle markup, width-only CSS, and JS wiring.
+
+Modified files:
+- `src/front/templates/partials/ontology/_ontology_map.html`
+- `src/front/static/ontology/css/ontology-assistant.css`
+- `src/front/static/ontology/js/ontology-assistant.js`
+- `tests/units/front/test_assistant_resize_handle.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/front/test_assistant_resize_handle.py tests/units/front/test_ontology_split_panel_layout.py` -> 26 passed.

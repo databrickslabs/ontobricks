@@ -411,6 +411,55 @@
     }
 
     // =====================================================
+    // Horizontal resize (width only)
+    // =====================================================
+
+    const MIN_PANE_WIDTH = 280;
+    const PANE_EDGE_MARGIN = 16;
+
+    function initResize(popup) {
+        if (!popup) return;
+        const handle = popup.querySelector('.assistant-popup-resize-handle');
+        if (!handle || handle._resizeInit) return;
+        handle._resizeInit = true;
+
+        let resizing = false;
+        let startX = 0;
+        let startWidth = 0;
+
+        handle.addEventListener('mousedown', (e) => {
+            resizing = true;
+            startX = e.clientX;
+            startWidth = popup.offsetWidth;
+            handle.classList.add('active');
+            document.body.style.cursor = 'col-resize';
+            document.body.style.userSelect = 'none';
+            e.preventDefault();
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!resizing) return;
+            const parent = popup.offsetParent || document.body;
+            const maxWidth = Math.max(MIN_PANE_WIDTH, (parent.clientWidth || 900) - PANE_EDGE_MARGIN);
+            const newWidth = startWidth + (e.clientX - startX);
+            const clampedWidth = Math.max(MIN_PANE_WIDTH, Math.min(maxWidth, newWidth));
+            popup.style.width = clampedWidth + 'px';
+        });
+
+        document.addEventListener('mouseup', () => {
+            if (!resizing) return;
+            resizing = false;
+            handle.classList.remove('active');
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+        });
+
+        handle.addEventListener('dblclick', () => {
+            popup.style.width = '';
+        });
+    }
+
+    // =====================================================
     // Initialization (called once)
     // =====================================================
 
@@ -423,6 +472,8 @@
 
         if (!inp) return;
         initialized = true;
+
+        initResize(popupEl());
 
         inp.addEventListener('input', () => { autoResize(); updateSendButton(); });
         inp.addEventListener('keydown', (e) => {
