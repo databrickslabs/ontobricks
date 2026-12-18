@@ -523,3 +523,57 @@ Modified files:
 
 Tests:
 - `uv run --frozen pytest -q tests/units/front/test_domain_audit.py` -> 6 passed.
+
+## SHACL rules — dialect-aware, escaped literals
+
+Context: Literal constants in SHACL IF-THEN rules were quoted by hand, so a value containing a quote
+or a backslash produced broken SQL, and Cypher literals were not escaped. Literal rendering now goes
+through the shared SQL helpers for the target dialect.
+
+Changes:
+1. `src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`: added `_strip_literal_quotes()`;
+   `literal_sql(token, dialect)` delegates to `SQLHelpers.sql_literal` (numerics kept as-is);
+   `literal_cypher()` escapes backslashes and double quotes.
+2. `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`: threads the backend `dialect`
+   through `_literal_object_sql`, `_resolve_arg`, `_build_builtin_filters` and the consequent
+   SELECT / materialisation builders.
+3. `tests/units/ontology/test_rule_literal_escaping.py` (new): regression tests for SQL and Cypher
+   literal escaping across Spark and Postgres.
+
+Modified files:
+- `src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`
+- `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`
+- `tests/units/ontology/test_rule_literal_escaping.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/ontology/test_rule_literal_escaping.py` -> 28 passed.
+
+## Ontology assistant — model review workflow
+
+Context: "Review my ontology" answers did not consistently list issues with a concrete fix. The
+system prompt now defines a review procedure, and the modeling-question rule points to it.
+
+Changes:
+1. `src/agents/agent_ontology_assistant/engine.py` (`SYSTEM_PROMPT`): new rule 6 "Review / improve
+   the model" (inspect with `get_ontology_classes` and `get_ontology_properties`, check the listed
+   issue types, report each issue as a numbered item with its fix, end with one `propose_options`
+   call, no mutation before confirmation). Scope and conventions renumbered to rules 7 and 8.
+2. `tests/eval/run_agent_ontology_assistant.py`: deterministic fake replies for the review cases
+   (`review-model-*`), including a clean-model case and a confirmed apply case.
+3. `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`: 10 review cases (`review-model-generic-001`,
+   `-broken-parent-002`, `-orphan-003`, `-duplicate-004`, `-bad-range-005`, `-missing-docs-006`,
+   `-cross-context-007`, `-sound-008`, `-french-009`, `-apply-confirmed-010`). Baseline now 23 cases.
+   The live eval delta (judge score vs. baseline and MLflow run URI) is still pending: it needs a
+   serving endpoint and Databricks credentials.
+
+Modified files:
+- `src/agents/agent_ontology_assistant/engine.py`
+- `tests/eval/run_agent_ontology_assistant.py`
+- `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 23/23 (100%).
+- `uv run --frozen pytest -q tests/units/agents tests/units/ontology tests/units/architecture` -> 2268 passed.
+- `uv run --frozen pytest -q -m "not scenario"` -> 14232 passed, 336 skipped, 10 deselected.
