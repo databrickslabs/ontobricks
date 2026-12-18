@@ -89,8 +89,7 @@ def test_desktop_chrome_uses_equal_vertical_gutters(page, live_server, path):
         }"""
     )
 
-    expected_gutter = 4 if os.environ.get("ONTOBRICKS_LIVE_BASE") else 2.4
-    assert geometry["chromeToContent"] == pytest.approx(expected_gutter, abs=1)
+    assert geometry["chromeToContent"] == pytest.approx(2.4, abs=1)
     assert geometry["railBottomToContent"] == pytest.approx(
         geometry["chromeToContent"],
         abs=1,

@@ -65,7 +65,11 @@ async def query_page(
         request.query_params.get("section") != "sync"
         and not is_context_prepared(domain_session)
     ):
-        return RedirectResponse("/dtwin/?section=sync&tab=build", status_code=303)
+        target = "/dtwin/?section=sync&tab=build"
+        open_param = request.query_params.get("open")
+        if open_param:
+            target += f"&open={open_param}"
+        return RedirectResponse(target, status_code=303)
 
     ont = domain_session.ontology or {}
     props = ont.get("properties", [])

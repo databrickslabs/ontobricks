@@ -1025,6 +1025,98 @@ Test result:
 
 
 ================================================================================
+Fix live E2E & Scenario 1 / Scenario 7 failures against deployed apps
+================================================================================
+
+Context:
+- After deploying 0.10.0 (`ontobricks-10x` and `mcp-ontobricks-10x`) and running
+  all browser E2E tests and live scenarios against the deployed apps, four
+  groups of failures surfaced:
+  1. `/dtwin/?open=automap` lost the `open` query parameter when redirecting an
+     unprepared context to `/dtwin/?section=sync&tab=build` (blocking Scenario 1
+     and Activity Center links).
+  2. Mobile `#obSubnav` overflowed horizontally at `390px` viewport when a
+     domain was loaded (4 E2E failures).
+  3. Three E2E test suites still asserted pre-0.10.0 UI state (missing `r2rml`
+     tab, old `4px` deployed desktop gutter special case, and unprepared
+     `/dtwin/` navigation without accounting for the `section=sync` redirect).
+  4. Scenario 7 (`test_business_rules_ui_prepare_publish_parity`) read
+     `/dtwin/sync/stats?refresh=true` immediately after `INSERT INTO ..._overrides`
+     on the build warehouse while the Lakehouse read warehouse was a `REALTIME`
+     (Reyden) engine whose Delta file-listing cache lags by ~3–5s, causing
+     Stage 2 and Stage 3 to observe `0` inferred triples.
+
+Changes:
+1. src/front/routes/dtwin.py & tests/units/front/test_unprepared_playground_gate.py
+   Preserved the `open` query parameter on the 303 redirect from unprepared
+   `/dtwin/` views to `/dtwin/?section=sync&tab=build`, and added unit test
+   `test_dtwin_redirect_preserves_open_query_param`.
+2. src/front/static/global/css/main.css
+   Hid `.ob-subnav-brand-item #brandTitleText` and
+   `.ob-subnav-brand-item .ob-navbar-brand-version` and zeroed `#brandLogoImg`
+   right margin under `@media (max-width: 767.98px)` to eliminate mobile
+   horizontal overflow on `#obSubnav`.
+3. tests/e2e/mapping/test_mapping_flows.py, tests/e2e/navigation/test_sidebar_bottom_alignment.py, tests/e2e/dtwin/test_dtwin_flows.py
+   Updated E2E assertions for the `r2rml` Prepare tab, unified `2.4px` desktop
+   gutters, and the 0.10.0 unprepared-context `section=sync` redirect.
+4. tests/e2e/scenarios/test_scenario_07_business_rules_publish.py
+   Added `_wait_for_graph_snapshot(..., expect_inferred=True)` and used it in
+   Stage 2 and Stage 3 so the scenario waits for cross-warehouse Delta listing
+   propagation on `REALTIME` (Reyden) serving warehouses.
+
+Modified files:
+- src/front/routes/dtwin.py
+- src/front/static/global/css/main.css
+- tests/units/front/test_unprepared_playground_gate.py
+- tests/e2e/mapping/test_mapping_flows.py
+- tests/e2e/navigation/test_sidebar_bottom_alignment.py
+- tests/e2e/dtwin/test_dtwin_flows.py
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-18.log
+
+Test result:
+- Live deployed apps (`ontobricks-10x` / `mcp-ontobricks-10x`):
+  - `tests/live_integration`: 17 passed, 0 failed.
+  - All 15 previously-failing browser E2E tests: 15 passed, 0 failed.
+  - All 10 live scenario files (including Scenario 1, Scenario 2, Scenario 3,
+    Scenario 7 `1 passed in 135.14s`, and validation): 10/10 passing.
+- `uv run --frozen pytest -q -m "not scenario"`: 14,334 passed, 336 skipped,
+  3 failed (the same 3 pre-existing failures from `origin/0.10.0` `c13a377c` in
+  `test_run_agent_owl_generator.py` and `test_size_budget.py`, unrelated to
+  this change).
+
+--------------------------------------------------------------------------------
+Fix staged live-eval call count and function size budget (#173 follow-up)
+--------------------------------------------------------------------------------
+
+Context: After #363 merged, three tests failed on 0.10.0. Four scripted
+source-grounding rows were tagged stage "detect", so live scoring ran
+detect_entities once for the row and again inside the scripted constraint
+(13 calls instead of 5). detect_entities, infer_attributes and
+_run_grounded_attributes also exceeded the 100-line function budget.
+
+Changes:
+1. tests/eval/datasets/agent_owl_generator/baseline.jsonl
+   Retagged the four scripted source-grounding rows to stage
+   "source_grounding". Offline scoring still runs them; live scoring no
+   longer treats them as real detect rows.
+2. src/agents/agent_owl_generator/staged.py
+   Extracted _collect_detection_passes, _combine_attribute_results and
+   _fetch_grounded_attribute_page so the three functions are within budget.
+
+Modified files:
+- tests/eval/datasets/agent_owl_generator/baseline.jsonl
+- src/agents/agent_owl_generator/staged.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-18.log
+
+Test result:
+- uv run --frozen pytest -q on the owl-generator eval, staged contract,
+  source-grounded and architecture size-budget suites: 162 passed.
+- uv run --frozen pytest -q -m "not scenario" after the fix: 14,337 passed,
+  336 skipped, 0 failed.
+
+
+================================================================================
 Map SCIM /Me auth-config failure to InfrastructureError (PR #367 review)
 ================================================================================
 

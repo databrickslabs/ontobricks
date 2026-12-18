@@ -74,7 +74,7 @@ class TestMappingNavigation:
             """() => Array.from(document.querySelectorAll('#buildPageTabs [data-build-tab]'))
                      .map(b => b.dataset.buildTab)"""
         )
-        assert tabs == ["build", "visual", "list", "runs", "inferred"]
+        assert tabs == ["build", "visual", "list", "runs", "inferred", "r2rml"]
         assert "active" in page.locator("#buildTabBuildBtn").get_attribute("class")
         assert page.evaluate("MappingStudioTabs.current()") == "build"
 

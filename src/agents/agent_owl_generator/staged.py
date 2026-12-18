@@ -533,6 +533,63 @@ def _finalize_detection(
     )
 
 
+def _collect_detection_passes(
+    *,
+    passes: Sequence[_DetectionPass],
+    llm: Callable[..., Dict[str, Any]],
+    host: str,
+    token: str,
+    registry: Optional[dict],
+    md: dict,
+    domain_name: Optional[str],
+    domain_folder: Optional[str],
+    domain_version: Optional[str],
+    warehouse_id: Optional[str],
+    guidelines: str,
+    existing_anchors: Sequence[GenerateEntity],
+    selected_tables: List[str],
+    max_candidates: Optional[int],
+    on_step: Optional[Callable[[str], None]],
+) -> DetectionResult:
+    """Run every planned detection pass and merge the candidates."""
+    run = DetectionResult(success=True, usage=_new_usage())
+    _notify(on_step, "Detecting candidate entities…")
+    for detection_pass in passes:
+        remaining = max_candidates - len(run.candidate_entities) if max_candidates else None
+        if not _announce_detection_pass(detection_pass, remaining, max_candidates, on_step):
+            break
+        ctx = _build_context(
+            host=host,
+            token=token,
+            registry=registry,
+            metadata={**md, "tables": detection_pass.tables},
+            domain_name=domain_name,
+            domain_folder=domain_folder,
+            domain_version=domain_version,
+            warehouse_id=warehouse_id,
+            selected_tables=None,
+        )
+        outcome = _run_detection_pass(
+            detection_pass,
+            ctx,
+            llm,
+            guidelines=guidelines,
+            existing_anchors=existing_anchors,
+            selected_tables=selected_tables,
+            found=run.candidate_entities,
+            max_candidates=remaining,
+            budget_hint=max_candidates,
+            usage=run.usage,
+            steps=run.steps,
+            on_step=on_step,
+        )
+        if not outcome.success:
+            return outcome
+        run.candidate_entities.extend(outcome.candidate_entities)
+        run.source_hints.update(outcome.source_hints)
+    return run
+
+
 @trace_agent(name="owl_generator.detect", stage="detect")
 def detect_entities(
     *,
@@ -596,41 +653,25 @@ def detect_entities(
 
     md = _select_tables(metadata, selected_tables)
     passes = _plan_detection_passes(md.get("tables") or [], selected_docs, options)
-    run = DetectionResult(success=True, usage=_new_usage())
-    _notify(on_step, "Detecting candidate entities…")
-    for detection_pass in passes:
-        remaining = max_candidates - len(run.candidate_entities) if max_candidates else None
-        if not _announce_detection_pass(detection_pass, remaining, max_candidates, on_step):
-            break
-        ctx = _build_context(
-            host=host,
-            token=token,
-            registry=registry,
-            metadata={**md, "tables": detection_pass.tables},
-            domain_name=domain_name,
-            domain_folder=domain_folder,
-            domain_version=domain_version,
-            warehouse_id=warehouse_id,
-            selected_tables=None,
-        )
-        outcome = _run_detection_pass(
-            detection_pass,
-            ctx,
-            llm,
-            guidelines=guidelines,
-            existing_anchors=existing_anchors,
-            selected_tables=selected_tables or [],
-            found=run.candidate_entities,
-            max_candidates=remaining,
-            budget_hint=max_candidates,
-            usage=run.usage,
-            steps=run.steps,
-            on_step=on_step,
-        )
-        if not outcome.success:
-            return outcome
-        run.candidate_entities.extend(outcome.candidate_entities)
-        run.source_hints.update(outcome.source_hints)
+    run = _collect_detection_passes(
+        passes=passes,
+        llm=llm,
+        host=host,
+        token=token,
+        registry=registry,
+        md=md,
+        domain_name=domain_name,
+        domain_folder=domain_folder,
+        domain_version=domain_version,
+        warehouse_id=warehouse_id,
+        guidelines=guidelines,
+        existing_anchors=existing_anchors,
+        selected_tables=selected_tables or [],
+        max_candidates=max_candidates,
+        on_step=on_step,
+    )
+    if not run.success:
+        return run
 
     run.candidate_entities, run.unassigned_source_columns = _resolve_source_columns(
         run.candidate_entities, run.source_hints, md
@@ -1312,6 +1353,21 @@ def infer_attributes(
             return legacy
         parts.append(legacy)
 
+    return _combine_attribute_results(draft, parts, grounded)
+
+
+def _combine_attribute_results(
+    draft: GenerateDraft,
+    parts: Sequence[CompletionResult],
+    grounded: Sequence[GenerateEntity],
+) -> CompletionResult:
+    """Merge grounded and description-inferred attribute pages.
+
+    Every attribute on a column-grounded entity must map one of its real
+    source columns. The per-chunk check already guarantees this for the
+    grounded path; this re-check also catches a stray description-inferred
+    attribute the legacy pass might emit for a grounded entity.
+    """
     attributes: List[Dict[str, Any]] = []
     seen: set = set()
     steps: List[AgentStep] = []
@@ -1341,12 +1397,6 @@ def infer_attributes(
             SUBSTAGE_ATTRIBUTES, steps, usage, str(exc), rejected=True
         )
 
-    # Platform-owned grounding invariant (issue #173 c): every attribute on a
-    # column-grounded entity must map one of its real source columns. The
-    # per-chunk check already guarantees this for the grounded path; this
-    # re-check also catches a stray description-inferred attribute the legacy
-    # pass might emit for a grounded entity (its prompt lists only ungrounded
-    # ids, but never trust the wire).
     grounded_names = {e.id: e.active_source_column_names() for e in grounded}
     for attr in attributes:
         domain = str(attr.get("domain") or "")
@@ -1408,6 +1458,72 @@ def _grounded_coverage_error(
     return ""
 
 
+def _fetch_grounded_attribute_page(
+    *,
+    host: str,
+    token: str,
+    endpoint_name: str,
+    messages: List[dict],
+    response_format: Dict[str, Any],
+    trace_name: str,
+    usage: Dict[str, int],
+    steps: List[AgentStep],
+    user_prompt: str,
+    accepted_labels: Sequence[str],
+    chunk: Sequence[Dict[str, str]],
+) -> Tuple[Optional[CompletionResult], Optional[Dict[str, Any]]]:
+    """One grounded-attribute chunk, with a single truncation retry.
+
+    Returns ``(failure, None)`` or ``(None, page)``.
+    """
+    trunc_retries = 0
+    while True:
+        content, finish_reason, req_err = _completion_call(
+            host, token, endpoint_name, messages, response_format,
+            trace_name, usage, steps,
+        )
+        if req_err is not None:
+            return _completion_failure(SUBSTAGE_ATTRIBUTES, steps, usage, req_err), None
+        if finish_reason == "length":
+            if trunc_retries < _MAX_PAGE_TRUNCATION_RETRIES:
+                trunc_retries += 1
+                messages[-1]["content"] = (
+                    user_prompt
+                    + "\n\n"
+                    + prompts.build_truncated_page_retry_prompt(
+                        SUBSTAGE_ATTRIBUTES, accepted_labels
+                    )
+                )
+                continue
+            return (
+                _completion_failure(
+                    SUBSTAGE_ATTRIBUTES, steps, usage,
+                    "attributes output was truncated and could not be "
+                    "completed; reduce the column chunk size or retry.",
+                    safe=True,
+                ),
+                None,
+            )
+        try:
+            page = schemas.parse_grounded_attributes_payload(content)
+        except schemas.SchemaValidationError as exc:
+            return (
+                _completion_failure(
+                    SUBSTAGE_ATTRIBUTES, steps, usage, str(exc), rejected=True
+                ),
+                None,
+            )
+        coverage_error = _grounded_coverage_error(chunk, page)
+        if coverage_error:
+            return (
+                _completion_failure(
+                    SUBSTAGE_ATTRIBUTES, steps, usage, coverage_error, rejected=True
+                ),
+                None,
+            )
+        return None, page
+
+
 def _run_grounded_attributes(
     *,
     host: str,
@@ -1466,56 +1582,31 @@ def _run_grounded_attributes(
                 f"Inferring attributes… {entity.canonical_label} "
                 f"(chunk {chunk_index}/{n_chunks})",
             )
-            trunc_retries = 0
-            while True:
-                content, finish_reason, req_err = _completion_call(
-                    host, token, endpoint_name, messages, response_format,
-                    trace_name, usage, steps,
-                )
-                if req_err is not None:
-                    return _completion_failure(
-                        SUBSTAGE_ATTRIBUTES, steps, usage, req_err
-                    )
-                if finish_reason == "length":
-                    if trunc_retries < _MAX_PAGE_TRUNCATION_RETRIES:
-                        trunc_retries += 1
-                        messages[-1]["content"] = (
-                            user_prompt
-                            + "\n\n"
-                            + prompts.build_truncated_page_retry_prompt(
-                                SUBSTAGE_ATTRIBUTES, accepted_labels
-                            )
-                        )
-                        continue
-                    return _completion_failure(
-                        SUBSTAGE_ATTRIBUTES, steps, usage,
-                        "attributes output was truncated and could not be "
-                        "completed; reduce the column chunk size or retry.",
-                        safe=True,
-                    )
-                try:
-                    page = schemas.parse_grounded_attributes_payload(content)
-                except schemas.SchemaValidationError as exc:
-                    return _completion_failure(
-                        SUBSTAGE_ATTRIBUTES, steps, usage, str(exc), rejected=True
-                    )
-                coverage_error = _grounded_coverage_error(chunk, page)
-                if coverage_error:
-                    return _completion_failure(
-                        SUBSTAGE_ATTRIBUTES, steps, usage,
-                        coverage_error, rejected=True,
-                    )
-                for attr in page["attributes"]:
-                    attr = {**attr, "domain": entity.id}
-                    key = (str(attr.get("label") or "").casefold(), entity.id)
-                    if key not in seen:
-                        seen.add(key)
-                        attributes.append(attr)
-                        accepted_labels.append(str(attr.get("label") or ""))
-                total += len(chunk)
-                covered += len({a["source_column"] for a in page["attributes"]})
-                skipped += len({s["column"] for s in page["skipped_columns"]})
-                break
+            failure, page = _fetch_grounded_attribute_page(
+                host=host,
+                token=token,
+                endpoint_name=endpoint_name,
+                messages=messages,
+                response_format=response_format,
+                trace_name=trace_name,
+                usage=usage,
+                steps=steps,
+                user_prompt=user_prompt,
+                accepted_labels=accepted_labels,
+                chunk=chunk,
+            )
+            if failure is not None:
+                return failure
+            for attr in page["attributes"]:
+                attr = {**attr, "domain": entity.id}
+                key = (str(attr.get("label") or "").casefold(), entity.id)
+                if key not in seen:
+                    seen.add(key)
+                    attributes.append(attr)
+                    accepted_labels.append(str(attr.get("label") or ""))
+            total += len(chunk)
+            covered += len({a["source_column"] for a in page["attributes"]})
+            skipped += len({s["column"] for s in page["skipped_columns"]})
 
     return CompletionResult(
         success=True,

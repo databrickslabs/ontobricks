@@ -1539,6 +1539,15 @@ body[data-page="home"] .ob-subnav-nav .ob-subnav-item:has(#activityCenterToggle)
         flex-wrap: nowrap;
     }
 
+    .ob-subnav-brand-item #brandTitleText,
+    .ob-subnav-brand-item .ob-navbar-brand-version {
+        display: none;
+    }
+
+    .ob-subnav-brand-item .navbar-brand img {
+        margin-right: 0 !important;
+    }
+
     .ob-subnav-context-copy {
         display: none;
     }

@@ -48,6 +48,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import time
 from typing import Any
 
 import pytest
@@ -610,6 +611,37 @@ def _fetch_graph_snapshot(page, base: str) -> dict[str, Any]:
     }
 
 
+def _wait_for_graph_snapshot(
+    page,
+    base: str,
+    *,
+    expect_inferred: bool = False,
+    timeout_s: float = 20.0,
+    poll_s: float = 2.0,
+) -> dict[str, Any]:
+    """Poll ``_fetch_graph_snapshot`` until cross-warehouse writes are visible.
+
+    When the Lakehouse read warehouse is a ``REALTIME`` (Reyden) engine while
+    writes run on the build SQL warehouse, Delta file-listing caches on the
+    serving warehouse can lag by ~3–5 seconds after ``INSERT INTO ..._overrides``.
+    Wait until both ``total - asserted`` and ``reported_inferred`` observe the
+    post-write overrides (so all concurrent stats queries read the same version).
+    """
+    deadline = time.monotonic() + timeout_s
+    snap = _fetch_graph_snapshot(page, base)
+    if not expect_inferred:
+        return snap
+    while time.monotonic() < deadline:
+        if (
+            snap["inferred_triples"] > 0
+            and snap["reported_inferred"] == snap["inferred_triples"]
+        ):
+            return snap
+        time.sleep(poll_s)
+        snap = _fetch_graph_snapshot(page, base)
+    return snap
+
+
 def _create_simple_rule_via_ui(page, rule: dict[str, Any]) -> None:
     """Create one Simple (IF-THEN) rule through ``#ifThenGraphEditorModal``."""
     page.locator("#br-tab-if-then").click()
@@ -947,7 +979,7 @@ class TestScenario7BusinessRulesPublish:
 
         # ── 6. Stage 2: Capture Preparation counts & verify per-rule counts ──
         _step("Stage 2 — capturing counts after Preparation (rules run & materialised)")
-        prep = _fetch_graph_snapshot(page, base)
+        prep = _wait_for_graph_snapshot(page, base, expect_inferred=True)
         _step(
             f"Preparation counts: total={prep['total_triples']}, "
             f"asserted={prep['asserted_triples']}, "
@@ -1030,7 +1062,7 @@ class TestScenario7BusinessRulesPublish:
 
         # ── 8. Stage 3: Capture Published counts & emit detailed report ──────
         _step("Stage 3 — capturing counts after Publishing (Serve)")
-        published = _fetch_graph_snapshot(page, base)
+        published = _wait_for_graph_snapshot(page, base, expect_inferred=True)
         _step(
             f"Published counts: total={published['total_triples']}, "
             f"asserted={published['asserted_triples']}, "

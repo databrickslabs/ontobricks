@@ -95,6 +95,12 @@ class TestUnpreparedPlaygroundRoutesRedirectToPrepare:
         resp = client.get("/dtwin/?section=sync&tab=build", follow_redirects=False)
         assert resp.status_code == 200
 
+    def test_dtwin_redirect_preserves_open_query_param(self, client):
+        ensure_loaded_domain(client, prepared=False)
+        resp = client.get("/dtwin/?open=automap", follow_redirects=False)
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/dtwin/?section=sync&tab=build&open=automap"
+
     def test_navbar_state_exposes_is_prepared_flag(self, client):
         ensure_loaded_domain(client, prepared=False)
         resp = client.get("/navbar/state")
