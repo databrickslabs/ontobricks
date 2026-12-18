@@ -352,6 +352,44 @@ function escapeAttr(text) {
 }
 
 /**
+ * Read a Server-Sent Events response and call ``onEvent(payload)`` for every
+ * ``data:`` frame. Comment frames (``: keep-alive``) are ignored. ``onEvent``
+ * may return ``true`` to stop reading early; it may also throw to abort.
+ * @param {Response} response - fetch() response whose body is an SSE stream
+ * @param {(event: object) => boolean|void} onEvent - per-event callback
+ * @returns {Promise<boolean>} true when ``onEvent`` stopped the stream early
+ */
+async function readSseStream(response, onEvent) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+
+            // SSE frames are delimited by a blank line
+            const parts = buffer.split('\n\n');
+            buffer = parts.pop();
+
+            for (const part of parts) {
+                const line = part.trim();
+                if (!line.startsWith('data:')) continue;
+                let event;
+                try {
+                    event = JSON.parse(line.slice(5).trim());
+                } catch (_) { continue; }
+                if (onEvent(event) === true) return true;
+            }
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return false;
+}
+
+/**
  * Render untrusted Markdown to sanitised HTML.
  * Uses the global `marked` + `DOMPurify` (loaded in base.html); without
  * either of them it falls back to escaped plain text with <br> line breaks.

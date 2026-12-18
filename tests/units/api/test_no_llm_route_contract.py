@@ -10,6 +10,7 @@ ROUTES = [
     ontology.start_generate_completion,
     ontology.auto_assign_icons,
     ontology.ontology_assistant_chat,
+    ontology.ontology_assistant_chat_stream,
     ontology.ontology_assistant_invoke,
     mapping.generate_sql_from_prompt,
     mapping.start_auto_assign,

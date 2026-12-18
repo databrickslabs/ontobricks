@@ -32,6 +32,7 @@ logger = get_logger(__name__)
 
 MAX_ITERATIONS = 20
 LLM_TIMEOUT = 120
+MAX_TOKENS = 8192
 
 _TRACE_NAME = "ontology_assistant"
 
@@ -189,12 +190,50 @@ FORMATTING
 # =====================================================
 
 
+def _emit(on_event: Optional[Callable[[AgentStep], None]], step: AgentStep) -> None:
+    """Forward one live step to the optional streaming callback."""
+    if on_event:
+        on_event(step)
+
+
+def _model_request_step(iteration: int, messages: list, tools: Optional[list]) -> AgentStep:
+    """Live step announcing an LLM call (lets the UI show a pending model call)."""
+    return AgentStep(
+        step_type="model_request",
+        content=json.dumps({"iteration": iteration, "messages": len(messages), "tools": len(tools or [])}),
+    )
+
+
+def _model_response_step(
+    iteration: int,
+    finish_reason: str,
+    tool_calls: Optional[list],
+    content: str,
+    usage: Optional[dict],
+    model_ms: int,
+) -> AgentStep:
+    """Live step closing an LLM call, with its duration and token usage."""
+    has_text = bool(content.strip()) and content != UNREADABLE_REPLY
+    return AgentStep(
+        step_type="model_response",
+        content=json.dumps({
+            "iteration": iteration,
+            "finish_reason": finish_reason,
+            "tool_calls": len(tool_calls or []),
+            "has_text": has_text,
+            "usage": usage or {},
+        }, default=str),
+        duration_ms=model_ms,
+    )
+
+
 def _run_tool_calls(
     ctx: ToolContext,
     result: AgentResult,
     messages: list,
     tool_calls: list,
     iteration: int,
+    on_event: Optional[Callable[[AgentStep], None]] = None,
 ) -> None:
     """Execute the tool calls of one LLM turn and append their results to *messages*."""
     for tc in tool_calls:
@@ -211,13 +250,13 @@ def _run_tool_calls(
         logger.info(
             "ontology_assistant: iteration %d — tool_call '%s'", iteration + 1, tool_name
         )
-        result.steps.append(
-            AgentStep(
-                step_type="tool_call",
-                content=json.dumps(arguments, default=str),
-                tool_name=tool_name,
-            )
+        call_step = AgentStep(
+            step_type="tool_call",
+            content=json.dumps(arguments, default=str),
+            tool_name=tool_name,
         )
+        result.steps.append(call_step)
+        _emit(on_event, call_step)
 
         tool_t0 = time.time()
         tool_result = dispatch_tool(
@@ -225,27 +264,40 @@ def _run_tool_calls(
         )
         tool_elapsed = int((time.time() - tool_t0) * 1000)
 
-        result.steps.append(
-            AgentStep(
-                step_type="tool_result",
-                content=tool_result[:500],
-                tool_name=tool_name,
-                duration_ms=tool_elapsed,
-            )
+        result_step = AgentStep(
+            step_type="tool_result",
+            content=tool_result[:500],
+            tool_name=tool_name,
+            duration_ms=tool_elapsed,
         )
+        result.steps.append(result_step)
+        _emit(on_event, result_step)
         messages.append({"role": "tool", "tool_call_id": tool_id, "content": tool_result})
 
 
-def _final_reply(content: str, narration: List[str]) -> str:
+def _final_reply(
+    content: str,
+    narration: List[str],
+    *,
+    has_options: bool = False,
+    finish_reason: str = "",
+) -> str:
     """Combine any reasoning written alongside tool calls with the final message."""
     parts: List[str] = []
     for chunk in [*narration, content.strip()]:
         text = (chunk or "").strip()
         if text and text != UNREADABLE_REPLY and text not in parts:
             parts.append(text)
-    return "\n\n".join(parts) or (
-        "I checked the ontology. Please choose one of the options below."
-    )
+    if parts:
+        return "\n\n".join(parts)
+    if has_options:
+        return "I checked the ontology. Please choose one of the options below."
+    if finish_reason == "length":
+        return (
+            "The model hit its output token limit before writing a reply. "
+            "Please try again or ask about a smaller part of the ontology."
+        )
+    return UNREADABLE_REPLY
 
 
 @trace_agent(name="ontology_assistant")
@@ -262,6 +314,7 @@ def run_agent(
     endpoint_kind: str = "",
     entity_match_finder: Optional[Callable[[str], list]] = None,
     entity_importer: Optional[Callable[[str, str, str, str, str], dict]] = None,
+    on_event: Optional[Callable[[AgentStep], None]] = None,
 ) -> AgentResult:
     """Run one turn of the ontology assistant conversation.
 
@@ -309,6 +362,8 @@ def run_agent(
         if on_step:
             on_step(f"Iteration {iteration + 1}…")
 
+        _emit(on_event, _model_request_step(iteration + 1, messages, send_tools))
+        model_t0 = time.time()
         try:
             llm_response = call_serving_endpoint(
                 host,
@@ -316,7 +371,7 @@ def run_agent(
                 endpoint_name,
                 messages,
                 tools=send_tools,
-                max_tokens=2048,
+                max_tokens=MAX_TOKENS,
                 temperature=0.2,
                 timeout=LLM_TIMEOUT,
                 trace_name=_TRACE_NAME,
@@ -330,6 +385,7 @@ def run_agent(
             result.error = error_msg
             return result
 
+        model_ms = int((time.time() - model_t0) * 1000)
         accumulate_usage(result.usage, llm_response.get("usage", {}))
 
         choices = llm_response.get("choices", [])
@@ -341,10 +397,15 @@ def run_agent(
             result.error = "No choices in LLM response"
             return result
 
+        finish_reason = choices[0].get("finish_reason") or ""
         message = choices[0].get("message", {})
         raw_content = message.get("content")
         content = normalize_reply_content(raw_content) if raw_content else ""
         tool_calls = message.get("tool_calls")
+
+        _emit(on_event, _model_response_step(
+            iteration + 1, finish_reason, tool_calls, content, llm_response.get("usage"), model_ms
+        ))
 
         if tool_calls:
             # Text written next to tool calls is the assistant's reasoning so far;
@@ -352,10 +413,24 @@ def run_agent(
             if content.strip() and content != UNREADABLE_REPLY:
                 narration.append(content.strip())
             messages.append(message)
-            _run_tool_calls(ctx, result, messages, tool_calls, iteration)
+            _run_tool_calls(ctx, result, messages, tool_calls, iteration, on_event)
         else:
+            has_options = bool(ctx.assistant_options and ctx.assistant_options.get("options"))
+            if not content or content == UNREADABLE_REPLY:
+                logger.warning(
+                    "ontology_assistant: empty/unreadable final content "
+                    "(finish_reason=%s, has_options=%s, raw_type=%s)",
+                    finish_reason,
+                    has_options,
+                    type(raw_content).__name__,
+                )
             result.success = True
-            result.reply = _final_reply(content, narration)
+            result.reply = _final_reply(
+                content,
+                narration,
+                has_options=has_options,
+                finish_reason=finish_reason,
+            )
             result.classes = ctx.ontology_classes
             result.properties = ctx.ontology_properties
             result.ontology_changed = ctx.ontology_dirty

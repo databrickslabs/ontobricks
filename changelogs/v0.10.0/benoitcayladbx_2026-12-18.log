@@ -555,11 +555,19 @@ Context: "Review my ontology" answers did not consistently list issues with a co
 system prompt now defines a review procedure, and the modeling-question rule points to it.
 
 Changes:
-1. `src/agents/agent_ontology_assistant/engine.py` (`SYSTEM_PROMPT`): new rule 6 "Review / improve
-   the model" (inspect with `get_ontology_classes` and `get_ontology_properties`, check the listed
-   issue types, report each issue as a numbered item with its fix, end with one `propose_options`
-   call, no mutation before confirmation). Scope and conventions renumbered to rules 7 and 8.
-2. `tests/eval/run_agent_ontology_assistant.py`: deterministic fake replies for the review cases
+1. `src/agents/agent_ontology_assistant/engine.py` (`SYSTEM_PROMPT`, `MAX_TOKENS`, `_final_reply`):
+   - New rule 6 "Review / improve the model" (inspect with `get_ontology_classes` and
+     `get_ontology_properties`, check the listed issue types, report each issue as a numbered item
+     with its fix, end with one `propose_options` call, no mutation before confirmation). Scope and
+     conventions renumbered to rules 7 and 8.
+   - Bumped `MAX_TOKENS` from 2048 to 8192 so reasoning models (e.g. `claude-sonnet-5`) do not
+     exhaust the output budget on thinking blocks before emitting text or `propose_options`.
+   - Fixed `_final_reply` so `"I checked the ontology. Please choose one of the options below."` is
+     only used when `propose_options` actually returned options; otherwise logs `finish_reason` and
+     reports token-limit exhaustion cleanly.
+2. `tests/units/agents/test_agent_ontology_assistant_engine.py`: added regression test for
+   `MAX_TOKENS >= 8192` and empty `finish_reason="length"` replies without options.
+3. `tests/eval/run_agent_ontology_assistant.py`: deterministic fake replies for the review cases
    (`review-model-*`), including a clean-model case and a confirmed apply case.
 3. `tests/eval/datasets/agent_ontology_assistant/baseline.jsonl`: 10 review cases (`review-model-generic-001`,
    `-broken-parent-002`, `-orphan-003`, `-duplicate-004`, `-bad-range-005`, `-missing-docs-006`,
@@ -577,6 +585,60 @@ Tests:
 - `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 23/23 (100%).
 - `uv run --frozen pytest -q tests/units/agents tests/units/ontology tests/units/architecture` -> 2268 passed.
 - `uv run --frozen pytest -q -m "not scenario"` -> 14232 passed, 336 skipped, 10 deselected.
+
+## Ontology assistant — live streaming of model and tool steps
+
+Context: in Studio's AI assistant a single model call can run for a long time (reasoning models),
+and the popup only showed "Thinking…" until the whole turn finished. The turn now streams its steps
+as they happen: each model call (start, duration, finish reason, tokens), each tool call and result,
+plus a ticking "Waiting for the model… N s" status. The same trace stays on the final reply, collapsed.
+
+Changes:
+1. `src/agents/agent_ontology_assistant/engine.py`: `run_agent(..., on_event=None)` emits live
+   `AgentStep`s: `model_request` before each LLM call, `model_response` after it (with `duration_ms`,
+   `finish_reason`, tool-call count, `has_text`, usage), and the existing `tool_call` / `tool_result`
+   now also go to `on_event`. Helpers `_model_request_step`, `_model_response_step`, `_emit`. The
+   `result.steps` list is unchanged (live-only events are not stored).
+2. `src/api/routers/internal/ontology.py`: new `POST /ontology/assistant/chat/stream` (SSE, same
+   request body as the blocking endpoint). Forwards each step, sends `: keep-alive` every 15 s during
+   a silent model call, and ends with a `done` frame carrying the same payload as the blocking endpoint
+   (or an `error` frame). Shared helpers `_assistant_message`, `_assistant_turn`,
+   `_assistant_turn_payload`, `_assistant_sse`, `_assistant_final_frame`. The blocking endpoint reuses
+   them. `require_domain_llm(...)` stays called in each route body (source-contract test).
+3. `src/front/static/global/js/utils.js`: new shared `readSseStream(response, onEvent)` SSE reader.
+4. `src/front/static/query/js/query-chat.js`: `_consumeStream` now uses `readSseStream` (no behaviour change).
+5. `src/front/static/ontology/js/ontology-assistant.js`: `sendMessage` uses the stream endpoint. A live
+   bubble (`createLiveTurn`, `applyLiveEvent`, `renderLiveTurn`) shows the trace with model and tool
+   entries, labels built with `textContent`. On `done` the trace stays on the reply (`extra.trace`);
+   on error it is kept on the error bubble (`appendError(text, trace)`). `showThinking` and
+   `hideThinking` are removed.
+6. `src/front/static/ontology/css/ontology-assistant.css`: styles for the trace and the live status line.
+
+Modified files:
+- `src/agents/agent_ontology_assistant/engine.py`
+- `src/api/routers/internal/ontology.py`
+- `src/front/static/global/js/utils.js`
+- `src/front/static/query/js/query-chat.js`
+- `src/front/static/ontology/js/ontology-assistant.js`
+- `src/front/static/ontology/css/ontology-assistant.css`
+- `tests/units/agents/test_agent_ontology_assistant_engine.py`
+- `tests/units/api/test_ontology_assistant_stream.py` (new)
+- `tests/units/api/test_no_llm_route_contract.py`
+- `tests/units/front/test_ontology_assistant_stream_ui.py` (new)
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-18.log`
+
+Tests:
+- `uv run --frozen pytest -q tests/units/agents/test_agent_ontology_assistant_engine.py` -> 14 passed
+  (new: live step order, no `on_event` unchanged).
+- `uv run --frozen pytest -q tests/units/api/test_ontology_assistant_stream.py` -> 5 passed (new: step
+  forwarding then `done`, keep-alive during a slow call, error frame, empty message refused, routes).
+- `uv run --frozen pytest -q tests/units/front/test_ontology_assistant_stream_ui.py` -> 8 passed
+  (new: contract strings and a `node` run of `readSseStream` on frames split every 3 bytes).
+- `uv run --frozen pytest -q tests/units/api/test_no_llm_route_contract.py tests/units/architecture/test_size_budget.py`
+  -> passed (after moving step builders out of `run_agent` and splitting the stream endpoint).
+- `uv run --frozen python tests/eval/run_agent_ontology_assistant.py --fake` -> 23/23 (100%).
+- `uv run --frozen pytest -q -m "not scenario"` -> 14251 passed, 336 skipped, 10 deselected.
+- Not verified in a browser: the popup layout was checked by reading the code and CSS only.
 
 ## Studio AI Assistant — horizontally resizable left pane
 

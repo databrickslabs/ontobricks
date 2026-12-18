@@ -768,41 +768,19 @@
     // =====================================================
 
     async function _consumeStream(bubble, response) {
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        try {
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                buffer += decoder.decode(value, { stream: true });
-
-                // SSE events are delimited by double newlines
-                const parts = buffer.split('\n\n');
-                buffer = parts.pop(); // last incomplete chunk
-
-                for (const part of parts) {
-                    const line = part.trim();
-                    if (!line.startsWith('data:')) continue;
-                    let event;
-                    try {
-                        event = JSON.parse(line.slice(5).trim());
-                    } catch (_) { continue; }
-
-                    if (event.type === 'step') {
-                        updateStreamingBubble(bubble, event);
-                    } else if (event.type === 'done') {
-                        return event; // caller handles finalization
-                    } else if (event.type === 'error') {
-                        throw new Error(event.message || 'Agent error');
-                    }
-                }
+        let doneEvent = null;
+        await readSseStream(response, (event) => {
+            if (event.type === 'step') {
+                updateStreamingBubble(bubble, event);
+            } else if (event.type === 'done') {
+                doneEvent = event; // caller handles finalization
+                return true;
+            } else if (event.type === 'error') {
+                throw new Error(event.message || 'Agent error');
             }
-        } finally {
-            reader.releaseLock();
-        }
-        return null;
+            return false;
+        });
+        return doneEvent;
     }
 
     // =====================================================

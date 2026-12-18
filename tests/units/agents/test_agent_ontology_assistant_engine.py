@@ -297,3 +297,113 @@ def test_run_agent_returns_proposed_options_and_does_not_mutate_on_proposal(monk
         "options": ["Link from CRM v2", "Copy from CRM v2", "Create new here anyway", "Cancel"],
         "multi": False,
     }
+
+
+def test_empty_reply_without_options_does_not_claim_options_exist(monkeypatch):
+    """Reasoning models hitting max_tokens with no options must not say 'choose one of the options below'."""
+    import agents.agent_ontology_assistant.engine as engine_mod
+
+    seen_max_tokens = []
+
+    def _call_llm(*args, **kwargs):
+        seen_max_tokens.append(kwargs.get("max_tokens"))
+        return {
+            "choices": [{
+                "finish_reason": "length",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "reasoning", "summary": "thinking..."}],
+                },
+            }],
+            "usage": {},
+        }
+
+    monkeypatch.setattr(engine_mod, "call_serving_endpoint", _call_llm)
+
+    result = engine_mod.run_agent(
+        host="https://workspace",
+        token="token",
+        endpoint_name="ep",
+        classes=[],
+        properties=[],
+        base_uri="https://example.com/",
+        user_message="Review my ontology and suggest improvements",
+    )
+
+    assert seen_max_tokens == [engine_mod.MAX_TOKENS]
+    assert engine_mod.MAX_TOKENS >= 8192
+    assert result.options is None
+    assert "options below" not in result.reply.lower()
+    assert "token limit" in result.reply.lower()
+
+
+
+def test_run_agent_emits_live_steps_in_order(monkeypatch):
+    """on_event receives model_request → model_response → tool_call → tool_result → model_request → model_response."""
+    import json
+    import agents.agent_ontology_assistant.engine as engine_mod
+
+    responses = iter([
+        {"choices": [{"finish_reason": "tool_calls", "message": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": "c1", "function": {
+                "name": "get_ontology_classes", "arguments": "{}",
+            }}],
+        }}], "usage": {"prompt_tokens": 10, "completion_tokens": 3}},
+        {"choices": [{"finish_reason": "stop", "message": {
+            "role": "assistant", "content": "The model has one class.",
+        }}], "usage": {"prompt_tokens": 20, "completion_tokens": 7}},
+    ])
+
+    def _fake_llm(*args, **kwargs):
+        return next(responses)
+
+    monkeypatch.setattr(engine_mod, "call_serving_endpoint", _fake_llm)
+
+    events = []
+    result = engine_mod.run_agent(
+        host="https://workspace", token="token", endpoint_name="ep",
+        classes=[{"name": "Order", "label": "Order"}], properties=[],
+        base_uri="https://example.com/",
+        user_message="List the entities",
+        on_event=events.append,
+    )
+
+    assert result.success is True
+    assert [e.step_type for e in events] == [
+        "model_request", "model_response", "tool_call", "tool_result",
+        "model_request", "model_response",
+    ]
+    first_request = json.loads(events[0].content)
+    assert first_request["iteration"] == 1
+    assert first_request["tools"] > 0
+    first_response = json.loads(events[1].content)
+    assert first_response["finish_reason"] == "tool_calls"
+    assert first_response["tool_calls"] == 1
+    assert first_response["usage"] == {"prompt_tokens": 10, "completion_tokens": 3}
+    assert events[1].duration_ms >= 0
+    assert events[2].tool_name == "get_ontology_classes"
+    assert events[3].tool_name == "get_ontology_classes"
+    last_response = json.loads(events[5].content)
+    assert last_response["has_text"] is True
+    assert last_response["tool_calls"] == 0
+    # Live-only events must not change the steps kept on the result.
+    assert [s.step_type for s in result.steps] == ["tool_call", "tool_result", "output"]
+
+
+def test_run_agent_without_on_event_is_unchanged(monkeypatch):
+    import agents.agent_ontology_assistant.engine as engine_mod
+
+    monkeypatch.setattr(
+        engine_mod,
+        "call_serving_endpoint",
+        lambda *a, **kw: {"choices": [{"message": {"content": "Done"}}], "usage": {}},
+    )
+    result = engine_mod.run_agent(
+        host="https://workspace", token="token", endpoint_name="ep",
+        classes=[], properties=[], base_uri="https://example.com/",
+        user_message="Hi",
+    )
+    assert result.success is True
+    assert result.reply == "Done"

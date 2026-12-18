@@ -477,3 +477,46 @@
 .assistant-steps li {
     margin: 0.1rem 0;
 }
+
+/* ---- Turn trace: model calls and tools, live while running, kept on the reply ---- */
+.assistant-trace {
+    margin-bottom: 0.45rem;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+.assistant-trace summary {
+    cursor: pointer;
+    font-weight: 500;
+    user-select: none;
+}
+
+.assistant-trace-list {
+    list-style: none;
+    margin: 0.25rem 0 0;
+    padding-left: 0.2rem;
+}
+
+.assistant-trace-item {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    margin: 0.15rem 0;
+}
+
+.assistant-trace-item.running {
+    color: var(--bs-body-color, #212529);
+}
+
+.assistant-trace-item.model > i {
+    color: #6366F1;
+}
+
+.assistant-live-status {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #6c757d);
+}

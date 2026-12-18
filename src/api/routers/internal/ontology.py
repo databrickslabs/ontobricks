@@ -2926,28 +2926,10 @@ async def ontology_assistant_chat(
     from agents.agent_ontology_assistant import run_agent as run_assistant
 
     data = await request.json()
-    user_message = data.get("message", "").strip()
-    history = data.get("history", [])
-
-    if not user_message:
-        raise ValidationError("No message provided")
-
+    user_message = _assistant_message(data)
     domain = get_domain(session_mgr)
-    host, token, llm_endpoint, llm_endpoint_kind = require_domain_llm(
-        domain, settings
-    )
-
-    classes = list(domain.get_classes())
-    properties = list(domain.get_properties())
-    base_uri = domain.ontology.get("base_uri") or DEFAULT_BASE_URI
-
-    logger.info(
-        "OntologyAssistant: user_message=%s, classes=%d, properties=%d",
-        user_message[:80],
-        len(classes),
-        len(properties),
-    )
-
+    llm = require_domain_llm(domain, settings)
+    turn = _assistant_turn(domain, llm, user_message, data.get("history", []))
     match_finder, entity_importer = _assistant_entity_bridges(
         domain, settings, asyncio.get_running_loop()
     )
@@ -2955,15 +2937,7 @@ async def ontology_assistant_chat(
     with map_route_errors("Ontology assistant request failed", logger):
         agent_result = await asyncio.to_thread(
             run_assistant,
-            host=host,
-            token=token,
-            endpoint_name=llm_endpoint,
-            endpoint_kind=llm_endpoint_kind,
-            classes=classes,
-            properties=properties,
-            base_uri=base_uri,
-            user_message=user_message,
-            conversation_history=history,
+            **turn,
             entity_match_finder=match_finder,
             entity_importer=entity_importer,
         )
@@ -2974,6 +2948,45 @@ async def ontology_assistant_chat(
             detail=agent_result.error or None,
         )
 
+    return _assistant_turn_payload(domain, agent_result)
+
+
+def _assistant_message(data: dict) -> str:
+    """Return the trimmed user message of a chat request, or refuse an empty one."""
+    user_message = str(data.get("message") or "").strip()
+    if not user_message:
+        raise ValidationError("No message provided")
+    return user_message
+
+
+def _assistant_turn(domain, llm: tuple, user_message: str, history: list) -> dict:
+    """Build the keyword arguments of one assistant turn from the domain and its LLM target."""
+    host, token, llm_endpoint, llm_endpoint_kind = llm
+    classes = list(domain.get_classes())
+    properties = list(domain.get_properties())
+    base_uri = domain.ontology.get("base_uri") or DEFAULT_BASE_URI
+
+    logger.info(
+        "OntologyAssistant: user_message=%s, classes=%d, properties=%d",
+        user_message[:80],
+        len(classes),
+        len(properties),
+    )
+    return {
+        "host": host,
+        "token": token,
+        "endpoint_name": llm_endpoint,
+        "endpoint_kind": llm_endpoint_kind,
+        "classes": classes,
+        "properties": properties,
+        "base_uri": base_uri,
+        "user_message": user_message,
+        "conversation_history": history,
+    }
+
+
+def _assistant_turn_payload(domain, agent_result) -> dict:
+    """Build the client payload of a finished turn and persist any ontology change."""
     response = {
         "success": True,
         "reply": agent_result.reply,
@@ -2996,6 +3009,126 @@ async def ontology_assistant_chat(
         )
 
     return response
+
+
+# Seconds of silence before the stream sends an SSE comment to keep the
+# connection (and any proxy in front of the app) alive during a long model call.
+_ASSISTANT_KEEPALIVE_S = 15
+
+
+@router.post("/assistant/chat/stream")
+async def ontology_assistant_chat_stream(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Stream one ontology assistant turn as Server-Sent Events.
+
+    Same request body and final payload as ``POST /ontology/assistant/chat``,
+    plus one ``step`` event per agent step as it happens (model call started,
+    model call finished with its duration, tool call, tool result)::
+
+        data: {"type": "step", "step_type": "model_request", "content": "{...}"}
+        data: {"type": "step", "step_type": "model_response", "content": "{...}", "duration_ms": 8400}
+        data: {"type": "step", "step_type": "tool_call", "tool_name": "...", "content": "{...}"}
+        data: {"type": "step", "step_type": "tool_result", "tool_name": "...", "content": "...", "duration_ms": 3}
+        data: {"type": "done", "success": true, "reply": "...", "options": {...}, ...}
+        data: {"type": "error", "message": "..."}
+    """
+    from fastapi.responses import StreamingResponse
+
+    data = await request.json()
+    user_message = _assistant_message(data)
+    domain = get_domain(session_mgr)
+    llm = require_domain_llm(domain, settings)
+    turn = _assistant_turn(domain, llm, user_message, data.get("history", []))
+    match_finder, entity_importer = _assistant_entity_bridges(
+        domain, settings, asyncio.get_running_loop()
+    )
+    return StreamingResponse(
+        _assistant_sse(domain, turn, match_finder, entity_importer),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+def _sse_frame(payload: dict) -> str:
+    return "data: " + json.dumps(payload, default=str) + "\n\n"
+
+
+def _assistant_step_payload(step) -> dict:
+    return {
+        "type": "step",
+        "step_type": step.step_type,
+        "tool_name": step.tool_name,
+        "content": step.content,
+        "duration_ms": step.duration_ms,
+    }
+
+
+async def _assistant_final_frame(domain, kind: str, payload) -> str:
+    """Final SSE frame of a turn: ``done`` with the blocking payload, or ``error``."""
+    if kind == "error":
+        return _sse_frame({"type": "error", "message": payload})
+    if not payload.success:
+        return _sse_frame({
+            "type": "error",
+            "message": payload.error or "Ontology assistant failed",
+        })
+    try:
+        response = await asyncio.to_thread(_assistant_turn_payload, domain, payload)
+    except Exception as exc:
+        logger.exception("OntologyAssistant stream: finalization failed")
+        return _sse_frame({"type": "error", "message": str(exc)})
+    return _sse_frame({"type": "done", **response})
+
+
+async def _assistant_sse(domain, turn: dict, match_finder, entity_importer):
+    """Run one assistant turn in a worker thread and yield its events as SSE frames."""
+    from agents.agent_ontology_assistant import run_agent as run_assistant
+    from agents.engine_base import AgentStep
+
+    loop = asyncio.get_running_loop()
+    event_queue: asyncio.Queue = asyncio.Queue()
+
+    def _on_event(step: AgentStep) -> None:
+        """Forward an AgentStep from the agent worker thread to the event loop."""
+        asyncio.run_coroutine_threadsafe(event_queue.put(step), loop).result(timeout=10)
+
+    async def _run() -> None:
+        try:
+            with map_route_errors("Ontology assistant stream failed", logger):
+                result = await asyncio.to_thread(
+                    run_assistant,
+                    **turn,
+                    entity_match_finder=match_finder,
+                    entity_importer=entity_importer,
+                    on_event=_on_event,
+                )
+            await event_queue.put(("done", result))
+        except Exception as exc:
+            await event_queue.put(("error", str(exc)))
+
+    agent_task = asyncio.create_task(_run())
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(event_queue.get(), timeout=_ASSISTANT_KEEPALIVE_S)
+            except asyncio.TimeoutError:
+                yield ": keep-alive\n\n"
+                continue
+            if isinstance(item, AgentStep):
+                yield _sse_frame(_assistant_step_payload(item))
+                continue
+            yield await _assistant_final_frame(domain, *item)
+            break
+    finally:
+        if not agent_task.done():
+            agent_task.cancel()
 
 
 # ===========================================

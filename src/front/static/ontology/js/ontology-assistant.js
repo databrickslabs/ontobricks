@@ -173,7 +173,9 @@
         const body = document.createElement('div');
         body.className = 'assistant-msg-body';
 
-        if (!isUser && Array.isArray(extra?.steps) && extra.steps.length) {
+        if (!isUser && Array.isArray(extra?.trace) && extra.trace.length) {
+            body.appendChild(buildTraceDetails(extra.trace, false));
+        } else if (!isUser && Array.isArray(extra?.steps) && extra.steps.length) {
             const details = document.createElement('details');
             details.className = 'assistant-steps';
             const summary = document.createElement('summary');
@@ -240,7 +242,7 @@
         container.scrollTop = container.scrollHeight;
     }
 
-    function appendError(text) {
+    function appendError(text, trace) {
         const container = messagesEl();
         if (!container) return;
         hideWelcome();
@@ -255,7 +257,12 @@
 
         const body = document.createElement('div');
         body.className = 'assistant-msg-body';
-        body.textContent = text;
+        if (Array.isArray(trace) && trace.length) {
+            body.appendChild(buildTraceDetails(trace, false));
+        }
+        const msg = document.createElement('div');
+        msg.textContent = text;
+        body.appendChild(msg);
 
         div.appendChild(avatar);
         div.appendChild(body);
@@ -263,22 +270,194 @@
         container.scrollTop = container.scrollHeight;
     }
 
-    function showThinking() {
-        const container = messagesEl();
-        if (!container) return;
-        const div = document.createElement('div');
-        div.className = 'assistant-thinking';
-        div.id = 'assistantThinking';
-        div.innerHTML =
-            '<div class="assistant-thinking-dots"><span></span><span></span><span></span></div>' +
-            '<span>Thinking…</span>';
-        container.appendChild(div);
-        container.scrollTop = container.scrollHeight;
+    // =====================================================
+    // Turn trace: model calls and tool calls, live and final
+    // =====================================================
+
+    function _parseJson(text) {
+        try { return JSON.parse(text || '{}') || {}; } catch (_) { return {}; }
     }
 
-    function hideThinking() {
-        const t = el('assistantThinking');
-        if (t) t.remove();
+    function _tokenCount(usage) {
+        if (!usage) return 0;
+        return (usage.prompt_tokens || 0) + (usage.completion_tokens || 0);
+    }
+
+    function _findRunning(trace, kind, name) {
+        for (let i = trace.length - 1; i >= 0; i--) {
+            const e = trace[i];
+            if (e.kind === kind && e.status === 'running' && (name === undefined || e.name === name)) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    function _traceLabel(entry) {
+        if (entry.kind === 'model') {
+            if (entry.status === 'running') {
+                return 'Model call #' + entry.iteration + ' — waiting for the model…';
+            }
+            const parts = ['Model replied in ' + (entry.ms / 1000).toFixed(1) + ' s'];
+            parts.push(entry.toolCalls
+                ? entry.toolCalls + ' tool call' + (entry.toolCalls > 1 ? 's' : '')
+                : 'final answer');
+            if (entry.finish === 'length') parts.push('output limit reached');
+            const tokens = _tokenCount(entry.usage);
+            if (tokens) parts.push(tokens.toLocaleString() + ' tokens');
+            return parts.join(' · ');
+        }
+        const name = entry.name || 'tool';
+        return entry.status === 'running'
+            ? 'Calling ' + name + '…'
+            : name + ' · ' + (entry.ms || 0) + ' ms';
+    }
+
+    function _traceIcon(entry) {
+        if (entry.kind === 'model') {
+            return entry.status === 'running' ? 'bi-hourglass-split' : 'bi-cpu';
+        }
+        return entry.status === 'running' ? 'bi-gear' : 'bi-check2';
+    }
+
+    function buildTraceList(trace) {
+        const ul = document.createElement('ul');
+        ul.className = 'assistant-trace-list';
+        trace.forEach(entry => {
+            const li = document.createElement('li');
+            li.className = 'assistant-trace-item ' + entry.kind + ' ' + entry.status;
+            const icon = document.createElement('i');
+            icon.className = 'bi ' + _traceIcon(entry);
+            const label = document.createElement('span');
+            label.textContent = _traceLabel(entry);
+            li.appendChild(icon);
+            li.appendChild(label);
+            ul.appendChild(li);
+        });
+        return ul;
+    }
+
+    function buildTraceDetails(trace, open) {
+        const details = document.createElement('details');
+        details.className = 'assistant-trace';
+        details.open = !!open;
+        const summary = document.createElement('summary');
+        summary.textContent = 'Thinking process (' + trace.length + ' step' + (trace.length === 1 ? '' : 's') + ')';
+        details.appendChild(summary);
+        details.appendChild(buildTraceList(trace));
+        return details;
+    }
+
+    /** Live bubble shown while a turn streams: trace panel + status line with a ticking timer. */
+    function createLiveTurn() {
+        const container = messagesEl();
+        if (!container) return null;
+        hideWelcome();
+
+        const div = document.createElement('div');
+        div.className = 'assistant-msg bot-msg';
+
+        const avatar = document.createElement('div');
+        avatar.className = 'assistant-msg-avatar';
+        avatar.innerHTML = OB_ICON_SVG;
+
+        const body = document.createElement('div');
+        body.className = 'assistant-msg-body';
+
+        const status = document.createElement('div');
+        status.className = 'assistant-live-status';
+        status.innerHTML =
+            '<div class="assistant-thinking-dots"><span></span><span></span><span></span></div>' +
+            '<span class="assistant-live-status-text">Starting…</span>';
+        body.appendChild(status);
+
+        div.appendChild(avatar);
+        div.appendChild(body);
+        container.appendChild(div);
+        container.scrollTop = container.scrollHeight;
+
+        const turn = {
+            div,
+            body,
+            status,
+            statusText: status.querySelector('.assistant-live-status-text'),
+            trace: [],
+            details: null,
+            timer: null,
+        };
+        // Re-render every second so the elapsed time of a pending model call keeps moving.
+        turn.timer = setInterval(() => renderLiveTurn(turn), 1000);
+        return turn;
+    }
+
+    function _liveStatusText(turn) {
+        const running = turn.trace.filter(e => e.status === 'running').pop();
+        if (!running) return 'Working…';
+        if (running.kind === 'model') {
+            const secs = Math.round((Date.now() - running.startedAt) / 1000);
+            return 'Waiting for the model… ' + secs + ' s';
+        }
+        return 'Running ' + (running.name || 'tool') + '…';
+    }
+
+    function renderLiveTurn(turn) {
+        if (!turn || !turn.div.isConnected) return;
+        const open = turn.details ? turn.details.open : true;
+        const details = buildTraceDetails(turn.trace, open);
+        details.classList.add('assistant-trace-live');
+        if (turn.details) {
+            turn.details.replaceWith(details);
+        } else {
+            turn.body.insertBefore(details, turn.status);
+        }
+        turn.details = details;
+        turn.statusText.textContent = _liveStatusText(turn);
+    }
+
+    function applyLiveEvent(turn, event) {
+        if (!turn) return;
+        const info = _parseJson(event.content);
+        if (event.step_type === 'model_request') {
+            turn.trace.push({
+                kind: 'model',
+                status: 'running',
+                iteration: info.iteration || turn.trace.length + 1,
+                startedAt: Date.now(),
+            });
+        } else if (event.step_type === 'model_response') {
+            const entry = _findRunning(turn.trace, 'model');
+            if (entry) {
+                Object.assign(entry, {
+                    status: 'done',
+                    ms: event.duration_ms || 0,
+                    finish: info.finish_reason,
+                    toolCalls: info.tool_calls || 0,
+                    usage: info.usage,
+                });
+            }
+        } else if (event.step_type === 'tool_call') {
+            turn.trace.push({
+                kind: 'tool',
+                status: 'running',
+                name: event.tool_name,
+                args: event.content,
+            });
+        } else if (event.step_type === 'tool_result') {
+            const patch = { status: 'done', ms: event.duration_ms || 0, result: event.content };
+            const entry = _findRunning(turn.trace, 'tool', event.tool_name);
+            if (entry) {
+                Object.assign(entry, patch);
+            } else {
+                turn.trace.push(Object.assign({ kind: 'tool', name: event.tool_name }, patch));
+            }
+        }
+        renderLiveTurn(turn);
+    }
+
+    function closeLiveTurn(turn) {
+        if (!turn) return;
+        clearInterval(turn.timer);
+        turn.div.remove();
     }
 
     // =====================================================
@@ -296,10 +475,10 @@
         appendMessage('user', text);
         conversationHistory.push({ role: 'user', content: text });
 
-        showThinking();
+        const turn = createLiveTurn();
 
         try {
-            const response = await fetch('/ontology/assistant/chat', {
+            const response = await fetch('/ontology/assistant/chat/stream', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -309,26 +488,44 @@
                 credentials: 'same-origin',
             });
 
-            hideThinking();
-            const data = await response.json();
+            if (!response.ok || !response.body) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.message || errData.detail || ('Request failed (' + response.status + ')'));
+            }
 
-            if (data.success) {
-                appendMessage('assistant', data.reply, {
-                    ontologyChanged: data.ontology_changed,
-                    options: data.options || null,
-                    steps: data.steps || [],
-                });
-                conversationHistory.push({ role: 'assistant', content: data.reply });
-
-                if (data.ontology_changed && data.config) {
-                    refreshOntologyUI(data.config);
+            let finalEvent = null;
+            await readSseStream(response, (event) => {
+                if (event.type === 'step') {
+                    applyLiveEvent(turn, event);
+                } else if (event.type === 'done') {
+                    finalEvent = event;
+                    return true;
+                } else if (event.type === 'error') {
+                    throw new Error(event.message || 'Ontology assistant failed');
                 }
-            } else {
-                appendError(data.message || 'Unknown error');
+                return false;
+            });
+
+            closeLiveTurn(turn);
+            if (!finalEvent) {
+                throw new Error('Stream ended without a final response.');
+            }
+
+            appendMessage('assistant', finalEvent.reply, {
+                ontologyChanged: finalEvent.ontology_changed,
+                options: finalEvent.options || null,
+                steps: finalEvent.steps || [],
+                trace: turn ? turn.trace : [],
+            });
+            conversationHistory.push({ role: 'assistant', content: finalEvent.reply });
+
+            if (finalEvent.ontology_changed && finalEvent.config) {
+                refreshOntologyUI(finalEvent.config);
             }
         } catch (err) {
-            hideThinking();
-            appendError('Network error: ' + err.message);
+            closeLiveTurn(turn);
+            const prefix = err instanceof TypeError ? 'Network error: ' : '';
+            appendError(prefix + err.message, turn ? turn.trace : []);
         } finally {
             isSending = false;
             const inp2 = inputEl();
