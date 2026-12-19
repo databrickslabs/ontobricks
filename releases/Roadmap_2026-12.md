@@ -1,7 +1,7 @@
 # OntoBricks — Product Roadmap
 
-> **Version:** 0.10.0 (this release, in preparation) → next line<br>
-> **Last updated:** 2026-12-18<br>
+> **Version:** 0.10.0 (this release) → next line<br>
+> **Last updated:** 2026-12-19<br>
 > **Status:** Living vision — direction of travel, not a delivery contract<br>
 > **Scheduling policy:** themes and sequencing are directional. This document
 > contains no delivery-date commitments.
@@ -24,9 +24,9 @@ interchangeable Lakehouse / Lakebase / Neo4j graphs, apply rules and reasoning,
 simulate what-if changes, and publish governed graph capabilities through REST,
 GraphQL, Graph Chat, and MCP.
 
-**v0.10.0 is the release being prepared.** It delivered the Intelligence
+**v0.10.0 is the current release.** It delivered the Intelligence
 workspace (Analytics, Communities, Cohorts, Patterns, what-if Scenarios),
-SHACL-AF business rules, the Prepare and Publish & Serve redesign, virtual
+SHACL-AF business rules, the Instantiate and Publish & Serve redesign, virtual
 entities, JSON-LD interoperability, the Marketplace packaging, and the
 experimental Ontology Evaluate assistant. See
 `releases/ReleaseNotes_V0.10.0.md`.
@@ -115,7 +115,7 @@ needed for enterprise rollout.
 
 ### Mapping, graph, and publication
 
-- **Mapping consolidation and Prepare** — Mapping lives under Prepare;
+- **Mapping consolidation and Instantiate** — Mapping lives under Instantiate;
   metric-view Auto-Map and FQN rewriting ([#296](https://github.com/databrickslabs/ontobricks/issues/296),
   [#295](https://github.com/databrickslabs/ontobricks/issues/295)).
 - **Graph backend cloisonnement** — capability interfaces per engine family
@@ -155,6 +155,7 @@ needed for enterprise rollout.
 - [#308](https://github.com/databrickslabs/ontobricks/issues/308) Graph Build Objects tab
 - [#310](https://github.com/databrickslabs/ontobricks/issues/310) Ontology Evolve scope split, cleanup, and eval gating
 - [#319](https://github.com/databrickslabs/ontobricks/issues/319) Global-config read safety
+- [#356](https://github.com/databrickslabs/ontobricks/issues/356) Durable overrides preserved before Delta writes agent and action outcomes ([#367](https://github.com/databrickslabs/ontobricks/pull/367))
 - [#359](https://github.com/databrickslabs/ontobricks/issues/359) GraphQL validation errors, and [#357](https://github.com/databrickslabs/ontobricks/issues/357) MCP `describe_entity` paging
 - [#258](https://github.com/databrickslabs/ontobricks/issues/258) Sanity Checks Auto-fix is in v0.10.0; the issue is still open on the board and should be closed with this release
 
@@ -164,9 +165,10 @@ needed for enterprise rollout.
 
 These are the honest limits of v0.10.0. They are the spine of the next line.
 
-- Knowledge Graph search matches labels and IRIs, not business terms or
-  attribute values ([#330](https://github.com/databrickslabs/ontobricks/issues/330),
-  [#332](https://github.com/databrickslabs/ontobricks/issues/332),
+- Knowledge Graph search by business term is partial: class-name and label
+  matching shipped with [#330](https://github.com/databrickslabs/ontobricks/issues/330),
+  but attribute-value search and synonyms remain open
+  ([#332](https://github.com/databrickslabs/ontobricks/issues/332),
   [#333](https://github.com/databrickslabs/ontobricks/issues/333),
   [#334](https://github.com/databrickslabs/ontobricks/issues/334)).
 - Exploring one entity can load thousands of instance nodes; there is no
@@ -181,8 +183,6 @@ These are the honest limits of v0.10.0. They are the spine of the next line.
   ([#254](https://github.com/databrickslabs/ontobricks/issues/254)).
 - Some agent endpoints fail on newer Claude endpoints
   ([#362](https://github.com/databrickslabs/ontobricks/issues/362)).
-- Durable overrides are not preserved before Delta writes agent and action
-  outcomes ([#356](https://github.com/databrickslabs/ontobricks/issues/356)).
 - Unsaved changes are only guarded in Studio
   ([#259](https://github.com/databrickslabs/ontobricks/issues/259)).
 - Fine-grained API credentials, durable audit events, and per-domain Unity
@@ -249,19 +249,17 @@ it is waiting for the user's use case.
 
 ### Agents and large schemas
 
-- Ontology Generate on wide schemas (100+ tables): the Stage-1 paging is in
-  v0.10.0 ([#355](https://github.com/databrickslabs/ontobricks/pull/355));
-  source-grounded attributes are in review
-  ([#363](https://github.com/databrickslabs/ontobricks/pull/363), tracked by
-  [#173](https://github.com/databrickslabs/ontobricks/issues/173)).
+- Ontology Generate on wide schemas (100+ tables): the Stage-1 paging
+  ([#355](https://github.com/databrickslabs/ontobricks/pull/355)) and the
+  source-grounded attributes ([#363](https://github.com/databrickslabs/ontobricks/pull/363),
+  tracked by [#173](https://github.com/databrickslabs/ontobricks/issues/173)) are in v0.10.0.
 - Admin-only LLM allow-list ([#254](https://github.com/databrickslabs/ontobricks/issues/254)),
   and a fix for Claude 5.x endpoints ([#362](https://github.com/databrickslabs/ontobricks/issues/362)).
 
 ### Platform, governance, and integration
 
 - Unsaved-change guard across all workspaces
-  ([#259](https://github.com/databrickslabs/ontobricks/issues/259)) and durable
-  overrides before Delta writes ([#356](https://github.com/databrickslabs/ontobricks/issues/356)).
+  ([#259](https://github.com/databrickslabs/ontobricks/issues/259)).
 - Governance and access control ([#271](https://github.com/databrickslabs/ontobricks/issues/271)),
   domain storage isolation ([#274](https://github.com/databrickslabs/ontobricks/issues/274),
   design spike [#262](https://github.com/databrickslabs/ontobricks/issues/262)),
@@ -361,7 +359,7 @@ scheduled.
 | Virtual entities and bridges | — | Delivered | Stabilise |
 | Ontology Evaluate (experimental) | — | Experimental | Promote after eval gates |
 | Publish & Serve and one PUBLISHED version | Partial | Delivered | Refresh automation |
-| Business-term Knowledge Graph search | Not available | Not available | **Next** |
+| Business-term Knowledge Graph search | Not available | Partial (class and label) | **Next**: attribute values and synonyms |
 | Enumeration attribute type | Not available | Not available | **Next** |
 | Mapping Diagnostics with repairs | Not available | Not available | **Next** |
 | Admin LLM allow-list | Partial | Partial | **Next** |

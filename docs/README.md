@@ -22,7 +22,7 @@ Operator guides for this version.
 | Graph Analytics (centrality job, Dashboard, Data Model Health, Interpret, Runs) | [Intelligence](intelligence.md#discovery--analytics) |
 | Patterns and communities at scale (Coverage KPI, hub pruning, Home tiles) | [Intelligence](intelligence.md#discovery--patterns), [Intelligence](intelligence.md#discovery--communities), [Intelligence](intelligence.md#home) |
 | Graph Chat and entity search in the viewer | [User Guide](user-guide.md#explorer-sidebar) |
-| Live activity log on Data Quality checks | [User Guide](user-guide.md#data-quality-sidebar) |
+| Live activity log on Data Quality checks; right-click checks run in the background and show progress in the Details pane | [User Guide](user-guide.md#data-quality-sidebar) |
 | Auto-Map emits [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) metric-view SQL | [User Guide](user-guide.md#auto-map-modal) |
 | W3C JSON-LD for OWL import/export, SPARQL CONSTRUCT/DESCRIBE, MCP | [Architecture](architecture.md#2b-json-ld-json-for-linked-data), [API](api.md), [MCP](mcp.md) |
 | Typed SPARQL value FILTERs compiled to SQL | [User Guide](user-guide.md#sparql-playground) |

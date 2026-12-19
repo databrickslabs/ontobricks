@@ -154,3 +154,55 @@ Modified files:
 
 Test results:
 - `uv run --frozen pytest -q -m "not scenario"`: 14340 passed, 336 skipped, 10 deselected (0 failed).
+
+
+## Release preparation v0.10.0 (runbook)
+
+Context: release runbook run for v0.10.0 after the Instantiate rename, the Explorer Data Quality focus change and the redeploy. Documentation, release notes and roadmap were aligned with the changelogs and GitHub state. No application code changed in this step.
+
+Changes:
+1. `docs/user-guide.md`: the "Entity SHACL facets" paragraph now describes the background run from the Explorer right-click menu (notification, Details pane opened, Data quality section expanded) instead of a popup.
+2. `docs/README.md`: the live Data Quality row of the "What's new in 0.10.0" table mentions the background run and Details pane progress.
+3. `releases/ReleaseNotes_V0.10.0.md`: release window extended to 2026-12-19; test status updated with the measured counts; deploy and scenario status recorded; Prepare wording replaced by Instantiate in the highlights, the December section and the renamed-menus note; Explorer Data Quality focus behaviour added; MLflow Dependabot #360 status added under Security.
+4. `releases/Roadmap_2026-12.md`: header (version and last-updated date); Prepare replaced by Instantiate; gaps and next line reconciled with GitHub (#330 closed, #356 and #363 merged into 0.10.0 via #367 and #363); business-term search row in the feature matrix set to partial.
+5. `make deploy`: UI and MCP apps redeployed; `ontobricks-10x` and `mcp-ontobricks-10x` report RUNNING with ACTIVE compute; `/healthz` returns 200 on both. `/health` is not a route (the Apps SSO redirect returns 302), so `/healthz` is the probe.
+6. Audit without code change: `CONTRIBUTORS.md` already lists every human author of merged PRs and every changelog author; `licenses/` checked against `pyproject.toml` and the CDN assets. Grid.js was referenced by `src/front/static/query/js/query-execute.js` but never loaded; resolved in the Grid.js section below.
+7. Dependabot: only open alert is #360 (mlflow, high). The floor `mlflow>=3.18.0` and the lock at 3.18.1 are already in place on this branch; the alert closes when 0.10.0 reaches `master`.
+
+Modified files:
+- `docs/README.md`
+- `docs/user-guide.md`
+- `releases/ReleaseNotes_V0.10.0.md`
+- `releases/Roadmap_2026-12.md`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 14340 passed, 336 skipped, 10 deselected, 0 failed.
+- Help Center sync tests (`test_help_center_menu_sync.py`, `test_help_center_jsonld.py`, `test_help_center_neo4j.py`): 22 passed.
+- `bash ci/build_docs.sh`: built with 0 warnings.
+- `UV_INDEX_URL=https://pypi.org/simple uv lock --check`: resolved, no proxy URL in `uv.lock`.
+- `make scenario-campaign` on the deployed app: 9 skipped, 0 passed, 0 failed. Blocked: the Databricks CLI refresh token for profile `fevm-ontobricks-int` is invalid, so no live token can be minted. The virtual-entity scenario and the browser suite (`tests/e2e`, 328 tests) are skipped for the same reason.
+
+## Grid.js lazy load for the SPARQL results grid
+
+Context: during the release preparation, Grid.js was found to be referenced by the SPARQL playground but never loaded, so the plain fallback table was always shown. The grid is now loaded on first use from a pinned CDN build.
+
+Changes:
+1. `src/front/static/query/js/query-execute.js`: added `GRIDJS_BASE` (jsDelivr, `gridjs@6.2.0`) and `loadGridJs()`, which loads the Mermaid theme CSS and `gridjs.umd.js` once. `displayResults` shows the plain table immediately, then re-renders with the grid when the script arrives (guarded so a missing `gridjs` global cannot loop).
+2. `tests/units/front/test_sparql_grid_lazy_load.py`: new contract tests for the pinned URL, the one-time loader and the guarded re-render.
+3. `docs/development.md`: Grid.js rows pinned to 6.2.0 on jsDelivr; the update procedure points to `GRIDJS_BASE` for Grid.js.
+4. `licenses/README.md`: Grid.js version set to 6.2.0 (licence file unchanged).
+
+Modified files:
+- `src/front/static/query/js/query-execute.js`
+- `tests/units/front/test_sparql_grid_lazy_load.py`
+- `docs/development.md`
+- `licenses/README.md`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `node --check src/front/static/query/js/query-execute.js`: syntax OK.
+- `uv run --frozen pytest -q tests/units/front/test_sparql_grid_lazy_load.py tests/units/front/test_sparql_playground_contract.py tests/units/front/test_shacl_facets_ui.py`: 68 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 14343 passed, 336 skipped, 10 deselected, 0 failed.
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed.
