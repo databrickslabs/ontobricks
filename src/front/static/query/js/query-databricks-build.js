@@ -21,8 +21,8 @@ const _dbxTimedBuildLog = TimedTaskLog.create({
     totalId: "dbxBuildLogTotal",
     badgeId: "dbxBuildLogBadge",
     exportButtonId: "dbxBuildLogExport",
-    title: "OntoBricks — Lakehouse Graph Prepare Log",
-    filenamePrefix: "lakehouse-graph-prepare",
+    title: "OntoBricks — Lakehouse Graph Instantiate Log",
+    filenamePrefix: "lakehouse-graph-instantiate",
 });
 
 function showDbxBuildLog() {
@@ -194,24 +194,24 @@ function _applyDbxStorageKind(isViewMode) {
             ? 'Virtual Graph (no copy): ..._data is a SELECT over the gateway view, so it '
               + 'always reflects the current source data.'
             : 'Served as a Delta table: ..._data is a Delta copy of the gateway view '
-              + 'made by Serve; Prepare turns it back into a virtual view.';
+              + 'made by Serve; Instantiate turns it back into a virtual view.';
     }
 
     const note = document.getElementById('dbxBuildStorageNote');
     if (note) {
         note.textContent = isViewMode
-            ? 'Virtual graph — Prepare refreshes the gateway definition; no triples are copied. '
+            ? 'Virtual graph — Instantiate refreshes the gateway definition; no triples are copied. '
               + 'A Delta copy, if requested, is made when the version is served (Context Backend). '
               + 'Inferred triples keep their own Delta table.'
             : 'Served as a Delta table — a point-in-time copy of the source made by Serve. '
-              + 'Run Prepare to go back to a virtual view.';
+              + 'Run Instantiate to go back to a virtual view.';
         note.classList.remove('d-none');
     }
 
     const subtitle = document.getElementById('dbxBuildSubtitle');
     if (subtitle) {
         subtitle.textContent = isViewMode
-            ? 'Prepare the virtual graph: mapped triples exposed through a governed Unity Catalog view — no data copy'
+            ? 'Instantiate the virtual graph: mapped triples exposed through a governed Unity Catalog view — no data copy'
             : 'Served graph: mapped triples copied into a governed Delta table in Unity Catalog';
     }
 }
@@ -283,13 +283,13 @@ async function loadDatabricksBuildInfo() {
                 : '<div class="alert alert-warning small mb-0 mt-2">'
                     + '<div class="d-flex align-items-start gap-2">'
                     + '<i class="bi bi-exclamation-triangle mt-1 flex-shrink-0"></i>'
-                    + '<div><strong>Mapping must be ready before you can prepare the graph.</strong>'
+                    + '<div><strong>Mapping must be ready before you can instantiate the graph.</strong>'
                     + '<ol class="mb-0 ps-3 mt-1">'
                     + '<li>Run <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" data-automap-run onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.runFromPage();">Auto-Map</button> (or map manually in the'
                     + ' <a href="/dtwin/?section=sync&amp;tab=visual">Mapping</a> tab)'
                     + ' so Mapping shows Ready.</li>'
                     + '<li>View <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" onclick="if (typeof MappingDiagnostics !== \'undefined\') MappingDiagnostics.open();">Diagnostics</button> to inspect mapping issues or schema drift.</li>'
-                    + '<li>Click <strong>Prepare</strong> to expose the graph.</li>'
+                    + '<li>Click <strong>Instantiate</strong> to expose the graph.</li>'
                     + '</ol></div></div></div>';
             readinessCard.innerHTML =
                 '<h6 class="fw-semibold mb-2"><i class="bi bi-clipboard-check me-1"></i>Readiness Status</h6>'
@@ -320,7 +320,7 @@ async function loadDatabricksBuildInfo() {
             if (ts.exists) {
                 statusBadge =
                     '<span class="badge bg-success bg-opacity-10 text-success border border-success">'
-                    + '<i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>Prepared</span>';
+                    + '<i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>Instantiated</span>';
             } else if (ts.has_data === null) {
                 statusBadge =
                     '<span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">'
@@ -328,7 +328,7 @@ async function loadDatabricksBuildInfo() {
             } else {
                 statusBadge =
                     '<span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">'
-                    + '<i class="bi bi-dash-circle me-1" aria-hidden="true"></i>Not prepared</span>';
+                    + '<i class="bi bi-dash-circle me-1" aria-hidden="true"></i>Not instantiated</span>';
             }
             statusCard.innerHTML =
                 '<h6 class="fw-semibold mb-2"><i class="bi ' + icon + ' me-1"></i>' + title + '</h6>' +
@@ -386,7 +386,7 @@ async function startDatabricksBuild() {
         });
         const data = await resp.json();
         if (!resp.ok || !data.success || !data.task_id) {
-            throw new Error(_apiErrorMessage(data, 'Prepare could not start'));
+            throw new Error(_apiErrorMessage(data, 'Instantiate could not start'));
         }
         sessionStorage.setItem(DBX_BUILD_TASK_KEY, data.task_id);
         pollDatabricksBuildTask(data.task_id);
@@ -396,7 +396,7 @@ async function startDatabricksBuild() {
         _updateDbxAdjacencyButton();
         const msg = e.message || String(e);
         _showDbxBuildResult('error', '<strong>Build could not start.</strong> ' + _dbxEscape(msg));
-        _dbxNotify('Prepare failed to start: ' + msg, 'error');
+        _dbxNotify('Instantiate failed to start: ' + msg, 'error');
     }
 }
 
@@ -517,15 +517,15 @@ function _finishDbxBuild(task) {
         const err = task.error || task.message || 'Unknown error';
         _showDbxBuildResult(
             'error',
-            '<strong>Prepare failed.</strong><div class="mt-1">' + _dbxEscape(err) + '</div>'
+            '<strong>Instantiate failed.</strong><div class="mt-1">' + _dbxEscape(err) + '</div>'
         );
-        _dbxNotify('Prepare failed: ' + err, 'error');
+        _dbxNotify('Instantiate failed: ' + err, 'error');
         return;
     }
 
     if (task.status === 'cancelled') {
         _showDbxBuildResult('warning', '<strong>Build cancelled.</strong>');
-        _dbxNotify('Prepare cancelled', 'warning');
+        _dbxNotify('Instantiate cancelled', 'warning');
         return;
     }
 
@@ -539,17 +539,17 @@ function _finishDbxBuild(task) {
     }
 
     const triples = task.result && task.result.triple_count;
-    const msg = task.message || 'Prepare completed';
+    const msg = task.message || 'Instantiate completed';
     if (triples === 0) {
         _showDbxBuildResult(
             'warning',
-            '<strong>Prepare finished with warnings.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
+            '<strong>Instantiate finished with warnings.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
         );
         _dbxNotify(msg, 'warning');
     } else {
         _showDbxBuildResult(
             'success',
-            '<strong>Prepare succeeded.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
+            '<strong>Instantiate succeeded.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
         );
         _dbxNotify(msg, 'success');
     }
@@ -598,7 +598,7 @@ function pollDatabricksBuildTask(taskId) {
                 'error',
                 '<strong>Could not monitor the run.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
             );
-            _dbxNotify('Prepare monitoring failed: ' + msg, 'error');
+            _dbxNotify('Instantiate monitoring failed: ' + msg, 'error');
             console.warn('[DatabricksBuild] poll error', e);
         }
     }

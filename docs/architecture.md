@@ -898,7 +898,7 @@ Long-running operations use the **TaskManager** pattern (`src/back/core/task_man
 |-----------|-------------|-------------|
 | `triplestore_sync` | Knowledge Graph → Build | Generates and writes triples to Delta and the domain's configured Graph DB engine ([Lakebase](https://docs.databricks.com/aws/en/oltp/), Delta, or Neo4j) |
 | `quality_checks` | Knowledge Graph → Quality | Runs all quality checks sequentially with per-check progress |
-| `auto_assign` | Graph → Management → Prepare → Mapping / Status → Auto-Map (modal) | Batch-maps entities and relationships via LLM; splits large jobs into chunks of `AUTO_ASSIGN_CHUNK_SIZE` with cooldown between chunks to avoid rate limits |
+| `auto_assign` | Context → Setup → Instantiate → Mapping / Status → Auto-Map (modal) | Batch-maps entities and relationships via LLM; splits large jobs into chunks of `AUTO_ASSIGN_CHUNK_SIZE` with cooldown between chunks to avoid rate limits |
 **How it works:**
 1. Frontend sends a `POST` to start the task; backend creates a `TaskManager` task and spawns a `threading.Thread`
 2. Frontend stores the `task_id` in `sessionStorage` and polls `/tasks/{task_id}` for progress
@@ -910,7 +910,7 @@ Long-running operations use the **TaskManager** pattern (`src/back/core/task_man
 
 The **BuildScheduler** (`src/back/objects/registry/schedule/BuildScheduler.py`) runs recurring background refreshes using APScheduler's `BackgroundScheduler`. Schedules are persisted in the registry's `schedules` table (keyed by task type, context and target), and run history in `schedule_runs`.
 
-Scheduling only covers refreshes of contexts that are already published. Build and publish are interactive (Prepare / Publish), so they are never scheduled.
+Scheduling only covers refreshes of contexts that are already published. Build and publish are interactive (Instantiate / Publish), so they are never scheduled.
 
 The task types are declared once in the registry `src/back/objects/registry/schedule/__init__.py` (`TASK_TYPES`). The store, the scheduler, the routes and the Settings UI all read that registry:
 
@@ -1271,7 +1271,7 @@ source tables
 
 **Why both a VIEW and `_data`?** The R2RML view is the definition of “what the mapping says.” Analytics and heavy jobs need a fixed Delta table they can scan reliably (and identically across Lakehouse, Lakebase, and Neo4j backends). `_data` is that freeze. `_graph` then layers the overrides on top for interactive reads without copying them into the mapped snapshot.
 
-**Prepare vs Serve.** Preparing the graph (**Knowledge Graph → Prepare**, formerly *Build*) is always virtual: `_data` is a pass-through view over the gateway, so every read re-executes the mapping SQL against the source tables and always sees live data, and the Lakehouse//RT query warehouse is used when configured. The only place a Delta copy of `_data` is made is **Lakehouse serving** (**Context Backend**), through the `materialization` serve override (`GraphDBFactory.resolve_serve_materialization`, applied by `Builder.shape_data_relation` → `materialize.apply_data_relation`):
+**Instantiate vs Serve.** Instantiating the graph (**Context → Setup → Instantiate**, formerly *Prepare* / *Build*) is always virtual: `_data` is a pass-through view over the gateway, so every read re-executes the mapping SQL against the source tables and always sees live data, and the Lakehouse//RT query warehouse is used when configured. The only place a Delta copy of `_data` is made is **Lakehouse serving** (**Context Backend**), through the `materialization` serve override (`GraphDBFactory.resolve_serve_materialization`, applied by `Builder.shape_data_relation` → `materialize.apply_data_relation`):
 
 - `view` (default) — no copy at all; a published version keeps reading the live mapping.
 - `table` — CTAS + `OPTIMIZE` at publish / *Refresh serve*. One copy of the triples; reads are a single clustered Delta scan. The Lakehouse is served from the copy only once the version is PUBLISHED and online (`resolve_lakehouse_materialization` returns the *effective* shape).

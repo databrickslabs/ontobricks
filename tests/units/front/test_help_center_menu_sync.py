@@ -129,7 +129,7 @@ def test_graph_management_order_is_build_overview_runs():
     assert [(i["id"], i["label"]) for i in configuration["items"]] == [
         ("validation", "General"),
         ("information", "Configuration"),
-        ("sync", "Prepare"),
+        ("sync", "Instantiate"),
         ("serve", "Context Backend"),
     ]
     assert not any(g["id"] == "digitaltwin-insight" for g in digitaltwin["groups"])
@@ -145,11 +145,11 @@ def test_build_uses_hammer_icon_consistently():
     )
     build = next(item for item in configuration["items"] if item["id"] == "sync")
 
-    assert build["icon"] == "bi-hammer"
+    assert build["icon"] == "bi-node-plus"
     template = _BUILD_SHELL.read_text(encoding="utf-8")
-    assert '<i class="bi bi-hammer me-2"></i>' in template
-    assert '<i class="bi bi-hammer me-1"></i>Prepare' in template
-    assert '<i class="bi bi-hammer me-1"></i>Go to Prepare' in _SYNC_JS.read_text(
+    assert '<i class="bi bi-node-plus me-2"></i>' in template
+    assert '<i class="bi bi-node-plus me-1"></i>Instantiate' in template
+    assert '<i class="bi bi-node-plus me-1"></i>Go to Instantiate' in _SYNC_JS.read_text(
         encoding="utf-8"
     )
 

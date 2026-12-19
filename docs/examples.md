@@ -115,7 +115,7 @@ foaf:gender a rdfs:Property .
 
 #### Step 3: Create Entity Mapping
 
-1. Open **Graph → Management → Prepare**, switch to the **Mapping** tab and click on the **Person** entity
+1. Open **Context → Setup → Instantiate**, switch to the **Mapping** tab and click on the **Person** entity
 2. Fill in the form:
    ```
    Table: person
@@ -162,7 +162,7 @@ foaf:gender a rdfs:Property .
 
 #### Step 5: View R2RML Output
 
-1. Open **Graph → Management → Prepare → Mapping**
+1. Open **Context → Setup → Instantiate → Mapping**
 2. The R2RML mapping is generated from your mappings
 3. Click **Export** in the toolbar to download it as Turtle
 4. Review the generated R2RML
@@ -543,7 +543,7 @@ Click **Auto Layout** to organize the diagram, then **Center** to fit the view.
 
 #### Entity Mappings
 
-Go to **Graph → Management → Prepare → Mapping** and click on each entity to map:
+Go to **Context → Setup → Instantiate → Mapping** and click on each entity to map:
 
 ##### Customer Entity
 
@@ -597,7 +597,7 @@ WHERE status = 'active'
 
 #### Relationship Mappings
 
-In **Graph → Management → Prepare → Mapping**, click on each relationship to map:
+In **Context → Setup → Instantiate → Mapping**, click on each relationship to map:
 
 ##### hasContract
 

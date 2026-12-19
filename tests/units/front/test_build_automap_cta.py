@@ -49,7 +49,7 @@ def test_databricks_readiness_offers_automap_when_not_ready():
     assert "dbxBuildAutoMapBtn" in js
     assert "AutoAssignModule.runFromPage" in js
     assert 'href="/dtwin/?section=sync&amp;tab=visual">Mapping</a>' in js
-    assert "Click <strong>Prepare</strong>" in js
+    assert "Click <strong>Instantiate</strong>" in js
     # Button sits on the Mapping row, not only in the alert.
     assert "Mapping</span>" in js or "bi-diagram-2" in js
-    assert js.index("dbxBuildAutoMapBtn") < js.index("Click <strong>Prepare</strong>")
+    assert js.index("dbxBuildAutoMapBtn") < js.index("Click <strong>Instantiate</strong>")

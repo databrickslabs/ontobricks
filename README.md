@@ -49,8 +49,8 @@
 - **Ready-made example context**: `example_customer` (an energy provider's customer journey, OWL and R2RML, graph not built) is created when the app starts or deploys, and `make install-example` creates its Delta tables and Unity Catalog functions and views.
 - **Lakebase Autoscaling**: synced tables go through the Postgres API, and a bare branch name resolves against its project.
 - **Safer mapping edits**: unmapping keeps hidden entities and relationships, and set-attribute literals are materialised on entities.
-- **Guided Publication Workflow**: the Draft stage shows a live readiness checklist with direct shortcuts to Ontology Studio, Prepare, Rules, and Context Backend (including graphless *No Backend* contexts), and the Consistency, Serve, External Contexts, and Access cards link straight to their settings.
-- **Prepare and Publish & Serve**: Prepare is reorganised into Informations, Mapping and Status tabs, and publishing keeps one PUBLISHED version per context, demoting the previous one automatically.
+- **Guided Publication Workflow**: the Draft stage shows a live readiness checklist with direct shortcuts to Ontology Studio, Instantiate, Rules, and Context Backend (including graphless *No Backend* contexts), and the Consistency, Serve, External Contexts, and Access cards link straight to their settings.
+- **Instantiate and Publish & Serve**: Instantiate is reorganised into Informations, Mapping and Status tabs, and publishing keeps one PUBLISHED version per context, demoting the previous one automatically.
 - **Studio AI Assistant and Add Entity**: one **Add Entity** modal creates an entity from scratch or reuses one from another context (Copy or Link), and the floating AI Assistant explains and validates every proposal before it is applied.
 - **Ontology Evaluate (experimental)**: check whether the ontology can answer a business question, get a proposed fix, and test it before accepting it as a new DRAFT version. Off by default; enable it in **Settings → Global → Experimental features**.
 - **Clone a context** (admin): duplicate a context from **Registry → Browse**, starting from a single DRAFT version.
@@ -104,8 +104,8 @@ months-long integration project.
 |------|--------|--------------|------------|
 | **1** | **Import Metadata** — Context &gt; Data Assets | Fetches table &amp; column metadata from Unity Catalog | Unity Catalog |
 | **2** | **Generate Ontology** — Ontology &gt; Generate | The LLM designs entities, relationships &amp; attributes from your metadata | AI Gateway / Model Serving |
-| **3** | **Auto-Map** — Graph &gt; Prepare &gt; Mapping / Status &gt; Auto-Map | The LLM generates SQL mappings for every entity and relationship | AI Gateway / Model Serving |
-| **4** | **Synchronize** — Graph &gt; Prepare | Executes the mappings and populates the triple store | SQL Warehouse |
+| **3** | **Auto-Map** — Context &gt; Setup &gt; Instantiate &gt; Mapping / Status &gt; Auto-Map | The LLM generates SQL mappings for every entity and relationship | AI Gateway / Model Serving |
+| **4** | **Synchronize** — Context &gt; Setup &gt; Instantiate | Executes the mappings and instantiates the virtual graph | SQL Warehouse |
 
 After **Build**, open **Intelligence** (app switcher → Home) to score the
 graph (**Analytics**), find clusters (**Communities**) and look-alikes
@@ -217,10 +217,10 @@ files alongside the JSON sources. REST and MCP also expose OWL as
 [JSON-LD](https://www.w3.org/TR/json-ld11/) when callers ask for it
 ([Settings → GitHub](docs/user-guide.md#configuration--github-repository-mirror)).
 
-### Lakehouse prepare, pluggable serving
-The graph is **always prepared in the Lakehouse** as a **virtual** graph
+### Lakehouse instantiate, pluggable serving
+The graph is **always instantiated in the Lakehouse** as a **virtual** graph
 (governed Unity Catalog views over your mapped tables — no copy, zero extra
-infra). **Knowledge Graph → Prepare** (formerly *Build*) refreshes those views;
+infra). **Context → Setup → Instantiate** (formerly *Prepare* / *Build*) refreshes those views;
 the Lakehouse//RT query warehouse is used when configured. **Context Backend**
 is where you choose the backend that receives the published graph:
 **Lakehouse** (virtual by default, with an optional Delta copy),

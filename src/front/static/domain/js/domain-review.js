@@ -634,7 +634,7 @@
         builder: {
             label: 'Builder', icon: 'tools',
             cls: 'bg-primary-subtle text-primary-emphasis border-primary',
-            desc: 'Can edit, prepare and publish',
+            desc: 'Can edit, instantiate and publish',
         },
         editor: {
             label: 'Editor', icon: 'pencil-square',

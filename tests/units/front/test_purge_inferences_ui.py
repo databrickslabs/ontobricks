@@ -113,7 +113,7 @@ def test_review_workflow_uses_prepared_wording_and_shows_serve_rules_slot():
     assert 'id="reviewOverridesSlot"' not in review_html
     assert "Knowledge Graph built" not in review_js
     assert "Knowledge Graph built" not in checklist_js
-    assert "'Graph prepared'" in (review_js + "\n" + checklist_js)
+    assert "'Graph instantiated'" in (review_js + "\n" + checklist_js)
     assert "reviewServeRulesSlot" in serve_js
     assert "/ontology/?section=if-then" in serve_js
 

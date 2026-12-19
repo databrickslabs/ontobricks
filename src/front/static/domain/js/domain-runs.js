@@ -201,7 +201,7 @@ function showRunDetailsObj(run) {
         return;
     }
     const title = document.getElementById('runDetailsModalLabel');
-    if (title) title.innerHTML = '<i class="bi bi-info-circle me-2"></i>Prepare Run Details';
+    if (title) title.innerHTML = '<i class="bi bi-info-circle me-2"></i>Instantiate Run Details';
     body.innerHTML = RunsRender.buildRunDetailsHtml(run);
 
     const modalEl = document.getElementById('runDetailsModal');

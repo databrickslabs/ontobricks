@@ -122,9 +122,9 @@ def test_audit_publication_tab_replaces_builds_and_groups_prepare_and_publicatio
     assert "function isPublicationEvent" in js
     assert "function publicationItems" in js
     assert "function prepareItem" in js
-    assert "Prepare succeeded" in js
-    assert "Prepare failed" in js
-    assert "Prepare cancelled" in js
+    assert "Instantiate succeeded" in js
+    assert "Instantiate failed" in js
+    assert "Instantiate cancelled" in js
     assert "Build succeeded" not in js
     assert "Build failed" not in js
 

@@ -221,7 +221,7 @@ function updateHealthBanner(data) {
     if (!hasWarehouse) issues.push('SQL Warehouse not configured');
     if (!data.ontology_valid) issues.push('Ontology invalid');
     if (!data.mapping_valid) issues.push('Mapping incomplete');
-    if (dtwin.indicator === 'red') issues.push('Knowledge Graph not prepared');
+    if (dtwin.indicator === 'red') issues.push('Knowledge Graph not instantiated');
     else if (dtwin.indicator === 'orange') issues.push('Knowledge Graph partially ready');
 
     if (!data.ontology_valid || !data.mapping_valid || !hasWarehouse) {
@@ -287,7 +287,7 @@ function updateDtwinTile(data) {
     } else if (dt.indicator === 'orange') {
         setTile('dtwinTile', 'warning', 'Partially ready');
     } else {
-        setTile('dtwinTile', 'danger', 'Not prepared');
+        setTile('dtwinTile', 'danger', 'Not instantiated');
     }
 }
 
@@ -744,10 +744,10 @@ function _updateOverallStageBadge() {
         badge.textContent = 'In Review';
     } else if (s.prepare === 'ready') {
         badge.className = _subtleBadgeClass('info');
-        badge.textContent = 'Prepared (Draft)';
+        badge.textContent = 'Instantiated (Draft)';
     } else if (s.design === 'ready') {
         badge.className = _subtleBadgeClass('info');
-        badge.textContent = 'Ready to Prepare';
+        badge.textContent = 'Ready to Instantiate';
     } else if (s.design === 'incomplete') {
         badge.className = _subtleBadgeClass('warning');
         badge.textContent = 'In Design';
@@ -782,8 +782,8 @@ function _refreshStagePrepareGraphMeta(data) {
     if (meta) {
         var fmtBuilt = _formatTimestamp(dt.last_built);
         meta.innerHTML = fmtBuilt
-            ? '<i class="bi bi-clock-history me-1"></i>Last prepared: <strong>' + _stageEsc(fmtBuilt) + '</strong>'
-            : '<i class="bi bi-clock-history me-1"></i>Not prepared yet';
+            ? '<i class="bi bi-clock-history me-1"></i>Last instantiated: <strong>' + _stageEsc(fmtBuilt) + '</strong>'
+            : '<i class="bi bi-clock-history me-1"></i>Not instantiated yet';
     }
 }
 
@@ -975,12 +975,12 @@ async function loadStagePrepare(objectsPromise) {
             _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'warning', 'Partial');
         } else {
             _stageState.prepare = 'missing';
-            if (badge) { badge.className = _subtleBadgeClass('secondary') + ' stage-acc-badge'; badge.textContent = 'Not Prepared'; }
-            _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'muted', 'Not prepared');
+            if (badge) { badge.className = _subtleBadgeClass('secondary') + ' stage-acc-badge'; badge.textContent = 'Not Instantiated'; }
+            _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'muted', 'Not instantiated');
         }
     } catch (e) {
         if (listEl) {
-            listEl.innerHTML = '<li class="small text-muted py-2">Could not check prepared objects.</li>';
+            listEl.innerHTML = '<li class="small text-muted py-2">Could not check instantiated objects.</li>';
         }
         if (badge) { badge.className = _subtleBadgeClass('secondary') + ' stage-acc-badge'; badge.textContent = 'Unavailable'; }
         _setStageStep('stageStepPrepare', 'stageStepPrepareState', 'muted', 'Unavailable');

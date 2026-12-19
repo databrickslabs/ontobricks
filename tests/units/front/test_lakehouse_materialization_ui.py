@@ -205,8 +205,8 @@ class TestThePagesNameTheObjectCorrectly:
 
     def test_the_build_page_status_card_shows_only_prepared_state(self):
         js = _read(BUILD_JS)
-        assert "Prepared</span>" in js
-        assert "Not prepared</span>" in js
+        assert "Instantiated</span>" in js
+        assert "Not instantiated</span>" in js
         assert "triple count not available" not in js
         assert "Rows are read live from the source tables through the view." not in js
 
@@ -252,7 +252,7 @@ class TestTheBuildPageNamesTheStorageKind:
         body = _function_body(
             _read(BUILD_JS), "function _applyDbxStorageKind(", span=2600
         )
-        assert "Prepare refreshes the gateway definition" in body
+        assert "Instantiate refreshes the gateway definition" in body
         assert "Inferred triples keep their own Delta table" in body
         assert "point-in-time copy" in body
 

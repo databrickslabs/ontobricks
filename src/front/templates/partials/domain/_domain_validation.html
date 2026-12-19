@@ -234,7 +234,7 @@
                         <span class="review-stage-label">Design</span>
                         <span class="review-stage-now d-none" id="stageStepDesignNow">you are here</span>
                     </div>
-                    <div class="review-stage-desc">Ontology &amp; mapping</div>
+                    <div class="review-stage-desc">Ontology, DQ, Rules</div>
                     <div class="review-stage-foot">
                         <div class="review-stage-line">
                             <span class="review-stage-state" id="stageStepDesignState">
@@ -246,17 +246,17 @@
 
                 <div class="review-arrow" id="stageArrowPrepare" aria-hidden="true">
                     <i class="bi bi-arrow-right"></i>
-                    <span class="review-arrow-label">Prepare</span>
+                    <span class="review-arrow-label">Instantiate</span>
                 </div>
 
                 <div class="review-stage is-todo tone-draft" id="stageStepPrepare" role="listitem">
                     <span class="review-stage-badge" id="stageStepPrepareBadge"></span>
                     <div class="review-stage-head">
-                        <span class="review-stage-icon"><i class="bi bi-hammer"></i></span>
-                        <span class="review-stage-label">Prepare</span>
+                        <span class="review-stage-icon"><i class="bi bi-node-plus"></i></span>
+                        <span class="review-stage-label">Instantiate</span>
                         <span class="review-stage-now d-none" id="stageStepPrepareNow">you are here</span>
                     </div>
-                    <div class="review-stage-desc">Lakehouse views &amp; tables</div>
+                    <div class="review-stage-desc">Map your data, Apply rules</div>
                     <div class="review-stage-foot">
                         <div class="review-stage-line">
                             <span class="review-stage-state" id="stageStepPrepareState">
@@ -367,15 +367,15 @@
                              aria-expanded="false" aria-controls="stagePrepareCollapse">
                             <span class="stage-acc-head">
                                 <span class="stage-acc-lead">
-                                    <span class="stage-acc-icon"><i class="bi bi-hammer"></i></span>
+                                    <span class="stage-acc-icon"><i class="bi bi-node-plus"></i></span>
                                     <span class="stage-acc-copy">
-                                        <span class="stage-acc-title">Prepare</span>
+                                        <span class="stage-acc-title">Instantiate</span>
                                         <span class="stage-acc-sub">Lakehouse views, tables and materialized inferences</span>
                                     </span>
                                 </span>
                                 <span class="stage-acc-right">
                                     <a href="/dtwin/?section=sync&amp;tab=build" class="btn btn-outline-secondary btn-sm stage-link-btn">
-                                        <i class="bi bi-box-arrow-up-right me-1"></i>Prepare
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>Instantiate
                                     </a>
                                     <span id="stagePrepareBadge" class="badge bg-transparent text-secondary stage-acc-badge">
                                         <span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>
@@ -390,12 +390,12 @@
                             <div id="stagePrepareMeta" class="small text-muted mb-2"></div>
                             <div id="stagePrepareSpinner" class="text-center py-3">
                                 <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
-                                <span class="small text-muted ms-2">Checking prepared objects…</span>
+                                <span class="small text-muted ms-2">Checking instantiated objects…</span>
                             </div>
                             <div id="stagePrepareContent" class="d-none">
                                 <div id="stagePrepareRebuildWarning" class="alert alert-warning d-none align-items-start gap-2 mb-2 py-1 px-2 small">
                                     <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1"></i>
-                                    <div>Ontology or mapping changed since last prepare.</div>
+                                    <div>Ontology or mapping changed since last instantiation.</div>
                                 </div>
                                 <ul id="stagePrepareObjects" class="list-unstyled stage-obj-list mb-2"></ul>
                                 <div class="small text-muted border-top pt-2 mt-2"

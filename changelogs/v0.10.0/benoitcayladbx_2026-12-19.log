@@ -53,3 +53,72 @@ Test Result:
   38 passed in 1.17s
 - `uv run --frozen pytest -q -m "not scenario"`:
   14339 passed, 336 skipped, 10 deselected, 44 warnings in 104.49s (0 failed)
+
+# 2026-12-19 — Rename "Prepare" to "Instantiate" across UI, icon, live help, and docs
+
+Context: Replaced the user-facing "Prepare" terminology (which was vague next to "Publish") with "Instantiate" to reflect that this Draft step instantiates the ontology over mapped Databricks tables as a live virtual graph so users can explore, test, and refine it before publishing. Replaced the `bi-hammer` icon with `bi-node-plus` wherever "Prepare" was represented.
+
+Changes:
+1. `src/front/config/menu_config.json`: renamed the `sync` sidebar menu item from `Prepare` to `Instantiate`, updated its description, and changed its icon from `bi-hammer` to `bi-node-plus`.
+2. `src/front/templates/partials/dtwin/_query_build.html`, `_query_databricks_build.html`, `_query_sync.html`, `_query_insights.html`, `_query_reasoning.html`, `_build_more_actions.html`: updated page title, subtitle, action buttons, status/warning copy, info aside ("Instantiation only"), and icons (`bi-node-plus`).
+3. `src/front/templates/partials/domain/_domain_validation.html`, `_domain_review_objects.html`, `_domain_serve.html`: updated Context Stage flow labels, accordion title/button, icons (`bi-node-plus`), and explanatory copy from Prepare/prepared to Instantiate/instantiated.
+4. `src/front/templates/partials/layout/help_modal.html`: updated live Help Center steps, workflow accordion, FAQ ("What is the difference between Instantiate and Publish?"), troubleshooting, and glossary entries, plus icon (`bi-node-plus`).
+5. `src/front/static/query/js/query-databricks-build.js`, `query-sync.js`, `query-analytics.js`, `src/front/static/global/js/navbar.js`, `src/front/static/domain/js/domain-validation.js`, `domain-review-checklist.js`, `domain-review.js`, `domain-review-serve.js`, `domain-audit.js`, `domain-review-objects.js`, `domain-runs.js`: updated all user-facing labels, badges (`Instantiated` / `Not instantiated`), readiness checklist items (`Graph instantiated`, `Re-Instantiate`), audit trail labels, tooltips, and "Go to Instantiate" buttons (`bi-node-plus`).
+6. `README.md`, `docs/README.md`, `docs/getting-started.md`, `docs/user-guide.md`, `docs/architecture.md`, `docs/backend.md`, `docs/examples.md`: updated all references from Prepare/prepared to Instantiate/instantiated.
+7. `tests/units/front/test_build_automap_cta.py`, `test_domain_audit.py`, `test_help_center_menu_sync.py`, `test_kg_readiness_indicator.py`, `test_lakehouse_materialization_ui.py`, `test_purge_inferences_ui.py`, `test_search_cache_ui.py`: updated frontend contract assertions to match `Instantiate` and `bi-node-plus`.
+
+Modified files:
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/dtwin/_query_build.html`
+- `src/front/templates/partials/dtwin/_query_databricks_build.html`
+- `src/front/templates/partials/dtwin/_query_sync.html`
+- `src/front/templates/partials/dtwin/_query_insights.html`
+- `src/front/templates/partials/dtwin/_query_reasoning.html`
+- `src/front/templates/partials/dtwin/_build_more_actions.html`
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/templates/partials/domain/_domain_review_objects.html`
+- `src/front/templates/partials/domain/_domain_serve.html`
+- `src/front/templates/partials/layout/help_modal.html`
+- `src/front/static/query/js/query-databricks-build.js`
+- `src/front/static/query/js/query-sync.js`
+- `src/front/static/query/js/query-analytics.js`
+- `src/front/static/global/js/navbar.js`
+- `src/front/static/domain/js/domain-validation.js`
+- `src/front/static/domain/js/domain-review-checklist.js`
+- `src/front/static/domain/js/domain-review.js`
+- `src/front/static/domain/js/domain-review-serve.js`
+- `src/front/static/domain/js/domain-audit.js`
+- `src/front/static/domain/js/domain-review-objects.js`
+- `src/front/static/domain/js/domain-runs.js`
+- `README.md`
+- `docs/README.md`
+- `docs/getting-started.md`
+- `docs/user-guide.md`
+- `docs/architecture.md`
+- `docs/backend.md`
+- `docs/examples.md`
+- `tests/units/front/test_build_automap_cta.py`
+- `tests/units/front/test_domain_audit.py`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `tests/units/front/test_kg_readiness_indicator.py`
+- `tests/units/front/test_lakehouse_materialization_ui.py`
+- `tests/units/front/test_purge_inferences_ui.py`
+- `tests/units/front/test_search_cache_ui.py`
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14339 passed, 336 skipped, 10 deselected (0 failed).
+
+# 2026-12-19 — Context lifecycle strip: refine Design and Instantiate descriptions
+
+Context: On the Context Validation page (`/domain/?section=validation`), the lifecycle stage strip subtitles did not describe what each stage does. The Instantiate stage subtitle is now "Map your data, Apply rules", and the Design stage subtitle is now "Ontology, DQ, Rules".
+
+Changes:
+1. `src/front/templates/partials/domain/_domain_validation.html`: Instantiate stage description (`review-stage-desc`) changed from "Lakehouse views & tables" to "Map your data, Apply rules".
+2. `src/front/templates/partials/domain/_domain_validation.html`: Design stage description (`review-stage-desc`) changed from "Ontology & mapping" to "Ontology, DQ, Rules".
+
+Modified files:
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14339 passed, 336 skipped, 10 deselected (0 failed).

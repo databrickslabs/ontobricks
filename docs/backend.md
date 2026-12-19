@@ -969,7 +969,7 @@ cohorts, communities and simulations never write to Lakebase or Neo4j.
 
 | Method | Purpose |
 |--------|---------|
-| `resolve_build_mode(domain)` | `view` \| `none` (Prepare is always virtual) |
+| `resolve_build_mode(domain)` | `view` \| `none` (Instantiate is always virtual) |
 | `resolve_serve_materialization(domain)` | `view` \| `table` — Lakehouse serving shape |
 | `resolve_serve_target(domain)` | `(backend, overrides)` a PUBLISHED version is served from |
 | `serves_from_external_store(domain)` | True when the version is *online* on Lakebase or Neo4j |
@@ -982,7 +982,7 @@ Config lives in `graphdb/serve_config.py`: `build_mode`, `serve_config`
 which keeps the legacy `graph_backend` / `lakehouse_materialization` /
 `neo4j_connection` keys in sync.
 
-**Prepare vs Serve.** *Prepare* (Knowledge Graph → Prepare, formerly Build)
+**Instantiate vs Serve.** *Instantiate* (Context → Setup → Instantiate, formerly Prepare / Build)
 never copies triples: `…_data` is a pass-through VIEW over the gateway view, and
 reads use the live virtual graph. The Lakehouse materialization (a Delta copy of
 `…_data`) and the search-cache companions are **Serve** concerns: they are built
@@ -1165,9 +1165,9 @@ union view and asserted Preview from `_sync`.
 **Neo4j** has none of these companion tables. Native Bolt graph traversal and
 search remain unchanged; no adjacency refresh action is available.
 
-> **Prepare / Serve split.** The adjacency and search companions described
+> **Instantiate / Serve split.** The adjacency and search companions described
 > below are produced by **Serve** (publish or *Refresh serve*), no longer by
-> Prepare, and the *Refresh cache* button was removed from the Prepare page.
+> Instantiate, and the *Refresh cache* button was removed from the Instantiate page.
 > The notes below describe the shape of the companions and their refresh semantics.
 
 ##### Graph-cache refresh
