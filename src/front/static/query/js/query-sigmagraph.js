@@ -107,6 +107,14 @@ var SigmaGraph = (function () {
     var _groupsLoaded = false;
     var _expandedInstanceMembers = new Set(); // node IDs individually expanded from a super-node
 
+    // Entity-centric view (#331), laid out by query-type-groups.js
+    var _typeGroupMode = true;            // false: View → Show all instances
+    var _typeGroupFocusIds = [];
+    var _typeGroupCounts = {};            // group key → type_counts row + offset of the next page
+    var _expandedTypeGroups = new Set();
+    var _typeGroupLayout = null;
+    var _perTypeCap = 0;                  // per_type_cap of the last expand
+
     // --- Data cluster state ---
     var _clusterAssignments = null;  // node ID → cluster integer, or null
     var _clusterCount = 0;
@@ -136,6 +144,38 @@ var SigmaGraph = (function () {
             if (_groupMemberMap[nType] === groupName) toRemove.push(nid);
         });
         toRemove.forEach(function (nid) { _expandedInstanceMembers.delete(nid); });
+    }
+
+    function _perTypeCapValue() {
+        var cap = parseInt(document.getElementById('sgPerTypeCap')?.value, 10);
+        return isNaN(cap) ? 20 : cap;
+    }
+
+    function _resetTypeGroups(focusIds, data) {
+        _typeGroupFocusIds = focusIds.slice();
+        _expandedTypeGroups = new Set();
+        _typeGroupLayout = null;
+        _perTypeCap = (data && data.per_type_cap) || 0;
+        _typeGroupCounts = ExplorerTypeGroups.buildCountIndex(data && data.type_counts);
+        Object.values(_typeGroupCounts).forEach(function (row) {
+            row.offset = Math.min(row.count, _perTypeCap);
+        });
+    }
+
+    var _perTypeDefaultLoaded = false;
+    function _loadPerTypeCapDefault() {
+        var sel = document.getElementById('sgPerTypeCap');
+        if (_perTypeDefaultLoaded || !sel) return;
+        _perTypeDefaultLoaded = true;
+        fetch('/settings/explorer-per-type-cap', { credentials: 'same-origin' })
+            .then(function (resp) { return resp.ok ? resp.json() : null; })
+            .then(function (data) {
+                if (!data || typeof data.explorer_per_type_cap !== 'number') return;
+                var value = String(data.explorer_per_type_cap);
+                if (!sel.querySelector('option[value="' + value + '"]')) sel.add(new Option(value + ' / type', value));
+                sel.value = value;
+            })
+            .catch(function () {});
     }
 
     var _GRAPH_LIB_URLS = [
@@ -471,7 +511,7 @@ var SigmaGraph = (function () {
         if (!_graph || !_clusterCount) return;
         var pending = [];
         _graph.forEachNode(function (node, attrs) {
-            if (attrs._isGroup || attrs._isClusterNode || _assignmentsAsked[node]) return;
+            if (attrs._isGroup || attrs._isClusterNode || attrs._isTypeGroup || _assignmentsAsked[node]) return;
             _assignmentsAsked[node] = true;
             pending.push(node);
         });
@@ -626,6 +666,18 @@ var SigmaGraph = (function () {
         _visibleTypes = new Set();
         _visibleEdgeTypes = new Set();
         var addedNodes = new Set();
+
+        // Entity-centric view: only draw what is not folded behind a `Type (N)` node.
+        _typeGroupLayout = null;
+        if (_typeGroupMode && _graphFilterActive && _typeGroupFocusIds.length) {
+            _typeGroupLayout = ExplorerTypeGroups.compute(
+                nodes.filter(function (n) { return !filterIds || filterIds.has(n.id); }),
+                links, _typeGroupFocusIds, _expandedTypeGroups, _typeGroupCounts
+            );
+        }
+        if (_typeGroupLayout) {
+            nodes = nodes.filter(function (n) { return _typeGroupLayout.visible.has(n.id); });
+        }
 
         // --- Union-Find helpers for connected-component detection ---
         var _ufParent = {};
@@ -784,6 +836,28 @@ var SigmaGraph = (function () {
             }
         }
 
+        if (_typeGroupLayout) {
+            Object.values(_typeGroupLayout.groups).forEach(function (tg) {
+                if (tg.expanded) return;
+                var tgIcon = _iconForType(tg.typeName);
+                graph.addNode(tg.id, {
+                    label: tgIcon + ' ' + ExplorerTypeGroups.label(tg),
+                    entityType: tg.typeName,
+                    icon: tgIcon,
+                    color: _colorForType(tg.typeName),
+                    size: Math.min(10 + tg.loaded, 22),
+                    _isTypeGroup: true,
+                    _typeGroupKey: tg.key,
+                    _memberIds: tg.memberIds,
+                    _data: { id: tg.id, label: ExplorerTypeGroups.label(tg), type: tg.typeName }
+                });
+                addedNodes.add(tg.id);
+                _superNodeIds.add(tg.id);
+                _visibleTypes.add(tg.typeName);
+                tg.memberIds.forEach(function (mid) { _collapsedInstanceToSuper[mid] = tg.id; });
+            });
+        }
+
         // --- Add non-group nodes ---
         nodes.forEach(function (n) {
             if (!n || !n.id) return;
@@ -924,7 +998,7 @@ var SigmaGraph = (function () {
                     var attrs = graph.getNodeAttributes(node);
                     var refX = 0, refY = 0, refCount = 0;
 
-                    if (attrs._isGroup && attrs._memberIds) {
+                    if ((attrs._isGroup || attrs._isTypeGroup) && attrs._memberIds) {
                         attrs._memberIds.forEach(function (mid) {
                             var p = _savedPositions[mid];
                             if (p) { refX += p.x; refY += p.y; refCount++; }
@@ -1120,6 +1194,11 @@ var SigmaGraph = (function () {
         }
 
         _renderer.on('clickNode', function (e) {
+            var clicked = _graph.getNodeAttributes(e.node);
+            if (clicked._isTypeGroup) {
+                SigmaGraph.expandTypeGroup(clicked._typeGroupKey);
+                return;
+            }
             _searchMatched = null;
             _searchNeighbors = null;
             _clearPathHighlight(false);
@@ -1133,8 +1212,11 @@ var SigmaGraph = (function () {
 
         _renderer.on('doubleClickNode', function (e) {
             var attrs = _graph.getNodeAttributes(e.node);
+            var typeGroupKey = _typeGroupLayout && _typeGroupLayout.memberToKey[e.node];
             if (attrs && attrs._isGroup && attrs._groupName) {
                 SigmaGraph.expandInstance(e.node);
+            } else if (typeGroupKey) {
+                SigmaGraph.collapseTypeGroup(typeGroupKey);
             } else if (_expandedInstanceMembers.has(e.node)) {
                 SigmaGraph.collapseInstance(e.node);
             } else {
@@ -1344,6 +1426,7 @@ var SigmaGraph = (function () {
 
         var fgPositions = [];
         nodeSet.forEach(function (n) {
+            if (!_graph.hasNode(n)) return; // folded into a `Type (N)` node
             var attrs = _graph.getNodeAttributes(n);
             if (attrs && attrs.x !== undefined && attrs.y !== undefined) {
                 fgPositions.push(toFramedGraph({ x: attrs.x, y: attrs.y }));
@@ -1409,6 +1492,12 @@ var SigmaGraph = (function () {
             res.zIndex = 5;
             res.borderColor = data.color || '#999';
             res.borderSize = 3;
+        }
+
+        if (data._isTypeGroup) {
+            res.forceLabel = true;
+            res.labelWeight = 'bold';
+            res.zIndex = 4;
         }
 
         // Color by cluster mode
@@ -1572,11 +1661,41 @@ var SigmaGraph = (function () {
         el.innerHTML = '<div class="entity-details-placeholder"><i class="bi bi-cursor"></i><p class="small mb-0">Click on an entity or<br>relationship to view details</p></div>';
     }
 
+    function _typeGroupActions(group) {
+        var row = _typeGroupCounts[group.key];
+        var more = row ? group.trueCount - Math.max(row.offset, group.loaded) : 0;
+        var key = escapeHtml(group.key);
+        var html = '<div class="entity-detail-section d-grid gap-1">' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" data-sg-action="collapseTypeGroup" data-sg-key="' + key + '">' +
+            '<i class="bi bi-arrows-collapse me-1"></i>Collapse to ' + escapeHtml(ExplorerTypeGroups.label(group)) + '</button>';
+        if (more > 0) {
+            html += '<button type="button" class="btn btn-sm btn-outline-primary" data-sg-action="loadMoreTypeGroup" data-sg-key="' + key + '">' +
+                '<i class="bi bi-plus-circle me-1"></i>Show more (+' + Math.min(more, _perTypeCap || more) + ')</button>';
+        }
+        return html + '</div>';
+    }
+
+    function _showTypeGroupDetails(group) {
+        var el = document.getElementById('sgDetailsContent');
+        if (!el) return;
+        el.innerHTML = '<div class="entity-detail-header">' +
+            '<span class="entity-detail-icon">' + _iconForType(group.typeName) + '</span>' +
+            '<div class="entity-detail-title"><h6>' + escapeHtml(ExplorerTypeGroups.label(group)) + '</h6>' +
+            '<small class="text-muted">' + escapeHtml(group.predicateLabel) + ' &middot; ' +
+            group.loaded + ' of ' + group.trueCount + ' loaded</small></div></div>' +
+            _typeGroupActions(group);
+    }
+
     async function _showNodeDetails(nodeId) {
         var el = document.getElementById('sgDetailsContent');
         if (!el || !_graph) return;
         var attrs = _graph.getNodeAttributes(nodeId);
         var entity = attrs._data || {};
+
+        if (attrs._isTypeGroup) {
+            _showTypeGroupDetails(_typeGroupLayout.groups[attrs._typeGroupKey]);
+            return;
+        }
 
         // --- Group super-node: show group info + member list ---
         if (attrs._isGroup) {
@@ -2026,6 +2145,9 @@ var SigmaGraph = (function () {
             });
             html += _sec('bi bi-arrow-left-circle', 'Incoming (' + incomingRels.length + ')', inBody);
         }
+
+        var fromKey = _typeGroupLayout && _typeGroupLayout.memberToKey[nodeId];
+        if (fromKey) html += _typeGroupActions(_typeGroupLayout.groups[fromKey]);
 
         var _dNid = esc(nodeId).replace(/'/g, "\\'");
         var _dNlbl = esc(displayLabel).replace(/'/g, "\\'");
@@ -2554,6 +2676,7 @@ var SigmaGraph = (function () {
                 include_rels: true,
                 depth: maxDepth,
                 max_entities: maxEntities,
+                per_type_cap: _perTypeCapValue(),
             })),
             credentials: 'same-origin'
         }, 90000, 'Graph expansion timed out');
@@ -2578,6 +2701,7 @@ var SigmaGraph = (function () {
 
         var displayStartedAt = performance.now();
         lastQueryResults = { results: data.results, columns: data.columns };
+        _resetTypeGroups(uris, data);
 
         var libsOk = await _waitForGraphLibs(10000);
         if (!libsOk) {
@@ -2699,7 +2823,7 @@ var SigmaGraph = (function () {
     function _resolveNodeMeta(nodeId) {
         if (!_graph) return { bridges: [], dashboardUrl: null, dashboardParams: {}, dataset: null, actions: [], entity: {}, actualIdValue: '' };
         var attrs = _graph.getNodeAttributes(nodeId);
-        if (attrs._isGroup || attrs._isClusterNode) return { bridges: [], dashboardUrl: null, dashboardParams: {}, dataset: null, actions: [], entity: {}, actualIdValue: '' };
+        if (attrs._isGroup || attrs._isClusterNode || attrs._isTypeGroup) return { bridges: [], dashboardUrl: null, dashboardParams: {}, dataset: null, actions: [], entity: {}, actualIdValue: '' };
         var entity = attrs._data || {};
 
         var entityMapping = null;
@@ -2764,7 +2888,7 @@ var SigmaGraph = (function () {
         var items = '';
 
         var nodeAttrs = _graph ? _graph.getNodeAttributes(nodeId) : null;
-        var isVirtualNode = !!(nodeAttrs && (nodeAttrs._isGroup || nodeAttrs._isClusterNode));
+        var isVirtualNode = !!(nodeAttrs && (nodeAttrs._isGroup || nodeAttrs._isClusterNode || nodeAttrs._isTypeGroup));
         if (!isVirtualNode) {
             items += '<div class="ctx-item" data-sg-node-action="find-path-from" data-uri="' + esc(nodeId) + '">' +
                 '<i class="bi bi-signpost-split"></i> Find path (From)</div>';
@@ -3095,6 +3219,7 @@ var SigmaGraph = (function () {
         var forceLiveOnOpen = !linkSimulationId && (!alreadyInitialized || opts.fromNavClick);
         _pendingFocusLoad = !!focusUri;
         _loadGraphLibs();
+        _loadPerTypeCapDefault();
 
         function applyOpenGraphSource() {
             var before = _graphSourceKey();
@@ -3762,6 +3887,8 @@ var SigmaGraph = (function () {
                 }
                 if (newNodeIds.size > 0) _highlightedSeeds = newNodeIds;
 
+                // Show the new neighbours grouped by type around the expanded entity.
+                if (_typeGroupFocusIds.indexOf(seedUri) === -1) _typeGroupFocusIds.push(seedUri);
                 SigmaGraph.refresh(true);
 
                 if (newNodeIds.size > 0) {
@@ -3786,6 +3913,73 @@ var SigmaGraph = (function () {
             } finally {
                 _hideGraphLoading();
             }
+        },
+
+        // --- Entity-centric `Type (N)` groups ---
+
+        expandTypeGroup: function (key) {
+            _expandedTypeGroups.add(key);
+            _selectedNode = null;
+            SigmaGraph.refresh(true);
+            var group = _typeGroupLayout && _typeGroupLayout.groups[key];
+            if (!group) return;
+            _switchToTab('sgTabDetails');
+            _showTypeGroupDetails(group);
+            _focusCameraOnNodes(new Set([group.focusId].concat(group.memberIds)));
+        },
+
+        collapseTypeGroup: function (key) {
+            _expandedTypeGroups.delete(key);
+            _selectedNode = null;
+            _showPlaceholder();
+            SigmaGraph.refresh(true);
+        },
+
+        // "Show more": the next page of one group, merged into the loaded triples.
+        loadMoreTypeGroup: async function (key) {
+            var row = _typeGroupCounts[key];
+            if (!row || !lastQueryResults) return;
+            _showGraphLoading('Loading more entities…');
+            await _waitForGraphLoadingPaint();
+            try {
+                var resp = await _fetchWithTimeout('/dtwin/sync/filter/expand-type', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(_withGraphSource({
+                        seed_uri: row.seed,
+                        entity_type: row.entity_type,
+                        predicate: row.predicate,
+                        direction: row.direction,
+                        offset: row.offset,
+                        limit: _perTypeCap
+                    })),
+                    credentials: 'same-origin'
+                }, 90000, 'Loading more entities timed out');
+                var data = await _parseJsonResponse(resp, 'Loading more entities failed');
+                row.offset = data.next_offset;
+                var tripleKey = function (t) { return t.subject + '\u0001' + t.predicate + '\u0001' + t.object; };
+                var seen = new Set(lastQueryResults.results.map(tripleKey));
+                data.results.forEach(function (t) {
+                    if (!seen.has(tripleKey(t))) lastQueryResults.results.push(t);
+                });
+                d3NodesData = [];
+                d3LinksData = [];
+                await buildGraph(lastQueryResults.results, lastQueryResults.columns);
+                SigmaGraph.refresh(true);
+                var group = _typeGroupLayout && _typeGroupLayout.groups[key];
+                if (group) _showTypeGroupDetails(group);
+            } catch (e) {
+                showNotification('Loading more entities failed: ' + e.message, 'error');
+            } finally {
+                _hideGraphLoading();
+            }
+        },
+
+        toggleShowAllInstances: function () {
+            _typeGroupMode = !document.getElementById('sgShowAllInstances')?.checked;
+            _selectedNode = null;
+            _showPlaceholder();
+            if (_hasData()) SigmaGraph.refresh(true);
         },
 
         // --- Group expand / collapse ---
@@ -4198,7 +4392,7 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
         if (typeof SigmaGraph !== 'undefined' && typeof SigmaGraph[act] === 'function') {
-            SigmaGraph[act]();
+            SigmaGraph[act](btn.getAttribute('data-sg-key') || undefined);
         }
     });
 

@@ -983,6 +983,20 @@
                                     </div>
 
                                     <div class="mb-4">
+                                        <label for="explorerPerTypeCap" class="form-label fw-semibold">
+                                            Explorer entities per type
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 settings-badge-admin-note">
+                                                <i class="bi bi-shield-lock me-1"></i>Admin only &ndash; applies to all users
+                                            </span>
+                                        </label>
+                                        <input type="number" class="form-control" id="explorerPerTypeCap"
+                                               min="0" max="1000" step="1" value="20">
+                                        <small class="text-muted">
+                                            <i class="bi bi-info-circle"></i> Default for the Explorer <em>Per type</em> selector: related entities loaded per type and relationship. Larger groups show as one <code>Type (N)</code> node. Default <strong>20</strong>, <code>0</code> = no cap.
+                                        </small>
+                                    </div>
+
+                                    <div class="mb-4">
                                         <label class="form-label fw-semibold">
                                             Graph read limits
                                             <span class="badge bg-warning-subtle text-warning-emphasis border ms-2 settings-badge-admin-note">
