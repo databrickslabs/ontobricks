@@ -54,6 +54,62 @@ Test Result:
 - `uv run --frozen pytest -q -m "not scenario"`:
   14339 passed, 336 skipped, 10 deselected, 44 warnings in 104.49s (0 failed)
 
+================================================================================
+2026-12-19 — Fix Broken ValidationError Import in _metadata_select.py
+================================================================================
+
+Context:
+Deployed app logs showed `POST /domain/metadata/check-select` crashing with
+`ModuleNotFoundError: No module named 'back.core.exceptions'`.
+
+Changes:
+1. src/back/objects/domain/_metadata_select.py:
+   - Fixed import `from back.core.exceptions import ValidationError` to
+     `from back.core.errors import ValidationError`.
+
+2. tests/units/front/test_loaded_uc_assets_deferred_rights.py:
+   - Added `test_metadata_select_module_imports_cleanly` to import
+     `check_select_permissions` directly and catch broken imports.
+
+Modified Files:
+- src/back/objects/domain/_metadata_select.py
+- tests/units/front/test_loaded_uc_assets_deferred_rights.py
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_loaded_uc_assets_deferred_rights.py`:
+  5 passed in 0.97s
+- `uv run --frozen pytest -q -m "not scenario"`:
+  14344 passed, 336 skipped, 10 deselected, 44 warnings in 103.83s (0 failed)
+
+================================================================================
+2026-12-19 — Fix Invalid <label for="domainVersion"> and Audit All Pages for JS/CSP Errors
+================================================================================
+
+Context:
+Audited all pages on `http://localhost:8000` (with a loaded domain, under a strict
+no-`unsafe-eval` CSP, and statically across all Jinja templates and static JS files)
+for JS errors, CSP `eval` violations, and invalid `<label for="...">` attributes.
+
+Changes:
+1. src/front/templates/partials/domain/_domain_information.html:
+   - Fixed `<label for="domainVersion">` (line 62) to `<label for="domainVersionDisplay">`
+     so it references the actual `<input id="domainVersionDisplay">` element on
+     `/domain/?section=home` (resolving Chrome's "Incorrect use of <label for=FORM_ELEMENT>").
+
+2. tests/units/front/test_label_for_contract.py:
+   - Added a contract test verifying that every static `<label for="...">` across
+     `src/front/templates/**/*.html` resolves to an existing labelable form element.
+
+Modified Files:
+- src/front/templates/partials/domain/_domain_information.html
+- tests/units/front/test_label_for_contract.py
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_label_for_contract.py`:
+  1 passed in 1.29s
+- `uv run --frozen pytest -q -m "not scenario"`:
+  14345 passed, 336 skipped, 10 deselected, 44 warnings in 103.11s (0 failed)
+
 # 2026-12-19 — Rename "Prepare" to "Instantiate" across UI, icon, live help, and docs
 
 Context: Replaced the user-facing "Prepare" terminology (which was vague next to "Publish") with "Instantiate" to reflect that this Draft step instantiates the ontology over mapped Databricks tables as a live virtual graph so users can explore, test, and refine it before publishing. Replaced the `bi-hammer` icon with `bi-node-plus` wherever "Prepare" was represented.
