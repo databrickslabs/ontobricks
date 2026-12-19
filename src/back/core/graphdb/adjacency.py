@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, Literal
+from typing import Any, Callable, Literal
 
 from back.core.graphdb.constants import RDF_TYPE, RDFS_LABEL
 
@@ -15,8 +15,11 @@ __all__ = [
     "entity_cap_ctes",
     "expand_and_fetch_sql",
     "expand_entity_neighbors_sql",
+    "expand_payload_from_rows",
+    "inline_adjacency_sql",
     "seeded_bfs_sql",
     "typed_in_select",
+    "typed_neighbors_page_sql",
     "typed_out_select",
 ]
 
@@ -199,12 +202,15 @@ def expand_and_fetch_sql(
     max_entities: int,
     max_triples: int,
     escape: Escape,
+    per_type_cap: int = 0,
 ) -> str:
+    """With *per_type_cap*, also returns one ``type_counts`` row per capped group."""
     if not selected_uris:
         raise ValueError("At least one selected URI is required")
     depth = max(0, int(depth))
     max_entities = max(1, int(max_entities))
     max_triples = max(1, int(max_triples))
+    cap = max(0, int(per_type_cap or 0))
     payload_relation = props or spo
     if depth == 0:
         seeds = list(dict.fromkeys(selected_uris))[:max_entities]
@@ -231,7 +237,9 @@ def expand_and_fetch_sql(
             [
                 f"visited_{level} AS ({visited_union})",
                 (
-                    f"level_{level}_candidates AS ("
+                    _capped_candidates(adj_out, adj_in, spo, level, cap)
+                    if cap
+                    else f"level_{level}_candidates AS ("
                     f"SELECT t.dst AS entity FROM {adj_out} t "
                     f"JOIN {previous} frontier ON t.src = frontier.entity "
                     f"UNION ALL "
@@ -249,14 +257,139 @@ def expand_and_fetch_sql(
         )
     ctes.extend(entity_cap_ctes(depth, max_entities))
     hint = "/*+ BROADCAST(entities) */ " if flavor == "spark" else ""
-    return (
-        "WITH "
-        + ", ".join(ctes)
-        + " "
-        + f"SELECT {hint}triples.subject, triples.predicate, triples.object, "
+    payload = (
+        f"SELECT {hint}triples.subject, triples.predicate, triples.object, "
         + "stats._ob_expanded_count "
         + f"FROM {payload_relation} triples "
         + "JOIN entities ON entities.entity = triples.subject "
         + "CROSS JOIN entity_stats stats "
         + f"LIMIT {max_triples + 1}"
+    )
+    if not cap:
+        return "WITH " + ", ".join(ctes) + " " + payload
+    ctes.append(_type_counts_cte(depth, cap))
+    return (
+        "WITH "
+        + ", ".join(ctes)
+        + " SELECT p.*, NULL AS _ob_tc_type, NULL AS _ob_tc_direction, NULL AS _ob_tc_count "
+        + f"FROM ({payload}) p UNION ALL "
+        + "SELECT tc.seed, tc.predicate, NULL, stats._ob_expanded_count, "
+        + "tc.target_type, tc.direction, tc._ob_type_count "
+        + "FROM type_counts tc CROSS JOIN entity_stats stats"
+    )
+
+
+def _capped_candidates(adj_out: str, adj_in: str, spo: str, level: int, cap: int) -> str:
+    # Rank before the visited anti-join so the ranks match typed_neighbors_page_sql
+    # offsets. A neighbour with several types is grouped under its smallest type.
+    previous = f"level_{level - 1}"
+    partition = "PARTITION BY seed, target_type, predicate, direction"
+    return (
+        f"level_{level}_typed AS ("
+        f"SELECT e.seed, e.predicate, e.direction, e.entity, MIN(ty.object) AS target_type "
+        f"FROM (SELECT frontier.entity AS seed, t.predicate, 'out' AS direction, "
+        f"t.dst AS entity FROM {adj_out} t JOIN {previous} frontier ON t.src = frontier.entity "
+        f"UNION ALL SELECT frontier.entity AS seed, t.predicate, 'in' AS direction, "
+        f"t.src AS entity FROM {adj_in} t JOIN {previous} frontier ON t.dst = frontier.entity) e "
+        f"JOIN {spo} ty ON ty.subject = e.entity AND ty.predicate = '{RDF_TYPE}' "
+        f"GROUP BY e.seed, e.predicate, e.direction, e.entity), "
+        f"level_{level}_ranked AS ("
+        f"SELECT *, ROW_NUMBER() OVER ({partition} ORDER BY entity) AS _ob_rn, "
+        f"COUNT(*) OVER ({partition}) AS _ob_type_count FROM level_{level}_typed), "
+        f"level_{level}_candidates AS ("
+        f"SELECT entity FROM level_{level}_ranked WHERE _ob_rn <= {cap})"
+    )
+
+
+def _type_counts_cte(depth: int, cap: int) -> str:
+    # Every hop-1 group, plus deeper groups the cap cut, for seeds that are kept.
+    ranked = " UNION ALL ".join(
+        f"SELECT seed, target_type, predicate, direction, _ob_type_count, _ob_rn, "
+        f"{level} AS lvl FROM level_{level}_ranked"
+        for level in range(1, depth + 1)
+    )
+    return (
+        "type_counts AS (SELECT r.seed, r.target_type, r.predicate, r.direction, "
+        f"r._ob_type_count FROM ({ranked}) r "
+        "JOIN entities ON entities.entity = r.seed "
+        f"WHERE r._ob_rn = 1 AND (r.lvl = 1 OR r._ob_type_count > {cap}))"
+    )
+
+
+def inline_adjacency_sql(sql: str, relation: str, depth: int) -> str:
+    """Prefix *sql* with ``adj_out`` / ``adj_in`` CTEs read from the SPO *relation*."""
+    if depth == 0:
+        return sql
+    return (
+        f"WITH adj_out AS ({typed_out_select(relation)}), "
+        f"adj_in AS ({typed_in_select(relation)}), " + sql.removeprefix("WITH ")
+    )
+
+
+def expand_payload_from_rows(
+    rows: list[dict[str, Any]],
+    *,
+    selected_uris: list[str],
+    max_entities: int,
+    max_triples: int,
+    per_type_cap: int = 0,
+) -> dict[str, Any]:
+    triples = [r for r in rows if r.get("_ob_tc_count") is None]
+    discovered_count = (
+        int(rows[0].get("_ob_expanded_count") or 0)
+        if rows
+        else min(len(set(selected_uris)), max_entities)
+    )
+    payload: dict[str, Any] = {
+        "results": [
+            {
+                "subject": row.get("subject", ""),
+                "predicate": row.get("predicate", ""),
+                "object": row.get("object", ""),
+            }
+            for row in triples[:max_triples]
+        ],
+        "count": min(len(triples), max_triples),
+        "expanded_count": min(discovered_count, max_entities),
+        "capped": discovered_count > max_entities or len(triples) > max_triples,
+        "timeout_capped": False,
+    }
+    if per_type_cap:
+        payload["per_type_cap"] = per_type_cap
+        payload["type_counts"] = [
+            {
+                "seed": r["subject"],
+                "entity_type": r["_ob_tc_type"],
+                "predicate": r["predicate"],
+                "direction": r["_ob_tc_direction"],
+                "count": int(r["_ob_tc_count"]),
+            }
+            for r in rows
+            if r.get("_ob_tc_count") is not None
+        ]
+    return payload
+
+
+def typed_neighbors_page_sql(
+    *,
+    adj_out: str,
+    adj_in: str,
+    spo: str,
+    seed_uri: str,
+    entity_type: str,
+    predicate: str,
+    direction: str,
+    offset: int,
+    limit: int,
+    escape: Escape,
+) -> str:
+    """One page of a seed's neighbours of one type, in the per-type cap order."""
+    table, near, far = (adj_out, "src", "dst") if direction == "out" else (adj_in, "dst", "src")
+    return (
+        f"WITH typed AS (SELECT t.{far} AS entity FROM {table} t "
+        f"JOIN {spo} ty ON ty.subject = t.{far} AND ty.predicate = '{RDF_TYPE}' "
+        f"WHERE t.{near} = '{escape(seed_uri)}' AND t.predicate = '{escape(predicate)}' "
+        f"GROUP BY t.{far} HAVING MIN(ty.object) = '{escape(entity_type)}') "
+        "SELECT entity, COUNT(*) OVER () AS _ob_total FROM typed "
+        f"ORDER BY entity LIMIT {int(limit)} OFFSET {int(offset)}"
     )

@@ -11,7 +11,13 @@ from typing import Any, Dict, List, Optional, Set
 
 from back.core.logging import get_logger
 from back.core.graphdb.constants import RDF_TYPE, RDFS_LABEL
-from back.core.graphdb.adjacency import expand_entity_neighbors_sql, seeded_bfs_sql
+from back.core.graphdb.adjacency import (
+    expand_entity_neighbors_sql,
+    seeded_bfs_sql,
+    typed_in_select,
+    typed_neighbors_page_sql,
+    typed_out_select,
+)
 from back.core.graphdb.entity_search import (
     entity_search_seed_sql,
     is_asserted_only_relation,
@@ -359,3 +365,41 @@ class TraversalMixin:
             )
         rows = self.execute_query(sql) or []
         return {r["entity"] for r in rows}
+
+    def typed_neighbors_page(
+        self,
+        table_name: str,
+        seed_uri: str,
+        entity_type: str,
+        predicate: str,
+        direction: str,
+        offset: int,
+        limit: int,
+    ) -> Dict[str, Any]:
+        """One page of a seed's neighbours of one type, in per-type cap order."""
+        store: Any = self  # SQL helpers live on the concrete store
+        rel = store._sql_relation(table_name)
+        if store.adjacency_ready(table_name):
+            adj_out, adj_in = store.adjacency_table_ids(table_name)
+            out_rel = store._sql_relation(adj_out)
+            in_rel = store._sql_relation(adj_in)
+        else:
+            out_rel = f"({typed_out_select(rel)})"
+            in_rel = f"({typed_in_select(rel)})"
+        sql = typed_neighbors_page_sql(
+            adj_out=out_rel,
+            adj_in=in_rel,
+            spo=rel,
+            seed_uri=seed_uri,
+            entity_type=entity_type,
+            predicate=predicate,
+            direction=direction,
+            offset=offset,
+            limit=limit,
+            escape=store._sql_escape,
+        )
+        rows = store.execute_query(sql) or []
+        return {
+            "members": [r["entity"] for r in rows],
+            "total": int(rows[0]["_ob_total"]) if rows else 0,
+        }
