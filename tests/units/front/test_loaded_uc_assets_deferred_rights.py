@@ -41,3 +41,9 @@ def test_backend_exposes_check_select_endpoint():
     assert "probe_select_permissions" in _read(
         REPO_ROOT / "src/back/core/databricks/uc/MetadataService.py"
     )
+
+
+def test_metadata_select_module_imports_cleanly():
+    from back.objects.domain._metadata_select import check_select_permissions
+
+    assert callable(check_select_permissions)

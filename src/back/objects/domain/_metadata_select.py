@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from back.core.databricks import MetadataService
-from back.core.exceptions import ValidationError
+from back.core.errors import ValidationError
 from back.core.helpers import (
     get_databricks_host_and_token,
     resolve_warehouse_id,
