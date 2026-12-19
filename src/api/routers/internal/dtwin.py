@@ -27,6 +27,7 @@ from back.objects.session import SessionManager, get_session_manager, get_domain
 from shared.config.settings import get_settings, Settings
 from back.core.w3c import sparql
 from back.core.databricks import is_databricks_app
+from back.core.query_limits import clamp_explorer_per_type_cap
 from back.core.graphdb import GraphDBFactory, get_graphdb
 from back.core.graph_analysis import (
     MODE_JOB,
@@ -1603,7 +1604,7 @@ async def filter_triplestore(
                 DigitalTwin.filter_expand,
                 store, query_table, selected_uris,
                 include_rels, depth, max_entities,
-                batch_size, 100_000, max_fetch_seconds,
+                batch_size, 100_000, max_fetch_seconds, _per_type_cap(data),
             )
 
         return {"success": True, **payload}
@@ -1613,6 +1614,50 @@ async def filter_triplestore(
     except Exception as e:
         logger.exception("Filter triplestore failed: %s", e)
         raise InfrastructureError("Error filtering the triple store", detail=str(e))
+
+
+def _per_type_cap(data: dict) -> int:
+    # Only the Explorer sends per_type_cap; other API callers keep the uncapped expand.
+    raw = data.get("per_type_cap")
+    return 0 if raw is None else clamp_explorer_per_type_cap(raw)
+
+
+@router.post("/sync/filter/expand-type")
+async def filter_expand_type(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Load the next page of one ``Type (N)`` Explorer group."""
+    try:
+        data = await request.json()
+        domain = get_domain(session_mgr)
+        store = _require_graph_store(domain, settings)
+        query_table = _graph_query_table(
+            domain,
+            settings,
+            store,
+            include_inferred=data.get("include_inferred", True),
+            simulation_id=str(data.get("simulation_id") or "").strip() or None,
+        )
+        payload = await run_blocking(
+            GraphFilter.expand_type,
+            store,
+            query_table,
+            str(data.get("seed_uri") or ""),
+            str(data.get("entity_type") or ""),
+            str(data.get("predicate") or ""),
+            str(data.get("direction") or "out"),
+            data.get("offset"),
+            data.get("limit"),
+        )
+        return {"success": True, **payload}
+
+    except (ValidationError, InfrastructureError, NotFoundError):
+        raise
+    except Exception as e:
+        logger.exception("Filter expand-type failed: %s", e)
+        raise InfrastructureError("Error loading more entities", detail=str(e))
 
 
 @router.get("/sync/changes")

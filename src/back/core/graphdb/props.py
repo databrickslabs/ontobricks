@@ -47,7 +47,8 @@ def reset_missing_props_cache() -> None:
 
 def is_missing_props_error(exc: Exception, props_table: str) -> bool:
     """Whether *exc* reports that the attempted property table is missing."""
-    message = str(exc).lower()
+    # Databricks quotes each name part: `cat`.`schema`.`table_props`.
+    message = str(exc).lower().replace("`", "")
     return props_table.lower() in message and any(
         marker in message
         for marker in (

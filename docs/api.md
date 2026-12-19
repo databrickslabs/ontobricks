@@ -1564,6 +1564,17 @@ Maximum Unity Catalog tables, views, and metric views a domain may import
 { "success": true, "data_assets_import_limit": 40 }
 ```
 
+#### Get/Save Explorer Per-Type Cap
+
+```http
+GET /settings/explorer-per-type-cap
+POST /settings/save-explorer-per-type-cap
+```
+
+Default **Per type** value of the Explorer (default **20**, range 0–1000,
+`0` = no cap). Stored globally; any user can read it, only admins save it.
+Save body: `{ "explorer_per_type_cap": 20 }`.
+
 #### Get/Save Edit-Lock Lease TTL
 
 ```http
@@ -2732,6 +2743,20 @@ entities with their type and label so the user can pick which ones to explore.
   ]
 }
 ```
+
+With `per_type_cap` (0-1000), the expand keeps at most that many neighbours
+per (seed, type, predicate, direction) at each hop and adds `type_counts`:
+one `{seed, entity_type, predicate, direction, count}` row with the true
+count per group. Without it the expand is uncapped.
+
+```http
+POST /dtwin/sync/filter/expand-type
+```
+
+Next page of one `Type (N)` group. Body: `seed_uri`, `entity_type`,
+`predicate`, `direction` (`out` or `in`), `offset`, `limit`. Returns the
+triples of the page members with `total`, `next_offset` and `has_more`.
+Viewers can call it, like `/dtwin/sync/filter`.
 
 ---
 
