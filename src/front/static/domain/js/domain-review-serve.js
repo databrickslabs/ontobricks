@@ -245,7 +245,7 @@
             '</div>';
         html +=
             '<p class="text-muted small mb-2">' +
-            'Instantiate overrides are not pushed to the published backend. Selected reasoning phases and rules run on the loaded backend before the search cache is built.' +
+            'Initialize overrides are not pushed to the published backend. Selected reasoning phases and rules run on the loaded backend before the search cache is built.' +
             '</p>';
 
         if (total === 0) {

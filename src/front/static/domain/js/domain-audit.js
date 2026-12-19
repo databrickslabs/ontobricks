@@ -727,11 +727,11 @@
     function prepareItem(run, idx) {
         const st = (run.status || '').toLowerCase();
         const map = {
-            success: ['text-success', 'check-circle', 'Instantiate succeeded'],
-            error: ['text-danger', 'x-circle', 'Instantiate failed'],
-            cancelled: ['text-warning', 'slash-circle', 'Instantiate cancelled'],
+            success: ['text-success', 'check-circle', 'Initialize succeeded'],
+            error: ['text-danger', 'x-circle', 'Initialize failed'],
+            cancelled: ['text-warning', 'slash-circle', 'Initialize cancelled'],
         };
-        const cfg = map[st] || ['text-secondary', 'hdd-stack', 'Instantiate'];
+        const cfg = map[st] || ['text-secondary', 'hdd-stack', 'Initialize'];
         const ver = run.version ? '<span class="badge bg-secondary ms-1">v' + esc(run.version) + '</span>' : '';
         const dur = fmtDuration(run.duration_s);
         const bits = [];
@@ -743,7 +743,7 @@
             ? '<div class="audit-comment text-danger">' + esc(run.error) + '</div>'
             : (run.message ? '<div class="audit-comment oc-md">' + renderMarkdown(run.message) + '</div>' : '');
         const detailsBtn = '<button type="button" class="btn btn-sm btn-outline-primary audit-details" ' +
-            'data-run-idx="' + idx + '" title="View instantiate run details">' +
+            'data-run-idx="' + idx + '" title="View initialize run details">' +
             '<i class="bi bi-eye"></i></button>';
         const head = '<div class="audit-head">' +
             '<span class="audit-title ' + cfg[0] + '">' + esc(cfg[2]) + '</span>' +

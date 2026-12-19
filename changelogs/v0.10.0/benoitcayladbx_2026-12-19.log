@@ -110,6 +110,51 @@ Test Result:
 - `uv run --frozen pytest -q -m "not scenario"`:
   14345 passed, 336 skipped, 10 deselected, 44 warnings in 103.11s (0 failed)
 
+================================================================================
+2026-12-19 — Rename Instantiate Step to Initialize Everywhere
+================================================================================
+
+Context:
+Renamed the user-facing "Instantiate" step to "Initialize" across all UI titles,
+menus, texts, badges, checklists, audit trail labels, online Help Center,
+documentation, README, and frontend contract tests.
+
+Changes:
+1. Frontend menu & templates (`src/front/config/menu_config.json`,
+   `src/front/templates/partials/domain/{_domain_validation,_domain_serve,_domain_review_objects}.html`,
+   `src/front/templates/partials/dtwin/{_query_build,_query_databricks_build,_query_sync,_query_insights,_query_reasoning,_build_more_actions}.html`,
+   `src/front/templates/partials/layout/help_modal.html`):
+   - Renamed "Instantiate" / "Instantiated" / "Re-Instantiate" to "Initialize" /
+     "Initialized" / "Re-Initialize" in navigation menus, page titles, buttons,
+     warnings, tooltips, and online Help Center sections (quick start, workflow,
+     FAQ, troubleshooting, glossary).
+
+2. Frontend JS (`src/front/static/domain/js/{domain-audit,domain-review-checklist,domain-review-objects,domain-review-serve,domain-review,domain-runs,domain-validation}.js`,
+   `src/front/static/global/js/navbar.js`,
+   `src/front/static/query/js/{query-analytics,query-databricks-build,query-sync}.js`):
+   - Updated status badges, readiness checklist labels, audit trail messages,
+     build log titles/filenames, and notifications to use "Initialize" / "Initialized".
+
+3. Documentation (`README.md`, `docs/{README,architecture,backend,examples,getting-started,user-guide}.md`):
+   - Replaced all references to the Instantiate step with Initialize while
+     preserving unrelated Python class instantiation prose in `docs/backend.md`.
+
+4. Frontend contract tests (`tests/units/front/test_{build_automap_cta,domain_audit,help_center_menu_sync,kg_readiness_indicator,lakehouse_materialization_ui,purge_inferences_ui,search_cache_ui}.py`):
+   - Updated assertions to match the new "Initialize" / "Initialized" labels.
+
+5. Release docs (`releases/ReleaseNotes_V0.10.0.md`, `releases/Roadmap_2026-12.md`):
+   - Updated the v0.10.0 release notes and roadmap wording to the Initialize step name.
+   - Python object instantiation prose (`docs/backend.md`, `docs/sphinx/overview/architecture.rst`) and historical design specs/plans were intentionally left unchanged.
+
+Modified Files:
+- 36 files across `src/front/`, `docs/`, `README.md`, and `tests/units/front/`
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_{build_automap_cta,domain_audit,help_center_menu_sync,kg_readiness_indicator,lakehouse_materialization_ui,purge_inferences_ui,search_cache_ui}.py`:
+  111 passed in 1.47s
+- `uv run --frozen pytest -q -m "not scenario"`:
+  14345 passed, 336 skipped, 10 deselected, 44 warnings in 101.88s (0 failed)
+
 # 2026-12-19 — Rename "Prepare" to "Instantiate" across UI, icon, live help, and docs
 
 Context: Replaced the user-facing "Prepare" terminology (which was vague next to "Publish") with "Instantiate" to reflect that this Draft step instantiates the ontology over mapped Databricks tables as a live virtual graph so users can explore, test, and refine it before publishing. Replaced the `bi-hammer` icon with `bi-node-plus` wherever "Prepare" was represented.

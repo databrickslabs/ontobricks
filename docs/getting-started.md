@@ -293,20 +293,20 @@ Alternatively, use the traditional form interface:
 2. Open **Ontology → Sanity Checks** to check your ontology design (and **Ontology → Evaluate** to test whether the ontology can answer a business question — available on published versions too)
 3. Click **Save** to write the context to the Lakebase registry
 
-### 5. Assign Data Assets & Instantiate (Draft)
+### 5. Assign Data Assets & Initialize (Draft)
 
 Load [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) tables from **Context → Metadata → Unity Catalog → Add Data Asset**
 (one dialog: pick the catalog and schema, check the tables, then **Add N assets**).
 Editors and Builders can do this with `CAN_USE`;
 they do not need `CAN_MANAGE`. Viewers cannot import or remove sources.
 
-Then map those tables under **Context → Setup → Instantiate** (**Mapping** and **Items** tabs):
+Then map those tables under **Context → Setup → Initialize** (**Mapping** and **Items** tabs):
 
-1. Open **Context** in the navbar, then **Instantiate** in the **Setup** sidebar group, and pick the **Mapping** or **Items** tab
+1. Open **Context** in the navbar, then **Initialize** in the **Setup** sidebar group, and pick the **Mapping** or **Items** tab
 2. Your ontology must be loaded (indicated by green checkmark)
 
 #### Mapping tab
-1. Open the **Mapping** tab of the Instantiate page
+1. Open the **Mapping** tab of the Initialize page
 2. Click on entities to open the mapping panel:
    - Enter a SQL query that returns entity data (e.g., `SELECT * FROM main.default.person`) in the **SQL** tab, or generate it in the **Wizard** tab
    - Preview the results in the **Mapping** tab
@@ -322,17 +322,17 @@ Then map those tables under **Context → Setup → Instantiate** (**Mapping** a
 An entity imported as **Virtual** from another context is green with a ↗ badge: it is mapped in that context, so you only map its relationships here.
 
 #### Items tab
-1. Open the **Items** tab of the Instantiate page for a tree of entities/relationships by mapping status
+1. Open the **Items** tab of the Initialize page for a tree of entities/relationships by mapping status
 
 #### R2RML Output
-1. Open **Context → Setup → Instantiate → Mapping** (or **Items**) and click **Export** in the toolbar to download the generated R2RML
+1. Open **Context → Setup → Initialize → Mapping** (or **Items**) and click **Export** in the toolbar to download the generated R2RML
 2. To load an existing R2RML file instead, use **Import** in the same toolbar
 
-The **Mapping** indicator turns green when all mappings are complete; the **Informations** tab of the Instantiate page shows what is still missing. Once ready, click **Instantiate** to expose the live **virtual graph** on the Lakehouse (no data is copied).
+The **Mapping** indicator turns green when all mappings are complete; the **Informations** tab of the Initialize page shows what is still missing. Once ready, click **Initialize** to expose the live **virtual graph** on the Lakehouse (no data is copied).
 
 ### 6. Explore in the Playground & Publish
 
-1. Open **Playground** from the app switcher to test your instantiated Draft graph:
+1. Open **Playground** from the app switcher to test your initialized Draft graph:
    - **Explorer** — browse entities and relationships interactively, search by type or field, and inspect details in the right panel
    - **Data Quality** — run SHACL quality checks against your graph (or right-click a node in Explorer)
    - **Business rules** — test Simple (IF-THEN) and Complex (SPARQL) rules safely in Draft mode
@@ -492,7 +492,7 @@ scripts/setup.sh
 ### Sync or Graph Viewer Fails
 
 - Ensure both Ontology and Mapping have green checkmarks in the navbar
-- Check that the R2RML mapping is generated (download it from Context → Setup → Instantiate → Mapping → Export)
+- Check that the R2RML mapping is generated (download it from Context → Setup → Initialize → Mapping → Export)
 - Verify the SQL Warehouse is running and accessible
 - Check browser console for any errors
 

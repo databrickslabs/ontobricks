@@ -4,12 +4,12 @@
     <div class="section-header d-flex justify-content-between align-items-center mb-4">
         <div>
             <h4 class="mb-1"><i class="bi bi-hdd-rack me-2"></i>Context Backend</h4>
-            <p class="text-muted mb-0 small">Choose where the published graph is served from. The graph is instantiated virtually on the Lakehouse first.</p>
+            <p class="text-muted mb-0 small">Choose where the published graph is served from. The graph is initialized virtually on the Lakehouse first.</p>
         </div>
         <div class="d-flex align-items-center gap-2" id="serveHeaderActions">
             <span id="serveStateBadge"></span>
             <button type="button" class="btn btn-sm btn-outline-primary d-none" id="btnServePageRefresh"
-                    title="Re-serve the latest instantiated graph to the configured backend">
+                    title="Re-serve the latest initialized graph to the configured backend">
                 <i class="bi bi-arrow-repeat me-1"></i>Refresh serve
             </button>
             <button type="button" class="btn btn-sm btn-primary domain-editable js-domain-apply"
@@ -134,7 +134,7 @@
                             </small>
                             <div class="alert alert-light border small mt-2 py-2 mb-0">
                                 <i class="bi bi-lightbulb me-1"></i>
-                                Instantiating a graph is always virtual. Inferred triples (reasoning, cohorts) keep their
+                                Initializing a graph is always virtual. Inferred triples (reasoning, cohorts) keep their
                                 own Delta table, and Graph Analytics materializes a temporary snapshot for the
                                 duration of a run. A dedicated query warehouse
                                 (<strong>Lakehouse//RT</strong>, Settings &rarr; Back end) is used for reads when configured.
@@ -200,7 +200,7 @@
                         <div class="alert alert-light border mb-4 {% if domain.graph_backend == 'none' %}d-none{% endif %}"
                              id="dualKnowledgeGraphSection">
                             <h6 class="alert-heading mb-2"><i class="bi bi-lightning-charge me-1"></i> Dual Knowledge Graph</h6>
-                            <p class="small mb-2">When you instantiate the Knowledge Graph, OntoBricks creates two complementary representations:</p>
+                            <p class="small mb-2">When you initialize the Knowledge Graph, OntoBricks creates two complementary representations:</p>
                             <ul class="small mb-0">
                                 <li><strong>Triple-Store Gateway</strong> &mdash; a SQL VIEW in Unity Catalog that maps directly to your source data with no duplication. Used for <em>Quality</em> checks.</li>
                                 <li><strong>Graph Database</strong> &mdash; a Graph DB embedded graph for <em>Graph Viewer</em> exploration, <em>GraphQL</em> queries, and <em>API</em> access.</li>
@@ -253,7 +253,7 @@
                                         and <code>EXECUTE</code> for functions) <em>and</em> Team Viewer+.</li>
                                     <li>A user who lacks the required UC grants is <strong>denied</strong> &mdash; the
                                         read never silently falls back to the service principal.</li>
-                                    <li>The <strong>instantiate</strong> and <strong>serve</strong> steps run as the app service
+                                    <li>The <strong>initialize</strong> and <strong>serve</strong> steps run as the app service
                                         principal, not the user.</li>
                                 </ul>
                             </div>

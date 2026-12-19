@@ -480,7 +480,7 @@ function updateMenusForGraphBackend(backend, isPrepared = true) {
     const disabled = graphless || unprepared;
     const title = graphless
         ? 'Not available for a No Backend (ontology-only) context'
-        : 'Instantiate the context first to access Playground features';
+        : 'Initialize the context first to access Playground features';
     document.querySelectorAll('.nav-requires-graph').forEach(link => {
         if (disabled) {
             link.classList.add('nav-disabled');

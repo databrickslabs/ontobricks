@@ -486,7 +486,7 @@ function _applyDtExistence(data) {
             } else if (graphExists === true) {
                 neoBadge.innerHTML = _badge(true, 'Exists', 'Not found', 'N/A');
             } else if (graphExists === false) {
-                neoBadge.innerHTML = _badge(false, 'Exists', 'Not instantiated', 'N/A');
+                neoBadge.innerHTML = _badge(false, 'Exists', 'Not initialized', 'N/A');
             } else {
                 neoBadge.innerHTML = '<span class="badge bg-warning bg-opacity-10 text-warning border border-warning" style="font-size:.65rem;"><i class="bi bi-question-circle me-1"></i>Unable to check</span>';
                 var nsp = neoBadge.querySelector('span');
@@ -794,7 +794,7 @@ function renderTripleStoreStatus(data) {
         const reason = data.reason || '';
         let msg;
         if (reason.toLowerCase().includes('does not exist')) {
-            msg = 'Knowledge Graph not instantiated yet. Click <strong>Instantiate</strong> to create the VIEW and graph.';
+            msg = 'Knowledge Graph not initialized yet. Click <strong>Initialize</strong> to create the VIEW and graph.';
         } else if (reason.toLowerCase().includes('not configured')) {
             msg = 'Knowledge Graph is not configured. Set it in <a href="/domain/#information">Context Settings</a>.';
         } else {
@@ -970,9 +970,9 @@ function updateKgReadyIndicators() {
     } else {
         html = '<span class="kg-not-built d-inline-flex align-items-center gap-2">'
             + '<span class="badge bg-secondary-subtle text-secondary-emphasis border fw-medium">'
-            + '<i class="bi bi-slash-circle me-1"></i>Graph not instantiated</span>'
+            + '<i class="bi bi-slash-circle me-1"></i>Graph not initialized</span>'
             + '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 kg-go-build-btn">'
-            + '<i class="bi bi-node-plus me-1"></i>Go to Instantiate</button>'
+            + '<i class="bi bi-node-plus me-1"></i>Go to Initialize</button>'
             + '</span>';
     }
 
@@ -1017,11 +1017,11 @@ function _kgGateBodyHtml() {
         +   '<i class="bi bi-exclamation-triangle text-warning kg-gate-icon d-block mb-3" aria-hidden="true"></i>'
         +   '<h5 class="fw-semibold mb-2">Knowledge Graph not ready</h5>'
         +   '<p class="text-muted mb-3 kg-gate-copy">'
-        +     'This page needs an instantiated Knowledge Graph. Run <strong>Instantiate</strong> to '
+        +     'This page needs an initialized Knowledge Graph. Run <strong>Initialize</strong> to '
         +     'expose mapped triples, then return here.'
         +   '</p>'
         +   '<button type="button" class="btn btn-sm btn-primary kg-go-build-btn">'
-        +     '<i class="bi bi-node-plus me-1"></i>Go to Instantiate'
+        +     '<i class="bi bi-node-plus me-1"></i>Go to Initialize'
         +   '</button>'
         + '</div>';
 }

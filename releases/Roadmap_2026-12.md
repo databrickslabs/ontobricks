@@ -26,7 +26,7 @@ GraphQL, Graph Chat, and MCP.
 
 **v0.10.0 is the current release.** It delivered the Intelligence
 workspace (Analytics, Communities, Cohorts, Patterns, what-if Scenarios),
-SHACL-AF business rules, the Instantiate and Publish & Serve redesign, virtual
+SHACL-AF business rules, the Initialize and Publish & Serve redesign, virtual
 entities, JSON-LD interoperability, the Marketplace packaging, and the
 experimental Ontology Evaluate assistant. See
 `releases/ReleaseNotes_V0.10.0.md`.
@@ -115,7 +115,7 @@ needed for enterprise rollout.
 
 ### Mapping, graph, and publication
 
-- **Mapping consolidation and Instantiate** — Mapping lives under Instantiate;
+- **Mapping consolidation and Initialize** — Mapping lives under Initialize;
   metric-view Auto-Map and FQN rewriting ([#296](https://github.com/databrickslabs/ontobricks/issues/296),
   [#295](https://github.com/databrickslabs/ontobricks/issues/295)).
 - **Graph backend cloisonnement** — capability interfaces per engine family

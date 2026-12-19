@@ -23,7 +23,7 @@
 - **Lakebase Autoscaling fixes** — synced tables go through the Postgres API, a bare branch name resolves against the project, and a missing schema privilege fails fast with the exact grant command.
 - **Dependabot security floors** — Pillow, certifi, authlib, dnspython, msgpack, nltk, pyasn1, graphql-core, joserfc, oauthlib, and opentelemetry-api raised to patched releases.
 - **Context Forge** — the product term "Context Factory" is now **Context Forge**, with the tagline "build, adjust and evolve your contexts".
-- **Instantiate and Publish & Serve** — the Context sidebar is reorganised around **Context → Setup → Instantiate** (Informations, Mapping, Status), the step that instantiates the ontology over the mapped tables as a live virtual graph so it can be refined before publishing. Publishing loads the clean mapped data onto the chosen **Context Backend**, runs the enabled business rules, and keeps **one PUBLISHED version per context**.
+- **Initialize and Publish & Serve** — the Context sidebar is reorganised around **Context → Setup → Initialize** (Informations, Mapping, Status), the step that initializes the ontology over the mapped tables as a live virtual graph so it can be refined before publishing. Publishing loads the clean mapped data onto the chosen **Context Backend**, runs the enabled business rules, and keeps **one PUBLISHED version per context**.
 - **Ontology Evaluate (experimental)** — check whether the ontology can answer a business question, get a proposed fix, test it on a candidate, and accept it as a new DRAFT version. Off by default; enable it in **Settings → Global → Experimental features**.
 - **Studio AI Assistant and Add Entity** — one **Add Entity** modal creates an entity from scratch (with a name check across contexts) or reuses one from another context as a Copy or a Link. The floating AI Assistant explains and validates each proposal before it is applied.
 - **Clone a context** — administrators can duplicate a context from **Registry → Browse**, starting from a single DRAFT version.
@@ -162,11 +162,11 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 
 ---
 
-## Instantiate, publication, and Studio (December)
+## Initialize, publication, and Studio (December)
 
-- **Instantiate.** **Context → Setup → Instantiate** (formerly *Prepare*) replaces the former Graph → Mapping page. It has Informations, Mapping (Visual), and Status tabs, and Mapping Diagnostics shows *nothing mapped* instead of green zeros. Virtual entities get an automatic `…_virtual` view at Instantiate, and business rules read virtual attributes live without writing them.
+- **Initialize.** **Context → Setup → Initialize** (formerly *Prepare*) replaces the former Graph → Mapping page. It has Informations, Mapping (Visual), and Status tabs, and Mapping Diagnostics shows *nothing mapped* instead of green zeros. Virtual entities get an automatic `…_virtual` view at Initialize, and business rules read virtual attributes live without writing them.
 - **Build and Serve.** Every build runs through the unified Delta builder, including scheduled builds, and the Lakehouse serve is a `…_served` pivot table. The legacy build and serve authoring code is removed. **Refresh Backend** in the Publication header runs the same action as **Refresh serve** on the Context Backend page.
-- **Publication Workflow.** Workflow and Objects tabs, lifecycle actions in the page header, an Audit tab, a Graph instantiated check, and a Purge overrides menu. Submitting for review keeps the backend shown in DRAFT. Publishing is blocked until every external context that a virtual entity references is itself PUBLISHED.
+- **Publication Workflow.** Workflow and Objects tabs, lifecycle actions in the page header, an Audit tab, a Graph initialized check, and a Purge overrides menu. Submitting for review keeps the backend shown in DRAFT. Publishing is blocked until every external context that a virtual entity references is itself PUBLISHED.
 - **Context General.** The Context Stage accordions show the four-step lifecycle, and the Publication process box shows the served backend.
 - **Navigation.** Graph and Intelligence are merged into **Playground**. Cohorts move under Playground → Management, and Ontology is regrouped into Sources, Model, Rules & constraints, and Validate. Context → Serve is renamed **Context Backend**.
 - **Virtual entities.** Reference entities inherit the bridges of their source context, Explorer shows their pinned source version, and the MCP server labels them with their source context and version.
@@ -245,7 +245,7 @@ MLflow is pinned to `>=3.18.0` (3.18.1 in `uv.lock`), the patched release for De
 - **One PUBLISHED version per context.** Publishing a version automatically demotes the previously published version to DRAFT.
 - **Search cache off by default.** New contexts start with the Search cache off and read the live triple relation until you turn it on in **Context → Configuration → Backend**. Existing contexts and imports keep their current setting.
 - **Ontology Evaluate toggle.** The `ONTOBRICKS_EVOLUTION_ENABLED` deployment variable is replaced by **Settings → Global → Experimental features** (admin only, off by default).
-- **Renamed menus.** Build is **Instantiate** (formerly *Prepare*), Context → Serve is **Context Backend**, Graph and Intelligence are merged into **Playground**, and Mapping lives under Instantiate. The product term is **Context Forge**.
+- **Renamed menus.** Build is **Initialize** (formerly *Prepare*), Context → Serve is **Context Backend**, Graph and Intelligence are merged into **Playground**, and Mapping lives under Initialize. The product term is **Context Forge**.
 - **Enterprise deploy options** are opt-in. Existing `scripts/deploy.config.sh` files keep working without changes.
 
 ### Removed or moved features

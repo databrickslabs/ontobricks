@@ -287,17 +287,17 @@
         return Object.assign(base, {
             state: 'fail',
             shortStatus: 'Not configured',
-            detailLines: [esc('Required to instantiate the virtual graph on Databricks.')],
+            detailLines: [esc('Required to initialize the virtual graph on Databricks.')],
         });
     }
 
     function buildGraphItem(graph, loaded, err, detail) {
         const base = {
             id: 'graph',
-            label: 'Graph instantiated',
+            label: 'Graph initialized',
             required: true,
             href: '/dtwin/?section=sync&tab=build',
-            actionLabel: 'Instantiate',
+            actionLabel: 'Initialize',
             adminOnly: false,
             inReadiness: true,
         };
@@ -308,7 +308,7 @@
             return Object.assign(base, {
                 state: 'warn',
                 shortStatus: 'Unavailable',
-                detailLines: [esc('Could not check graph instantiation status.')],
+                detailLines: [esc('Could not check graph initialization status.')],
             });
         }
         const dtwin = graph.dtwin || {};
@@ -319,20 +319,20 @@
             return Object.assign(base, {
                 state: 'pass',
                 shortStatus: 'Up to date',
-                detailLines: [esc(lastBuild ? 'Last instantiated ' + lastBuild : 'Instantiated graph is up to date.')],
+                detailLines: [esc(lastBuild ? 'Last initialized ' + lastBuild : 'Initialized graph is up to date.')],
             });
         }
         if (indicator === 'orange' || dtwin.needs_rebuild) {
             return Object.assign(base, {
                 state: 'warn',
-                shortStatus: 'Needs re-Instantiate',
-                actionLabel: 'Re-Instantiate',
-                detailLines: [esc('Model or mapping changed since the last instantiation.')],
+                shortStatus: 'Needs re-Initialize',
+                actionLabel: 'Re-Initialize',
+                detailLines: [esc('Model or mapping changed since the last initialization.')],
             });
         }
         return Object.assign(base, {
             state: 'fail',
-            shortStatus: 'Not instantiated',
+            shortStatus: 'Not initialized',
             detailLines: [esc('Required before submitting this version for review.')],
         });
     }

@@ -163,7 +163,7 @@ class TestAnUnreachableEngineIsNotAMissingGraph:
         body = body[: body.index("\n}")]
         branch = "} else if (tripleStoreStatusUnknown) {"
         assert branch in body
-        assert body.index(branch) < body.index("Graph not instantiated")
+        assert body.index(branch) < body.index("Graph not initialized")
 
     def test_the_unknown_state_does_not_offer_a_rebuild(self):
         """A connection blip must not invite a needless rebuild."""

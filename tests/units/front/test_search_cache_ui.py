@@ -105,7 +105,7 @@ class TestGraphPages:
 
     def test_build_header_uses_prepare_icon(self):
         html = _read(self.BUILD_HTML)
-        assert '<h4 class="mb-1"><i class="bi bi-node-plus me-2"></i>Instantiate</h4>' in html
+        assert '<h4 class="mb-1"><i class="bi bi-node-plus me-2"></i>Initialize</h4>' in html
         assert 'id="buildBackendIcon"' not in html
         assert "build-backend-logo" not in html
         info = _read(self.INFO_HTML)

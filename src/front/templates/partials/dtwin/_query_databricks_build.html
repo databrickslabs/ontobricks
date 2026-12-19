@@ -40,13 +40,13 @@
 
     <div id="dbxBuildContent" class="d-none">
 
-    <!-- Re-Instantiate warning (shown when ontology or mapping changed since last instantiation) -->
+    <!-- Re-Initialize warning (shown when ontology or mapping changed since last initialization) -->
     <div id="dbxBuildRebuildWarning" class="alert alert-warning d-none align-items-start gap-2 mb-3">
         <i class="bi bi-exclamation-triangle-fill fs-5 mt-1 flex-shrink-0"></i>
         <div>
-            <strong>Model or mapping changed</strong> since the last instantiation.
+            <strong>Model or mapping changed</strong> since the last initialization.
             <span class="d-block small text-muted mt-1">
-                The instantiated graph may be out of date. Click <strong>Instantiate</strong> to refresh it with the latest configuration.
+                The initialized graph may be out of date. Click <strong>Initialize</strong> to refresh it with the latest configuration.
             </span>
         </div>
     </div>
@@ -62,7 +62,7 @@
         <div class="card-body">
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <h6 class="card-title mb-0">
-                    <i class="bi bi-list-check me-1"></i>Instantiating Lakehouse Graph
+                    <i class="bi bi-list-check me-1"></i>Initializing Lakehouse Graph
                     <span id="dbxBuildLogBadge" class="badge bg-primary ms-1 d-none"></span>
                 </h6>
                 <div class="d-flex align-items-center gap-2">

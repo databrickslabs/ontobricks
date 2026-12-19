@@ -91,12 +91,12 @@
                         },
                         {
                             "id": "sync",
-                            "label": "Instantiate",
+                            "label": "Initialize",
                             "icon": "bi-node-plus",
                             "default": false,
                             "requires": null,
                             "route": "/dtwin/?section=sync&tab=build",
-                            "description": "Map ontology entities onto Unity Catalog tables, then instantiate the virtual graph on the Lakehouse.",
+                            "description": "Map ontology entities onto Unity Catalog tables, then initialize the virtual graph on the Lakehouse.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         },
