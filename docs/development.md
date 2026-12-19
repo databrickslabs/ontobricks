@@ -126,7 +126,7 @@ These packages are used by the MCP server (`src/mcp-server/`) which runs as a se
 |---------|---------|-------------|---------|-----|
 | **Bootstrap** | 5.3.2 | Front-end CSS framework for responsive UI components | MIT | [cdn.jsdelivr.net/npm/bootstrap@5.3.2](https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css) |
 | **Bootstrap Icons** | 1.11.2 | Official open-source SVG icon library for Bootstrap | MIT | [cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2](https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.css) |
-| **Grid.js Theme** | latest | Mermaid theme for Grid.js data table | MIT | [unpkg.com/gridjs](https://unpkg.com/gridjs/dist/theme/mermaid.min.css) |
+| **Grid.js Theme** | 6.2.0 | Mermaid theme for Grid.js data table | MIT | [cdn.jsdelivr.net/npm/gridjs](https://cdn.jsdelivr.net/npm/gridjs@6.2.0/dist/theme/mermaid.min.css) |
 
 #### JavaScript Libraries
 
@@ -139,7 +139,7 @@ These packages are used by the MCP server (`src/mcp-server/`) which runs as a se
 | **Sigma.js** | 3.0.2 | WebGL-powered graph visualization library for large-scale networks | MIT | [cdnjs.com/libraries/sigma.js](https://cdnjs.com/libraries/sigma.js/) |
 | **Graphology** | 0.26.0 | Robust graph data model and algorithm library (used with Sigma.js) | MIT | [graphology.github.io](https://graphology.github.io/) |
 | **Graphology Library** | 0.8.0 | Standard library bundle for Graphology (includes ForceAtlas2 layout and Louvain community detection) | MIT | [cdn.jsdelivr.net/npm/graphology-library](https://cdn.jsdelivr.net/npm/graphology-library@0.8.0/) |
-| **Grid.js** | latest | Advanced table plugin with sorting, searching, and pagination | MIT | [unpkg.com/gridjs](https://unpkg.com/gridjs/dist/gridjs.umd.js) |
+| **Grid.js** | 6.2.0 | Advanced table plugin with sorting, searching, and pagination (lazy-loaded by the SPARQL playground) | MIT | [cdn.jsdelivr.net/npm/gridjs](https://cdn.jsdelivr.net/npm/gridjs@6.2.0/dist/gridjs.umd.js) |
 | **Chart.js** | 4.x | Simple yet flexible charting library (doughnut gauges on Cockpit) | MIT | [cdn.jsdelivr.net/npm/chart.js@4](https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js) |
 
 ---
@@ -365,7 +365,7 @@ Current explicit security floors include
 Frontend libraries are loaded via CDN with pinned versions. To update:
 
 1. Edit `src/front/templates/base.html` for Bootstrap
-2. Edit `src/front/templates/dtwin.html` for D3.js and Grid.js
+2. Edit `src/front/templates/dtwin.html` for D3.js, and `GRIDJS_BASE` in `src/front/static/query/js/query-execute.js` for Grid.js
 3. Test thoroughly after updates
 
 ---

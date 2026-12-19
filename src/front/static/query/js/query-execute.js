@@ -8,6 +8,8 @@ const SPARQLPlayground = (() => {
     let baseUri = "https://databricks-ontology.com/";
     let resultsGrid = null;
     let currentResult = null;
+    const GRIDJS_BASE = "https://cdn.jsdelivr.net/npm/gridjs@6.2.0/dist/";
+    let gridjsLoad = null;
 
     const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
     const RDFS = "http://www.w3.org/2000/01/rdf-schema#";
@@ -210,6 +212,24 @@ LIMIT ${limit}`,
         }
     }
 
+    // Grid.js is loaded on first use (once); the plain table is shown until it arrives.
+    function loadGridJs() {
+        if (!gridjsLoad) {
+            gridjsLoad = new Promise((resolve, reject) => {
+                const css = document.createElement("link");
+                css.rel = "stylesheet";
+                css.href = GRIDJS_BASE + "theme/mermaid.min.css";
+                document.head.appendChild(css);
+                const script = document.createElement("script");
+                script.src = GRIDJS_BASE + "gridjs.umd.js";
+                script.onload = resolve;
+                script.onerror = () => reject(new Error("Failed to load Grid.js"));
+                document.head.appendChild(script);
+            });
+        }
+        return gridjsLoad;
+    }
+
     function displayResults(result) {
         const container = el("sparqlResultsContainer");
         if (!container) return;
@@ -250,6 +270,13 @@ LIMIT ${limit}`,
 
         try {
             if (typeof gridjs === "undefined" || !gridjs.Grid) {
+                loadGridJs()
+                    .then(() => {
+                        if (currentResult && typeof gridjs !== "undefined" && gridjs.Grid) {
+                            displayResults(currentResult);
+                        }
+                    })
+                    .catch(() => {});
                 throw new Error("Grid.js unavailable");
             }
             const gridData = rows.map((row) => columns.map((col) => formatCell(row[col])));

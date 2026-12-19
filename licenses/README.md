@@ -16,7 +16,7 @@ This folder contains the license files for all external libraries used by OntoBr
 | GraphiQL | 3.x | MIT | [javascript/graphiql-LICENSE.txt](javascript/graphiql-LICENSE.txt) |
 | Graphology | 0.26.0 | MIT | [javascript/graphology-LICENSE.txt](javascript/graphology-LICENSE.txt) |
 | Graphology Library | 0.8.0 | MIT | [javascript/graphology-library-LICENSE.txt](javascript/graphology-library-LICENSE.txt) |
-| Grid.js | latest | MIT | [javascript/gridjs-LICENSE.txt](javascript/gridjs-LICENSE.txt) |
+| Grid.js | 6.2.0 | MIT | [javascript/gridjs-LICENSE.txt](javascript/gridjs-LICENSE.txt) |
 | Marked | 15.0.12 | MIT | [javascript/marked-LICENSE.txt](javascript/marked-LICENSE.txt) |
 | React / ReactDOM | 18.x | MIT | [javascript/react-LICENSE.txt](javascript/react-LICENSE.txt) |
 | Sigma.js | 3.0.2 | MIT | [javascript/sigma-LICENSE.txt](javascript/sigma-LICENSE.txt) |
