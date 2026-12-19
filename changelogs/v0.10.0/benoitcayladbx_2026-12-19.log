@@ -1,0 +1,55 @@
+================================================================================
+2026-12-19 — Explorer Data Quality Checks Always Run in Background with Right-Pane Progress Bar
+================================================================================
+
+Context:
+Entity-scoped Data Quality (SHACL) checks in the Graph Explorer previously opened
+a modal popup when triggered from the node right-click context menu or via Re-check
+inside the Details modal. The user requested that Data Quality checks always run in
+the background (no popup on right-click) and display a step-by-step progress bar in
+the right detail pane.
+
+Changes:
+1. src/front/static/query/js/query-shacl-facets.js:
+   - Replaced the single global poll timer with a per-entity `_shaclRunning` state
+     map tracking `{ progress, message, timer, promise }` so checks run in the
+     background per entity without interfering with one another.
+   - Added `checkShaclFacetsForNode(entityUri)` (exported on `window`) to select
+     the entity in `SigmaGraph` (opening the right detail pane) and start the check
+     in the background without opening a popup.
+   - Added `_shaclProgressHtml(state)` and `_shaclUpdatePanelProgress(entityUri)`
+     to render and live-update a Bootstrap step-by-step progress bar (`role="progressbar"`,
+     current step message, and percentage) in the right detail pane while a check
+     is running.
+   - Updated `#shaclFacetsRecheck` in the Details modal to hide the modal and trigger
+     `checkShaclFacetsForNode(_shaclCurrentUri)` so re-checks also run in the
+     background.
+   - Updated `[data-shacl-action="check" | "recheck"]` click handling in the right
+     pane to delegate directly to `checkShaclFacets(uri)`, immediately switching the
+     section to the step-by-step progress bar.
+
+2. src/front/static/query/js/query-sigmagraph.js:
+   - Updated the `shacl-facets` node context-menu handler to call
+     `checkShaclFacetsForNode(shUri)` instead of `openShaclFacetsModal(shUri)`.
+
+3. src/front/static/query/css/query-shacl-facets.css:
+   - Added `.shacl-progress-bar` (`height: 0.5rem`) for the compact right-pane
+     progress bar.
+
+4. tests/units/front/test_shacl_facets_ui.py:
+   - Replaced `test_context_menu_item_opens_the_popup` with
+     `test_context_menu_item_runs_in_background_without_popup`.
+   - Added `test_panel_renders_step_by_step_progress_bar_while_running` and
+     `test_modal_recheck_runs_in_background`.
+
+Modified Files:
+- src/front/static/query/js/query-shacl-facets.js
+- src/front/static/query/js/query-sigmagraph.js
+- src/front/static/query/css/query-shacl-facets.css
+- tests/units/front/test_shacl_facets_ui.py
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_shacl_facets_ui.py`:
+  38 passed in 1.17s
+- `uv run --frozen pytest -q -m "not scenario"`:
+  14339 passed, 336 skipped, 10 deselected, 44 warnings in 104.49s (0 failed)

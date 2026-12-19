@@ -13,9 +13,10 @@
 
 // { "<entityUri>": { data: <response>, checkedAt: Date } }
 const _shaclCache = {};
+// { "<entityUri>": { progress: number, message: string, timer: number|null, promise: Promise } }
+const _shaclRunning = {};
 let _shaclCurrentUri = null;
 let _shaclFilter = 'all';
-let _shaclPollTimer = null;
 
 const SHACL_STATUS = {
     fail:           { icon: 'bi-x-circle-fill',             label: 'failed',         tone: 'danger' },
@@ -111,10 +112,11 @@ function shaclStatusColor(status) {
  *
  * @returns {Promise<object|null>} The response, or null when it failed.
  */
-function _shaclStopPoll() {
-    if (_shaclPollTimer) {
-        clearInterval(_shaclPollTimer);
-        _shaclPollTimer = null;
+function _shaclStopPoll(entityUri) {
+    const state = entityUri ? _shaclRunning[entityUri] : null;
+    if (state && state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
     }
 }
 
@@ -149,9 +151,9 @@ function _shaclRenderProgressLog(task) {
     el.scrollTop = el.scrollHeight;
 }
 
-function _pollShaclTask(taskId) {
+function _pollShaclTask(entityUri, taskId) {
     return new Promise(function (resolve, reject) {
-        _shaclStopPoll();
+        _shaclStopPoll(entityUri);
         const tick = async function () {
             try {
                 const resp = await fetch('/tasks/' + encodeURIComponent(taskId),
@@ -159,12 +161,19 @@ function _pollShaclTask(taskId) {
                 const data = await resp.json();
                 const task = data.task;
                 if (!task) return;
-                _shaclRenderProgressLog(task);
+                const state = _shaclRunning[entityUri];
+                if (state) {
+                    const pct = Number(task.progress);
+                    if (!Number.isNaN(pct)) state.progress = Math.max(0, Math.min(100, Math.round(pct)));
+                    if (task.message) state.message = task.message;
+                    _shaclUpdatePanelProgress(entityUri);
+                }
+                if (_shaclCurrentUri === entityUri) _shaclRenderProgressLog(task);
                 if (task.status === 'completed') {
-                    _shaclStopPoll();
+                    _shaclStopPoll(entityUri);
                     resolve(task.result || {});
                 } else if (task.status === 'failed') {
-                    _shaclStopPoll();
+                    _shaclStopPoll(entityUri);
                     reject(new Error(task.message || 'Checks failed'));
                 }
             } catch (err) {
@@ -172,36 +181,71 @@ function _pollShaclTask(taskId) {
             }
         };
         tick();
-        _shaclPollTimer = setInterval(tick, 1500);
+        if (_shaclRunning[entityUri]) {
+            _shaclRunning[entityUri].timer = setInterval(tick, 1000);
+        }
     });
 }
 
 async function checkShaclFacets(entityUri) {
-    try {
-        const resp = await fetch('/dtwin/nodes/shacl/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ entity_uri: entityUri }),
-        });
-        const started = await resp.json();
-        if (!resp.ok || !started.success || !started.task_id) {
-            throw new Error(started.message || started.detail || ('HTTP ' + resp.status));
-        }
-        const data = await _pollShaclTask(started.task_id);
-        if (!data || data.success === false) {
-            throw new Error((data && (data.message || data.detail)) || 'Checks failed');
-        }
-        _shaclCache[entityUri] = { data: data, checkedAt: new Date() };
-        document.dispatchEvent(new CustomEvent('shacl-facets:updated', { detail: { entityUri: entityUri } }));
-        return data;
-    } catch (err) {
-        console.error('[SHACL facets] Check failed:', err);
-        if (typeof showNotification === 'function') {
-            showNotification('Could not run the data quality checks: ' + err.message, 'error', 5000);
-        }
-        return null;
+    if (!entityUri) return null;
+    if (_shaclRunning[entityUri] && _shaclRunning[entityUri].promise) {
+        return _shaclRunning[entityUri].promise;
     }
+    const state = {
+        progress: 0,
+        message: 'Starting data quality checks…',
+        timer: null,
+        promise: null,
+    };
+    _shaclRunning[entityUri] = state;
+    _shaclRefreshPanels(entityUri);
+
+    state.promise = (async function () {
+        try {
+            const resp = await fetch('/dtwin/nodes/shacl/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ entity_uri: entityUri }),
+            });
+            const started = await resp.json();
+            if (!resp.ok || !started.success || !started.task_id) {
+                throw new Error(started.message || started.detail || ('HTTP ' + resp.status));
+            }
+            const data = await _pollShaclTask(entityUri, started.task_id);
+            if (!data || data.success === false) {
+                throw new Error((data && (data.message || data.detail)) || 'Checks failed');
+            }
+            _shaclCache[entityUri] = { data: data, checkedAt: new Date() };
+            delete _shaclRunning[entityUri];
+            document.dispatchEvent(new CustomEvent('shacl-facets:updated', { detail: { entityUri: entityUri } }));
+            return data;
+        } catch (err) {
+            _shaclStopPoll(entityUri);
+            delete _shaclRunning[entityUri];
+            _shaclRefreshPanels(entityUri);
+            console.error('[SHACL facets] Check failed:', err);
+            if (typeof showNotification === 'function') {
+                showNotification('Could not run the data quality checks: ' + err.message, 'error', 5000);
+            }
+            return null;
+        }
+    })();
+
+    return state.promise;
+}
+
+/**
+ * Select the entity in the Graph Explorer so the right pane is visible,
+ * and run its data quality checks in the background (no popup).
+ */
+function checkShaclFacetsForNode(entityUri) {
+    if (!entityUri) return null;
+    if (typeof SigmaGraph !== 'undefined' && typeof SigmaGraph.selectEntity === 'function') {
+        SigmaGraph.selectEntity(entityUri);
+    }
+    return checkShaclFacets(entityUri);
 }
 
 // ---------------------------------------------------------------------------
@@ -221,7 +265,6 @@ async function openShaclFacetsModal(entityUri, recheck) {
     bootstrap.Modal.getOrCreateInstance(modalEl).show();
 
     if (_shaclCache[entityUri] && !recheck) {
-        _shaclStopPoll();
         _shaclRenderModal(entityUri);
         return;
     }
@@ -427,7 +470,52 @@ function renderShaclFacetSection(entityUri, shapeCount) {
         (shapeCount || 0) + '">' + _shaclPanelInner(entityUri, shapeCount) + '</div>';
 }
 
+function _shaclProgressHtml(state) {
+    const pct = Math.max(0, Math.min(100, Number(state && state.progress) || 0));
+    const msg = (state && state.message) || 'Running data quality checks…';
+    return '<div class="shacl-panel-progress" data-shacl-progress>' +
+        '<div class="d-flex justify-content-between align-items-center small text-muted mb-1">' +
+        '<span class="text-truncate me-2" data-shacl-step title="' + _shaclEsc(msg) + '">' + _shaclEsc(msg) + '</span>' +
+        '<span class="flex-shrink-0 fw-semibold" data-shacl-pct>' + pct + '%</span>' +
+        '</div>' +
+        '<div class="progress shacl-progress-bar" role="progressbar" aria-label="Data quality checks progress" ' +
+        'aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100">' +
+        '<div class="progress-bar progress-bar-striped progress-bar-animated" data-shacl-bar style="width: ' + pct + '%"></div>' +
+        '</div>' +
+        '</div>';
+}
+
+function _shaclUpdatePanelProgress(entityUri) {
+    const state = _shaclRunning[entityUri];
+    if (!state) return;
+    const pct = Math.max(0, Math.min(100, Number(state.progress) || 0));
+    const msg = state.message || 'Running data quality checks…';
+    document.querySelectorAll('[data-shacl-panel]').forEach(function (panel) {
+        if (panel.getAttribute('data-shacl-panel') !== entityUri) return;
+        const barWrap = panel.querySelector('[data-shacl-progress]');
+        if (!barWrap) {
+            panel.innerHTML = _shaclProgressHtml(state);
+            return;
+        }
+        const stepEl = barWrap.querySelector('[data-shacl-step]');
+        if (stepEl) {
+            stepEl.textContent = msg;
+            stepEl.setAttribute('title', msg);
+        }
+        const pctEl = barWrap.querySelector('[data-shacl-pct]');
+        if (pctEl) pctEl.textContent = pct + '%';
+        const progressEl = barWrap.querySelector('[role="progressbar"]');
+        if (progressEl) progressEl.setAttribute('aria-valuenow', String(pct));
+        const barEl = barWrap.querySelector('[data-shacl-bar]');
+        if (barEl) barEl.style.width = pct + '%';
+    });
+}
+
 function _shaclPanelInner(entityUri, shapeCount) {
+    const running = _shaclRunning[entityUri];
+    if (running) {
+        return _shaclProgressHtml(running);
+    }
     const entry = _shaclCache[entityUri];
     const safeUri = _shaclEsc(entityUri);
     if (!entry) {
@@ -493,7 +581,11 @@ document.addEventListener('click', function (e) {
         return;
     }
     if (e.target.closest('#shaclFacetsRecheck')) {
-        if (_shaclCurrentUri) openShaclFacetsModal(_shaclCurrentUri, true);
+        const modalEl = document.getElementById('shaclFacetsModal');
+        if (modalEl && typeof bootstrap !== 'undefined') {
+            bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+        }
+        if (_shaclCurrentUri) checkShaclFacetsForNode(_shaclCurrentUri);
         return;
     }
     if (e.target.closest('#shaclFacetsOpenDq')) {
@@ -510,11 +602,7 @@ document.addEventListener('click', function (e) {
     if (kind === 'details') {
         openShaclFacetsModal(uri);
     } else {
-        action.disabled = true;
-        action.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Checking…';
-        checkShaclFacets(uri).then(function (data) {
-            if (!data) _shaclRefreshPanels(uri);
-        });
+        checkShaclFacets(uri);
     }
 });
 
@@ -523,6 +611,7 @@ document.addEventListener('shacl-facets:updated', function (e) {
 });
 
 window.openShaclFacetsModal = openShaclFacetsModal;
+window.checkShaclFacetsForNode = checkShaclFacetsForNode;
 window.renderShaclFacetSection = renderShaclFacetSection;
 window.getShaclFacetStatus = getShaclFacetStatus;
 window.shaclStatusColor = shaclStatusColor;

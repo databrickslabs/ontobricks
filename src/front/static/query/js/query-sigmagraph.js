@@ -4322,8 +4322,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
             } else if (action === 'shacl-facets') {
                 var shUri = nodeItem.getAttribute('data-uri');
-                if (shUri && typeof openShaclFacetsModal === 'function') {
-                    openShaclFacetsModal(shUri);
+                if (shUri && typeof checkShaclFacetsForNode === 'function') {
+                    checkShaclFacetsForNode(shUri);
                 } else if (typeof showNotification === 'function') {
                     showNotification('Data quality checks are unavailable.', 'warning');
                 }

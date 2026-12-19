@@ -143,6 +143,11 @@ button.shacl-chip:focus-visible {
 .shacl-gauge--danger  { color: var(--db-status-danger); }
 .shacl-gauge--muted   { color: var(--db-status-draft); }
 
+/* Step-by-step progress bar in the Explorer right pane */
+.shacl-progress-bar {
+    height: 0.5rem;
+}
+
 /* Dedicated scrollport: global .task-activity-log uses overlay scrollbars. */
 #shaclFacetsProgressLog {
     min-height: 6.5rem;

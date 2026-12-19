@@ -108,10 +108,34 @@ def test_context_menu_item_is_gated_on_the_shape_count():
     assert "'Data quality'" in body or ">Data quality<" in body
 
 
-def test_context_menu_item_opens_the_popup():
+def test_context_menu_item_runs_in_background_without_popup():
     js = _read(SIGMA_JS)
-    assert "action === 'shacl-facets'" in js
-    assert "openShaclFacetsModal(" in js
+    start = js.find("action === 'shacl-facets'")
+    assert start != -1
+    branch = js[start:start + 350]
+    assert "checkShaclFacetsForNode(" in branch
+    assert "openShaclFacetsModal(" not in branch
+
+
+def test_panel_renders_step_by_step_progress_bar_while_running():
+    js = _read(SHACL_JS)
+    assert "window.checkShaclFacetsForNode = checkShaclFacetsForNode" in js
+    assert "_shaclRunning" in js
+    assert 'role="progressbar"' in js
+    assert "progress-bar-striped" in js
+    assert "aria-valuenow" in js
+    assert "data-shacl-step" in js
+    assert "data-shacl-pct" in js
+    assert "task.progress" in js
+
+
+def test_modal_recheck_runs_in_background():
+    js = _read(SHACL_JS)
+    start = js.find("e.target.closest('#shaclFacetsRecheck')")
+    assert start != -1
+    branch = js[start:start + 350]
+    assert ".hide()" in branch
+    assert "checkShaclFacetsForNode(" in branch
 
 
 def test_loader_attaches_a_shape_count_to_each_class():
