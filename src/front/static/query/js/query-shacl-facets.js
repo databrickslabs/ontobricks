@@ -237,15 +237,46 @@ async function checkShaclFacets(entityUri) {
 }
 
 /**
+ * Activate the Details tab in the Explorer right pane, expand the Data quality
+ * section for *entityUri*, and scroll it into view so the user sees progress.
+ */
+function _shaclFocusDetailsSection(entityUri) {
+    const detailsTab = document.getElementById('sgTabDetails');
+    if (detailsTab) {
+        if (typeof bootstrap !== 'undefined' && bootstrap.Tab) {
+            bootstrap.Tab.getOrCreateInstance(detailsTab).show();
+        } else {
+            detailsTab.click();
+        }
+    }
+    const panels = document.querySelectorAll('.shacl-panel');
+    for (let i = 0; i < panels.length; i++) {
+        if (panels[i].getAttribute('data-shacl-panel') === entityUri) {
+            const section = panels[i].closest('.entity-detail-section');
+            if (section) {
+                section.classList.remove('collapsed');
+                if (typeof section.scrollIntoView === 'function') {
+                    section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            }
+            break;
+        }
+    }
+}
+
+/**
  * Select the entity in the Graph Explorer so the right pane is visible,
- * and run its data quality checks in the background (no popup).
+ * expand and focus its Details / Data quality section, and run its data
+ * quality checks in the background (no popup).
  */
 function checkShaclFacetsForNode(entityUri) {
     if (!entityUri) return null;
     if (typeof SigmaGraph !== 'undefined' && typeof SigmaGraph.selectEntity === 'function') {
         SigmaGraph.selectEntity(entityUri);
     }
-    return checkShaclFacets(entityUri);
+    const promise = checkShaclFacets(entityUri);
+    _shaclFocusDetailsSection(entityUri);
+    return promise;
 }
 
 // ---------------------------------------------------------------------------

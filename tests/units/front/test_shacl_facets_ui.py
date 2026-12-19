@@ -321,3 +321,17 @@ def test_node_status_follows_the_ring_table():
     body = js[js.find("function getShaclFacetStatus("):]
     for token in ("'danger'", "'warning'", "'success'", "sh:Violation", "not_evaluated"):
         assert token in body
+
+
+def test_check_shacl_facets_for_node_focuses_and_expands_data_quality_section():
+    """Right-click Data Quality Checks activates Details, expands Data quality, and scrolls it into view."""
+    js = _read(SHACL_JS)
+    body = _function_body(js, "checkShaclFacetsForNode")
+    assert "_shaclFocusDetailsSection(entityUri)" in body
+    assert "showNotification(" not in body
+    focus_body = _function_body(js, "_shaclFocusDetailsSection")
+    assert "sgTabDetails" in focus_body
+    assert ".entity-detail-section" in focus_body
+    assert "classList.remove('collapsed')" in focus_body
+    assert "scrollIntoView(" in focus_body
+

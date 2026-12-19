@@ -122,3 +122,35 @@ Modified files:
 
 Test results:
 - `uv run --frozen pytest -q -m "not scenario"`: 14339 passed, 336 skipped, 10 deselected (0 failed).
+
+# 2026-12-19 — Explorer Data Quality Checks: toast notification for background run
+
+Context: When triggering Data Quality Checks from the Graph Explorer node right-click menu, users had no immediate toast confirmation that the check started in the background or where results would appear.
+
+Changes:
+1. `src/front/static/query/js/query-shacl-facets.js`: added an info toast via `showNotification(...)` in `checkShaclFacetsForNode()` informing the user that Data quality checks are running in the background and results will be displayed in the right pane (Details) of the entity.
+2. `tests/units/front/test_shacl_facets_ui.py`: added `test_check_shacl_facets_for_node_notifies_background_run`.
+
+Modified files:
+- `src/front/static/query/js/query-shacl-facets.js`
+- `tests/units/front/test_shacl_facets_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: pending.
+
+# 2026-12-19 — Explorer Data Quality Checks: auto-focus and expand Details / Data quality section
+
+Context: When triggering Data Quality Checks from the Graph Explorer node right-click menu, the Data quality section in the right pane was collapsed by default, hiding the live progress bar.
+
+Changes:
+1. `src/front/static/query/js/query-shacl-facets.js`: added `_shaclFocusDetailsSection(entityUri)` and called it from `checkShaclFacetsForNode(entityUri)` to activate the `Details` tab (`#sgTabDetails`), expand the `.entity-detail-section` containing the entity's `.shacl-panel`, and scroll it into view.
+2. `tests/units/front/test_shacl_facets_ui.py`: added `test_check_shacl_facets_for_node_focuses_and_expands_data_quality_section`.
+
+Modified files:
+- `src/front/static/query/js/query-shacl-facets.js`
+- `tests/units/front/test_shacl_facets_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14340 passed, 336 skipped, 10 deselected (0 failed).
