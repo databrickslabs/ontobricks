@@ -155,6 +155,30 @@ Test Result:
 - `uv run --frozen pytest -q -m "not scenario"`:
   14345 passed, 336 skipped, 10 deselected, 44 warnings in 101.88s (0 failed)
 
+================================================================================
+2026-12-19 — Docs and Online Help Review
+================================================================================
+
+Context:
+Reviewed all `docs/*.md`, `README.md`, and the online Help Center
+(`src/front/templates/partials/layout/help_modal.html`) for stale menu names
+(`Prepare`, `Instantiate`, `Graph → Mapping`, `Context → Serve`) and out-of-sync
+feature descriptions.
+
+Changes:
+1. docs/development.md:
+   - Updated section 3.4 (line 1523) to replace the stale reference to
+     `Mapping is a group under Graph ... the Prepare page hosts the Mapping + Status tabs`
+     with the current `Initialize` page (`Context → Setup → Initialize`, tabs
+     Informations, Mapping, Items, Runs, Overrides, R2RML).
+
+Modified Files:
+- docs/development.md
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py tests/units/api/test_help_api.py tests/units/front/test_help_center_jsonld.py tests/units/front/test_help_center_neo4j.py`:
+  64 passed in 2.02s
+
 # 2026-12-19 — Rename "Prepare" to "Instantiate" across UI, icon, live help, and docs
 
 Context: Replaced the user-facing "Prepare" terminology (which was vague next to "Publish") with "Instantiate" to reflect that this Draft step instantiates the ontology over mapped Databricks tables as a live virtual graph so users can explore, test, and refine it before publishing. Replaced the `bi-hammer` icon with `bi-node-plus` wherever "Prepare" was represented.
