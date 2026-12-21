@@ -1,5 +1,6 @@
-<!-- Studio "Add Entity" modal: create from scratch, or reuse an entity of another context.
-     JS: /static/ontology/js/ontology-entity-import.js -->
+<!-- Studio "Add Entity" modal: create from scratch (optionally reusing a class of this
+     ontology through the term picker), or reuse an entity of another context.
+     JS: /static/ontology/js/ontology-entity-import.js, ontology-term-picker.js -->
 <div class="modal fade" id="entityImportModal" tabindex="-1" aria-labelledby="entityImportTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
         <div class="modal-content">
@@ -25,12 +26,25 @@
                 <div class="alert alert-danger d-none" id="entityImportError" role="alert"></div>
 
                 <div id="addEntityPaneCreate">
+                    <div class="mb-3">
+                        <label for="entityTermSearch" class="form-label">Find an existing term</label>
+                        <div>
+                            <input type="search" class="form-control" id="entityTermSearch" autocomplete="off"
+                                   placeholder="Search by label, local name, IRI or prefix (e.g. foaf:Agent)"
+                                   aria-describedby="entityTermHint">
+                        </div>
+                        <div class="form-text" id="entityTermHint">
+                            Reuse a class already in this ontology, including imported ones, with its original IRI.
+                        </div>
+                        <div class="alert d-none mt-2 mb-0" id="entityTermSelected" role="status"></div>
+                    </div>
                     <label for="entityCreateName" class="form-label">Entity name</label>
                     <input type="text" class="form-control" id="entityCreateName" placeholder="e.g. Customer"
                            autocomplete="off" aria-describedby="entityCreateHint">
                     <div class="form-text" id="entityCreateHint">
                         Starts with a letter or underscore; letters, digits and underscores only.
                     </div>
+                    <div class="small d-none mt-2" id="entityCreateParent"></div>
                     <div class="text-muted small d-none mt-2" id="entityCreateChecking" role="status">
                         <span class="spinner-border spinner-border-sm me-1"></span>Checking other contexts…
                     </div>

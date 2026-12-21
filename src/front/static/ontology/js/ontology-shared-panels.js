@@ -77,6 +77,7 @@ let sharedPanelDashboardUrl = null;  // Dashboard URL for the entity
 let sharedPanelDashboardParams = {};  // Dashboard parameter mappings { paramName: attributeName }
 let sharedPanelBridges = [];  // Cross-domain entity bridges
 let sharedPanelReference = null;  // importedFrom of a class linked to another context (derived bridge)
+let sharedRelReuse = null;  // Existing relationship picked in the Add Relationship term picker, bound in place
 
 async function _populateVirtualVersionSelect(body, cls) {
     const select = body?.querySelector('#virtualEntityVersionSelect');
@@ -4258,6 +4259,7 @@ function refreshSharedRelDirectionLabels() {
 }
 
 async function renderRelationshipForm(panel, prop, viewOnly = false) {
+    sharedRelReuse = null;
     const body = panel.querySelector('#sharedPanelBody');
     const classOptions = OntologyState.config.classes.map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.emoji || '📦')} ${escapeHtml(c.name)}</option>`).join('');
     const disabled = viewOnly ? 'disabled' : '';
@@ -4301,6 +4303,14 @@ async function renderRelationshipForm(panel, prop, viewOnly = false) {
             ], _rTab)}
 
             <div class="form-tab-pane ${_rTab === 'details' ? 'active' : ''}" data-form-tab-content="details">
+                ${!prop && !viewOnly ? `<div class="mb-3">
+                    <label for="sharedRelTerm" class="form-label">Reuse an existing relationship <span class="text-muted small">(optional)</span></label>
+                    <div>
+                        <input type="search" class="form-control form-control-sm" id="sharedRelTerm" autocomplete="off"
+                               placeholder="Search by label, local name, IRI or prefix">
+                    </div>
+                    <div class="alert d-none mt-2 mb-0 small" id="sharedRelTermInfo" role="status"></div>
+                </div>` : ''}
                 <div class="mb-3">
                     <label for="sharedRelName" class="form-label">ID <span class="text-danger">*</span></label>
                     <input type="text" class="form-control form-control-sm" id="sharedRelName" value="${escapeHtml(prop?.name || '')}" ${disabled} required>
@@ -4404,6 +4414,7 @@ async function renderRelationshipForm(panel, prop, viewOnly = false) {
         ['sharedRelDomain', 'sharedRelRange', 'sharedRelName'].forEach(id => {
             panelGetById(id)?.addEventListener('input', refreshSharedRelDirectionLabels);
         });
+        _attachSharedRelTermPicker();
     }
     
     // Add event listener to sync Functional checkbox with Max cardinality
@@ -4427,6 +4438,73 @@ async function renderRelationshipForm(panel, prop, viewOnly = false) {
     if (prop?.name) {
         _renderAssignmentLink('sharedRelAssignmentLink', 'relationship', prop.name);
     }
+}
+
+// ----- Add Relationship: reuse an existing relationship (OntologyTermPicker) -----
+
+function _attachSharedRelTermPicker() {
+    const input = panelGetById('sharedRelTerm');
+    if (!input || !window.OntologyTermPicker) return;
+    const picker = OntologyTermPicker.attach(input, { kinds: ['relationship'], onSelect: _onSharedRelTermSelected });
+    panelGetById('sharedRelTermInfo')?.addEventListener('click', (e) => {
+        if (!e.target.closest('[data-term-clear]')) return;
+        _clearSharedRelReuse();
+        picker.clear();
+    });
+}
+
+function _showSharedRelTermInfo(tone, html) {
+    const info = panelGetById('sharedRelTermInfo');
+    if (!info) return;
+    info.classList.remove('d-none', 'alert-info', 'alert-warning');
+    info.classList.add(tone);
+    info.innerHTML = `${html}<button type="button" class="btn btn-sm btn-link p-0 ms-2 align-baseline" data-term-clear>Clear</button>`;
+}
+
+function _clearSharedRelReuse() {
+    const wasReusing = Boolean(sharedRelReuse);
+    sharedRelReuse = null;
+    sharedPanelEditIndex = -1;
+    sharedPanelOriginalName = null;
+    const nameInput = panelGetById('sharedRelName');
+    if (nameInput) nameInput.readOnly = false;
+    // Empty the fields the reuse filled, so the reused ID is not saved as a new one.
+    if (wasReusing) {
+        ['sharedRelName', 'sharedRelLabel', 'sharedRelDescription'].forEach(id => {
+            const field = panelGetById(id);
+            if (field) field.value = '';
+        });
+    }
+    const info = panelGetById('sharedRelTermInfo');
+    if (info) { info.classList.add('d-none'); info.innerHTML = ''; }
+}
+
+// A relationship bound to a full source/target pair is not offered for reuse:
+// binding it to a second pair is issue #286. Otherwise the panel edits that
+// relationship in place (same name, same IRI) and the user sets the missing sides.
+function _onSharedRelTermSelected(entry) {
+    _clearSharedRelReuse();
+    const prop = entry.item;
+    const label = `<strong>${escapeHtml(entry.label)}</strong>`;
+    const iri = `<code class="d-block text-break mt-1">${escapeHtml(entry.iri)}</code>`;
+    if (prop.domain && prop.range) {
+        _showSharedRelTermInfo('alert-warning',
+            `${label} already links ${escapeHtml(prop.domain)} to ${escapeHtml(prop.range)}. `
+            + `Reusing one relationship between several pairs of entities is not supported yet.${iri}`);
+        return;
+    }
+    sharedRelReuse = prop;
+    sharedPanelEditIndex = OntologyState.config.properties.indexOf(prop);
+    sharedPanelOriginalName = prop.name;
+    const nameInput = panelGetById('sharedRelName');
+    nameInput.value = prop.name;
+    nameInput.readOnly = true;
+    panelGetById('sharedRelLabel').value = prop.label || prop.name;
+    panelGetById('sharedRelDescription').value = prop.comment || prop.description || '';
+    if (prop.domain) panelGetById('sharedRelDomain').value = prop.domain;
+    if (prop.range) panelGetById('sharedRelRange').value = prop.range;
+    refreshSharedRelDirectionLabels();
+    _showSharedRelTermInfo('alert-info', `Reuses ${label} with its IRI. Choose its source and target below.${iri}`);
 }
 
 async function saveSharedRelationship(options = {}) {
@@ -4457,6 +4535,15 @@ async function saveSharedRelationship(options = {}) {
 
     if (!domain) { showNotification('Please select a source entity', 'warning'); return; }
     if (!range) { showNotification('Please select a target entity', 'warning'); return; }
+
+    if (sharedRelReuse) {
+        if (OntologyTermPicker.relationshipReuse(sharedRelReuse, domain, range) !== 'bind') {
+            showNotification(`"${name}" already links other entities; reusing one relationship between several pairs is not supported yet`, 'warning');
+            return;
+        }
+        sharedPanelEditIndex = OntologyState.config.properties.indexOf(sharedRelReuse);
+        if (sharedPanelEditIndex < 0) { showNotification('This relationship is no longer in the ontology', 'warning'); return; }
+    }
     
     // Build constraints object for server-side storage ONLY
     const constraints = {};
@@ -4492,8 +4579,11 @@ async function saveSharedRelationship(options = {}) {
     if (sharedPanelEditIndex >= 0) {
         // Keep the current URI: the backend identifies the item by it and re-derives it from the new name on rename (see applyStoredUris).
         if (existingProperty.uri) propertyData.uri = existingProperty.uri;
-        OntologyState.config.properties[sharedPanelEditIndex] = propertyData;
-        showNotification('Relationship updated', 'success', 2000);
+        // A reused relationship keeps every field it already had (provenance included).
+        OntologyState.config.properties[sharedPanelEditIndex] = sharedRelReuse
+            ? Object.assign({}, existingProperty, propertyData)
+            : propertyData;
+        showNotification(sharedRelReuse ? 'Relationship reused' : 'Relationship updated', 'success', 2000);
     } else {
         OntologyState.config.properties.push(propertyData);
         showNotification('Relationship added', 'success', 2000);

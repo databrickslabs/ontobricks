@@ -1,0 +1,37 @@
+## Studio term picker: reuse existing classes and relationships with their IRI (#285)
+
+**Context:** Issue #285 (remaining slice after the unified Add Entity modal): users must be able to search the classes and relationships already in the current ontology (including imported vocabularies and entities copied or linked from other contexts) by label, local name, IRI and prefix, and reuse the selected term with its original IRI instead of minting a new one. Reusing one relationship across several domain/range pairs is issue #286 and is explicitly refused, not worked around.
+
+**Changes:**
+1. `src/front/static/ontology/js/ontology-term-picker.js` — new `window.OntologyTermPicker`: in-memory index over `OntologyState.config` classes, object properties and parent classes referenced only by IRI (`parent_uri`); one entry per IRI (duplicates counted, not listed twice); entries sharing a label/local name with another IRI flagged ambiguous; `prefix:localName` built from built-in prefixes, the ontology's imported prefix bindings and the Base URI; ranked search (exact > label/local-name prefix > CURIE prefix > substring > IRI); `classReuse` (existing / create / name-taken) and `relationshipReuse` (bind / exists / conflict, the #286 guard); combobox widget with keyboard navigation, loading, empty and error states.
+2. `src/front/static/ontology/css/ontology-term-picker.css` — results list styles (new file); the IRI stays readable on the highlighted row.
+3. `src/front/templates/partials/ontology/_ontology_entity_import_modal.html` — "Find an existing term" search, selection box and parent line in the *Create from scratch* tab.
+4. `src/front/static/ontology/js/ontology-entity-import.js` — term picker wiring: an existing entity can be opened or used as the parent class (never duplicated); a class referenced only by IRI is created with that IRI (name = its local name); renaming drops the reuse.
+5. `src/front/static/ontology/js/ontology-map.js` — canvas *Create Relationship* dialog: optional "Reuse an existing relationship" search; `bindExistingRelationshipFromMap` sets the missing domain/range of the picked relationship in place (same name and IRI); a relationship bound to another pair is refused; **Clear** empties the ID and label the reuse filled.
+6. `src/front/static/ontology/js/ontology-shared-panels.js` — *Add Relationship* panel: same search; a fully bound relationship is not offered; an unbound one is edited in place with its ID locked, keeping its IRI and provenance; the pair is re-checked on save; **Clear** empties the fields the reuse filled.
+7. `src/api/routers/internal/ontology.py` — `GET /ontology/load` also returns the imported prefix bindings (`rdf_extras.prefixes`, read-only) so the picker can show and match `prefix:localName`. No new endpoint.
+8. `src/front/templates/ontology.html` — load the picker script (before its users) and stylesheet.
+9. `src/front/templates/partials/layout/help_modal.html`, `docs/user-guide.md` — Help Center and user guide for the term picker, with an example.
+10. `tests/units/front/test_term_picker_ui.py` — node tests for search, label/IRI/prefix matching, kind filter, limit, empty results, duplicate and ambiguous terms, IRI preservation, class and relationship reuse verdicts (including the #286 refusal), plus fake-DOM integration tests of Add Entity, the canvas dialog and the Add Relationship panel; source contracts.
+11. `tests/units/ontology/test_term_reuse_iri.py` — backend: editor save and OWL generation keep a reused class/relationship IRI; the generator falls back to the Base URI when the name differs from the IRI's local name; `/ontology/load` returns prefix bindings.
+
+**Files modified:**
+- `src/front/static/ontology/js/ontology-term-picker.js` (new)
+- `src/front/static/ontology/css/ontology-term-picker.css` (new)
+- `src/front/static/ontology/js/ontology-entity-import.js`
+- `src/front/static/ontology/js/ontology-map.js`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `src/front/templates/partials/ontology/_ontology_entity_import_modal.html`
+- `src/front/templates/ontology.html`
+- `src/front/templates/partials/layout/help_modal.html`
+- `src/api/routers/internal/ontology.py`
+- `docs/user-guide.md`
+- `tests/units/front/test_term_picker_ui.py` (new)
+- `tests/units/ontology/test_term_reuse_iri.py` (new)
+
+**Tests:**
+- `uv run --frozen pytest -q -m "not scenario"` — 14165 passed, 44 failed, 513 skipped. 41 failures are `FileNotFoundError: 'node'` in node-based suites that have no skip guard (`test_date_time_format`, `test_domain_versions_cards`, `test_no_llm_save_gate_sync`, `test_wizard_*`), unrelated to this change. The 3 others were `test_map_relationship_dialog.py` source contracts broken by this change; the dialog was then fixed to keep the pinned lines verbatim (no test edited).
+- After the fix: `uv run --frozen pytest -q tests/units/front/test_map_relationship_dialog.py tests/units/front/test_term_picker_ui.py tests/units/front/test_entity_import_ui.py tests/units/front/test_frontend_xss_hardening.py tests/units/ontology/test_term_reuse_iri.py tests/units/api/test_routes.py` — 167 passed, 29 skipped (node not installed on the dev machine: the node tests of `test_term_picker_ui.py` and `test_entity_import_ui.py` were skipped, not run).
+- With Node.js 18.19.1 installed: `uv run --frozen pytest -q tests/units/front/test_term_picker_ui.py tests/units/front/test_entity_import_ui.py` — 46 passed, 0 skipped.
+- Final, with Node.js installed: `uv run --frozen pytest -q tests/units/front` — 3111 passed, 0 failed, 1 skipped.
+- Browser validation (local `make dev`, headless Chromium, session seeded through `/ontology/import-owl`): 39 checks passed, 0 failed, no JavaScript page errors. Copy / Link across contexts not exercised: no registry (Lakebase) or Databricks credentials locally.
