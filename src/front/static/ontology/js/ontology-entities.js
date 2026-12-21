@@ -22,11 +22,15 @@ function getSemanticLocalContextName() {
 }
 
 /**
- * Resolve the context name for an entity (local context or virtual source context).
+ * Resolve the context name for an entity (local context, source context, or the
+ * bundled standard vocabulary it was copied from).
  */
 function getEntityContextName(cls) {
     if (cls && cls.importedFrom && cls.importedFrom.domain) {
         return cls.importedFrom.domain;
+    }
+    if (cls && cls.importedFrom && cls.importedFrom.vocabulary_label) {
+        return cls.importedFrom.vocabulary_label;
     }
     return getSemanticLocalContextName();
 }

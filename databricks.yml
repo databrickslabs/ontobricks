@@ -74,6 +74,9 @@ sync:
     # Help Center serves markdown from docs/ at runtime (/api/help/docs/*).
     # Force-include tracked Help Center files even if a broader ignore matches.
     - docs/**
+    # Bundled standard vocabularies (#287): the `resources/` exclude below also
+    # matches src/resources/, so force-include them like docs/**.
+    - src/resources/**
   exclude:
     - tests/
     - data/

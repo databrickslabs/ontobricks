@@ -109,6 +109,18 @@ This folder contains the license files for all external libraries used by OntoBr
 |------|---------|------|
 | JetBrains Mono / Outfit (Google Fonts) | SIL OFL 1.1 | [fonts/google-fonts-LICENSE.txt](fonts/google-fonts-LICENSE.txt) |
 
+## Bundled RDF Vocabularies
+
+Read-only import modules offered in Studio *Add Entity → Reuse existing → Standard vocabularies* (issue #287). Files: `src/resources/vocabularies/`, rebuilt with `scripts/_internal/_vendor-vocabularies.py` (pinned URL + SHA-256). Each file starts with a header naming its source, checksum, license and changes.
+
+| Vocabulary | Version | Source | License | Changes by OntoBricks | File |
+|------------|---------|--------|---------|-----------------------|------|
+| SKOS (Simple Knowledge Organization System) | W3C Recommendation 2009-08-18 | https://www.w3.org/2009/08/skos-reference/skos.rdf | W3C Software and Document License (2023) | Converted from RDF/XML to Turtle; 23 `rdfs:comment` triples appended, copied verbatim from `skos:definition` | [vocabularies/w3c-software-and-document-license-2023.txt](vocabularies/w3c-software-and-document-license-2023.txt) |
+| DCMI Metadata Terms (DCTERMS) | 2020-01-20 | https://www.dublincore.org/specifications/dublin-core/dcmi-terms/dublin_core_terms.ttl | CC BY 4.0 (DCMI Schema Use Notice) | None (header comment only) | [vocabularies/dcterms-CC-BY-4.0-LICENSE.txt](vocabularies/dcterms-CC-BY-4.0-LICENSE.txt) |
+| PROV-O (The PROV Ontology) | W3C Recommendation 2013-04-30 | https://www.w3.org/ns/prov-o.ttl | W3C Software and Document License (2023) | 23 `rdfs:comment` triples appended, copied verbatim from the vocabulary's own definitions (`prov:definition`, `prov:editorsDefinition`, or the definition of the term named by `prov:sharesDefinitionWith` / `prov:qualifiedForm`) | [vocabularies/w3c-software-and-document-license-2023.txt](vocabularies/w3c-software-and-document-license-2023.txt) |
+
+The W3C license applied to the two W3C namespace documents is to be confirmed with the maintainers: W3C publishes these schemas without an explicit per-file license statement.
+
 ---
 
 ## License Summary
@@ -125,6 +137,8 @@ This folder contains the license files for all external libraries used by OntoBr
 | **MPL-2.0 OR Apache-2.0** | DOMPurify (used under Apache-2.0) |
 | **LGPL-3.0-only** | psycopg, psycopg-pool, psycopg-binary (unmodified, dynamically linked — see Lakebase section) |
 | **W3C-20150513** (W3C Software Notice and Document License) | OWL-RL |
+| **W3C Software and Document License (2023)** | SKOS, PROV-O (bundled vocabularies) |
+| **CC BY 4.0** | DCMI Metadata Terms (bundled vocabulary) |
 | **SIL OFL 1.1** | JetBrains Mono, Outfit (Google Fonts) |
 
 All dependencies use open-source licenses compatible with commercial use. Apart from the LGPL-3.0 psycopg packages and the MPL-2.0 certifi package (both used unmodified as external libraries), all licenses are permissive. No new strong-copyleft (GPL/AGPL) dependency was added in this release.

@@ -314,7 +314,7 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
    - Picking a class that is **already an entity here** never creates a duplicate: choose **Open entity**, or **Use as parent class** to make it the parent of the entity you are creating.
    - Picking a class that is only **referenced by IRI** (for example the superclass of an imported class that is not an entity yet) fills the name with its local name. **Create entity** then creates it with that **original IRI**, and the subclass link resolves to it. Changing the name drops the reuse, and the entity gets an IRI under this context's Base URI.
    - Example: an imported `Person` declares `foaf:Agent` as its parent. Search `foaf:agent`, pick it, and click **Create entity**: the new `Agent` entity has the IRI `http://xmlns.com/foaf/0.1/Agent`.
-3. **Reuse existing**: pick a **Source context**, then the **Version** to import from. The version is always set: the latest one is preselected, and you can pick an older one. The context you have open is not offered. Every imported entity keeps that version: a virtual entity is always read from the version it was imported from, even when the source context has newer versions.
+3. **Reuse existing**: pick a **Source**. Under **Registry contexts**, pick a context, then the **Version** to import from (bundled vocabularies are listed under **Standard vocabularies**, described below). The version is always set: the latest one is preselected, and you can pick an older one. The context you have open is not offered. Every imported entity keeps that version: a virtual entity is always read from the version it was imported from, even when the source context has newer versions.
 4. Tick the entities to import. The right column lists, for each ticked entity, its related entities (relationships, parent, children); tick any of them to import them too.
 5. Each ticked entity has a mode:
 
@@ -333,6 +333,31 @@ What is imported:
 - **Copies** keep their source URI (a rename rewrites the local name under the source namespace), their attributes, icon, description and parent (when the parent is imported or already exists here), and record their origin in `importedFrom`.
 - A **relationship** is created when both endpoints are imported or already exist here, at least one of them is new, and the relationship name is free. Relationships to and from a virtual entity are created too.
 - Mappings, rules, constraints and groups are not imported.
+
+**Standard vocabularies (SKOS, DCTERMS, PROV-O)**
+
+OntoBricks bundles three W3C/DCMI vocabularies as read-only import sources. They are listed first in the **Source** dropdown, under **Standard vocabularies**, and they work without the registry.
+
+| Vocabulary | Namespace | What it provides | Version | License |
+|------------|-----------|------------------|---------|---------|
+| **SKOS** | `http://www.w3.org/2004/02/skos/core#` | Concept schemes and concepts, with `broader`, `narrower`, `related`, `inScheme` and the mapping relations (`exactMatch`, `closeMatch`…) | 2009-08-18 | W3C Software and Document License |
+| **DCTERMS** | `http://purl.org/dc/terms/` | DCMI Metadata Terms: `Agent`, `LicenseDocument`, `Location`… and metadata relations such as `creator`, `publisher`, `license`, `isPartOf` | 2020-01-20 | CC BY 4.0 |
+| **PROV-O** | `http://www.w3.org/ns/prov#` | Provenance: `Entity`, `Activity`, `Agent` and relations such as `wasGeneratedBy`, `used`, `wasAttributedTo`, `wasDerivedFrom` | 2013-04-30 | W3C Software and Document License |
+
+1. Choose a vocabulary. There is no version to pick: the **Version** box shows *Bundled · \<date\>*. A blue notice says the vocabulary is a bundled standard and is never modified.
+2. Tick classes in the entity list. Each row shows the compact name (e.g. `prov:Activity`) and the published definition.
+3. Under **Relationships**, tick the object properties to add (e.g. `dcterms:creator`). Datatype and untyped properties (e.g. `dcterms:title`, `dcterms:relation`) are not offered; the note under the list counts them. Properties whose IRI or name already exists here are shown disabled with an **Exists** or **Name in use** badge.
+4. Click **Import**. Vocabulary terms can only be **copied**: **Link** and **Rename** are not available.
+
+What is copied:
+
+- Every class and relationship keeps its **official IRI** (e.g. `http://www.w3.org/ns/prov#Activity`), its `rdfs:label` and `rdfs:comment`. IRI alignment never moves these IRIs, and they survive OWL export and re-import.
+- Relationships between ticked classes come along (e.g. `prov:wasGeneratedBy` from `Entity` to `Activity`). A ticked relationship binds its domain or range only to a class here that has the **same IRI** as the declared one; otherwise that side stays empty and you can set it yourself.
+- Datatype properties with a domain become attributes of the copied class (e.g. `prov:startedAtTime` on `Activity`).
+- The vocabulary prefix (`skos`, `dcterms`, `prov`) is added to the ontology prefixes, and the copied items record `importedFrom` with the vocabulary and its version. The entity panel shows the vocabulary as the source.
+- XSD datatypes are not a vocabulary source: they stay attribute types.
+
+The bundled files live in `src/resources/vocabularies/` and are generated by `scripts/_internal/_vendor-vocabularies.py`, which checks the SHA-256 of each official download. The license texts are in `licenses/vocabularies/` (see `licenses/README.md`). Importing PROV-O terms adds provenance *classes* to your ontology; it does not record runtime provenance of OntoBricks builds.
 
 ### Option B: Form-Based Interface
 
