@@ -20,7 +20,9 @@ repos:
     rev: v5.0.0
     hooks:
       - id: end-of-file-fixer
+        exclude: ^src/resources/vocabularies/  # vendored verbatim, checked by SHA-256
       - id: trailing-whitespace
+        exclude: ^src/resources/vocabularies/  # vendored verbatim, checked by SHA-256
       - id: check-yaml
         exclude: ^(databricks\.yml|app\.yaml|\.github/workflows/.*\.ya?ml)$  # allow GH templating
       - id: check-toml

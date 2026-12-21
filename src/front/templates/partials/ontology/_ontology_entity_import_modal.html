@@ -1,4 +1,5 @@
-<!-- Studio "Add Entity" modal: create from scratch, or reuse an entity of another context.
+<!-- Studio "Add Entity" modal: create from scratch, reuse an entity of another context,
+     or copy terms of a bundled standard vocabulary (SKOS, DCTERMS, PROV-O).
      JS: /static/ontology/js/ontology-entity-import.js -->
 <div class="modal fade" id="entityImportModal" tabindex="-1" aria-labelledby="entityImportTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
@@ -41,10 +42,13 @@
                 <div class="d-none" id="addEntityPaneReuse">
                     <div class="row g-3 mb-3">
                         <div class="col-md-8">
-                            <label for="entityImportDomain" class="form-label">Source context</label>
-                            <select class="form-select" id="entityImportDomain">
-                                <option value="">Select a context…</option>
+                            <label for="entityImportDomain" class="form-label">Source</label>
+                            <select class="form-select" id="entityImportDomain" aria-describedby="entityImportDomainHint">
+                                <option value="">Select a context or vocabulary…</option>
                             </select>
+                            <div class="form-text" id="entityImportDomainHint">
+                                Another context of the registry, or a bundled standard vocabulary.
+                            </div>
                         </div>
                         <div class="col-md-4">
                             <label for="entityImportVersion" class="form-label">Version</label>
@@ -53,6 +57,7 @@
                             </select>
                         </div>
                     </div>
+                    <div class="alert alert-info d-none" id="entityImportVocabNotice" role="status"></div>
                     <div class="d-none" id="entityImportBody">
                         <div class="row g-3">
                             <div class="col-md-6">
@@ -67,6 +72,15 @@
                                     <p class="text-muted small mb-0">Select an entity to see its related entities.</p>
                                 </div>
                             </div>
+                        </div>
+                        <div class="d-none mt-3" id="entityImportPropsBlock">
+                            <h6 class="mb-1">Relationships</h6>
+                            <p class="form-text mt-0 mb-2">
+                                Object properties of the vocabulary. A copied relationship keeps its IRI; its source
+                                and target are set when the declared entity is already here, otherwise choose them later.
+                            </p>
+                            <div class="list-group entity-import-list" id="entityImportProps"></div>
+                            <div class="form-text" id="entityImportPropsNote"></div>
                         </div>
                     </div>
                 </div>

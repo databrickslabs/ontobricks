@@ -2078,6 +2078,32 @@ async def _load_source_ontology(domain, settings, domain_name: str, version: str
     return source, version
 
 
+@router.get("/entity-import/sources")
+async def entity_import_sources():
+    """Bundled standard vocabularies offered by "Reuse existing" (no registry needed)."""
+    with map_route_errors("Listing standard vocabularies failed", logger):
+        from back.objects.ontology import VocabularyCatalogService
+
+        return {"success": True, "sources": VocabularyCatalogService.sources()}
+
+
+@router.get("/entity-import/vocabularies/{vocabulary_id}/catalog")
+async def entity_import_vocabulary_catalog(
+    vocabulary_id: str,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Classes, relationships and properties of a bundled vocabulary, flagged against this ontology."""
+    with map_route_errors("Loading standard vocabulary failed", logger):
+        from back.core.helpers import run_blocking
+        from back.objects.ontology import VocabularyCatalogService
+
+        domain = get_domain(session_mgr)
+        catalog = await run_blocking(
+            VocabularyCatalogService.catalog, vocabulary_id, domain.ontology, domain.assignment
+        )
+        return {"success": True, "vocabulary": catalog["source"]["id"], **catalog}
+
+
 @router.get("/entity-import/domains/{domain_name}/versions")
 async def entity_import_versions(
     domain_name: str,
@@ -2196,9 +2222,21 @@ async def entity_import(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Copy or link selected entities (and their relationships) from another domain version."""
+    """Copy or link selected entities (and their relationships) from another domain version,
+    or copy terms of a bundled standard vocabulary (``vocabulary`` instead of ``domain``)."""
     with map_route_errors("Entity import failed", logger):
         data = await request.json()
+        vocabulary_id = (data.get("vocabulary") or "").strip()
+        if vocabulary_id:
+            from back.objects.ontology import VocabularyImport
+
+            return VocabularyImport(get_domain(session_mgr)).import_terms(
+                vocabulary_id,
+                [n for n in data.get("entities") or [] if isinstance(n, str)],
+                [n for n in data.get("properties") or [] if isinstance(n, str)],
+                links=[n for n in data.get("links") or [] if isinstance(n, str) and n],
+                renames=data.get("renames") or {},
+            )
         domain_name = (data.get("domain") or "").strip()
         version = str(data.get("version") or "").strip()
         names = [n for n in data.get("entities") or [] if isinstance(n, str) and n]

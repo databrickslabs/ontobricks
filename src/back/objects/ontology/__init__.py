@@ -19,6 +19,8 @@ from back.objects.ontology.IriAlignment import IriAlignment
 from back.objects.ontology.Owl import Owl
 from back.objects.ontology.Rules import Rules
 from back.objects.ontology.ReferenceClass import ReferenceClass
+from back.objects.ontology.VocabularyCatalogService import VocabularyCatalogService
+from back.objects.ontology.VocabularyImport import VocabularyImport
 from back.objects.ontology.generate.GenerateDraft import (
     GenerateDraft,
     GenerateEntity,
@@ -41,6 +43,8 @@ __all__ = [
     "Import",
     "EntityImport",
     "ReferenceClass",
+    "VocabularyCatalogService",
+    "VocabularyImport",
     "ImportResult",
     "IriAlignment",
     "JsonViews",

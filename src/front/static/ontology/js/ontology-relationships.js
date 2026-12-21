@@ -16,6 +16,9 @@ function getRelationshipContextName(prop, classMap) {
     if (prop && prop.importedFrom && prop.importedFrom.domain) {
         return prop.importedFrom.domain;
     }
+    if (prop && prop.importedFrom && prop.importedFrom.vocabulary_label) {
+        return prop.importedFrom.vocabulary_label;
+    }
     if (prop && prop.domain && classMap && classMap.has(prop.domain)) {
         const cls = classMap.get(prop.domain);
         if (cls && cls.importedFrom && cls.importedFrom.domain) {

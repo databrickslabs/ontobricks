@@ -1,0 +1,112 @@
+================================================================================
+## Bundle SKOS, DCTERMS and PROV-O as read-only import sources (#287)
+================================================================================
+
+Context: Modellers had to hand-write foundational terms (concept schemes,
+document metadata, provenance) or import whole files. OntoBricks now ships the
+official SKOS, DCMI Metadata Terms and PROV-O vocabularies as bundled,
+read-only sources in Studio Add Entity -> Reuse existing. Selected classes and
+object properties are copied with their official IRIs, labels and comments;
+the vocabularies themselves are never modified. XSD stays an attribute type
+and is not offered as a source. Runtime provenance of OntoBricks builds (#374)
+and the broader vocabulary work of #263 are out of scope.
+
+Changes:
+
+1. scripts/_internal/_vendor-vocabularies.py
+   Reproducible vendor script: downloads (or reads with --source-dir) the
+   official files, checks their SHA-256, converts SKOS from RDF/XML to Turtle,
+   keeps DCTERMS and PROV-O verbatim, and appends rdfs:comment triples derived
+   from the published definitions in a labelled block (one `# from <source>`
+   line per triple). Writes a header with source, checksum, license and
+   modifications.
+2. src/resources/vocabularies/{skos,dcterms,provo}.ttl
+   Generated assets. Every class and property has an rdfs:label and an
+   rdfs:comment.
+3. licenses/vocabularies/w3c-software-and-document-license-2023.txt,
+   licenses/vocabularies/dcterms-CC-BY-4.0-LICENSE.txt, licenses/README.md
+   License texts and a "Bundled RDF Vocabularies" section (W3C license choice
+   marked as to be confirmed by a maintainer).
+4. src/back/objects/ontology/VocabularyCatalogService.py
+   Lists the bundled vocabularies without parsing them, parses each file once
+   per process (thread-safe cache, deep copies out), keeps only terms in the
+   vocabulary namespace under their local names, classifies every property
+   (object / datatype / annotation / unspecified) from the graph, keeps
+   owl:unionOf and dcam:rangeIncludes as hints, and builds the import catalog.
+   Missing or malformed files raise InfrastructureError without a path.
+5. src/back/objects/ontology/VocabularyImport.py
+   Copy-only import through EntityImport.import_entities; refuses links,
+   renames, unknown and non-object properties; copies object properties and
+   binds domain/range only to a local class with the same IRI; binds the
+   vocabulary prefix; records importedFrom.vocabulary.
+6. src/back/objects/ontology/__init__.py
+   Re-exports both classes.
+7. src/api/routers/internal/ontology.py
+   GET /ontology/entity-import/sources, GET
+   /ontology/entity-import/vocabularies/{vocabulary_id}/catalog, and a
+   `vocabulary` branch in POST /ontology/entity-import. The context path is
+   unchanged.
+8. src/front/static/ontology/js/ontology-entity-import.js,
+   src/front/templates/partials/ontology/_ontology_entity_import_modal.html
+   "Standard vocabularies" and "Registry contexts" optgroups (vocabularies
+   still listed when the registry fails), a fixed "Bundled · <date>" version,
+   a read-only notice, copy-only rows with CURIE and definition, and a
+   Relationships list of object properties.
+9. src/front/static/ontology/js/ontology-entities.js,
+   src/front/static/ontology/js/ontology-relationships.js
+   The source context name falls back to the vocabulary label.
+10. databricks.yml, .databricksignore
+    Include src/resources/** in the bundle (the `resources/` exclude also
+    matched it).
+    .pre-commit-config.yaml: exclude src/resources/vocabularies/ from the
+    end-of-file and trailing-whitespace fixers so the vendored files keep
+    their published bytes.
+11. docs/user-guide.md, docs/api.md, docs/architecture.md,
+    src/front/templates/partials/layout/help_modal.html
+    Document the vocabularies, the Studio flow, IRI preservation, versions,
+    licenses and the new routes.
+12. tests/units/ontology/test_vocabulary_assets.py,
+    tests/units/ontology/test_vocabulary_catalog_service.py,
+    tests/units/ontology/test_vocabulary_import.py,
+    tests/units/api/test_entity_import_vocabularies_endpoint.py,
+    tests/units/front/test_entity_import_vocabularies_ui.py
+    Assets, catalog, import (including OWL export/re-import of IRIs), routes
+    and the modal flow (node fake-DOM).
+
+Modified files:
+- .databricksignore
+- .pre-commit-config.yaml
+- databricks.yml
+- docs/api.md
+- docs/architecture.md
+- docs/user-guide.md
+- licenses/README.md
+- licenses/vocabularies/dcterms-CC-BY-4.0-LICENSE.txt (new)
+- licenses/vocabularies/w3c-software-and-document-license-2023.txt (new)
+- scripts/_internal/_vendor-vocabularies.py (new)
+- src/api/routers/internal/ontology.py
+- src/back/objects/ontology/VocabularyCatalogService.py (new)
+- src/back/objects/ontology/VocabularyImport.py (new)
+- src/back/objects/ontology/__init__.py
+- src/front/static/ontology/js/ontology-entities.js
+- src/front/static/ontology/js/ontology-entity-import.js
+- src/front/static/ontology/js/ontology-relationships.js
+- src/front/templates/partials/layout/help_modal.html
+- src/front/templates/partials/ontology/_ontology_entity_import_modal.html
+- src/resources/vocabularies/dcterms.ttl (new)
+- src/resources/vocabularies/provo.ttl (new)
+- src/resources/vocabularies/skos.ttl (new)
+- tests/units/api/test_entity_import_vocabularies_endpoint.py (new)
+- tests/units/front/test_entity_import_vocabularies_ui.py (new)
+- tests/units/ontology/test_vocabulary_assets.py (new)
+- tests/units/ontology/test_vocabulary_catalog_service.py (new)
+- tests/units/ontology/test_vocabulary_import.py (new)
+
+Tests:
+- New and related suites (vocabulary, entity import, OWL/RDFS parsers, help
+  API, architecture, scripts, settings) → 1675 passed, 0 failed
+- uv run --frozen pytest -q -m "not scenario" → 14426 passed, 0 failed,
+  337 skipped
+- Browser validation (local dev server, headless Chromium): 14/14 checks
+  passed, no page errors. The registry (Lakebase) is not available locally,
+  so only the vocabulary sources were exercised.

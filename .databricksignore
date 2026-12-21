@@ -73,6 +73,8 @@ documentation.html
 databricks.yml
 .databricksignore
 resources/
+# Bundled standard vocabularies (#287) are runtime files: keep them.
+!src/resources/
 
 # ── Old app directory (replaced by back/, front/, shared/) ──
 src/app-ARCHIVE/
