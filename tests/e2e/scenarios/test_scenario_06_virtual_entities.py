@@ -882,6 +882,128 @@ class TestScenario6VirtualEntities:
             )
         )
         assert int(mat.get("materialize_graph_count", 0) or 0) >= 1, mat
+
+        # ── 7. Optional live MCP cross-context question answering ────────────
+        mcp_base = (os.environ.get("ONTOBRICKS_LIVE_MCP_BASE") or "").rstrip("/")
+        if mcp_base:
+            import json as json_mod
+            import subprocess as _subprocess
+            import uuid as _uuid
+
+            import httpx
+
+            def _publish_v1(folder: str) -> None:
+                ok(post(f"/review/{folder}/1/submit", {"comment": "Scenario 6 MCP publish"}))
+                ok(
+                    post(
+                        f"/review/{folder}/1/signoff",
+                        {"decision": "approve", "comment": "Scenario 6 MCP approve"},
+                    )
+                )
+                pub = ok(
+                    post(
+                        f"/review/{folder}/1/publish",
+                        {"comment": "Scenario 6 MCP publish"},
+                        timeout=180_000,
+                    )
+                )
+                serve_tid = pub.get("serve_task_id")
+                if serve_tid:
+                    serve_task = _poll_task(
+                        page, base, serve_tid, _BUILD_TIMEOUT_S, label=f"publish {folder}"
+                    )
+                    assert serve_task.get("status") == "completed", serve_task
+
+            _step("publishing source and consumer contexts for live MCP cross-context queries")
+            _publish_v1(_SRC_FOLDER)
+            _publish_v1(_DST_FOLDER)
+
+            dbx_cmd = ["databricks", "auth", "token", "-o", "json"]
+            if os.environ.get("DATABRICKS_CONFIG_PROFILE"):
+                dbx_cmd.extend(["--profile", os.environ["DATABRICKS_CONFIG_PROFILE"]])
+            token = json_mod.loads(_subprocess.check_output(dbx_cmd, text=True)).get("access_token")
+            assert token, "Could not mint Databricks bearer token for live MCP test"
+            mcp_headers = {
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json, text/event-stream",
+                "Content-Type": "application/json",
+            }
+
+            def _parse_mcp_body(resp: httpx.Response) -> dict:
+                ctype = resp.headers.get("content-type", "")
+                if "text/event-stream" in ctype:
+                    for line in resp.text.splitlines():
+                        if line.startswith("data:"):
+                            chunk = line[5:].strip()
+                            if chunk:
+                                return json_mod.loads(chunk)
+                    return {}
+                return resp.json()
+
+            with httpx.Client(base_url=mcp_base, timeout=60.0) as mcp_client:
+                init_resp = mcp_client.post(
+                    "/mcp",
+                    headers=mcp_headers,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": str(_uuid.uuid4()),
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": "2024-11-05",
+                            "capabilities": {},
+                            "clientInfo": {"name": "scenario-6-mcp", "version": "0.1"},
+                        },
+                    },
+                )
+                assert init_resp.status_code == 200, init_resp.text[:300]
+                sid = init_resp.headers.get("mcp-session-id")
+                if sid:
+                    mcp_headers["Mcp-Session-Id"] = sid
+
+                def _mcp_tool(name: str, arguments: dict) -> str:
+                    r = mcp_client.post(
+                        "/mcp",
+                        headers=mcp_headers,
+                        json={
+                            "jsonrpc": "2.0",
+                            "id": str(_uuid.uuid4()),
+                            "method": "tools/call",
+                            "params": {"name": name, "arguments": arguments},
+                        },
+                    )
+                    assert r.status_code == 200, f"MCP {name} HTTP {r.status_code}: {r.text[:300]}"
+                    payload = _parse_mcp_body(r)
+                    assert "error" not in payload, f"MCP {name} error: {payload}"
+                    content = (payload.get("result") or {}).get("content") or []
+                    return "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
+
+                _step("MCP: list_domains includes both published source & consumer contexts")
+                domains_text = _mcp_tool("list_domains", {})
+                assert _SRC_FOLDER in domains_text.lower(), domains_text[:400]
+                assert _DST_FOLDER in domains_text.lower(), domains_text[:400]
+
+                _step("MCP: describe_ontology on consumer exposes local + virtual entities")
+                onto_text = _mcp_tool("describe_ontology", {"domain_name": _DST_FOLDER})
+                assert "SupportTicket" in onto_text, onto_text[:400]
+                assert "Customer" in onto_text, onto_text[:400]
+
+                _step("MCP: describe_entity on consumer SupportTicket finds linked virtual Customer")
+                ticket_text = _mcp_tool(
+                    "describe_entity",
+                    {"search": "SupportTicket", "domain_name": _DST_FOLDER},
+                )
+                assert "Customer" in ticket_text or "reportedBy" in ticket_text, ticket_text[:400]
+
+                _step("MCP: describe_entity on source context resolves virtual Customer attributes")
+                customer_text = _mcp_tool(
+                    "describe_entity",
+                    {"search": "Alice", "domain_name": _SRC_FOLDER},
+                )
+                assert "Alice" in customer_text, customer_text[:400]
+                _step("MCP cross-context virtual entity queries passed")
+        else:
+            _step("skipping live MCP cross-context step (ONTOBRICKS_LIVE_MCP_BASE not set)")
+
         _step(
             f"virtual entity scenario passed (virtual_entities={list(virtual_uris)}, "
             f"materialized={mat.get('materialize_graph_count')})"

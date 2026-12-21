@@ -1,0 +1,35 @@
+================================================================================
+2026-12-20 — Add Cross-Context MCP Tests with Virtual Entities
+================================================================================
+
+Context:
+Added MCP tests focused on answering questions across multiple contexts using
+virtual entities, both as fast offline MCP integration tests and as a live
+end-to-end verification step in Scenario 6 (`test_scenario_06_virtual_entities.py`).
+
+Changes:
+1. tests/mcp/integration/test_cross_context_virtual_entities.py:
+   - Added 4 offline FastMCP integration tests exercising the multi-context
+     question-answering tool chain (`list_domains`, `describe_ontology`,
+     `query_graphql`, `describe_entity`, and `get_entity_context`) across a
+     published `virtual_consumer` context and its `virtual_source` context.
+
+2. tests/e2e/scenarios/test_scenario_06_virtual_entities.py:
+   - Added Step 7 (gated on `ONTOBRICKS_LIVE_MCP_BASE`): publishes both
+     `zztestvirtualsource` and `zztestvirtualconsumer` V1, opens a live
+     Streamable-HTTP JSON-RPC MCP session against the deployed MCP server, and
+     verifies `list_domains`, `describe_ontology` (local + virtual entities),
+     `describe_entity` on consumer `SupportTicket` (linked virtual `Customer`),
+     and `describe_entity` on source `Customer` (`Alice`).
+
+Modified Files:
+- tests/mcp/integration/test_cross_context_virtual_entities.py (new)
+- tests/e2e/scenarios/test_scenario_06_virtual_entities.py
+
+Test Result:
+- `uv run --frozen pytest -q tests/mcp/integration/test_cross_context_virtual_entities.py`:
+  4 passed in 1.41s
+- Live Scenario 6 against deployed `ontobricks-10x` + `mcp-ontobricks-10x`:
+  1 passed in 78.64s
+- `uv run --frozen pytest -q -m "not scenario"`:
+  14349 passed, 336 skipped, 10 deselected, 44 warnings in 100.28s (0 failed)
