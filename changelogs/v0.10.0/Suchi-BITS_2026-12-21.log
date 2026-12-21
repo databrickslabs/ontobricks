@@ -35,3 +35,45 @@
 - With Node.js 18.19.1 installed: `uv run --frozen pytest -q tests/units/front/test_term_picker_ui.py tests/units/front/test_entity_import_ui.py` — 46 passed, 0 skipped.
 - Final, with Node.js installed: `uv run --frozen pytest -q tests/units/front` — 3111 passed, 0 failed, 1 skipped.
 - Browser validation (local `make dev`, headless Chromium, session seeded through `/ontology/import-owl`): 39 checks passed, 0 failed, no JavaScript page errors. Copy / Link across contexts not exercised: no registry (Lakebase) or Databricks credentials locally.
+
+================================================================================
+## Term picker review fixes: case-insensitive names, non-string labels (#285)
+================================================================================
+
+Context: Review of PR #380. The Studio already compares entity names
+case-insensitively, but the Editor accepted `agent` next to `Agent` (and the
+same for properties), so a direct API call could create names the UI treats
+as duplicates. The term picker also crashed (`entry.label.toLowerCase is not
+a function`) when an imported config carried a non-string label, which left
+the picker in its error state.
+
+Changes:
+
+1. src/back/objects/ontology/Editor.py
+   New `_name_taken` helper (casefold comparison) used by `add_class`,
+   `update_class`, `add_property` and `update_property`. An item may still
+   change the case of its own name.
+2. src/front/static/ontology/js/ontology-term-picker.js
+   `buildIndex` keeps only string labels, names and local names (`textOf`),
+   falling back to the name, so search and ranking never see another type.
+3. tests/units/ontology/test_editor_duplicate_names.py (new)
+   Add and rename of classes and properties refuse case-only duplicates;
+   self case change and distinct names are accepted.
+4. tests/units/front/test_term_picker_ui.py
+   Numbers, objects, null and arrays as labels: search still works and the
+   labels fall back to the names.
+
+Modified files:
+- src/back/objects/ontology/Editor.py
+- src/front/static/ontology/js/ontology-term-picker.js
+- tests/units/ontology/test_editor_duplicate_names.py (new)
+- tests/units/front/test_term_picker_ui.py
+
+Tests:
+- The 5 new tests fail on the previous code and pass with the fix.
+- uv run --frozen pytest -q tests/units/ontology tests/units/domain
+  tests/units/api tests/units/architecture tests/units/objects tests/units/mcp
+  → 2921 passed, 1 skipped
+- uv run --frozen pytest -q on the 30 front test files that load the term
+  picker, entity import, map or shared panels scripts → 461 passed
+- Full `-m "not scenario"` suite not re-run for this fix.

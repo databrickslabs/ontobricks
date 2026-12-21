@@ -89,6 +89,32 @@ def test_search_matches_label_prefix():
 
 
 @needs_node
+def test_non_string_labels_do_not_break_search():
+    config = {
+        "base_uri": BASE,
+        "classes": [
+            {"name": "Invoice", "label": 42, "uri": f"{BASE}Invoice"},
+            {"name": "Payment", "label": {"en": "Payment"}, "uri": f"{BASE}Payment"},
+            {"name": "Refund", "label": None, "uri": f"{BASE}Refund"},
+        ],
+        "properties": [
+            {"name": "pays", "label": ["pays"], "uri": f"{BASE}pays", "type": "ObjectProperty"},
+        ],
+    }
+    script = (
+        _PURE.replace("__PICKER__", json.dumps(str(PICKER_JS)))
+        .replace("__CONFIG__", json.dumps(config))
+        .replace(
+            "__BODY__",
+            "return [iris(TP.search(idx, 'pay')), idx.entries.map(e => e.label)];",
+        )
+    )
+    found, labels = _node(script)
+    assert set(found) == {f"{BASE}Payment", f"{BASE}pays"}
+    assert labels == ["Invoice", "Payment", "Refund", "pays"]
+
+
+@needs_node
 def test_search_ranks_exact_local_name_first():
     assert _pure("return iris(TP.search(idx, 'order'))[0];") == f"{BASE}Order"
 

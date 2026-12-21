@@ -30,6 +30,11 @@
     // Pure helpers (exercised by tests/units/front/test_term_picker_ui.py)
     // ------------------------------------------------------------------
 
+    // Imported configs may carry non-string labels (numbers, language maps): never trust the type.
+    function textOf(value) {
+        return typeof value === 'string' ? value : '';
+    }
+
     function localNameOf(iri) {
         const value = String(iri || '');
         const idx = Math.max(value.lastIndexOf('#'), value.lastIndexOf('/'));
@@ -111,13 +116,14 @@
                 if (fields.referencedBy) seen.referencedBy.push(...fields.referencedBy);
                 return;
             }
-            const localName = fields.localName || localNameOf(iri);
+            const localName = textOf(fields.localName) || localNameOf(iri);
+            const name = textOf(fields.name) || localName;
             const entry = {
                 kind,
                 iri,
                 localName,
-                name: fields.name || localName,
-                label: fields.label || fields.name || localName,
+                name,
+                label: textOf(fields.label) || name,
                 curie: curieOf(iri, prefixes),
                 source: sourceOf(item, iri, base),
                 existing: Boolean(fields.existing),
