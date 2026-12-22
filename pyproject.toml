@@ -88,7 +88,8 @@ dev = [
     "responses>=0.24.0",
     "playwright>=1.40.0",
     "sphinx>=7.0.0",
-    "myst-parser>=3.0.0",
+    # myst-parser>=5.2.1: first line verified with docutils 0.23 (see tool.uv).
+    "myst-parser>=5.2.1",
     "pip-audit>=2.7.0",
     # Test foundations (T-M0 onwards under CNS)
     "hypothesis>=6.100.0", # property-based tests (T-M6)
@@ -120,6 +121,15 @@ dev = [
 packages = ["src/back", "src/front", "src/shared", "src/agents", "src/api"]
 
 [tool.uv]
+# docutils>=0.23.1: HTML writer XSS via image alt text (GHSA-v94f-35v7-v735,
+# Dependabot #364) and LaTeX writer TeX injection via image URIs
+# (GHSA-c3cf-rq9c-2hg9, #363). This is an override, not a constraint, because
+# every Sphinx release for Python 3.11/3.12 caps docutils<0.23 (only 9.2.0,
+# Python>=3.13, allows it). Dev-only (docs build). Move it to
+# constraint-dependencies once Sphinx lifts the cap for those versions.
+override-dependencies = [
+    "docutils>=0.23.1",
+]
 constraint-dependencies = [
     # Mako>=1.4.2: drive-letter URI path traversal on Windows
     # (GHSA-5639-2j2p-m4mx / CVE-2026-102991, Dependabot #208).

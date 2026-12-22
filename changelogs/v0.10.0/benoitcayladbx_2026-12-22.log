@@ -1,0 +1,33 @@
+## Clear the open Dependabot alerts (docutils)
+
+Context: Seven Dependabot alerts were open on `master`. On 0.10.0, MLflow
+(#360, #361, #362) was already fixed by 3.18.1 and transformers (#365) is no
+longer in the lock. This change fixes docutils (#363 GHSA-c3cf-rq9c-2hg9,
+#364 GHSA-v94f-35v7-v735). Pillow #366 (GHSA-rr9w-vmjp-9cg9) stays open: 13.0.0
+is the latest release and no patched version exists. The flaw is in ImageMath,
+which neither OntoBricks nor any installed dependency imports.
+
+Changes:
+
+1. pyproject.toml
+   Added a uv override `docutils>=0.23.1` (Sphinx for Python 3.11/3.12 caps
+   docutils<0.23) and raised the dev floor to `myst-parser>=5.2.1`.
+2. uv.lock
+   docutils 0.23.2, myst-parser 5.2.1, markdown-it-py 4.4.0, mdit-py-plugins
+   0.8.0, Sphinx 9.1.1 (Python 3.12) and 9.2.0 (Python 3.13+). Resolved through
+   the proxy because pypi.org is blocked locally; URLs normalized to the public
+   CDN.
+3. docs/development.md
+   Updated the myst-parser version and security floors; removed the outdated
+   note saying oauthlib 4 was blocked.
+
+Modified files:
+- pyproject.toml
+- uv.lock
+- docs/development.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-22.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` → 14349 passed, 336 skipped,
+10 deselected, 0 failed in 105.50s. Sphinx API docs build: succeeded, no
+warnings (Python 3.12). Smoke builds with docutils 0.23.2 passed on Python 3.11,
+3.12 and 3.13. OSV scan of both locks: only Pillow GHSA-rr9w-vmjp-9cg9 remains.
