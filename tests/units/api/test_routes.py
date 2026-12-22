@@ -549,10 +549,11 @@ class TestDomainRoutes:
     def test_export_domain(self, client):
         response = client.get("/domain/export")
         assert response.status_code == 200
+        assert response.json()["domain"]["info"]["status"] == "DRAFT"
 
     def test_import_domain(self, client):
         domain_data = {
-            "info": {"name": "Imported"},
+            "info": {"name": "Imported", "status": "PUBLISHED"},
             "versions": {
                 "1": {
                     "ontology": {
@@ -572,6 +573,8 @@ class TestDomainRoutes:
         }
         response = client.post("/domain/import", json=domain_data)
         assert response.status_code == 200
+        exported = client.get("/domain/export").json()
+        assert exported["domain"]["info"]["status"] == "DRAFT"
 
     def test_get_config(self, client):
         response = client.get("/domain/config")

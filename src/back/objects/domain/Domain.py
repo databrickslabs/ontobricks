@@ -729,19 +729,12 @@ class Domain:
     def import_domain(
         self, domain_data: Dict[str, Any], selected_version: str = None
     ) -> Dict[str, Any]:
-        """Import domain from data.
-
-        Args:
-            domain_data: Domain data dictionary
-            selected_version: Optional version to load
-
-        Returns:
-            dict: Import result with stats
-        """
+        """Import domain from data (forces status to DRAFT)."""
         from back.objects.ontology import Ontology
         from back.core.w3c import R2RMLGenerator
 
         self._s.import_from_file(domain_data, version=selected_version)
+        self._s.info["status"] = "DRAFT"
 
         # Auto-generate OWL if ontology has classes
         owl_generated = False

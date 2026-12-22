@@ -116,7 +116,7 @@ class TestExportRegistryObx:
         ]
         exported = result["envelope"]["domains"][0]
         assert exported["name"] == "good"
-        assert exported["info"] == {"name": "Good"}
+        assert exported["info"] == {"name": "Good", "status": "DRAFT"}
         assert result["envelope"]["exported_by"] == "me@x"
 
     def test_nothing_readable_rejected(self, svc):
