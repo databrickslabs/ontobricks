@@ -96,6 +96,34 @@ class TestExportRegistryObx:
         assert result["domain_count"] == 1
         assert result["version_count"] == 1
 
+    def test_export_forces_draft_status(self):
+        session_mgr, settings = _mock_session_settings()
+        doc1 = _fake_doc("claims", "1")
+        doc1["info"]["status"] = "PUBLISHED"
+        doc2 = _fake_doc("claims", "2")
+        doc2["info"]["status"] = "IN-REVIEW"
+        registry_svc = _make_registry_svc(
+            listing={"claims": ["2", "1"]},
+            docs={("claims", "1"): doc1, ("claims", "2"): doc2},
+        )
+
+        with patch.object(_svc_module, "RegistryService") as rs_cls:
+            rs_cls.from_context.return_value = registry_svc
+            result = SettingsService.export_registry_obx_result(
+                {"domains": [{"name": "claims", "mode": "all"}]},
+                session_mgr,
+                settings,
+                exported_by="me@example.com",
+            )
+
+        out = result["envelope"]["domains"][0]
+        assert out["info"]["status"] == "DRAFT"
+        assert out["versions"]["1"]["info"]["status"] == "DRAFT"
+        assert out["versions"]["2"]["info"]["status"] == "DRAFT"
+        # Source docs must not be mutated in place
+        assert doc1["info"]["status"] == "PUBLISHED"
+        assert doc2["info"]["status"] == "IN-REVIEW"
+
     def test_export_all_versions(self):
         session_mgr, settings = _mock_session_settings()
         doc1 = _fake_doc("claims", "1")
@@ -322,7 +350,7 @@ class TestImportRegistryObx:
         }
         assert set(written) == {"2", "3"}
         assert written["3"]["info"]["status"] == "DRAFT"
-        assert written["2"]["info"]["status"] == "PUBLISHED"
+        assert written["2"]["info"]["status"] == "DRAFT"
 
     def test_add_missing_alias_accepted(self):
         from back.objects.registry.RegistryService import RegistryService
@@ -388,7 +416,7 @@ class TestImportRegistryObx:
             for call in registry_svc.write_version.call_args_list
         }
         assert written["2"]["info"]["status"] == "DRAFT"
-        assert written["1"]["info"]["status"] == "PUBLISHED"
+        assert written["1"]["info"]["status"] == "DRAFT"
 
     def test_rename_writes_to_new_folder(self):
         session_mgr, settings = _mock_session_settings()

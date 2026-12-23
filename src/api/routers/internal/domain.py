@@ -164,6 +164,10 @@ async def export_domain(session_mgr: SessionManager = Depends(get_session_manage
     domain = get_domain(session_mgr)
 
     export_data = domain.export_for_save()
+    export_data.setdefault("info", {})["status"] = "DRAFT"
+    for ver_doc in (export_data.get("versions") or {}).values():
+        if isinstance(ver_doc, dict) and isinstance(ver_doc.get("info"), dict):
+            ver_doc["info"]["status"] = "DRAFT"
 
     return {
         "success": True,

@@ -114,7 +114,7 @@ These packages are used by the MCP server (`src/mcp-server/`) which runs as a se
 | **black** | ≥26.10.1 | Python code formatter | MIT | [black.readthedocs.io](https://black.readthedocs.io/) |
 | **flake8** | ≥6.0.0 | Python style guide enforcer | MIT | [flake8.pycqa.org](https://flake8.pycqa.org/) |
 | **Sphinx** | ≥7.0.0 | Documentation generator from docstrings (API reference) | BSD-2-Clause | [sphinx-doc.org](https://www.sphinx-doc.org/) |
-| **myst-parser** | ≥3.0.0 | Markdown support for Sphinx (MyST flavour) | MIT | [myst-parser.readthedocs.io](https://myst-parser.readthedocs.io/) |
+| **myst-parser** | ≥5.2.1 | Markdown support for Sphinx (MyST flavour) | MIT | [myst-parser.readthedocs.io](https://myst-parser.readthedocs.io/) |
 
 ---
 
@@ -352,12 +352,13 @@ and source downloads used by `uv run --frozen` in [Databricks Apps](https://docs
 commands, always pass `--frozen` so uv cannot rewrite the lock.
 
 Current explicit security floors include
-`databricks-sql-connector>=4.4.0`, `mlflow>=3.18.0`, `pip>=26.2.0`,
+`databricks-sql-connector[kernel]>=4.7.0`, `mlflow>=3.18.0`, `pip>=26.2.0`,
 `gitpython>=3.2.1`, `pyjwt>=2.15.0`, `urllib3>=2.8.0`, `anyio>=4.14.2`,
 `authlib>=1.9.1`, `dnspython>=2.9.2`, `msgpack>=1.2.3`, `pillow>=13.0.0`,
 `filelock>=4.3.0`, `certifi>=2026.10.19`, `cryptography>=50.0.0`,
-`pyasn1>=0.6.5`, `graphql-core>=3.3.1`, and `joserfc>=1.7.6`.
-`oauthlib>=4` is blocked by `databricks-sql-connector` (`oauthlib<4`).
+`pyasn1>=0.6.5`, `graphql-core>=3.3.1`, `joserfc>=1.7.6`, `oauthlib>=4.0.1`,
+and `docutils>=0.23.1`. The docutils floor is a uv *override* (dev-only, docs
+build) because Sphinx for Python 3.11/3.12 still caps `docutils<0.23`.
 `pyproject.toml` remains authoritative.
 
 #### Frontend Dependencies

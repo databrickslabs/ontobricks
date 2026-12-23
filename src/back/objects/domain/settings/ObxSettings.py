@@ -122,9 +122,11 @@ class ObxSettings:
                     if not ok:
                         errors.append(f'{name} v{ver}: {msg}')
                         continue
-                    version_docs[ver] = data
+                    exported_doc = copy.deepcopy(data)
+                    ObxSettings._force_doc_draft(exported_doc, ver)
+                    version_docs[ver] = exported_doc
                     if not latest_info:
-                        latest_info = data.get("info", {}) or {}
+                        latest_info = copy.deepcopy(exported_doc.get("info", {}) or {})
 
                 if not version_docs:
                     continue
@@ -301,20 +303,18 @@ class ObxSettings:
             ) from e
 
     @staticmethod
-    def _mark_highest_new_as_draft(
-        prepared_by_ver: Dict[str, Dict[str, Any]],
-        new_versions: List[str],
-    ) -> None:
-        if not new_versions:
+    def _force_doc_draft(doc: Dict[str, Any], ver: Optional[str] = None) -> None:
+        """Force lifecycle status to DRAFT on a version document (top-level and nested)."""
+        if not isinstance(doc, dict):
             return
-        from back.objects.registry.RegistryService import RegistryService
-
-        highest = max(new_versions, key=RegistryService._version_sort_key)
-        doc = prepared_by_ver[highest]
         doc.setdefault("info", {})["status"] = "DRAFT"
-        nested = (doc.get("versions") or {}).get(highest)
-        if isinstance(nested, dict):
-            nested.setdefault("info", {})["status"] = "DRAFT"
+        versions = doc.get("versions")
+        if isinstance(versions, dict):
+            if ver is not None and isinstance(versions.get(ver), dict):
+                versions[ver].setdefault("info", {})["status"] = "DRAFT"
+            for nested in versions.values():
+                if isinstance(nested, dict) and isinstance(nested.get("info"), dict):
+                    nested["info"]["status"] = "DRAFT"
 
     @staticmethod
     def _prepare_docs_for_import(
@@ -347,9 +347,9 @@ class ObxSettings:
                 if action == "rename"
                 else copy.deepcopy(doc)
             )
+            ObxSettings._force_doc_draft(body, ver)
             prepared[ver] = body
             to_write.append(ver)
-        ObxSettings._mark_highest_new_as_draft(prepared, to_write)
         return prepared, to_write, skipped
 
     @staticmethod
