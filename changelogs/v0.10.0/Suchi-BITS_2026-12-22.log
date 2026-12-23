@@ -1,0 +1,102 @@
+================================================================================
+## Knowledge Graph Find: match entities by class name / label (#332)
+================================================================================
+
+Context: In Explorer Find, searching a business term that names an ontology
+class (e.g. "Study") did not list the instances of that class unless the term
+also appeared in their rdfs:label or URI, so instances labelled by ID
+(e.g. ABC-301) were not found (#330). A free-text search (field "any") whose
+term equals a class local name or label now also returns that class's
+instances, on Lakehouse, Lakebase and Neo4j. Class matching is whole-term
+equality (case, Unicode composition, spaces, underscores and hyphens
+ignored), never substring or fuzzy matching, and never expands subclasses.
+The existing label/URI lookup is unchanged; the class lookup runs
+independently and the two are merged into the existing 501-row probe: a
+complete label/URI result (fewer than 501 rows) is kept whole and class
+instances fill the rest; a truncated one (501 rows) is split 251 label/URI /
+250 class. The probe keeps retention-priority order through the trim to the
+final 500-row preview, which therefore always keeps at least one class match
+when the probe holds one (the 250 class rows of the probe are not all
+guaranteed in the final preview). Synonyms and the single search box (#334)
+and attribute-value search (#333) are out of scope.
+
+Changes:
+
+1. src/back/objects/digitaltwin/explorer/ClassTermMatcher.py (new)
+   Resolves a search term to the IRIs of every class whose name, localName,
+   URI local name or label equals it after normalisation; skips malformed
+   entries and non-string labels; no dependency beyond the standard library.
+2. src/back/objects/digitaltwin/explorer/__init__.py
+   Re-exports ClassTermMatcher.
+3. src/back/objects/digitaltwin/explorer/GraphFilter.py
+   preview() takes the session ontology classes and passes the matched class
+   IRIs to the store only when field == "any" and a value is given; URI jump
+   (field "id") and label-only lookups are unchanged. Trims to 500 in store
+   order and sorts only for display (unchanged logic, now documented).
+4. src/back/objects/digitaltwin/DigitalTwin.py
+   filter_preview() forwards ontology_classes.
+5. src/api/routers/internal/dtwin.py
+   /dtwin/sync/filter preview passes domain.get_classes().
+6. src/back/core/graphdb/entity_search.py
+   class_instances_select_sql(): bounded `type_uri IN (...)` lookup on the
+   entity-search index (no ORDER BY). merge_class_preview_rows(): dedupe by
+   URI (a URI found by both lookups counts as a label/URI hit); keep every
+   label/URI row when that lookup is complete and fill with class rows;
+   otherwise reserve up to limit // 2 rows for class instances and give
+   unused slots to the other side. Returns rows in retention-priority order
+   (first class row, label/URI rows, remaining class rows).
+7. src/back/core/graphdb/interfaces/EntityQueryMixin.py
+   find_preview_seeds() accepts class_uris. Index path: one extra bounded
+   query on the entity-search table. SPO path (and Neo4j, which inherits
+   this method): one typed seed query per matched class plus one metadata
+   lookup. The label/URI query is split into _preview_rows_from_index with
+   unchanged SQL. With a class match the merged probe is returned in its
+   priority order (not re-sorted); without one the rows are sorted exactly
+   as before. With an Entity filter, class expansion applies only when the
+   filter is one of the matched classes; never with limit <= 0.
+8. docs/backend.md, docs/user-guide.md
+   Documented class-name matches and the cap/priority policy.
+9. tests/units/dtwin/test_class_term_matcher.py (new)
+   Exact local name / label, case, separators, partial terms, multiple and
+   duplicate classes, malformed ontology entries, Unicode.
+10. tests/units/graphdb/test_preview_class_matches.py (new)
+    Delta and Lakebase real SQL over the SQLite doubles (index and SPO
+    paths, certified and asserted graphs), cap/priority with scripted 501-row
+    probes, the final 500-row preview through the real merge and
+    GraphFilter.preview (class hit kept through the trim, complete vs
+    truncated label results, unchanged result without a class match), Neo4j
+    Store over a scripted Cypher connection.
+11. tests/units/graphdb/test_entity_search_sql.py,
+    tests/units/graphdb/test_graph_access_filter.py,
+    tests/units/dtwin/test_filter_preview_entity_search.py
+    SQL helper and merge policy, GraphFilter field gating and cap, route and
+    DigitalTwin wiring.
+
+Modified files:
+- src/back/objects/digitaltwin/explorer/ClassTermMatcher.py (new)
+- src/back/objects/digitaltwin/explorer/__init__.py
+- src/back/objects/digitaltwin/explorer/GraphFilter.py
+- src/back/objects/digitaltwin/DigitalTwin.py
+- src/api/routers/internal/dtwin.py
+- src/back/core/graphdb/entity_search.py
+- src/back/core/graphdb/interfaces/EntityQueryMixin.py
+- docs/backend.md
+- docs/user-guide.md
+- tests/units/dtwin/test_class_term_matcher.py (new)
+- tests/units/graphdb/test_preview_class_matches.py (new)
+- tests/units/graphdb/test_entity_search_sql.py
+- tests/units/graphdb/test_graph_access_filter.py
+- tests/units/dtwin/test_filter_preview_entity_search.py
+- changelogs/v0.10.0/Suchi-BITS_2026-12-22.log
+
+Tests:
+- Full suite: `uv run --frozen pytest -q -m "not scenario" --deselect
+  tests/units/api/test_routes.py::TestHealthRoutes::test_readiness_route_returns_checks`
+  → `14485 passed, 337 skipped, 11 deselected, 44 warnings in 750.44s`.
+  The deselected readiness test hangs on an external readiness probe in this
+  local environment; it hangs identically on unmodified upstream/0.10.0.
+- Focused: the five #332 suites plus tests/units/architecture → 227 passed
+  (138 #332 tests: 39 matcher, 68 backend / final-preview, 31 in existing
+  entity-search / filter / preview suites).
+- Lint (check mode): no new ruff or flake8 findings in any changed file; new
+  files black-clean at the pre-commit line length (100).
