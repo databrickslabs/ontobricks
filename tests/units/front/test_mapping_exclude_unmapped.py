@@ -61,9 +61,7 @@ def _targets(classes, properties, entity_mappings):
         ".catch(e => { process.stderr.write(String(e && e.stack || e));"
         " process.exit(1); });"
     )
-    completed = subprocess.run(
-        ["node", "-e", script], capture_output=True, text=True, timeout=30
-    )
+    completed = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
     assert completed.returncode == 0, completed.stderr
     return json.loads(completed.stdout)
 
@@ -239,16 +237,12 @@ class TestManualSurface:
         action = js[js.index("excludeUnmapped: async function()") :]
         action = action[: action.index("toggleNode: function(")]
         assert "showConfirmDialog({" in action
-        assert action.index("showConfirmDialog") < action.index(
-            "fetch('/mapping/exclude'"
-        )
+        assert action.index("showConfirmDialog") < action.index("fetch('/mapping/exclude'")
         assert action.count("postExclude(") == 2
         assert "markExcludedLocally(entityUris, relationshipUris)" in action
         assert "this.refresh()" in action
 
     def test_manual_tree_reuses_the_shared_selection_rule(self):
         js = MANUAL_JS.read_text(encoding="utf-8")
-        tree = js[
-            js.index("buildTree: function()") : js.index("renderRootNode: function(")
-        ]
+        tree = js[js.index("buildTree: function()") : js.index("renderRootNode: function(")]
         assert "computeUnmappedExcludeTargets(" in tree
