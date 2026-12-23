@@ -688,7 +688,7 @@ class SyncedTableManager:
         if existing is not None:
             existing_state = self._extract_state(existing)
             stale = registration_is_stale(
-                existing, source_table_full_name, primary_key_columns
+                existing, source_table_full_name, primary_key_columns, sync_mode
             )
             if existing_state not in _TERMINAL_FAIL and not stale:
                 logger.info("Synced table %s already exists — reusing", name)
@@ -696,7 +696,7 @@ class SyncedTableManager:
             logger.warning(
                 "Synced table %s is %s (state %s: %s) — replacing the registration",
                 name,
-                "bound to another source or primary key" if stale else "broken",
+                "bound to another source, primary key or schedule" if stale else "broken",
                 existing_state,
                 self._extract_status_message(existing) or "no status message",
             )
@@ -933,7 +933,7 @@ class SyncedTableManager:
             )
             self._sleep(min(_POLL_INTERVAL_S, remaining))
 
-    def trigger_refresh(self, name: str) -> str:
+    def trigger_refresh(self, name: str, full_refresh: bool = True) -> str:
         """Kick off a Lakeflow update for this synced table; return the ``update_id``."""
         synced = self.get(name)
         if synced is None:
@@ -949,7 +949,7 @@ class SyncedTableManager:
 
             update = self._w().pipelines.start_update(
                 pipeline_id=pipeline_id,
-                full_refresh=True,
+                full_refresh=full_refresh,
                 cause=StartUpdateCause.API_CALL,
             )
             return getattr(update, "update_id", "") or ""
@@ -1124,23 +1124,20 @@ class SyncedTableManager:
         *,
         timeout_s: int = DEFAULT_TIMEOUT_S,
         skip_initial_trigger: bool = False,
+        full_refresh: bool = True,
         cancel_check: Optional[Callable[[], bool]] = None,
         on_state_change: Optional[Callable[[str], None]] = None,
     ) -> str:
         """Convenience: ``trigger_refresh`` then ``wait_for_completion``.
 
-        ``cancel_check`` is forwarded to :meth:`wait_for_completion` so
-        long-running pipeline waits bail out promptly when the surrounding
-        task is cancelled.
-
-        ``on_state_change`` is forwarded to :meth:`wait_for_completion` and
-        called on every pipeline state transition so callers can surface
-        live progress without polling.
+        ``full_refresh=False`` lets a triggered table apply only its change feed.
+        ``cancel_check`` (prompt cancellation) and ``on_state_change`` (live
+        progress on each pipeline state) go to :meth:`wait_for_completion`.
         """
         update_id = ""
         if not skip_initial_trigger:
             try:
-                update_id = self.trigger_refresh(name)
+                update_id = self.trigger_refresh(name, full_refresh)
                 logger.info(
                     "Lakeflow refresh triggered for %s (update_id=%s)",
                     name,

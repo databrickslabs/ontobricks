@@ -26,6 +26,7 @@ from back.core.errors import (
     OntoBricksError,
     ValidationError,
 )
+from back.core.graphdb.engine_config import normalize_sync_refresh
 from back.core.graphdb.serve_config import (
     apply_backend_update,
     has_serve_business_rules,
@@ -413,8 +414,13 @@ class ServePublication:
         user_domain_role: str,
         data: Optional[Dict[str, Any]] = None,
         business_rules: Optional[Dict[str, Any]] = None,
+        sync_refresh: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Re-serve a PUBLISHED version; a failure keeps the old data online."""
+        """Re-serve a PUBLISHED version; a failure keeps the old data online.
+
+        *sync_refresh* (``auto`` / ``incremental`` / ``full``) applies to this
+        Serve only and matters only for an incremental Lakebase synced table.
+        """
         from back.objects.registry.collab.ReviewService import ReviewService
 
         status = (info.get("status") or STATUS_DRAFT).upper()
@@ -447,9 +453,12 @@ class ServePublication:
                 meta={"serve_backend": cfg["backend"], "serve": result},
             )
 
+        overrides = dict(cfg.get("overrides") or {})
+        if sync_refresh is not None:
+            overrides["sync_refresh"] = normalize_sync_refresh(sync_refresh)
         task_id = ServePublication.start(
             svc, session_mgr, settings, folder, version, cfg["backend"],
-            dict(cfg.get("overrides") or {}),
+            overrides,
             business_rules=serve_business_rules(cfg),
             on_success=_on_refresh_success,
             refresh=True,
@@ -460,6 +469,49 @@ class ServePublication:
         )
         detail["serve_task_id"] = task_id
         return detail
+
+    @staticmethod
+    def refresh_plan(
+        session_mgr: SessionManager,
+        settings,
+        folder: str,
+        version: str,
+        *,
+        user_role: str,
+        user_domain_role: str,
+    ) -> Dict[str, Any]:
+        """What a Refresh serve of the loaded version would sync.
+
+        ``incremental`` is True only for a Lakebase target synced in
+        ``triggered`` mode; the UI then offers the refresh choice. Another
+        version than the loaded one reports ``incremental: False`` (the Serve
+        page only refreshes the loaded version).
+        """
+        from back.core.graphdb.serve import ServePipeline
+        from back.core.helpers import get_databricks_host_and_token
+        from back.objects.digitaltwin.models import DomainSnapshot
+        from back.objects.registry.collab.ReviewService import ReviewService
+
+        if not ReviewService._is_builder(user_role, user_domain_role):
+            raise AuthorizationError("Only an administrator or builder can refresh a serve")
+        _, info, _ = ReviewService._load(session_mgr, settings, folder, version)
+        cfg = normalize_domain_backend_info(info)["serve_config"]
+        domain = get_domain(session_mgr)
+        loaded = (
+            (getattr(domain, "domain_folder", "") or "") == folder
+            and str(getattr(domain, "current_version", "") or "") == str(version)
+        )
+        if cfg["backend"] != "lakebase" or not loaded:
+            return {"success": True, "incremental": False}
+        host, token = get_databricks_host_and_token(domain, settings)
+        snapshot = DomainSnapshot(domain, host=host, token=token)
+        plan = ServePipeline(
+            snapshot,
+            settings,
+            backend="lakebase",
+            overrides=dict(cfg.get("overrides") or {}),
+        ).refresh_plan()
+        return {"success": True, **plan}
 
     @staticmethod
     def save_unsaved_session(
