@@ -6,17 +6,43 @@ with schema context discovery and SQL validation.
 """
 
 import re
+import time
 import hashlib
+from functools import partial
 from typing import Dict, List, Any, Optional, Tuple
+
+import requests
 
 from back.core.logging import get_logger
 from back.core.helpers.SQLHelpers import SQLHelpers
 from back.core.errors import OntoBricksError, ValidationError, InfrastructureError
+from shared.llm_fallback import post_llm_request
 from shared.llm_target import build_llm_request
 
 from .models import SchemaContext
 
 logger = get_logger(__name__)
+
+
+def _post_sqlwizard(
+    target: str, hdrs: dict[str, str], body: dict[str, Any], timeout: int
+) -> requests.Response:
+    """POST with SQL Wizard's timing/status logging; raises on HTTP errors."""
+    t0 = time.time()
+    resp = requests.post(target, headers=hdrs, json=body, timeout=timeout)
+    elapsed_ms = int((time.time() - t0) * 1000)
+    logger.info(
+        "[SQLWizard] call_llm_endpoint: response status=%d, %d bytes in %dms",
+        resp.status_code,
+        len(resp.content),
+        elapsed_ms,
+    )
+    logger.debug(
+        "[SQLWizard] call_llm_endpoint: response body preview: %.500s",
+        resp.text,
+    )
+    resp.raise_for_status()
+    return resp
 
 
 class SQLWizardService:
@@ -278,9 +304,6 @@ class SQLWizardService:
         Returns:
             Generated SQL text
         """
-        import requests
-        import time
-
         if not self.client.host or not self.client.has_valid_auth():
             raise ValidationError("Databricks credentials not configured")
 
@@ -313,22 +336,17 @@ class SQLWizardService:
         )
 
         try:
-            t0 = time.time()
-            response = requests.post(
-                url, headers=headers, json=payload, timeout=timeout
+            # Shares the agent engines' fallback, so an endpoint that rejects
+            # `temperature` (Claude 5.x behind the AI Gateway) is retried
+            # without it instead of failing the call outright.
+            response = post_llm_request(
+                partial(_post_sqlwizard, timeout=timeout),
+                url,
+                headers,
+                payload,
+                endpoint_name=endpoint_name,
+                log_context="[SQLWizard] call_llm_endpoint",
             )
-            elapsed_ms = int((time.time() - t0) * 1000)
-            logger.info(
-                "[SQLWizard] call_llm_endpoint: response status=%d, %d bytes in %dms",
-                response.status_code,
-                len(response.content),
-                elapsed_ms,
-            )
-            logger.debug(
-                "[SQLWizard] call_llm_endpoint: response body preview: %.500s",
-                response.text,
-            )
-            response.raise_for_status()
 
             result = response.json()
 

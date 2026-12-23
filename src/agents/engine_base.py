@@ -13,32 +13,13 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
-import requests
-
 from back.core.logging import get_logger
 from agents.llm_utils import call_llm_with_retry
 from agents.tracing import trace_llm
+from shared.llm_fallback import apply_banned_llm_params, post_llm_request
 from shared.llm_target import build_llm_request
 
 logger = get_logger(__name__)
-
-# Endpoints (e.g. databricks-claude-opus-4-7) sometimes reject optional
-# OpenAI-style parameters with a 400 message like:
-#   "Model ... does not support the temperature parameter."
-# We cache such bans per (endpoint, param) pair so subsequent calls skip the
-# offending field proactively instead of re-discovering the 400 every time.
-_UNSUPPORTED_PARAMS: Dict[str, set] = {}
-
-
-def _unsupported_params(endpoint_name: str) -> set:
-    return _UNSUPPORTED_PARAMS.setdefault(endpoint_name, set())
-
-
-def _looks_unsupported(body_text: str, param: str) -> bool:
-    low = (body_text or "").lower()
-    return f"does not support the {param} parameter" in low or (
-        "unsupported" in low and param in low
-    )
 
 
 # =====================================================
@@ -85,11 +66,10 @@ def call_serving_endpoint(
     output directive (e.g. ``{"type": "json_schema", "json_schema": {...}}``)
     for transport-level schema enforcement — see
     :func:`shared.llm_target.build_llm_request` for the ``tools`` +
-    ``response_format`` mutual-exclusion guard. When an endpoint rejects
-    ``response_format`` with a clear 400 (the same "does not support the
-    ... parameter" shape already handled for ``temperature``), it is
-    stripped and the request retried once, then the ban is cached per
-    endpoint so later calls skip it proactively.
+    ``response_format`` mutual-exclusion guard. Optional parameters an
+    endpoint rejects with a 400 are stripped and the request retried by
+    :func:`shared.llm_fallback.post_llm_request`, which caches each ban per
+    endpoint so later calls skip the field proactively.
 
     Args:
         trace_name: Used for MLflow span naming via ``@trace_llm``.
@@ -99,7 +79,6 @@ def call_serving_endpoint(
         "Content-Type": "application/json",
     }
 
-    banned = _unsupported_params(endpoint_name)
     url, payload = build_llm_request(
         host,
         endpoint_name,
@@ -110,8 +89,7 @@ def call_serving_endpoint(
         tools=tools,
         response_format=response_format,
     )
-    for param in banned:
-        payload.pop(param, None)
+    apply_banned_llm_params(payload, endpoint_name)
 
     logger.info(
         "%s: POST %s — %d messages, %d tool defs, response_format=%s, "
@@ -125,31 +103,17 @@ def call_serving_endpoint(
         payload.get("temperature", "<skipped>"),
     )
 
-    try:
-        resp = call_llm_with_retry(url, headers, payload, timeout=timeout)
-        return resp.json()
-    except requests.exceptions.HTTPError as exc:
-        response = exc.response
-        status = response.status_code if response is not None else None
-        if status != 400:
-            raise
-        body_text = response.text if response is not None else ""
-        # Detect and strip parameters the model rejects, then retry once.
-        dropped: List[str] = []
-        for param in ("temperature", "response_format"):
-            if param in payload and _looks_unsupported(body_text, param):
-                banned.add(param)
-                payload.pop(param, None)
-                dropped.append(param)
-        if not dropped:
-            raise
-        logger.warning(
-            "%s: endpoint rejected unsupported param(s) %s — retrying without them",
-            trace_name,
-            dropped,
-        )
-        resp = call_llm_with_retry(url, headers, payload, timeout=timeout)
-        return resp.json()
+    resp = post_llm_request(
+        lambda target, hdrs, body: call_llm_with_retry(
+            target, hdrs, body, timeout=timeout
+        ),
+        url,
+        headers,
+        payload,
+        endpoint_name=endpoint_name,
+        log_context=trace_name,
+    )
+    return resp.json()
 
 
 # =====================================================
