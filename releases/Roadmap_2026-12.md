@@ -1,7 +1,7 @@
 # OntoBricks — Product Roadmap
 
 > **Version:** 0.10.0 (this release) → next line<br>
-> **Last updated:** 2026-12-19<br>
+> **Last updated:** 2026-12-23<br>
 > **Status:** Living vision — direction of travel, not a delivery contract<br>
 > **Scheduling policy:** themes and sequencing are directional. This document
 > contains no delivery-date commitments.

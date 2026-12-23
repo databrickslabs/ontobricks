@@ -1,7 +1,7 @@
 # OntoBricks — Release Notes V0.10.0
 
-**Release window:** October 22 – December 19, 2026<br>
-**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14343 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings (fresh environment). Deployed app (`make deploy`, 2026-12-19): `ontobricks-10x` and `mcp-ontobricks-10x` RUNNING, `/healthz` 200 on both. Scenario campaign on the deployed app (`make scenario-campaign`): 0 passed, 0 failed, 9 skipped; the skips are environmental (the Databricks CLI refresh token for profile `fevm-ontobricks-int` is invalid, so no live token can be minted). The virtual-entity scenario (`test_scenario_06`) and the browser suite (`tests/e2e`, 328 tests) are skipped for the same reason. Re-run after `databricks auth login --profile fevm-ontobricks-int`.
+**Release window:** October 22 – December 23, 2026<br>
+**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14350 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings. Deployed app (`make deploy`) and scenario campaign pending `databricks auth login` re-authentication.
 
 ---
 
@@ -21,7 +21,8 @@
 - **Faster Context open** — loads land on **Context → Home**, skip simulations and OWL generation, and hydrate the Configuration section lazily.
 - **Ready-made example context** — `examples/example_customer` is a customer-journey context for an energy provider (ontology and R2RML mapping, graph not built). It is created in the registry at app startup and deploy when missing, and `make install-example` creates its Delta tables and Unity Catalog functions and views.
 - **Lakebase Autoscaling fixes** — synced tables go through the Postgres API, a bare branch name resolves against the project, and a missing schema privilege fails fast with the exact grant command.
-- **Dependabot security floors** — Pillow, certifi, authlib, dnspython, msgpack, nltk, pyasn1, graphql-core, joserfc, oauthlib, and opentelemetry-api raised to patched releases.
+- **Dependabot security floors** — Pillow, certifi, authlib, dnspython, docutils, msgpack, nltk, pyasn1, graphql-core, joserfc, oauthlib, and opentelemetry-api raised to patched releases.
+- **Forced DRAFT on export and import** — exporting contexts (`.obx` envelopes and single-context `/domain/export`) always writes `status: "DRAFT"`, and importing contexts (`.obx` and `/domain/import`) forces every imported version to `DRAFT`.
 - **Context Forge** — the product term "Context Factory" is now **Context Forge**, with the tagline "build, adjust and evolve your contexts".
 - **Initialize and Publish & Serve** — the Context sidebar is reorganised around **Context → Setup → Initialize** (Informations, Mapping, Status), the step that initializes the ontology over the mapped tables as a live virtual graph so it can be refined before publishing. Publishing loads the clean mapped data onto the chosen **Context Backend**, runs the enabled business rules, and keeps **one PUBLISHED version per context**.
 - **Ontology Evaluate (experimental)** — check whether the ontology can answer a business question, get a proposed fix, test it on a candidate, and accept it as a new DRAFT version. Off by default; enable it in **Settings → Global → Experimental features**.
