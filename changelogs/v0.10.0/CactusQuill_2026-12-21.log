@@ -1,0 +1,105 @@
+================================================================================
+## Bulk "Exclude unmapped" for classes and the properties that hang off them (#143)
+================================================================================
+
+Context: Build requires every active (not excluded) class, object property and
+included attribute to be mapped, and excluding a term is the supported way to
+leave it out of R2RML and the graph. After importing a large ontology such as
+BFO or CCO, Auto-Map leaves dozens or hundreds of classes unmapped, and the only
+route to a buildable domain was excluding them one at a time. Mapping Studio's
+existing Auto-Exclude does not cover this: it drops orphans and inheritance-only
+nodes, so a connected class that Auto-Map never mapped stays active and still
+blocks Build. `POST /mapping/exclude` already accepts a list of URIs, so the
+backend was bulk-capable and the gap was the click. benoitcayladbx scoped the
+action on the issue: every class without a mapping SQL, plus the object
+properties whose domain or range is in that set, confirm with a count first,
+reversible via Include excluded, and no change to Build.
+
+Changes:
+
+1. src/front/static/global/js/mapping-core.js
+   New `computeUnmappedExcludeTargets(classes, objectProperties, entityMappings)`,
+   the single pure selection rule both surfaces call so they cannot drift. A
+   class is a target when it has a URI, is not excluded, is not a virtual
+   (reference) class, and has no mapping entry carrying a `sql_query` - the same
+   "without a mapping SQL" test the Manual tree already renders, so a stub entry
+   left behind by Unmap still counts as unmapped. Object properties are selected
+   when their domain or range names one of those classes, matching on both
+   `name` and `localName` the way `_stampExcludedFlags` and the Manual tree do.
+   Properties already excluded, or hanging off an already-excluded class, are
+   left out so the count confirmed is the count that actually changes.
+   New `markExcludedLocally(entityUris, relationshipUris)` records a bulk
+   exclusion in `MappingState.config` and re-derives the ontology flags through
+   `_stampExcludedFlags`, so the next render is correct without a reload.
+
+2. src/front/static/mapping/js/mapping-design.js
+   New `excludeUnmappedAll()` for the Studio toolbar: it computes the targets,
+   reports "nothing to exclude" when there are none, otherwise confirms with the
+   class and property counts via `showConfirmDialog` before applying. The POST
+   and local-state stamping block that `autoExcludeAll` already had moves into a
+   shared `applyBulkExclude(entityUris, relationshipUris, doneLabel, failLabel)`
+   that both actions use, which also replaces its two hand-rolled stamping loops
+   with `markExcludedLocally`. `autoExcludeAll` keeps its previous behaviour and
+   messages; only its tail is delegated.
+
+3. src/front/static/mapping/js/mapping-manual.js
+   The `❌ Not Mapped` root node gains an **Exclude unmapped** button, rendered
+   only for that node and only when there is something to exclude. `buildTree`
+   stashes the targets it computed from the same filtered lists it renders, and
+   the new `excludeUnmapped` method confirms the count, posts both item types to
+   the existing bulk endpoint, stamps local state and refreshes the tree.
+
+4. src/front/templates/partials/mapping/_mapping_visual.html
+   `mappingExcludeUnmapped` button on the Studio toolbar between Auto-Exclude and
+   Include excluded.
+
+5. tests/units/front/test_mapping_exclude_unmapped.py (new)
+   Runs `computeUnmappedExcludeTargets` under node: classes without a mapping
+   SQL are selected, an empty `sql_query` still counts as unmapped, the cascade
+   picks up properties on either side of an unmapped class, a *mapped* property
+   onto an unmapped class is cascaded too, a property between two mapped classes
+   is left alone, already-excluded items are not counted again, virtual classes
+   are skipped, `localName` matches as well as `name`, a second pass finds
+   nothing (idempotent), and empty inputs are safe. Text contracts cover both
+   surfaces: the Studio button and its confirm-before-apply ordering, the bulk
+   helper's two posts to `/mapping/exclude` with the right `item_type`, and the
+   Manual pane's button placement, confirm ordering and reuse of the shared rule.
+
+6. docs/user-guide.md
+   New **Exclude Unmapped Entities** bullet under Data Mapping, next to the
+   existing attribute-level auto-exclude, stating how it differs from
+   Auto-Exclude and that Build behaviour is unchanged.
+
+Edge cases, both confirmed by benoitcayladbx on the issue (2026-12-22,
+https://github.com/databrickslabs/ontobricks/issues/143#issuecomment-7945761251):
+- A mapped object property whose domain or range is an unmapped class is inside
+  "plus object properties whose domain or range is in that set", so it is
+  excluded too - an active edge with an excluded endpoint would still fail
+  Build. Include excluded reverses it.
+- An unmapped object property whose domain and range are both mapped is not in
+  that set, so it stays active: both endpoints are mapped, so the user should
+  still map or explicitly exclude that edge.
+
+Modified files:
+- src/front/static/global/js/mapping-core.js
+- src/front/static/mapping/js/mapping-design.js
+- src/front/static/mapping/js/mapping-manual.js
+- src/front/templates/partials/mapping/_mapping_visual.html
+- tests/units/front/test_mapping_exclude_unmapped.py (new)
+- docs/user-guide.md
+
+Tests:
+- pytest tests/units/front/test_mapping_exclude_unmapped.py -> 17 passed
+- PYTHONUTF8=1 pytest tests/units/front -> 3097 passed, 1 skipped (re-run
+  2026-12-23 after merging origin/0.10.0). Without PYTHONUTF8=1 two unrelated
+  tests fail on Windows' default cp1252 codec reading UTF-8 fixtures
+  (test_entity_business_rules_ui.py::test_if_then_view_hides_if_then_syntax,
+  test_notification_escaping_contract.py); both reproduce on an untouched
+  checkout of 0.10.0 and pass under UTF-8 mode. Neither touches mapping.
+- node --check on all three modified JS files -> clean.
+- No backend change, so no Python lint surface beyond the new test file:
+  black --check and flake8 (--max-line-length=100 --extend-ignore=E203,W503)
+  both clean on it.
+- Not run: no Databricks workspace, so this was not clicked through against a
+  live BFO/CCO import. The behaviour is covered by the node-run selection rule
+  and the text contracts only.

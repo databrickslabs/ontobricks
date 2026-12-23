@@ -235,6 +235,31 @@ function _stampExcludedFlags() {
 }
 
 /**
+ * Record a bulk exclusion in local state so the next render reads the right
+ * flags without waiting for a reload. Mirrors what POST /mapping/exclude
+ * persisted server-side, then re-derives the ontology flags from it.
+ *
+ * @param {Array} entityUris       Class URIs just excluded
+ * @param {Array} relationshipUris Property URIs just excluded
+ */
+function markExcludedLocally(entityUris, relationshipUris) {
+    const config = MappingState.config;
+    const entities = config.entities || (config.entities = []);
+    const relationships = config.relationships || (config.relationships = []);
+
+    (entityUris || []).forEach(uri => {
+        const entry = entities.find(m => m.ontology_class === uri);
+        if (entry) { entry.excluded = true; } else { entities.push({ ontology_class: uri, excluded: true }); }
+    });
+    (relationshipUris || []).forEach(uri => {
+        const entry = relationships.find(m => m.property === uri);
+        if (entry) { entry.excluded = true; } else { relationships.push({ property: uri, excluded: true }); }
+    });
+
+    _stampExcludedFlags();
+}
+
+/**
  * Unmap one entity/relationship from a mapping list, keeping its exclusions.
  *
  * `excluded` (hidden/grey) and `excluded_attributes` live on the very same
@@ -266,6 +291,62 @@ function unmapMappingEntry(entries, keyField, uri, labelField) {
     if (hasExcludedAttrs) stub.excluded_attributes = entry.excluded_attributes.slice();
     entries[idx] = stub;
     return true;
+}
+
+/**
+ * Select the items a bulk "Exclude unmapped" action should hide.
+ *
+ * Every active class without a mapping SQL is a target, plus the object
+ * properties whose domain or range is one of those classes - leaving those
+ * edges active would still fail Build. Virtual (reference) classes, already
+ * excluded items, and properties hanging off an already excluded class are
+ * never targets, so the count shown to the user is the count that changes.
+ *
+ * Pure and shared: the Manual pane and Mapping Studio both call it, so the two
+ * surfaces cannot drift. Callers own the confirmation and the POST to
+ * /mapping/exclude.
+ *
+ * @param {Array} classes          Ontology classes
+ * @param {Array} objectProperties Object properties (already filtered by caller)
+ * @param {Array} entityMappings   MappingState.config.entities
+ * @returns {{entityUris: string[], relationshipUris: string[]}}
+ */
+function computeUnmappedExcludeTargets(classes, objectProperties, entityMappings) {
+    const allClasses = classes || [];
+    const sqlByClass = new Map(
+        (entityMappings || []).map(m => [m.ontology_class, m])
+    );
+    const isMapped = uri => {
+        const entry = sqlByClass.get(uri);
+        return !!entry && !!entry.sql_query;
+    };
+    const addNames = (names, cls) => {
+        if (cls.name) names.add(cls.name);
+        if (cls.localName) names.add(cls.localName);
+    };
+
+    const excludedNames = new Set();
+    allClasses.forEach(cls => {
+        if (cls.excluded) addNames(excludedNames, cls);
+    });
+
+    const unmappedClasses = allClasses.filter(cls =>
+        cls.uri && !cls.excluded && !cls.reference && !isMapped(cls.uri));
+
+    const unmappedNames = new Set();
+    unmappedClasses.forEach(cls => addNames(unmappedNames, cls));
+
+    const touches = (prop, names) =>
+        names.has(prop.domain) || names.has(prop.range);
+
+    return {
+        entityUris: unmappedClasses.map(cls => cls.uri),
+        relationshipUris: (objectProperties || [])
+            .filter(prop => prop.uri && !prop.excluded
+                && !touches(prop, excludedNames)
+                && touches(prop, unmappedNames))
+            .map(prop => prop.uri),
+    };
 }
 
 /**

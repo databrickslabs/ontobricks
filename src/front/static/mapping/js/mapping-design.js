@@ -4089,21 +4089,32 @@ async function autoExcludeAll() {
         return;
     }
 
+    await applyBulkExclude(
+        candidateEntityUris, candidateRelUris, 'Auto-excluded', 'Auto-exclude'
+    );
+}
+
+/**
+ * POST a bulk exclude, then stamp local state so the next render reads the
+ * right flags without waiting for a reload. Shared by Auto-Exclude and
+ * Exclude unmapped.
+ */
+async function applyBulkExclude(entityUris, relationshipUris, doneLabel, failLabel) {
     try {
         const requests = [];
-        if (candidateEntityUris.length > 0) {
+        if (entityUris.length > 0) {
             requests.push(fetch('/mapping/exclude', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ uris: candidateEntityUris, excluded: true, item_type: 'entity' }),
+                body: JSON.stringify({ uris: entityUris, excluded: true, item_type: 'entity' }),
                 credentials: 'same-origin'
             }));
         }
-        if (candidateRelUris.length > 0) {
+        if (relationshipUris.length > 0) {
             requests.push(fetch('/mapping/exclude', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ uris: candidateRelUris, excluded: true, item_type: 'relationship' }),
+                body: JSON.stringify({ uris: relationshipUris, excluded: true, item_type: 'relationship' }),
                 credentials: 'same-origin'
             }));
         }
@@ -4111,26 +4122,55 @@ async function autoExcludeAll() {
         await Promise.all(requests);
 
         // Stamp local state so the graph refresh reads the right flags immediately.
-        candidateEntityUris.forEach(uri => {
-            let entry = (MappingState.config.entities || []).find(m => m.ontology_class === uri);
-            if (entry) { entry.excluded = true; } else { MappingState.config.entities.push({ ontology_class: uri, excluded: true }); }
-            const cls = classes.find(c => c.uri === uri);
-            if (cls) cls.excluded = true;
-        });
-        candidateRelUris.forEach(uri => {
-            let entry = (MappingState.config.relationships || []).find(m => m.property === uri);
-            if (entry) { entry.excluded = true; } else { MappingState.config.relationships.push({ property: uri, excluded: true }); }
-            const prop = objectProperties.find(p => p.uri === uri);
-            if (prop) prop.excluded = true;
-        });
+        markExcludedLocally(entityUris, relationshipUris);
 
-        const total = candidateEntityUris.length + candidateRelUris.length;
-        showNotification(`Auto-excluded ${total} item(s)`, 'success', 2500);
+        const total = entityUris.length + relationshipUris.length;
+        showNotification(`${doneLabel} ${total} item(s)`, 'success', 2500);
         refreshMappingDesign();
         if (typeof updateMappingCompletionStatus === 'function') updateMappingCompletionStatus();
     } catch (error) {
-        showNotification('Auto-exclude failed: ' + error.message, 'error');
+        showNotification(`${failLabel} failed: ` + error.message, 'error');
     }
+}
+
+/**
+ * Exclude every unmapped class, plus the object properties whose domain or
+ * range is one of them (issue #143).
+ *
+ * Auto-Exclude only drops orphans and inheritance-only nodes, so a connected
+ * BFO/CCO class that Auto-Map never mapped stays active and keeps blocking
+ * Build. Reversible through Include excluded.
+ */
+async function excludeUnmappedAll() {
+    const classes = MappingState.loadedOntology?.classes || [];
+    const objectProperties = _filterObjectProperties(
+        MappingState.loadedOntology?.properties || []
+    );
+    const { entityUris, relationshipUris } = computeUnmappedExcludeTargets(
+        classes, objectProperties, MappingState.config.entities || []
+    );
+
+    if (entityUris.length === 0 && relationshipUris.length === 0) {
+        showNotification('Nothing to exclude - every class has a mapping SQL', 'info', 2500);
+        return;
+    }
+
+    const confirmed = await showConfirmDialog({
+        title: 'Exclude unmapped',
+        message: `Exclude ${entityUris.length} unmapped class(es) and `
+            + `${relationshipUris.length} object property(ies) that reference them?`,
+        detailHtml: 'Excluded terms are left out of R2RML and the graph. '
+            + 'Nothing is deleted, and <strong>Include excluded</strong> '
+            + 'reverses this.',
+        confirmText: 'Exclude',
+        confirmClass: 'btn-danger',
+        icon: 'dash-circle'
+    });
+    if (!confirmed) return;
+
+    await applyBulkExclude(
+        entityUris, relationshipUris, 'Excluded', 'Exclude unmapped'
+    );
 }
 
 /**
@@ -4197,6 +4237,7 @@ async function includeAllExcluded() {
 }
 
 window.autoExcludeAll = autoExcludeAll;
+window.excludeUnmappedAll = excludeUnmappedAll;
 window.includeAllExcluded = includeAllExcluded;
 
 /**
