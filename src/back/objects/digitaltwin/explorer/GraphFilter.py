@@ -7,6 +7,7 @@ Extracted from :class:`DigitalTwin`. ``DigitalTwin.filter_preview`` and
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from typing import Any, Dict, List, Optional, Set
 
 from back.core.errors import InfrastructureError, NotFoundError, ValidationError
@@ -14,6 +15,7 @@ from back.core.helpers import is_uri
 from back.core.logging import get_logger
 from back.core.w3c.rdf_utils import uri_local_name
 from back.objects.digitaltwin.constants import RDF_TYPE
+from back.objects.digitaltwin.explorer.ClassTermMatcher import ClassTermMatcher
 from back.objects.intelligence.overlay import load_overlay_preds
 
 logger = get_logger(__name__)
@@ -189,6 +191,7 @@ class GraphFilter:
         match_type: str,
         value: str,
         max_preview: int = 500,
+        ontology_classes: Sequence[Any] | None = None,
     ) -> Dict[str, Any]:
         """Seed-search phase: return a flat entity list for the filter modal.
 
@@ -196,10 +199,20 @@ class GraphFilter:
         detect capping without an extra count query. Backends without a ready
         entity-search index retain their SPO fallback.
 
+        For a free-text search (``field="any"``), a term equal to the local
+        name or label of classes in *ontology_classes* also returns their
+        instances (issue #332). ``field="id"`` / ``"label"`` lookups (URI
+        jump) are unchanged.
+
         Returns a dict suitable for spreading into a ``{"success": True, ...}``
         response.
         """
         probe_limit = max_preview + 1
+        class_uris: list[str] = []
+        if field == "any" and value:
+            class_uris = ClassTermMatcher.class_uris(ontology_classes or (), value)
+            if class_uris:
+                logger.info("Filter preview – term matches %d class(es)", len(class_uris))
         try:
             entity_rows = store.find_preview_seeds(
                 graph_name,
@@ -208,6 +221,7 @@ class GraphFilter:
                 match_type=match_type,
                 value=value,
                 limit=probe_limit,
+                class_uris=class_uris,
             )
         except (ValidationError, InfrastructureError, NotFoundError):
             raise
@@ -231,6 +245,8 @@ class GraphFilter:
 
         total = len(entity_rows)
         capped = total > max_preview
+        # Trim in store order, sort only for display: class-match rows arrive
+        # in retention-priority order (issue #332).
         preview_rows = entity_rows[:max_preview]
 
         seeds = [

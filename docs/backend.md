@@ -1925,10 +1925,50 @@ hops and the expansion payload use `_asserted_adj_*` and `_asserted_props`
 for the same reason: the Original Graph never reads the certified companions. A missing companion falls back to
 the asserted SPO relation; unrelated SQL errors are not swallowed.
 
+##### Class-name matches (#332)
+
+When the Explorer search term (field **any**) equals the local name or
+`rdfs:label` of ontology classes, Preview also returns the instances of those
+classes, so `Study` / `Clinical Study` finds `ABC-301` even though its label
+and URI never mention the class. `ClassTermMatcher` resolves the term against
+the session ontology (`domain.get_classes()`): whole-term equality, ignoring
+case, Unicode composition, spaces, `_` and `-`; never substring or fuzzy
+matching, never subclass expansion. Every matching class contributes.
+
+The existing label/URI lookup runs unchanged. A second, independent lookup
+fetches the matched classes' instances (`type_uri IN (...) LIMIT 501` on the
+index; one typed seed query per class on the SPO fallback and Neo4j). The
+two are merged by `merge_class_preview_rows` into the bounded **501-row
+probe** (an entity found by both lookups is kept once, as a label/URI hit):
+
+- label/URI lookup **complete** (fewer than 501 rows): every label/URI row is
+  kept and class instances fill the remaining capacity
+  (e.g. 300 label/URI rows + 201 class rows);
+- label/URI lookup **truncated** (501 rows): class instances keep up to 250
+  rows and label/URI hits the rest (at least 251); slots one side cannot fill
+  go to the other.
+
+The probe is returned in retention-priority order — one class row first,
+then the label/URI rows, then the remaining class rows — and is not
+re-sorted. `GraphFilter.preview` keeps the first 500 rows of that order and
+only then sorts them for display, so the **final 500-row preview** always
+keeps at least one class match when the probe holds one. When the probe is
+full, the dropped 501st row is a class row if the probe holds two or more,
+otherwise a label/URI row. A full 251/250 probe therefore shows 251
+label/URI rows and 249 class rows; a 300/201 probe shows all 300 label/URI
+rows and 200 class rows. `capped` (more than 500 rows found) and `total`
+(probe size, at most 501) keep their meaning; which rows enter the probe is
+still decided by un-ordered `LIMIT` queries.
+
+Searches that match no class, `field="id"` lookups (URI jump) and type-only
+searches issue exactly the previous queries. With an Entity filter, class
+expansion only applies when the filter is one of the matched classes.
+
 Implementation:
 
 - `src/back/core/graphdb/entity_search.py`
 - `GraphBackend.find_preview_seeds`
+- `src/back/objects/digitaltwin/explorer/ClassTermMatcher.py`
 
 #### 4. Query-shape and round-trip reductions
 

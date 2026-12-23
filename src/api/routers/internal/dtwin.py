@@ -1586,8 +1586,8 @@ async def filter_triplestore(
                 entity_type, field, match_type, value,
             )
             payload = await run_blocking(
-                DigitalTwin.filter_preview,
-                store, query_table, entity_type, field, match_type, value,
+                DigitalTwin.filter_preview, store, query_table, entity_type,
+                field, match_type, value, ontology_classes=domain.get_classes(),
             )
         else:
             selected_uris = data.get("selected_uris", [])

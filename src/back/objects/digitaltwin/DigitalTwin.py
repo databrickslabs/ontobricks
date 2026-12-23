@@ -728,6 +728,7 @@ class DigitalTwin:
         match_type: str,
         value: str,
         max_preview: int = 500,
+        ontology_classes: list[dict[str, Any]] | None = None,
     ) -> Dict[str, Any]:
         """Seed-search phase: return a flat entity list for the filter modal."""
         from back.objects.digitaltwin.explorer.GraphFilter import GraphFilter
@@ -740,6 +741,7 @@ class DigitalTwin:
             match_type,
             value,
             max_preview=max_preview,
+            ontology_classes=ontology_classes,
         )
 
     @staticmethod
