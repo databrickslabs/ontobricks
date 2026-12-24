@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional
 from back.core.logging import get_logger
 from agents.llm_utils import call_llm_with_retry
 from agents.tracing import trace_llm
+from shared.llm_content import join_content_blocks
 from shared.llm_fallback import apply_banned_llm_params, post_llm_request
 from shared.llm_target import build_llm_request
 
@@ -168,13 +169,7 @@ def extract_message_content(llm_response: dict) -> str:
     """Extract text content from an OpenAI-style or predictions-style LLM response."""
     choices = llm_response.get("choices", [])
     if choices:
-        content = choices[0].get("message", {}).get("content") or ""
-        # Claude endpoints return content as a list of blocks, not a string
-        if isinstance(content, list):
-            content = "".join(
-                b if isinstance(b, str) else b.get("text", "") for b in content
-            )
-        return content
+        return join_content_blocks(choices[0].get("message", {}).get("content"))
     preds = llm_response.get("predictions", [])
     if preds:
         return preds[0] if isinstance(preds[0], str) else str(preds[0])

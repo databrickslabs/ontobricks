@@ -16,6 +16,7 @@ import requests
 from back.core.logging import get_logger
 from back.core.helpers.SQLHelpers import SQLHelpers
 from back.core.errors import OntoBricksError, ValidationError, InfrastructureError
+from shared.llm_content import join_content_blocks
 from shared.llm_fallback import post_llm_request
 from shared.llm_target import build_llm_request
 
@@ -352,7 +353,9 @@ class SQLWizardService:
 
             # Extract content from response
             if "choices" in result:
-                content = result["choices"][0].get("message", {}).get("content", "")
+                content = join_content_blocks(
+                    result["choices"][0].get("message", {}).get("content")
+                )
                 logger.debug(
                     "[SQLWizard] call_llm_endpoint: extracted from choices — %d chars",
                     len(content),
