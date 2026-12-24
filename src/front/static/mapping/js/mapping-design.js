@@ -4095,34 +4095,13 @@ async function autoExcludeAll() {
 }
 
 /**
- * POST a bulk exclude, then stamp local state so the next render reads the
- * right flags without waiting for a reload. Shared by Auto-Exclude and
- * Exclude unmapped.
+ * Apply a bulk exclude through the shared checked POST, then refresh.
+ * Shared by Auto-Exclude and Exclude unmapped.
  */
 async function applyBulkExclude(entityUris, relationshipUris, doneLabel, failLabel) {
     try {
-        const requests = [];
-        if (entityUris.length > 0) {
-            requests.push(fetch('/mapping/exclude', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ uris: entityUris, excluded: true, item_type: 'entity' }),
-                credentials: 'same-origin'
-            }));
-        }
-        if (relationshipUris.length > 0) {
-            requests.push(fetch('/mapping/exclude', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ uris: relationshipUris, excluded: true, item_type: 'relationship' }),
-                credentials: 'same-origin'
-            }));
-        }
-
-        await Promise.all(requests);
-
-        // Stamp local state so the graph refresh reads the right flags immediately.
-        markExcludedLocally(entityUris, relationshipUris);
+        // Checks each response and stamps local state only on success.
+        await postBulkExclude(entityUris, relationshipUris);
 
         const total = entityUris.length + relationshipUris.length;
         showNotification(`${doneLabel} ${total} item(s)`, 'success', 2500);

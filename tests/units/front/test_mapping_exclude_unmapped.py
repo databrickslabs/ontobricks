@@ -6,8 +6,10 @@ unmapped. Excluding them one at a time is the only route today.
 
 The selection rule lives in one shared, pure helper
 (``computeUnmappedExcludeTargets`` in ``mapping-core.js``) so the Manual pane
-and Mapping Studio cannot drift. These tests run it under node; the two
-surfaces are checked as text contracts.
+and Mapping Studio cannot drift; the POST-and-stamp lives in one shared
+checked helper (``postBulkExclude``) so a failed request is never reported
+as success. These tests run both under node; the two surfaces are checked
+as text contracts.
 """
 
 import json
@@ -45,6 +47,19 @@ console.warn = () => {};
 """
 
 
+def _run_core(body: str):
+    """Load mapping-core.js under node and run an async body against it."""
+    loads = f"load({json.dumps(str(CORE_JS))});"
+    script = (
+        f"{_PRELUDE}\n{loads}\n(async () => {{\n{body}\n}})()"
+        ".catch(e => { process.stderr.write(String(e && e.stack || e));"
+        " process.exit(1); });"
+    )
+    completed = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
+
+
 def _targets(classes, properties, entity_mappings):
     """Run computeUnmappedExcludeTargets under node and return its result."""
     body = f"""
@@ -55,15 +70,7 @@ def _targets(classes, properties, entity_mappings):
     );
     process.stdout.write(JSON.stringify(out));
     """
-    loads = f"load({json.dumps(str(CORE_JS))});"
-    script = (
-        f"{_PRELUDE}\n{loads}\n(async () => {{\n{body}\n}})()"
-        ".catch(e => { process.stderr.write(String(e && e.stack || e));"
-        " process.exit(1); });"
-    )
-    completed = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
-    assert completed.returncode == 0, completed.stderr
-    return json.loads(completed.stdout)
+    return _run_core(body)
 
 
 def _cls(uri, name, **extra):
@@ -200,6 +207,95 @@ class TestComputeUnmappedExcludeTargets:
         assert _targets([], [], []) == {"entityUris": [], "relationshipUris": []}
 
 
+# fetch resolves on HTTP errors, so postBulkExclude must check each response
+# before stamping local state (PR #383 review: a 403 from the edit lock or a
+# non-DRAFT version used to surface as "Excluded N item(s)").
+_OK_RESPONSE = "() => ({ ok: true, status: 200, json: async () => ({ success: true }) })"
+
+
+def _post_bulk_exclude(fetch_js, entity_uris, relationship_uris):
+    """Run postBulkExclude under node with a scripted fetch; report outcome."""
+    body = f"""
+    MappingState.config = {{}};
+    MappingState.loadedOntology = null;
+    const sent = [];
+    global.fetch = async (url, opts) => {{
+        sent.push(JSON.parse(opts.body));
+        return ({fetch_js})(opts);
+    }};
+    const out = {{ error: null }};
+    try {{
+        await postBulkExclude({json.dumps(entity_uris)}, {json.dumps(relationship_uris)});
+    }} catch (e) {{
+        out.error = String((e && e.message) || e);
+    }}
+    out.sent = sent;
+    out.config = MappingState.config;
+    process.stdout.write(JSON.stringify(out));
+    """
+    return _run_core(body)
+
+
+@needs_node
+class TestPostBulkExclude:
+    def test_success_posts_both_item_types_and_stamps_local_state(self):
+        out = _post_bulk_exclude(_OK_RESPONSE, ["#A"], ["#p1"])
+        assert out["error"] is None
+        assert out["sent"] == [
+            {"uris": ["#A"], "excluded": True, "item_type": "entity"},
+            {"uris": ["#p1"], "excluded": True, "item_type": "relationship"},
+        ]
+        assert out["config"]["entities"] == [{"ontology_class": "#A", "excluded": True}]
+        assert out["config"]["relationships"] == [{"property": "#p1", "excluded": True}]
+
+    def test_a_403_surfaces_the_server_message_and_stamps_nothing(self):
+        fetch = (
+            "() => ({ ok: false, status: 403, "
+            "json: async () => ({ success: false, "
+            "message: 'Domain is locked by another editor' }) })"
+        )
+        out = _post_bulk_exclude(fetch, ["#A"], ["#p1"])
+        assert out["error"] == "Domain is locked by another editor"
+        assert out["config"] == {}
+
+    def test_an_ok_response_with_success_false_is_still_a_failure(self):
+        fetch = (
+            "() => ({ ok: true, status: 200, "
+            "json: async () => ({ success: false, message: 'Version is not DRAFT' }) })"
+        )
+        out = _post_bulk_exclude(fetch, ["#A"], [])
+        assert out["error"] == "Version is not DRAFT"
+        assert out["config"] == {}
+
+    def test_a_non_json_error_body_falls_back_to_the_status(self):
+        fetch = (
+            "() => ({ ok: false, status: 500, "
+            "json: async () => { throw new Error('not json'); } })"
+        )
+        out = _post_bulk_exclude(fetch, ["#A"], [])
+        assert out["error"] == "Request failed (500)"
+        assert out["config"] == {}
+
+    def test_a_partial_failure_stamps_nothing(self):
+        # The entity POST succeeds but the relationship POST 403s; stamping
+        # only the saved half would still grey out terms the server kept.
+        fetch = (
+            "(opts) => JSON.parse(opts.body).item_type === 'entity' "
+            "? { ok: true, status: 200, json: async () => ({ success: true }) } "
+            ": { ok: false, status: 403, "
+            "json: async () => ({ success: false, message: 'locked' }) }"
+        )
+        out = _post_bulk_exclude(fetch, ["#A"], ["#p1"])
+        assert out["error"] == "locked"
+        assert out["config"] == {}
+
+    def test_a_network_error_propagates_and_stamps_nothing(self):
+        fetch = "() => { throw new Error('network down'); }"
+        out = _post_bulk_exclude(fetch, ["#A"], [])
+        assert out["error"] == "network down"
+        assert out["config"] == {}
+
+
 class TestStudioSurface:
     def test_studio_exposes_exclude_unmapped_next_to_auto_exclude(self):
         html = VISUAL_HTML.read_text(encoding="utf-8")
@@ -214,14 +310,23 @@ class TestStudioSurface:
         assert "showConfirmDialog({" in action
         assert action.index("showConfirmDialog") < action.index("applyBulkExclude(")
 
-    def test_bulk_exclude_posts_to_the_existing_bulk_endpoint(self):
+    def test_bulk_exclude_posts_through_the_shared_checked_helper(self):
         js = DESIGN_JS.read_text(encoding="utf-8")
         helper = js[js.index("async function applyBulkExclude(") :]
         helper = helper[: helper.index("async function excludeUnmappedAll()")]
-        assert helper.count("fetch('/mapping/exclude'") == 2
-        assert "item_type: 'entity'" in helper
-        assert "item_type: 'relationship'" in helper
-        assert "markExcludedLocally(entityUris, relationshipUris)" in helper
+        assert "await postBulkExclude(entityUris, relationshipUris)" in helper
+        core = CORE_JS.read_text(encoding="utf-8")
+        start = core.index("async function postBulkExclude(")
+        shared = core[start : core.index("\n/**", start)]
+        assert shared.count("fetch('/mapping/exclude'") == 1
+        assert "post(entityUris, 'entity')" in shared
+        assert "post(relationshipUris, 'relationship')" in shared
+        assert "!resp.ok || body.success === false" in shared
+        assert "body.message" in shared
+        # Local stamping happens only after every response was checked.
+        assert shared.index("await Promise.all(requests)") < shared.index(
+            "markExcludedLocally(entityUris, relationshipUris)"
+        )
 
 
 class TestManualSurface:
@@ -232,14 +337,12 @@ class TestManualSurface:
         assert "status === 'not-assigned'" in render
         assert 'id="manualExcludeUnmapped"' in render
 
-    def test_manual_action_confirms_then_posts_both_item_types(self):
+    def test_manual_action_confirms_then_posts_through_the_shared_helper(self):
         js = MANUAL_JS.read_text(encoding="utf-8")
         action = js[js.index("excludeUnmapped: async function()") :]
         action = action[: action.index("toggleNode: function(")]
         assert "showConfirmDialog({" in action
-        assert action.index("showConfirmDialog") < action.index("fetch('/mapping/exclude'")
-        assert action.count("postExclude(") == 2
-        assert "markExcludedLocally(entityUris, relationshipUris)" in action
+        assert action.index("showConfirmDialog") < action.index("await postBulkExclude(")
         assert "this.refresh()" in action
 
     def test_manual_tree_reuses_the_shared_selection_rule(self):

@@ -260,6 +260,39 @@ function markExcludedLocally(entityUris, relationshipUris) {
 }
 
 /**
+ * POST a bulk exclusion and stamp local state only once the server saved it.
+ *
+ * fetch resolves on HTTP errors, so each response is checked (ok + success)
+ * before markExcludedLocally: /mapping/exclude can answer 403 when another
+ * user holds the edit lock or the version is not DRAFT, and a success toast
+ * over an unsaved exclusion would grey out a tree that never changed.
+ * Shared by Mapping Studio (Auto-Exclude, Exclude unmapped) and the Manual
+ * pane so the check lives in one place.
+ *
+ * @param {Array} entityUris       Class URIs to exclude
+ * @param {Array} relationshipUris Property URIs to exclude
+ */
+async function postBulkExclude(entityUris, relationshipUris) {
+    const post = async (uris, itemType) => {
+        const resp = await fetch('/mapping/exclude', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uris, excluded: true, item_type: itemType }),
+            credentials: 'same-origin'
+        });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok || body.success === false) {
+            throw new Error(body.message || `Request failed (${resp.status})`);
+        }
+    };
+    const requests = [];
+    if (entityUris.length > 0) requests.push(post(entityUris, 'entity'));
+    if (relationshipUris.length > 0) requests.push(post(relationshipUris, 'relationship'));
+    await Promise.all(requests);
+    markExcludedLocally(entityUris, relationshipUris);
+}
+
+/**
  * Unmap one entity/relationship from a mapping list, keeping its exclusions.
  *
  * `excluded` (hidden/grey) and `excluded_attributes` live on the very same

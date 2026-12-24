@@ -398,22 +398,9 @@ window.ManualModule = {
         });
         if (!confirmed) return;
 
-        const postExclude = (uris, itemType) => fetch('/mapping/exclude', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uris, excluded: true, item_type: itemType }),
-            credentials: 'same-origin'
-        });
-
         try {
-            const requests = [];
-            if (entityUris.length > 0) requests.push(postExclude(entityUris, 'entity'));
-            if (relationshipUris.length > 0) {
-                requests.push(postExclude(relationshipUris, 'relationship'));
-            }
-            await Promise.all(requests);
-
-            markExcludedLocally(entityUris, relationshipUris);
+            // Checks each response and stamps local state only on success.
+            await postBulkExclude(entityUris, relationshipUris);
 
             const total = entityUris.length + relationshipUris.length;
             showNotification(`Excluded ${total} item(s)`, 'success', 2500);
