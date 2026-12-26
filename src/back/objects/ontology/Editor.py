@@ -584,6 +584,12 @@ class Editor:
             "mapping_removed": len(rel_mappings) < original_mapping_len,
         }
 
+    @staticmethod
+    def _name_taken(items: List[Dict[str, Any]], name: str) -> bool:
+        """Names compare case-insensitively, as the Studio checks them."""
+        wanted = str(name or "").casefold()
+        return bool(wanted) and any(str(i.get("name") or "").casefold() == wanted for i in items)
+
     def add_class(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Build a class from *data*, append if unique URI and name, clear cache and save."""
         s = self._domain
@@ -591,7 +597,7 @@ class Editor:
         new_class = ClassModel.build_class_from_data(data)
         if any(c.get("uri") == new_class["uri"] for c in classes):
             raise ValidationError("Class with this URI already exists")
-        if any(c.get("name") == new_class["name"] for c in classes):
+        if self._name_taken(classes, new_class["name"]):
             raise ValidationError("Class with this name already exists")
         classes.append(new_class)
         s.ontology["classes"] = classes
@@ -614,7 +620,7 @@ class Editor:
             if cls.get("uri") == class_uri:
                 ReferenceClass.refuse_edit(cls)
                 if new_name and new_name != cls.get("name"):
-                    if any(c.get("name") == new_name for j, c in enumerate(classes) if j != i):
+                    if self._name_taken(classes[:i] + classes[i + 1:], new_name):
                         raise ValidationError("Class with this name already exists")
                 old_cls = dict(cls)
                 classes[i] = ClassModel.build_class_from_data(data, cls)
@@ -643,7 +649,7 @@ class Editor:
         new_property = ClassModel.build_property_from_data(data)
         if any(p.get("uri") == new_property["uri"] for p in properties):
             raise ValidationError("Property with this URI already exists")
-        if any(p.get("name") == new_property["name"] for p in properties):
+        if self._name_taken(properties, new_property["name"]):
             raise ValidationError("Property with this name already exists")
         properties.append(new_property)
         s.ontology["properties"] = properties
@@ -666,7 +672,7 @@ class Editor:
         for i, prop in enumerate(properties):
             if prop.get("uri") == property_uri:
                 if new_name and new_name != prop.get("name"):
-                    if any(p.get("name") == new_name for j, p in enumerate(properties) if j != i):
+                    if self._name_taken(properties[:i] + properties[i + 1:], new_name):
                         raise ValidationError("Property with this name already exists")
                 old_prop = dict(prop)
                 properties[i] = ClassModel.build_property_from_data(data, prop)

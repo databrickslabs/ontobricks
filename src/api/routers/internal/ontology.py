@@ -99,6 +99,8 @@ async def load_ontology(session_mgr: SessionManager = Depends(get_session_manage
             "description": domain.ontology.get("description", ""),
             "classes": classes,
             "properties": properties,
+            # Read-only: lets the Studio term picker show and match prefix:localName.
+            "prefixes": (domain.ontology.get("rdf_extras") or {}).get("prefixes", {}),
         },
     }
 

@@ -1,7 +1,8 @@
 /**
  * OntoBricks - ontology-entity-import.js
  * Studio "Add Entity": create an entity from scratch, after checking that its name is
- * free here and in the other registry contexts; or reuse an entity of another context,
+ * free here and in the other registry contexts; reuse a class already in this ontology
+ * through OntologyTermPicker (its IRI is kept); or reuse an entity of another context,
  * as a copy or a virtual link (with its relationships). The backend owns the import
  * rules; the helpers below mirror them for the live preview only.
  */
@@ -84,9 +85,11 @@
     const state = {
         domain: '', version: '', catalog: null, selected: new Set(), renames: {}, mode: {},
         onSave: null, matches: [], lookupSeq: 0, checkedName: '', checking: false,
+        term: null, reuse: null, parent: null,
     };
     const $ = id => document.getElementById(id);
     let lookupTimer = null;
+    let termPicker = null;
 
     function counted(n, singular, plural) {
         return `${n} ${n === 1 ? singular : plural}`;
@@ -270,6 +273,96 @@
         }
     }
 
+    // ------------------------------------------------------------------
+    // Existing term (OntologyTermPicker)
+    // ------------------------------------------------------------------
+
+    function termActions(verdict) {
+        const buttons = verdict === 'existing'
+            ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-term-action="open">Open entity</button>
+               <button type="button" class="btn btn-sm btn-outline-secondary" data-term-action="parent">Use as parent class</button>`
+            : '';
+        return `<div class="mt-2 d-flex gap-2 flex-wrap">${buttons}
+            <button type="button" class="btn btn-sm btn-link" data-term-action="clear">Clear</button></div>`;
+    }
+
+    function renderTermSelection() {
+        const box = $('entityTermSelected');
+        const entry = state.term;
+        box.classList.remove('alert-info', 'alert-warning');
+        box.classList.toggle('d-none', !entry);
+        if (!entry) {
+            box.innerHTML = '';
+            return;
+        }
+        const verdict = OntologyTermPicker.classReuse(entry, OntologyState.config);
+        const label = `<strong>${escapeHtml(entry.label)}</strong>`;
+        const localName = `<strong>${escapeHtml(entry.localName)}</strong>`;
+        const iri = `<code class="d-block small text-break mt-1">${escapeHtml(entry.iri)}</code>`;
+        const messages = {
+            existing: `${label} is already an entity in this ontology. Open it, or use it as the parent class of the new entity.`,
+            create: `${label} is referenced by ${escapeHtml(entry.referencedBy.join(', '))} but is not an entity yet. `
+                + `It will be created with its original IRI. Keep the name ${localName} to keep this IRI.`,
+            'name-taken': `A local entity is already named ${localName}, so ${label} cannot be created with its original IRI.`,
+        };
+        box.classList.add(verdict === 'name-taken' ? 'alert-warning' : 'alert-info');
+        box.innerHTML = `<div class="small">${messages[verdict]}</div>${iri}${termActions(verdict)}`;
+    }
+
+    function renderParent() {
+        const box = $('entityCreateParent');
+        const parent = state.parent;
+        box.classList.toggle('d-none', !parent);
+        box.innerHTML = parent
+            ? `Parent class: <strong>${escapeHtml(parent.name)}</strong>
+               <code class="text-break">${escapeHtml(parent.iri)}</code>
+               <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" data-clear-parent>Remove</button>`
+            : '';
+    }
+
+    function onTermSelected(entry) {
+        state.term = entry;
+        state.reuse = OntologyTermPicker.classReuse(entry, OntologyState.config) === 'create' ? entry : null;
+        if (state.reuse) {
+            $('entityCreateName').value = entry.localName;
+            scheduleLookup();
+        }
+        renderTermSelection();
+    }
+
+    function clearTerm() {
+        state.term = null;
+        state.reuse = null;
+        if (termPicker) termPicker.clear();
+        renderTermSelection();
+    }
+
+    // The generator keeps a stored IRI only while the name equals its local name
+    // (OntologyGenerator._effective_uri): renaming drops the reuse.
+    function dropReuseIfRenamed() {
+        if (state.reuse && $('entityCreateName').value.trim() !== state.reuse.localName) clearTerm();
+    }
+
+    function onTermAction(action) {
+        const entry = state.term;
+        if (!entry) return;
+        if (action === 'clear') {
+            clearTerm();
+        } else if (action === 'parent') {
+            state.parent = entry;
+            clearTerm();
+            renderParent();
+            $('entityCreateName').focus();
+        } else if (action === 'open') {
+            const idx = OntologyState.config.classes.indexOf(entry.item);
+            if (idx < 0) return;
+            closeModal();
+            if (typeof openEntityPanelForEdit === 'function') {
+                openEntityPanelForEdit(idx, { onSave: state.onSave || (() => initOntologyMap()) });
+            }
+        }
+    }
+
     function closeModal() {
         bootstrap.Modal.getOrCreateInstance($('entityImportModal')).hide();
     }
@@ -300,6 +393,9 @@
                 emoji: '📦',
                 dataProperties: [],
             };
+            const reused = state.reuse && state.reuse.localName === name ? state.reuse : null;
+            if (reused) classData.uri = reused.iri;
+            if (state.parent) classData.parent = state.parent.name;
             OntologyState.config.classes.push(classData);
             const newIdx = OntologyState.config.classes.length - 1;
             await window.saveConfigToSession();
@@ -311,7 +407,7 @@
                 initOntologyMap();
             }
             closeModal();
-            showNotification(`Entity "${name}" created`, 'success', 2000);
+            showNotification(reused ? `Entity "${name}" created with IRI ${reused.iri}` : `Entity "${name}" created`, 'success', 2000);
             if (typeof openEntityPanelForEdit === 'function') {
                 openEntityPanelForEdit(newIdx, { onSave: state.onSave || (() => initOntologyMap()) });
             }
@@ -613,6 +709,10 @@
         state.matches = [];
         state.checkedName = '';
         state.checking = false;
+        Object.assign(state, { term: null, reuse: null, parent: null });
+        if (termPicker) termPicker.clear();
+        renderTermSelection();
+        renderParent();
         $('entityCreateName').value = '';
         $('entityImportSearch').value = '';
         $('entityImportBody').classList.add('d-none');
@@ -634,7 +734,22 @@
             b.addEventListener('click', () => setAddTab(b.dataset.addTab));
         });
 
-        $('entityCreateName').addEventListener('input', scheduleLookup);
+        $('entityCreateName').addEventListener('input', () => {
+            dropReuseIfRenamed();
+            scheduleLookup();
+        });
+        if (window.OntologyTermPicker) {
+            termPicker = OntologyTermPicker.attach($('entityTermSearch'), { kinds: ['class'], onSelect: onTermSelected });
+        }
+        $('entityTermSelected').addEventListener('click', e => {
+            const btn = e.target.closest('[data-term-action]');
+            if (btn) onTermAction(btn.dataset.termAction);
+        });
+        $('entityCreateParent').addEventListener('click', e => {
+            if (!e.target.closest('[data-clear-parent]')) return;
+            state.parent = null;
+            renderParent();
+        });
         $('entityCreateName').addEventListener('keydown', e => {
             if (e.key === 'Enter') {
                 e.preventDefault();
