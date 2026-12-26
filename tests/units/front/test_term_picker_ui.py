@@ -292,6 +292,22 @@ def _dom(body):
     return _node(script)
 
 
+@needs_node
+def test_extract_reads_crlf_sources(tmp_path):
+    """Windows checkouts can have CRLF files; Linux CI only ever sees LF ones."""
+    source = tmp_path / "crlf.js"
+    source.write_bytes(
+        b"async function first() {\r\n    return 1;\r\n}\r\n\r\n"
+        b"function second() {\r\n    return 2;\r\n}\r\n"
+    )
+    path = json.dumps(str(source))
+    got = _dom(f"return ['first', 'second'].map(n => extract({path}, n));")
+    assert got == [
+        "async function first() {\n    return 1;\n}",
+        "function second() {\n    return 2;\n}",
+    ]
+
+
 _ENTITY_SETUP = f"""
 eval(fs.readFileSync({json.dumps(str(ENTITY_JS))}, 'utf8'));
 ready.forEach(fn => fn());
