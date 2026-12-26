@@ -39,6 +39,9 @@
         <button class="btn btn-sm btn-outline-secondary" id="mappingAutoExclude" title="Auto-exclude: orphan entities and entities connected only by inheritance (no object-property relationships)" onclick="autoExcludeAll()">
             <i class="bi bi-magic me-1"></i> Auto-Exclude
         </button>
+        <button class="btn btn-sm btn-outline-secondary" id="mappingExcludeUnmapped" title="Exclude every class without a mapping SQL, plus the object properties that reference them" onclick="excludeUnmappedAll()">
+            <i class="bi bi-dash-circle me-1"></i> Exclude unmapped
+        </button>
         <button class="btn btn-sm btn-outline-secondary" id="mappingIncludeExcluded" title="Include all excluded entities and relationships" onclick="includeAllExcluded()">
             <i class="bi bi-eye me-1"></i> Include excluded
         </button>
