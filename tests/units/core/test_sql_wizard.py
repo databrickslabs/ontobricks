@@ -9,9 +9,11 @@ Tests cover:
 - Full generation pipeline
 """
 
+import copy
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
+import requests
 
 from back.core.errors import InfrastructureError
 from back.core.sqlwizard import SchemaContext, SQLWizardService
@@ -100,6 +102,110 @@ class TestLlmTransport:
         assert url.endswith("/ai-gateway/mlflow/v1/chat/completions")
         assert payload["model"] == "main.ai.mine"
         assert result == "SELECT 1"
+
+    @patch("requests.post")
+    def test_call_llm_endpoint_drops_a_rejected_temperature(self, mock_post):
+        """Claude 5.x refuses `temperature` with a 400 (#362).
+
+        SQL Wizard sends a hardcoded temperature and used to surface that 400
+        as an InfrastructureError; it now shares the agent engines' fallback.
+        """
+        client = Mock()
+        client.host = "https://test.databricks.com"
+        client.has_valid_auth.return_value = True
+        client.get_auth_headers.return_value = {"Authorization": "Bearer t"}
+
+        rejection = MagicMock()
+        rejection.status_code = 400
+        rejection.content = b"{}"
+        rejection.text = (
+            "Model eu.anthropic.claude-opus-5-5 does not support the "
+            "temperature parameter."
+        )
+        rejection.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            response=rejection
+        )
+
+        success = MagicMock()
+        success.status_code = 200
+        success.content = b"{}"
+        success.text = "{}"
+        success.raise_for_status.return_value = None
+        success.json.return_value = {"choices": [{"message": {"content": "SELECT 1"}}]}
+
+        # The payload dict is mutated in place between attempts, so snapshot
+        # each one rather than reading them back from call_args_list.
+        seen_payloads = []
+
+        def _post(*_args, **kwargs):
+            seen_payloads.append(copy.deepcopy(kwargs["json"]))
+            return rejection if len(seen_payloads) == 1 else success
+
+        mock_post.side_effect = _post
+        wizard = SQLWizardService(client)
+
+        result = wizard.call_llm_endpoint(
+            "sqlwiz-claude5-ep", {"system": "s", "user": "u"}
+        )
+
+        assert result == "SELECT 1"
+        assert len(seen_payloads) == 2
+        assert "temperature" in seen_payloads[0]
+        assert "temperature" not in seen_payloads[1]
+
+    @patch("requests.post")
+    def test_call_llm_endpoint_joins_list_content_after_a_rejected_temperature(
+        self, mock_post
+    ):
+        """The full Claude 5.x path (#362): the temperature 400 is retried,
+        then the successful response carries content as a list of blocks.
+
+        Returning that list unchanged used to blow up in extract_sql's
+        `.strip()`; the shared block joiner must turn it into text first.
+        """
+        client = Mock()
+        client.host = "https://test.databricks.com"
+        client.has_valid_auth.return_value = True
+        client.get_auth_headers.return_value = {"Authorization": "Bearer t"}
+
+        rejection = MagicMock()
+        rejection.status_code = 400
+        rejection.content = b"{}"
+        rejection.text = (
+            "Model eu.anthropic.claude-opus-5-5 does not support the "
+            "temperature parameter."
+        )
+        rejection.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            response=rejection
+        )
+
+        success = MagicMock()
+        success.status_code = 200
+        success.content = b"{}"
+        success.text = "{}"
+        success.raise_for_status.return_value = None
+        success.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": [
+                            {"type": "reasoning", "reasoning": "thinking..."},
+                            {"type": "text", "text": "SELECT 1"},
+                        ]
+                    }
+                }
+            ]
+        }
+
+        mock_post.side_effect = [rejection, success]
+        wizard = SQLWizardService(client)
+
+        result = wizard.call_llm_endpoint(
+            "sqlwiz-claude5-blocks-ep", {"system": "s", "user": "u"}
+        )
+
+        assert result == "SELECT 1"
+        assert wizard.extract_sql(result) == "SELECT 1"
 
 
 class TestPromptComposer:
