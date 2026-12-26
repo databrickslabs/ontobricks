@@ -36,6 +36,7 @@ def gcs(monkeypatch):
         "set_graph_query_timeout_s",
         "set_graph_chat_result_cap",
         "set_data_assets_import_limit",
+        "set_explorer_per_type_cap",
         "set_edit_lock_ttl_s",
         "set_analytics_job_enabled",
         "set_use_cloud_fetch",
@@ -80,6 +81,7 @@ _ADMIN_WRITES = [
     ("save_registry_cache_ttl_result", (60,), "set_registry_cache_ttl"),
     ("save_graph_limits_result", (30, 500), "set_graph_query_timeout_s"),
     ("save_data_assets_import_limit_result", (40,), "set_data_assets_import_limit"),
+    ("save_explorer_per_type_cap_result", (20,), "set_explorer_per_type_cap"),
     ("save_edit_lock_ttl_result", (900,), "set_edit_lock_ttl_s"),
     ("save_analytics_job_enabled_result", (True,), "set_analytics_job_enabled"),
     ("save_use_cloud_fetch_result", (True,), "set_use_cloud_fetch"),
@@ -435,6 +437,23 @@ class TestDataAssetsImportLimit:
         svc.load = MagicMock(return_value=GlobalConfigService._empty())
         assert svc.get_data_assets_import_limit("h", "t", CFG) == 40
 
+
+class TestExplorerPerTypeCap:
+    def test_save_returns_the_stored_value(self, gcs, local_mode):
+        gcs.get_explorer_per_type_cap.return_value = 50
+        result = WorkspaceUiSettings.save_explorer_per_type_cap_result(
+            50, "", "", MagicMock(), MagicMock()
+        )
+        gcs.set_explorer_per_type_cap.assert_called_once_with("h", "t", CFG, 50)
+        assert result == {"success": True, "explorer_per_type_cap": 50}
+
+    @pytest.mark.parametrize("stored,expected", [("", 20), ("bad", 20), (0, 0), (5000, 1000)])
+    def test_global_config_defaults_to_20_and_clamps(self, stored, expected):
+        from back.objects.session.GlobalConfigService import GlobalConfigService
+
+        svc = GlobalConfigService()
+        svc.get = MagicMock(return_value=stored)
+        assert svc.get_explorer_per_type_cap("h", "t", CFG) == expected
 
 # ---------------------------------------------------------------------------
 # Edit-lock TTL

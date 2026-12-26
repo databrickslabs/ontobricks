@@ -395,6 +395,34 @@ class WorkspaceUiSettings:
         )
 
     @staticmethod
+    def get_explorer_per_type_cap_result(
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Return the default Explorer per-type cap (0 = no cap)."""
+        _, host, token, registry_cfg = SettingsService._resolve_context(session_mgr, settings)
+        cap = _ss.global_config_service.get_explorer_per_type_cap(host, token, registry_cfg)
+        return {"success": True, "explorer_per_type_cap": cap}
+
+    @staticmethod
+    def save_explorer_per_type_cap_result(
+        cap: int,
+        email: str,
+        user_token: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Persist the Explorer per-type cap default (admin only)."""
+        SettingsService.require_admin_error(email, user_token, session_mgr, settings)
+        _, host, token, registry_cfg = SettingsService._resolve_context(session_mgr, settings)
+        ok, msg = _ss.global_config_service.set_explorer_per_type_cap(
+            host, token, registry_cfg, int(cap)
+        )
+        if not ok:
+            raise InfrastructureError("Failed to save the Explorer per-type cap", detail=msg)
+        return WorkspaceUiSettings.get_explorer_per_type_cap_result(session_mgr, settings)
+
+    @staticmethod
     def get_edit_lock_ttl_result(
         session_mgr: SessionManager,
         settings: Settings,

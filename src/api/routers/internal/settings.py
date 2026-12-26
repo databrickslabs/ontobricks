@@ -1013,6 +1013,37 @@ async def save_data_assets_import_limit(
     )
 
 
+@router.get("/explorer-per-type-cap")
+async def get_explorer_per_type_cap(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Get the default Explorer per-type cap (0 = no cap)."""
+    return await run_blocking(
+        WorkspaceUiSettings.get_explorer_per_type_cap_result, session_mgr, settings
+    )
+
+
+@router.post("/save-explorer-per-type-cap")
+async def save_explorer_per_type_cap(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Save the default Explorer per-type cap (admin only, stored globally). Default 20."""
+    data = await request.json()
+    try:
+        cap = int(data.get("explorer_per_type_cap", 20))
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("explorer_per_type_cap must be an integer") from exc
+    email, _display_name, user_token, _user_role, _user_domain_role = _settings_request_identity(
+        request
+    )
+    return WorkspaceUiSettings.save_explorer_per_type_cap_result(
+        cap, email, user_token, session_mgr, settings
+    )
+
+
 @router.get("/edit-lock-ttl")
 async def get_edit_lock_ttl(
     session_mgr: SessionManager = Depends(get_session_manager),

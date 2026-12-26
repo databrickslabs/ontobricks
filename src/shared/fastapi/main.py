@@ -195,6 +195,7 @@ _VIEWER_BLOCKED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 _VIEWER_READ_ONLY_POSTS = frozenset(
     {
         "/dtwin/sync/filter",
+        "/dtwin/sync/filter/expand-type",
         "/dtwin/assistant/chat",
         "/dtwin/assistant/chat/stream",
         "/dtwin/graphql/execute",
@@ -221,6 +222,8 @@ _PERM_ADMIN_ONLY_EXCEPTIONS = {
     "/settings/registry": {"GET"},
     "/settings/registry/domains": {"GET"},
     "/settings/registry/bridges": {"GET"},
+    # The Explorer seeds its per-type cap selector from the admin default.
+    "/settings/explorer-per-type-cap": {"GET"},
     # Graph DB engine *connection* config is global; non-admins need read access
     # so the Settings UI (and tab refresh) match persisted state. Writes remain
     # POST + admin-only. The backend *selection* moved per-domain.

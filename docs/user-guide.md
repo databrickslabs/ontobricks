@@ -1245,6 +1245,14 @@ select seed entities and returns after you choose **Explore selected**.
 - **Pan**: Click and drag background
 - **Fit to View**: Click the fullscreen button to fit all entities in view
 
+**Grouping by type.** After **Explore selected**, neighbours that share a
+type and a relationship fold into one `Type (N)` node, where `N` is the true
+count in the graph. Click it to expand; **Show more** in Details loads the
+next batch and **Collapse** (or a double-click on a member) folds it back.
+**Per type**, next to **Max entities**, sets how many load per group
+(default from **Settings → Global → Explorer entities per type**).
+**View → Show all instances** draws every entity instead.
+
 **Graph source.** The **Graph** dropdown in the Explorer header switches
 the targeted view. A **ready** simulation is the live inferred knowledge
 graph **UNION** the sandbox after-picture: simulated predicates overlay

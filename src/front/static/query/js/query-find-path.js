@@ -30,7 +30,7 @@ var ExplorerFindPath = (function () {
     }
 
     function _isInstanceNode(attrs) {
-        return !!(attrs && !attrs._isGroup && !attrs._isClusterNode);
+        return !!(attrs && !attrs._isGroup && !attrs._isClusterNode && !attrs._isTypeGroup);
     }
 
     function resolveDisplayedNodeId(graph, id) {

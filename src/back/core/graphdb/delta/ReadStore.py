@@ -18,7 +18,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from back.core.graphdb.adjacency import entity_cap_ctes, expand_and_fetch_sql
+from back.core.graphdb.adjacency import (
+    entity_cap_ctes,
+    expand_and_fetch_sql,
+    expand_payload_from_rows,
+    inline_adjacency_sql,
+)
 from back.core.graphdb.constants import RDF_TYPE, RDFS_LABEL
 from back.core.graphdb.delta import _table_naming
 from back.core.graphdb.delta.OverviewStats import OverviewStats
@@ -419,6 +424,7 @@ class ReadStore:
         depth: int,
         max_entities: int,
         max_triples: int,
+        per_type_cap: int = 0,
     ) -> dict[str, Any]:
         """Expand and fetch a bounded Delta subgraph in one SQL statement."""
         if not selected_uris:
@@ -429,13 +435,18 @@ class ReadStore:
 
         relation = self._sql_relation(table_name)
         props = ""
-        if self.adjacency_ready(table_name):
-            adj_out, adj_in = self.adjacency_table_ids(table_name)
-            props = self._props_table_for_read(table_name)
+        adjacency = self.adjacency_ready(table_name)
+        if adjacency or per_type_cap:
+            if adjacency:
+                adj_out, adj_in = map(self._sql_relation, self.adjacency_table_ids(table_name))
+                props = self._props_table_for_read(table_name)
+            else:
+                # The per-type cap needs typed edges: read them from SPO CTEs.
+                adj_out, adj_in = "adj_out", "adj_in"
             sql = expand_and_fetch_sql(
                 flavor=self.sql_flavor(),
-                adj_out=self._sql_relation(adj_out),
-                adj_in=self._sql_relation(adj_in),
+                adj_out=adj_out,
+                adj_in=adj_in,
                 spo=relation,
                 props=self._sql_relation(props) if props else None,
                 selected_uris=selected_uris,
@@ -443,7 +454,10 @@ class ReadStore:
                 max_entities=max_entities,
                 max_triples=max_triples,
                 escape=self._sql_escape,
+                per_type_cap=per_type_cap,
             )
+            if not adjacency:
+                sql = inline_adjacency_sql(sql, relation, depth)
         else:
             seed_values = ", ".join(
                 f"('{self._sql_escape(uri)}')" for uri in dict.fromkeys(selected_uris)
@@ -475,6 +489,7 @@ class ReadStore:
                 max_entities=max_entities,
                 max_triples=max_triples,
                 escape=self._sql_escape,
+                per_type_cap=per_type_cap,
             )
             rows = execute_expand_with_props_fallback(
                 execute_query=self.execute_query,
@@ -484,25 +499,10 @@ class ReadStore:
             )
         else:
             rows = self.execute_query(sql) or []
-        discovered_count = (
-            int(rows[0].get("_ob_expanded_count") or 0)
-            if rows
-            else min(len(set(selected_uris)), max_entities)
+        return expand_payload_from_rows(
+            rows,
+            selected_uris=selected_uris,
+            max_entities=max_entities,
+            max_triples=max_triples,
+            per_type_cap=per_type_cap,
         )
-        triple_capped = len(rows) > max_triples
-        triples = [
-            {
-                "subject": row.get("subject", ""),
-                "predicate": row.get("predicate", ""),
-                "object": row.get("object", ""),
-            }
-            for row in rows[:max_triples]
-        ]
-        entity_capped = discovered_count > max_entities
-        return {
-            "results": triples,
-            "count": len(triples),
-            "expanded_count": min(discovered_count, max_entities),
-            "capped": entity_capped or triple_capped,
-            "timeout_capped": False,
-        }

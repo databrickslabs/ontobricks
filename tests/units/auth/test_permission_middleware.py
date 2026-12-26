@@ -345,6 +345,7 @@ class TestAdminOnlyPaths:
             ("/settings/delta-warehouse", "GET"),
             ("/settings/graph-engine-config", "GET"),
             ("/settings/graph-engine/lakebase-health", "GET"),
+            ("/settings/explorer-per-type-cap", "GET"),
         ],
     )
     def test_settings_read_only_exceptions_allow_non_admin(self, path, method):
@@ -456,6 +457,7 @@ class TestAdminOnlyPaths:
 # Exact POST paths a Viewer may use (must match _VIEWER_READ_ONLY_POSTS).
 _VIEWER_READ_ONLY_POST_PATHS = (
     "/dtwin/sync/filter",
+    "/dtwin/sync/filter/expand-type",
     "/dtwin/assistant/chat",
     "/dtwin/assistant/chat/stream",
     "/dtwin/graphql/execute",
