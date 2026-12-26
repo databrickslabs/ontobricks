@@ -272,7 +272,7 @@ const option = i => ({ target: { closest: () => ({ dataset: { termOption: String
 const action = name => ({ target: { closest: sel => sel === '[data-term-action]' ? { dataset: { termAction: name } } : null } });
 const $ = id => document.getElementById(id);
 function extract(path, name) {
-    const src = fs.readFileSync(path, 'utf8');
+    const src = fs.readFileSync(path, 'utf8').replace(/\\r\\n/g, '\\n');
     let start = src.indexOf(`function ${name}(`);
     if (src.slice(start - 6, start) === 'async ') start -= 6;
     return src.slice(start, src.indexOf('\\n}\\n', start) + 2);

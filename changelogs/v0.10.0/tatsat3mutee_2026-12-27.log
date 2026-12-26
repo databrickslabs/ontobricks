@@ -1,0 +1,25 @@
+## Make the term picker tests pass on Windows checkouts
+
+Context: Six tests in `test_term_picker_ui.py` failed on Windows when Git
+checks files out with CRLF line endings (`core.autocrlf=true`). The `extract`
+helper finds the end of a JavaScript function by searching for `\n}\n`. In a
+CRLF file that text is never found, so the function was cut to almost nothing
+and node raised `ReferenceError`. CI runs on Linux and did not show it.
+
+Changes:
+
+1. tests/units/front/test_term_picker_ui.py
+   `extract` converts CRLF to LF before it searches the source.
+
+Modified files:
+- tests/units/front/test_term_picker_ui.py
+
+Tests:
+- uv run --frozen pytest -q tests/units/front/test_term_picker_ui.py
+  → CRLF checkout: 24 passed, 6 failed before; 30 passed after
+  → LF checkout: 30 passed before and after
+- uv run --frozen pytest -q -m "not scenario" on Windows, run in parts
+  → 14599 passed, 337 skipped, 11 failed. The same 11 tests fail without this
+  change; none are in this file.
+  `test_routes.py::TestHealthRoutes::test_readiness_route_returns_checks` was
+  left out because it hangs on this machine, also without this change.
