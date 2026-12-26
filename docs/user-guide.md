@@ -1274,6 +1274,9 @@ and Chat. Programmatic callers use ``GET /api/v1/simulations`` then pass
 - **Filters**: Advanced filtering by entity type, field (label/URI), match type
   (starts with by default; contains, exact, ends with), with relationship depth
   control — rebuilds the graph with only matching triples
+- **Class names**: a search value equal to an entity type's name or label
+  (e.g. `Study` or `Clinical Study`, case-insensitive) also lists that type's
+  instances, even when their labels are only IDs such as `ABC-301`
 
 **Entity Details Panel (right):**
 When you click on an entity in the graph, the right panel shows:
