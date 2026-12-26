@@ -189,6 +189,7 @@ document.addEventListener('DOMContentLoaded', function () {
     loadEditLockTtl();
     loadGraphLimits();
     loadDataAssetsImportLimit();
+    loadExplorerPerTypeCap();
     loadAnalyticsJobEnabled();
     loadEvolutionEnabled();
     loadCommunitiesEnabled();
@@ -2810,6 +2811,21 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    async function loadExplorerPerTypeCap() {
+        const el = document.getElementById('explorerPerTypeCap');
+        if (!el) return;
+        try {
+            const resp = await fetch('/settings/explorer-per-type-cap', { credentials: 'same-origin' });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (data && data.success && typeof data.explorer_per_type_cap === 'number') {
+                el.value = String(data.explorer_per_type_cap);
+            }
+        } catch (e) {
+            console.log('Explorer per-type cap load failed', e);
+        }
+    }
+
     async function loadDeltaTripleStoreHealth(options) {
         const opts = options || {};
         const healthPanel = opts.healthPanel !== false;
@@ -5147,6 +5163,25 @@ document.addEventListener('DOMContentLoaded', function () {
                     importLimitInput.value = String(r.data_assets_import_limit);
                 }
             } catch (e) { errors.push('Data assets import limit: ' + e.message); }
+        }
+
+        const perTypeCapInput = document.getElementById('explorerPerTypeCap');
+        if (perTypeCapInput) {
+            const v = parseInt(perTypeCapInput.value, 10);
+            const cap = isNaN(v) ? 20 : Math.max(0, Math.min(1000, v));
+            try {
+                const resp = await fetch('/settings/save-explorer-per-type-cap', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ explorer_per_type_cap: cap })
+                });
+                const r = await resp.json();
+                if (!r.success) errors.push('Explorer entities per type: ' + (r.message || 'save failed'));
+                else if (typeof r.explorer_per_type_cap === 'number') {
+                    perTypeCapInput.value = String(r.explorer_per_type_cap);
+                }
+            } catch (e) { errors.push('Explorer entities per type: ' + e.message); }
         }
 
         // 3d. Save the Databricks graph-analytics job toggle. An explicit "off"

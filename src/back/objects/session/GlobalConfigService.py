@@ -28,6 +28,7 @@ from back.core.helpers import (
     normalize_ui_branding,
 )
 from back.core.query_limits import (
+    clamp_explorer_per_type_cap,
     get_graph_chat_result_cap as _effective_result_cap,
     get_graph_query_timeout_s as _effective_timeout_s,
     set_graph_chat_result_cap_override,
@@ -662,6 +663,17 @@ class GlobalConfigService:
         return self._save(
             host, token, registry_cfg, {"data_assets_import_limit": to_save}
         )
+
+    def get_explorer_per_type_cap(self, host: str, token: str, registry_cfg: Dict[str, str]) -> int:
+        """Return the default Explorer per-type cap (0 = no cap)."""
+        val = self.get(host, token, registry_cfg, "explorer_per_type_cap", "")
+        return clamp_explorer_per_type_cap(val)
+
+    def set_explorer_per_type_cap(
+        self, host: str, token: str, registry_cfg: Dict[str, str], cap: int
+    ) -> Tuple[bool, str]:
+        to_save = clamp_explorer_per_type_cap(cap)
+        return self._save(host, token, registry_cfg, {"explorer_per_type_cap": to_save})
 
     def get_edit_lock_ttl_s(
         self, host: str, token: str, registry_cfg: Dict[str, str]

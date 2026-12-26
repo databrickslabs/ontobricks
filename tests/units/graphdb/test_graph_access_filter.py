@@ -117,6 +117,82 @@ class TestPreview:
             GraphFilter.preview(store, "g", "", "any", "contains", "")
 
 
+class TestPreviewClassNameMatch:
+    """Issue #332: a term naming a class also returns that class's instances."""
+
+    CLASSES = [
+        {"uri": "http://ex/Study", "name": "Study", "label": "Clinical Study"},
+        {"uri": "http://ex/Person", "name": "Person", "label": "Person"},
+    ]
+
+    def _class_uris(self, field, value, classes=CLASSES, **kw):
+        store = _PreviewStore()
+        GraphFilter.preview(
+            store, "g", "", field, "contains", value, ontology_classes=classes, **kw
+        )
+        return store.calls[0][1]["class_uris"]
+
+    def test_free_text_search_passes_matched_class_iris(self):
+        assert self._class_uris("any", "clinical study") == ["http://ex/Study"]
+
+    @pytest.mark.parametrize("field", ["id", "label"])
+    def test_uri_jump_and_label_only_lookups_get_no_class_iris(self, field):
+        assert self._class_uris(field, "Study") == []
+
+    def test_term_without_class_match_passes_no_class_iris(self):
+        assert self._class_uris("any", "ABC-301") == []
+
+    def test_partial_class_name_passes_no_class_iris(self):
+        assert self._class_uris("any", "stud") == []
+
+    @pytest.mark.parametrize("classes", [None, [], [None, {"name": "Study"}]])
+    def test_absent_or_malformed_ontology_passes_no_class_iris(self, classes):
+        assert self._class_uris("any", "Study", classes=classes) == []
+
+    def test_type_only_search_passes_no_class_iris(self):
+        store = _PreviewStore()
+        GraphFilter.preview(
+            store, "g", "http://ex/Study", "any", "contains", "", ontology_classes=self.CLASSES
+        )
+        assert store.calls[0][1]["class_uris"] == []
+
+    def test_unmatched_search_forwards_the_same_arguments_as_before(self):
+        store = _PreviewStore()
+        GraphFilter.preview(store, "g", "T", "any", "starts", "zz", max_preview=3)
+        assert store.calls == [
+            (
+                "g",
+                {
+                    "entity_type": "T",
+                    "field": "any",
+                    "match_type": "starts",
+                    "value": "zz",
+                    "limit": 4,
+                    "class_uris": [],
+                },
+            )
+        ]
+
+    def test_merged_rows_keep_the_preview_cap(self):
+        rows = [
+            {"uri": f"http://x/{i}", "type": "http://ex/Study", "label": f"ABC-{i}"}
+            for i in range(4)
+        ]
+        out = GraphFilter.preview(
+            _PreviewStore(rows),
+            "g",
+            "",
+            "any",
+            "contains",
+            "study",
+            max_preview=3,
+            ontology_classes=self.CLASSES,
+        )
+        assert out["capped"] is True
+        assert out["total"] == 4
+        assert len(out["seeds"]) == 3
+
+
 # ---------------------------------------------------------------------------
 # Expand (BFS fallback path without single-statement expansion)
 # ---------------------------------------------------------------------------

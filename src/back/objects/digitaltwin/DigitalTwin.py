@@ -728,6 +728,7 @@ class DigitalTwin:
         match_type: str,
         value: str,
         max_preview: int = 500,
+        ontology_classes: list[dict[str, Any]] | None = None,
     ) -> Dict[str, Any]:
         """Seed-search phase: return a flat entity list for the filter modal."""
         from back.objects.digitaltwin.explorer.GraphFilter import GraphFilter
@@ -740,6 +741,7 @@ class DigitalTwin:
             match_type,
             value,
             max_preview=max_preview,
+            ontology_classes=ontology_classes,
         )
 
     @staticmethod
@@ -753,6 +755,7 @@ class DigitalTwin:
         batch_size: int = 1000,
         max_triples: int = 100_000,
         max_fetch_seconds: float = 120.0,
+        per_type_cap: int = 0,
     ) -> Dict[str, Any]:
         """BFS-expand selected URIs and return the induced subgraph triples."""
         from back.objects.digitaltwin.explorer.GraphFilter import GraphFilter
@@ -767,4 +770,5 @@ class DigitalTwin:
             batch_size=batch_size,
             max_triples=max_triples,
             max_fetch_seconds=max_fetch_seconds,
+            per_type_cap=per_type_cap,
         )

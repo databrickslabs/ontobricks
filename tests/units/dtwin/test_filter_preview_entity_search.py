@@ -92,3 +92,51 @@ def test_find_triples_bfs_does_not_fail_when_companion_probe_raises() -> None:
     result = DigitalTwin.find_triples_bfs(store, "g", search="ada", depth=1)
     assert result["seed_count"] == 0
     assert result["message"] == "No matching entities found"
+
+
+def test_filter_preview_forwards_ontology_class_matches_to_the_store() -> None:
+    """Issue #332: the class named by the term reaches the store as an IRI."""
+
+    class Store:
+        kwargs: dict
+
+        def find_preview_seeds(self, table_name: str, **kwargs):
+            self.kwargs = kwargs
+            return []
+
+    store = Store()
+    DigitalTwin.filter_preview(
+        store,
+        "g",
+        entity_type="",
+        field="any",
+        match_type="contains",
+        value="Clinical Study",
+        ontology_classes=[{"uri": "http://ex/Study", "label": "Clinical Study"}],
+    )
+    assert store.kwargs["class_uris"] == ["http://ex/Study"]
+
+
+async def test_sync_filter_preview_route_passes_the_session_ontology() -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from api.routers.internal import dtwin as route
+
+    classes = [{"uri": "http://ex/Study", "name": "Study"}]
+    domain = MagicMock()
+    domain.get_classes.return_value = classes
+    request = MagicMock()
+    request.json = AsyncMock(return_value={"phase": "preview", "field": "any", "value": "study"})
+    run_blocking = AsyncMock(return_value={"phase": "preview", "seeds": []})
+
+    with (
+        patch.object(route, "get_domain", return_value=domain),
+        patch.object(route, "_require_graph_store", return_value=MagicMock()),
+        patch.object(route, "_graph_query_table", return_value="g"),
+        patch.object(route, "run_blocking", run_blocking),
+        patch("back.core.graphdb.search_cache.apply_search_cache_to_store"),
+    ):
+        out = await route.filter_triplestore(request, session_mgr=MagicMock(), settings=MagicMock())
+
+    assert out["success"] is True
+    assert run_blocking.await_args.kwargs == {"ontology_classes": classes}

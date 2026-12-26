@@ -21,7 +21,11 @@ from collections import defaultdict
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
-from back.core.graphdb.adjacency import expand_and_fetch_sql
+from back.core.graphdb.adjacency import (
+    expand_and_fetch_sql,
+    expand_payload_from_rows,
+    inline_adjacency_sql,
+)
 from back.core.graphdb.entity_search import is_asserted_only_relation
 from back.core.graphdb.lakebase._companion_rebuild import (
     companion_tables,
@@ -90,14 +94,7 @@ def _spo_expand_sql(sql: str, relation: str, depth: int) -> str:
     the CTEs produced ``WITH adj_out AS (...), SELECT ...``, which Postgres
     rejects.
     """
-    if depth == 0:
-        return sql
-    return (
-        "WITH "
-        f"adj_out AS ({_adjacency_ddl.typed_out_select(relation)}), "
-        f"adj_in AS ({_adjacency_ddl.typed_in_select(relation)}), "
-        + sql.removeprefix("WITH ")
-    )
+    return inline_adjacency_sql(sql, relation, depth)
 
 
 def _reraise_lakebase_index_limit(
@@ -534,6 +531,7 @@ class FlatStore(ServeOps, OverrideOpsMixin, InferredBreakdownMixin, Base):
         depth: int,
         max_entities: int,
         max_triples: int,
+        per_type_cap: int = 0,
     ) -> str:
         sql = expand_and_fetch_sql(
             flavor=self.sql_flavor(),
@@ -545,6 +543,7 @@ class FlatStore(ServeOps, OverrideOpsMixin, InferredBreakdownMixin, Base):
             max_entities=max_entities,
             max_triples=max_triples,
             escape=self._sql_escape,
+            per_type_cap=per_type_cap,
         )
         return _spo_expand_sql(sql, relation, depth)
 
@@ -588,6 +587,7 @@ class FlatStore(ServeOps, OverrideOpsMixin, InferredBreakdownMixin, Base):
         depth: int,
         max_entities: int,
         max_triples: int,
+        per_type_cap: int = 0,
     ) -> dict[str, Any]:
         if not selected_uris:
             raise ValueError("At least one selected URI is required")
@@ -611,6 +611,7 @@ class FlatStore(ServeOps, OverrideOpsMixin, InferredBreakdownMixin, Base):
                 max_entities=max_entities,
                 max_triples=max_triples,
                 escape=self._sql_escape,
+                per_type_cap=per_type_cap,
             )
         else:
             sql = self._expand_and_fetch_spo_sql(
@@ -619,6 +620,7 @@ class FlatStore(ServeOps, OverrideOpsMixin, InferredBreakdownMixin, Base):
                 depth=depth,
                 max_entities=max_entities,
                 max_triples=max_triples,
+                per_type_cap=per_type_cap,
             )
 
         if props:
@@ -633,6 +635,7 @@ class FlatStore(ServeOps, OverrideOpsMixin, InferredBreakdownMixin, Base):
                 max_entities=max_entities,
                 max_triples=max_triples,
                 escape=self._sql_escape,
+                per_type_cap=per_type_cap,
             )
             rows = execute_expand_with_props_fallback(
                 execute_query=self.execute_query,
@@ -642,28 +645,13 @@ class FlatStore(ServeOps, OverrideOpsMixin, InferredBreakdownMixin, Base):
             )
         else:
             rows = self.execute_query(sql) or []
-        discovered_count = (
-            int(rows[0].get("_ob_expanded_count") or 0)
-            if rows
-            else min(len(set(selected_uris)), max_entities)
+        return expand_payload_from_rows(
+            rows,
+            selected_uris=selected_uris,
+            max_entities=max_entities,
+            max_triples=max_triples,
+            per_type_cap=per_type_cap,
         )
-        triple_capped = len(rows) > max_triples
-        triples = [
-            {
-                "subject": row.get("subject", ""),
-                "predicate": row.get("predicate", ""),
-                "object": row.get("object", ""),
-            }
-            for row in rows[:max_triples]
-        ]
-        entity_capped = discovered_count > max_entities
-        return {
-            "results": triples,
-            "count": len(triples),
-            "expanded_count": min(discovered_count, max_entities),
-            "capped": entity_capped or triple_capped,
-            "timeout_capped": False,
-        }
 
     def find_subjects_by_patterns(
         self, table_name: str, like_patterns: List[str]

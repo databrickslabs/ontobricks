@@ -7,12 +7,14 @@ import pytest
 from back.core.graphdb.constants import RDF_TYPE, RDFS_LABEL
 from back.core.graphdb.entity_search import (
     _entity_search_text_clause,
+    class_instances_select_sql,
     entity_search_seed_sql,
     entity_search_select,
     entity_search_uri_search_sql,
     is_asserted_only_relation,
     is_missing_relation_error,
     is_view_not_table_error,
+    merge_class_preview_rows,
     preview_select_sql,
     sort_preview_rows,
 )
@@ -266,3 +268,113 @@ def test_sort_preview_rows_orders_type_then_label_then_uri() -> None:
         {"uri": "u3", "type": "A", "label": "z"},
     ]
     assert [r["uri"] for r in sort_preview_rows(rows)] == ["u3", "u1", "u2"]
+
+
+# ---------------------------------------------------------------------------
+# Class-name Find (issue #332)
+# ---------------------------------------------------------------------------
+
+
+def test_class_instances_select_sql_is_bounded_in_list_without_order_by() -> None:
+    sql = class_instances_select_sql(
+        search_table="g_entity_search",
+        type_uris=["http://ex/Study", "http://ex/O'Trial"],
+        limit=501,
+        escape=_escape,
+    )
+    assert sql == (
+        "SELECT uri, type_uri, label FROM g_entity_search "
+        "WHERE type_uri IN ('http://ex/Study', 'http://ex/O''Trial') LIMIT 501"
+    )
+
+
+@pytest.mark.parametrize(
+    "type_uris,limit,message",
+    [([], 10, "type_uris"), (["http://ex/Study"], 0, "limit")],
+)
+def test_class_instances_select_sql_rejects_unbounded_or_empty(type_uris, limit, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        class_instances_select_sql(
+            search_table="t", type_uris=type_uris, limit=limit, escape=_escape
+        )
+
+
+def _rows(prefix: str, n: int) -> list[dict]:
+    return [{"uri": f"{prefix}{i:04d}", "type": "", "label": ""} for i in range(n)]
+
+
+def _uris(rows: list[dict]) -> list[str]:
+    return [r["uri"] for r in rows]
+
+
+def _count(rows: list[dict], prefix: str) -> int:
+    return sum(u.startswith(prefix) for u in _uris(rows))
+
+
+def test_merge_keeps_everything_under_the_limit_in_priority_order() -> None:
+    merged = merge_class_preview_rows(_rows("t", 2), _rows("c", 3), limit=501)
+    assert _uris(merged) == ["c0000", "t0000", "t0001", "c0001", "c0002"]
+
+
+def test_merge_counts_a_uri_found_by_both_lookups_once_as_text_hit() -> None:
+    text = [{"uri": "u1", "type": "T", "label": "Study plan"}]
+    cls = [
+        {"uri": "u1", "type": "T", "label": "Study plan"},
+        {"uri": "u2", "type": "T", "label": ""},
+    ]
+    assert _uris(merge_class_preview_rows(text, cls, limit=501)) == ["u2", "u1"]
+
+
+def test_merge_dedupes_repeated_class_rows() -> None:
+    cls = [{"uri": "u1", "type": "A", "label": ""}, {"uri": "u1", "type": "B", "label": ""}]
+    assert _uris(merge_class_preview_rows([], cls, limit=10)) == ["u1"]
+
+
+def test_merge_complete_label_results_are_all_kept_and_class_rows_fill_the_rest() -> None:
+    merged = merge_class_preview_rows(_rows("t", 300), _rows("c", 501), limit=501)
+    assert len(merged) == 501
+    assert set(_uris(_rows("t", 300))) <= set(_uris(merged))
+    assert _count(merged, "c") == 201
+
+
+def test_merge_label_results_one_short_of_the_probe_are_all_kept() -> None:
+    merged = merge_class_preview_rows(_rows("t", 500), _rows("c", 5), limit=501)
+    assert _count(merged, "t") == 500
+    assert _count(merged, "c") == 1
+
+
+def test_merge_truncated_label_results_split_the_probe_251_250() -> None:
+    merged = merge_class_preview_rows(_rows("t", 501), _rows("c", 501), limit=501)
+    assert len(merged) == 501
+    assert _count(merged, "c") == 250
+    assert _count(merged, "t") == 251
+
+
+def test_merge_truncated_label_results_give_unused_class_slots_to_labels() -> None:
+    merged = merge_class_preview_rows(_rows("t", 501), _rows("c", 3), limit=501)
+    assert len(merged) == 501
+    assert _count(merged, "c") == 3
+    assert _count(merged, "t") == 498
+
+
+def test_merge_gives_unused_text_slots_to_class_rows() -> None:
+    merged = merge_class_preview_rows(_rows("t", 10), _rows("c", 600), limit=501)
+    assert len(merged) == 501
+    assert _count(merged, "t") == 10
+
+
+@pytest.mark.parametrize("text_n,class_n", [(501, 1), (501, 2), (501, 501), (300, 501), (500, 1)])
+def test_merge_trimming_the_last_row_never_drops_the_only_class_match(text_n, class_n) -> None:
+    merged = merge_class_preview_rows(_rows("t", text_n), _rows("c", class_n), limit=501)
+    assert merged[0]["uri"] == "c0000"
+    assert _count(merged[:500], "c") >= 1
+
+
+def test_merge_trimming_drops_a_class_row_before_a_complete_label_hit() -> None:
+    merged = merge_class_preview_rows(_rows("t", 300), _rows("c", 501), limit=501)
+    assert _count(merged[:500], "t") == 300
+
+
+def test_merge_without_class_rows_returns_text_rows_unchanged() -> None:
+    text = _rows("t", 501)
+    assert merge_class_preview_rows(text, [], limit=501) == text

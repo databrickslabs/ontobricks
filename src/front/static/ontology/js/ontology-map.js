@@ -3875,6 +3875,11 @@ async function createRelationshipFromMap(sourceEntity, targetEntity) {
     const relationshipName = result.name;
     const relationshipLabel = result.label || relationshipName;
     
+    if (result.reuse) {
+        await bindExistingRelationshipFromMap(result.reuse, sourceEntity, targetEntity);
+        return;
+    }
+
     try {
         if (typeof OntologyState !== 'undefined' && OntologyState.config) {
             // Property IDs are unique across the whole ontology (defensive
@@ -3918,6 +3923,41 @@ async function createRelationshipFromMap(sourceEntity, targetEntity) {
     } catch (error) {
         console.error('Error creating relationship:', error);
         showNotification('Error creating relationship: ' + error.message, 'error');
+    }
+}
+
+/**
+ * Reuse an existing relationship picked in the Create Relationship dialog: set its
+ * missing source/target sides in place, keeping its name and IRI. A relationship
+ * already bound to another pair is refused: one relationship over several pairs is
+ * issue #286, not done here.
+ * @param {Object} property - The relationship object from OntologyState.config.properties
+ * @param {Object} sourceEntity - The source entity
+ * @param {Object} targetEntity - The target entity
+ */
+async function bindExistingRelationshipFromMap(property, sourceEntity, targetEntity) {
+    const properties = (OntologyState.config && OntologyState.config.properties) || [];
+    if (!properties.includes(property)) {
+        showNotification('This relationship is no longer in the ontology', 'warning');
+        return;
+    }
+    const verdict = OntologyTermPicker.relationshipReuse(property, sourceEntity.name, targetEntity.name);
+    if (verdict !== 'bind') {
+        showNotification(verdict === 'exists'
+            ? `"${property.name}" already links ${sourceEntity.name} to ${targetEntity.name}`
+            : `"${property.name}" already links other entities`, 'warning');
+        return;
+    }
+    try {
+        property.domain = property.domain || sourceEntity.name;
+        property.range = property.range || targetEntity.name;
+        if (typeof saveConfigToSession === 'function') await saveConfigToSession();
+        initOntologyMap();
+        if (typeof updatePropertiesList === 'function') updatePropertiesList();
+        showNotification(`Relationship "${property.name}" reused`, 'success');
+    } catch (error) {
+        console.error('Error reusing relationship:', error);
+        showNotification('Error reusing relationship: ' + error.message, 'error');
     }
 }
 
@@ -4296,6 +4336,14 @@ function showMapRelationshipDialog(sourceEntity, targetEntity) {
                                 </div>
                             </div>
                             <div class="mb-3">
+                                <label class="form-label" for="mapRelationshipTerm">Reuse an existing relationship <span class="text-muted small">(optional)</span></label>
+                                <div>
+                                    <input type="search" class="form-control" id="mapRelationshipTerm" autocomplete="off"
+                                           placeholder="Search by label, local name, IRI or prefix">
+                                </div>
+                                <div class="alert d-none mt-2 mb-0" id="mapRelationshipTermInfo" role="status"></div>
+                            </div>
+                            <div class="mb-3">
                                 <label class="form-label" for="mapRelationshipLabel">Label</label>
                                 <input type="text" class="form-control" id="mapRelationshipLabel"
                                        placeholder="e.g., Has Customer, Belongs To" autofocus>
@@ -4328,12 +4376,73 @@ function showMapRelationshipDialog(sourceEntity, targetEntity) {
         
         let resolved = false;
         let idManuallyEdited = false;
+        // The existing relationship picked in the term picker, when it can be bound here.
+        let reused = null;
+        let reuseBlocked = false;
+        const createBtn = document.getElementById('mapRelationshipCreate');
+        const termInfo = document.getElementById('mapRelationshipTermInfo');
         
         const isDuplicateId = (id) => {
             const props = (typeof OntologyState !== 'undefined' && OntologyState.config && OntologyState.config.properties) || [];
             return props.some(p => p.name === id);
         };
         
+        const showTermInfo = (tone, html) => {
+            termInfo.classList.remove('d-none', 'alert-info', 'alert-warning');
+            termInfo.classList.add(tone);
+            termInfo.innerHTML = `${html}<button type="button" class="btn btn-sm btn-link p-0 ms-2 align-baseline" data-term-clear>Clear</button>`;
+        };
+
+        const clearReuse = () => {
+            // Empty the fields the reuse filled, so the reused ID is not offered as a new one.
+            if (reused) {
+                nameInput.value = '';
+                labelInput.value = '';
+            }
+            reused = null;
+            reuseBlocked = false;
+            termInfo.classList.add('d-none');
+            termInfo.innerHTML = '';
+            nameInput.readOnly = false;
+            labelInput.readOnly = false;
+            createBtn.disabled = false;
+        };
+
+        const onTermSelected = (entry) => {
+            clearReuse();
+            const prop = entry.item;
+            const verdict = OntologyTermPicker.relationshipReuse(prop, sourceEntity.name, targetEntity.name);
+            const label = `<strong>${escapeHtml(entry.label)}</strong>`;
+            const iri = `<code class="d-block small text-break mt-1">${escapeHtml(entry.iri)}</code>`;
+            if (verdict === 'bind') {
+                reused = prop;
+                labelInput.value = prop.label || prop.name;
+                nameInput.value = prop.name;
+                nameInput.readOnly = true;
+                labelInput.readOnly = true;
+                nameInput.classList.remove('is-invalid');
+                showTermInfo('alert-info', `<span class="small">Reuses ${label} with its IRI, from ${escapeHtml(sourceEntity.name)} to ${escapeHtml(targetEntity.name)}.</span>${iri}`);
+                return;
+            }
+            reuseBlocked = true;
+            createBtn.disabled = true;
+            const message = verdict === 'exists'
+                ? `${label} already links ${escapeHtml(sourceEntity.name)} to ${escapeHtml(targetEntity.name)}.`
+                : `${label} already links ${escapeHtml(prop.domain || '?')} to ${escapeHtml(prop.range || '?')}. `
+                  + 'Reusing one relationship between several pairs of entities is not supported yet.';
+            showTermInfo('alert-warning', `<span class="small">${message}</span>${iri}`);
+        };
+
+        const termPicker = window.OntologyTermPicker
+            ? OntologyTermPicker.attach(document.getElementById('mapRelationshipTerm'), {
+                kinds: ['relationship'], onSelect: onTermSelected })
+            : null;
+        termInfo.addEventListener('click', (e) => {
+            if (!e.target.closest('[data-term-clear]')) return;
+            clearReuse();
+            if (termPicker) termPicker.clear();
+        });
+
         // Validates the ID field and reflects the result in the UI.
         // Returns true when the ID is non-empty and not already used.
         const validateName = () => {
@@ -4343,7 +4452,7 @@ function showMapRelationshipDialog(sourceEntity, targetEntity) {
                 nameError.textContent = 'ID is required.';
                 return false;
             }
-            if (isDuplicateId(id)) {
+            if (!reused && isDuplicateId(id)) {
                 nameInput.classList.add('is-invalid');
                 nameError.textContent = 'This ID already exists in the ontology.';
                 return false;
@@ -4354,6 +4463,7 @@ function showMapRelationshipDialog(sourceEntity, targetEntity) {
         
         // Mirror the Label into the ID (camelCase) until the user edits the ID directly.
         labelInput.addEventListener('input', () => {
+            if (reused) return;
             if (idManuallyEdited) return;
             nameInput.value = typeof columnToCamelCase === 'function'
                 ? columnToCamelCase(labelInput.value)
@@ -4367,10 +4477,15 @@ function showMapRelationshipDialog(sourceEntity, targetEntity) {
         });
         
         // Handle create button
-        document.getElementById('mapRelationshipCreate').addEventListener('click', () => {
+        createBtn.addEventListener('click', () => {
+            if (reuseBlocked) return;
             if (!validateName()) return;
             resolved = true;
             modal.hide();
+            if (reused) {
+                resolve({ name: reused.name, label: reused.label || reused.name, reuse: reused });
+                return;
+            }
             resolve({ name: nameInput.value.trim(), label: labelInput.value.trim() });
         });
         

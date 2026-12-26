@@ -310,6 +310,10 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
 
 1. Right-click the empty canvas and choose **Add Entity** (hidden for viewers and read-only versions). The modal has two tabs.
 2. **Create from scratch** (default): type the name. The name is checked here and in every other registry context as you type. A name already used here is refused. A name used in another context shows the matching context and version, with **Copy** or **Link** buttons. Otherwise **Create entity** opens the entity form with the name filled in.
+   - **Find an existing term** (top of the tab) searches the classes already in this ontology, including copied or linked entities and imported vocabularies, by label, local name, full IRI or `prefix:localName` (for example `foaf:Agent`). Each result shows its label, full IRI and origin. Terms that share a label with another IRI are flagged so you pick by IRI.
+   - Picking a class that is **already an entity here** never creates a duplicate: choose **Open entity**, or **Use as parent class** to make it the parent of the entity you are creating.
+   - Picking a class that is only **referenced by IRI** (for example the superclass of an imported class that is not an entity yet) fills the name with its local name. **Create entity** then creates it with that **original IRI**, and the subclass link resolves to it. Changing the name drops the reuse, and the entity gets an IRI under this context's Base URI.
+   - Example: an imported `Person` declares `foaf:Agent` as its parent. Search `foaf:agent`, pick it, and click **Create entity**: the new `Agent` entity has the IRI `http://xmlns.com/foaf/0.1/Agent`.
 3. **Reuse existing**: pick a **Source context**, then the **Version** to import from. The version is always set: the latest one is preselected, and you can pick an older one. The context you have open is not offered. Every imported entity keeps that version: a virtual entity is always read from the version it was imported from, even when the source context has newer versions.
 4. Tick the entities to import. The right column lists, for each ticked entity, its related entities (relationships, parent, children); tick any of them to import them too.
 5. Each ticked entity has a mode:
@@ -372,6 +376,11 @@ What is imported:
    - **Direction**: Choose Forward, Reverse, or Bidirectional
 4. **Add Attributes**: Add relationship properties if needed
 5. Click **Apply** to write the relationship into the session
+
+**Reuse an existing relationship IRI.** The **Add Relationship** panel and the canvas **Create Relationship** dialog (drag from one entity to another) both have a **Reuse an existing relationship** search. It works like the Add Entity term search: it finds object properties of this ontology, including imported ones, by label, local name, IRI or prefix. Picking one locks its ID (the IRI stays the same while the ID equals the IRI's local name) and binds it to the source and target you choose. The relationship is updated in place, so no copy is made and no new IRI is created.
+
+- A relationship with no source and target yet, or with only the matching side set, can be reused.
+- A relationship that already links another pair of entities is not offered. Reusing one relationship between several source/target pairs is not supported yet.
 
 **Example Relationships:**
 - worksIn (Person → Department)
@@ -1236,6 +1245,14 @@ select seed entities and returns after you choose **Explore selected**.
 - **Pan**: Click and drag background
 - **Fit to View**: Click the fullscreen button to fit all entities in view
 
+**Grouping by type.** After **Explore selected**, neighbours that share a
+type and a relationship fold into one `Type (N)` node, where `N` is the true
+count in the graph. Click it to expand; **Show more** in Details loads the
+next batch and **Collapse** (or a double-click on a member) folds it back.
+**Per type**, next to **Max entities**, sets how many load per group
+(default from **Settings → Global → Explorer entities per type**).
+**View → Show all instances** draws every entity instead.
+
 **Graph source.** The **Graph** dropdown in the Explorer header switches
 the targeted view. A **ready** simulation is the live inferred knowledge
 graph **UNION** the sandbox after-picture: simulated predicates overlay
@@ -1257,6 +1274,9 @@ and Chat. Programmatic callers use ``GET /api/v1/simulations`` then pass
 - **Filters**: Advanced filtering by entity type, field (label/URI), match type
   (starts with by default; contains, exact, ends with), with relationship depth
   control — rebuilds the graph with only matching triples
+- **Class names**: a search value equal to an entity type's name or label
+  (e.g. `Study` or `Clinical Study`, case-insensitive) also lists that type's
+  instances, even when their labels are only IDs such as `ABC-301`
 
 **Entity Details Panel (right):**
 When you click on an entity in the graph, the right panel shows:
@@ -3461,6 +3481,7 @@ After import you can:
 - **OWL Generation**: Automatic generation of W3C-compliant OWL (Turtle by default; JSON-LD on request) from visual design. **Ontology → Generate** also reads [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) **metric views**: dimension columns are entity evidence, measures are never proposed as classes. The Generate source list badges metric views the same way as Context → Metadata → Unity Catalog.
 - **LLM-Powered Auto-Map Icons**: Automatically assign emoji icons to entities based on their names using the LLM saved in **Context → Configuration → AI** (Ontology Studio toolbar). Entities that still use the default icon are mapped immediately; if every entity already has a custom icon, the toolbar asks for confirmation before remapping all of them. Unavailable when **No LLM** is selected.
 - **Ontology Studio (D3 Graph)**: Force-directed graph view of the full ontology under **Ontology → Studio**. Selecting an entity or relationship shows its URI under the name in the side panel. Click an entity to select it, open its panel, and highlight its 1-hop neighbourhood (connected links + neighbours dimmed). The toolbar **Select** toggle (bounding-box icon) turns click-to-toggle and empty-canvas marquee on without holding a modifier; Ctrl/Cmd-click and Ctrl/Cmd-drag still work when the toggle is off. Ctrl/Cmd-click toggles an entity in a multi-selection without opening the panel. Ctrl/Cmd-drag on empty canvas draws a marquee that replaces the selection with every entity inside the rectangle (an empty marquee leaves the current set). Plain drag on empty canvas still pans; Escape clears a multi-selection (after connection mode, if any). Dragging one selected node moves the whole set. Right-click a multi-selection offers **Create Business View** and **Delete N entities** only — Create Business View writes `Auto_Selection` (numeric suffix on collision) with exactly the selected entities plus object-property/inheritance links whose both endpoints are selected, then opens Business Views. Single-entity right-click still creates `Auto_<entity>` plus the 1-hop neighbourhood. Click a relationship to highlight its two endpoints. Subclasses show dashed inherited outgoing relations from ancestor object-properties (read-only; Mapping reuses the declaring class’s mapping). Toggle inheritance links and the dotted canvas grid (both persisted). Search any entity by name to pan/zoom to it with neighbourhood highlight. Metadata-only saves (label, icon, reference, relationship direction) refresh visible nodes in place; topology changes still rebuild the map.
+- **Studio term picker**: *Add Entity*, *Add Relationship* and the canvas *Create Relationship* dialog search the classes and relationships already in the ontology (including imported vocabularies and entities from other contexts) by label, local name, IRI or `prefix:localName`, and reuse the term with its original IRI instead of minting a new one. An existing entity is opened or used as a parent, never duplicated. A class referenced only by IRI is created with that IRI. An unbound relationship is bound in place. A relationship already bound to another pair is refused.
 - **Add Entity (Studio)**: *Add Entity* on the Studio canvas (right-click) creates an entity from scratch, with its name checked against this context and the other registry contexts, or imports entities from another registry context, at the version you pick (kept on each imported entity; virtual entities are read from that pinned version, never the latest). A modal lists the source entities with their 1-hop related entities (opt-in), previews the entity, virtual-entity and relationship counts, and offers one mode per entity: **Copy** (default; labelled **Keep existing** when the name already exists here), **Virtual**, or **Rename** (name conflicts only). Copies bring attributes, icon, description, resolvable parent, and the relationships whose endpoints are imported or already exist; source URIs are kept (rename rewrites the local name under the source namespace) and each copy records `importedFrom`. Mappings, rules, constraints and groups are not imported.
 - **Virtual entities**: An entity imported as **Virtual** is a read-only reference class that keeps its source URI and is mapped in its source context. Relationships to and from it are created and mapped here, an automatic *Mapped in \<context\>* bridge is derived at read time (a manual bridge to the same target wins), the Explorer retrieves its attributes from \<context\> automatically, and **Unlink** turns it back into a local class. See [Virtual entities](#virtual-entities).
 - **Dashboard Mapping**: Assign Databricks dashboards to entity types with parameter mapping for embedded display in the Graph Viewer.

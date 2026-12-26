@@ -7,6 +7,7 @@ companions when ready, falling back to the live SPO relation otherwise.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Dict, List, Optional, Set
 
 from back.core.logging import get_logger
@@ -14,9 +15,11 @@ from back.core.helpers import LIKE_ESCAPE, sql_like_escape
 from back.core.graphdb.constants import RDF_TYPE, RDFS_LABEL
 from back.core.graphdb.props import execute_expand_with_props_fallback, props_page_sql
 from back.core.graphdb.entity_search import (
+    class_instances_select_sql,
     entity_search_uri_search_sql,
     is_asserted_only_relation,
     is_missing_relation_error,
+    merge_class_preview_rows,
     preview_select_sql,
     sort_preview_rows,
 )
@@ -369,9 +372,21 @@ class EntityQueryMixin:
         match_type: str = "contains",
         value: str = "",
         limit: int = 0,
-    ) -> List[Dict[str, str]]:
-        """Return Preview rows with URI, type URI, and label."""
+        class_uris: Sequence[str] = (),
+    ) -> list[dict[str, str]]:
+        """Return Preview rows with URI, type URI, and label.
+
+        *class_uris* are the classes the search term names (issue #332): their
+        instances are looked up independently of the label/URI match and merged
+        with :func:`merge_class_preview_rows`, whose retention-priority order is
+        returned as is (not re-sorted) so a caller keeping a prefix keeps the
+        class match. Ignored without *value* or a positive *limit* (class
+        expansion is never unbounded).
+        """
         probe_limit = int(limit) if limit else 0
+        class_types = (
+            self._class_types_in_scope(class_uris, entity_type) if value and probe_limit > 0 else []
+        )
         search_table = ""
         if probe_limit > 0 and self.entity_search_ready(table_name):
             if is_asserted_only_relation(table_name):
@@ -380,27 +395,16 @@ class EntityQueryMixin:
                 search_table = self.entity_search_table_id(table_name)
         if search_table:
             try:
-                rows = self.execute_query(
-                    preview_select_sql(
-                        search_table=self._sql_relation(search_table),
-                        entity_type=entity_type,
-                        field=field,
-                        match_type=match_type,
-                        value=value,
-                        limit=probe_limit,
-                        escape=self._sql_escape,
-                    )
-                ) or []
-                return sort_preview_rows(
-                    [
-                        {
-                            "uri": row["uri"],
-                            "type": row.get("type_uri") or "",
-                            "label": row.get("label") or "",
-                        }
-                        for row in rows
-                    ]
+                rows = self._preview_rows_from_index(
+                    search_table, entity_type, field, match_type, value, probe_limit
                 )
+                if class_types:
+                    return merge_class_preview_rows(
+                        sort_preview_rows(rows),
+                        self._class_rows_from_index(search_table, class_types, probe_limit),
+                        probe_limit,
+                    )
+                return sort_preview_rows(rows)
             except Exception as exc:  # noqa: BLE001
                 if not is_missing_relation_error(exc):
                     raise
@@ -419,7 +423,105 @@ class EntityQueryMixin:
                 limit=probe_limit,
             )
         )
-        return sort_preview_rows(self.get_entity_metadata(table_name, subjects))
+        rows = self.get_entity_metadata(table_name, subjects)
+        if class_types:
+            return merge_class_preview_rows(
+                sort_preview_rows(rows),
+                self._class_rows_from_spo(
+                    table_name, class_types, probe_limit, exclude=set(subjects)
+                ),
+                probe_limit,
+            )
+        return sort_preview_rows(rows)
+
+    @staticmethod
+    def _class_types_in_scope(class_uris: Sequence[str], entity_type: str) -> list[str]:
+        """Matched classes that can satisfy the Entity filter.
+
+        With an Entity filter, only that class itself can contribute (all its
+        instances then match); any other matched class would be filtered out.
+        """
+        types = list(dict.fromkeys(u for u in class_uris or () if u))
+        if entity_type:
+            return [entity_type] if entity_type in types else []
+        return types
+
+    @staticmethod
+    def _index_row(row: dict[str, Any]) -> dict[str, str]:
+        return {
+            "uri": row["uri"],
+            "type": row.get("type_uri") or "",
+            "label": row.get("label") or "",
+        }
+
+    def _preview_rows_from_index(
+        self,
+        search_table: str,
+        entity_type: str,
+        field: str,
+        match_type: str,
+        value: str,
+        limit: int,
+    ) -> list[dict[str, str]]:
+        """Label/URI Preview lookup against the entity-search companion."""
+        rows = (
+            self.execute_query(
+                preview_select_sql(
+                    search_table=self._sql_relation(search_table),
+                    entity_type=entity_type,
+                    field=field,
+                    match_type=match_type,
+                    value=value,
+                    limit=limit,
+                    escape=self._sql_escape,
+                )
+            )
+            or []
+        )
+        return [self._index_row(row) for row in rows]
+
+    def _class_rows_from_index(
+        self, search_table: str, class_types: list[str], limit: int
+    ) -> list[dict[str, str]]:
+        """Instances of *class_types* from the entity-search companion (one query)."""
+        rows = (
+            self.execute_query(
+                class_instances_select_sql(
+                    search_table=self._sql_relation(search_table),
+                    type_uris=class_types,
+                    limit=limit,
+                    escape=self._sql_escape,
+                )
+            )
+            or []
+        )
+        return sort_preview_rows([self._index_row(row) for row in rows])
+
+    def _class_rows_from_spo(
+        self,
+        table_name: str,
+        class_types: list[str],
+        limit: int,
+        exclude: set[str],
+    ) -> list[dict[str, str]]:
+        """Instances of *class_types* via the backend's typed seed lookup.
+
+        One bounded query per matched class (Cypher label scan on Neo4j), then
+        one metadata lookup; stops once *limit* new subjects are collected.
+        """
+        seen = set(exclude)
+        collected: list[str] = []
+        for type_uri in class_types:
+            if len(collected) >= limit:
+                break
+            found = self.find_seed_subjects(table_name, entity_type=type_uri, limit=limit)
+            for subject in sorted(found):
+                if subject not in seen:
+                    seen.add(subject)
+                    collected.append(subject)
+        if not collected:
+            return []
+        return sort_preview_rows(self.get_entity_metadata(table_name, collected[:limit]))
 
     def find_subjects_by_patterns(
         self, table_name: str, like_patterns: List[str]

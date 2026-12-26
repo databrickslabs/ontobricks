@@ -63,6 +63,7 @@ from back.core.graphdb.neo4j.Connection import (
     resolve_neo4j_database,
 )
 from back.core.graphdb.neo4j.ReadOps import ReadOps
+from back.core.graphdb.neo4j.TypedNeighborOps import TypedNeighborOps
 from back.core.graphdb.neo4j.WriteOps import WriteOps, sanitise_label
 from back.core.logging import get_logger
 from shared.config.constants import DEFAULT_GRAPH_NAME
@@ -167,6 +168,7 @@ class Store(MaterializedGraphBackend):
         )
         self._writes = WriteOps(self._connection)
         self._reads = ReadOps(self._connection)
+        self._typed = TypedNeighborOps(self._connection)
 
     # ======================================================================
     #  GraphBackend — capability flags
@@ -507,6 +509,11 @@ class Store(MaterializedGraphBackend):
         self, table_name: str, entity_uris: Set[str]
     ) -> Set[str]:
         return self._reads.expand_entity_neighbors(table_name, entity_uris)
+
+    def expand_typed_neighbors(
+        self, table_name: str, entity_uris: Set[str]
+    ) -> List[Dict[str, str]]:
+        return self._typed.expand_typed_neighbors(table_name, entity_uris)
 
     def transitive_closure(
         self,

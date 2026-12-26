@@ -244,6 +244,116 @@ class TestCallServingEndpoint:
         payload = mock_retry.call_args[0][2]
         assert "response_format" not in payload
 
+    # -----------------------------------------------------------------
+    # Claude 5.x behind the AI Gateway (issue #362). Two gaps this covers:
+    # the gateway names the *feature*, not the field, when it refuses
+    # structured output, and it refuses one parameter per 400, so a request
+    # carrying both `temperature` and `response_format` needs a retry per
+    # rejection rather than a single one.
+    # -----------------------------------------------------------------
+
+    @staticmethod
+    def _rejection(body_text):
+        response = MagicMock()
+        response.status_code = 400
+        response.text = body_text
+        return requests.exceptions.HTTPError(response=response)
+
+    @patch("agents.engine_base.call_llm_with_retry")
+    def test_structured_output_rejection_is_stripped_and_retried(self, mock_retry):
+        # This body never contains the string "response_format", which is why
+        # matching on the parameter name alone left the 400 unhandled.
+        ok = MagicMock()
+        ok.json.return_value = {"choices": [{"message": {"content": "ok"}}]}
+        seen_payloads = []
+
+        def _record(_url, _headers, payload, timeout=None):
+            seen_payloads.append(copy.deepcopy(payload))
+            if len(seen_payloads) == 1:
+                raise self._rejection(
+                    "BAD_REQUEST: Structured output is not supported for this "
+                    "model because its translation requires forced tool use, "
+                    "which newer Anthropic models reject."
+                )
+            return ok
+
+        mock_retry.side_effect = _record
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {"name": "x", "schema": {}},
+        }
+
+        result = call_serving_endpoint(
+            "https://host",
+            "tok",
+            "structured-output-ep",
+            [],
+            response_format=response_format,
+        )
+
+        assert result == {"choices": [{"message": {"content": "ok"}}]}
+        assert mock_retry.call_count == 2
+        assert seen_payloads[0]["response_format"] == response_format
+        assert "response_format" not in seen_payloads[1]
+
+    @patch("agents.engine_base.call_llm_with_retry")
+    def test_sequential_param_rejections_are_each_stripped(self, mock_retry):
+        # The gateway rejects one optional parameter per 400, so the call has
+        # to survive a second 400 after the first one is handled.
+        ok = MagicMock()
+        ok.json.return_value = {"choices": []}
+        seen_payloads = []
+
+        def _record(_url, _headers, payload, timeout=None):
+            seen_payloads.append(copy.deepcopy(payload))
+            if len(seen_payloads) == 1:
+                raise self._rejection(
+                    "Model eu.anthropic.claude-opus-5-5 does not support the "
+                    "temperature parameter."
+                )
+            if len(seen_payloads) == 2:
+                raise self._rejection(
+                    "Structured output is not supported for this model."
+                )
+            return ok
+
+        mock_retry.side_effect = _record
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {"name": "x", "schema": {}},
+        }
+
+        call_serving_endpoint(
+            "https://host",
+            "tok",
+            "sequential-ep",
+            [],
+            response_format=response_format,
+            temperature=0.1,
+        )
+
+        assert mock_retry.call_count == 3
+        assert "temperature" in seen_payloads[0]
+        assert "response_format" in seen_payloads[0]
+        assert "temperature" not in seen_payloads[1]
+        assert "response_format" in seen_payloads[1]
+        assert "response_format" not in seen_payloads[2]
+
+    @patch("agents.engine_base.call_llm_with_retry")
+    def test_non_droppable_400_raises_without_retry(self, mock_retry):
+        # A 400 that names no droppable parameter is a real request error and
+        # must reach the caller unchanged rather than burn retries.
+        mock_retry.side_effect = self._rejection(
+            '{"error_code":"BAD_REQUEST","message":"messages: field required"}'
+        )
+
+        with pytest.raises(requests.exceptions.HTTPError):
+            call_serving_endpoint(
+                "https://host", "tok", "non-droppable-ep", [], temperature=0.1
+            )
+
+        assert mock_retry.call_count == 1
+
 
 class TestDispatchTool:
     def test_known_tool(self):

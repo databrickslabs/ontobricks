@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Optional
+from typing import Any, Optional
 
 from back.core.logging import get_logger
 
@@ -36,6 +36,10 @@ logger = get_logger(__name__)
 
 DEFAULT_GRAPH_QUERY_TIMEOUT_S = 60
 DEFAULT_GRAPH_CHAT_RESULT_CAP = 10_000
+
+# Explorer expand: neighbours kept per (seed, type, predicate, direction); 0 = no cap.
+EXPLORER_PER_TYPE_CAP_DEFAULT = 20
+EXPLORER_PER_TYPE_CAP_MAX = 1000
 
 # Sane bounds so a misconfiguration can't disable the guard entirely or set a
 # value that would itself cause problems.
@@ -100,6 +104,14 @@ def get_graph_chat_result_cap() -> int:
     if env is not None:
         return _clamp(env, _MIN_RESULT_CAP, _MAX_RESULT_CAP)
     return DEFAULT_GRAPH_CHAT_RESULT_CAP
+
+
+def clamp_explorer_per_type_cap(raw: Any, default: int = EXPLORER_PER_TYPE_CAP_DEFAULT) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = int(default)
+    return _clamp(value, 0, EXPLORER_PER_TYPE_CAP_MAX)
 
 
 def set_graph_chat_result_cap_override(count: Optional[int]) -> None:
