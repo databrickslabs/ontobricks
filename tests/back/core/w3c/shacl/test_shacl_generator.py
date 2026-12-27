@@ -85,6 +85,23 @@ class TestShaclGeneratorRoundtrip:
         assert "Customer" in targets
         assert "Order" in targets
 
+    @pytest.mark.parametrize("datatype", ["integer", "xsd:integer"])
+    def test_datatype_roundtrip_exports_xsd_iri_and_stays_checkable(self, datatype):
+        shape = _shape(shacl_type="sh:datatype", parameters={"sh:datatype": datatype})
+        out = SHACLGenerator("http://test.org/ontology").generate([shape])
+        assert "sh:datatype xsd:integer" in out
+
+        [parsed] = SHACLParser().parse(out)
+        assert parsed["parameters"] == {"sh:datatype": "xsd:integer"}
+        assert "TRY_CAST(t2.object AS INT)" in SHACLService.shape_to_sql(parsed, "t")
+
+    def test_other_datatype_iri_is_kept(self):
+        iri = "http://test.org/types#Code"
+        shape = _shape(shacl_type="sh:datatype", parameters={"sh:datatype": iri})
+        out = SHACLGenerator("http://test.org/ontology").generate([shape])
+        [parsed] = SHACLParser().parse(out)
+        assert parsed["parameters"] == {"sh:datatype": iri}
+
 
 @pytest.mark.unit
 class TestShaclGeneratorConditionalShapes:
