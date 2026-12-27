@@ -270,8 +270,8 @@ class GraphFilter:
         entity-search index retain their SPO fallback.
 
         For a free-text search (``field="any"``), a term equal to the local
-        name or label of classes in *ontology_classes* also returns their
-        instances (issue #332). ``field="id"`` / ``"label"`` lookups (URI
+        name, label or synonym of classes in *ontology_classes* also returns
+        their instances (issues #332, #334). ``field="id"`` / ``"label"`` lookups (URI
         jump) are unchanged.
 
         Returns a dict suitable for spreading into a ``{"success": True, ...}``

@@ -1,0 +1,31 @@
+================================================================================
+## Match class synonyms in Find (#334, phase 1)
+================================================================================
+
+Context: since #332, a Find term equal to a class name or label also returns
+that class's instances. Business synonyms (`alternate_labels`, exported as
+`skos:altLabel`) were not looked at, so searching "Client" missed the instances
+of a `Customer` class with that synonym.
+
+Changes:
+
+1. src/back/objects/digitaltwin/explorer/ClassTermMatcher.py
+   Synonyms are compared like the name and label: whole term, ignoring case,
+   spaces, hyphens and underscores. A term that is one class's name and another
+   class's synonym matches both. Malformed synonym values are ignored.
+2. docs/user-guide.md
+   Synonyms added to the Find description.
+
+The single search box (phase 2 of #334) is not part of this change.
+
+Modified files:
+- src/back/objects/digitaltwin/explorer/ClassTermMatcher.py
+- src/back/objects/digitaltwin/explorer/GraphFilter.py (docstring)
+- tests/units/dtwin/test_class_term_matcher.py
+- docs/user-guide.md
+
+Tests:
+- pytest -q tests/units/dtwin/test_class_term_matcher.py
+  tests/units/dtwin/test_filter_preview_entity_search.py
+  tests/units/graphdb/test_preview_class_matches.py
+  → 126 passed
