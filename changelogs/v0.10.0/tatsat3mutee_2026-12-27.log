@@ -12,12 +12,16 @@ Changes:
 1. src/front/static/mapping/js/mapping-manual.js
    Rows show the label first, then the local name in muted text. The name is
    shown once when there is no label or both are equal. The tooltip is the full
-   IRI. Domain and range use the class labels and fall back to the local name.
+   IRI. The muted name comes from the IRI, because importers may respell it or
+   store the label in `name`. Domain and range use the class labels and fall
+   back to the local name. They match on the qualified IRI while it is current,
+   so same-named classes in two namespaces stay apart.
    Rows are sorted by the text shown first. Labels, names and IRIs are escaped.
    Mapping keys (`data-uri`, `data-name`) are unchanged.
 2. tests/units/front/test_mapping_manual_labels.py
    New node-run tests for entity and relationship rows, with and without
-   labels, plus reversed direction, sorting, escaping and unchanged keys.
+   labels, plus reversed direction, sorting, escaping, unchanged keys, RDFS
+   imports, respelled names and endpoints in more than one namespace.
 
 Modified files:
 - src/front/static/mapping/js/mapping-manual.js
@@ -25,9 +29,9 @@ Modified files:
 
 Tests:
 - uv run --frozen pytest -q tests/units/front/test_mapping_manual_labels.py
-  → 10 passed (8 of them fail without the change)
+  → 15 passed
 - uv run --frozen pytest -q tests/units/front, on Windows, run in parts
-  → 3144 passed, 1 skipped, 6 failed. The 6 failures are the CRLF ones in
+  → 3149 passed, 1 skipped, 6 failed. The 6 failures are the CRLF ones in
   test_term_picker_ui.py that #386 fixes.
 - Checked in a browser with the real script and stylesheet and sample data, not
   against a live Databricks workspace.

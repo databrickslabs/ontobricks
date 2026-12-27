@@ -183,3 +183,47 @@ def test_labels_are_escaped():
     assert entity["text"] == f"{label} ont1"
     assert entity["label"] == label
     assert relationship["text"] == f"{label} ont2 ({label} → {label})"
+
+
+def test_rdfs_terms_use_the_iri_for_the_local_name():
+    # The RDFS importer stores the label in ``name``; endpoints keep IRI local names.
+    agent = {"uri": NS + "ont1", "name": "Agent", "label": "Agent"}
+    entity, relationship = _rows([agent], [_prop("knows", "ont1", "ont1")])
+    assert entity["text"] == "Agent ont1"
+    assert entity["name"] == "Agent"
+    assert relationship["text"] == "knows (Agent → Agent)"
+
+
+def test_muted_name_is_the_real_iri_local_name():
+    # The OWL importer turns ``BFO_0000001`` into the name ``Bfo0000001``.
+    uri = NS + "BFO_0000001"
+    labelled, unlabelled = (
+        _rows([{"uri": uri, "name": "Bfo0000001", "label": label}])[0]
+        for label in ("entity", "Bfo0000001")
+    )
+    assert labelled["text"] == "entity BFO_0000001"
+    assert unlabelled["text"] == "Bfo0000001"
+
+
+def test_full_iri_endpoint_never_takes_a_label_from_another_namespace():
+    prop = _prop("p", "https://b.example/ont00000005", NS + "ont00000003")
+    assert _rows(CLASSES, [prop])[-1]["text"] == "p (ont00000005 → Agent)"
+
+
+A, B = "https://a.example/", "https://b.example/"
+PARTIES = [
+    {"uri": A + "BFO_1", "name": "Bfo1", "label": "Person"},
+    {"uri": B + "BFO_1", "name": "Bfo1", "label": "Organization"},
+    _cls("Customer"),
+]
+
+
+def test_qualified_endpoints_tell_same_named_classes_apart():
+    prop = _prop("p", "Bfo1", "Bfo1", domain_uri=B + "BFO_1", range_uri=A + "BFO_1")
+    assert _rows(PARTIES, [prop])[-1]["text"] == "p (Organization → Person)"
+
+
+def test_stale_qualified_endpoint_is_ignored():
+    # Editing a relationship updates ``domain`` but can leave ``domain_uri`` behind.
+    prop = _prop("p", "Customer", "Bfo1", domain_uri=B + "BFO_1", range_uri=A + "BFO_1")
+    assert _rows(PARTIES, [prop])[-1]["text"] == "p (Customer → Person)"

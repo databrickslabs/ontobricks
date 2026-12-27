@@ -145,19 +145,26 @@ window.ManualModule = {
             }
         });
         
-        // A relationship stores its endpoints as local names or full IRIs, so
-        // index the class labels by both.
+        // A relationship stores its endpoints as names, IRI local names or full
+        // IRIs, depending on the importer, so index the class labels by each.
         const classLabels = new Map();
         classes.forEach(cls => {
             const label = cls.label || cls.name || cls.localName;
-            [cls.uri, cls.name, cls.localName].forEach(key => {
+            [cls.uri, cls.name, cls.localName, extractLocalName(cls.uri)].forEach(key => {
                 if (key && label && !classLabels.has(key)) classLabels.set(key, label);
             });
         });
-        const endpointLabel = (ref) => {
+        const endpointLabel = (ref, qualifiedRef) => {
             if (!ref) return '';
-            const localName = ref.split('#').pop().split('/').pop();
-            return classLabels.get(ref) || classLabels.get(localName) || localName;
+            // An edited endpoint can leave a stale qualified IRI behind, so use
+            // it only while both name the same term (as OntologyGenerator does).
+            const key = qualifiedRef && this.isSameName(extractLocalName(qualifiedRef), extractLocalName(ref))
+                ? qualifiedRef : ref;
+            const localName = extractLocalName(key);
+            // A full IRI must match exactly: another namespace is another term.
+            return classLabels.get(key)
+                || (!/^(https?:\/\/|urn:)/i.test(key) && classLabels.get(localName))
+                || localName;
         };
 
         // Categorize relationships
@@ -172,8 +179,8 @@ window.ManualModule = {
                 uri: prop.uri,
                 name: prop.name || prop.localName || prop.uri.split('#').pop(),
                 label: prop.label || prop.name,
-                domainLabel: endpointLabel(prop.domain),
-                rangeLabel: endpointLabel(prop.range),
+                domainLabel: endpointLabel(prop.domain, prop.domain_uri),
+                rangeLabel: endpointLabel(prop.range, prop.range_uri),
                 direction: prop.direction || 'forward',
                 mapped: !!mapping && !!mapping.sql_query
             };
@@ -307,6 +314,15 @@ window.ManualModule = {
     },
     
     /**
+     * Compare two names, ignoring the case and separators that the OWL importer
+     * changes (``BFO_0000001`` becomes ``Bfo0000001``)
+     */
+    isSameName: function(a, b) {
+        const normalize = name => String(name || '').replace(/[\s_-]+/g, '').toLowerCase();
+        return normalize(a) === normalize(b);
+    },
+
+    /**
      * Render an item node (Entity or Relationship)
      */
     renderItemNode: function(item, category, parentStatus) {
@@ -326,11 +342,14 @@ window.ManualModule = {
             statusBadge = '<span class="manual-status-badge not-assigned">Not Mapped</span>';
         }
         
-        // Label first; the local name follows, muted, only when it adds something.
+        // Label first; the IRI local name follows, muted, only when it adds
+        // something. Importers may respell the local name in item.name.
         const label = item.label || item.name;
+        const localName = extractLocalName(item.uri) || item.name;
+        const hasOwnLabel = label !== item.name || !this.isSameName(label, localName);
         let displayName = escapeHtml(label);
-        if (label !== item.name) {
-            displayName += ` <small class="text-muted">${escapeHtml(item.name)}</small>`;
+        if (hasOwnLabel && label !== localName) {
+            displayName += ` <small class="text-muted">${escapeHtml(localName)}</small>`;
         }
         if (type === 'relationship' && item.domainLabel && item.rangeLabel) {
             const [source, target] = item.direction === 'reverse'
