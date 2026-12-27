@@ -49,6 +49,24 @@
     transition: background 0.1s;
 }
 
+/* Header plus its "Open in Studio" button */
+.diag-item-row {
+    display: flex;
+    align-items: center;
+    background: #fff;
+}
+
+.diag-item-row .diag-item-header {
+    flex: 1;
+    min-width: 0;
+}
+
+.diag-jump-btn {
+    flex-shrink: 0;
+    margin-right: 0.85rem;
+    white-space: nowrap;
+}
+
 .diag-item-header:hover {
     background: #ffffff;
 }
