@@ -14,8 +14,8 @@ Changes:
    shown once when there is no label or both are equal. The tooltip is the full
    IRI. The muted name comes from the IRI, because importers may respell it or
    store the label in `name`. Domain and range use the class labels and fall
-   back to the local name. They match on the qualified IRI while it is current,
-   so same-named classes in two namespaces stay apart.
+   back to the local name. They match on the full IRI when one is known and
+   current, so same-named classes in two namespaces stay apart.
    Rows are sorted by the text shown first. Labels, names and IRIs are escaped.
    Mapping keys (`data-uri`, `data-name`) are unchanged.
 2. tests/units/front/test_mapping_manual_labels.py
@@ -29,9 +29,9 @@ Modified files:
 
 Tests:
 - uv run --frozen pytest -q tests/units/front/test_mapping_manual_labels.py
-  → 15 passed
+  → 16 passed
 - uv run --frozen pytest -q tests/units/front, on Windows, run in parts
-  → 3149 passed, 1 skipped, 6 failed. The 6 failures are the CRLF ones in
+  → 3150 passed, 1 skipped, 6 failed. The 6 failures are the CRLF ones in
   test_term_picker_ui.py that #386 fixes.
 - Checked in a browser with the real script and stylesheet and sample data, not
   against a live Databricks workspace.

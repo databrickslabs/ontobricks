@@ -223,6 +223,11 @@ def test_qualified_endpoints_tell_same_named_classes_apart():
     assert _rows(PARTIES, [prop])[-1]["text"] == "p (Organization → Person)"
 
 
+def test_full_iri_endpoint_wins_over_a_stale_qualified_one():
+    prop = _prop("p", B + "BFO_1", "Customer", domain_uri=A + "BFO_1")
+    assert _rows(PARTIES, [prop])[-1]["text"] == "p (Organization → Customer)"
+
+
 def test_stale_qualified_endpoint_is_ignored():
     # Editing a relationship updates ``domain`` but can leave ``domain_uri`` behind.
     prop = _prop("p", "Customer", "Bfo1", domain_uri=B + "BFO_1", range_uri=A + "BFO_1")

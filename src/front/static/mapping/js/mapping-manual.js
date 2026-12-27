@@ -156,14 +156,15 @@ window.ManualModule = {
         });
         const endpointLabel = (ref, qualifiedRef) => {
             if (!ref) return '';
+            const isFullIri = value => /^(https?:\/\/|urn:)/i.test(value);
             // An edited endpoint can leave a stale qualified IRI behind, so use
-            // it only while both name the same term (as OntologyGenerator does).
-            const key = qualifiedRef && this.isSameName(extractLocalName(qualifiedRef), extractLocalName(ref))
+            // it only to complete a short reference that names the same term.
+            const key = !isFullIri(ref) && qualifiedRef && this.isSameName(extractLocalName(qualifiedRef), extractLocalName(ref))
                 ? qualifiedRef : ref;
             const localName = extractLocalName(key);
             // A full IRI must match exactly: another namespace is another term.
             return classLabels.get(key)
-                || (!/^(https?:\/\/|urn:)/i.test(key) && classLabels.get(localName))
+                || (!isFullIri(key) && classLabels.get(localName))
                 || localName;
         };
 
