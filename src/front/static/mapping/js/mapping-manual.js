@@ -145,6 +145,29 @@ window.ManualModule = {
             }
         });
         
+        // A relationship stores its endpoints as names, IRI local names or full
+        // IRIs, depending on the importer, so index the class labels by each.
+        const classLabels = new Map();
+        classes.forEach(cls => {
+            const label = cls.label || cls.name || cls.localName;
+            [cls.uri, cls.name, cls.localName, extractLocalName(cls.uri)].forEach(key => {
+                if (key && label && !classLabels.has(key)) classLabels.set(key, label);
+            });
+        });
+        const endpointLabel = (ref, qualifiedRef) => {
+            if (!ref) return '';
+            const isFullIri = value => /^(https?:\/\/|urn:)/i.test(value);
+            // An edited endpoint can leave a stale qualified IRI behind, so use
+            // it only to complete a short reference that names the same term.
+            const key = !isFullIri(ref) && qualifiedRef && this.isSameName(extractLocalName(qualifiedRef), extractLocalName(ref))
+                ? qualifiedRef : ref;
+            const localName = extractLocalName(key);
+            // A full IRI must match exactly: another namespace is another term.
+            return classLabels.get(key)
+                || (!isFullIri(key) && classLabels.get(localName))
+                || localName;
+        };
+
         // Categorize relationships
         const assignedRelationships = [];
         const notAssignedRelationships = [];
@@ -157,8 +180,8 @@ window.ManualModule = {
                 uri: prop.uri,
                 name: prop.name || prop.localName || prop.uri.split('#').pop(),
                 label: prop.label || prop.name,
-                domain: prop.domain,
-                range: prop.range,
+                domainLabel: endpointLabel(prop.domain, prop.domain_uri),
+                rangeLabel: endpointLabel(prop.range, prop.range_uri),
                 direction: prop.direction || 'forward',
                 mapped: !!mapping && !!mapping.sql_query
             };
@@ -171,14 +194,14 @@ window.ManualModule = {
             }
         });
         
-        // Sort alphabetically
-        const sortByName = (a, b) => a.name.localeCompare(b.name);
-        assignedEntities.sort(sortByName);
-        notAssignedEntities.sort(sortByName);
-        excludedEntities.sort(sortByName);
-        assignedRelationships.sort(sortByName);
-        notAssignedRelationships.sort(sortByName);
-        excludedRelationships.sort(sortByName);
+        // Sort alphabetically by the text each row shows first
+        const sortByLabel = (a, b) => (a.label || a.name).localeCompare(b.label || b.name);
+        assignedEntities.sort(sortByLabel);
+        notAssignedEntities.sort(sortByLabel);
+        excludedEntities.sort(sortByLabel);
+        assignedRelationships.sort(sortByLabel);
+        notAssignedRelationships.sort(sortByLabel);
+        excludedRelationships.sort(sortByLabel);
         
         // Targets for the bulk "Exclude unmapped" action on the Not Mapped
         // node, derived from the same filtered lists the tree renders so the
@@ -292,6 +315,15 @@ window.ManualModule = {
     },
     
     /**
+     * Compare two names, ignoring the case and separators that the OWL importer
+     * changes (``BFO_0000001`` becomes ``Bfo0000001``)
+     */
+    isSameName: function(a, b) {
+        const normalize = name => String(name || '').replace(/[\s_-]+/g, '').toLowerCase();
+        return normalize(a) === normalize(b);
+    },
+
+    /**
      * Render an item node (Entity or Relationship)
      */
     renderItemNode: function(item, category, parentStatus) {
@@ -311,24 +343,29 @@ window.ManualModule = {
             statusBadge = '<span class="manual-status-badge not-assigned">Not Mapped</span>';
         }
         
-        let displayName = item.name;
-        if (type === 'relationship' && item.domain && item.range) {
-            const getLocalName = (uri) => uri ? uri.split('#').pop().split('/').pop() : '';
-            const source = item.direction === 'reverse' ? getLocalName(item.range) : getLocalName(item.domain);
-            const target = item.direction === 'reverse' ? getLocalName(item.domain) : getLocalName(item.range);
-            displayName += ` <small class="text-muted">(${source} → ${target})</small>`;
+        // Label first; the IRI local name follows, muted, only when it adds
+        // something. Importers may respell the local name in item.name.
+        const label = item.label || item.name;
+        const localName = extractLocalName(item.uri) || item.name;
+        const hasOwnLabel = label !== item.name || !this.isSameName(label, localName);
+        let displayName = escapeHtml(label);
+        if (hasOwnLabel && label !== localName) {
+            displayName += ` <small class="text-muted">${escapeHtml(localName)}</small>`;
+        }
+        if (type === 'relationship' && item.domainLabel && item.rangeLabel) {
+            const [source, target] = item.direction === 'reverse'
+                ? [item.rangeLabel, item.domainLabel]
+                : [item.domainLabel, item.rangeLabel];
+            displayName += ` <small class="text-muted">(${escapeHtml(source)} → ${escapeHtml(target)})</small>`;
         }
         
-        const escapedName = item.name.replace(/"/g, '&quot;');
-        const escapedLabel = (item.label || item.name).replace(/"/g, '&quot;');
-        
         return `
-            <li class="manual-tree-node item-node ${type}-item" data-type="${type}" data-uri="${item.uri}" data-name="${escapedName}" data-label="${escapedLabel}">
+            <li class="manual-tree-node item-node ${type}-item" data-type="${type}" data-uri="${escapeAttr(item.uri)}" data-name="${escapeAttr(item.name)}" data-label="${escapeAttr(label)}">
                 <div class="manual-tree-node-content">
                     <span class="manual-tree-spacer"></span>
                     <span class="manual-tree-label">
                         ${emoji ? `<span class="emoji-inline">${emoji}</span>` : `<i class="bi ${icon}"></i>`}
-                        <span class="item-name">${displayName}</span>
+                        <span class="item-name" title="${escapeAttr(item.uri)}">${displayName}</span>
                         ${statusBadge}
                     </span>
                 </div>
