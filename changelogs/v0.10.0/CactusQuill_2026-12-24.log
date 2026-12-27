@@ -1,0 +1,57 @@
+================================================================================
+## Check bulk-exclude responses before reporting success (#143 review fix)
+================================================================================
+
+Context: review of PR #383 (benoitcayladbx, 2026-12-23) found a blocking gap:
+`fetch` resolves on HTTP errors, and neither surface checked the response
+after `await Promise.all(requests)`. `/mapping/exclude` can answer 403 when
+another user holds the edit lock or the version is not DRAFT, so the user
+could see "Excluded N item(s)" and a greyed-out tree while nothing was saved.
+The gap pre-existed in Auto-Exclude. The review asked to check each response
+(`response.ok` and `success`) before stamping local state, show the server
+message on failure, add a test, and (non-blocking) share one POST-and-stamp
+helper so the fix lives in one place.
+
+Changes:
+
+1. src/front/static/global/js/mapping-core.js
+   New `postBulkExclude(entityUris, relationshipUris)`: posts both item types
+   to the existing bulk endpoint, checks each response with the repo's
+   established pattern (`!resp.ok || body.success === false` -> throw
+   `body.message || Request failed (status)`), and calls
+   `markExcludedLocally` only after every response succeeded. A partial
+   failure stamps nothing, so the tree never greys out terms the server
+   kept; the next refresh reconciles from server state.
+
+2. src/front/static/mapping/js/mapping-design.js
+   `applyBulkExclude` (used by both Auto-Exclude and Exclude unmapped)
+   delegates its POST-and-stamp block to `postBulkExclude`; notifications and
+   refresh unchanged. Auto-Exclude inherits the response check.
+
+3. src/front/static/mapping/js/mapping-manual.js
+   `ManualModule.excludeUnmapped` drops its duplicated postExclude/Promise.all
+   block and calls `postBulkExclude`; the confirm dialog, notification and
+   tree refresh stay surface-specific.
+
+4. tests/units/front/test_mapping_exclude_unmapped.py
+   New node-run `TestPostBulkExclude` (6 cases): success posts both item
+   types and stamps local state; a 403 surfaces the server message and
+   stamps nothing; an ok response with success:false is still a failure; a
+   non-JSON error body falls back to the status; a partial failure stamps
+   nothing; a network error propagates. The Studio/Manual text contracts now
+   pin the shared-helper wiring and the check-before-stamp ordering.
+
+Modified files:
+- src/front/static/global/js/mapping-core.js
+- src/front/static/mapping/js/mapping-design.js
+- src/front/static/mapping/js/mapping-manual.js
+- tests/units/front/test_mapping_exclude_unmapped.py
+
+Tests (2026-12-24, on origin/0.10.0 at 66c7ae90 merged in):
+- pytest tests/units/front/test_mapping_exclude_unmapped.py -> 23 passed
+- PYTHONUTF8=1 pytest tests/units/front/ -> 3103 passed, 1 skipped
+- node --check on all three modified JS files -> clean
+- black --check, ruff and flake8 (--max-line-length=100
+  --extend-ignore=E203,W503) clean on the test file
+- Not run: no Databricks workspace, so the 403 path is exercised with a
+  scripted fetch under node, not against a live edit lock.

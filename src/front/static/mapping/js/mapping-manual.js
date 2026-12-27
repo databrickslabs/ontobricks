@@ -180,6 +180,13 @@ window.ManualModule = {
         notAssignedRelationships.sort(sortByName);
         excludedRelationships.sort(sortByName);
         
+        // Targets for the bulk "Exclude unmapped" action on the Not Mapped
+        // node, derived from the same filtered lists the tree renders so the
+        // count the user confirms is the count that changes.
+        this.excludeTargets = computeUnmappedExcludeTargets(
+            classes, properties, entityMappings
+        );
+
         // Build tree HTML
         let html = '<ul class="manual-tree-list">';
         
@@ -207,6 +214,14 @@ window.ManualModule = {
      * Render a root node (Assigned or Not Assigned)
      */
     renderRootNode: function(status, label, totalCount, entities, relationships) {
+        const targets = this.excludeTargets || { entityUris: [], relationshipUris: [] };
+        const pending = targets.entityUris.length + targets.relationshipUris.length;
+        const bulkAction = (status === 'not-assigned' && pending > 0) ? `
+                    <button type="button" class="btn btn-sm btn-outline-secondary manual-tree-bulk-action"
+                            id="manualExcludeUnmapped"
+                            title="Exclude every class without a mapping SQL, plus the object properties that reference them">
+                        <i class="bi bi-dash-circle me-1"></i> Exclude unmapped
+                    </button>` : '';
         let html = `
             <li class="manual-tree-node root-node ${status}" data-status="${status}">
                 <div class="manual-tree-node-content">
@@ -216,7 +231,7 @@ window.ManualModule = {
                     <span class="manual-tree-label">
                         <span class="item-name">${label}</span>
                         <span class="manual-count-badge">${totalCount}</span>
-                    </span>
+                    </span>${bulkAction}
                 </div>
                 <div class="manual-tree-children">
                     <ul class="manual-tree-list nested">
@@ -345,6 +360,55 @@ window.ManualModule = {
                 this.selectItem(type, uri, name, label, content);
             });
         });
+
+        // Bulk exclude on the Not Mapped root node
+        const bulkBtn = container.querySelector('#manualExcludeUnmapped');
+        if (bulkBtn) {
+            bulkBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.excludeUnmapped();
+            });
+        }
+    },
+
+    /**
+     * Exclude every unmapped class plus the object properties that reference
+     * it (issue #143), after confirming the count. Reversible through
+     * Include excluded in Mapping Studio.
+     */
+    excludeUnmapped: async function() {
+        const { entityUris, relationshipUris } = this.excludeTargets
+            || { entityUris: [], relationshipUris: [] };
+
+        if (entityUris.length === 0 && relationshipUris.length === 0) {
+            showNotification('Nothing to exclude - every class has a mapping SQL', 'info', 2500);
+            return;
+        }
+
+        const confirmed = await showConfirmDialog({
+            title: 'Exclude unmapped',
+            message: `Exclude ${entityUris.length} unmapped class(es) and `
+                + `${relationshipUris.length} object property(ies) that reference them?`,
+            detailHtml: 'Excluded terms are left out of R2RML and the graph. '
+                + 'Nothing is deleted, and <strong>Include excluded</strong> '
+                + 'in Mapping Studio reverses this.',
+            confirmText: 'Exclude',
+            confirmClass: 'btn-danger',
+            icon: 'dash-circle'
+        });
+        if (!confirmed) return;
+
+        try {
+            // Checks each response and stamps local state only on success.
+            await postBulkExclude(entityUris, relationshipUris);
+
+            const total = entityUris.length + relationshipUris.length;
+            showNotification(`Excluded ${total} item(s)`, 'success', 2500);
+            this.refresh();
+            if (typeof updateMappingCompletionStatus === 'function') updateMappingCompletionStatus();
+        } catch (error) {
+            showNotification('Exclude unmapped failed: ' + error.message, 'error');
+        }
     },
     
     /**
