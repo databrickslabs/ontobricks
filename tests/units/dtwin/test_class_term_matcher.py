@@ -60,6 +60,41 @@ class TestNoFuzzyMatching:
         assert _match(term) == []
 
 
+class TestSynonyms:
+    """``alternate_labels`` match like the name and label do (issue #334)."""
+
+    CUSTOMER = "http://ex.org/onto#Customer"
+    CLIENT = "http://ex.org/onto#Client"
+
+    def _customer(self, alternate_labels):
+        return {
+            "uri": self.CUSTOMER,
+            "name": "Customer",
+            "alternate_labels": alternate_labels,
+        }
+
+    @pytest.mark.parametrize(
+        "term", ["Client", "account holder", "ACCOUNT_HOLDER", "AccountHolder"]
+    )
+    def test_any_synonym_matches(self, term):
+        assert _match(term, [self._customer(["Client", "Account Holder"])]) == [self.CUSTOMER]
+
+    @pytest.mark.parametrize("term", ["account", "clients", "Client Account Holder"])
+    def test_partial_synonyms_do_not_match(self, term):
+        assert _match(term, [self._customer(["Client", "Account Holder"])]) == []
+
+    def test_synonym_and_name_of_different_classes_both_match(self):
+        classes = [self._customer(["Client"]), {"uri": self.CLIENT, "name": "Client"}]
+        assert _match("client", classes) == [self.CUSTOMER, self.CLIENT]
+
+    @pytest.mark.parametrize("synonyms", [None, [], "Client", 7, {"Client": 1}, [None, 3, ""]])
+    def test_malformed_synonyms_are_ignored(self, synonyms):
+        classes = [self._customer(synonyms)]
+        assert _match("client", classes) == []
+        assert _match("c", classes) == []
+        assert _match("customer", classes) == [self.CUSTOMER]
+
+
 class TestMultipleAndDuplicateClasses:
     def test_every_matching_class_is_returned_in_ontology_order(self):
         other = "http://other.org/vocab/Study"

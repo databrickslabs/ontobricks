@@ -1,4 +1,4 @@
-"""Resolve an Explorer Find term to the ontology classes it names (issue #332)."""
+"""Resolve an Explorer Find term to the ontology classes it names (issues #332, #334)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ _SEPARATORS = re.compile(r"[\s_\-]+")
 
 
 class ClassTermMatcher:
-    """Map a search term to the IRIs of classes whose local name or label equals it."""
+    """Map a search term to the IRIs of classes whose name, label or synonym equals it."""
 
     @staticmethod
     def normalise(text: Any) -> str:
@@ -28,13 +28,14 @@ class ClassTermMatcher:
 
     @staticmethod
     def class_uris(classes: Iterable[Any], term: str) -> list[str]:
-        """IRIs of every class whose local name or label equals *term*.
+        """IRIs of every class whose local name, label or synonym equals *term*.
 
         Whole-term equality after :meth:`normalise` — never substring or fuzzy
         matching, so "stud" does not pull in ``Study``. Every matching class is
         returned (first-seen ontology order, de-duplicated): two namespaces
         declaring ``Study`` both contribute. Entries that are not dicts or have
-        no string IRI are skipped; missing or non-string labels are ignored.
+        no string IRI are skipped; missing or non-string labels and synonyms are
+        ignored.
         No subclass expansion.
         """
         key = ClassTermMatcher.normalise(term)
@@ -50,11 +51,13 @@ class ClassTermMatcher:
             uri = uri.strip()
             if uri in matched:
                 continue
+            synonyms = cls.get("alternate_labels")
             names = (
                 cls.get("name"),
                 cls.get("localName"),
                 uri_local_name(uri),
                 cls.get("label"),
+                *(synonyms if isinstance(synonyms, (list, tuple)) else ()),
             )
             if any(ClassTermMatcher.normalise(n) == key for n in names):
                 matched.append(uri)
