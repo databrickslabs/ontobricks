@@ -240,7 +240,7 @@
 
 .sg-advanced-filters > summary:focus-visible {
     outline: none;
-    border-radius: 4px;
+    border-radius: var(--db-radius-control);
     box-shadow: var(--db-focus-ring, 0 0 0 0.2rem rgba(115, 115, 115, 0.35));
 }
 

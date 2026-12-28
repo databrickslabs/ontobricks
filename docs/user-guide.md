@@ -1271,9 +1271,10 @@ and Chat. Programmatic callers use ``GET /api/v1/simulations`` then pass
 
 **Find & Filter:**
 - **Find**: Search for entities by label or URI — matching entities and their neighbors are highlighted and the camera zooms to focus on results
-- **Search**: one box that looks in labels, URIs, class names and synonyms and
-  finds everything containing the text, with relationship depth control —
-  rebuilds the graph with only matching triples
+- **Search**: one box that finds entities whose label or URI contains the text,
+  and the instances of a class whose name, label or synonym equals it (see
+  **Class names** below), with relationship depth control — rebuilds the graph
+  with only matching triples
 - **Advanced filters**: closed by default; restrict the search to one entity type
   or change the match type (contains by default; starts with, exact, ends with).
   Active filters stay listed under the closed section, with a **Reset** link
