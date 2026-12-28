@@ -74,8 +74,9 @@ sync:
     # Help Center serves markdown from docs/ at runtime (/api/help/docs/*).
     # Force-include tracked Help Center files even if a broader ignore matches.
     - docs/**
-    # Bundled standard vocabularies (#287): the `resources/` exclude below also
-    # matches src/resources/, so force-include them like docs/**.
+    # Bundled standard vocabularies and their license texts (#287). The CLI
+    # applies exclude after include, so the `!src/resources/` exception below
+    # is what keeps them.
     - src/resources/**
   exclude:
     - tests/
@@ -103,6 +104,9 @@ sync:
     # DAB still *parses* resources/*.yml locally via `include:`; this only
     # keeps the YAML out of the Apps workspace files tree.
     - resources/
+    # `resources/` also matches src/resources/ (a leading slash does not help:
+    # bundles strip it). Must stay right after it: the last match wins.
+    - "!src/resources/"
     - "*.pid"
     - "*.log"
     - ".env"

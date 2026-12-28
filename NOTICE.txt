@@ -4,3 +4,7 @@ Copyright (2018) Databricks, Inc.
 
 
 This Software includes software developed at Databricks (https://www.databricks.com/) and its use is subject to the included LICENSE file.
+
+Portions of this software may use RDF schemas Copyright © 2011 DCMI, the Dublin Core™ Metadata Initiative. These are licensed under the Creative Commons 4.0 Attribution license.
+DCMI: https://www.dublincore.org/
+License (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/

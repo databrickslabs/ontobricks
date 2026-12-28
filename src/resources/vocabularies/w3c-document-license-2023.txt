@@ -1,0 +1,102 @@
+W3C Document License - 2023 version
+https://www.w3.org/copyright/document-license-2023/
+
+Applies to the bundled vocabularies in this folder:
+
+- skos.ttl
+  Copyright © 2023 W3C®. This software or document includes material copied from or derived from SKOS Simple Knowledge Organization System Reference, https://www.w3.org/TR/2009/REC-skos-reference-20090818/.
+  Original document: SKOS Simple Knowledge Organization System Reference,
+  https://www.w3.org/TR/2009/REC-skos-reference-20090818/
+  Status: W3C Recommendation 18 August 2009.
+  Copyright notice of the original document:
+  Copyright © 2009 W3C® (MIT, ERCIM, Keio), All Rights Reserved.
+  Schema file: https://www.w3.org/2009/08/skos-reference/skos.rdf
+
+- provo.ttl
+  Copyright © 2023 W3C®. This software or document includes material copied from or derived from PROV-O: The PROV Ontology, https://www.w3.org/TR/2013/REC-prov-o-20130430/.
+  Original document: PROV-O: The PROV Ontology,
+  https://www.w3.org/TR/2013/REC-prov-o-20130430/
+  Status: W3C Recommendation 30 April 2013.
+  Copyright notice of the original document:
+  Copyright © 2011-2013 W3C® (MIT, ERCIM, Keio, Beihang), All Rights Reserved.
+  Schema file: https://www.w3.org/ns/prov-o.ttl
+
+Changes made by OntoBricks: SKOS converted from RDF/XML to Turtle; in both
+files, rdfs:comment triples appended for terms without one, each copied
+verbatim from a definition the vocabulary itself gives. The header of each
+file lists the changes and the SHA-256 of the source.
+
+-------------------------------------------------------------------------------
+
+Status: This document is in effect since 1 January 2023.
+
+Public documents on the W3C site are provided by the copyright holders under
+the following license.
+
+License
+
+By using and/or copying this document, or the W3C document from which this
+statement is linked, you (the licensee) agree that you have read, understood,
+and will comply with the following terms and conditions:
+
+Permission to copy, and distribute the contents of this document, or the W3C
+document from which this statement is linked, in any medium for any purpose and
+without fee or royalty is hereby granted, provided that you include the
+following on ALL copies of the document, or portions thereof, that you use:
+
+- A link or URL to the original W3C document.
+
+- The pre-existing copyright notice of the original author, or if it doesn't
+  exist, a notice (hypertext is preferred, but a textual representation is
+  permitted) of the form: "Copyright © [$date-of-document] World Wide Web
+  Consortium. https://www.w3.org/copyright/document-license-2023/"
+
+- If it exists, the STATUS of the W3C document.
+
+When space permits, inclusion of the full text of this NOTICE should be
+provided. We request that authorship attribution be provided in any software,
+documents, or other items or products that you create pursuant to the
+implementation of the contents of this document, or any portion thereof.
+
+No right to create modifications or derivatives of W3C documents is granted
+pursuant to this license, except as follows: To facilitate implementation of
+the technical specifications set forth in this document, anyone may prepare and
+distribute derivative works and portions of this document in software, in
+supporting materials accompanying software, and in documentation of software,
+PROVIDED that all such works include the notice below. HOWEVER, the publication
+of derivative works of this document for use as a technical specification is
+expressly prohibited.
+
+In addition, "Code Components" —Web IDL in sections clearly marked as Web IDL;
+and W3C-defined markup (HTML, CSS, etc.) and computer programming language code
+clearly marked as code examples— are licensed under the W3C Software License.
+
+The notice is:
+
+"Copyright © 2023 W3C®. This software or document includes material copied from or derived from [title and URI of the W3C document]."
+
+Disclaimers
+
+THIS DOCUMENT IS PROVIDED "AS IS," AND COPYRIGHT HOLDERS MAKE NO
+REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED, INCLUDING, BUT NOT LIMITED
+TO, WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE,
+NON-INFRINGEMENT, OR TITLE; THAT THE CONTENTS OF THE DOCUMENT ARE SUITABLE FOR
+ANY PURPOSE; NOR THAT THE IMPLEMENTATION OF SUCH CONTENTS WILL NOT INFRINGE ANY
+THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+
+COPYRIGHT HOLDERS WILL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL OR
+CONSEQUENTIAL DAMAGES ARISING OUT OF ANY USE OF THE DOCUMENT OR THE PERFORMANCE
+OR IMPLEMENTATION OF THE CONTENTS THEREOF.
+
+The name and trademarks of copyright holders may NOT be used in advertising or
+publicity pertaining to this document or its contents without specific, written
+prior permission. Title to copyright in this document will at all times remain
+with copyright holders.
+
+Versions
+
+- This version: https://www.w3.org/copyright/document-license-2023/
+
+- Latest version: https://www.w3.org/copyright/document-license/
+
+- Previous version: https://www.w3.org/copyright/document-license-2015/

@@ -1,0 +1,67 @@
+================================================================================
+## Correct the license notices of the bundled vocabularies and ship them (#287)
+================================================================================
+
+Context: License review of PR #381. The W3C Recommendations that publish
+skos.rdf and prov-o.ttl link to the W3C Document License (2023), not to the
+Software and Document License named so far. The license texts lived in
+licenses/, which is not deployed. The DCMI Schema Use Notice was missing.
+While checking the packaging: the Databricks CLI applies sync.exclude after
+sync.include, so the `resources/` exclude also dropped src/resources/ (the
+vocabularies themselves) from bundle deploys despite the include. This entry
+supersedes the license and packaging lines of the 2026-12-21 entry. Final
+license sign-off is with the maintainers.
+
+Changes:
+
+1. src/resources/vocabularies/w3c-document-license-2023.txt (new)
+   Full W3C Document License (2023) text, with the required notice, original
+   copyright notice and status for SKOS and PROV-O.
+2. src/resources/vocabularies/dcterms-CC-BY-4.0-LICENSE.txt
+   Moved from licenses/vocabularies/, unchanged.
+3. licenses/vocabularies/w3c-software-and-document-license-2023.txt (deleted)
+4. scripts/_internal/_vendor-vocabularies.py
+   Document License, prescribed notice on one line, shipped license paths, and
+   "upstream triples unchanged" instead of the byte-for-byte claim.
+5. src/resources/vocabularies/{skos,dcterms,provo}.ttl
+   Regenerated: header comments only.
+6. src/back/objects/ontology/VocabularyCatalogService.py
+   License label of SKOS and PROV-O.
+7. databricks.yml
+   `!src/resources/` right after the `resources/` exclude.
+8. NOTICE.txt, docs/user-guide.md, docs/api.md, licenses/README.md
+   DCMI notice with links, W3C notices, license names and file locations.
+9. tests/units/ontology/test_vocabulary_assets.py,
+   tests/units/front/test_entity_import_vocabularies_ui.py
+   Exact notices, license files present, and both the bundle sync rules and the
+   Marketplace folder keep the vocabularies and license files.
+
+Modified files:
+- NOTICE.txt
+- changelogs/v0.10.0/Suchi-BITS_2026-12-28.log (new)
+- databricks.yml
+- docs/api.md
+- docs/user-guide.md
+- licenses/README.md
+- licenses/vocabularies/dcterms-CC-BY-4.0-LICENSE.txt (moved)
+- licenses/vocabularies/w3c-software-and-document-license-2023.txt (deleted)
+- scripts/_internal/_vendor-vocabularies.py
+- src/back/objects/ontology/VocabularyCatalogService.py
+- src/resources/vocabularies/dcterms-CC-BY-4.0-LICENSE.txt (moved)
+- src/resources/vocabularies/dcterms.ttl
+- src/resources/vocabularies/provo.ttl
+- src/resources/vocabularies/skos.ttl
+- src/resources/vocabularies/w3c-document-license-2023.txt (new)
+- tests/units/front/test_entity_import_vocabularies_ui.py
+- tests/units/ontology/test_vocabulary_assets.py
+
+Tests:
+- Unit, agent, back, contract, MCP and property suites, run in parallel groups
+  → 14637 passed, 0 failed, 2 skipped. Not run: scenario, e2e, eval,
+  live_integration and external tests, and
+  test_routes.py::TestHealthRoutes::test_readiness_route_returns_checks, which
+  waits for a real SQL warehouse (it also hangs on plain 0.10.0).
+- Bundled files compared with the official downloads: no upstream triple lost;
+  the bodies below the headers are identical to the previous version.
+- Bundle file list checked with the matching code of Databricks CLI 0.298: the
+  three vocabularies and both license files are kept. No real deploy was run.

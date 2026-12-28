@@ -1,11 +1,10 @@
 # PROV-O: The PROV Ontology - W3C Recommendation 30 April 2013
 # Source: https://www.w3.org/ns/prov-o.ttl
 # SHA-256 of the source file: 7d203989f67b38bca572253942acc5a1bf24ce3ccfece16f072dcb4be2b79a96
-# License: W3C Software and Document License (2023). This software or document includes material
-#   copied from or derived from PROV-O: The PROV Ontology, https://www.w3.org/TR/2013/REC-
-#   prov-o-20130430/. Copyright (c) 2013 World Wide Web Consortium.
-#   https://www.w3.org/copyright/software-license-2023/ (full notice:
-#   licenses/vocabularies/w3c-software-and-document-license-2023.txt)
+# License: W3C Document License (2023), https://www.w3.org/copyright/document-license-2023/ (full
+#   text: src/resources/vocabularies/w3c-document-license-2023.txt). Original document: Copyright ©
+#   2011-2013 W3C® (MIT, ERCIM, Keio, Beihang), All Rights Reserved.
+# Copyright © 2023 W3C®. This software or document includes material copied from or derived from PROV-O: The PROV Ontology, https://www.w3.org/TR/2013/REC-prov-o-20130430/.
 # Bundled by OntoBricks (issue #287) with scripts/_internal/_vendor-vocabularies.py.
 # Modification: 23 rdfs:comment triples appended at the end, each copied verbatim from a definition the vocabulary itself gives (source noted per line).
 

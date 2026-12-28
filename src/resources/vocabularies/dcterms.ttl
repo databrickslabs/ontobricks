@@ -4,9 +4,9 @@
 # License: Creative Commons Attribution 4.0 International (CC BY 4.0),
 #   https://creativecommons.org/licenses/by/4.0/. Copyright (c) DCMI,
 #   https://www.dublincore.org/specifications/dublin-core/dcmi-terms/2020-01-20/ (full text:
-#   licenses/vocabularies/dcterms-CC-BY-4.0-LICENSE.txt)
+#   src/resources/vocabularies/dcterms-CC-BY-4.0-LICENSE.txt)
 # Bundled by OntoBricks (issue #287) with scripts/_internal/_vendor-vocabularies.py.
-# Modification: none (official file kept byte for byte below this header).
+# Modification: none (upstream triples unchanged; only this header is added).
 
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .

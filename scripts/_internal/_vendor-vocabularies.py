@@ -2,13 +2,13 @@
 """Rebuild the bundled vocabularies in ``src/resources/vocabularies/`` (issue #287).
 
 Each source is a version-pinned official distribution checked against its
-SHA-256. The output keeps the official triples (DCTERMS and PROV-O byte for
-byte, SKOS converted from RDF/XML to Turtle) and appends one clearly delimited
-block: an ``rdfs:comment`` for every term that has none, copied verbatim from
-the term's own ``skos:definition`` / ``prov:definition`` (PROV-O: then
+SHA-256. The output keeps the upstream triples unchanged (SKOS is converted from
+RDF/XML to Turtle) and appends one clearly delimited block: an ``rdfs:comment``
+for every term that has none, copied verbatim from the term's own ``skos:definition`` / ``prov:definition`` (PROV-O: then
 ``prov:editorsDefinition``, then the definition of the term named by
 ``prov:sharesDefinitionWith`` or ``prov:qualifiedForm``). Each appended triple
-names the predicate its text was copied from. Nothing else changes.
+names the predicate its text was copied from. Nothing else changes. The license
+texts named in the headers are kept in the same folder, which ships with the app.
 
 Usage:
     uv run --frozen python scripts/_internal/_vendor-vocabularies.py [--source-dir DIR]
@@ -38,6 +38,12 @@ PROV_EDITORS_DEFINITION = URIRef(PROV + "editorsDefinition")
 PROV_DEFINITION_LINKS = (URIRef(PROV + "sharesDefinitionWith"), URIRef(PROV + "qualifiedForm"))
 TERM_TYPES = (OWL.Class, RDFS.Class, RDF.Property, OWL.ObjectProperty, OWL.DatatypeProperty)
 
+# Notice required by the W3C Document License (2023); "{}" is the title and URI of the document.
+W3C_NOTICE = (
+    "Copyright © 2023 W3C®. This software or document includes material copied from "
+    "or derived from {}."
+)
+
 SOURCES = [
     {
         "out": "skos.ttl",
@@ -51,11 +57,13 @@ SOURCES = [
         "own": (SKOS.definition,),
         "links": (),
         "license": (
-            "W3C Software and Document License (2023). This software or document includes material copied "
-            "from or derived from SKOS Simple Knowledge Organization System Reference, "
-            "https://www.w3.org/TR/2009/REC-skos-reference-20090818/. Copyright (c) 2009 World Wide Web "
-            "Consortium. https://www.w3.org/copyright/software-license-2023/ (full notice: "
-            "licenses/vocabularies/w3c-software-and-document-license-2023.txt)"
+            "W3C Document License (2023), https://www.w3.org/copyright/document-license-2023/ "
+            "(full text: src/resources/vocabularies/w3c-document-license-2023.txt). "
+            "Original document: Copyright © 2009 W3C® (MIT, ERCIM, Keio), All Rights Reserved."
+        ),
+        "notice": W3C_NOTICE.format(
+            "SKOS Simple Knowledge Organization System Reference, "
+            "https://www.w3.org/TR/2009/REC-skos-reference-20090818/"
         ),
     },
     {
@@ -72,7 +80,7 @@ SOURCES = [
         "license": (
             "Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. "
             "Copyright (c) DCMI, https://www.dublincore.org/specifications/dublin-core/dcmi-terms/2020-01-20/ "
-            "(full text: licenses/vocabularies/dcterms-CC-BY-4.0-LICENSE.txt)"
+            "(full text: src/resources/vocabularies/dcterms-CC-BY-4.0-LICENSE.txt)"
         ),
     },
     {
@@ -87,10 +95,12 @@ SOURCES = [
         "own": (PROV_DEFINITION, PROV_EDITORS_DEFINITION),
         "links": PROV_DEFINITION_LINKS,
         "license": (
-            "W3C Software and Document License (2023). This software or document includes material copied "
-            "from or derived from PROV-O: The PROV Ontology, https://www.w3.org/TR/2013/REC-prov-o-20130430/. "
-            "Copyright (c) 2013 World Wide Web Consortium. https://www.w3.org/copyright/software-license-2023/ "
-            "(full notice: licenses/vocabularies/w3c-software-and-document-license-2023.txt)"
+            "W3C Document License (2023), https://www.w3.org/copyright/document-license-2023/ "
+            "(full text: src/resources/vocabularies/w3c-document-license-2023.txt). "
+            "Original document: Copyright © 2011-2013 W3C® (MIT, ERCIM, Keio, Beihang), All Rights Reserved."
+        ),
+        "notice": W3C_NOTICE.format(
+            "PROV-O: The PROV Ontology, https://www.w3.org/TR/2013/REC-prov-o-20130430/"
         ),
     },
 ]
@@ -182,8 +192,15 @@ class VocabularyVendor:
             f"# Source: {src['url']}",
             f"# SHA-256 of the source file: {src['sha256']}",
             *textwrap.wrap(
-                f"License: {src['license']}", 100, initial_indent="# ", subsequent_indent="#   "
+                f"License: {src['license']}",
+                100,
+                initial_indent="# ",
+                subsequent_indent="#   ",
+                break_long_words=False,
+                break_on_hyphens=False,
             ),
+            # One line, unwrapped: the notice text is prescribed by the license.
+            *([f"# {src['notice']}"] if src.get("notice") else []),
             "# Bundled by OntoBricks (issue #287) with scripts/_internal/_vendor-vocabularies.py.",
         ]
         if src["format"] != "turtle":
@@ -197,7 +214,7 @@ class VocabularyVendor:
             )
         else:
             lines.append(
-                "# Modification: none (official file kept byte for byte below this header)."
+                "# Modification: none (upstream triples unchanged; only this header is added)."
             )
         return "\n".join(lines) + "\n\n"
 

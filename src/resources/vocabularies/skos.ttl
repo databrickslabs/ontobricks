@@ -1,11 +1,10 @@
 # SKOS Simple Knowledge Organization System - W3C Recommendation 18 August 2009
 # Source: https://www.w3.org/2009/08/skos-reference/skos.rdf
 # SHA-256 of the source file: e79633b8d0564816cee8a99f5c9acf9a0e6fc7257c7209acd684ecad53a89dd6
-# License: W3C Software and Document License (2023). This software or document includes material
-#   copied from or derived from SKOS Simple Knowledge Organization System Reference,
-#   https://www.w3.org/TR/2009/REC-skos-reference-20090818/. Copyright (c) 2009 World Wide Web
-#   Consortium. https://www.w3.org/copyright/software-license-2023/ (full notice:
-#   licenses/vocabularies/w3c-software-and-document-license-2023.txt)
+# License: W3C Document License (2023), https://www.w3.org/copyright/document-license-2023/ (full
+#   text: src/resources/vocabularies/w3c-document-license-2023.txt). Original document: Copyright ©
+#   2009 W3C® (MIT, ERCIM, Keio), All Rights Reserved.
+# Copyright © 2023 W3C®. This software or document includes material copied from or derived from SKOS Simple Knowledge Organization System Reference, https://www.w3.org/TR/2009/REC-skos-reference-20090818/.
 # Bundled by OntoBricks (issue #287) with scripts/_internal/_vendor-vocabularies.py.
 # Modification: converted from RDF/XML to Turtle (XML comments are not kept).
 # Modification: 23 rdfs:comment triples appended at the end, each copied verbatim from a definition the vocabulary itself gives (source noted per line).

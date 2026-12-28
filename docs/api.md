@@ -1794,7 +1794,7 @@ Lists the bundled standard vocabularies (SKOS, DCTERMS, PROV-O). It does not use
     {"id": "provo", "kind": "vocabulary", "label": "PROV-O", "title": "The PROV Ontology",
      "description": "…", "namespace": "http://www.w3.org/ns/prov#", "prefix": "prov",
      "version": "2013-04-30", "source_url": "https://www.w3.org/ns/prov-o.ttl",
-     "license": "W3C Software and Document License", "badge": "Bundled standard",
+     "license": "W3C Document License (2023)", "badge": "Bundled standard",
      "read_only": true, "versioned": false}
   ]
 }
