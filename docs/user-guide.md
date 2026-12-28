@@ -1271,9 +1271,12 @@ and Chat. Programmatic callers use ``GET /api/v1/simulations`` then pass
 
 **Find & Filter:**
 - **Find**: Search for entities by label or URI — matching entities and their neighbors are highlighted and the camera zooms to focus on results
-- **Filters**: Advanced filtering by entity type, field (label/URI), match type
-  (starts with by default; contains, exact, ends with), with relationship depth
-  control — rebuilds the graph with only matching triples
+- **Search**: one box that looks in labels, URIs, class names and synonyms and
+  finds everything containing the text, with relationship depth control —
+  rebuilds the graph with only matching triples
+- **Advanced filters**: closed by default; restrict the search to one entity type
+  or change the match type (contains by default; starts with, exact, ends with).
+  Active filters stay listed under the closed section, with a **Reset** link
 - **Class names**: a search value equal to an entity type's name, label or
   synonym (e.g. `Study`, `Clinical Study` or `Trial`, case-insensitive) also
   lists that type's instances, even when their labels are only IDs such as
@@ -3136,7 +3139,7 @@ After sync, you can explore the triple store:
 Open **Explorer** in the sidebar to explore the graph viewer interactively:
 - **Find** specific entities by name, type, or URI — matching entities and their neighbors are highlighted
 - **Find Path** highlights the shortest undirected path(s) between two entities already on the canvas (including through group/cluster super-nodes). Open it from the header or empty-canvas menu, or right-click an entity: **Find path (From)** opens the dialog with that entity as source; **Find path (To)** highlights immediately (Search seed → clicked entity, no dialog). Click a node or empty canvas to clear the highlight.
-- **Search** by entity type, field, match type, and relationship depth
+- **Search** by name, class, synonym or URI, with relationship depth and optional entity type and match filters
 - **Cap expansion** with the max-entities control (default 5 000, up to 20 000). The server uses the value you pick, including in [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/).
 - **Navigate** relationships — click an entity to see its attributes, values, and connected entities in the detail panel
 - **Graph** chooses the live asserted graph, the live inferred graph, or one ready simulation sandbox per scenario. Opening Explorer from the sidebar always selects **Overridden Graph**; an inbound link (for example Results → Explorer with `?simulation=`) keeps that sandbox.

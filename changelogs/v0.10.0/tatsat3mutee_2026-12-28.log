@@ -29,3 +29,39 @@ Tests:
   tests/units/dtwin/test_filter_preview_entity_search.py
   tests/units/graphdb/test_preview_class_matches.py
   → 126 passed
+
+================================================================================
+## Single search box in the Explorer Search tab (#334, phase 2)
+================================================================================
+
+Context: searching meant going through Entity, Match and Search Value, although
+one text search already covers labels, URIs, class names and synonyms.
+
+Changes:
+
+1. src/front/templates/partials/dtwin/_query_sigmagraph.html, query-sigmagraph.css
+   The search box comes first. Entity and Match moved to an "Advanced filters"
+   section that is closed by default.
+2. src/front/static/query/js/query-sigmagraph.js
+   Filters that differ from the defaults are listed under the closed section,
+   with a Reset link. Clear now resets Match as well as Entity. Jumping to an
+   entity no longer leaves Match on "Exact", which would silently restrict the
+   next search. The search request is unchanged.
+3. docs/user-guide.md
+   Describes the box and the advanced filters, and corrects the default match
+   type (contains).
+
+Attribute values are not searched; that is #333.
+
+Modified files:
+- src/front/templates/partials/dtwin/_query_sigmagraph.html
+- src/front/static/query/js/query-sigmagraph.js
+- src/front/static/query/css/query-sigmagraph.css
+- docs/user-guide.md
+- tests/units/front/test_explorer_single_search_box.py (new)
+
+Tests:
+- pytest -q tests/units/front, on Windows with PYTHONUTF8=1, run in parts
+  → 3169 passed, 1 skipped, including 12 new tests
+- Checked in a browser with the real panel, script and styles and stub
+  responses, not against a live Databricks workspace.

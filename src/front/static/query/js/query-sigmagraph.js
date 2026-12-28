@@ -2312,6 +2312,30 @@ var SigmaGraph = (function () {
         relCont.innerHTML = rHtml || '<span class="text-muted small">No relationships loaded</span>';
     }
 
+    // Name the advanced filters that differ from the defaults. The section is
+    // closed most of the time, so a filter would otherwise apply unnoticed.
+    function _updateActiveFilters() {
+        var box = document.getElementById('sgActiveFilters');
+        var text = document.getElementById('sgActiveFiltersText');
+        if (!box || !text) return;
+        var active = [];
+        [['sgFilterEntityType', ''], ['sgFilterMatchType', 'contains']].forEach(function (filter) {
+            var sel = document.getElementById(filter[0]);
+            var option = sel && sel.value !== filter[1] && sel.selectedOptions[0];
+            if (option) active.push(option.textContent.trim());
+        });
+        text.textContent = active.join(' · ');
+        box.classList.toggle('d-none', !active.length);
+    }
+
+    function _resetSearchFilters() {
+        var type = document.getElementById('sgFilterEntityType');
+        if (type) type.value = '';
+        var match = document.getElementById('sgFilterMatchType');
+        if (match) match.value = 'contains';
+        _updateActiveFilters();
+    }
+
     async function _populateFilterEntityTypes() {
         var sel = document.getElementById('sgFilterEntityType');
         if (!sel) return;
@@ -2327,6 +2351,7 @@ var SigmaGraph = (function () {
                     html += '<option value="' + _esc(t) + '">' + _iconForType(t) + ' ' + _esc(t) + '</option>';
                 });
                 sel.innerHTML = html;
+                _updateActiveFilters();
                 return;
             }
         }
@@ -2336,6 +2361,7 @@ var SigmaGraph = (function () {
         // cache is cleared by every build, so it matches the current graph;
         // forcing a refresh here recounted the whole store on every open.
         sel.innerHTML = '<option value="">Loading types...</option>';
+        _updateActiveFilters();
         var ontologyTypes = await _ontologyEntityTypes();
         if (ontologyTypes.length > 0) _renderStatsDropdown(sel, ontologyTypes);
         try {
@@ -2387,6 +2413,7 @@ var SigmaGraph = (function () {
         if (previous && Array.prototype.some.call(sel.options, function (o) { return o.value === previous; })) {
             sel.value = previous;
         }
+        _updateActiveFilters();
     }
 
     // -- Seed preview modal state ---------------------------------------
@@ -2558,6 +2585,8 @@ var SigmaGraph = (function () {
         var searchValue = (document.getElementById('sgFilterValue')?.value || '').trim();
 
         if (!searchValue && !entityType) return;
+        // Other pages set the filters without firing a change event.
+        _updateActiveFilters();
 
         // Start at Search; the seed-selection modal lifecycle pauses this timer.
         _resetSearchTiming();
@@ -2804,8 +2833,7 @@ var SigmaGraph = (function () {
         }
         var val = document.getElementById('sgFilterValue');
         if (val) val.value = '';
-        var sel = document.getElementById('sgFilterEntityType');
-        if (sel) sel.value = '';
+        _resetSearchFilters();
 
         var statsEl = document.getElementById('sgStats');
         if (statsEl) {
@@ -3468,12 +3496,10 @@ var SigmaGraph = (function () {
             var matchType = isFullUri ? 'exact' : 'contains';
             var field = isFullUri ? 'id' : 'any';
             var filterInput = document.getElementById('sgFilterValue');
-            var matchSel = document.getElementById('sgFilterMatchType');
             _showGraphLoading('Searching…');
 
             async function _previewSeeds(field, matchType, value, entityType) {
                 if (filterInput) filterInput.value = value;
-                if (matchSel) matchSel.value = matchType;
                 var resp = await _fetchWithTimeout('/dtwin/sync/filter', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -3743,6 +3769,8 @@ var SigmaGraph = (function () {
         filterSeedTable: function () { _filterSeedTable(); },
         updateSeedSelection: function () { _updateSeedSelectedCount(); },
         clearGraphFilter: function () { _clearGraphFilter(); },
+        updateActiveFilters: function () { _updateActiveFilters(); },
+        resetSearchFilters: function () { _resetSearchFilters(); },
         setHighlightTerm: function (term) { _pendingHighlightTerm = term || null; },
         clearHighlight: function () { _highlightedSeeds = null; _pendingHighlightTerm = null; if (_renderer) _renderer.refresh(); },
 

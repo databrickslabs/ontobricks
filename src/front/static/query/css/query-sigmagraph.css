@@ -232,6 +232,23 @@
     overflow-y: auto;
 }
 
+.sg-advanced-filters > summary {
+    cursor: pointer;
+    margin-bottom: 0.5rem;
+    color: var(--db-text-secondary, #6B6864);
+}
+
+.sg-advanced-filters > summary:focus-visible {
+    outline: none;
+    border-radius: 4px;
+    box-shadow: var(--db-focus-ring, 0 0 0 0.2rem rgba(115, 115, 115, 0.35));
+}
+
+/* The open section already shows the filters. */
+.sg-advanced-filters[open] + .sg-active-filters {
+    display: none;
+}
+
 #sigmagraph-section .entity-details-placeholder {
     display: flex;
     flex-direction: column;
