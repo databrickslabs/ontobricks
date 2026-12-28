@@ -98,7 +98,7 @@ This folder contains the license files for all external libraries used by OntoBr
 | pyasn1 | >=0.6.5 | BSD-2-Clause | [python/pyasn1-LICENSE.txt](python/pyasn1-LICENSE.txt) |
 | PyJWT | >=2.15.0 | MIT | [python/pyjwt-LICENSE.txt](python/pyjwt-LICENSE.txt) |
 | Pygments | >=2.20.0 | BSD-2-Clause | [python/pygments-LICENSE.txt](python/pygments-LICENSE.txt) |
-| sqlparse | >=0.6.0 | BSD-3-Clause | [python/sqlparse-LICENSE.txt](python/sqlparse-LICENSE.txt) |
+| sqlparse | >=0.6.1 | BSD-3-Clause | [python/sqlparse-LICENSE.txt](python/sqlparse-LICENSE.txt) |
 | urllib3 | >=2.8.0 | MIT | [python/urllib3-LICENSE.txt](python/urllib3-LICENSE.txt) |
 | Werkzeug | >=3.1.9 | BSD-3-Clause | [python/werkzeug-LICENSE.txt](python/werkzeug-LICENSE.txt) |
 | FastMCP Slim (same project as FastMCP, no separate license file in the wheel) | >=3.4.10 | Apache-2.0 | [python/fastmcp-LICENSE.txt](python/fastmcp-LICENSE.txt) |

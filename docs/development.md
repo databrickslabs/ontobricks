@@ -356,7 +356,7 @@ Current explicit security floors include
 `gitpython>=3.2.1`, `pyjwt>=2.15.0`, `urllib3>=2.8.0`, `anyio>=4.14.2`,
 `authlib>=1.9.1`, `dnspython>=2.9.2`, `msgpack>=1.2.3`, `pillow>=13.0.0`,
 `filelock>=4.3.0`, `certifi>=2026.10.19`, `cryptography>=50.0.0`,
-`pyasn1>=0.6.5`, `graphql-core>=3.3.1`, `joserfc>=1.7.6`, `oauthlib>=4.0.1`,
+`pyasn1>=0.6.5`, `sqlparse>=0.6.1`, `graphql-core>=3.3.1`, `joserfc>=1.7.6`, `oauthlib>=4.0.1`,
 and `docutils>=0.23.1`. The docutils floor is a uv *override* (dev-only, docs
 build) because Sphinx for Python 3.11/3.12 still caps `docutils<0.23`.
 `pyproject.toml` remains authoritative.

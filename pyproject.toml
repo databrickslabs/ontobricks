@@ -146,9 +146,10 @@ constraint-dependencies = [
     # certifi>=2026.10.19 removes a compromised root certificate
     # (GHSA-6q48-6c7w-9gw2, Dependabot #210).
     "certifi>=2026.10.19",
-    # sqlparse>=0.6.0 fixes a ReDoS advisory (Dependabot high). Pulled in
-    # transitively (mlflow / sqlglot).
-    "sqlparse>=0.6.0",
+    # sqlparse>=0.6.1 fixes GHSA-xmww-55xg-h3vc (Dependabot #367, affected
+    # <=0.6.0), plus the earlier ReDoS advisory fixed in 0.6.0. Transitive
+    # via mlflow.
+    "sqlparse>=0.6.1",
     # mcp>=1.30.0: unbounded StreamableHTTP session accumulation
     # (GHSA-84m7-p3x7-pcfv / CVE-2026-59951, Dependabot #201/#202).
     "mcp>=1.30.0",

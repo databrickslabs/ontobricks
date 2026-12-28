@@ -1,7 +1,7 @@
 # OntoBricks — Product Roadmap
 
 > **Version:** 0.10.0 (this release) → next line<br>
-> **Last updated:** 2026-12-23<br>
+> **Last updated:** 2026-12-28<br>
 > **Status:** Living vision — direction of travel, not a delivery contract<br>
 > **Scheduling policy:** themes and sequencing are directional. This document
 > contains no delivery-date commitments.
@@ -32,13 +32,13 @@ experimental Ontology Evaluate assistant. See
 `releases/ReleaseNotes_V0.10.0.md`.
 
 The next line is about closing the gaps in finding, modelling, and governing
-knowledge: business-term search in the Explorer, deeper ontology modelling
+knowledge: attribute-value search in the Explorer, deeper ontology modelling
 (enumerations, controlled vocabularies, standard vocabularies), mapping
 diagnostics that propose repairs, and the governance and integration surfaces
 needed for enterprise rollout.
 
-1. **Find what the business means** — business-term and attribute-value search
-   in the Knowledge Graph.
+1. **Find what the business means** — attribute-value search and a single
+   free-text box, on top of the class-name and synonym search now delivered.
 2. **Model with standards and reuse** — enumerations, controlled vocabularies,
    foundational vocabularies, and reusable terms across contexts.
 3. **Repair, not just report** — mapping diagnostics that explain and propose fixes.
@@ -70,7 +70,7 @@ needed for enterprise rollout.
 ## How to read this document
 
 - **Available now** — shipped in v0.10.0 (including the v0.9.x line).
-- **Next** — the intended next product line: business-term discovery, modelling
+- **Next** — the intended next product line: attribute-value discovery, modelling
   depth, mapping repair, and governance and integration.
 - **Toward GA** — identity, a stable API, Marketplace distribution, and
   additional graph stores.
@@ -150,6 +150,12 @@ needed for enterprise rollout.
 
 ### Delivered (recent, on the board)
 
+- [#332](https://github.com/databrickslabs/ontobricks/issues/332) Find by class name and label, and synonyms from [#334](https://github.com/databrickslabs/ontobricks/issues/334) (phase 1, [#389](https://github.com/databrickslabs/ontobricks/pull/389))
+- [#331](https://github.com/databrickslabs/ontobricks/issues/331) Explorer neighbours grouped by type with a per-type cap ([#369](https://github.com/databrickslabs/ontobricks/pull/369))
+- [#285](https://github.com/databrickslabs/ontobricks/issues/285) Studio term picker ([#380](https://github.com/databrickslabs/ontobricks/pull/380))
+- [#143](https://github.com/databrickslabs/ontobricks/issues/143) Bulk **Exclude unmapped**, and [#142](https://github.com/databrickslabs/ontobricks/issues/142) labels in the Manual mapping tree
+- [#362](https://github.com/databrickslabs/ontobricks/issues/362) Claude 5.x endpoints ([#384](https://github.com/databrickslabs/ontobricks/pull/384))
+- [#173](https://github.com/databrickslabs/ontobricks/issues/173) Ontology Generate on wide schemas ([#355](https://github.com/databrickslabs/ontobricks/pull/355), [#363](https://github.com/databrickslabs/ontobricks/pull/363))
 - [#309](https://github.com/databrickslabs/ontobricks/issues/309) Graph Chat `max_tokens`
 - [#307](https://github.com/databrickslabs/ontobricks/issues/307) Single Add Data Assets dialog
 - [#308](https://github.com/databrickslabs/ontobricks/issues/308) Graph Build Objects tab
@@ -165,15 +171,9 @@ needed for enterprise rollout.
 
 These are the honest limits of v0.10.0. They are the spine of the next line.
 
-- Knowledge Graph search by business term is partial: class-name and label
-  matching shipped with [#330](https://github.com/databrickslabs/ontobricks/issues/330),
-  but attribute-value search and synonyms remain open
-  ([#332](https://github.com/databrickslabs/ontobricks/issues/332),
-  [#333](https://github.com/databrickslabs/ontobricks/issues/333),
-  [#334](https://github.com/databrickslabs/ontobricks/issues/334)).
-- Exploring one entity can load thousands of instance nodes; there is no
-  business-level neighbourhood view yet
-  ([#331](https://github.com/databrickslabs/ontobricks/issues/331)).
+- Knowledge Graph search matches class names, labels and synonyms, but not
+  attribute values ([#333](https://github.com/databrickslabs/ontobricks/issues/333)), and there is no
+  single free-text box yet ([#334](https://github.com/databrickslabs/ontobricks/issues/334)).
 - Enumeration is not a first-class attribute type
   ([#261](https://github.com/databrickslabs/ontobricks/issues/261)).
 - Mapping Diagnostics lists errors without repairs
@@ -181,8 +181,6 @@ These are the honest limits of v0.10.0. They are the spine of the next line.
   [#213](https://github.com/databrickslabs/ontobricks/issues/213)).
 - Administrators cannot yet restrict which Gateway models OntoBricks may use
   ([#254](https://github.com/databrickslabs/ontobricks/issues/254)).
-- Some agent endpoints fail on newer Claude endpoints
-  ([#362](https://github.com/databrickslabs/ontobricks/issues/362)).
 - Unsaved changes are only guarded in Studio
   ([#259](https://github.com/databrickslabs/ontobricks/issues/259)).
 - Fine-grained API credentials, durable audit events, and per-domain Unity
@@ -198,14 +196,10 @@ These are the honest limits of v0.10.0. They are the spine of the next line.
 
 ### Find what the business means
 
-Business-term and attribute-value search with synonyms and a single free-text
-box ([#332](https://github.com/databrickslabs/ontobricks/issues/332),
-[#333](https://github.com/databrickslabs/ontobricks/issues/333),
-[#334](https://github.com/databrickslabs/ontobricks/issues/334)), and a
-business-level neighbourhood view in Explorer
-([#331](https://github.com/databrickslabs/ontobricks/issues/331)). Read the
-[#331](https://github.com/databrickslabs/ontobricks/issues/331) request first:
-it is waiting for the user's use case.
+Attribute-value search ([#333](https://github.com/databrickslabs/ontobricks/issues/333)) and a
+single free-text box ([#334](https://github.com/databrickslabs/ontobricks/issues/334)). In
+Explorer, collapse an ontology group into one super-node
+([#388](https://github.com/databrickslabs/ontobricks/issues/388)).
 
 ### Model with standards and reuse
 
@@ -217,17 +211,14 @@ it is waiting for the user's use case.
   industry standards (QUDT, PROV-O)
   ([#287](https://github.com/databrickslabs/ontobricks/issues/287),
   [#263](https://github.com/databrickslabs/ontobricks/issues/263),
-  [#279](https://github.com/databrickslabs/ontobricks/issues/279)).
-- Studio term picker to reuse existing classes and properties by IRI, and one
-  property across several domain/range pairs
-  ([#285](https://github.com/databrickslabs/ontobricks/issues/285),
-  [#286](https://github.com/databrickslabs/ontobricks/issues/286)).
+  [#279](https://github.com/databrickslabs/ontobricks/issues/279)). The foundational
+  vocabularies are in review ([#381](https://github.com/databrickslabs/ontobricks/pull/381)).
+- One property across several domain/range pairs, with reused IRIs locked
+  against rename ([#286](https://github.com/databrickslabs/ontobricks/issues/286)).
 - Multi-level domain hierarchy ([#329](https://github.com/databrickslabs/ontobricks/issues/329)).
-- Virtual attributes in business rules and conditions, and promotion of a
-  virtual attribute to a build-computed data property
-  ([#260](https://github.com/databrickslabs/ontobricks/issues/260),
-  [#272](https://github.com/databrickslabs/ontobricks/issues/272),
-  [#266](https://github.com/databrickslabs/ontobricks/issues/266)).
+- Promotion of a virtual attribute to a build-computed data property, so
+  rules, conditions and simulations can read it
+  ([#266](https://github.com/databrickslabs/ontobricks/issues/266)).
 - Plain-language authoring and document-based generation for rules and Data
   Quality ([#251](https://github.com/databrickslabs/ontobricks/issues/251)).
 
@@ -237,9 +228,6 @@ it is waiting for the user's use case.
   diagnostic to the errored concept in Studio
   ([#213](https://github.com/databrickslabs/ontobricks/issues/213),
   [#212](https://github.com/databrickslabs/ontobricks/issues/212)).
-- Mass exclusion of unmapped entities and label display instead of IRIs in the
-  mapping page ([#143](https://github.com/databrickslabs/ontobricks/issues/143),
-  [#142](https://github.com/databrickslabs/ontobricks/issues/142)).
 - Ontology Evolve follow-ups: ontology and mapping split, holdout validation,
   eval gates, and Genie Pages scope
   ([#365](https://github.com/databrickslabs/ontobricks/issues/365)). The closed-loop
@@ -253,8 +241,7 @@ it is waiting for the user's use case.
   ([#355](https://github.com/databrickslabs/ontobricks/pull/355)) and the
   source-grounded attributes ([#363](https://github.com/databrickslabs/ontobricks/pull/363),
   tracked by [#173](https://github.com/databrickslabs/ontobricks/issues/173)) are in v0.10.0.
-- Admin-only LLM allow-list ([#254](https://github.com/databrickslabs/ontobricks/issues/254)),
-  and a fix for Claude 5.x endpoints ([#362](https://github.com/databrickslabs/ontobricks/issues/362)).
+- Admin-only LLM allow-list ([#254](https://github.com/databrickslabs/ontobricks/issues/254)).
 
 ### Platform, governance, and integration
 
@@ -316,6 +303,18 @@ authorization, idempotency, and deprecation rules are defined.
 Capabilities we are evaluating. They shape the longer vision; they are not
 scheduled.
 
+- **Trust and provenance** — a change plan and impact report before publishing
+  ([#370](https://github.com/databrickslabs/ontobricks/issues/370)), PROV-O provenance
+  ([#374](https://github.com/databrickslabs/ontobricks/issues/374)), graph time travel
+  ([#375](https://github.com/databrickslabs/ontobricks/issues/375)), and cross-source conflict
+  detection ([#376](https://github.com/databrickslabs/ontobricks/issues/376)).
+- **Grounded agents** — verified analytical Q&A
+  ([#372](https://github.com/databrickslabs/ontobricks/issues/372)), data-verified ontology and
+  mapping generation ([#373](https://github.com/databrickslabs/ontobricks/issues/373)), ontology
+  module retrieval ([#378](https://github.com/databrickslabs/ontobricks/issues/378)), and
+  published agent skills ([#379](https://github.com/databrickslabs/ontobricks/issues/379)).
+- **Semantic model interchange** with Apache Ossie YAML
+  ([#377](https://github.com/databrickslabs/ontobricks/issues/377)).
 - **Relationship prediction** as an Intelligence capability
   ([#265](https://github.com/databrickslabs/ontobricks/issues/265)).
 - **Unstructured document ingestion** that extracts structured facts into the
@@ -333,7 +332,7 @@ scheduled.
 
 ## How the pieces depend on each other
 
-1. **Business-term search → Explorer neighbourhood view.** Both rely on the same
+1. **Attribute-value search → single search box.** Both rely on the same
    entity search index and entity identity.
 2. **Enumerations and controlled vocabularies → entity-first mapping.** Shared
    value sets feed both modelling and mapping diagnostics.
@@ -359,7 +358,7 @@ scheduled.
 | Virtual entities and bridges | — | Delivered | Stabilise |
 | Ontology Evaluate (experimental) | — | Experimental | Promote after eval gates |
 | Publish & Serve and one PUBLISHED version | Partial | Delivered | Refresh automation |
-| Business-term Knowledge Graph search | Not available | Partial (class and label) | **Next**: attribute values and synonyms |
+| Business-term Knowledge Graph search | Not available | Partial (class name, label and synonyms) | **Next**: attribute values and one search box |
 | Enumeration attribute type | Not available | Not available | **Next** |
 | Mapping Diagnostics with repairs | Not available | Not available | **Next** |
 | Admin LLM allow-list | Partial | Partial | **Next** |
@@ -388,9 +387,8 @@ scheduled.
 
 These are the decisions that still shape the vision. They are not a backlog.
 
-1. **Business-term search scope** — labels and synonyms only, or attribute values
-   too, and how the user's business vocabulary is captured
-   ([#330](https://github.com/databrickslabs/ontobricks/issues/330)).
+1. **Business-term search scope** — which attribute values to index, and how the user's business vocabulary is captured
+   ([#333](https://github.com/databrickslabs/ontobricks/issues/333)).
 2. **Enumerations versus controlled vocabularies** — one attribute type with two
    sources, or two distinct concepts ([#261](https://github.com/databrickslabs/ontobricks/issues/261),
    [#364](https://github.com/databrickslabs/ontobricks/issues/364)).
@@ -402,7 +400,7 @@ These are the decisions that still shape the vision. They are not a backlog.
    scoped API keys or use a narrower Databricks-authenticated contract first.
 6. **Virtual attributes in rules** — live evaluation versus explicit
    materialisation, with deterministic audit and performance limits
-   ([#260](https://github.com/databrickslabs/ontobricks/issues/260)).
+   ([#266](https://github.com/databrickslabs/ontobricks/issues/266)).
 7. **LLM availability policy** — global allow-list, feature-specific
    compatibility matrix, and fallback behaviour
    ([#254](https://github.com/databrickslabs/ontobricks/issues/254)).

@@ -35,6 +35,8 @@ Operator guides for this version.
 | Initialize reorganised into Informations, Mapping and Status; one PUBLISHED version per context (previous version demoted automatically) | [User Guide](user-guide.md#validation--review-workflow-my-tasks--context--governance--publication), [Backend](backend.md) |
 | Studio AI Assistant (explains and validates each proposal) and the single Add Entity modal (create from scratch, or Copy / Link from another context) | [User Guide](user-guide.md#ai-assistant-studio), [API](api.md) |
 | Ontology Evaluate (experimental, off by default): question coverage, proposed fixes, candidate evaluation, accept as DRAFT | [User Guide](user-guide.md#evolve), [API](api.md#evolve-endpoints-evolution), [Deployment](deployment.md) |
+| Find by class name, label or synonym; Explorer neighbours grouped by type with a per-type cap | [User Guide](user-guide.md#explorer-sidebar), [Backends](backend.md#3-entity-preview-index), [API](api.md) |
+| Studio term picker (reuse classes and relationships by IRI), bulk **Exclude unmapped**, labels in the Manual mapping tree | [User Guide](user-guide.md#feature-inventory) |
 | Clone a context from Registry → Browse (admin) | [User Guide](user-guide.md#cloning-a-context) |
 
 The in-app Help Center serves these same files. [ontobricks.org](https://ontobricks.org/)

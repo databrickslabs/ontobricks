@@ -53,8 +53,12 @@
 - **Initialize and Publish & Serve**: Initialize is reorganised into Informations, Mapping and Status tabs, and publishing keeps one PUBLISHED version per context, demoting the previous one automatically.
 - **Studio AI Assistant and Add Entity**: one **Add Entity** modal creates an entity from scratch or reuses one from another context (Copy or Link), and the floating AI Assistant explains and validates every proposal before it is applied.
 - **Ontology Evaluate (experimental)**: check whether the ontology can answer a business question, get a proposed fix, and test it before accepting it as a new DRAFT version. Off by default; enable it in **Settings → Global → Experimental features**.
+- **Find by business term**: a search for a class name, label or synonym in Explorer also returns that class's instances.
+- **Explorer grouping by type**: neighbours of the same type fold into one `Type (N)` node with the true count; expand it, or load more in batches.
+- **Studio term picker**: search the classes and relationships already in the ontology by label, name, IRI or prefix, and reuse them with their original IRI.
+- **Exclude unmapped and readable mapping labels**: exclude every unmapped class and its relationships in one action, and see labels instead of opaque IRIs in the Manual mapping tree.
 - **Clone a context** (admin): duplicate a context from **Registry → Browse**, starting from a single DRAFT version.
-- **Dependency security floors**: raised for several Dependabot advisories (oauthlib, dnspython, opentelemetry-api, authlib and others).
+- **Dependency security floors**: raised for several Dependabot advisories (sqlparse, oauthlib, dnspython, opentelemetry-api, authlib and others).
 
 Full details are in the [documentation](docs/README.md#whats-new-in-0100).
 

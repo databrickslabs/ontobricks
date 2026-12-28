@@ -1925,10 +1925,11 @@ hops and the expansion payload use `_asserted_adj_*` and `_asserted_props`
 for the same reason: the Original Graph never reads the certified companions. A missing companion falls back to
 the asserted SPO relation; unrelated SQL errors are not swallowed.
 
-##### Class-name matches (#332)
+##### Class-name matches (#332, #334)
 
-When the Explorer search term (field **any**) equals the local name or
-`rdfs:label` of ontology classes, Preview also returns the instances of those
+When the Explorer search term (field **any**) equals the local name,
+`rdfs:label` or a synonym (`alternate_labels`, exported as `skos:altLabel`) of
+ontology classes, Preview also returns the instances of those
 classes, so `Study` / `Clinical Study` finds `ABC-301` even though its label
 and URI never mention the class. `ClassTermMatcher` resolves the term against
 the session ontology (`domain.get_classes()`): whole-term equality, ignoring

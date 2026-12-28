@@ -1,7 +1,7 @@
 # OntoBricks — Release Notes V0.10.0
 
-**Release window:** October 22 – December 23, 2026<br>
-**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14350 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings. Deployed app (`make deploy`) and scenario campaign pending `databricks auth login` re-authentication.
+**Release window:** October 22 – December 28, 2026<br>
+**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14669 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings. Deployed app (`make deploy`), browser suite, and scenario campaign: pending.
 
 ---
 
@@ -21,7 +21,7 @@
 - **Faster Context open** — loads land on **Context → Home**, skip simulations and OWL generation, and hydrate the Configuration section lazily.
 - **Ready-made example context** — `examples/example_customer` is a customer-journey context for an energy provider (ontology and R2RML mapping, graph not built). It is created in the registry at app startup and deploy when missing, and `make install-example` creates its Delta tables and Unity Catalog functions and views.
 - **Lakebase Autoscaling fixes** — synced tables go through the Postgres API, a bare branch name resolves against the project, and a missing schema privilege fails fast with the exact grant command.
-- **Dependabot security floors** — Pillow, certifi, authlib, dnspython, docutils, msgpack, nltk, pyasn1, graphql-core, joserfc, oauthlib, and opentelemetry-api raised to patched releases.
+- **Dependabot security floors** — Pillow, certifi, authlib, dnspython, docutils, msgpack, nltk, pyasn1, graphql-core, joserfc, oauthlib, and opentelemetry-api raised to patched releases, and sqlparse raised to 0.6.1.
 - **Forced DRAFT on export and import** — exporting contexts (`.obx` envelopes and single-context `/domain/export`) always writes `status: "DRAFT"`, and importing contexts (`.obx` and `/domain/import`) forces every imported version to `DRAFT`.
 - **Context Forge** — the product term "Context Factory" is now **Context Forge**, with the tagline "build, adjust and evolve your contexts".
 - **Initialize and Publish & Serve** — the Context sidebar is reorganised around **Context → Setup → Initialize** (Informations, Mapping, Status), the step that initializes the ontology over the mapped tables as a live virtual graph so it can be refined before publishing. Publishing loads the clean mapped data onto the chosen **Context Backend**, runs the enabled business rules, and keeps **one PUBLISHED version per context**.
@@ -30,6 +30,9 @@
 - **Clone a context** — administrators can duplicate a context from **Registry → Browse**, starting from a single DRAFT version.
 - **Databricks Marketplace packaging** — a fixed `marketplace/app.yaml` install with first-run registry setup and prerequisite checks.
 - **Opt-in enterprise deploy options** — private PyPI, service-principal deploys, and an unbound SQL warehouse, for locked-down workspaces. The default deploy is unchanged.
+- **Find by business term** — a Find value equal to a class name, label, or synonym also returns that class's instances, on Lakehouse, Lakebase, and Neo4j (#332, #334).
+- **Explorer grouping by type** — neighbours that share a type and a relationship fold into one `Type (N)` node with the true count, loaded in batches (#331).
+- **Studio term picker** — reuse existing classes and relationships with their original IRI (#285).
 - **MCP serves published contexts only** — the MCP server lists and reads only contexts that have a PUBLISHED version.
 
 This release is additive on v0.9.x for data and external contracts. Several UI surfaces were removed or moved; see **Upgrade Notes**.
@@ -175,6 +178,14 @@ This release is additive on v0.9.x for data and external contracts. Several UI s
 - **Studio.** Hide Tooltips is a toolbar toggle (off by default). The AI Assistant sits on the canvas with a resizable left chat pane, and the Audit trail shows named attribute diffs with before and after values.
 - **Operations.** Settings → Global holds the Parameters and Experimental features tabs. Pattern detection is an experimental feature, on by default. Cohort Builder counters are bounded so they cannot exhaust app memory.
 
+### Discovery, reuse and mapping (late December)
+
+- **Find by class name, label, or synonym.** Searching `Study` or its synonym `Trial` lists the instances of the class even when their labels are only IDs such as `ABC-301`. The whole term must match; case, spaces, hyphens, and underscores are ignored, and subclasses are not expanded. The 500-row preview limit is unchanged (#332, #334 phase 1; PRs #382 and #389 by @Suchi-BITS and @tatsat3mutee).
+- **Explorer grouping by type.** After **Explore selected**, a `Type (N)` node expands on click, **Show more** loads the next batch, and **Per type** sets the batch size. **View → Show all instances** draws every entity. The default (20) is set in **Settings → Global → Explorer entities per type** (#331; PR #369 by @ashishsinha1602).
+- **Studio term picker.** Add Entity, Add Relationship, and the canvas Create Relationship dialog search the ontology by label, local name, IRI, or `prefix:localName`. An existing entity is opened or used as a parent, never duplicated. A relationship already bound to another pair is refused (#285; PR #380 by @Suchi-BITS).
+- **Exclude unmapped.** One action excludes every class without a mapping, and the relationships attached to them, after a confirmation with the counts. **Include excluded** reverses it (#143; PR #383 by @CactusQuill).
+- **Labels in the Manual mapping tree.** Rows show the label first, then the local name (#142; PR #387 by @tatsat3mutee).
+
 ---
 
 ## Example context
@@ -206,6 +217,9 @@ See [`examples/README.md`](../examples/README.md) and [Example context](../docs/
 
 ## Bug Fixes (selected)
 
+- Fixed Ontology Generate and SQL Wizard failing on Claude 5.x endpoints: rejected optional parameters are dropped and retried one at a time, and list-style responses are joined (#362; PR #384 by @CactusQuill).
+- Fixed SHACL datatypes: export writes the full XSD IRI, and imported XSD datatypes can be checked by the data quality run (PR #390 by @iwang-1).
+- Fixed Auto-Exclude reporting success when the server refused the change, for example when another user holds the edit lock (PR #383 by @CactusQuill).
 - Fixed the app landing on `/access-denied?reason=bootstrap` after a deploy: the app and MCP service-principal self-permissions are restored right after `bundle deploy`, before the apps start (ported from 0.9.5, #312).
 - Fixed Explorer dropping the searched entities when the expand cap is hit: the cap keeps the seeds and the closest hop (ported from 0.9.5, #314).
 - Fixed Unity Catalog table columns including the `# Clustering Information` and `# Partition Information` sections of `DESCRIBE` (ported from 0.9.5, #315).
@@ -236,6 +250,8 @@ Raised dependency floors to patched releases for Pillow, certifi, authlib, dnspy
 
 MLflow is pinned to `>=3.18.0` (3.18.1 in `uv.lock`), the patched release for Dependabot #360 (high: MLflow FileStore trace IDs allow path traversal and arbitrary file writes). The alert is still open on `master` (0.9.5, MLflow 3.17.2) and closes once 0.10.0 is merged to the default branch.
 
+sqlparse is raised to `>=0.6.1` for Dependabot #367 (medium, GHSA-xmww-55xg-h3vc). Pillow 13.0.0 remains affected by #366 (medium, GHSA-rr9w-vmjp-9cg9): no patched version is available yet. Alert #365 (transformers) does not apply to 0.10.0, whose lock no longer contains that package.
+
 ---
 
 ## Upgrade Notes
@@ -248,6 +264,8 @@ MLflow is pinned to `>=3.18.0` (3.18.1 in `uv.lock`), the patched release for De
 - **Ontology Evaluate toggle.** The `ONTOBRICKS_EVOLUTION_ENABLED` deployment variable is replaced by **Settings → Global → Experimental features** (admin only, off by default).
 - **Renamed menus.** Build is **Initialize** (formerly *Prepare*), Context → Serve is **Context Backend**, Graph and Intelligence are merged into **Playground**, and Mapping lives under Initialize. The product term is **Context Forge**.
 - **Enterprise deploy options** are opt-in. Existing `scripts/deploy.config.sh` files keep working without changes.
+- **Class and property names are unique regardless of case.** The API now refuses `agent` when `Agent` exists. Changing the case of an item's own name is still allowed.
+- **Explorer groups neighbours by default.** Use **View → Show all instances** for the previous display.
 
 ### Removed or moved features
 
