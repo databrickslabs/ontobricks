@@ -5,7 +5,8 @@ returns the inferred triples that were not present in the original graph.
 """
 
 import time
-from typing import List, Set, Tuple
+from pathlib import Path
+from typing import List, Optional, Set, Tuple
 
 from rdflib import Graph, Literal, URIRef, BNode
 
@@ -26,19 +27,25 @@ logger = get_logger(__name__)
 class OWLRLReasoner:
     """Compute OWL 2 RL deductive closure over RDFLib graphs."""
 
-    def compute_closure(self, owl_content: str) -> ReasoningResult:
+    def compute_closure(
+        self, owl_content: str, certificate_dir: Optional[Path] = None
+    ) -> ReasoningResult:
         """Parse OWL Turtle and run OWL 2 RL forward chaining.
 
         Returns a :class:`ReasoningResult` containing only the *new*
         (inferred) triples that the closure added to the graph.
+
+        With *certificate_dir*, a derivation certificate is written there and
+        summarised under ``stats["certificate"]``.
         """
         graph = self._parse_graph(owl_content)
-        return self._run_closure(graph, phase="tbox")
+        return self._run_closure(graph, phase="tbox", certificate_dir=certificate_dir)
 
     def compute_closure_with_instances(
         self,
         owl_content: str,
         instance_triples: List[dict],
+        certificate_dir: Optional[Path] = None,
     ) -> ReasoningResult:
         """Run OWL 2 RL over ontology + instance data.
 
@@ -52,9 +59,13 @@ class OWLRLReasoner:
                 URIRef(obj_val) if obj_val.startswith("http") else Literal(obj_val)
             )
             graph.add((URIRef(t["subject"]), URIRef(t["predicate"]), obj_node))
-        return self._run_closure(graph, phase="tbox_instances")
+        return self._run_closure(
+            graph, phase="tbox_instances", certificate_dir=certificate_dir
+        )
 
-    def _run_closure(self, graph: Graph, phase: str) -> ReasoningResult:
+    def _run_closure(
+        self, graph: Graph, phase: str, certificate_dir: Optional[Path] = None
+    ) -> ReasoningResult:
         """Run deductive closure on *graph* and return inferred triples."""
         from owlrl import DeductiveClosure, OWLRL_Semantics
 
@@ -77,16 +88,23 @@ class OWLRLReasoner:
             len(inferred),
             duration,
         )
-        return ReasoningResult(
-            inferred_triples=inferred,
-            stats={
-                "phase": phase,
-                "original_count": before_count,
-                "after_count": len(after),
-                "inferred_count": len(inferred),
-                "duration_seconds": round(duration, 3),
-            },
-        )
+        stats = {
+            "phase": phase,
+            "original_count": before_count,
+            "after_count": len(after),
+            "inferred_count": len(inferred),
+            "duration_seconds": round(duration, 3),
+        }
+        if certificate_dir is not None:
+            from back.core.reasoning.ClosureCertifier import ClosureCertifier
+
+            asserted = Graph()
+            for triple in before:
+                asserted.add(triple)
+            stats["certificate"] = ClosureCertifier().certify(
+                asserted, inferred, certificate_dir
+            )
+        return ReasoningResult(inferred_triples=inferred, stats=stats)
 
     # -- Internal helpers -------------------------------------------------
 

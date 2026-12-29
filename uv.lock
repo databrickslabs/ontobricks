@@ -298,8 +298,8 @@ resolution-markers = [
     "python_full_version < '3.12'",
 ]
 dependencies = [
-    { name = "idna", marker = "python_full_version < '3.15'" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
+    { name = "idna" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13' or python_full_version >= '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/61/cc/a381afa6efea9f496eff839d4a6a1aed3bfafc7b3ab4b0d1b243a12573dd/anyio-4.14.2.tar.gz", hash = "sha256:cfa139f3ed1a23ee8f88a145ddb5ac7605b8bbfd8592baacd7ce3d8bb4313c7f", size = 260176, upload-time = "2026-07-12T20:29:07.082Z" }
 wheels = [
@@ -314,7 +314,7 @@ resolution-markers = [
     "python_full_version >= '3.15'",
 ]
 dependencies = [
-    { name = "idna", marker = "python_full_version >= '3.15'" },
+    { name = "idna" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a9/d2/f4d173e22df740bc37b1db102b386ba719b66e95b0f0d751f556b387e6d2/anyio-4.15.1.tar.gz", hash = "sha256:9f28306018cbd6d329e64a36d58256edff76dd996fe423bc957326e578b82a94", size = 276966, upload-time = "2026-09-05T10:42:39.44Z" }
 wheels = [
@@ -3032,6 +3032,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+certificates = [
+    { name = "open-ontologies-lite" },
+]
 lakebase = [
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg-pool" },
@@ -3080,6 +3083,7 @@ requires-dist = [
     { name = "mlflow", specifier = ">=3.18.0" },
     { name = "neo4j", specifier = ">=5.0" },
     { name = "networkx", specifier = ">=3.0" },
+    { name = "open-ontologies-lite", marker = "extra == 'certificates'", specifier = ">=0.6.0" },
     { name = "owlrl", specifier = ">=7.1.1" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'lakebase'", specifier = ">=3.2.0" },
     { name = "psycopg-pool", marker = "extra == 'lakebase'", specifier = ">=3.2.0" },
@@ -3095,7 +3099,7 @@ requires-dist = [
     { name = "strawberry-graphql", extras = ["fastapi"], specifier = ">=0.327.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.27.0" },
 ]
-provides-extras = ["lakebase"]
+provides-extras = ["lakebase", "certificates"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -3123,6 +3127,18 @@ dev = [
     { name = "sqlglot", specifier = ">=25.0.0" },
     { name = "syrupy", specifier = ">=4.6.0" },
     { name = "testcontainers", extras = ["postgres"], specifier = ">=4.0.0" },
+]
+
+[[package]]
+name = "open-ontologies-lite"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyoxigraph" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9e/37/2b9b1af5a9601a7ed45f1d0468706166ff6064cd2abecf9812a771168386/open_ontologies_lite-0.6.0.tar.gz", hash = "sha256:9957f9988a122421e3688008aeec17ea16d0d29e7725b22fd1b20cee51afb735", size = 103898, upload-time = "2026-12-27T10:46:44.221Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/29/03/8c956a21ad81b09b6bca5fe92e45cadfcda1064da65a7a366a2ffe7c3102/open_ontologies_lite-0.6.0-py3-none-any.whl", hash = "sha256:d90e258e22923a4ba7968ce9e455b0bf9cdcef9d15884ae5644d1c81852708b3", size = 55119, upload-time = "2026-12-27T10:46:42.86Z" },
 ]
 
 [[package]]
@@ -4013,6 +4029,46 @@ crypto = [
 ]
 
 [[package]]
+name = "pyoxigraph"
+version = "0.5.14"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/eb/69/c04316d79d9da8fcd1825e3847411a2939fcb529895edee6e4417ade6707/pyoxigraph-0.5.14.tar.gz", hash = "sha256:2c7e9ae1c8112965897791af10f2d1e8492498d1c0f954307e109824e26240de", size = 5314319, upload-time = "2026-12-09T21:58:51.235Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/69/253ca12e3d1d14b9560a8a37963a2032d97493f18df307487ef6dc6b5d97/pyoxigraph-0.5.14-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:768c74113c64e5d0cc9213a120f241053c25204bbeb6e9d9952ae323b486a440", size = 7743310, upload-time = "2026-12-09T21:57:52.671Z" },
+    { url = "https://files.pythonhosted.org/packages/09/31/f23d660856ca3ce742ac89d1e3feb320f228b2683159e78a96a82548be76/pyoxigraph-0.5.14-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:d36392ecdf55d2c67f4ac74da539fd0da899dfa5dc042593b8f3293877d2e036", size = 8257680, upload-time = "2026-12-09T21:57:54.796Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/e4/e98c3bc48054d935b6f1f09b30644baf2093ece28ceaa3856a0d1bb4111a/pyoxigraph-0.5.14-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:a755ddb47e54b5e1865764546b563334bc515d330214db8dbff39716a18f5893", size = 7743656, upload-time = "2026-12-09T21:57:56.464Z" },
+    { url = "https://files.pythonhosted.org/packages/03/6c/78cecf753e6824205b10ef605b3e3a56018a422b69445223530c9c8ba028/pyoxigraph-0.5.14-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:c021113cf40bcda7a547166d6de0cc30181ccb6f4b804a23b0963ce260be4bb7", size = 8256784, upload-time = "2026-12-09T21:57:58.204Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/dd/7b221a2f59ccf069e3acf8d35d050ae46e0350547048bcea75bd7385f5c0/pyoxigraph-0.5.14-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:dd181fa5b1dca55c83302c68afd1a2453020119d3c71bf1b98153b767ddc0644", size = 7744216, upload-time = "2026-12-09T21:57:59.953Z" },
+    { url = "https://files.pythonhosted.org/packages/82/f7/9d7c98bcf2c2846d71e55d1028654b0bd79541d30c1a008e8d4da989e26c/pyoxigraph-0.5.14-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:28055a09ebdbb0b65af8c52dbf89d472cfae15336d6254004f1c4f839bb27bdb", size = 8257261, upload-time = "2026-12-09T21:58:02.504Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/4b/926d7a972609ae18b2f0071d854fd37b486c2af2ae037671bbe35784b377/pyoxigraph-0.5.14-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:ec555722af68002800234d442d225e98895be22474d2cd194243e69a40bade1f", size = 7744999, upload-time = "2026-12-09T21:58:04.302Z" },
+    { url = "https://files.pythonhosted.org/packages/be/79/734e6acc45055ebd6c31e2d1e839e0cb0e60b6db1959d9e236d19711a003/pyoxigraph-0.5.14-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:73a9c3fa85c873adb93863092799f102ef379d5fc1f93b868ab3a179c78ae554", size = 8256763, upload-time = "2026-12-09T21:58:06.217Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/69/1634ec968204e37724434aeaa2d4bcbeffb53cc52525cfad7230379c35f8/pyoxigraph-0.5.14-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:320250efccd47ca9e7783d5020e1179d126fb4ebe024de4382a6d9d6ad8de084", size = 7738347, upload-time = "2026-12-09T21:58:08.023Z" },
+    { url = "https://files.pythonhosted.org/packages/79/18/8ac72504b5b75be9b1f5785d684793a789207414d7b1721635d22dc4e602/pyoxigraph-0.5.14-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:a05b006b977a2e2de897cfbe19c7de4308733598171c57362c8a83155a8c0fa5", size = 8254710, upload-time = "2026-12-09T21:58:09.79Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/eb/5a3313204ab7dc3286c5f0c6651806bf8c7dec194ab5b4f5d81c3bcf1752/pyoxigraph-0.5.14-cp315-abi3.abi3t-macosx_10_14_x86_64.whl", hash = "sha256:706bcb7e589c564d3d523cdc99cee4852ac79d0bac3626177cdede7a10800b2c", size = 6393945, upload-time = "2026-12-09T21:58:11.59Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/42/00727606a6bcd7a9ce23e17a7e00b9b79c087da075aa4ac4ca18625befb3/pyoxigraph-0.5.14-cp315-abi3.abi3t-macosx_11_0_arm64.whl", hash = "sha256:808ce48539953e5be6cd136d011e1a60e9269ffabc3f77878b0a120638f860e9", size = 5904959, upload-time = "2026-12-09T21:58:13.443Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/4c/07992dfc6db2fa1edc61f7ab1e0ab234bdd257f0f8f1b0f65cb782c09285/pyoxigraph-0.5.14-cp315-abi3.abi3t-manylinux_2_28_aarch64.whl", hash = "sha256:d89ad2b219369a030cff16b2195238e182c8021b2255090f54c8af499e159298", size = 7777116, upload-time = "2026-12-09T21:58:15.088Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/22/b45c73e04343ae901e0a2b7d2d715db44c98f371ef99e8043e50a7b11929/pyoxigraph-0.5.14-cp315-abi3.abi3t-manylinux_2_28_x86_64.whl", hash = "sha256:3424e1f1f1ccff90df4ad5cf8ad845c0bf3a486d073ad538deb8a7a33eb03f6f", size = 8291002, upload-time = "2026-12-09T21:58:16.735Z" },
+    { url = "https://files.pythonhosted.org/packages/80/3a/68a5db31349bc3cf0bbd861a8e91aa83ed9aa128ee4d3c7b6fc5707992bc/pyoxigraph-0.5.14-cp315-abi3.abi3t-musllinux_1_2_aarch64.whl", hash = "sha256:cc218780aa6b741a6687395a5fac165d2e8f6b990a2dab94c154be0f7456c28e", size = 8972339, upload-time = "2026-12-09T21:58:18.426Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/8a/9f852f739c511f0a9ee0796cb64dc740508750c8ebdf573d6bd6002a83db/pyoxigraph-0.5.14-cp315-abi3.abi3t-musllinux_1_2_x86_64.whl", hash = "sha256:6c428b1f89ff72d75655f19ed263123a9831e4eae0493ddcbf18a743d6da946f", size = 9512615, upload-time = "2026-12-09T21:58:20.445Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/00/3f7e1fe9898337495e8fd99a64cce5f1ddeb93c7ed709239a67cf910295e/pyoxigraph-0.5.14-cp315-abi3.abi3t-win_amd64.whl", hash = "sha256:85c0794a5fac22ec3a802e5b75b173a83fa622820d2fe90d80e36971bc4c2871", size = 5492699, upload-time = "2026-12-09T21:58:22.431Z" },
+    { url = "https://files.pythonhosted.org/packages/40/72/e56104472c9270e13411c174a1f26bdf082bf48e7df69eeaaa929f3420a8/pyoxigraph-0.5.14-cp315-abi3.abi3t-win_arm64.whl", hash = "sha256:5d3e039fb95a20976e15cf7891681add011a92b717e8498ea98a1e8dcc84ed2b", size = 5160875, upload-time = "2026-12-09T21:58:24.019Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/fd/0e9558b8c45f87e8ea159494d3d2af9527cdce73721f78472dafe05fdbc3/pyoxigraph-0.5.14-cp315-cp315-manylinux_2_28_aarch64.whl", hash = "sha256:da6bbf469d3fb6304350a72f81e330d94b66b7fca657f22938b5bd7b6776a89c", size = 7743782, upload-time = "2026-12-09T21:58:25.661Z" },
+    { url = "https://files.pythonhosted.org/packages/53/ab/613d9ee9b851e120399d4414ebd82a291fc5aeba8f5b85511408da7f78b7/pyoxigraph-0.5.14-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:2544c12729ba2610f8f8aa07d5dd4db2eba58f9ea8ba925c175eb9751766b7f1", size = 8256957, upload-time = "2026-12-09T21:58:27.317Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/54/efcf7d3227dd508a79717031bf68923e2ec42057c5f396aa10fc9be10905/pyoxigraph-0.5.14-cp315-cp315t-manylinux_2_28_aarch64.whl", hash = "sha256:177b73c64049e7fbb4157e0711b105caba90c075a70ea03bb7eb753cac311e3d", size = 7738257, upload-time = "2026-12-09T21:58:29.016Z" },
+    { url = "https://files.pythonhosted.org/packages/31/3e/f14c8934025a251a3f62449978331ae80d704777805b8b359952eab29d7e/pyoxigraph-0.5.14-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:21a23a92e313c50389754176da7874aac2bc84de7747296c4b1f68f5da9e6766", size = 8254944, upload-time = "2026-12-09T21:58:30.707Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/5e/478185b502947f5add11740a49225a0ab7b1650c631e77e964f3aa0999b2/pyoxigraph-0.5.14-cp39-abi3-macosx_10_14_x86_64.whl", hash = "sha256:2d1b05161eaf583246ef2bc59584b2c56ef1961528a6d14995d1bc1b70549160", size = 6359383, upload-time = "2026-12-09T21:58:32.336Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/4c/ede86fca7207dc53846e2f85c2c1191f7db747df39250bd1ada1e4500918/pyoxigraph-0.5.14-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:e266376d7423261cf486f4553d582bcfcbc10389bae75fb336b7b0a727289fa3", size = 5876972, upload-time = "2026-12-09T21:58:33.967Z" },
+    { url = "https://files.pythonhosted.org/packages/43/bf/b3997b0bdc679b150f2bcf3e7f4a6fa0a503be531c22861518ceddc7b690/pyoxigraph-0.5.14-cp39-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:01d43d740a0513d949420afba7b0834239ef19a391727dc42fca2e3e7a955d2d", size = 7745842, upload-time = "2026-12-09T21:58:35.657Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/3f/fd44968f6db09afc81e6a904d9996f7a32ba821bc3aee05d0478b7efec5e/pyoxigraph-0.5.14-cp39-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:c10563d6d6ce373ba28ef44c7449eef3f64ddb7a8cfb8fba4186002ff8e6bf24", size = 8260819, upload-time = "2026-12-09T21:58:37.749Z" },
+    { url = "https://files.pythonhosted.org/packages/76/23/987749a3bd11a11843094db7afcc9436cb92fdbf8414c9761a640989ca4e/pyoxigraph-0.5.14-cp39-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:8348240ecc55545fecfb7002ad3b0b00ba72c60133090c045e3695c340132e55", size = 8939839, upload-time = "2026-12-09T21:58:39.709Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/00/3e00a705739119a3ae14169818ec84cc457018467829ba316ae753d61b73/pyoxigraph-0.5.14-cp39-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:c03c2436183464a6159ad589d6e95a282c362120fe8579fc09dfcf755e485ba4", size = 9481073, upload-time = "2026-12-09T21:58:41.704Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/96/bafed7b381ca63e23dfbccdd25cd0db9b91eae4c16a3e67b09c1b4209090/pyoxigraph-0.5.14-cp39-abi3-win_amd64.whl", hash = "sha256:5a4b0eb4b44f125557ee4d946efe0900c4949d5ed672e6a149cdc960b50df776", size = 5469023, upload-time = "2026-12-09T21:58:43.963Z" },
+    { url = "https://files.pythonhosted.org/packages/48/ca/55411f700b956218b5128d295ab555e8415d50d83fb734abf5f49beb3816/pyoxigraph-0.5.14-cp39-abi3-win_arm64.whl", hash = "sha256:15b5f0080707a4c8dc1dcac43af43c64bd1d5b086d76ffb8cc9e484acc5ff2b4", size = 5135492, upload-time = "2026-12-09T21:58:45.677Z" },
+    { url = "https://files.pythonhosted.org/packages/91/96/3e0e48303ee68d2bce9f5b9444ef7ed039c127748f714c12b783b5eca61c/pyoxigraph-0.5.14-pp311-pypy311_pp73-manylinux_2_28_aarch64.whl", hash = "sha256:fd19a7ebb3055e56bb512b604efd71d2dd940d394d9f0cb40f6e54d7c568e04b", size = 7751078, upload-time = "2026-12-09T21:58:47.424Z" },
+    { url = "https://files.pythonhosted.org/packages/46/32/85e387eaf25b63bdf839af3ef92c770c5b0ca2d9940bbcfd2655a3a80973/pyoxigraph-0.5.14-pp311-pypy311_pp73-manylinux_2_28_x86_64.whl", hash = "sha256:de8912e8dfa1e66fde1c552ad26a12c47c44a1a1a2b9b000a745048ef8f66c2b", size = 8268447, upload-time = "2026-12-09T21:58:49.331Z" },
+]
+
+[[package]]
 name = "pyparsing"
 version = "3.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -4736,23 +4792,23 @@ resolution-markers = [
     "python_full_version < '3.12'",
 ]
 dependencies = [
-    { name = "alabaster", marker = "python_full_version < '3.12'" },
-    { name = "babel", marker = "python_full_version < '3.12'" },
-    { name = "colorama", marker = "python_full_version < '3.12' and sys_platform == 'win32'" },
-    { name = "docutils", marker = "python_full_version < '3.12'" },
-    { name = "imagesize", marker = "python_full_version < '3.12'" },
-    { name = "jinja2", marker = "python_full_version < '3.12'" },
-    { name = "packaging", marker = "python_full_version < '3.12'" },
-    { name = "pygments", marker = "python_full_version < '3.12'" },
-    { name = "requests", marker = "python_full_version < '3.12'" },
-    { name = "roman-numerals", marker = "python_full_version < '3.12'" },
-    { name = "snowballstemmer", marker = "python_full_version < '3.12'" },
-    { name = "sphinxcontrib-applehelp", marker = "python_full_version < '3.12'" },
-    { name = "sphinxcontrib-devhelp", marker = "python_full_version < '3.12'" },
-    { name = "sphinxcontrib-htmlhelp", marker = "python_full_version < '3.12'" },
-    { name = "sphinxcontrib-jsmath", marker = "python_full_version < '3.12'" },
-    { name = "sphinxcontrib-qthelp", marker = "python_full_version < '3.12'" },
-    { name = "sphinxcontrib-serializinghtml", marker = "python_full_version < '3.12'" },
+    { name = "alabaster" },
+    { name = "babel" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "docutils" },
+    { name = "imagesize" },
+    { name = "jinja2" },
+    { name = "packaging" },
+    { name = "pygments" },
+    { name = "requests" },
+    { name = "roman-numerals" },
+    { name = "snowballstemmer" },
+    { name = "sphinxcontrib-applehelp" },
+    { name = "sphinxcontrib-devhelp" },
+    { name = "sphinxcontrib-htmlhelp" },
+    { name = "sphinxcontrib-jsmath" },
+    { name = "sphinxcontrib-qthelp" },
+    { name = "sphinxcontrib-serializinghtml" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/50/a8c6ccc36d5eacdfd7913ddccd15a9cee03ecafc5ee2bc40e1f168d85022/sphinx-9.0.4.tar.gz", hash = "sha256:594ef59d042972abbc581d8baa577404abe4e6c3b04ef61bd7fc2acbd51f3fa3", size = 8710502, upload-time = "2025-12-04T07:45:27.343Z" }
 wheels = [
@@ -4767,23 +4823,23 @@ resolution-markers = [
     "python_full_version == '3.12.*'",
 ]
 dependencies = [
-    { name = "alabaster", marker = "python_full_version == '3.12.*'" },
-    { name = "babel", marker = "python_full_version == '3.12.*'" },
-    { name = "colorama", marker = "python_full_version == '3.12.*' and sys_platform == 'win32'" },
-    { name = "docutils", marker = "python_full_version == '3.12.*'" },
-    { name = "imagesize", marker = "python_full_version == '3.12.*'" },
-    { name = "jinja2", marker = "python_full_version == '3.12.*'" },
-    { name = "packaging", marker = "python_full_version == '3.12.*'" },
-    { name = "pygments", marker = "python_full_version == '3.12.*'" },
-    { name = "requests", marker = "python_full_version == '3.12.*'" },
-    { name = "roman-numerals", marker = "python_full_version == '3.12.*'" },
-    { name = "snowballstemmer", marker = "python_full_version == '3.12.*'" },
-    { name = "sphinxcontrib-applehelp", marker = "python_full_version == '3.12.*'" },
-    { name = "sphinxcontrib-devhelp", marker = "python_full_version == '3.12.*'" },
-    { name = "sphinxcontrib-htmlhelp", marker = "python_full_version == '3.12.*'" },
-    { name = "sphinxcontrib-jsmath", marker = "python_full_version == '3.12.*'" },
-    { name = "sphinxcontrib-qthelp", marker = "python_full_version == '3.12.*'" },
-    { name = "sphinxcontrib-serializinghtml", marker = "python_full_version == '3.12.*'" },
+    { name = "alabaster" },
+    { name = "babel" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "docutils" },
+    { name = "imagesize" },
+    { name = "jinja2" },
+    { name = "packaging" },
+    { name = "pygments" },
+    { name = "requests" },
+    { name = "roman-numerals" },
+    { name = "snowballstemmer" },
+    { name = "sphinxcontrib-applehelp" },
+    { name = "sphinxcontrib-devhelp" },
+    { name = "sphinxcontrib-htmlhelp" },
+    { name = "sphinxcontrib-jsmath" },
+    { name = "sphinxcontrib-qthelp" },
+    { name = "sphinxcontrib-serializinghtml" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/fc/73/567727fc8c8d85bc3adc88a246e12937cfda8d565cf1d80e85bceaa61fe5/sphinx-9.1.1.tar.gz", hash = "sha256:48b627f02908f22c601b3ba9c7b17265b4f315dd05c8bc64cd4da41183f44fbc", size = 8725638, upload-time = "2026-10-20T00:41:13.96Z" }
 wheels = [
@@ -4800,23 +4856,23 @@ resolution-markers = [
     "python_full_version == '3.13.*'",
 ]
 dependencies = [
-    { name = "alabaster", marker = "python_full_version >= '3.13'" },
-    { name = "babel", marker = "python_full_version >= '3.13'" },
-    { name = "colorama", marker = "python_full_version >= '3.13' and sys_platform == 'win32'" },
-    { name = "docutils", marker = "python_full_version >= '3.13'" },
-    { name = "imagesize", marker = "python_full_version >= '3.13'" },
-    { name = "jinja2", marker = "python_full_version >= '3.13'" },
-    { name = "packaging", marker = "python_full_version >= '3.13'" },
-    { name = "pygments", marker = "python_full_version >= '3.13'" },
-    { name = "requests", marker = "python_full_version >= '3.13'" },
-    { name = "roman-numerals", marker = "python_full_version >= '3.13'" },
-    { name = "snowballstemmer", marker = "python_full_version >= '3.13'" },
-    { name = "sphinxcontrib-applehelp", marker = "python_full_version >= '3.13'" },
-    { name = "sphinxcontrib-devhelp", marker = "python_full_version >= '3.13'" },
-    { name = "sphinxcontrib-htmlhelp", marker = "python_full_version >= '3.13'" },
-    { name = "sphinxcontrib-jsmath", marker = "python_full_version >= '3.13'" },
-    { name = "sphinxcontrib-qthelp", marker = "python_full_version >= '3.13'" },
-    { name = "sphinxcontrib-serializinghtml", marker = "python_full_version >= '3.13'" },
+    { name = "alabaster" },
+    { name = "babel" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "docutils" },
+    { name = "imagesize" },
+    { name = "jinja2" },
+    { name = "packaging" },
+    { name = "pygments" },
+    { name = "requests" },
+    { name = "roman-numerals" },
+    { name = "snowballstemmer" },
+    { name = "sphinxcontrib-applehelp" },
+    { name = "sphinxcontrib-devhelp" },
+    { name = "sphinxcontrib-htmlhelp" },
+    { name = "sphinxcontrib-jsmath" },
+    { name = "sphinxcontrib-qthelp" },
+    { name = "sphinxcontrib-serializinghtml" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/64/d4/413466f0be8b1cb0e3e43893a148b96d7462d0923d82b4166b21afc5f30c/sphinx-9.2.0.tar.gz", hash = "sha256:90470459f3cab15d9dfed146c71cf77694b0445df17b2e0e69059cb9f7fc9ee4", size = 8782438, upload-time = "2026-10-21T00:05:15.019Z" }
 wheels = [
