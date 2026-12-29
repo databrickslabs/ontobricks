@@ -155,6 +155,9 @@ class Editor:
         class_renames, property_renames = self._rewrite_and_remap_uris(
             old_classes, old_props, ontology_config
         )
+        self._sync_parents_with_classes(
+            old_classes, ontology_config.get("classes", []), class_renames
+        )
 
         existing_constraints = s.constraints
         existing_if_then_rules = s.if_then_rules
@@ -511,6 +514,53 @@ class Editor:
                     seen.add(resolved)
             group["members"] = updated
 
+    def _sync_parents_with_classes(
+        self,
+        old_classes: List[Dict[str, Any]],
+        new_classes: List[Dict[str, Any]],
+        class_uri_renames: Dict[str, str],
+    ) -> None:
+        """Keep ``subClassOf`` parents of *new_classes* aligned with this save.
+
+        A parent deleted in this save leaves its children without a parent
+        (instead of a dangling reference that DC-E01 flags). A renamed parent
+        is followed by name and URI. Dangling parents that already existed
+        before the save are left untouched so Sanity Checks keeps reporting them.
+        """
+        new_uris = {c.get("uri") for c in new_classes if c.get("uri")}
+        # A renamed class changes URI: its old URI is not a deletion.
+        removed = [
+            c
+            for c in old_classes
+            if c.get("uri")
+            and c["uri"] not in new_uris
+            and c["uri"] not in class_uri_renames
+        ]
+        self._clear_parents_of(new_classes, removed)
+
+        renames = self._class_name_renames(old_classes, new_classes, class_uri_renames)
+        for cls in new_classes:
+            parent = cls.get("parent") or ""
+            if parent in renames:
+                cls["parent"] = renames[parent]
+                parent_uri = cls.get("parent_uri") or ""
+                if parent_uri in class_uri_renames:
+                    cls["parent_uri"] = class_uri_renames[parent_uri]
+
+    @staticmethod
+    def _clear_parents_of(
+        classes: List[Dict[str, Any]], removed: List[Dict[str, Any]]
+    ) -> None:
+        """Clear ``parent`` / ``parent_uri`` of *classes* pointing to a *removed* class."""
+        names = {c["name"] for c in removed if c.get("name")}
+        uris = {c["uri"] for c in removed if c.get("uri")}
+        if not names and not uris:
+            return
+        for cls in classes:
+            if cls.get("parent") in names or cls.get("parent_uri") in uris:
+                cls["parent"] = ""
+                cls["parent_uri"] = ""
+
     def delete_class_by_uri(self, class_uri: Optional[str]) -> Dict[str, Any]:
         """Remove a class by URI and drop entity mappings that reference it."""
         if not class_uri:
@@ -528,6 +578,7 @@ class Editor:
         )
         removed_name = (removed or {}).get("name") or class_uri
         s.ontology["classes"] = classes
+        self._clear_parents_of(classes, [removed] if removed else [])
         self._sync_groups_with_classes()
         entity_mappings = s.get_entity_mappings()
         original_mapping_len = len(entity_mappings)

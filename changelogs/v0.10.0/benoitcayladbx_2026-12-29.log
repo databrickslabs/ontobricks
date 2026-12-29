@@ -53,3 +53,49 @@ from 57 passed / 62 failed to 95 passed / 24 failed out of 119:
 - 6 attributes have empty values in the source tables.
 - 1 IF-THEN rule fails because the example claims reference contracts held by
   other customers.
+
+================================================================================
+## Clear subClassOf parents of deleted entities (fix DC-E01 dangling parents)
+================================================================================
+
+Context:
+Deleting an entity left its children's `parent` / `parent_uri` pointing to the
+removed class. The OWL generator still wrote `rdfs:subClassOf` to that missing
+class, and Sanity Checks reported DC-E01 "Broken parent" on every child. The
+backend did not clean parents on delete or on save, unlike entity groups
+(`_sync_groups_with_classes`). Renaming a parent also left children pointing to
+the old name. Frontend delete paths (map, entity list) were inconsistent: the
+map cleared children's parent, the entity list did not. Fixed on the backend so
+every UI path (all of them go through `/ontology/save` or `/class/delete`) is covered.
+
+Changes:
+1. `src/back/objects/ontology/Editor.py`
+   - `save_ontology_config_from_editor`: calls the new `_sync_parents_with_classes`
+     right after URI renames are resolved.
+   - New `_sync_parents_with_classes`: clears the parent of children whose parent
+     was deleted in this save (renames are excluded from "deleted" by URI), and
+     follows renamed parents by name and URI. Parents that were already dangling
+     before the save are left untouched so Sanity Checks keeps reporting them.
+   - New `_clear_parents_of` (static): clears `parent` and `parent_uri` of classes
+     pointing to a removed class.
+   - `delete_class_by_uri`: clears children's parent after removal.
+2. `tests/units/ontology/test_parent_sync_on_class_edits.py` (new)
+   - 5 tests: parent deleted on save clears children; deleting a sibling leaves
+     the others untouched; renaming a parent is followed by its children;
+     pre-existing dangling parent is kept and still reported; `delete_class_by_uri`
+     clears children's parent.
+   - Verified: the 3 cleanup tests fail on the previous `Editor.py` and pass with
+     the fix; the 2 guard tests pass on both.
+
+Note:
+Existing dangling parents in saved sessions are not repaired automatically. Use
+Sanity Checks → DC-E01 → Auto-fix (`clear_parent`), or re-create the missing entity.
+
+Modified files:
+- src/back/objects/ontology/Editor.py
+- tests/units/ontology/test_parent_sync_on_class_edits.py (new)
+- changelogs/v0.10.0/benoitcayladbx_2026-12-29.log (new)
+
+Test result:
+`uv run --frozen pytest -q -m "not scenario"` → 14676 passed, 336 skipped,
+10 deselected, 0 failed (116.95 s).
