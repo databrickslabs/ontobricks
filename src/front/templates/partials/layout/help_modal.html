@@ -29,6 +29,7 @@
                     <nav class="help-sidebar">
                         <ul class="nav flex-column help-nav" role="tablist">
                             <li class="nav-item"><a class="nav-link active" data-help-section="welcome" href="#help-welcome"><i class="bi bi-stars"></i> Welcome</a></li>
+                            <li class="nav-item"><a class="nav-link" data-help-section="whats-new" href="#help-whats-new"><i class="bi bi-gift"></i> What's new in 0.10</a></li>
                             <li class="nav-item"><a class="nav-link" data-help-section="starter" href="#help-starter"><i class="bi bi-rocket-takeoff"></i> Starter Guide</a></li>
                             <li class="nav-item"><a class="nav-link" data-help-section="workflow" href="#help-workflow"><i class="bi bi-signpost-2"></i> Step-by-Step Workflow</a></li>
                             <li class="nav-item"><a class="nav-link" data-help-section="features" href="#help-features"><i class="bi bi-stars"></i> Feature Guide</a></li>
@@ -96,9 +97,66 @@
                                 <div class="help-step-arrow"><i class="bi bi-arrow-right"></i></div>
                                 <div class="help-step"><span class="help-step-num">4</span><div><strong>Graph</strong><br><small>Map (R2RML), build, explore, query</small></div></div>
                                 <div class="help-step-arrow"><i class="bi bi-arrow-right"></i></div>
-                                <div class="help-step-arrow"><i class="bi bi-arrow-right"></i></div>
                                 <div class="help-step"><span class="help-step-num">5</span><div><strong>Intelligence</strong><br><small>Analytics, communities, patterns, cohorts, and what-if sandboxes</small></div></div>
                             </div>
+                        </section>
+
+                        <!-- WHAT'S NEW IN 0.10 -->
+                        <section class="help-section" id="help-whats-new" data-help-section-panel="whats-new">
+                            <h2><i class="bi bi-gift me-2"></i>What&rsquo;s new in 0.10</h2>
+                            <p class="text-muted">OntoBricks 0.10.0 introduces the Intelligence workspace, What-if Simulation sandboxes, Pattern detection, a SHACL-AF rule engine, Virtual Entities, Ontology Sanity Checks, JSON-LD interoperability, and a unified Databricks-style chrome.</p>
+
+                            <h5 class="mt-4"><i class="bi bi-cpu me-2"></i>Intelligence &amp; What-if Simulation</h5>
+                            <ul>
+                                <li><strong>Intelligence &amp; Playground</strong> &mdash; graph exploration, analytics, communities, cohorts, patterns, and what-if simulations are unified under <strong>Playground</strong> / <strong>Intelligence</strong>, with run history under <strong>Settings &rarr; Runs</strong>.</li>
+                                <li><strong>What-if Simulation sandbox</strong> &mdash; assert hypothetical facts on a sandbox copy of a graph slice (entity neighbourhood or cohort), re-run selected business rules, and compare <strong>Live vs Sandbox</strong> with AI-generated business insights. The live graph is never modified. Supported on Lakebase, Lakehouse Delta, and Neo4j, and exposed on <code>/api/v1/simulations</code> and MCP.</li>
+                                <li><strong>Pattern detection</strong> &mdash; discover recurring typed neighbourhoods on a dedicated serverless job with KPIs (Patterns, Entities, Coverage), layered diagrams, hover lineage, and a Matching-entities modal linked to Explorer. Saved patterns reopen in Discover.</li>
+                                <li><strong>Community detection</strong> &mdash; preview with entity labels, types, and icons, detection duration, Purge and Materialize actions, and run history.</li>
+                            </ul>
+
+                            <h5 class="mt-4"><i class="bi bi-lightning-charge me-2"></i>Business Rules &amp; Reasoning</h5>
+                            <ul>
+                                <li><strong>SHACL-AF rule engine</strong> &mdash; replaces SWRL execution with canonical SHACL-AF rules (<code>sh:TripleRule</code> / <code>sh:SPARQLRule</code>) while preserving SQL-at-scale execution on Delta and Lakebase.</li>
+                                <li><strong>Simple &amp; Complex rule families</strong> &mdash; <strong>Simple</strong> (IF-THEN, including set-attribute consequents and triple removal) and <strong>Complex</strong> (SPARQL CONSTRUCT and SPARQL 1.1 Update <code>DELETE</code> removal rules) with a fail-closed SPARQL-to-SQL compiler and a conversational <strong>SPARQL assistant</strong>.</li>
+                            </ul>
+
+                            <h5 class="mt-4"><i class="bi bi-diagram-3 me-2"></i>Ontology, Studio &amp; Virtual Entities</h5>
+                            <ul>
+                                <li><strong>Virtual entities</strong> &mdash; import an entity from another context as a <strong>Copy</strong> or a read-only <strong>Virtual</strong> link (<code>&#8599;</code> badge). Virtual entities stay mapped in their source context, get an automatic <code>&hellip;_virtual</code> view at Initialize, inherit attributes and bridges, and resolve attributes on demand in Explorer.</li>
+                                <li><strong>Ontology Sanity Checks &amp; Auto-fix</strong> &mdash; advisory schema lint (<code>DC-E01</code> to <code>DC-I05</code>) covering broken references, orphans, naming, and hierarchy, with click-through navigation and propose-then-apply <strong>Auto-fix</strong>.</li>
+                                <li><strong>Ontology Studio</strong> &mdash; unified D3 canvas with Business Views, exclusive entity groups, <strong>Add Entity</strong> modal with cross-context name check, <strong>Term Picker</strong> (reuse classes/relationships with their original IRI), floating <strong>AI Assistant</strong>, and <strong>Hide Tooltips</strong> toggle.</li>
+                                <li><strong>Ontology Evaluate (experimental)</strong> &mdash; test whether the ontology answers a business question, review a proposed fix on a candidate, and accept it as a new DRAFT version (enable under <strong>Settings &rarr; Global &rarr; Experimental features</strong>).</li>
+                                <li><strong>Genie Pages &amp; Documents</strong> &mdash; search and preview Unity Catalog Knowledge Pages under <strong>Context &rarr; Pages</strong> and feed them into <strong>Ontology &rarr; Generate</strong>; streamlined single-dialog <strong>Add Data Assets</strong>.</li>
+                            </ul>
+
+                            <h5 class="mt-4"><i class="bi bi-rocket-takeoff me-2"></i>Initialize, Mapping, Build &amp; Publish</h5>
+                            <ul>
+                                <li><strong>Initialize &amp; Context Backend</strong> &mdash; <strong>Context &rarr; Setup &rarr; Initialize</strong> (Informations, Mapping, Status) initializes the ontology over mapped tables as a live virtual graph before publishing. <strong>Publish &amp; Serve</strong> loads clean mapped data onto the chosen <strong>Context Backend</strong>, runs enabled business rules, and enforces <strong>one PUBLISHED version per context</strong>.</li>
+                                <li><strong>Mapping enhancements</strong> &mdash; multiple datasets and UC metric views per class (Auto-Map emits <code>MEASURE()</code> / <code>GROUP BY</code>), <strong>Exclude unmapped</strong> / <strong>Include excluded</strong> bulk toggle, labels shown first in the manual mapping tree, and opt-in hierarchy instance IRI scope.</li>
+                                <li><strong>Build page</strong> &mdash; unified Delta builder with new <strong>Runs</strong>, <strong>Overrides</strong> (with Purge), and <strong>Cache</strong> tabs, plus <strong>Refresh Backend</strong> in the Publication header.</li>
+                                <li><strong>Publication guardrails</strong> &mdash; publishing is blocked until every external context referenced by a virtual entity is itself <code>PUBLISHED</code>; exporting and importing contexts (<code>.obx</code> or JSON) always forces <code>DRAFT</code>.</li>
+                            </ul>
+
+                            <h5 class="mt-4"><i class="bi bi-compass me-2"></i>Explorer, Search &amp; Data Quality</h5>
+                            <ul>
+                                <li><strong>Find by business term</strong> &mdash; searching a class name, label, or synonym returns that class&rsquo;s instances on Lakehouse, Lakebase, and Neo4j.</li>
+                                <li><strong>Explorer grouping by type</strong> &mdash; neighbours sharing a type and relationship fold into a <code>Type (N)</code> node loaded in batches (configurable in <strong>Settings &rarr; Global &rarr; Explorer entities per type</strong>), with <strong>View &rarr; Show all instances</strong>.</li>
+                                <li><strong>Search, Chat &amp; Data Quality</strong> &mdash; Viewers can search and use Graph Chat (with collapsible thinking process); entity Data Quality checks from Explorer run in the background with live progress in the Details pane.</li>
+                            </ul>
+
+                            <h5 class="mt-4"><i class="bi bi-window me-2"></i>Home, Navigation &amp; Chrome</h5>
+                            <ul>
+                                <li><strong>Context Forge &amp; Context terminology</strong> &mdash; &ldquo;Domain&rdquo; is now <strong>Context</strong> and &ldquo;Context Factory&rdquo; is now <strong>Context Forge</strong>.</li>
+                                <li><strong>Home is the Registry</strong> &mdash; unified <strong>Browse &middot; Bridges &middot; My tasks</strong> view with launch tiles, fullscreen Context ecosystem canvas, faster Context open landing on <strong>Context &rarr; Home</strong>, and <strong>Clone a context</strong> for admins.</li>
+                                <li><strong>Databricks-style chrome</strong> &mdash; feature selector, Activity panel, user menu with Settings/Help, Du Bois tabs/buttons/kebab menus, configurable Create/Share theme colours, and uniform <code>YYYY/MM/DD HH:MM:SS</code> dates.</li>
+                            </ul>
+
+                            <h5 class="mt-4"><i class="bi bi-plug me-2"></i>Interoperability, MCP &amp; Operations</h5>
+                            <ul>
+                                <li><strong>JSON-LD support</strong> &mdash; opt-in W3C JSON-LD for OWL export/import, SPARQL <code>CONSTRUCT</code>/<code>DESCRIBE</code>, <code>/api/v1</code> queries, and MCP <code>describe_ontology</code>.</li>
+                                <li><strong>MCP &amp; External API</strong> &mdash; MCP serves published contexts only, forwards end-user identity past the Apps proxy, and labels virtual entities with their source context and version.</li>
+                                <li><strong>Example context &amp; Packaging</strong> &mdash; ready-made <code>example_customer</code> energy-provider context seeded automatically (<code>make install-example</code> for data), Databricks Marketplace packaging, opt-in enterprise deploy options, and Lakebase Autoscaling fixes.</li>
+                            </ul>
                         </section>
 
                         <!-- STARTER GUIDE -->

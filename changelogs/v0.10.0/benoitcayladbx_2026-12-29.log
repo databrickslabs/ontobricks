@@ -99,3 +99,57 @@ Modified files:
 Test result:
 `uv run --frozen pytest -q -m "not scenario"` → 14676 passed, 336 skipped,
 10 deselected, 0 failed (116.95 s).
+
+================================================================================
+## Help Center — Add "What's new in 0.10" page under Welcome
+================================================================================
+
+Context:
+Added a dedicated "What's new in 0.10" section in the in-app Help Center modal
+right under Welcome summarizing all new features and changes introduced in
+v0.10.0 (from `releases/ReleaseNotes_V0.10.0.md`), and removed a duplicate
+pipeline arrow in the Welcome section.
+
+Changes:
+1. `src/front/templates/partials/layout/help_modal.html`
+   - Added `What's new in 0.10` sidebar navigation link (`data-help-section="whats-new"`)
+     directly below `Welcome`.
+   - Added `#help-whats-new` section covering Intelligence & What-if Simulation,
+     Business Rules & Reasoning (SHACL-AF), Ontology / Studio / Virtual Entities,
+     Initialize / Mapping / Build & Publish, Explorer / Search / Data Quality,
+     Home / Navigation / Chrome, and Interoperability / MCP / Operations.
+   - Removed duplicate arrow element in the Welcome pipeline diagram.
+
+Modified files:
+- src/front/templates/partials/layout/help_modal.html
+- changelogs/v0.10.0/benoitcayladbx_2026-12-29.log
+
+Test result:
+`uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py tests/units/front/test_help_center_jsonld.py tests/units/front/test_help_center_neo4j.py tests/units/api/test_help_api.py` → passed.
+
+## Use a fresh token at the start of live test runs
+
+Context: In the 0.10.0 re-validation, scenario 1 reported "Auto-Map produced no
+entity SQL" although the Auto-Map task had completed on the app, and 7 browser
+tests failed in the same window. The first token came from the CLI cache and
+expired during the run; only later tokens were force-refreshed.
+
+Changes:
+
+1. tests/e2e/conftest.py
+   `_resolve_live_bearer` force-refreshes the first token as well.
+2. tests/units/e2e/test_scenario_campaign_wiring.py
+   Added a regression test for the first token.
+
+Modified files:
+- tests/e2e/conftest.py
+- tests/units/e2e/test_scenario_campaign_wiring.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-29.log
+
+Tests (app deployed from 338a70e1):
+- `tests/live_integration` → 17 passed
+- `make scenario-campaign` → 9 passed, 0 failed in 1520.63s, after the fix
+- `tests/e2e -m "not scenario"` → 299 passed, 12 skipped, 7 failed on the
+  expired token. The three affected files were rerun after the fix: 31 passed,
+  2 skipped.
+- Local server: 11 live-skipped tests and the full lifecycle journey passed.
