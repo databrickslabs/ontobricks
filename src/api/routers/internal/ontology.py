@@ -8,7 +8,7 @@ import asyncio
 import json
 import re
 
-from fastapi import APIRouter, Request, Depends
+from fastapi import APIRouter, Request, Depends, File, UploadFile
 
 from api.routers.internal._helpers import map_route_errors
 from back.core.errors import (
@@ -2080,6 +2080,70 @@ async def _load_source_ontology(domain, settings, domain_name: str, version: str
     return source, version
 
 
+@router.get("/entity-import/sources")
+async def entity_import_sources(
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Standard vocabularies offered by "Reuse existing", and which are loaded (no registry needed)."""
+    with map_route_errors("Listing standard vocabularies failed", logger):
+        from back.objects.ontology import VocabularyCatalogService, VocabularyStore
+
+        loaded = VocabularyStore(session_mgr).loaded()
+        return {"success": True, "sources": VocabularyCatalogService.sources(loaded)}
+
+
+@router.post("/entity-import/vocabularies/{vocabulary_id}/upload")
+async def entity_import_vocabulary_upload(
+    vocabulary_id: str,
+    file: UploadFile = File(...),
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Load the official file of a standard vocabulary into this session."""
+    with map_route_errors("Loading the vocabulary file failed", logger):
+        from back.core.helpers import run_blocking
+        from back.objects.ontology import VocabularyStore
+
+        data = await file.read()
+        source = await run_blocking(VocabularyStore(session_mgr).upload, vocabulary_id, data)
+        return {"success": True, "source": source}
+
+
+@router.post("/entity-import/vocabularies/{vocabulary_id}/fetch")
+async def entity_import_vocabulary_fetch(
+    vocabulary_id: str,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Load a standard vocabulary into this session from its official URL (SHA-256 checked)."""
+    with map_route_errors("Fetching the vocabulary failed", logger):
+        from back.core.helpers import run_blocking
+        from back.objects.ontology import VocabularyStore
+
+        source = await run_blocking(VocabularyStore(session_mgr).fetch, vocabulary_id)
+        return {"success": True, "source": source}
+
+
+@router.get("/entity-import/vocabularies/{vocabulary_id}/catalog")
+async def entity_import_vocabulary_catalog(
+    vocabulary_id: str,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Classes, relationships and properties of a loaded vocabulary, flagged against this ontology."""
+    with map_route_errors("Loading standard vocabulary failed", logger):
+        from back.core.helpers import run_blocking
+        from back.objects.ontology import VocabularyCatalogService, VocabularyStore
+
+        content = VocabularyStore(session_mgr).content(vocabulary_id)
+        domain = get_domain(session_mgr)
+        catalog = await run_blocking(
+            VocabularyCatalogService.catalog,
+            vocabulary_id,
+            content,
+            domain.ontology,
+            domain.assignment,
+        )
+        return {"success": True, "vocabulary": catalog["source"]["id"], **catalog}
+
+
 @router.get("/entity-import/domains/{domain_name}/versions")
 async def entity_import_versions(
     domain_name: str,
@@ -2198,9 +2262,22 @@ async def entity_import(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Copy or link selected entities (and their relationships) from another domain version."""
+    """Copy or link selected entities (and their relationships) from another domain version,
+    or copy terms of a loaded standard vocabulary (``vocabulary`` instead of ``domain``)."""
     with map_route_errors("Entity import failed", logger):
         data = await request.json()
+        vocabulary_id = (data.get("vocabulary") or "").strip()
+        if vocabulary_id:
+            from back.objects.ontology import VocabularyImport, VocabularyStore
+
+            return VocabularyImport(get_domain(session_mgr)).import_terms(
+                vocabulary_id,
+                VocabularyStore(session_mgr).content(vocabulary_id),
+                [n for n in data.get("entities") or [] if isinstance(n, str)],
+                [n for n in data.get("properties") or [] if isinstance(n, str)],
+                links=[n for n in data.get("links") or [] if isinstance(n, str) and n],
+                renames=data.get("renames") or {},
+            )
         domain_name = (data.get("domain") or "").strip()
         version = str(data.get("version") or "").strip()
         names = [n for n in data.get("entities") or [] if isinstance(n, str) and n]

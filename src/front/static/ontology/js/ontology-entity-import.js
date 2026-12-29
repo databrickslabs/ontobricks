@@ -2,15 +2,18 @@
  * OntoBricks - ontology-entity-import.js
  * Studio "Add Entity": create an entity from scratch, after checking that its name is
  * free here and in the other registry contexts; reuse a class already in this ontology
- * through OntologyTermPicker (its IRI is kept); or reuse an entity of another context,
- * as a copy or a virtual link (with its relationships). The backend owns the import
- * rules; the helpers below mirror them for the live preview only.
+ * through OntologyTermPicker (its IRI is kept); reuse an entity of another context, as a
+ * copy or a virtual link (with its relationships); or copy terms of a standard vocabulary
+ * (SKOS, DCTERMS, PROV-O: read-only, original IRIs kept) once its official file is
+ * uploaded or fetched. The backend owns the import rules; the helpers below mirror them for the live preview only.
  */
 (function () {
     'use strict';
 
     const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
     const MATCH_DELAY_MS = 300;
+    // Source select values: a registry context name, or VOCAB_PREFIX + standard vocabulary id.
+    const VOCAB_PREFIX = 'vocab:';
 
     function isValidName(name) {
         return NAME_RE.test(name || '');
@@ -74,7 +77,21 @@
         return [...byDomain.values()];
     }
 
-    window.EntityImport = { isValidName, relatedEntities, previewImport, groupMatchesByContext };
+    function parseSource(value) {
+        const text = String(value || '');
+        if (text.startsWith(VOCAB_PREFIX)) return { kind: 'vocabulary', id: text.slice(VOCAB_PREFIX.length) };
+        return text ? { kind: 'context', name: text } : null;
+    }
+
+    // Vocabulary properties offered as relationships: object properties only (datatype,
+    // annotation and untyped properties are never presented as relationships).
+    function importableProperties(catalog) {
+        return ((catalog && catalog.properties) || []).filter(p => p.importable && p.kind === 'object');
+    }
+
+    window.EntityImport = {
+        isValidName, relatedEntities, previewImport, groupMatchesByContext, parseSource, importableProperties,
+    };
 
     // ------------------------------------------------------------------
     // Modal wiring
@@ -86,6 +103,7 @@
         domain: '', version: '', catalog: null, selected: new Set(), renames: {}, mode: {},
         onSave: null, matches: [], lookupSeq: 0, checkedName: '', checking: false,
         term: null, reuse: null, parent: null,
+        vocabulary: null, vocabularies: {}, props: new Set(),
     };
     const $ = id => document.getElementById(id);
     let lookupTimer = null;
@@ -96,11 +114,11 @@
     }
 
     function clearSelection() {
-        Object.assign(state, { catalog: null, selected: new Set(), renames: {}, mode: {} });
+        Object.assign(state, { catalog: null, selected: new Set(), renames: {}, mode: {}, props: new Set() });
     }
 
     function resetSelection(domain) {
-        Object.assign(state, { domain, version: '' });
+        Object.assign(state, { domain, version: '', vocabulary: null });
         clearSelection();
     }
 
@@ -442,24 +460,111 @@
     // Reuse existing
     // ------------------------------------------------------------------
 
+    function optgroup(label, options) {
+        const group = document.createElement('optgroup');
+        group.label = label;
+        options.forEach(o => group.appendChild(o));
+        return group;
+    }
+
+    // Standard vocabularies never need the registry: they are listed even when it is unavailable.
     async function loadDomains() {
         const select = $('entityImportDomain');
         if (select.options.length > 1) return;
+        const [vocabularies, registry] = await Promise.all([
+            getJson('/ontology/entity-import/sources').then(b => ({ sources: b.sources || [] }), err => ({ error: err })),
+            getJson('/ontology/bridges/domains').then(b => ({ domains: b.domains || [] }), err => ({ error: err })),
+        ]);
+        const sources = vocabularies.sources || [];
+        state.vocabularies = Object.fromEntries(sources.map(v => [v.id, v]));
+        if (sources.length) {
+            select.appendChild(optgroup('Standard vocabularies', sources.map(v => {
+                const option = new Option(`${v.label} · ${v.title}`, `${VOCAB_PREFIX}${v.id}`);
+                option.title = v.description || '';
+                return option;
+            })));
+        }
+        const domains = registry.domains || [];
+        if (domains.length) {
+            select.appendChild(optgroup('Registry contexts', domains.map(d => new Option(d.name, d.name))));
+        }
+        const problems = [];
+        if (vocabularies.error) problems.push(`Standard vocabularies are unavailable: ${vocabularies.error.message}`);
+        if (registry.error) problems.push(registry.error.message);
+        else if (!domains.length && !sources.length) problems.push('No other context in the registry.');
+        showError(problems.join(' '));
+    }
+
+    // A standard vocabulary: one version (the loaded file), read-only, copy only.
+    async function loadVocabulary(id) {
+        const value = `${VOCAB_PREFIX}${id}`;
+        resetSelection(value);
+        const source = state.vocabularies[id] || { id, label: id, version: '' };
+        Object.assign(state, { vocabulary: source, version: source.version });
+        showError('');
+        $('entityImportSearch').value = '';
+        const versionSelect = $('entityImportVersion');
+        versionSelect.innerHTML = '';
+        versionSelect.add(new Option(source.available ? source.version : 'Not loaded', source.version));
+        versionSelect.disabled = true;
+        if (!source.available) {
+            $('entityImportBody').classList.add('d-none');
+            render();
+            return;
+        }
+        $('entityImportList').innerHTML =
+            '<div class="text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>';
+        $('entityImportRelated').innerHTML = EMPTY_RELATED;
+        $('entityImportBody').classList.remove('d-none');
+        render();
         try {
-            const body = await getJson('/ontology/bridges/domains');
-            const domains = body.domains || [];
-            if (!domains.length) {
-                showError('No other context in the registry.');
-                return;
-            }
-            domains.forEach(d => select.add(new Option(d.name, d.name)));
+            const catalog = await getJson(`/ontology/entity-import/vocabularies/${encodeURIComponent(id)}/catalog`);
+            if (state.domain !== value) return;
+            state.catalog = catalog;
         } catch (err) {
+            if (state.domain !== value) return;
+            $('entityImportBody').classList.add('d-none');
             showError(err.message);
         }
+        render();
+    }
+
+    // Upload or fetch the official file of the selected vocabulary, then show its terms.
+    async function loadVocabularyFile(action, options) {
+        const id = state.vocabulary.id;
+        const controls = [$('entityImportVocabFile'), $('entityImportVocabFetch')];
+        controls.forEach(c => { c.disabled = true; });
+        showError('');
+        try {
+            const body = await getJson(
+                `/ontology/entity-import/vocabularies/${encodeURIComponent(id)}/${action}`,
+                Object.assign({ method: 'POST' }, options),
+            );
+            state.vocabularies[id] = body.source;
+            if (state.vocabulary && state.vocabulary.id === id) await loadVocabulary(id);
+        } catch (err) {
+            showError(err.message);
+        } finally {
+            controls.forEach(c => { c.disabled = false; });
+        }
+    }
+
+    function uploadVocabularyFile(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const form = new FormData();
+        form.append('file', file);
+        e.target.value = '';
+        loadVocabularyFile('upload', { body: form });
     }
 
     // Step 1: the context's versions. The latest is preselected; the user may pick another.
     async function loadVersions(domain) {
+        const source = parseSource(domain);
+        if (source && source.kind === 'vocabulary') {
+            loadVocabulary(source.id);
+            return;
+        }
         resetSelection(domain);
         showError('');
         $('entityImportBody').classList.add('d-none');
@@ -546,7 +651,23 @@
         return `<div class="text-muted small mt-1">Link with <strong>${source}</strong>. ${what}</div>${warning}`;
     }
 
+    // Standard vocabulary terms are only copied (no source context to link to, and a new
+    // name would invent an IRI the vocabulary does not define).
+    function vocabularyChoice(e) {
+        const note = e.exists
+            ? `An entity named <strong>${escapeHtml(e.name)}</strong> already exists here: it is kept.`
+            : `Copied with its original IRI <code class="text-break">${escapeHtml(e.uri || '')}</code>.`;
+        return `<div class="text-muted small mt-1">${note}</div>`;
+    }
+
+    function vocabularyMeta(e) {
+        const curie = e.curie ? `<code>${escapeHtml(e.curie)}</code>` : '';
+        const text = e.description ? ` ${escapeHtml(e.description)}` : '';
+        return `<div class="small text-muted ms-4">${curie}${text}</div>`;
+    }
+
     function choiceControls(e) {
+        if (state.vocabulary) return vocabularyChoice(e);
         const name = escapeHtml(e.name);
         const mode = modeOf(e.name);
         const copyLabel = e.exists ? 'Keep existing' : 'Copy';
@@ -576,6 +697,7 @@
                         ${escapeHtml(e.emoji || '📦')} ${escapeHtml(e.label || e.name)}
                         <span class="text-muted small">· ${e.attributes} attr.</span>${exists}
                     </label>
+                    ${state.vocabulary ? vocabularyMeta(e) : ''}
                 </div>${checked ? choiceControls(e) : ''}
             </div>`;
     }
@@ -607,12 +729,82 @@
         return out;
     }
 
+    function propertyHint(p) {
+        if (p.range) return `→ ${escapeHtml(p.range)}`;
+        const hints = (p.range_includes || []).map(uri => uri.split(/[#/]/).pop());
+        return hints.length ? `range suggestion: ${escapeHtml(hints.join(', '))}` : 'no source or target';
+    }
+
+    function propertyRow(p) {
+        const id = escapeHtml(`eip-${p.name}`);
+        const blocked = p.exists || p.name_taken;
+        const badge = p.exists
+            ? '<span class="badge text-bg-warning ms-2">Exists</span>'
+            : (p.name_taken ? '<span class="badge text-bg-warning ms-2">Name in use</span>' : '');
+        return `
+            <div class="list-group-item">
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" id="${id}" data-vocab-prop="${escapeHtml(p.name)}"
+                           ${state.props.has(p.name) ? 'checked' : ''} ${blocked ? 'disabled' : ''}>
+                    <label class="form-check-label" for="${id}">
+                        ${escapeHtml(p.label || p.name)} <code class="small">${escapeHtml(p.curie || '')}</code>
+                        <span class="text-muted small">${propertyHint(p)}</span>${badge}
+                    </label>
+                    <div class="small text-muted ms-4">${escapeHtml(p.comment || '')}</div>
+                </div>
+            </div>`;
+    }
+
+    function vocabularyStatus(v) {
+        if (!v.available) return 'Not loaded';
+        return v.verified ? 'Official file' : 'Loaded, differs from the official file';
+    }
+
+    function renderVocabulary() {
+        const notice = $('entityImportVocabNotice');
+        const block = $('entityImportPropsBlock');
+        $('entityImportVocabLoad').classList.toggle('d-none', !state.vocabulary);
+        const v = state.vocabulary;
+        notice.classList.toggle('d-none', !v);
+        block.classList.toggle('d-none', !(v && state.catalog));
+        if (!v) {
+            notice.innerHTML = '';
+            return;
+        }
+        notice.innerHTML = `<strong>${escapeHtml(v.label)}</strong> ${escapeHtml(v.title || '')}
+            <span class="badge text-bg-secondary ms-1">${vocabularyStatus(v)}</span>
+            <div class="small mt-1">Official file:
+            <a href="${escapeHtml(v.source_url || '')}" target="_blank" rel="noopener">${escapeHtml(v.source_url || '')}</a>
+            · <a href="${escapeHtml(v.license_url || '')}" target="_blank" rel="noopener">${escapeHtml(v.license || '')}</a>.
+            Read-only: selected terms are copied into this context with their original IRIs, labels and
+            comments; the vocabulary itself is never modified.</div>`;
+        if (!state.catalog) return;
+        const filter = ($('entityImportSearch').value || '').toLowerCase();
+        const offered = importableProperties(state.catalog);
+        const rows = offered
+            .filter(p => !filter || `${p.label} ${p.name} ${p.curie}`.toLowerCase().includes(filter))
+            .map(propertyRow).join('');
+        $('entityImportProps').innerHTML = rows || '<p class="text-muted small mb-0">No relationships.</p>';
+        const others = (state.catalog.properties || []).length - offered.length;
+        $('entityImportPropsNote').textContent = others > 0
+            ? `${counted(others, 'datatype or untyped property is', 'datatype or untyped properties are')} not offered as relationships.`
+            : '';
+    }
+
     function renderSummary() {
         const confirm = $('entityImportConfirm');
         const summary = $('entityImportSummary');
         if (!state.catalog) {
             confirm.disabled = true;
             summary.textContent = '';
+            return;
+        }
+        if (state.vocabulary) {
+            const copied = previewImport(state.catalog, [...state.selected], {}, []);
+            const rels = copied.relationships + state.props.size;
+            summary.textContent = `${counted(copied.entities, 'entity', 'entities')} and `
+                + `${counted(rels, 'relationship', 'relationships')} will be copied`;
+            confirm.disabled = copied.entities === 0 && state.props.size === 0;
             return;
         }
         const renames = effectiveRenames();
@@ -637,6 +829,7 @@
                 ? selected.map(relatedBlock).join('')
                 : EMPTY_RELATED;
         }
+        renderVocabulary();
         renderSummary();
     }
 
@@ -677,9 +870,28 @@
         }
     }
 
+    async function runVocabularyImport() {
+        try {
+            const result = await postImport({
+                vocabulary: state.vocabulary.id,
+                entities: [...state.selected],
+                properties: [...state.props],
+            });
+            closeModal();
+            notifyImport(result);
+        } catch (err) {
+            showError(err.message);
+            renderSummary();
+        }
+    }
+
     async function runImport() {
         $('entityImportConfirm').disabled = true;
         showError('');
+        if (state.vocabulary) {
+            await runVocabularyImport();
+            return;
+        }
         const virtual = virtualNames();
         try {
             const result = await postImport({
@@ -716,7 +928,7 @@
         $('entityCreateName').value = '';
         $('entityImportSearch').value = '';
         $('entityImportBody').classList.add('d-none');
-        $('entityImportDomain').innerHTML = '<option value="">Select a context…</option>';
+        $('entityImportDomain').innerHTML = '<option value="">Select a context or vocabulary…</option>';
         setVersionOptions([]);
         render();
         setAddTab('create');
@@ -783,9 +995,16 @@
         $('entityImportVersion').addEventListener('change', e => loadCatalog(e.target.value));
         $('entityImportSearch').addEventListener('input', render);
         $('entityImportConfirm').addEventListener('click', runImport);
+        $('entityImportVocabFile').addEventListener('change', uploadVocabularyFile);
+        $('entityImportVocabFetch').addEventListener('click', () => loadVocabularyFile('fetch'));
         modal.addEventListener('change', e => {
             const name = e.target.dataset && e.target.dataset.entity;
             if (name) toggle(name, e.target.checked);
+            const prop = e.target.dataset && e.target.dataset.vocabProp;
+            if (prop) {
+                if (e.target.checked) state.props.add(prop); else state.props.delete(prop);
+                render();
+            }
         });
         modal.addEventListener('click', e => {
             const btn = e.target.closest('[data-mode]');
