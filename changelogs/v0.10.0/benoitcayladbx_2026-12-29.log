@@ -32,3 +32,24 @@ Modified files:
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` → 14670 passed, 336 skipped,
 10 deselected, 0 failed in 110.76s.
+
+## Validate the IF-THEN fix on the deployed app
+
+Context: Commit bfebe551 was deployed with `make deploy`. ontobricks-10x and
+mcp-ontobricks-10x were RUNNING and `/healthz` returned 200.
+
+Changes:
+
+1. releases/ReleaseNotes_V0.10.0.md
+   Added the scenario 3 rerun and its data-quality result to the test status.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-29.log
+
+Tests (deployed app): scenario 3 → 1 passed in 478.57s. Data-quality checks went
+from 57 passed / 62 failed to 95 passed / 24 failed out of 119:
+- 17 attributes have no source column (10 on Agent, 7 inherited by Call).
+- 6 attributes have empty values in the source tables.
+- 1 IF-THEN rule fails because the example claims reference contracts held by
+  other customers.

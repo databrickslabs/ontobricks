@@ -1,7 +1,7 @@
 # OntoBricks — Release Notes V0.10.0
 
 **Release window:** October 22 – December 28, 2026<br>
-**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14670 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings. On the deployed app (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`, December 28, 2026): app and MCP smoke tests 17 passed; browser suite 306 passed, 12 skipped, 0 failed; scenario campaign (scenarios 0 to 7 and validation) 9 passed, 0 failed. Local full-lifecycle journey 1 passed.
+**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14670 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings. On the deployed app (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`, December 28, 2026): app and MCP smoke tests 17 passed; browser suite 306 passed, 12 skipped, 0 failed; scenario campaign (scenarios 0 to 7 and validation) 9 passed, 0 failed. Scenario 3 rerun on December 29 after the IF-THEN fix, on a rebuilt graph: 1 passed; data-quality checks 95 passed, 24 failed, all 24 traced to gaps in the example data or generated ontology. Local full-lifecycle journey 1 passed.
 
 ---
 
