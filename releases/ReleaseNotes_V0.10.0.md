@@ -1,7 +1,7 @@
 # OntoBricks — Release Notes V0.10.0
 
 **Release window:** October 22 – December 28, 2026<br>
-**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14669 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings. Deployed app (`make deploy`), browser suite, and scenario campaign: pending.
+**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14670 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings. On the deployed app (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`, December 28, 2026): app and MCP smoke tests 17 passed; browser suite 306 passed, 12 skipped, 0 failed; scenario campaign (scenarios 0 to 7 and validation) 9 passed, 0 failed. Local full-lifecycle journey 1 passed.
 
 ---
 
@@ -218,6 +218,7 @@ See [`examples/README.md`](../examples/README.md) and [Example context](../docs/
 ## Bug Fixes (selected)
 
 - Fixed Ontology Generate and SQL Wizard failing on Claude 5.x endpoints: rejected optional parameters are dropped and retried one at a time, and list-style responses are joined (#362; PR #384 by @CactusQuill).
+- Fixed IF-THEN data-quality rules reporting false violations: an entity that matches only the first link of a multi-step IF part is no longer counted. Expect fewer violations on rules that chain two or more relationships.
 - Fixed SHACL datatypes: export writes the full XSD IRI, and imported XSD datatypes can be checked by the data quality run (PR #390 by @iwang-1).
 - Fixed Auto-Exclude reporting success when the server refused the change, for example when another user holds the edit lock (PR #383 by @CactusQuill).
 - Fixed the app landing on `/access-denied?reason=bootstrap` after a deploy: the app and MCP service-principal self-permissions are restored right after `bundle deploy`, before the apps start (ported from 0.9.5, #312).

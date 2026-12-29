@@ -51,3 +51,26 @@ Modified files:
 Tests: `uv run --frozen pytest -q -m "not scenario"` → 14669 passed, 336 skipped,
 10 deselected, 0 failed in 119.33s. Architecture suite: 11 passed. Sphinx docs
 build: 0 warnings.
+
+## Deploy v0.10.0 and validate it on the deployed app
+
+Context: Commit 34f69fd3 was deployed with `make deploy` to ontobricks-10x and
+mcp-ontobricks-10x. Both apps were RUNNING one minute after the deploy, and
+`/healthz` returned 200.
+
+Changes:
+
+1. releases/ReleaseNotes_V0.10.0.md
+   Added the results of the deployed-app tests to the test status line.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-28.log
+
+Tests (deployed app):
+- `tests/live_integration` → 17 passed
+- `tests/e2e -m "not scenario"` → 306 passed, 12 skipped, 0 failed in 4182s.
+  Skips: 5 tests write to the shared registry, 6 expect a local server, and 1
+  needs an LLM endpoint in the test context.
+- `make scenario-campaign` → 9 passed, 0 failed in 1400.78s
+- `tests/e2e/scenarios/test_full_lifecycle.py` (local server) → 1 passed

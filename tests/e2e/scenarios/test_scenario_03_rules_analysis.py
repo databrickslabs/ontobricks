@@ -9,8 +9,8 @@ the fresh DRAFT version scenario 2 branched off (V2). It exercises the
 
     1. load the highest DRAFT version from the registry (V2 after scenario 2;
        skips if no DRAFT version exists — scenario 2 is the prerequisite)
-    2. ensure the knowledge graph for that version is built (a freshly branched
-       version has no graph yet, so build + poll once; later re-runs reuse it)
+    2. build the knowledge graph for that version and poll (always, so the checks
+       never run on graph data left over from an earlier campaign)
     3. **generate data-quality rules** — auto-suggest SHACL shapes from the
        ontology and accept them into the domain
     4. **generate business rules** — run ``agent_business_rules_generator``
@@ -154,12 +154,14 @@ class TestScenario3RulesAnalysis:
         # A freshly branched version (scenario 2's create-version) has the
         # ontology + mappings but no graph data. This scenario always targets
         # that **DRAFT branch** (the highest DRAFT version, e.g. V2) and builds
-        # its graph when missing — it never reopens or enriches the published
+        # its graph — it never reopens or enriches the published
         # base version (V1). That keeps V1 exactly as scenario 2 published it
         # and guarantees the graph ends up built on the version *after* V1.
-        # Building is expensive (managed-synced Lakebase triggers a Lakeflow
-        # pipeline), so if the DRAFT branch already has a graph (a previous
-        # scenario-3 run) we reuse it instead of rebuilding.
+        # The build always runs, even when graph data already exists: deleting a
+        # context keeps its Delta tables, so scenario 1 can recreate the domain
+        # with a new ontology while the previous campaign's V2 graph survives.
+        # The branch also inherits V1's ``last_build`` stamp, so the registry
+        # cannot tell that leftover graph from a current one.
         #
         # ``/domain/versions-list`` reports versions for the *loaded* session
         # domain, so load the canonical base version (V1) first to enumerate.
@@ -235,15 +237,6 @@ class TestScenario3RulesAnalysis:
         if work_version != "1":
             _load_version(work_version)
 
-        # Reuse the graph if this DRAFT was already built on a previous run;
-        # otherwise build it (a freshly branched version has no graph yet).
-        # "Built" means both stores: the engine graph the quality and reasoning
-        # steps read, and the UC snapshot the analysis step reads.
-        build_required = not _graph_built()
-        if build_required:
-            _step(f"selected DRAFT V{work_version}: not fully built — will build it (slow)")
-        else:
-            _step(f"selected DRAFT V{work_version}: already built — reusing its graph")
         _step(f"working version: V{work_version}")
 
         # ── 4. Make sure the working version is a built DRAFT ───────────────
@@ -257,25 +250,24 @@ class TestScenario3RulesAnalysis:
             assert resp.status == 200, resp.text()
             assert _version_status(work_version) == "DRAFT", _version_status(work_version)
 
-        if build_required and not _graph_built():
-            _step("building the knowledge graph (POST /dtwin/sync/start) — may take minutes")
-            resp = page.context.request.post(
-                f"{base}/dtwin/sync/start",
-                headers=headers(),
-                data=json.dumps({}),
-                timeout=120_000,
-            )
-            assert resp.status == 200, resp.text()
-            build_start = _json(resp)
-            assert build_start.get("success") is True, build_start
-            build_task = _poll_task(
-                page, base, build_start["task_id"], _BUILD_TIMEOUT_S, label="KG build"
-            )
-            assert build_task.get("status") == "completed", (
-                f"KG build did not complete cleanly: status={build_task.get('status')}, "
-                f"error={build_task.get('error')}"
-            )
-            _step(f"KG build completed: {build_task.get('message', 'done')}")
+        _step("building the knowledge graph (POST /dtwin/sync/start) — may take minutes")
+        resp = page.context.request.post(
+            f"{base}/dtwin/sync/start",
+            headers=headers(),
+            data=json.dumps({}),
+            timeout=120_000,
+        )
+        assert resp.status == 200, resp.text()
+        build_start = _json(resp)
+        assert build_start.get("success") is True, build_start
+        build_task = _poll_task(
+            page, base, build_start["task_id"], _BUILD_TIMEOUT_S, label="KG build"
+        )
+        assert build_task.get("status") == "completed", (
+            f"KG build did not complete cleanly: status={build_task.get('status')}, "
+            f"error={build_task.get('error')}"
+        )
+        _step(f"KG build completed: {build_task.get('message', 'done')}")
 
         assert _graph_built(), (
             f"V{work_version} has no knowledge-graph data to analyse — build it "

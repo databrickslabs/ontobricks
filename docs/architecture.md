@@ -1462,7 +1462,7 @@ Where atoms are class assertions (`Person(?x)`) or property assertions (`worksIn
 | `ShaclFlatCypherBackend` | `ShaclFlatCypherBackend.py` | Cypher backend for Neo4j (scaffolded) |
 
 **Execution modes:**
-- **Violation detection**: Finds instances where the antecedent holds but the consequent does not (generates `NOT EXISTS` subqueries)
+- **Violation detection**: Finds instances where the antecedent holds but the consequent does not (generates `NOT EXISTS` subqueries). An instance whose antecedent chain is incomplete is out of scope, not a violation
 - **Materialization**: Inserts inferred consequent triples into the store (generates `INSERT` statements)
 
 **Backend dispatch**: The two SQL backends — `MaterializedStore` (Spark SQL on the [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)) and `FlatStore` (Postgres SQL) — use `ShaclFlatSqlBackend`. The `Store` engine reports `supports_cypher = True` and returns a `ShaclFlatCypherBackend`, but that backend is currently scaffolded — full rule → Cypher reasoning lands in a follow-up; on Neo4j the materialization phase therefore short-circuits. The capability flags (`supports_cypher`, `query_dialect`) on `GraphBackend` let the correct backend be selected per engine without touching `ShaclRuleEngine`.

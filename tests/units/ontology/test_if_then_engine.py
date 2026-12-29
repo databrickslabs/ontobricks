@@ -1,5 +1,8 @@
 """Tests for the flat-triple SQL backend, rule parser, and SHACL rule engine."""
 
+import sqlite3
+from contextlib import closing
+
 # Importing the package root first avoids a pre-existing circular import
 # between ``back.core.reasoning`` and ``back.core.w3c`` when this module is
 # collected on its own.
@@ -87,6 +90,49 @@ class TestShaclFlatSqlBackend:
         assert "SELECT DISTINCT" in sql
         assert "FROM triples" in sql
         assert "NOT EXISTS" in sql
+
+    def test_incomplete_chain_is_not_a_violation(self):
+        """Only a full antecedent match without the consequent is a violation."""
+        base = "http://ex.org"
+        params = {
+            "antecedent": (
+                "Customer(?c) \u2227 holds(?c, ?ct) \u2227 Contract(?ct) "
+                "\u2227 generates(?ct, ?i) \u2227 Invoice(?i)"
+            ),
+            "consequent": "receives(?c, ?i)",
+            "base_uri": base,
+            "uri_map": {},
+        }
+        rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+
+        def prop(name):
+            return f"{base}#{name}"
+
+        triples = []
+        for who in ("ok", "bad", "no_invoice", "untyped"):
+            triples += [
+                (who, rdf_type, prop("Customer")),
+                (who, prop("holds"), f"ct_{who}"),
+                (f"ct_{who}", rdf_type, prop("Contract")),
+            ]
+        for who in ("ok", "bad", "untyped"):
+            triples.append((f"ct_{who}", prop("generates"), f"i_{who}"))
+        for who in ("ok", "bad"):
+            triples.append((f"i_{who}", rdf_type, prop("Invoice")))
+        triples.append(("ok", prop("receives"), "i_ok"))
+
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE triples (subject, predicate, object)")
+            db.executemany("INSERT INTO triples VALUES (?, ?, ?)", triples)
+            violations = db.execute(
+                self.translator.build_violation_sql("triples", params)
+            ).fetchall()
+            population = db.execute(
+                self.translator.build_antecedent_count_sql("triples", params)
+            ).fetchone()[0]
+
+        assert violations == [("bad",)]
+        assert population == 2
 
     def test_missing_antecedent_returns_none(self):
         params = {"antecedent": "", "consequent": "Foo(?x)", "base_uri": ""}

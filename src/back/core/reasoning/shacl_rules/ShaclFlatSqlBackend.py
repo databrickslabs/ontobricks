@@ -385,6 +385,11 @@ class ShaclFlatSqlBackend:
     def build_violation_sql(self, table: str, params: Dict) -> Optional[str]:
         """Build SQL that finds subjects violating an IF-THEN rule.
 
+        A violation needs a complete antecedent match for which the
+        consequent does not hold. Every antecedent atom is therefore an
+        inner join: a subject whose property chain stops part-way is out of
+        scope, as it is in :meth:`build_antecedent_count_sql`.
+
         The violation subject is determined from the consequent (first
         property-atom subject, or first class-atom variable).  When
         antecedent variables are not connected through property atoms,
@@ -439,8 +444,6 @@ class ShaclFlatSqlBackend:
         var_bindings[violation_var] = (a_prim, "subject")
 
         join_parts: List[str] = []
-        left_join_parts: List[str] = []
-        null_checks: List[str] = []
 
         connected_props = RuleExpressionParser.order_connected_props(
             violation_var,
@@ -451,15 +454,13 @@ class ShaclFlatSqlBackend:
             ],
         )
 
-        for idx, prop in enumerate(connected_props):
+        for prop in connected_props:
             p_uri = self._escape(
                 RuleExpressionParser.resolve_uri(prop["name"], base_uri, uri_map),
             )
             subj_var = prop["args"][0]
             obj_var = prop["args"][1]
             a_prop = _next()
-            left = idx > 0
-            kind = "LEFT JOIN" if left else "JOIN"
 
             on_clause = f"{a_prop}.predicate = '{p_uri}'"
             if subj_var in var_bindings:
@@ -467,28 +468,19 @@ class ShaclFlatSqlBackend:
             elif obj_var in var_bindings:
                 on_clause += f" AND {a_prop}.object = {_ref(obj_var)}"
 
-            clause = f"{kind} {table} {a_prop} ON {on_clause}"
-            if left:
-                left_join_parts.append(clause)
-                null_checks.append(f"{a_prop}.subject IS NULL")
-            else:
-                join_parts.append(clause)
+            join_parts.append(f"JOIN {table} {a_prop} ON {on_clause}")
 
             new_var = obj_var if subj_var in var_bindings else subj_var
             if new_var not in var_bindings:
                 col = "object" if new_var == obj_var else "subject"
                 if new_var in var_class:
                     a_cls = _next()
-                    cls_clause = (
-                        f"{kind} {table} {a_cls} "
+                    join_parts.append(
+                        f"JOIN {table} {a_cls} "
                         f"ON {a_cls}.predicate = '{RDF_TYPE}' "
                         f"AND {a_cls}.object = '{var_class[new_var]}' "
                         f"AND {a_cls}.subject = {a_prop}.{col}"
                     )
-                    if left:
-                        left_join_parts.append(cls_clause)
-                    else:
-                        join_parts.append(cls_clause)
                     var_bindings[new_var] = (a_cls, "subject")
                 else:
                     var_bindings[new_var] = (a_prop, col)
@@ -563,14 +555,13 @@ class ShaclFlatSqlBackend:
                     )
                 not_exists_parts.append(cond)
 
-        if not not_exists_parts and not null_checks:
+        if not not_exists_parts:
             return None
 
-        violation_cond = " OR ".join(null_checks + not_exists_parts)
+        violation_cond = " OR ".join(not_exists_parts)
         lines = [f"SELECT DISTINCT {_ref(violation_var)} AS s"]
         lines.append(f"FROM {from_part}")
         lines.extend(join_parts)
-        lines.extend(left_join_parts)
         lines.append(f"WHERE {' AND '.join(where_parts)}")
         lines.append(f"  AND ({violation_cond})")
 
