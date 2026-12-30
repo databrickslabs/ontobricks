@@ -1,0 +1,293 @@
+## Deploy: restore app self-permissions before the apps start
+
+Context: `databricks bundle deploy` rewrites the app ACL from databricks.yml
+`permissions:` and drops the app service principal's CAN_MANAGE on its own app
+(and the MCP service principal's CAN_USE on the main app). deploy.sh restored
+them only after `bundle run` (step 10), so anyone opening the app right after a
+deploy landed on /access-denied?reason=bootstrap until step 10 ran.
+
+Changes:
+1. scripts/deploy.sh — new step 6c runs scripts/bootstrap/app-permissions.sh
+   for both apps after `bundle deploy` (and the 6b re-deploy) and before step 8
+   starts them. It only needs `apps get` + permission updates, not a RUNNING
+   app, honours --no-bootstrap and only warns on failure. Step 10 stays as an
+   idempotent backstop; both share `grant_app_self_permissions()`. The --help
+   range follows the two new header lines.
+2. tests/units/scripts/test_deploy_app_permissions_prestart.py — step 6c runs
+   before the app start, is skipped with --no-bootstrap, and step 10 remains.
+
+Modified files:
+- scripts/deploy.sh
+- tests/units/scripts/test_deploy_app_permissions_prestart.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9804 passed, 338 skipped, 8 deselected.
+
+## UC: stop reading table columns at DESCRIBE metadata sections
+
+Context: auto liquid clustering and partitioning append "# Clustering
+Information" / "# Partition Information" sections to DESCRIBE output.
+`get_table_columns()` returned those rows as columns, inflating column counts
+and flagging phantom columns as missing descriptions.
+
+Changes:
+1. src/back/core/databricks/uc/UnityCatalog.py — stop at the first blank or
+   `#` row of the DESCRIBE result.
+2. tests/units/core/test_unity_catalog.py — clustering and partition sections
+   are not returned as columns.
+
+Modified files:
+- src/back/core/databricks/uc/UnityCatalog.py
+- tests/units/core/test_unity_catalog.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9799 passed, 338 skipped, 8 deselected.
+
+## Explorer: keep the searched entities when the expand cap is hit
+
+Context: the single-statement expand capped the union of all BFS levels with a
+bare `LIMIT`, so the engine could keep level-2 neighbours and drop the seeds
+and their direct neighbours once the entity cap was reached.
+
+Changes:
+1. src/back/core/graphdb/adjacency.py — `ranked_entity_ctes()` ranks entities
+   by their nearest BFS level before the cap (`MIN(hop) AS hop ... ORDER BY
+   hop, entity`). It orders by the `hop` alias, not `MIN(hop)`: Databricks SQL
+   resolves `ORDER BY MIN(hop)` to `MIN(MIN(hop))` and fails. Used by
+   `expand_and_fetch_sql` (Lakebase / Postgres).
+2. src/back/core/graphdb/delta/DeltaFlatStore.py — the Delta expand uses the
+   same helper instead of its own copy of the capped CTEs.
+3. tests/units/graphdb/test_adjacency_sql.py — seeds and level-1 neighbours
+   survive the cap; the probe orders by the alias.
+4. tests/units/architecture/baseline.json — ratcheted (the Delta expand method
+   is now within budget).
+5. src/back/core/graphdb/adjacency.py — `ranked_entity_ctes()` docstring states
+   the remaining limit: a single level larger than the cap is still truncated
+   without an ORDER BY (review follow-up, benoitcayladbx).
+
+Generated SQL also checked on a Databricks SQL warehouse (VALUES-only levels):
+the seed and its direct neighbours are kept and the probe count reports the cap.
+
+Modified files:
+- src/back/core/graphdb/adjacency.py
+- src/back/core/graphdb/delta/DeltaFlatStore.py
+- tests/units/graphdb/test_adjacency_sql.py
+- tests/units/architecture/baseline.json
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9800 passed, 338 skipped, 8 deselected.
+
+## Lakebase: fail fast when the app role cannot use the graph schema
+
+Context: Postgres drops a schema the session has no `USAGE` on from the
+`search_path`. When the graph schema was created by another role (a local
+run, or the project owner), the unqualified `CREATE TABLE` of a build fell
+through to `public` and failed with "permission denied for schema public",
+which names the wrong schema and hides the fix. Engine-agnostic Postgres
+code: same behaviour for Lakebase Autoscaling and Provisioned.
+
+Changes:
+1. src/back/core/graphdb/lakebase/_companion_ddl.py — new
+   `ensure_schema_writable()` checks `has_schema_privilege(schema, 'USAGE')`
+   and `'CREATE'` (row presence, so dict and tuple cursors both work) and
+   raises `InfrastructureError` naming the schema and the exact
+   `scripts/bootstrap/lakebase-perms.sh` command. `_create_triple_table()`
+   runs it right after `CREATE SCHEMA IF NOT EXISTS`, before any table DDL.
+2. tests/units/core/test_companion_ddl_schema_access.py — the privilege query,
+   the error message, and no `CREATE TABLE` when the check fails (companion
+   and triple table).
+3. tests/units/core/test_lakebase_flat_store.py — the legacy-migration test
+   patches the new check instead of adding a row to its `fetchone` sequence,
+   so it stays about the migration.
+
+Modified files:
+- src/back/core/graphdb/lakebase/_companion_ddl.py
+- tests/units/core/test_companion_ddl_schema_access.py
+- tests/units/core/test_lakebase_flat_store.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9801 passed, 338 skipped, 8 deselected.
+
+## Lakebase: route synced tables through the Postgres API on Autoscaling, Provisioned unchanged
+
+Context: on Lakebase Autoscaling projects, synced tables were registered
+through the legacy `/api/2.0/database` endpoints, which only know Provisioned
+database instances and answer "Database instance is not found" for a project.
+Autoscaling projects register synced tables under
+`/api/2.0/postgres/synced_tables`. Lakebase Provisioned instances keep the
+exact previous behaviour.
+
+Changes:
+1. src/back/core/graphdb/lakebase/SyncedTableManager.py — new
+   `_RoutedSyncedTablesAPI` behind `_CompatWorkspaceClient.database`:
+   - create: a manager bound to a project branch creates through the Postgres
+     API (`spec.branch`, `spec.postgres_database`). It falls back to the
+     database API only when the Postgres API cannot serve that project/branch
+     (Postgres API not enabled, route missing, or a generic not-found that
+     names the project or branch). A missing source table, catalog or pipeline
+     surfaces as is. The original error is logged at warning on fallback, and
+     is the error raised when the database API fails too.
+   - get/delete: Postgres API first, database API for tables registered there
+     (any not-found) or when the Postgres API is not enabled. The database
+     delete is skipped once the Postgres delete succeeded.
+   - errors are classified from the structured error, not message substrings:
+     the SDK `error_code` and HTTP status class (`databricks.sdk.errors`), the
+     raw-`requests` `HTTPError` response, or the 404 `ValueError` of
+     `_RestDatabaseAPI._do`. Permission and other errors are re-raised.
+   - `purge_data`: the Postgres `DELETE /api/2.0/postgres/synced_tables/{name}`
+     has no purge option and always drops the Postgres table (and the pipeline
+     once unused). `purge_data=False` is honoured only for tables registered
+     through the database API; a warning is logged otherwise. All current
+     callers pass `purge_data=True`.
+   - a manager bound to a Provisioned instance (project without branch) never
+     calls the Postgres API.
+2. tests/units/core/test_synced_tables_rest_api.py — Autoscaling routing and
+   response reshaping; create fallback only for an unknown project/branch or
+   a disabled Postgres API, other not-found errors surface, the Postgres error
+   is reported when both APIs fail; delete skips the legacy call and sends no
+   purge option; structured classification (SDK errors, raw `HTTPError`,
+   `ValueError` 404) incl. a message containing "501"/"not enabled" that must
+   not trigger a fallback; Provisioned instance.
+
+Modified files:
+- src/back/core/graphdb/lakebase/SyncedTableManager.py
+- tests/units/core/test_synced_tables_rest_api.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9831 passed, 338 skipped, 8 deselected.
+
+## Lakebase: resolve a bare branch name against the project (Autoscaling)
+
+Context: on Lakebase Autoscaling, Settings -> Graph DB pre-fills the branch
+from `LAKEBASE_BRANCH` (a bare name such as `production`) next to a full
+`lakebase_project` path, so a saved config can hold a bare branch that
+BranchLakebaseAuth cannot resolve (it needs `projects/<p>/branches/<b>`).
+Lakebase Provisioned instances have no branch and keep the exact previous
+behaviour.
+
+Changes:
+1. src/back/core/graphdb/engine_config.py — `resolve_lakebase_branch_path()`
+   joins a bare branch with `lakebase_project` (adding `projects/` to a bare
+   project id); a full path, an empty branch (Provisioned) or a missing
+   project is returned unchanged.
+2. src/back/core/graphdb/GraphDBFactory.py, src/shared/fastapi/health.py
+   (graph DB, tables and permissions probes) — resolve the saved branch
+   through the helper.
+3. src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+   — the health probe and `_graph_engine_auth` resolve the branch through the
+   helper; a bare branch is joined with the saved project.
+4. src/api/routers/internal/settings.py — `GET
+   /settings/graph-engine/lakebase-pg-schemas` takes an optional `project`
+   (the project selected in the form) and joins a bare `branch_path` with it,
+   so the test call targets the form's project rather than the saved one.
+5. src/front/static/config/js/settings.js — the schema picker sends the
+   selected project with the branch.
+6. Tests: tests/units/graphdb/test_graph_engine_config_keys.py (resolver),
+   tests/units/core/test_health.py (the three probes),
+   tests/units/settings/test_v090_graph_engine_lakebase.py (bare form and
+   saved branches in `_graph_engine_auth`, route join with the form project).
+
+Modified files:
+- src/back/core/graphdb/engine_config.py
+- src/back/core/graphdb/GraphDBFactory.py
+- src/shared/fastapi/health.py
+- src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+- src/api/routers/internal/settings.py
+- src/front/static/config/js/settings.js
+- tests/units/graphdb/test_graph_engine_config_keys.py
+- tests/units/core/test_health.py
+- tests/units/settings/test_v090_graph_engine_lakebase.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9810 passed, 338 skipped, 8 deselected.
+
+## Graph Chat: send loopback headers as raw bytes for non-ASCII display names
+
+Context: for a user whose Databricks display name is non-ASCII (for example
+Korean), every Graph Chat tool call failed with "'ascii' codec can't encode
+characters". Databricks Apps sends X-Forwarded-Preferred-Username as UTF-8;
+Starlette decodes header bytes as latin-1, and the router forwarded that str to
+the agent's httpx loopback client, which encodes str header values as ASCII.
+Transport-only change: no prompt or tool-schema change, so no eval delta.
+
+Changes:
+1. src/agents/tools/loopback_http.py — `loopback_forwarded_headers()` is the
+   single header-selection rule (x-forwarded-*, x-real-*, x-csrf-token,
+   referer); `loopback_wire_headers()` re-encodes values as the bytes they
+   arrived with (latin-1, UTF-8 for real Unicode); `loopback_client()` uses it,
+   covering the Graph Chat, Graph Interpreter and Cohort agents.
+2. src/api/routers/internal/dtwin.py — chat, chat/stream and
+   metrics/interpret use the shared helper; the inline copies are removed.
+   The helper is imported lazily inside each route, like the other agent
+   imports in this module. Behaviour change: metrics/interpret used to
+   forward only x-forwarded-* and x-csrf-token; it now forwards the same set
+   as chat (adds x-real-* and referer). Its only loopback call is the
+   Graph Interpreter's get_entity_details tool, which goes through the same
+   PermissionMiddleware as chat, so one header rule serves all agents.
+3. tests/units/agents/test_loopback_http.py — helper tests and a real
+   `loopback_client` through `httpx.MockTransport` with a Korean display name.
+4. tests/units/api/test_dtwin_assistant_chat.py — /dtwin/assistant/chat route
+   test with a UTF-8 Korean display name.
+
+Modified files:
+- src/agents/tools/loopback_http.py
+- src/api/routers/internal/dtwin.py
+- tests/units/agents/test_loopback_http.py
+- tests/units/api/test_dtwin_assistant_chat.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9808 passed, 338 skipped, 8 deselected.
+
+## Registry: do not cache or save over a failed global-config read
+
+Context: while the Lakebase compute woke from scale-to-zero, the global-config
+read failed and returned {}. GlobalConfigService cached that as a valid empty
+config for the full TTL (graph engine config and branding gone for minutes,
+Graph Chat read the wrong graph schema) and a save merged its updates into the
+empty blob. Same code path for Lakebase Autoscaling and Provisioned.
+
+Changes:
+1. src/back/objects/registry/store/lakebase/GlobalConfig.py — read errors are
+   raised (logged at warning) instead of returning {}; {} only when no row
+   exists. `save_global_config` therefore fails instead of overwriting.
+2. src/back/objects/registry/store/base.py — `load_global_config` contract
+   documents that read errors raise.
+3. src/back/objects/session/GlobalConfigService.py — reads go through
+   `_read_store()`, which returns `(data, read_ok)` for that call only; the
+   shared cache only ever holds a successful read.
+   - `load()`: a failed read serves the last successful read (stale, whatever
+     its age), and the empty template only when nothing was ever read. After a
+     failure, non-forced loads serve that fallback for 10 s before retrying the
+     store. Callers resolving the graph engine config therefore keep the last
+     good engine config while the compute wakes. The 30-minute stale ceiling
+     (`_STALE_CACHE_TTL`) is removed.
+   - `_save()` / new `_save_merged()`: refuse to write unless the read made in
+     the same call succeeded; updates are never merged into the cache or the
+     template. The decision comes from the call's own read result, not from
+     instance state another request could change (no shared `_cache_ok` flag).
+   - Scoped updates (`set_ui_branding`, `set_delta_warehouse_id`) build their
+     update from that same store read instead of the cached copy, so they can
+     no longer write back a stale `ui_branding` or `graph_engine_config`.
+   - New `invalidate()` expires the cache but keeps the last good read as the
+     fallback.
+4. src/back/objects/registry/schedule/BuildScheduler.py — uses
+   `global_config_service.invalidate()` instead of clearing private cache
+   attributes (which also dropped the fallback).
+5. tests/units/registry/test_registry_store.py — failed reads raise; a save
+   whose read fails writes nothing; a missing row is an empty config.
+6. tests/units/settings/test_graph_engine_config.py — retry window, stale
+   fallback of any age, graph engine config kept on a failed read,
+   `invalidate()`, save refused when its own read fails (even with a fresh
+   cache), save not affected by another request's failure, scoped updates.
+   Time is patched in the service module's namespace, not globally.
+7. tests/units/settings/test_ui_branding.py,
+   tests/units/settings/test_delta_warehouse_config.py — scoped-update tests
+   run against a fake store and assert what is written.
+
+All callers of `load_global_config()` (health checks, GitHub mirror config,
+GlobalConfigService) already wrap the call in try/except.
+
+Modified files:
+- src/back/objects/registry/store/lakebase/GlobalConfig.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/session/GlobalConfigService.py
+- src/back/objects/registry/schedule/BuildScheduler.py
+- tests/units/registry/test_registry_store.py
+- tests/units/settings/test_delta_warehouse_config.py
+- tests/units/settings/test_graph_engine_config.py
+- tests/units/settings/test_ui_branding.py
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 9812 passed, 338 skipped, 8 deselected.

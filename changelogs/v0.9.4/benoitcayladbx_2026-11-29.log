@@ -1,0 +1,141 @@
+## fix(dtwin): stop Materialise double-writing inferred triples on a Lakehouse backend (PR #246)
+
+Context: on a Lakehouse (Delta) backend, ticking both "Write to Delta table" and
+"Append to graph database" wrote every inferred triple twice, because the graph
+store's inferred companion IS the `…_inferred` table that the Delta target
+defaults to. Original diagnosis and first fix by AlexPicard10 (PR #246, retargeted
+to 0.9.4). Reworked on 0.9.4 to fix four gaps in the first version:
+- the scheduled / API inference path (append_graph + materialize) had the same
+  overlap and was not covered;
+- collapsing to a bare append dropped the replace semantics of the Delta write
+  (DELETE FROM), so repeated runs would have grown the table;
+- moving get_store out of its try/except made a store failure abort the whole call
+  and skip the Delta write;
+- table-resolution failures were swallowed silently.
+
+Changes:
+1. src/back/core/graphdb/delta/DeltaFlatStore.py — `inferred_table_fqn()` (public
+   view of the inferred companion) and `replace_inferred_companion()` (create the
+   companion if needed, then TRUNCATE; raises on SQL failure instead of degrading
+   to an accumulating append).
+2. src/back/core/reasoning/ReasoningService.py — `shares_inferred_table()` detects
+   that a Delta target is the store's inferred table (case/backtick-insensitive;
+   logs a warning and treats targets as distinct if resolution fails);
+   `materialize_inferred(..., replace=False)` empties the companion before the
+   insert when asked.
+3. src/back/objects/digitaltwin/build/TwinInferredMaterialize.py — manual Materialise:
+   graph store/service set-up stays inside try/except; when targets coincide it runs
+   one replace-write through the graph path (adjacency rebuilt) and mirrors the
+   count under `materialize_count` / `materialize_table`.
+4. src/back/objects/digitaltwin/TwinBackgroundTasks.py — same collapse for scheduled
+   / API inference; the append and Delta steps are extracted into
+   `_append_inferred_to_graph` and `_materialize_inferred_to_delta` (size budget).
+   A failed graph append falls back to the separate Delta write.
+5. tests — tests/units/dtwin/test_v090_twin_build_prepare.py,
+   tests/units/dtwin/test_v090_twin_background_tasks.py,
+   tests/units/ontology/test_reasoning_service.py,
+   tests/units/graphdb/test_materialized_inference_purge.py.
+
+Behaviour notes: a collapsed run replaces the whole `…_inferred` table, exactly as
+the old Delta write did (rows from other writers in that table are cleared, as
+before). Non-coincident targets (export table, Lakebase, Neo4j) keep both writes.
+Materialising to the graph alone still appends across runs (Purge first for a
+clean count).
+
+Modified files:
+- src/back/core/graphdb/delta/DeltaFlatStore.py
+- src/back/core/reasoning/ReasoningService.py
+- src/back/objects/digitaltwin/build/TwinInferredMaterialize.py
+- src/back/objects/digitaltwin/TwinBackgroundTasks.py
+- tests/units/dtwin/test_v090_twin_build_prepare.py
+- tests/units/dtwin/test_v090_twin_background_tasks.py
+- tests/units/ontology/test_reasoning_service.py
+- tests/units/graphdb/test_materialized_inference_purge.py
+- changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9768 passed, 337 skipped, 8 deselected.
+
+## review(reasoning): PR #247 follow-ups (aggregate result class)
+
+Context: PR #247 (aggregate rules never materialized their result class) was
+retargeted from master to 0.9.4 and reviewed. A global COUNT aggregate rule
+(no group-by / aggregate property) has the target class URI as query subject,
+so emitting its classification triple unconditionally would have typed the
+class URI itself.
+
+Changes:
+1. src/back/core/reasoning/rules/AggregateRuleEngine.py — no classification
+   triple for rules without group-by/aggregate property; dropped dead
+   `materialize` arg from `_execute_one`; validate_rule rejects a result class
+   without those properties.
+2. tests/units/ontology/test_business_rules.py — new tests for the global
+   COUNT guard, validation, materialize on/off parity, triple provenance.
+3. changelogs/v0.9.4/AlexPicard10_2026-11-26.log — moved from v0.9.3, updated.
+
+Modified files:
+- src/back/core/reasoning/rules/AggregateRuleEngine.py
+- tests/units/ontology/test_business_rules.py
+- changelogs/v0.9.4/AlexPicard10_2026-11-26.log
+- changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9772 passed, 338 skipped, 8 deselected.
+
+## fix(cohort): bound live preview counters so they can't saturate the app (PR #249, #248)
+
+Context: the Cohort designer's live counters (`/dtwin/cohorts/preview/class-stats|
+node-count|edge-count|path-trace`) pull the whole graph into NetworkX on every edit
+and bypass the size cap, which pins the app's workers and 502s every route on large
+graphs (#248). Original interim guard by AlexPicard10 (PR #249, retargeted to 0.9.4).
+Reworked on 0.9.4 to close review gaps: path-trace UI mis-rendered `too_large`,
+`sample-values` was unguarded, one warehouse COUNT per counter per keystroke, silent
+fallback on count failure, and a misleading "Use Materialise" tooltip.
+
+Changes:
+1. src/back/objects/digitaltwin/cohort/CohortService.py — `PREVIEW_MAX_TRIPLES`
+   (100k) + `_preview_blocked()` using the `count_triples` pushdown; guards
+   `class_stats`, `edge_count`, `node_count`, `path_trace` and now `sample_values`
+   (returns `{values: [], too_large, ...}`). Triple count cached 30 s per graph
+   (`_cached_triple_count`) so a burst of counters costs one COUNT. `NotImplementedError`
+   falls back silently; any other failure falls back with a WARNING.
+2. src/front/static/query/js/query-cohorts.js — `_applyTooLarge()` for the live
+   counters (tooltip now states the limit instead of suggesting Materialise, which is
+   not guarded); path-trace panel and sample-values picker handle `too_large`.
+3. tests/units/dtwin/test_dtwin_cohort.py — autouse cache reset; short-circuit incl.
+   `sample_values`; exact-budget boundary; cache (one COUNT per burst); warning on
+   unexpected count failure; fallback when count unsupported.
+
+Not in this change (follow-up #248): SQL pushdown of the counters, async
+build/materialise via TaskManager, guard on `explain`/materialise, configurable budget.
+
+Modified files:
+- src/back/objects/digitaltwin/cohort/CohortService.py
+- src/front/static/query/js/query-cohorts.js
+- tests/units/dtwin/test_dtwin_cohort.py
+- changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9779 passed, 337 skipped, 8 deselected.
+
+## docs: 0.9.4 README "What's new", release notes and user docs
+
+Context: release-prep documentation for 0.9.4 after the reasoning, Materialise,
+cohort-preview and Graph Chat fixes landed.
+
+Changes:
+1. README.md — "What's new in 0.9.4" section above 0.9.3, linking the new release notes.
+2. releases/ReleaseNotes_V0.9.4.md (new) — release notes following the V0.9.3 structure.
+3. docs/README.md — "What's new in 0.9.4" table and release-notes quick link.
+4. docs/user-guide.md — axiom-driven reasoning (propertyChain, inverseOf), full rule
+   materialisation (literal objects, aggregate result class), Lakehouse single
+   replace-write, Graph Chat Depth as a hard limit.
+5. docs/advanced_features.md — cohort live-preview limit (100k triples) and what is
+   not covered yet.
+
+Modified files:
+- README.md
+- releases/ReleaseNotes_V0.9.4.md (new)
+- docs/README.md
+- docs/user-guide.md
+- docs/advanced_features.md
+- changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 9779 passed, 337 skipped, 8 deselected (docs-only change).

@@ -1,0 +1,52 @@
+## Registry: retry a cold-start global-config read and keep refused saves out of process state
+
+Context: follow-up review of the global-config read fix (#313, issue #319).
+A freshly started process whose first read failed (Lakebase compute waking)
+still served the empty template for up to 10 s, so the graph engine config and
+branding fell back to defaults in that window. GitHubMirror cached a failed
+config read for 60 s, silently turning the mirror off. Three setters applied
+their process-wide value before a save that can now be refused.
+
+Changes:
+1. src/back/objects/session/GlobalConfigService.py — `_read_store()` retries
+   the first failed read of a process that has never read the store
+   (`_cache is None` and no failure recorded yet) after
+   `_COLD_START_RETRY_DELAYS_S` (1 s, then 2 s). Once that episode is
+   exhausted, later reads fail fast (the 10 s `_FAILED_LOAD_RETRY_S` fallback
+   paces them) until a read succeeds, so a store that stays down does not
+   block every forced load on the calling thread. A warm process does not
+   retry and serves its last good read as before. Saves share the reader, so
+   a save on a cold process waits for the store instead of being refused.
+2. src/back/objects/session/GlobalConfigService.py — `set_registry_cache_ttl`,
+   `set_graph_query_timeout_s` and `set_graph_chat_result_cap` apply the
+   process-wide override only after the save succeeded; the persisted value is
+   clamped up front without mutating global state.
+3. src/back/core/query_limits.py — new pure helpers
+   `clamp_graph_query_timeout_s()` / `clamp_graph_chat_result_cap()`, also used
+   by the override setters.
+4. src/back/objects/registry/gitsync/GitHubMirror.py — `config_for()` logs a
+   failed config read at warning and does not cache it, so the next write
+   re-reads instead of the mirror staying off for `CONFIG_TTL_S`. Successful
+   reads (including "mirror disabled") are still cached.
+5. tests/conftest.py — autouse fixture sets `_COLD_START_RETRY_DELAYS_S` to ()
+   so tests that make the store fail never sleep; cold-start tests opt back in.
+6. tests/units/settings/test_graph_engine_config.py — cold start recovers on
+   the second attempt, an exhausted cold start serves the template and marks
+   the failure, the cold retry happens once per process until a success, a
+   warm failure never sleeps, a cold save waits and merges into
+   the stored config; refused saves leave the timeout / result-cap / registry
+   cache TTL unchanged, stored values are clamped and applied.
+7. tests/units/registry/test_github_sync.py — a failed mirror config read is
+   retried on the next call; a disabled config is still cached.
+
+Modified files:
+- src/back/core/query_limits.py
+- src/back/objects/registry/gitsync/GitHubMirror.py
+- src/back/objects/session/GlobalConfigService.py
+- tests/conftest.py
+- tests/units/registry/test_github_sync.py
+- tests/units/settings/test_graph_engine_config.py
+- changelogs/v0.9.5/SimyungYang_2026-12-08.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` — see the PR thread for
+the totals of this commit.
