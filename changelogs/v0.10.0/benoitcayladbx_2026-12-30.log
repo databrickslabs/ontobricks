@@ -1,0 +1,17 @@
+## Release notes: final validation results and late changes
+
+Context: The v0.10.0 release notes predated the December 29 validation, the
+parent-link fix and the "What's new in 0.10" Help Center page. Two known
+problems found during validation were filed as issues #394 (leftover Delta
+tables after a context is deleted) and #395 (generated rules the engine rejects).
+
+Changes:
+1. releases/ReleaseNotes_V0.10.0.md — updated the release window and test
+   status, and added the parent-link fix and the Help Center page.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` → 14676 passed, 336 skipped,
+10 deselected, 0 failed.

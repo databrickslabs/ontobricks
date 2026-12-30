@@ -1,7 +1,7 @@
 # OntoBricks — Release Notes V0.10.0
 
-**Release window:** October 22 – December 28, 2026<br>
-**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14670 passed, 336 skipped, 10 deselected, 0 failed; architecture suite 11 passed; Help Center sync 22 passed; Sphinx docs build 0 warnings. On the deployed app (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`, December 28, 2026): app and MCP smoke tests 17 passed; browser suite 306 passed, 12 skipped, 0 failed; scenario campaign (scenarios 0 to 7 and validation) 9 passed, 0 failed. Scenario 3 rerun on December 29 after the IF-THEN fix, on a rebuilt graph: 1 passed; data-quality checks 95 passed, 24 failed, all 24 traced to gaps in the example data or generated ontology. Local full-lifecycle journey 1 passed.
+**Release window:** October 22 – December 30, 2026<br>
+**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14676 passed, 336 skipped, 10 deselected, 0 failed; Sphinx docs build 0 warnings. Validated on the deployed app on December 29, 2026: scenario campaign (scenarios 0 to 7 and validation) 9 passed, 0 failed; browser suite 299 passed, 12 skipped, 7 failed on an expired test token; the affected files were rerun with a fresh token: 31 passed, 2 skipped. After the final deploy: app and MCP smoke tests 17 passed; ontology and Help Center browser tests 128 passed, 3 skipped. Tests that need a local server were run separately: 11 browser tests and the full-lifecycle journey passed. Data-quality checks on the example context: 101 of 125 passed.
 
 ---
 
@@ -208,6 +208,7 @@ See [`examples/README.md`](../examples/README.md) and [Example context](../docs/
 - `docs/architecture.md` and `.cursor` rules — graph backend cloisonnement and the minimal-surface checklist for agents.
 - `examples/README.md` and `docs/examples.md` — the `example_customer` context, its install options and its UC objects; `docs/deployment.md` — the **Example context** section and the new deploy steps.
 - `docs/mcp.md` — Genie One connection setup delegated to official Databricks documentation, plus MCP example scripts moved to `resources/examples`.
+- Help Center — new **What's new in 0.10** page under Welcome.
 - Help Center, Starter Guide, `docs/api.md`, and `README.md` (Ontology Studio screenshot) refreshed; third-party licenses updated; `CONTRIBUTORS.md` credits @rickynho-rccl.
 - `docs/` removes the undocumented `registry_transfer` CLI (issue #227).
 - `docs/user-guide.md`, `docs/api.md`, and `docs/mcp.md` — where the Build triple count comes from, `count_kind` on the status endpoint, and the *count not available* wording (#250).
@@ -219,6 +220,7 @@ See [`examples/README.md`](../examples/README.md) and [Example context](../docs/
 
 - Fixed Ontology Generate and SQL Wizard failing on Claude 5.x endpoints: rejected optional parameters are dropped and retried one at a time, and list-style responses are joined (#362; PR #384 by @CactusQuill).
 - Fixed IF-THEN data-quality rules reporting false violations: an entity that matches only the first link of a multi-step IF part is no longer counted. Expect fewer violations on rules that chain two or more relationships.
+- Fixed deleted or renamed entities leaving a broken parent on their children: deleting a parent clears the link, and renaming it is followed. Broken parents that were already saved are not repaired automatically: use Sanity Checks → DC-E01 → **Auto-fix**.
 - Fixed SHACL datatypes: export writes the full XSD IRI, and imported XSD datatypes can be checked by the data quality run (PR #390 by @iwang-1).
 - Fixed Auto-Exclude reporting success when the server refused the change, for example when another user holds the edit lock (PR #383 by @CactusQuill).
 - Fixed the app landing on `/access-denied?reason=bootstrap` after a deploy: the app and MCP service-principal self-permissions are restored right after `bundle deploy`, before the apps start (ported from 0.9.5, #312).
