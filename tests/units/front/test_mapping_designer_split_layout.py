@@ -8,10 +8,12 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-MAPPING_DESIGN_TEMPLATE = (
-    REPO_ROOT / "src/front/templates/partials/mapping/_mapping_design.html"
-)
-MAPPING_PAGE_TEMPLATE = REPO_ROOT / "src/front/templates/mapping.html"
+PARTIALS = REPO_ROOT / "src/front/templates/partials"
+# The Visual / List editor is hosted by the Prepare tab bar (Mapping merged into Prepare).
+MAPPING_BUILD_TEMPLATE = PARTIALS / "dtwin/_query_build.html"
+MAPPING_VISUAL_TEMPLATE = PARTIALS / "mapping/_mapping_visual.html"
+MAPPING_RIGHT_PANEL_TEMPLATE = PARTIALS / "mapping/_mapping_right_panel.html"
+MAPPING_PAGE_TEMPLATE = REPO_ROOT / "src/front/templates/dtwin.html"
 SHARED_PANELS_CSS = REPO_ROOT / "src/front/static/ontology/css/ontology-shared-panels.css"
 MAPPING_CSS = REPO_ROOT / "src/front/static/global/css/mapping.css"
 MAPPING_DESIGN_CSS = REPO_ROOT / "src/front/static/mapping/css/mapping-design.css"
@@ -38,20 +40,21 @@ def _declaration(block: str, prop: str) -> str | None:
 
 
 def test_mapping_designer_template_uses_column_split_shell():
-    html = _read(MAPPING_DESIGN_TEMPLATE)
+    html = _read(MAPPING_BUILD_TEMPLATE) + _read(MAPPING_RIGHT_PANEL_TEMPLATE)
 
     assert re.search(
         r'<div[^>]*id="mappingDesignerContainer"[^>]*class="[^"]*\bob-split-shell\b[^"]*\bob-split-shell--column\b|'
         r'<div[^>]*class="[^"]*\bob-split-shell\b[^"]*\bob-split-shell--column\b[^"]*"[^>]*id="mappingDesignerContainer"',
         html,
     )
+    # Top content pane is the Visual|List host — not the nested canvas wrapper.
     assert re.search(
-        r'<div[^>]*id="mappingMapCard"[^>]*class="[^"]*\bob-split-pane\b|'
-        r'<div[^>]*class="[^"]*\bob-split-pane\b[^"]*"[^>]*id="mappingMapCard"',
+        r'<div[^>]*id="mappingStudioMainPane"[^>]*class="[^"]*\bob-split-pane\b|'
+        r'<div[^>]*class="[^"]*\bob-split-pane\b[^"]*"[^>]*id="mappingStudioMainPane"',
         html,
     )
     assert re.search(
-        r'class="detail-panel-resize-handle"[^>]*>\s*<div class="resize-handle-bar"></div>\s*</div>',
+        r'class="detail-panel-resize-handle[^"]*"[^>]*>\s*<div class="resize-handle-bar"></div>\s*</div>',
         html,
         flags=re.DOTALL,
     )
@@ -62,15 +65,36 @@ def test_mapping_designer_template_uses_column_split_shell():
     )
 
 
+def test_studio_main_pane_flex_fills_above_bottom_panel():
+    """Visual and List share one bottom pane pinned to the shell bottom."""
+    css = _read(MAPPING_DESIGN_CSS)
+    main = _block(css, "#mappingStudioMainPane")
+    assert _declaration(main, "flex") in {"1", "1 1 0", "1 1 0%", "1 1 auto"} or (
+        _declaration(main, "flex-grow") == "1"
+    )
+    assert _declaration(main, "min-height") == "0"
+    assert _declaration(main, "display") == "flex"
+    assert _declaration(main, "flex-direction") == "column"
+
+    active = _block(css, "#buildPageTabContent > .tab-pane.active")
+    assert _declaration(active, "display") == "flex !important" or (
+        _declaration(active, "display") == "flex"
+    )
+    assert _declaration(active, "flex-direction") == "column"
+    assert _declaration(active, "flex") in {"1", "1 1 0", "1 1 0%", "1 1 auto"} or (
+        _declaration(active, "flex-grow") == "1"
+    )
+
+
 def test_mapping_designer_canvas_wrapper_drops_shadow_sm():
-    html = _read(MAPPING_DESIGN_TEMPLATE)
+    html = _read(MAPPING_VISUAL_TEMPLATE)
     map_card_open = re.search(r'<div[^>]*id="mappingMapCard"[^>]*>', html)
     assert map_card_open, "mappingMapCard wrapper is missing"
     assert "shadow-sm" not in map_card_open.group(0)
 
 
 def test_mapping_designer_template_ships_placeholder():
-    html = _read(MAPPING_DESIGN_TEMPLATE)
+    html = _read(MAPPING_RIGHT_PANEL_TEMPLATE)
     assert re.search(
         r'id="panelBody"[\s\S]*class="panel-placeholder"',
         html,
@@ -78,7 +102,7 @@ def test_mapping_designer_template_ships_placeholder():
 
 
 def test_mapping_designer_ships_active_dot_grid_toggle():
-    html = _read(MAPPING_DESIGN_TEMPLATE)
+    html = _read(MAPPING_VISUAL_TEMPLATE)
 
     toggle = re.search(r'<button[^>]*id="mappingMapToggleGrid"[^>]*>', html)
     assert toggle, "Mapping Designer grid toggle is missing"

@@ -1,0 +1,995 @@
+## Home Context Ecosystem: show bridges and virtual links only between published contexts
+
+### Context
+The Home page Context ecosystem previously displayed bridges and virtual relationships
+from/to unpublished (`DRAFT` / `IN-REVIEW`) contexts as well. It should only show
+cross-context bridges and virtual relationships between `PUBLISHED` contexts, while
+keeping Ontology Studio's cross-context overview panel unaffected.
+
+### Changes
+1. `src/back/objects/registry/store/lakebase/Catalog.py` — included `v.status` in
+   `list_latest_ontologies` results.
+2. `src/back/objects/registry/RegistryService.py` — added `published_only: bool = False`
+   to `list_all_bridges` and exposed `status` on each domain entry; when `published_only`
+   is True, clears `bridges` and `virtual_links` on unpublished contexts and filters
+   remaining links to targets/sources that are also `PUBLISHED`.
+3. `src/back/objects/domain/settings/RegistryDomainSettings.py`,
+   `src/back/objects/domain/settings/SettingsService.py`,
+   `src/api/routers/internal/settings.py` — threaded `published_only: bool = Query(False)`
+   through `GET /settings/registry/bridges`.
+4. `src/front/static/registry/js/registry.js` — Home Context ecosystem now fetches
+   `/settings/registry/bridges?published_only=true`.
+5. `tests/units/registry/test_registry.py` — added
+   `test_published_only_keeps_links_only_between_published_contexts`.
+
+### Modified files
+- `src/back/objects/registry/store/lakebase/Catalog.py`
+- `src/back/objects/registry/RegistryService.py`
+- `src/back/objects/domain/settings/RegistryDomainSettings.py`
+- `src/back/objects/domain/settings/SettingsService.py`
+- `src/api/routers/internal/settings.py`
+- `src/front/static/registry/js/registry.js`
+- `tests/units/registry/test_registry.py`
+
+### Test result
+`uv run --frozen pytest tests/units/registry/test_registry.py tests/units/settings/test_settings_registry_domains.py tests/units/ui/test_home_context_ecosystem.py tests/units/dtwin/test_reference_bridge.py -q`: 152 passed, 0 failed.
+
+---
+
+## Publication Workflow: block Back to Draft when a context shares virtual entities
+
+### Context
+When a context shares at least one entity that is used as a virtual entity in another
+context, sending that version back to Draft would break or destabilize the referencing
+context(s). Back to Draft must therefore be prevented (even for administrators), and
+the Publication Workflow page must explain why it is disabled and what to do beforehand.
+
+### Changes
+1. `src/back/objects/registry/collab/shared_entity_guard.py` (new) — added
+   `find_virtual_entity_consumers`, `reopen_blocked_reason`, and
+   `assert_reopen_allowed` to detect cross-context virtual-entity references pointing at
+   a context version and build the remediation message.
+2. `src/back/objects/registry/collab/ReviewService.py` — `review_detail` now sets
+   `actions.can_reopen = False` (even for admins), exposes
+   `actions.reopen_blocked_reason` and `shared_entity_consumers`; `reopen` enforces
+   `assert_reopen_allowed` and raises `ConflictError`.
+3. `src/back/objects/domain/settings/RegistryDomainSettings.py` —
+   `set_registry_version_status_result` also enforces `assert_reopen_allowed` when
+   transitioning a non-Draft version back to `DRAFT`.
+4. `src/front/static/domain/js/domain-review.js` — renders a warning banner
+   (`#reviewReopenBlockedNote`) in the Publication Workflow Lifecycle card listing the
+   shared entities, referencing contexts, and the steps to take beforehand (unlink or
+   retarget the virtual entity in Ontology Studio).
+5. `tests/units/registry/test_reopen_blocked_shared_entity.py` (new) — unit tests for
+   consumer detection, `ReviewService.review_detail`, `ReviewService.reopen`,
+   `SettingsService.set_registry_version_status_result`, and the frontend contract.
+
+### Modified files
+- `src/back/objects/registry/collab/shared_entity_guard.py` (new)
+- `src/back/objects/registry/collab/ReviewService.py`
+- `src/back/objects/domain/settings/RegistryDomainSettings.py`
+- `src/front/static/domain/js/domain-review.js`
+- `tests/units/registry/test_reopen_blocked_shared_entity.py` (new)
+
+### Test result
+- Targeted: `uv run --frozen pytest -q tests/units/registry/test_reopen_blocked_shared_entity.py tests/units/registry/test_review_service.py tests/units/settings/test_settings_version_status.py` — 104 passed, 0 failed.
+- Full non-scenario suite: `uv run --frozen pytest -q -m "not scenario"` — 13,896 passed, 338 skipped (4 pre-existing branch failures in `test_size_budget.py`, `test_lakebase_catalog.py`, `test_home_and_explorer_contracts.py`; our changes introduce 0 new failures).
+
+---
+
+## Deps: bump filelock to >=4.3.0 to clear 30 Dependabot alerts
+
+### Context
+GitHub Dependabot reported 30 open alerts (5 moderate, 25 low) on `filelock`, all
+transitive (via `torch`, `huggingface-hub`, `transformers`, `tokenizers`,
+`sentence-transformers` in the `pitfalls` extra and `cachecontrol[filecache]` via
+`pip-audit` in the dev group). They cover SoftFileLock / ReadWriteLock /
+StrictSoftFileLock races, planted-file and oplock stalls. Fixed in 4.3.0
+(GHSA-jcf5-mpj4-xfg8 and related). The previous 4.2.1 floor is superseded.
+
+### Changes
+1. `pyproject.toml` — raised the transitive constraint from `filelock>=4.2.1` to
+   `filelock>=4.3.0`; kept the advisory history in the comment.
+2. `uv.lock` — manifest specifier `filelock>=4.3.0` and the `filelock` package block
+   updated from 4.2.4 to 4.3.3 (public PyPI source and files.pythonhosted.org URLs;
+   sdist and wheel SHA-256 checked against the public CDN). No other package changed.
+
+### Modified files
+- `pyproject.toml`
+- `uv.lock`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -m "not scenario"` — 13,896 passed, 338 skipped, 8 deselected,
+1 xfailed, 4 failed. The 4 failures are the same uncommitted in-progress items listed above
+(`test_help_api.py` deploy-bundle check, `test_size_budget.py` on `SettingsService` /
+`RegistryService`, `test_lakebase_catalog.py`, `test_home_and_explorer_contracts.py`);
+none of them relates to the filelock bump.
+
+---
+
+## Prepare -> Informations: 80/20 split with preparation-only notice
+
+### Context
+Clarify on `/dtwin/?section=sync&tab=build` (Prepare -> Informations) that the
+Prepare step only prepares the context for analysis and iteration, while the actual
+Knowledge Graph is published with the chosen backend once validated.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — wrapped the top section
+   above Mapping (`#sync-lakebase-panel` / `#sync-databricks-panel`) in a responsive
+   two-column Bootstrap grid (`col-lg-9 col-xl-10` / `col-lg-3 col-xl-2`, `#prepareTopSplit`)
+   with a right-hand `#prepareInfoAside` card explaining the preparation vs. publication
+   workflow in English.
+
+### Modified files
+- `src/front/templates/partials/dtwin/_query_build.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_mapping_studio_tabs.py tests/units/front/test_clarity_design_contract.py tests/units/front/test_runs_page.py tests/units/front/test_serve_page_contract.py tests/units/front/test_lakehouse_materialization_ui.py` — 136 passed.
+
+---
+
+## Prepare -> Informations: side-by-side Readiness & View status with ready icon
+
+### Context
+Improve scannability of the Lakehouse Prepare panel under Target view by placing
+Readiness Status and View status side by side and showing a single clear status icon
+when the prepared graph is ready.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_databricks_build.html` — placed
+   `#dbxBuildReadinessCard` and `#dbxBuildStatusCard` side by side (`row g-3` with
+   two `col-12 col-md-6` columns) under Target view.
+2. `src/front/static/query/js/query-databricks-build.js` — replaced the generic
+   heading icon in View status with a single status icon (`bi-check-circle-fill
+   text-success` when `ts.exists && ts.has_data`, `bi-dash-circle text-muted`
+   otherwise).
+
+### Modified files
+- `src/front/templates/partials/dtwin/_query_databricks_build.html`
+- `src/front/static/query/js/query-databricks-build.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_lakehouse_materialization_ui.py tests/units/front/test_clarity_design_contract.py` — 78 passed.
+
+---
+
+## Prepare -> Informations: Status section header and full-height Preparation only box
+
+### Context
+Align the top section of Prepare -> Informations with the Mapping section below it
+and stretch the right-hand Preparation only card to the full height of the section.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — added a `Status` section
+   heading (`#prepareStatusHeading`, matching `#mappingSummaryHeading`) above
+   `#prepareTopSplit`, switched the row to `align-items-stretch`, and added `d-flex`
+   / `h-100 w-100` on `#prepareInfoAside` and its card.
+
+### Modified files
+- `src/front/templates/partials/dtwin/_query_build.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_mapping_studio_tabs.py tests/units/front/test_clarity_design_contract.py` — 71 passed.
+
+---
+
+## Prepare -> Status: separate "exists" and "has data" indicators
+
+### Context
+The single `Exists: Yes · Triples: …` line was ambiguous. Split it into two explicit
+indicators: one for whether the view (or Delta table) exists, one for whether data is
+loaded. The status icon added next to the `View status` title is removed.
+
+### Changes
+1. `src/front/static/query/js/query-databricks-build.js` — `View status` / `Delta table
+   status` card now shows:
+   - a title with the original icon (`bi-eye` / `bi-table`), without the extra
+     status icon;
+   - an object line: `View exists` / `View not found` (or `Delta table exists` /
+     `Delta table not found`), with a green check or red cross;
+   - a data line: `Data loaded · N triples` (or `triple count not available`) with a
+     green check, `No data yet` with a grey dash, or `Data status unavailable` when the
+     probe fails (`has_data === null`).
+   The "No triples are copied" note is kept in View mode.
+
+### Modified files
+- `src/front/static/query/js/query-databricks-build.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_lakehouse_materialization_ui.py tests/units/front/test_clarity_design_contract.py tests/units/front/test_search_cache_ui.py` — 94 passed.
+
+---
+
+## Prepare: rename the "Status" tab to "Items"
+
+### Context
+The Prepare tab previously labelled "Status" (the mapping tree by mapping status) is
+renamed "Items". The "Status" heading inside the Informations tab is unchanged.
+
+### Changes
+1. `src/front/templates/partials/dtwin/_query_build.html` — tab button label
+   `Status` -> `Items` (`#buildTabListBtn`, ID unchanged); header comment updated.
+2. `src/front/templates/dtwin.html` — template comments updated to "Items".
+3. `src/front/templates/partials/layout/help_modal.html` — help text references to the
+   Status tab changed to Items (Prepare tab list, Mapping / Items toolbar, Auto-Map,
+   Import / Export).
+
+### Modified files
+- `src/front/templates/partials/dtwin/_query_build.html`
+- `src/front/templates/dtwin.html`
+- `src/front/templates/partials/layout/help_modal.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_mapping_studio_tabs.py tests/units/front/test_clarity_design_contract.py tests/units/api/test_ui_rendering.py tests/units/front/test_help_center_menu_sync.py` — 203 passed (the two contract tests pinning the old "Status" label were updated to "Items").
+
+---
+
+## Prepare -> Status (View mode): accurate storage note
+
+### Context
+The note "No triples are copied — nothing is stored until the graph is served." was too
+broad: the `…_data` view reads the source tables live, but the search cache (`_props`,
+adjacency, entity search) can be built before Serve, and Delta copies are controlled in
+Context Backend.
+
+### Changes
+1. `src/front/static/query/js/query-databricks-build.js` — the View-mode note now reads:
+   "Rows are read live from the source tables through the view. Prepare does not copy any
+   triples. Persistent copies (search cache, Delta copy) are controlled in Context Backend."
+
+### Modified files
+- `src/front/static/query/js/query-databricks-build.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_lakehouse_materialization_ui.py tests/units/front/test_clarity_design_contract.py tests/units/front/test_search_cache_ui.py` — 94 passed.
+
+---
+
+## Prepare -> Status (View mode): info icon on the storage note
+
+### Context
+Flag the View-mode storage note as informational with a small info icon.
+
+### Changes
+1. `src/front/static/query/js/query-databricks-build.js` — added a `bi-info-circle` icon
+   (`aria-hidden`) before the View-mode note text.
+
+### Modified files
+- `src/front/static/query/js/query-databricks-build.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_lakehouse_materialization_ui.py tests/units/front/test_clarity_design_contract.py tests/units/front/test_search_cache_ui.py` — 94 passed.
+
+---
+
+## Context Backend: validate selected backend settings and show inline guidance
+
+### Context
+On `/domain/?section=serve` (Context Backend), selecting a backend whose global
+configuration is incomplete (e.g. Lakebase missing project/database, Neo4j with
+no configured connection) now displays an inline alert pointing to Settings -> Back end.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_serve.html` — added
+   `#serveBackendConfigAlert` inside `#domainGraphBackendCards`.
+2. `src/front/static/domain/js/domain-serve.js` — fetches `/settings/graph-engine-config`
+   on load and evaluates the selected backend on load and on radio/select change:
+   - Lakebase: danger alert if `lakebase_project` or `database` is missing.
+   - Neo4j: danger alert if `neo4j.connections` is empty.
+   - Lakehouse (`databricks`): info alert if no dedicated `warehouse_id` is set
+     (default SQL warehouse fallback).
+   - No Backend (`none`): hidden.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_serve.html`
+- `src/front/static/domain/js/domain-serve.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_serve_page_contract.py tests/units/front/test_clarity_design_contract.py` — 56 passed.
+
+---
+
+## Home: new tagline
+
+### Context
+Replace the Home hero tagline with a shorter product positioning line.
+
+### Changes
+1. `src/front/templates/home.html` — tagline changed from "Build, explore and govern your
+   organization's knowledge — one trusted, connected view of your business data." to
+   "The Context Factory" / "for your Databricks data" (line break via `<br>`).
+
+### Modified files
+- `src/front/templates/home.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/ui` — 75 passed.
+
+---
+
+## Ontology: rename the "Evolve" feature to "Evaluate" in the UI
+
+### Context
+The question-driven ontology repair feature is shown as "Evaluate" in the Ontology menu
+and on its page, tabs and buttons, as well as in the Settings toggle and the user-facing
+error messages. Code identifiers (`EvolveModule`, `evolve-section`, `evolve` menu id,
+`/ontology/evolution` routes, logs and docstrings) are unchanged.
+
+### Changes
+1. `src/front/config/menu_config.json` — menu label `Evolve` -> `Evaluate`.
+2. `src/front/templates/partials/ontology/_ontology_evolve.html` — page title, tab label
+   and visible text.
+3. `src/front/static/ontology/js/ontology-evolve.js` — user-facing messages and
+   notifications.
+4. `src/front/templates/settings.html`, `src/front/static/config/js/settings.js` —
+   "Ontology Evaluate" toggle label and its save error prefix.
+5. `src/api/routers/internal/evolution.py`, `src/back/objects/ontology/evolution/EvolutionService.py`,
+   `src/back/objects/ontology/evolution/CandidateBuilder.py`,
+   `src/back/objects/registry/store/EvolutionStoreDefaults.py`,
+   `src/back/objects/domain/settings/WorkspaceUiSettings.py` — user-facing error messages.
+6. `tests/units/front/test_ontology_evolve_page.py` — title assertion updated to "Evaluate".
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/ontology/_ontology_evolve.html`
+- `src/front/static/ontology/js/ontology-evolve.js`
+- `src/front/templates/settings.html`
+- `src/front/static/config/js/settings.js`
+- `src/api/routers/internal/evolution.py`
+- `src/back/objects/ontology/evolution/EvolutionService.py`
+- `src/back/objects/ontology/evolution/CandidateBuilder.py`
+- `src/back/objects/registry/store/EvolutionStoreDefaults.py`
+- `src/back/objects/domain/settings/WorkspaceUiSettings.py`
+- `tests/units/front/test_ontology_evolve_page.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/ontology/evolution tests/units/settings tests/units/api` — 5,263 passed, 1 failed (title assertion in `test_ontology_evolve_page.py`, fixed), 1 skipped. Re-run of the Evolve page, reasons, escaping, run actions, busy buttons, toggle and evolution suites: 379 passed.
+
+---
+
+## Navigation: move Prepare from Graph to Context -> Configuration
+
+### Context
+The Prepare page (`/dtwin/?section=sync&tab=build`, Informations / Mapping / Items / Runs /
+Overrides) was listed under Graph -> Management. It now sits under Context -> Configuration.
+The page itself stays on the Graph route, so the item links there.
+
+### Changes
+1. `src/front/config/menu_config.json` — removed the `sync` item from `digitaltwin-management`
+   (Graph keeps Overview) and added it to `domain-main` (Context -> Configuration) after
+   Configuration, with `route: "/dtwin/?section=sync&tab=build"`.
+2. `src/front/templates/partials/layout/_sidebar_nav.html` — an item with `route` now uses the
+   route as-is when it already has a query string; it still appends `?section=information`
+   otherwise.
+3. `src/front/templates/partials/layout/_workspace_home.html` — home tiles honour `tile.route`
+   and only carry `data-section` when there is no route (so the Prepare tile navigates to the
+   Graph page instead of activating the Context page's own `#sync-section` pane).
+4. `src/front/templates/partials/layout/help_modal.html` — help text now reads
+   "Context -> Configuration -> Prepare".
+5. Tests updated to the new placement:
+   `tests/units/front/test_help_center_menu_sync.py`, `tests/units/front/test_mapping_studio_tabs.py`,
+   `tests/units/front/test_workspace_map_modal.py`, `tests/units/api/test_ui_rendering.py`.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/layout/_sidebar_nav.html`
+- `src/front/templates/partials/layout/_workspace_home.html`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `tests/units/front/test_mapping_studio_tabs.py`
+- `tests/units/front/test_workspace_map_modal.py`
+- `tests/units/api/test_ui_rendering.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui` —
+3,866 passed, 1 skipped (six placement contract tests updated; the rest unchanged).
+Not yet run: the full non-scenario suite, and a browser check of the Context sidebar link.
+
+---
+
+## Navigation: keep the Context sidebar when opening Prepare
+
+### Context
+Selecting Prepare from the Context menu navigated to `/dtwin/?section=sync&tab=build`,
+which rendered the Graph sidebar instead of staying in the Context sidebar.
+
+### Changes
+1. `src/front/templates/dtwin.html` — when `section=sync` (Prepare), set `page_id` to
+   `domain` and render the `domain` (Context) sidebar with `sidebar_external_base='/domain/'`
+   and `sidebar_active_id='sync'`.
+2. `src/front/templates/partials/layout/_sidebar_nav.html` — when `sidebar_external_base`
+   is set, mark `sidebar_active_id` as the active in-page link (`data-section="sync"`)
+   and render all other Context items as navigation links (`href="/domain/?section=..."`).
+
+### Modified files
+- `src/front/templates/dtwin.html`
+- `src/front/templates/partials/layout/_sidebar_nav.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/api/test_ui_rendering.py tests/units/front/test_mapping_studio_tabs.py tests/units/front/test_help_center_menu_sync.py` — 153 passed.
+
+---
+
+## Navigation: app switcher highlights Context on Prepare
+
+### Context
+On `/dtwin/?section=sync` (Prepare), the L2 app switcher highlighted Graph instead of
+Context because `initAppSwitcherActiveState()` matched strictly on `pathname`.
+
+### Changes
+1. `src/front/static/global/js/navbar.js` — `initAppSwitcherActiveState()` treats
+   `/dtwin*` with `?section=sync` as `/domain/` so **Context** is marked `is-current`.
+
+### Modified files
+- `src/front/static/global/js/navbar.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_navbar_domain_badge_persistence.py tests/units/front/test_domain_load_redirect.py` — 9 passed.
+
+---
+
+## Context menu: "Setup" section groups General, Configuration and Prepare
+
+### Context
+The Context menu had three items (General, Configuration, Prepare) with no group heading.
+They are now grouped under a "Setup" section heading in the Context sidebar and the workspace map.
+
+### Changes
+1. `src/front/config/menu_config.json` — `domain-main` group `title` set from `""` to `"Setup"`.
+   Item order and icon (`bi-sliders`) unchanged.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui` — 3866 passed, 1 skipped.
+
+---
+
+## Context menu: Context Backend moved into Setup, Metadata moved after Setup
+
+### Context
+The Context Backend item sat under the Governance group. It now belongs to the Setup group,
+right after Prepare. The Metadata group now follows Setup directly, ahead of Governance.
+The Context Backend page also drops its redundant "Graph Backend" heading and explanatory paragraph.
+
+### Changes
+1. `src/front/config/menu_config.json` — `serve` (Context Backend) moved from `domain-management`
+   (Governance) to the end of `domain-main` (Setup), after `sync` (Prepare).
+2. `src/front/config/menu_config.json` — `domain-metadata` (Metadata) group moved to sit between
+   `domain-main` (Setup) and `domain-management` (Governance). Group content unchanged.
+3. `src/front/templates/partials/domain/_domain_serve.html` — removed the "Graph Backend *" legend and
+   the paragraph about prepare/publish and Settings → Back end. The `fieldset` keeps its id and gains
+   `aria-label="Graph Backend"` so the radio group stays labelled for assistive tech.
+4. `tests/units/front/test_help_center_menu_sync.py` — Setup group expectations now include
+   `("serve", "Context Backend")`.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/domain/_domain_serve.html`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui` — 3866 passed, 1 skipped.
+
+---
+
+## Navigation: merge Graph and Intelligence into Playground
+
+### Context
+Graph and Intelligence were two separate top-level workspaces in the app switcher, workspace map,
+and left sidebars. They are now merged into a single **Playground** workspace starting with the
+Graph sections (Management, Navigation, Compute) followed by the Intelligence sections
+(Configuration, Discovery, Simulation). Both `/dtwin/` and `/intelligence/` render the same
+Playground sidebar and highlight **Playground** in the app switcher.
+
+### Changes
+1. `src/front/config/menu_config.json` — merged the `intelligence` menu into `digitaltwin`,
+   renamed to **Playground** (`Playground Home`), keeping the Graph groups first and appending
+   `intelligence-configuration`, `intelligence-discovery`, and `intelligence-simulation` with
+   `route: "/intelligence/?section=<id>"` on each Intelligence item.
+2. `src/front/templates/partials/layout/_sidebar_nav.html` — added `sidebar_local_route_prefix`
+   support so items whose `route` matches the current page render as in-page `data-section` links,
+   while items owned by the other page navigate via `href`. Preserved `disabled-when-published` on
+   external links.
+3. `src/front/templates/intelligence.html` & `src/front/templates/dtwin.html` — updated page titles
+   to **Playground**; `intelligence.html` now renders the unified `digitaltwin` (Playground) menu
+   with `sidebar_external_base='/dtwin/'` and `sidebar_local_route_prefix='/intelligence/'`.
+4. `src/front/routes/intelligence.py` — redirects bare `/intelligence/` and
+   `/intelligence/?section=home` to `/dtwin/?section=home` so there is a single Playground Home.
+5. `src/front/templates/base.html` & `src/front/static/global/js/navbar.js` — removed the separate
+   Intelligence entry from the app switcher (now Context, Ontology, Playground) and mapped
+   `/intelligence*` to `/dtwin/` in `initAppSwitcherActiveState()` so **Playground** stays
+   highlighted on every Intelligence section.
+6. `src/front/templates/partials/layout/_workspace_map_modal.html` &
+   `src/front/static/global/css/components.css` — updated the workspace map modal to 3 columns
+   (Context, Ontology, Playground).
+7. Updated menu, workspace-map, workspace-home, app-switcher, runs-page, help-center, communities
+   toggle, and UI rendering tests, and added a sidebar consistency test across `/dtwin/` and
+   `/intelligence/`.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/routes/intelligence.py`
+- `src/front/static/global/css/components.css`
+- `src/front/static/global/js/navbar.js`
+- `src/front/templates/base.html`
+- `src/front/templates/dtwin.html`
+- `src/front/templates/intelligence.html`
+- `src/front/templates/partials/layout/_sidebar_nav.html`
+- `src/front/templates/partials/layout/_workspace_map_modal.html`
+- `tests/units/api/test_ui_rendering.py`
+- `tests/units/front/test_app_switcher_contract.py`
+- `tests/units/front/test_cohorts_runs_tabs_contract.py`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `tests/units/front/test_intelligence_page_contract.py`
+- `tests/units/front/test_runs_page.py`
+- `tests/units/front/test_workspace_home_contract.py`
+- `tests/units/front/test_workspace_map_modal.py`
+- `tests/units/settings/test_communities_toggle.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5038 passed, 1 skipped.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/api/test_ui_rendering.py` — 118 passed.
+
+---
+
+## Playground menu: move Cohorts into Management (under Overview)
+
+### Context
+Cohorts was the sole item in the Configuration group of Playground. It now lives under Management,
+right after Overview, and the empty Configuration group is removed.
+
+### Changes
+1. `src/front/config/menu_config.json` — moved `cohorts` into `digitaltwin-management` (after
+   `insight` / Overview) and removed the empty `intelligence-configuration` group.
+2. `tests/units/front/test_intelligence_page_contract.py` &
+   `tests/units/front/test_help_center_menu_sync.py` — updated Playground group order and Management
+   item expectations.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `tests/units/front/test_intelligence_page_contract.py`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.
+
+---
+
+## Playground menu: rename "Compute" group to "Quality & rules"
+
+### Context
+The Playground group holding Data Quality and Business rules was titled "Compute", which did not describe its content.
+
+### Changes
+1. `src/front/config/menu_config.json` — `digitaltwin-advanced` group title changed from "Compute" to "Quality & rules".
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.
+
+---
+
+## Ontology menu: regroup sections into Sources, Model, Rules & constraints, Validate
+
+### Context
+The Ontology menu had two groups: "Design" (7 items mixing sources, modelling and checks) and
+"Advanced" (Data Quality, Business Rules, Expr. & Axioms), which held core rule authoring rather than
+advanced features. It is now split into four groups. Item ids and routes are unchanged.
+
+### Changes
+1. `src/front/config/menu_config.json` — Ontology groups:
+   - `ontology-editor` "Design" → `ontology-sources` "Sources": General, Import, Generate.
+   - New `ontology-model` "Model": Studio, Semantic.
+   - New `ontology-validate` "Validate": Sanity Checks, Evaluate.
+   - `ontology-advanced` "Advanced" → `ontology-rules` "Rules & constraints": Data Quality, Business Rules, Expr. & Axioms.
+2. `src/front/templates/partials/layout/help_modal.html` — Workflow step 3 text now refers to the
+   *Validate* group (Sanity Checks) and the *Rules & constraints* group instead of *Design* / *Advanced section*.
+3. `tests/units/front/test_help_center_menu_sync.py` — renamed `test_ontology_advanced_list_matches_menu_items`
+   to `test_ontology_rules_list_matches_menu_items`, targeting `ontology-rules` and the new heading.
+
+### Modified files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/layout/help_modal.html`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.
+
+---
+
+## Home: hero tagline on one line
+
+### Context
+The home page tagline "The Context Factory / for your Databricks data" was split over two lines with a `<br>`.
+
+### Changes
+1. `src/front/templates/home.html` — removed the `<br>` so the tagline renders as one line:
+   "The Context Factory for your Databricks data".
+
+### Modified files
+- `src/front/templates/home.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front tests/units/api tests/units/ui tests/units/settings` — 5039 passed, 1 skipped.
+
+---
+
+## Context General: replace Graph & Graph Structure with Context Stage
+
+### Context
+On **Context → General** (`/domain/?section=validation`), the old Graph architecture card and
+Graph Structure metrics card have been replaced by a **Context Stage** card giving a single view
+of the context's lifecycle stage: versions list, prepared objects status, and published graph
+backend/serve status.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — removed `#dtwinValidationCard`
+   (Graph) and `#graphStructureCard` (Graph Structure); added `#contextStageCard` with a 4-step
+   stage pipeline (Design → Prepare → Publication → Published Graph) and 3 progressive panels:
+   **Versions**, **Prepare**, and **Published Graph**.
+2. `src/front/static/domain/js/domain-validation.js` — removed `loadGraphMetricsSummary()` and
+   `updateDtwinCard()`; added `loadContextStage()` (`loadStageVersions`, `loadStagePrepare`,
+   `loadStagePublished`) fetching `/domain/versions-list`, `/dtwin/databricks-build/info`,
+   `/dtwin/build/objects`, `/domain/version-status`, `/review/{folder}/{version}`, and
+   `/dtwin/serve/plan` in parallel with per-panel spinners.
+3. `src/front/static/domain/css/domain-validation.css` — added styles for `.stage-pipeline`,
+   `.stage-step`, `.stage-subcard`, `.stage-version-list`, and `.stage-obj-list`.
+4. `tests/units/front/test_validation_progressive_load.py`,
+   `tests/units/front/test_backend_brand_icons.py`,
+   `tests/units/front/test_knowledge_graph_icon.py` — updated contracts for `#contextStageCard`
+   and its per-panel spinners and backend icon.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/js/domain-validation.js`
+- `src/front/static/domain/css/domain-validation.css`
+- `tests/units/front/test_validation_progressive_load.py`
+- `tests/units/front/test_backend_brand_icons.py`
+- `tests/units/front/test_knowledge_graph_icon.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-validation.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: switch Context Stage panels to full-width accordions
+
+### Context
+The 3-column layout inside Context Stage cramped long object FQNs and version metadata. It now
+uses 3 full-width independently expandable Bootstrap accordion rows (Versions, Prepare, Published
+Graph) with live status badges on each header.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — replaced the 3-column grid
+   with `#contextStageAccordion` containing 3 accordion items (`#stageVersionsCard`,
+   `#stagePrepareCard`, `#stagePublishedCard`).
+2. `src/front/static/domain/css/domain-validation.css` — styled `.stage-accordion` headers.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: larger, elevated 4-step lifecycle flow
+
+### Context
+The 4-step Design → Prepare → Publication → Published Graph flow in Context Stage was compact.
+It now has taller step cards, step eyebrows, top status accent bars, tinted backgrounds, larger
+icon tiles, and subtle hover lift.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — added `Step 1`..`Step 4`
+   eyebrow labels to each `.stage-step`.
+2. `src/front/static/domain/css/domain-validation.css` — increased `.stage-step` height
+   (`min-height: 5.5rem`), padding, icon tile size (`2.85rem`), typography scale, top accent
+   border, subtle gradient tint per status tone, and hover elevation.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: elevate Context Stage accordion design and header height
+
+### Context
+The Context Stage accordion rows needed taller headers and a cleaner card-like visual hierarchy
+to match the 4-step lifecycle flow above them.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — added icon tiles, titles, and
+   descriptive subtitles to the Versions, Prepare, and Published Graph accordion headers.
+2. `src/front/static/domain/css/domain-validation.css` — styled `.stage-accordion` items as
+   spaced rounded cards with `min-height: 4rem` headers, `2.25rem` icon chips, and hover elevation.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: use standard spinner in Context Stage step cards while loading
+
+### Context
+The 4 lifecycle step cards (Design, Prepare, Publication, Published Graph) displayed plain
+"Checking…" text while loading instead of the standard Bootstrap spinner used by the rest of the
+page.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — replaced initial `Checking…`
+   text in the 4 step states with `<span class="spinner-border spinner-border-sm text-secondary">`.
+2. `src/front/static/domain/js/domain-validation.js` — added `_setStageStepLoading()` and used it
+   in `showValidationSectionSpinners()`.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/js/domain-validation.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-validation.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: remove grey pill background behind loading badge spinners
+
+### Context
+Header badges showing a loading spinner on Context → General used `badge bg-secondary`, which
+rendered a solid grey pill behind each spinner.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — switched initial loading badges
+   from `badge bg-secondary` to `badge bg-transparent text-secondary`.
+2. `src/front/static/domain/js/domain-validation.js` — `_toggleBoxLoading()` now uses
+   `badge bg-transparent text-secondary` while loading.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/js/domain-validation.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-validation.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: place shortcut buttons in the right side of each accordion header
+
+### Context
+The shortcut buttons (Versions, Prepare, Backend / Publication) lived inside the expanded
+accordion bodies. They now sit on the right side of each accordion header so they remain
+immediately accessible without expanding the row.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — moved action buttons into
+   `.stage-acc-actions` inside each `.stage-acc-header-row` (beside `.accordion-button`, so
+   clicking a link navigates without toggling the accordion).
+2. `src/front/static/domain/css/domain-validation.css` — added `.stage-acc-header-row` and
+   `.stage-acc-actions` flex layout.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+---
+
+## Context General: order accordion header items as buttons → status → chevron
+
+### Context
+In the Context Stage accordion headers, the shortcut buttons sat after the collapse chevron.
+They now sit before the status badge and the collapse/expand chevron.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_validation.html` — placed shortcut links inside
+   `.stage-acc-right` ahead of each status badge and the accordion chevron.
+2. `src/front/static/domain/css/domain-validation.css` — added `.stage-acc-right` flex group.
+3. `src/front/static/domain/js/domain-validation.js` — stopped click propagation on
+   `a.stage-link-btn` inside `#contextStageAccordion` so clicking a shortcut navigates without
+   toggling the row.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/static/domain/css/domain-validation.css`
+- `src/front/static/domain/js/domain-validation.js`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-validation.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_validation_progressive_load.py tests/units/front/test_backend_brand_icons.py tests/units/front/test_cockpit_inference_count.py tests/units/front/test_knowledge_graph_icon.py tests/units/api/test_ui_rendering.py` — 138 passed.
+
+## Context Publication Workflow: add Purge overrides kebab menu
+
+### Context
+Expose the same Databricks-style kebab menu with **Purge overrides** on Context → Publication (`/domain/?section=review&tab=workflow`) as on Prepare (`/dtwin/?section=sync&tab=build`).
+
+### Changes
+1. `src/front/templates/partials/dtwin/_build_more_actions.html` — allow overriding the toggle button ID via `build_more_actions_btn_id` (defaults to `buildMoreActionsBtn`).
+2. `src/front/templates/partials/domain/_domain_review.html` — included `partials/dtwin/_build_more_actions.html` with `build_more_actions_btn_id='reviewMoreActionsBtn'` in `.review-page-actions`.
+3. `src/front/templates/domain.html` — loaded `query/js/query-purge-inferences.js` so `InferencePurgeModule` binds `.js-purge-inferences-btn` on the Context page.
+4. `tests/units/front/test_purge_inferences_ui.py` — added contract test verifying the review header includes `_build_more_actions.html` and `domain.html` loads `query-purge-inferences.js` once.
+
+### Modified files
+- `src/front/templates/partials/dtwin/_build_more_actions.html`
+- `src/front/templates/partials/domain/_domain_review.html`
+- `src/front/templates/domain.html`
+- `tests/units/front/test_purge_inferences_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_purge_inferences_ui.py tests/units/ui` — 86 passed.
+
+## Context Publication Workflow: update build wording to Prepare
+
+### Context
+The submit-blocked message on Context → Publication (`/domain/?section=review&tab=workflow`) still referred to "never been built" / "Knowledge Graph build" instead of preparing the graph.
+
+### Changes
+1. `src/back/objects/registry/collab/ReviewService.py` — updated `submit_blocked_reason` to `"This version has not been prepared yet. Prepare the graph first."` and the `submit()` validation error to refer to a prepared graph / preparing the graph.
+2. `tests/units/registry/test_review_service.py` — updated `test_review_detail_backend_domain_still_requires_a_build` assertion to match `"not been prepared"`.
+
+### Modified files
+- `src/back/objects/registry/collab/ReviewService.py`
+- `tests/units/registry/test_review_service.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/registry/test_review_service.py` — 76 passed.
+
+## Context Publication Workflow: Graph prepared check + derived overrides summary
+
+### Context
+The Consistency checks card still displayed "Knowledge Graph built" instead of preparation wording, and the Workflow tab did not show the count of derived overrides or explain what happens to them upon publication.
+
+### Changes
+1. `src/front/static/domain/js/domain-review.js` — renamed the readiness check from "Knowledge Graph built" / "Checking Knowledge Graph…" to "Graph prepared" / "Checking graph preparation…", and added `loadOverridesSummary()` to fetch `/dtwin/reasoning/inferred` and display the derived overrides count (`data-materialized-inference-count`) along with what happens when published.
+2. `src/front/templates/partials/domain/_domain_review.html` — added `#reviewOverridesSlot` inside the Serve card below `#reviewServeSlot`.
+3. `tests/units/front/test_purge_inferences_ui.py` — added `test_review_workflow_uses_prepared_wording_and_shows_overrides_summary`.
+
+### Modified files
+- `src/front/static/domain/js/domain-review.js`
+- `src/front/templates/partials/domain/_domain_review.html`
+- `tests/units/front/test_purge_inferences_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-review.js` — OK.
+`uv run --frozen pytest -q -p no:cacheprovider tests/units/front/test_purge_inferences_ui.py tests/units/registry/test_review_service.py` — 88 passed.
+
+## E2E Scenarios: add Scenario 6 for virtual entities
+
+### Context
+Add a live end-to-end scenario exercising virtual entities (reference classes linked from a source context), cross-context relationships, read-only guards, and IF-THEN business rules reading inherited virtual attributes.
+
+### Changes
+1. `tests/e2e/scenarios/test_scenario_06_virtual_entities.py` — added `TestScenario6VirtualEntities::test_virtual_entity_link_and_business_rule` (self-contained over scratch UC tables, creates `ZzTestVirtualSource` and `ZzTestVirtualConsumer`, links `Customer` as a virtual entity, verifies `source-entity` inherited attributes, maps `reportedBy`, verifies the read-only write guard, and runs + materialises an IF-THEN rule reading virtual `loyaltyPoints` to infer local `PriorityTicket`).
+2. `tests/e2e/scenarios/_harness.py` — added `VIRTUAL_SOURCE_DOMAIN_NAME` and `VIRTUAL_CONSUMER_DOMAIN_NAME`.
+3. `tests/e2e/scenarios/README.md` — documented Scenario 6 in the scenarios table.
+
+### Modified files
+- `tests/e2e/scenarios/test_scenario_06_virtual_entities.py`
+- `tests/e2e/scenarios/_harness.py`
+- `tests/e2e/scenarios/README.md`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`set -a && source .env && set +a && ONTOBRICKS_SCENARIO_LIVE=1 uv run --frozen pytest -p no:cacheprovider -m scenario tests/e2e/scenarios/test_scenario_06_virtual_entities.py -v -s` — 1 passed in 54.97s.
+
+## Context Publication Workflow: block publishing on unpublished virtual entity contexts
+
+### Context
+Publishing a context version must require every virtual entity (reference class) to belong to a `PUBLISHED` version of its external context. On `/domain/?section=review&tab=workflow`, users must see all referenced external contexts with their publication status and a clear blocking message when any referenced version is not published.
+
+### Changes
+1. `src/back/objects/registry/collab/shared_entity_guard.py` — added `find_virtual_entity_dependencies()`, `publish_blocked_virtual_reason()`, and `assert_publish_virtual_entities_allowed()` to resolve the publication status of every external context version referenced by non-excluded virtual entities and raise `ConflictError` when any is unpublished.
+2. `src/back/objects/registry/collab/ReviewService.py` — exposed `virtual_entity_dependencies` and `actions.publish_blocked_reason` in `review_detail()`, gated `actions.can_publish` on all external context versions being `PUBLISHED`, and enforced `assert_publish_virtual_entities_allowed()` in `publish()` (moved `shared_entity_guard` imports to module level to stay within the class size budget).
+3. `src/front/templates/partials/domain/_domain_review.html` — added the "External Contexts (Virtual Entities)" card (`#reviewExternalContextsCard` / `#reviewExternalContextsSlot`) to the Workflow tab.
+4. `src/front/static/domain/js/domain-review.js` — added `renderExternalContexts()` to list all referenced external contexts with their virtual entities and Published / Not published badges, and added `#reviewPublishBlockedNote` in `actionNotes()` when publishing is blocked by unpublished external context versions.
+5. `tests/units/registry/test_publish_blocked_virtual_entity.py` — added unit and frontend contract tests for virtual entity dependency detection, `ReviewService.review_detail()` / `ReviewService.publish()` gating, and Workflow UI elements.
+
+### Modified files
+- `src/back/objects/registry/collab/shared_entity_guard.py`
+- `src/back/objects/registry/collab/ReviewService.py`
+- `src/front/templates/partials/domain/_domain_review.html`
+- `src/front/static/domain/js/domain-review.js`
+- `tests/units/registry/test_publish_blocked_virtual_entity.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-review.js` — OK.
+`uv run --frozen pytest -q tests/units/architecture/ tests/units/registry/test_publish_blocked_virtual_entity.py tests/units/registry/test_reopen_blocked_shared_entity.py tests/units/registry/test_review_service.py` — 99 passed.
+`uv run --frozen pytest -q -m "not scenario"` — 13,930 passed (prior to moving imports in `ReviewService.py` to fix the 804 LOC size budget failure; `test_size_budget.py` subsequently passed).
+
+## Top bar: remove the Close button
+
+### Context
+The Context top bar exposed a dedicated Close button (`#menuCloseDomain`, `.ob-subnav-close-btn`) next to Open and Save. Closing a context is still available from the Workspace map modal header, so the top-bar instance was removed to declutter the chrome.
+
+### Changes
+1. `src/front/templates/base.html` — removed the top-bar Close `<a>` block and the `close_action` Jinja variable/branch that fed it. `domainClose` stays in `menu_config.json`, so the Workspace map modal keeps its Close action.
+2. `tests/units/front/test_navbar_open_context.py` — replaced `test_top_bar_keeps_close_action` with `test_top_bar_has_no_close_action`; chrome order now asserts Open before Save.
+3. `tests/units/front/test_segmented_subnav_contract.py` — dropped the Close ordering and class assertions from the chrome-order and button-class tests.
+4. `tests/units/front/test_mobile_subnav_contract.py` — dropped the Close tooltip assertion.
+5. `tests/units/front/test_app_switcher_contract.py` — dropped Close from the right-side order check; test renamed to `test_app_switcher_sits_after_save_and_lists_main_workspaces`.
+6. `.cursor/11-frontend-design.mdc` — updated the top-bar order (Open → Save) and noted that Close now lives in the Workspace map modal.
+
+### Modified files
+- `src/front/templates/base.html`
+- `tests/units/front/test_navbar_open_context.py`
+- `tests/units/front/test_segmented_subnav_contract.py`
+- `tests/units/front/test_mobile_subnav_contract.py`
+- `tests/units/front/test_app_switcher_contract.py`
+- `.cursor/11-frontend-design.mdc`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`uv run --frozen pytest -q tests/units/front/test_navbar_open_context.py tests/units/front/test_segmented_subnav_contract.py tests/units/front/test_mobile_subnav_contract.py tests/units/front/test_app_switcher_contract.py tests/units/front/test_workspace_map_modal.py tests/units/front/test_switch_domain_modal.py` — 52 passed.
+`uv run --frozen pytest -q -m "not scenario"` — 13,931 passed, 0 failed.
+
+---
+
+## Context Audit Trail: rename Builds tab to Publication and group prepare/publication actions
+
+### Context
+On Context → Audit trail (`/domain/?section=audit`), the **Builds** tab still used legacy Build wording and only showed prepare runs, while publication actions (`published`, superseded `reopened`, and Serve failures) lived under **Status**. Renamed the tab to **Publication** and consolidated all preparation and publication actions inside it.
+
+### Changes
+1. `src/front/templates/partials/domain/_domain_audit.html` — renamed `#audit-tab-build` / `#audit-pane-build` / `#auditBuildBody` to `#audit-tab-publication` / `#audit-pane-publication` / `#auditPublicationBody` with the **Publication** label and `bi-broadcast` icon.
+2. `src/front/static/domain/js/domain-audit.js` — added `isPublicationEvent()` (`published`, `reopened` with `meta.source === 'superseded'`, and Serve failure comments), excluded those events from **Status** (`reviewItems()`), replaced `buildItems()` / `buildItem()` with `publicationItems()` / `prepareItem()` combining prepare runs and publication events newest-first, and updated run labels to `Prepare succeeded` / `Prepare failed` / `Prepare cancelled` / `Prepare`.
+3. `tests/units/front/test_domain_audit.py` — updated `changeItem(` slice and added `test_audit_publication_tab_replaces_builds_and_groups_prepare_and_publication`.
+
+### Modified files
+- `src/front/templates/partials/domain/_domain_audit.html`
+- `src/front/static/domain/js/domain-audit.js`
+- `tests/units/front/test_domain_audit.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-12.log`
+
+### Test result
+`node --check src/front/static/domain/js/domain-audit.js` — OK.
+`uv run --frozen pytest -q tests/units/front/test_domain_audit.py tests/units/api/test_ui_rendering.py tests/units/front/test_sidebar_content_stretch_contract.py tests/units/front/test_frontend_xss_hardening.py` — 269 passed, 0 failed.

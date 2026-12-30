@@ -20,15 +20,16 @@ The journey:
     1. prime the session (sets the CSRF cookie)
     2. reset to a clean slate, then create domain ``ZzTestScenario1`` with the
        Claude serving endpoint attached (so the wizard has an LLM)
-    3. import the data sources (``benoit_cayla.customer`` tables) — *beforehand*,
+    3. import the data sources (``example_customer`` tables, default
+       ``<EXAMPLE_CATALOG>.example_customer``) — *beforehand*,
        so the Generate page can see them
     4. open the real **Generate** page, confirm the imported tables render, and
        click **Detect Entities** (Stage 1). Poll the durable draft until it
        reaches ``reviewing``, then POST ``/ontology/wizard/generate/complete``
        (the same call the Review Continue button makes) and poll the task
        until merge writes classes into the session
-    5. run **Auto-Map** from the real Mapping page (the AI mapping wizard that
-       generates the SQL queries + column mappings for every entity/relationship)
+    5. run **Auto-Map** from Graph → Management → Prepare (Visual/List toolbar; generates
+       the SQL queries + column mappings for every entity/relationship)
     6. save the domain to the registry (clean create — must precede the build,
        which records itself against the registry domain)
     7. **Build the knowledge graph** (POST /dtwin/sync/start → CREATE VIEW +
@@ -49,8 +50,8 @@ Run (against the local dev server):
 
 Override the target / inputs via env:
     ONTOBRICKS_LIVE_BASE          base URL (default http://localhost:8000)
-    ONTOBRICKS_SCENARIO_CATALOG   data-source catalog (default benoit_cayla)
-    ONTOBRICKS_SCENARIO_SCHEMA    data-source schema  (default customer)
+    ONTOBRICKS_SCENARIO_CATALOG   data-source catalog (defaults to EXAMPLE_CATALOG / REGISTRY_CATALOG)
+    ONTOBRICKS_SCENARIO_SCHEMA    data-source schema  (defaults to EXAMPLE_SCHEMA / example_customer)
     ONTOBRICKS_SCENARIO_LLM       serving endpoint    (default databricks-claude-sonnet-4-5)
     ONTOBRICKS_SCENARIO_GEN_TIMEOUT      max seconds to wait for Stage 1 detection (default 420)
     ONTOBRICKS_SCENARIO_COMPLETE_TIMEOUT max seconds to wait for Stage 3 completion (default 420)
@@ -73,8 +74,9 @@ from tests.e2e.scenarios._harness import (
     json_body,
     make_step,
     poll_task,
+    scenario_catalog,
+    scenario_schema,
 )
-
 
 # ── Gate: this is a live, mutating, billable journey ─────────────────────────
 # skipif gates the whole suite off unless ONTOBRICKS_SCENARIO_LIVE=1; the
@@ -94,15 +96,15 @@ pytestmark = [
 # appears in registry listings and REST paths.
 _DOMAIN_NAME = CAMPAIGN_DOMAIN_NAME
 _DOMAIN_FOLDER = _DOMAIN_NAME.lower()
-_CATALOG = os.environ.get("ONTOBRICKS_SCENARIO_CATALOG", "benoit_cayla")
-_SCHEMA = os.environ.get("ONTOBRICKS_SCENARIO_SCHEMA", "customer")
+_CATALOG = scenario_catalog()
+_SCHEMA = scenario_schema()
 _LLM_ENDPOINT = os.environ.get("ONTOBRICKS_SCENARIO_LLM", "databricks-claude-sonnet-4-5")
 _GEN_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO_GEN_TIMEOUT", "420"))
 _COMPLETE_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO_COMPLETE_TIMEOUT", "420"))
 _AUTOMAP_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO_AUTOMAP_TIMEOUT", "600"))
 _BUILD_TIMEOUT_S = int(os.environ.get("ONTOBRICKS_SCENARIO_BUILD_TIMEOUT", "420"))
 
-# Base tables in benoit_cayla.customer (views excluded — they add noise and the
+# Base tables in example_customer (views excluded — they add noise and the
 # wizard works best off concrete tables). Override the schema via env if your
 # layout differs.
 _SELECTED_TABLES = [
@@ -351,8 +353,8 @@ class TestScenario1GenerateLive:
         _step(f"generated ontology with {len(classes)} classes: {class_names[:12]}")
 
         # ── 6. Auto-Map: generate SQL + column mappings from the real UI ─────
-        _step("opening the Mapping page and waiting for the ontology to hydrate")
-        page.goto(f"{base}/mapping?section=autoassign")
+        _step("opening Graph → Management → Prepare and waiting for the ontology to hydrate")
+        page.goto(f"{base}/dtwin/?open=automap")
         page.wait_for_load_state("domcontentloaded")
         page.wait_for_function(
             "() => typeof MappingState !== 'undefined' && MappingState.initialized"
@@ -361,15 +363,23 @@ class TestScenario1GenerateLive:
             " && typeof AutoAssignModule !== 'undefined'",
             timeout=60_000,
         )
-        # Let AutoAssignModule.init() (triggered by the section nav) hydrate its
-        # mapping config so start() sees the unassigned entities.
-        page.wait_for_timeout(1500)
+        # Deep-link opens the Batch Auto-Map modal and init() hydrates mapping config.
+        page.wait_for_selector("#autoAssignModal.show", timeout=15_000)
+        # On a deployed app, modal hydration (`_preparing`) can take >1.5s; calling
+        # `start()` while `_preparing` is true returns `false` and never submits.
+        page.wait_for_function(
+            "() => typeof AutoAssignModule !== 'undefined' && !AutoAssignModule._preparing",
+            timeout=60_000,
+        )
 
         _step("starting Auto-Map → AI generates SQL + column mappings (can take minutes)")
         # Invoke the module directly rather than clicking the button: the button
         # re-renders its label/gauges on every status tick, so a DOM click races
         # with "element not stable". start() is the exact handler the button calls.
-        page.evaluate("() => AutoAssignModule.start()")
+        started = page.evaluate("async () => await AutoAssignModule.start()")
+        assert started is not False, (
+            "AutoAssignModule.start() returned false (modal still preparing or nothing unassigned)"
+        )
 
         # Poll the session mapping config until entities carry generated SQL.
         deadline = time.monotonic() + _AUTOMAP_TIMEOUT_S

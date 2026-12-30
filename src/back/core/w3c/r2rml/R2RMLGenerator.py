@@ -1,12 +1,13 @@
 """R2RML mapping generator."""
 
-from typing import Dict, Any
+from typing import Any, Dict, List
 from urllib.parse import quote, urlsplit, urlunsplit
 from rdflib import Graph, Namespace, Literal, URIRef, BNode
 from rdflib.namespace import RDF, RDFS, XSD
 import re
 
 from back.core.logging import get_logger
+from back.core.helpers.SQLHelpers import SQLHelpers
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from shared.config.constants import DEFAULT_BASE_URI
 
@@ -17,16 +18,67 @@ logger = get_logger(__name__)
 _IRI_SAFE = "/:@-._~!$&'()*+,;=%"
 
 
+def _mapping_sql(sql: str) -> str:
+    return SQLHelpers.rewrite_collapsed_uc_fqn(sql or "").strip()
+
+
 class R2RMLGenerator:
     """Generate R2RML mappings from configuration."""
 
     def __init__(self, base_uri: str = DEFAULT_BASE_URI):
         """Initialize the R2RML generator."""
-        normalized = (base_uri or DEFAULT_BASE_URI).rstrip("/").rstrip("#") + "/"
-        self.base_uri = self._safe_uri(normalized)
+        self.base_uri = self.normalize_base(base_uri)
         self.rr = Namespace("http://www.w3.org/ns/r2rml#")
         self.ont = Namespace(self.base_uri)
         self._segment_map: Dict[str, str] = {}
+        self._references: Dict[str, str] = {}
+
+    @staticmethod
+    def normalize_base(base_uri: str) -> str:
+        """Instance-IRI namespace for *base_uri*: one trailing ``/``, no ``#``."""
+        normalized = (base_uri or DEFAULT_BASE_URI).rstrip("/").rstrip("#") + "/"
+        return R2RMLGenerator._safe_uri(normalized)
+
+    @staticmethod
+    def base_uri_of(ontology_config: Dict[str, Any] = None) -> str:
+        """Ontology base URI used to mint instance IRIs (falls back to the default)."""
+        base_uri = None
+        if ontology_config:
+            if ontology_config.get("info"):
+                base_uri = ontology_config["info"].get("uri")
+            if not base_uri:
+                base_uri = ontology_config.get("base_uri")
+        if not base_uri or "example.org" in base_uri:
+            base_uri = DEFAULT_BASE_URI
+        return base_uri
+
+    def _endpoint_prefix(self, class_uri: str, class_name: str) -> str:
+        """Instance-IRI prefix of a relationship endpoint.
+
+        A reference class is minted in the source context's namespace, so both
+        graphs share one IRI per entity. Any other class uses this context's base.
+        """
+        for key in (class_uri, class_name):
+            prefix = self._references.get(key) if key else None
+            if prefix:
+                return prefix
+        return f"{self.base_uri}{class_name}/"
+
+    def _endpoint_template(self, class_uri: str, class_name: str, column: str) -> Literal:
+        """Subject/object template literal for a relationship endpoint."""
+        prefix = self._endpoint_prefix(class_uri, class_name)
+        return Literal(f"{prefix}{{{self._quote_column(column)}}}")
+
+    def _local_entity_mappings(
+        self, mappings: List[Dict[str, Any]], ontology_config: Dict[str, Any] = None
+    ) -> List[Dict[str, Any]]:
+        """Drop excluded mappings and those of reference classes (mapped in their source context)."""
+        self._references = InstanceIdentity.reference_prefixes(ontology_config)
+        return [
+            m
+            for m in mappings
+            if not m.get("excluded") and m.get("ontology_class") not in self._references
+        ]
 
     def generate_mapping(
         self, mapping_config: Dict[str, Any], ontology_config: Dict[str, Any] = None
@@ -79,7 +131,7 @@ class R2RMLGenerator:
                     if p.get("uri"):
                         excluded_prop_uris.add(p["uri"])
 
-        data_source_mappings = [m for m in all_dsm if not m.get("excluded")]
+        data_source_mappings = self._local_entity_mappings(all_dsm, ontology_config)
         relationship_mappings = [
             m
             for m in all_rm
@@ -217,7 +269,7 @@ class R2RMLGenerator:
             - schema: str
             - table: str (or table_name)
         """
-        sql_query = config.get("sql_query", "").strip()
+        sql_query = _mapping_sql(config.get("sql_query", ""))
         catalog = config.get("catalog", "")
         schema = config.get("schema", "")
         table = config.get("table") or config.get("table_name", "")
@@ -366,7 +418,7 @@ class R2RMLGenerator:
         target_column = config.get("target_column") or config.get(
             "target_id_column", ""
         )
-        sql_query = config.get("sql_query", "").strip()
+        sql_query = _mapping_sql(config.get("sql_query", ""))
         source_class_label = config.get("source_class_label", "")
         target_class_label = config.get("target_class_label", "")
         # Also get class URIs (from auto-assign)
@@ -459,7 +511,7 @@ class R2RMLGenerator:
             g.add((logical_table, self.rr.sqlQuery, Literal(sql_query)))
         else:
             # Fallback to source entity's SQL or table if no SQL query
-            source_sql = source_entity.get("sql_query", "").strip()
+            source_sql = _mapping_sql(source_entity.get("sql_query", ""))
             if source_sql:
                 g.add((logical_table, self.rr.sqlQuery, Literal(source_sql)))
             else:
@@ -486,12 +538,12 @@ class R2RMLGenerator:
             source_table,
         )
 
-        # ALWAYS use taxonomy base URI for subject template
+        # Subject template: this context's base, or the source context's for a reference class
         g.add(
             (
                 subject_map,
                 self.rr.template,
-                Literal(f"{self.base_uri}{source_class_name}/{{{self._quote_column(source_column)}}}"),
+                self._endpoint_template(source_class, source_class_name, source_column),
             )
         )
 
@@ -537,12 +589,12 @@ class R2RMLGenerator:
             target_table,
         )
 
-        # ALWAYS use taxonomy base URI for object template
+        # Object template: this context's base, or the source context's for a reference class
         g.add(
             (
                 obj_map,
                 self.rr.template,
-                Literal(f"{self.base_uri}{target_class_name}/{{{self._quote_column(target_column)}}}"),
+                self._endpoint_template(target_class, target_class_name, target_column),
             )
         )
 
@@ -734,16 +786,5 @@ class R2RMLGenerator:
         Returns:
             R2RML mapping in Turtle format
         """
-        base_uri = None
-
-        if ontology_config:
-            if ontology_config.get("info"):
-                base_uri = ontology_config["info"].get("uri")
-            if not base_uri:
-                base_uri = ontology_config.get("base_uri")
-
-        if not base_uri or "example.org" in base_uri:
-            base_uri = DEFAULT_BASE_URI
-
-        generator = R2RMLGenerator(base_uri)
+        generator = R2RMLGenerator(R2RMLGenerator.base_uri_of(ontology_config))
         return generator.generate_mapping(mapping_config, ontology_config)

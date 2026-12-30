@@ -1,14 +1,14 @@
 """Per-domain search-cache policy for Lakehouse and Lakebase companions.
 
-Companions (adjacency, entity-search, props) are snapshots rebuilt on
-Knowledge Graph build / Refresh cache. This class decides whether a read
+Companions (adjacency, entity-search, props) are snapshots rebuilt at Serve
+(and on Refresh cache once a version is served). This class decides whether a read
 may use them (``auto``), must use them (``force_on``), or must hit live SPO
 (``force_off``). Request ``cache`` always wins over the domain switch.
 """
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from back.core.errors import ValidationError
 from back.core.graphdb.GraphDBFactory import GraphDBFactory
@@ -38,6 +38,9 @@ CACHE_BACKEND_MESSAGE = (
     "Search cache is only available for Lakehouse and Lakebase."
 )
 CACHE_DISABLED_REFRESH_MESSAGE = "Search cache is disabled for this domain."
+
+# Above this many changed triples a scoped cache refresh costs more than a rebuild.
+SCOPED_CACHE_REFRESH_MAX_TRIPLES = 50_000
 
 
 class SearchCachePolicy:
@@ -105,6 +108,17 @@ class SearchCachePolicy:
         return None
 
     @staticmethod
+    def graph_cache_served(domain: Any) -> bool:
+        """Whether the loaded version is served, so its reads may use the companions.
+
+        The cache is a Serve concern: until a version is served (PUBLISHED),
+        reads hit the live virtual graph and Serve rebuilds the companions.
+        """
+        info = SearchCachePolicy._domain_info(domain)
+        status = str(info.get("status") or "").upper()
+        return not status or status == "PUBLISHED"
+
+    @staticmethod
     def resolve_search_cache_mode(
         domain: Any, request_cache: Optional[bool]
     ) -> SearchCacheMode:
@@ -114,8 +128,10 @@ class SearchCachePolicy:
         if request_cache is False:
             return "force_off"
 
-        backend = GraphDBFactory._resolve_graph_backend(domain)
+        backend = GraphDBFactory.resolve_read_backend(domain)
         if backend not in SEARCH_CACHE_SQL_BACKENDS:
+            return "force_off"
+        if not SearchCachePolicy.graph_cache_served(domain):
             return "force_off"
 
         info = SearchCachePolicy._domain_info(domain)
@@ -173,6 +189,8 @@ class SearchCachePolicy:
     @staticmethod
     def mark_graph_cache_ready(domain: Any) -> None:
         """Record a successful companion rebuild on *domain.info* when enabled."""
+        from datetime import datetime, timezone
+
         info = SearchCachePolicy._domain_info(domain)
         if not info:
             return
@@ -181,6 +199,9 @@ class SearchCachePolicy:
         ):
             return
         info["graph_cache_state"] = GRAPH_CACHE_STATE_READY
+        info["graph_cache_refreshed_at"] = (
+            datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        )
         save = getattr(domain, "save", None)
         if callable(save):
             try:
@@ -189,8 +210,14 @@ class SearchCachePolicy:
                 logger.debug("Could not persist graph_cache_state=ready: %s", exc)
 
     @staticmethod
-    def mark_graph_cache_pending(domain: Any) -> None:
-        """Record a failed rebuild while cache is enabled."""
+    def mark_graph_cache_pending(domain: Any, *, persist: bool = False) -> None:
+        """Record that the companions no longer match the graph (cache enabled only).
+
+        Used after a failed rebuild, and after a write that changes the effective
+        graph (user overrides). While the state is pending, reads bypass the
+        companions and see the Original Graph, so the change is visible at once.
+        *persist* saves the state so other sessions see it too.
+        """
         info = SearchCachePolicy._domain_info(domain)
         if not info:
             return
@@ -198,7 +225,16 @@ class SearchCachePolicy:
             info.get("graph_cache_enabled")
         ):
             return
+        if info.get("graph_cache_state") == GRAPH_CACHE_STATE_PENDING:
+            return
         info["graph_cache_state"] = GRAPH_CACHE_STATE_PENDING
+        if persist:
+            save = getattr(domain, "save", None)
+            if callable(save):
+                try:
+                    save()
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Could not persist graph_cache_state=pending: %s", exc)
 
     @staticmethod
     def rebuild_graph_cache_if_enabled(
@@ -222,6 +258,65 @@ class SearchCachePolicy:
             return False
         try:
             store.rebuild_adjacency(table_name)
+        except Exception:
+            SearchCachePolicy.mark_graph_cache_pending(domain)
+            raise
+        SearchCachePolicy.mark_graph_cache_ready(domain)
+        return True
+
+    @staticmethod
+    def graph_cache_is_ready(domain: Any) -> bool:
+        """Whether the companions are enabled and match the graph (state ``ready``)."""
+        info = SearchCachePolicy._domain_info(domain)
+        enabled = SearchCachePolicy.normalize_graph_cache_enabled(
+            info.get("graph_cache_enabled")
+        )
+        state = SearchCachePolicy.normalize_graph_cache_state(
+            info.get("graph_cache_state"),
+            enabled=enabled,
+            default_when_missing=GRAPH_CACHE_STATE_READY,
+        )
+        return enabled and state == GRAPH_CACHE_STATE_READY
+
+    @staticmethod
+    def refresh_graph_cache_for_triples(
+        store: Any,
+        table_name: str,
+        domain: Any,
+        triples: List[Dict[str, str]],
+        *,
+        was_ready: bool,
+    ) -> bool:
+        """Bring the companions up to date after *triples* were added or hidden.
+
+        Only the rows of the entities the triples touch are recomputed when the
+        cache matched the graph before the write (*was_ready*, read before the
+        write marks it pending) and the change is small; otherwise a full
+        rebuild runs. An unserved version is only marked pending: its reads
+        never use the companions and Serve rebuilds them. Returns True when the
+        cache was updated.
+        """
+        if store is None or not getattr(store, "supports_adjacency", False):
+            return False
+        if not SearchCachePolicy.graph_cache_rebuild_allowed(domain):
+            logger.info(
+                "Skipping graph-index refresh for %s (search cache disabled)",
+                table_name,
+            )
+            return False
+        if not SearchCachePolicy.graph_cache_served(domain):
+            logger.info(
+                "Skipping graph-index refresh for %s (version not served)",
+                table_name,
+            )
+            SearchCachePolicy.mark_graph_cache_pending(domain)
+            return False
+        scoped = was_ready and 0 < len(triples) <= SCOPED_CACHE_REFRESH_MAX_TRIPLES
+        try:
+            if scoped:
+                store.refresh_adjacency_for(table_name, triples)
+            else:
+                store.rebuild_adjacency(table_name)
         except Exception:
             SearchCachePolicy.mark_graph_cache_pending(domain)
             raise

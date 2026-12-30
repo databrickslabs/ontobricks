@@ -44,6 +44,7 @@ def _run(
     loaded_folder="other",
     loaded_version="9",
     actor_email="alice@acme.com",
+    superseded=(),
 ):
     """Drive ``set_registry_version_status_result`` against mock collaborators.
 
@@ -67,6 +68,9 @@ def _run(
         "",
     )
     svc.set_version_status.return_value = set_result
+    svc.get_version_status.side_effect = lambda _f, v: (
+        "PUBLISHED" if v in superseded else "DRAFT"
+    )
 
     caches = {"registry": MagicMock(), "version": MagicMock()}
 
@@ -116,6 +120,38 @@ def test_review_to_published_builder_succeeds():
     assert result["status"] == "PUBLISHED"
     assert result["previous_status"] == "IN-REVIEW"
     svc.set_version_status.assert_called_once_with("acme", "2", "PUBLISHED")
+
+
+def test_publishing_syncs_a_loaded_superseded_version_back_to_draft():
+    result, svc, domain, _ = _run(
+        new_status="PUBLISHED",
+        current_status="IN-REVIEW",
+        loaded_folder="acme",
+        loaded_version="1",
+        superseded=["1"],
+    )
+
+    assert result["status"] == "PUBLISHED"
+    assert domain.info["status"] == "DRAFT"
+    domain.save.assert_called_once()
+
+
+def test_publishing_keeps_the_loaded_new_version_published():
+    _, _, domain, _ = _run(
+        new_status="PUBLISHED",
+        current_status="IN-REVIEW",
+        loaded_folder="acme",
+        loaded_version="2",
+        superseded=["1"],
+    )
+
+    assert domain.info["status"] == "PUBLISHED"
+
+
+def test_other_transitions_do_not_look_for_superseded_versions():
+    _, svc, _, _ = _run(new_status="IN-REVIEW", current_status="DRAFT")
+
+    svc.get_version_status.assert_not_called()
 
 
 def test_published_to_draft_admin_succeeds():

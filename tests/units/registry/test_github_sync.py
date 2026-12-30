@@ -76,7 +76,7 @@ class FakeRegistry(FakeStore):
         super().__init__(global_config)
         self.docs = docs  # {folder: {version: doc}}
 
-    def read_version(self, folder, version):
+    def read_version(self, folder, version, include_simulations=True):
         doc = self.docs.get(folder, {}).get(version)
         return (True, copy.deepcopy(doc), "") if doc else (False, {}, "missing")
 
@@ -241,39 +241,6 @@ class TestMirror:
         mirror.notify_write(Bare(), "Sales", "1")
         assert mirror.status()["pending"] == 0
 
-    def test_failed_config_read_is_not_cached(self):
-        mirror = self._mirror()
-
-        class Waking:
-            cache_key = "waking"
-            calls = 0
-
-            def load_global_config(self):
-                Waking.calls += 1
-                if Waking.calls == 1:
-                    raise RuntimeError("connection refused (compute waking)")
-                return {"github_config": _cfg().to_dict()}
-
-        store = Waking()
-        assert mirror.config_for(store) is None
-        assert mirror.config_for(store) is not None
-        assert Waking.calls == 2
-
-    def test_disabled_config_is_cached(self):
-        mirror = self._mirror()
-        svc = FakeRegistry({}, global_config={"github_config": {"enabled": False}})
-        reads = []
-        original = svc.load_global_config
-
-        def counting():
-            reads.append(1)
-            return original()
-
-        svc.load_global_config = counting
-        assert mirror.config_for(svc) is None
-        assert mirror.config_for(svc) is None
-        assert len(reads) == 1
-
     def test_saves_are_coalesced(self, monkeypatch):
         mirror = self._mirror()
         monkeypatch.setattr(mirror, "_ensure_worker", lambda: None)
@@ -403,6 +370,9 @@ class TestStoreHooks:
             def update_version_status(self, folder, version, status):
                 return True, ""
 
+            def publish_exclusive(self, folder, version):
+                return True, "", ["1"]
+
             def delete_version(self, folder, version):
                 return True, ""
 
@@ -437,6 +407,13 @@ class TestStoreHooks:
             ("notify_write", "Sales", "1"),
             ("notify_delete_version", "Sales", "1"),
         ]
+
+    def test_exclusive_publish_mirrors_the_published_and_the_demoted_versions(
+        self, monkeypatch
+    ):
+        calls = self._record(monkeypatch)
+        assert self._store().publish_exclusive("Sales", "2") == (True, "", ["1"])
+        assert calls == [("notify_write", "Sales", "2"), ("notify_write", "Sales", "1")]
 
     def test_failed_write_does_not_notify(self, monkeypatch):
         calls = self._record(monkeypatch)

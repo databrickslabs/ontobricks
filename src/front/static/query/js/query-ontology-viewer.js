@@ -40,6 +40,12 @@ const OntologyViewer = (() => {
                             <span id="ontologyViewerName" class="text-muted small ms-2"></span>
                         </h5>
                         <div class="d-flex align-items-center gap-2">
+                            <a href="/ontology/?section=map"
+                               id="ontologyViewerEditBtn"
+                               class="btn btn-sm btn-primary d-none"
+                               title="Edit in Ontology Studio">
+                                <i class="bi bi-pencil-square me-1"></i>Edit in Studio
+                            </a>
                             <button class="btn btn-sm btn-outline-secondary" onclick="OntologyViewer.zoomIn()" title="Zoom in">
                                 <i class="bi bi-zoom-in"></i>
                             </button>
@@ -59,12 +65,14 @@ const OntologyViewer = (() => {
             </div>
         </div>`;
         document.body.insertAdjacentHTML('beforeend', html);
+        document.getElementById(MODAL_ID)
+            .addEventListener('hide.bs.modal', () => OntologyEntityInfo.hideTooltip());
     }
 
     async function _fetchOntology() {
-        const resp = await fetch('/ontology/load', { credentials: 'same-origin' });
+        const resp = await fetch('/ontology/get-loaded-ontology?rules=true', { credentials: 'same-origin' });
         const data = await resp.json();
-        return data.success ? data.config : null;
+        return data.success ? (data.ontology || data.config || null) : null;
     }
 
     async function _fetchMapLayout() {
@@ -87,6 +95,7 @@ const OntologyViewer = (() => {
                 id: cls.name,
                 label: cls.label || cls.name,
                 icon: cls.emoji || '📦',
+                cls: cls,
                 parent: cls.parent,
                 x: saved?.x ?? (100 + (idx % 5) * 150),
                 y: saved?.y ?? (100 + Math.floor(idx / 5) * 120),
@@ -191,7 +200,8 @@ const OntologyViewer = (() => {
         nodeEls.append('circle').attr('class', 'map-node-hitarea').attr('r', 25);
         nodeEls.append('text').attr('class', 'map-node-icon').text(d => d.icon);
         nodeEls.append('text').attr('class', 'map-node-label').attr('dy', 35).text(d => d.label);
-        nodeEls.append('title').text(d => d.id);
+        OntologyEntityInfo.renderBadges(nodeEls, d => d.cls);
+        OntologyEntityInfo.attachTooltip(nodeEls, d => d.cls);
 
         simulation.on('tick', () => {
             relLinks.attr('d', d => {
@@ -265,8 +275,25 @@ const OntologyViewer = (() => {
         _svg.transition().duration(500).call(_zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
     }
 
+    function _canEditOntology() {
+        const b = document.body;
+        if (!b) return false;
+        if (b.classList.contains('role-viewer') ||
+            b.classList.contains('read-only-version') ||
+            b.classList.contains('read-only-locked')) {
+            return false;
+        }
+        const perms = window.OB && window.OB.permissions;
+        return perms ? perms.hasDomainRole('editor') : true;
+    }
+
     async function open() {
         _ensureModal();
+
+        const editBtn = document.getElementById('ontologyViewerEditBtn');
+        if (editBtn) {
+            editBtn.classList.toggle('d-none', !_canEditOntology());
+        }
 
         const container = document.getElementById(CONTAINER_ID);
         container.innerHTML = `

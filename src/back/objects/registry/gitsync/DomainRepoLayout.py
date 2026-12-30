@@ -8,7 +8,7 @@ Repository layout (relative to the configured base path)::
         info.json
         ontology/ontology.json                   # classes, properties, groups, ...
         ontology/{constraints,axioms,expressions,shacl_shapes}.json
-        ontology/rules/{swrl,sparql,decision_tables,aggregate,cohort}.json
+        ontology/rules/{if_then,sparql,cohort}.json
         ontology/<Folder>.owl.ttl                # generated OWL (Turtle)
         ontology/shacl.ttl                       # generated SHACL (when shapes exist)
         mapping/assignment.json
@@ -17,6 +17,8 @@ Repository layout (relative to the configured base path)::
         layout/views/<View>.json
         layout/map.json
         metadata/tables.json
+        simulation/scenarios.json            # what-if scenario specs
+        simulation/runs.json                 # simulation run history
 
 JSON files are the source of truth; ``.ttl`` files and ``manifest.json``
 are derived and ignored by :meth:`DomainRepoLayout.merge_version`.
@@ -45,14 +47,24 @@ class DomainRepoLayout:
         "axioms": "ontology/axioms.json",
         "expressions": "ontology/expressions.json",
         "shacl_shapes": "ontology/shacl_shapes.json",
-        "swrl_rules": "ontology/rules/swrl.json",
+        "if_then_rules": "ontology/rules/if_then.json",
         "sparql_rules": "ontology/rules/sparql.json",
-        "decision_tables": "ontology/rules/decision_tables.json",
-        "aggregate_rules": "ontology/rules/aggregate.json",
         "cohort_rules": "ontology/rules/cohort.json",
     }
+    # Repositories written before the rename keep their IF-THEN rules here.
+    LEGACY_ONTOLOGY_SPLIT: Dict[str, str] = {
+        "if_then_rules": "ontology/rules/swrl.json",
+    }
 
-    VOLATILE_INFO_KEYS = ("last_update", "last_build", "graph_cache_state")
+    VOLATILE_INFO_KEYS = (
+        "last_update",
+        "last_build",
+        "graph_cache_state",
+        "serve_backend",
+        "serve_status",
+        "last_served",
+        "serve_error",
+    )
     SECRET_KEYS = frozenset({"password", "client_secret", "access_token", "token"})
 
     _VERSION_PATH_RE = re.compile(r"^domains/([^/]+)/versions/V([^/]+)/(.+)$")
@@ -116,7 +128,14 @@ class DomainRepoLayout:
             return blob
         return {
             k: doc.get(k)
-            for k in ("ontology", "assignment", "design_layout", "metadata")
+            for k in (
+                "ontology",
+                "assignment",
+                "design_layout",
+                "metadata",
+                "simulations",
+                "simulation_runs",
+            )
             if k in doc
         }
 
@@ -166,6 +185,10 @@ class DomainRepoLayout:
         metadata = blob.get("metadata")
         if metadata:
             files["metadata/tables.json"] = cls.dump(metadata)
+        if "simulations" in blob:
+            files["simulation/scenarios.json"] = cls.dump(blob.get("simulations") or [])
+        if "simulation_runs" in blob:
+            files["simulation/runs.json"] = cls.dump(blob.get("simulation_runs") or [])
         return files
 
     @classmethod
@@ -190,7 +213,7 @@ class DomainRepoLayout:
             files[cls.owl_path(folder)] = Owl.generate_owl(
                 ontology,
                 ontology.get("constraints"),
-                ontology.get("swrl_rules"),
+                ontology.get("if_then_rules"),
                 ontology.get("axioms"),
                 ontology.get("expressions"),
                 ontology.get("groups"),
@@ -308,10 +331,10 @@ class DomainRepoLayout:
         lines = [
             "# OntoBricks ontology repository",
             "",
-            "Mirrored automatically by OntoBricks. Edit domains in OntoBricks; "
+            "Mirrored automatically by OntoBricks. Edit contexts in OntoBricks; "
             "changes made here are only applied through *Import from GitHub*.",
             "",
-            "| Domain | Versions |",
+            "| Context | Versions |",
             "|--------|----------|",
         ]
         for folder in sorted(domains):
@@ -345,6 +368,9 @@ class DomainRepoLayout:
         for key, rel in cls.ONTOLOGY_SPLIT.items():
             if rel in files:
                 ontology[key] = load(rel, [])
+        for key, rel in cls.LEGACY_ONTOLOGY_SPLIT.items():
+            if key not in ontology and rel in files:
+                ontology[key] = load(rel, [])
 
         layout = load("layout/design.json", {})
         index = layout.pop("view_files", None)
@@ -357,14 +383,17 @@ class DomainRepoLayout:
         if "layout/map.json" in files:
             layout["map"] = load("layout/map.json", {})
 
+        blob = {
+            "ontology": ontology,
+            "assignment": load("mapping/assignment.json", {}),
+            "design_layout": layout,
+            "metadata": load("metadata/tables.json", {}),
+        }
+        if "simulation/scenarios.json" in files:
+            blob["simulations"] = load("simulation/scenarios.json", [])
+        if "simulation/runs.json" in files:
+            blob["simulation_runs"] = load("simulation/runs.json", [])
         return {
             "info": load("info.json", {}),
-            "versions": {
-                str(version): {
-                    "ontology": ontology,
-                    "assignment": load("mapping/assignment.json", {}),
-                    "design_layout": layout,
-                    "metadata": load("metadata/tables.json", {}),
-                }
-            },
+            "versions": {str(version): blob},
         }

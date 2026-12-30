@@ -1,9 +1,9 @@
 # Graph backends
 
 Where the knowledge graph is stored and how it is read. Each domain picks
-an engine under **Domain → General → Knowledge Graph**: Lakebase
+an engine under **Context → Configuration → Knowledge Graph**: [Lakebase](https://docs.databricks.com/aws/en/oltp/)
 (Postgres), Lakehouse (Delta triples), or Neo4j. This guide covers the
-Lakebase and Neo4j engines, then the engine contract, Unity Catalog layout,
+Lakebase and Neo4j engines, then the engine contract, [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) layout,
 and the query optimizations shared by all engines.
 
 <!-- toc -->
@@ -29,12 +29,13 @@ and the query optimizations shared by all engines.
   - [5. OntoBricks assumes it owns the connected database](#5-ontobricks-assumes-it-owns-the-connected-database)
   - [6. Migration note (pre-release flat graphs)](#6-migration-note-pre-release-flat-graphs)
   - [7. Operational notes](#7-operational-notes)
+- [Build plane and serve plane](#build-plane-and-serve-plane)
 - [Engine integration](#engine-integration)
   - [1. Architecture Overview](#1-architecture-overview-1)
   - [2. The Contract](#2-the-contract)
   - [3. Step-by-Step Integration](#3-step-by-step-integration)
   - [4. Reference: Lakebase Engine Structure](#4-reference-lakebase-engine-structure)
-  - [5. Starter Kit](#5-starter-kit)
+  - [5. Implementing the interfaces](#5-implementing-the-interfaces)
   - [6. Checklist](#6-checklist)
   - [7. FAQ](#7-faq)
   - [8. Lakebase build performance](#8-lakebase-build-performance)
@@ -47,12 +48,12 @@ and the query optimizations shared by all engines.
 ## Lakebase graph store
 
 
-OntoBricks ships with **one built-in graph database engine: Lakebase Postgres**.
+OntoBricks ships with **one built-in graph database engine: [Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/)**.
 This document covers everything you need to provision, configure, and operate it —
 from the API gotchas that trip up fresh installs to the Postgres schema layout and
 troubleshooting runbook.
 
-For the developer guide on *adding a new engine*, see [Engine integration](#engine-integration).
+For the developer guide on *adding a new engine*, see `docs/graphdb-integration.md`.
 
 ---
 
@@ -78,7 +79,7 @@ For the developer guide on *adding a new engine*, see [Engine integration](#engi
 │  OntoBricks (FastAPI)                           │
 │                                                 │
 │  GraphDBFactory.create(engine="lakebase")       │
-│    └─ LakebaseFlatStore                          │
+│    └─ FlatStore                          │
 │              │                                  │
 │              │  COPY FROM STDIN / INSERT         │
 │              ▼                                  │
@@ -87,7 +88,7 @@ For the developer guide on *adding a new engine*, see [Engine integration](#engi
 │  │  schema: ontobricks_graph               │   │
 │  │    g_<domain>_v<n>           (app_managed)  │
 │  │    g_<domain>_v<n>_sync      (synced table) │
-│  │    g_<domain>_v<n>__app      (companion)    │
+│  │    g_<domain>_v<n>__overrides (companion)│
 │  │    g_<domain>_v<n>           (UNION VIEW)   │
 │  └─────────────────────────────────────────┘   │
 │              │                                  │
@@ -105,10 +106,10 @@ OntoBricks maintains **two complementary storage layers**:
 
 | Layer | Technology | Purpose |
 |-------|-----------|---------|
-| **Triple Store** | Delta views in Unity Catalog (SQL Warehouse) | Governance, lineage, SPARQL source-of-truth |
+| **Triple Store** | Delta views in [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) ([SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)) | Governance, lineage, SPARQL source-of-truth |
 | **Graph DB** | Lakebase Postgres (flat triple table or UNION view) | Fast in-process graph traversal, reasoning, cohort writes |
 
-The Graph DB engine is selected **per domain** under **Domain → General → Knowledge Graph** (defaults to `lakebase`). Engine *connection* settings remain workspace-global under **Settings → Back end**.
+The Graph DB engine is selected **per domain** under **Context → Configuration → Knowledge Graph** (defaults to `lakebase`). Engine *connection* settings remain workspace-global under **Settings → Back end**.
 
 ---
 
@@ -118,7 +119,7 @@ The Graph DB engine is selected **per domain** under **Domain → General → Kn
 
 | Requirement | Notes |
 |-------------|-------|
-| Databricks Apps enabled | Needed to run OntoBricks as a platform app |
+| [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/) enabled | Needed to run OntoBricks as a platform app |
 | SQL Warehouse | Standard or Serverless; bound as the `sql-warehouse` resource |
 | Unity Catalog | A catalog + schema for the registry and triplestore views |
 | Lakebase feature | Must be enabled on the workspace (contact workspace admin if absent) |
@@ -180,7 +181,7 @@ The script:
 | `--capacity CU_N` | `CU_2` | Compute tier: `CU_1`, `CU_2`, `CU_4` |
 | `--branch BRANCH` | `production` | Initial branch name |
 | `--database DBNAME` | `ontobricks_demo` | Postgres `datname` to create |
-| `--profile PROFILE` | `DEFAULT` | Databricks CLI profile |
+| `--profile PROFILE` | `DEFAULT` | [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/) profile |
 | `--wait N` | `120` | Seconds to wait for `AVAILABLE` |
 | `--dry-run` | — | Print plan without executing |
 
@@ -199,7 +200,7 @@ Knowledge Graph build) and performs the same flow as
    `/api/2.0/database/instances` API) and wait for `AVAILABLE`.
 2. Create the Postgres database and the graph schema.
 3. Grant `CAN_USE` on the project and `USAGE/CREATE/DML` on the schema to the
-   app **and** MCP service principals; optionally grant `ALL_PRIVILEGES` on the
+   app **and** MCP [service principals](https://docs.databricks.com/aws/en/admin/users-groups/service-principals); optionally grant `ALL_PRIVILEGES` on the
    configured UC catalog (managed-sync only).
 
 On success the chosen project/branch/database/schema are written into
@@ -332,21 +333,21 @@ These drive the DAB deployment (edit before `make deploy`):
 The FastAPI process streams R2RML rows from the SQL Warehouse and writes them
 directly into the `*_sync` table via `COPY FROM STDIN`. The same 3-object
 layout used by `managed_synced` is created: a `*_sync` bulk-data table, a
-`*__app` companion for reasoning/cohort writes, and a union view for readers.
+`*__overrides` companion for user edits and reasoning/cohort writes, and a union view for readers.
 
 ```
 R2RML view (SQL Warehouse)
     │  iter_rows batches
     ▼
-LakebaseFlatStore.bulk_load_into_sync
+FlatStore.bulk_load_into_sync
     │  COPY FROM STDIN → g_<domain>_v<n>_sync  (app-owned)
     ▼
-g_<domain>_v<n>  (UNION VIEW over _sync + __app)
+g_<domain>_v<n>  (VIEW: _sync + __overrides, anti-joined)
 ```
 
 - Simple setup — no Lakeflow pipelines required.
 - App process is on the hot path for large graphs.
-- Reasoning / cohort writes always go to `*__app` (consistent with `managed_synced`).
+- User edits and reasoning / cohort writes always go to `*__overrides` (consistent with `managed_synced`); Build keeps the `origin='user'` rows.
 - Suitable for most use cases.
 
 #### 5.2 — `managed_synced` (Lakeflow; Settings proposal)
@@ -362,10 +363,10 @@ R2RML view (Unity Catalog)
 g_<domain>_v<n>_sync  (Postgres, Lakeflow-owned, read-only)
 
 App writes (reasoning, cohort):
-g_<domain>_v<n>__app  (Postgres, app-owned, writable)
+g_<domain>_v<n>__overrides  (Postgres, app-owned, writable)
 
 Readers:
-g_<domain>_v<n>  (UNION VIEW over _sync + __app)
+g_<domain>_v<n>  (VIEW: _sync + __overrides, anti-joined)
 ```
 
 Enable it with:
@@ -410,13 +411,15 @@ per domain version, plus **four Explorer graph-index tables** rebuilt by
 | Object | Owner | Naming | Description |
 |--------|-------|--------|-------------|
 | Sync table | App (`app_managed`) / Lakeflow (`managed_synced`) | `g_<domain>_v<n>_sync` | Bulk warehouse data; `(subject, predicate, object, datatype, lang)`. App writes via `COPY FROM STDIN`; Lakeflow writes via snapshot pipeline. |
-| Companion table | App (read/write) | `g_<domain>_v<n>__app` | Reasoning / cohort / materialise triples; `(subject, predicate, object, datatype, lang)` |
-| UNION view | App DDL | `g_<domain>_v<n>` | `SELECT … FROM _sync UNION ALL SELECT … FROM __app`; exposes the back-compat 5-column shape |
+| Companion table | App (read/write) | `g_<domain>_v<n>__overrides` | User edits and reasoning / cohort / community triples; `(subject, predicate, object_hash, op, origin, change_id, author, created_at, datatype, lang)` |
+| UNION view | App DDL | `g_<domain>_v<n>` | `_sync` ∪ `add` rows minus `del` rows (anti-join on text `object`); exposes the back-compat 5-column shape |
 | Adjacency out | App | `g_<domain>_v<n>_adj_out` | Typed entity–entity outgoing edges; btree on `(src, predicate)` |
 | Adjacency in | App | `g_<domain>_v<n>_adj_in` | Typed incoming edges; btree on `(dst, predicate)` |
 | Entity search | App | `g_<domain>_v<n>_entity_search` | Preview with Inferred on; prefix + optional `pg_trgm` GIN |
 | Entity search (asserted) | App | `g_<domain>_v<n>_entity_search_asserted` | Preview with Inferred off; rebuilt from `_sync` |
 | Property companion | App | `g_<domain>_v<n>_props` | Outgoing triples of typed subjects; btree on `subject` |
+| Asserted adjacency out / in | App | `g_<domain>_v<n>_asserted_adj_out` / `_asserted_adj_in` | Same shape as `_adj_out` / `_adj_in`, built from the asserted view (no derived triples); the Original Graph walks these |
+| Asserted property companion | App | `g_<domain>_v<n>_asserted_props` | Same shape as `_props`, built from the asserted view; the Original Graph expansion payload |
 
 SPARQL still targets the union view `g_<domain>_v<n>`. Explorer hops use the
 adjacency tables; Preview uses `_entity_search` or `_entity_search_asserted`;
@@ -426,9 +429,9 @@ together.
 
 #### 6.3 — Drop cascade (both modes)
 
-`LakebaseFlatStore.drop_table(name)` removes all three objects in order:
+`FlatStore.drop_table(name)` removes all three objects in order:
 1. `DROP VIEW IF EXISTS g_<domain>_v<n>` (UNION view)
-2. `DROP TABLE IF EXISTS g_<domain>_v<n>__app` (companion)
+2. `DROP TABLE IF EXISTS g_<domain>_v<n>__overrides` (companion)
 3. `app_managed`: `DROP TABLE IF EXISTS g_<domain>_v<n>_sync` (sync table)
    `managed_synced`: `SyncedTableManager.delete(uc_name, purge_data=True)` — removes the UC synced-table registration and the underlying Postgres `_sync` table
 
@@ -458,7 +461,7 @@ The extension is **per database** — the graph database is often a different
 Lakebase project/database from the registry (`graph_engine_config.database`),
 so fixing one does not fix the other.
 
-- **`app_managed`**: `*_sync` and `*__app` tables are created with
+- **`app_managed`**: `*_sync` and `*__overrides` tables are created with
   `PRIMARY KEY (subject, predicate, object_hash)`.
 - **`managed_synced`**: the Delta warehouse VIEW exposes `object_hash`
   (`sha2(object, 256)`) and Lakeflow uses
@@ -607,9 +610,9 @@ This section describes what the Lakebase engine does during a **Build** for the
 | 1 | Resolve the synced UC FQN: `<catalog>.<schema>.<domain>_vN_sync` | Wrong catalog resolved — check `sync_uc_catalog` / `ONTOBRICKS_SYNC_UC_CATALOG` |
 | 2 | `CREATE SCHEMA IF NOT EXISTS` in Unity Catalog (SQL Warehouse DDL) | SP missing `CREATE SCHEMA` on UC — grant via SQL |
 | 3 | `SyncedTableManager.ensure(...)` — idempotent `create_synced_database_table` call | `Database instance is not found` — project created via wrong API; `Not authorized` — SP missing `CAN_USE` on instance |
-| 4 | Create companion table `g_<domain>_vN__app` in Postgres | SP missing `CREATE` on graph schema |
+| 4 | Create companion table `g_<domain>_vN__overrides` in Postgres | SP missing `CREATE` on graph schema |
 | 5 | `SyncedTableManager.trigger_and_wait(...)` — fires Lakeflow snapshot, waits for completion | Timeout — increase `sync_timeout_s`; pipeline stuck — check Lakeflow pipeline status in Databricks UI |
-| 6 | `LakebaseFlatStore.ensure_synced_union_view(name)` — creates the UNION view | `"<view>" is not a view` — an old table with the same name exists (auto-dropped since v0.4.1); `_sync table not found` — Lakeflow didn't materialise the table yet |
+| 6 | `FlatStore.ensure_synced_union_view(name)` — creates the UNION view | `"<view>" is not a view` — an old table with the same name exists (auto-dropped since v0.4.1); `_sync table not found` — Lakeflow didn't materialise the table yet |
 | 7 | `TRUNCATE` companion (full rebuild only) | |
 
 Build logs are streamed to the UI and to the application log. Look for lines tagged
@@ -811,7 +814,7 @@ instead of `window.confirm()`. If you see this on an older deployment,
 
 
 OntoBricks can store a domain's Knowledge Graph in **Neo4j** as a **typed
-property graph** (as opposed to the flat triple tables used by the Lakebase and
+property graph** (as opposed to the flat triple tables used by the [Lakebase](https://docs.databricks.com/aws/en/oltp/) and
 Delta backends). This document states what a Neo4j server must provide, which
 Neo4j *flavors* are supported for the first release, and the limitations users
 should know before pointing a production domain at Neo4j.
@@ -824,7 +827,7 @@ graph model internals see the module docstrings in
 
 ### 1. What the typed model stores
 
-When a domain's graph backend is **Neo4j** (Domain → General → Knowledge
+When a domain's graph backend is **Neo4j** (Context → Configuration → Knowledge
 Graph → *Neo4j*), the build pipeline writes a property graph, not flat triples:
 
 | RDF construct | Neo4j representation |
@@ -866,7 +869,7 @@ backend runs on Aura Free and Community with no plugins installed.
 
 **Named connection profiles.** Settings → Neo4j stores one or more **named
 connections** (`graph_engine_config.neo4j.connections[]`), each with its own
-Bolt URI, database, username, encryption flag, and Databricks secret
+Bolt URI, database, username, encryption flag, and [Databricks secret](https://docs.databricks.com/aws/en/security/secrets/)
 scope/key. There is no auto-migration from the older flat single-profile keys —
 admins re-enter connections in the master–detail UI.
 
@@ -895,7 +898,7 @@ flavors work with the caveats below.
 
 ### 4. Domain binding — named connection (required)
 
-When a domain's Graph Backend is **Neo4j**, Domain → General → Knowledge
+When a domain's Graph Backend is **Neo4j**, Context → Configuration → Knowledge
 Graph requires a **Neo4j connection** dropdown value (`domain.info.neo4j_connection`).
 That name resolves to one Settings profile at build / query time. There is no
 blank “use default” and no per-domain database override — the database lives on
@@ -940,7 +943,7 @@ tab) and rebuild the domain.
 
 Domains that still have a flat workspace Neo4j config (no `connections[]`) must
 be reconfigured: add named connection(s) in Settings → Neo4j, then set each
-Neo4j domain's **Neo4j connection** on Domain → General → Knowledge Graph.
+Neo4j domain's **Neo4j connection** on Context → Configuration → Knowledge Graph.
 
 ---
 
@@ -958,24 +961,90 @@ Neo4j domain's **Neo4j connection** on Domain → General → Knowledge Graph.
 
 ---
 
+## Build plane and serve plane
+
+The Lakehouse (Delta) is the only **build** store: authoring, reasoning,
+cohorts, communities and simulations never write to Lakebase or Neo4j.
+`GraphDBFactory` exposes the two planes:
+
+| Method | Purpose |
+|--------|---------|
+| `resolve_build_mode(domain)` | `view` \| `none` (Initialize is always virtual) |
+| `resolve_serve_materialization(domain)` | `view` \| `table` — Lakehouse serving shape |
+| `resolve_serve_target(domain)` | `(backend, overrides)` a PUBLISHED version is served from |
+| `serves_from_external_store(domain)` | True when the version is *online* on Lakebase or Neo4j |
+| `get_build_store` / `get_build_graphdb` | Lakehouse store (writes, authoring reads, simulations) |
+| `get_serve_store` | Read-only Lakebase or Neo4j store of a published version |
+
+Config lives in `graphdb/serve_config.py`: `build_mode`, `serve_config`
+(`{backend, overrides}`), a per-backend non-secret override allowlist
+(secret-bearing keys raise `ValidationError`), and `normalize_domain_backend_info`,
+which keeps the legacy `graph_backend` / `lakehouse_materialization` /
+`neo4j_connection` keys in sync.
+
+**Initialize vs Serve.** *Initialize* (Context → Setup → Initialize, formerly Prepare / Build)
+never copies triples: `…_data` is a pass-through VIEW over the gateway view, and
+reads use the live virtual graph. The Lakehouse materialization (a Delta copy of
+`…_data`) and the search-cache companions are **Serve** concerns: they are built
+when a version is published or refreshed (**Context Backend**), and the cache is
+only read once the version is PUBLISHED. Lakehouse serving is virtual by
+default; ``serve_config.overrides.materialization = "table"`` adds the Delta
+copy.
+
+**Serving.** `ServePipeline` (`graphdb/serve/`) projects the `…_served` pivot
+Delta table into Lakebase (`LakebaseServeTarget`) or Neo4j (`Neo4jServeTarget`);
+the Lakehouse serves in place. The pivot holds this context's clean mapped data
+(`…_data` only, tagged `origin = 'asserted'`; Prepare overrides from `…_overrides`
+are not pushed). Right before search-cache companions are rebuilt, the Serve
+`rules` step (`graphdb/serve/_rules.py`) evaluates all enabled ontology business
+rules (Simple IF-THEN and Complex SPARQL) against the clean Lakehouse data
+(including live `…_virtual` views when virtual entities are present) and
+materializes the resulting inferred/removed triples directly onto the serving
+backend. The attributes and relations of virtual entities are never copied into
+the pivot: they stay in their source context, and the served graph keeps the
+IRIs that point to them, so navigation to those contexts still works.
+`ServeRun` runs it as a background task, records per-step and per-rule details
+in the Publication audit event metadata, and stamps `serve_status`
+(`not_served | serving | online | failed`) on the version via `stamp_serve_state`.
+`ServePublication` orchestrates Publish & Serve (blocking publish if any
+referenced virtual-entity source context is not yet published) and `ReviewService`
+exposes `publish`, `refresh_serve`, `test_serve_target` and `reopen(drop_served=...)`.
+The scheduler runs refreshes of a PUBLISHED version as its `serve_refresh` task type (see [Scheduler](architecture.md#scheduler-buildscheduler)); a scheduled serve refresh is recorded in the Publication audit with actor `scheduler`.
+
+**One PUBLISHED version per context.** `RegistryService.set_version_status(…,
+"PUBLISHED")` (via `PublishExclusivity`) goes through the store's
+`publish_exclusive(folder, version)` (`VersionPublish` mixin on Lakebase): in
+one transaction (context row locked with `FOR UPDATE`, so concurrent publishes
+queue up) every other PUBLISHED version of the context goes back to DRAFT, then
+the requested one is published. Both routes into PUBLISHED use it (the Publish
+workflow and the direct lifecycle transition), and the GitHub mirror hook
+mirrors every version it changed. For each demoted version the registry resets
+the serve state (`not_served`) and writes a `reopened` audit event
+(`meta.source = "superseded"`); the served graph itself is left in place.
+`ServePublication.publish` refuses to start while a Serve runs on the version
+about to be replaced. `find_published_version` still picks the highest
+PUBLISHED version, which only matters for legacy contexts that held several
+(the next publish heals them).
+
 ## Engine integration
 
 
 This guide walks a developer through adding support for a new graph database
-engine to OntoBricks.  It covers the architecture, the abstract contracts,
-registration in the factory and global config, and a ready-to-use starter kit.
+engine to OntoBricks.  It covers the architecture, the abstract contracts
+(the `back.core.graphdb.interfaces` package), and registration in the factory
+and global config.
 
 ---
 
 OntoBricks ships three **runtime** graph engines. The backend is chosen **per domain** under
-**Domain → General → Knowledge Graph** (mandatory; defaults to ``lakebase``) — the selection is
+**Context → Configuration → Knowledge Graph** (mandatory; defaults to ``lakebase``) — the selection is
 stored in ``DomainSession.info['graph_backend']``. Engine *connection* config stays workspace-global
 under **Settings → Back end**.
 
 | Engine | Storage | Notes |
 |--------|---------|--------|
-| ``lakebase`` (default) | Flat triple tables on **Lakebase Postgres** | Uses the App-bound Postgres instance (``PGHOST`` / ``PGDATABASE``…). Configure ``graph_engine_config.lakebase`` with optional ``database`` (Postgres DB name on that instance) and ``schema`` (default ``ontobricks_graph``), and ``sync_mode`` (``app_managed`` or ``managed_synced``). SQL-only (no Cypher); reasoning uses the existing SQL translators. |
-| ``databricks`` (Delta) | Unity Catalog Delta triple tables | Configure ``graph_engine_config.lakehouse.warehouse_id``. |
+| ``lakebase`` (default) | Flat triple tables on **[Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/)** | Uses the App-bound Postgres instance (``PGHOST`` / ``PGDATABASE``…). Configure ``graph_engine_config.lakebase`` with optional ``database`` (Postgres DB name on that instance) and ``schema`` (default ``ontobricks_graph``), and ``sync_mode`` (``app_managed`` or ``managed_synced``). SQL-only (no Cypher); reasoning uses the existing SQL translators. |
+| ``databricks`` (Delta) | [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) Delta triple tables | Configure ``graph_engine_config.lakehouse.warehouse_id``. |
 | ``neo4j`` | Native graph over Bolt | Neo4j Aura or self-hosted; connection config in ``graph_engine_config.neo4j`` (``uri``, ``database``, credentials). |
 
 Each backend's connection settings are stored in **separate** buckets under
@@ -983,7 +1052,7 @@ Each backend's connection settings are stored in **separate** buckets under
 configure all backends independently without shared keys. Flat legacy blobs are
 migrated on read and rewritten nested on the next Save.
 
-``GraphDBFactory.create(engine=...)`` is the single decision point: only the selected engine is instantiated. The capability flags on ``GraphDBBackend`` (``supports_cypher``, ``is_cypher_backend``, ``query_dialect``) are kept as architectural seams so a future Cypher / Gremlin engine can be added without rewiring reasoning.
+``GraphDBFactory.create(engine=...)`` is the single decision point: only the selected engine is instantiated. The capability flags on ``GraphBackend`` (``supports_cypher``, ``is_cypher_backend``, ``query_dialect``) are kept as architectural seams so a future Cypher / Gremlin engine can be added without rewiring reasoning.
 
 ---
 
@@ -1014,18 +1083,25 @@ get_graphdb(domain, settings)          # engine=None → auto-resolve
            ├─ _resolve_graph_engine()          →  "lakebase" | "neo4j"
            └─ GraphDBFactory.create(domain, settings, engine="neo4j")
                   │
-                  └─ _create_neo4j(domain, settings)  →  Neo4jStore(...)
+                  └─ _create_neo4j(domain, settings)  →  Store(...)
 ```
 
 #### Key files
 
 | File | Role |
 |------|------|
-| `src/back/core/graphdb/GraphDBBackend.py` | The single abstract base — triple CRUD, named query + reasoning methods (SQL defaults), capability flags, connection management, sync. |
-| `src/back/core/graphdb/GraphDBFactory.py` | Factory — engine resolution + maps engine names to constructor methods. |
+| `src/back/core/graphdb/GraphBackend.py` | The shared **read root** — triple reads, named query + reasoning methods (SQL defaults), capability flags, connection management. |
+| `src/back/core/graphdb/MaterializedGraphBackend.py` | Hat #1 — copy-owning engines (Lakebase, Delta `table`, Neo4j): the full write / companion / sync surface. |
+| `src/back/core/graphdb/VirtualBackend.py` | Hat #2 — read-only, no-copy pass-through engines (Delta `view`). |
+| `src/back/core/graphdb/GraphBuilder.py` · `GraphHealthProbe.py` · `GraphProvisioner.py` · `GraphSimulation.py` | Factory-vended **capability interfaces** — build/materialize, health/quality probes, provisioning, and sandbox/simulation. The only way code *outside* `graphdb/` reaches backend-specific build/health/provision/sim logic. |
+| `src/back/core/graphdb/GraphDBFactory.py` | Factory — engine resolution, store construction, and the capability accessors (`get_builder`, `get_health_probe`, `get_provisioner`, `get_simulation`, `classify_store`). |
 | `src/back/core/graphdb/constants.py` | Shared RDF constants (`RDF_TYPE`, `RDFS_LABEL`). |
-| `src/back/core/graphdb/delta/DeltaFlatStore.py` | Unity Catalog Delta engine (also the raw `view` store). |
-| `src/back/core/graphdb/delta/_table_naming.py` | FQN helpers for the R2RML VIEW, `_data`, `_inferred`, `_graph`. |
+| `src/back/core/graphdb/delta/ReadStore.py` | Shared Delta read mixin (named queries, subgraph expansion) for both the materialized and view stores. |
+| `src/back/core/graphdb/delta/MaterializedStore.py` | Unity Catalog Delta engine (`table` materialization — copy-owning). |
+| `src/back/core/graphdb/delta/ViewStore.py` | Read-only, no-copy Delta `view` store (health probes, quality SQL). |
+| `src/back/core/graphdb/overrides.py` | Backend-neutral overrides contract: `op` / `origin` vocabularies, validators, `change_id`, triple de-duplication. |
+| `src/back/core/graphdb/lakebase/OverrideOpsMixin.py` | Lakebase add / delete / modify on the `__overrides` companion (one Postgres transaction). |
+| `src/back/core/graphdb/delta/_table_naming.py` | FQN helpers for the R2RML VIEW, `_data`, `_overrides`, `_graph`, `_asserted`. |
 | `src/back/core/graphdb/delta/materialize.py` | CTAS / companion / union-VIEW SQL and the triple count (`count_triples`, which raises instead of returning 0 on error) used by Build. |
 | `src/back/core/graphdb/__init__.py` | Package exports (`get_graphdb`, `GRAPHDB_AVAILABLE`). |
 | `src/back/objects/session/GlobalConfigService.py` | Persists the engine *connection* config (`graph_engine_config`) in `.global_config.json`. The backend *selection* lives per-domain in `DomainSession.info['graph_backend']`. |
@@ -1038,8 +1114,9 @@ Regardless of which Graph DB engine the domain uses, **Knowledge Graph → Build
 |---------------|------|------------|-------------|
 | *(no suffix)* `triplestore_<domain>_V<n>` | VIEW | Build — `CREATE OR REPLACE VIEW` from the R2RML SQL | Source for `_data`; governance / lineage of the mapping |
 | `_data` | Delta TABLE *or* VIEW | **table** mode: `CREATE OR REPLACE TABLE … AS SELECT … FROM <view>`, `CLUSTER BY (predicate, subject)`. **view** mode: pass-through `CREATE OR REPLACE VIEW` (no row copy). Lakebase and Neo4j domains always get the TABLE. | Graph Analytics (Lakeflow job); bulk half of `_graph`; Lakehouse engine reads |
-| `_inferred` | Delta TABLE | Build — `CREATE TABLE IF NOT EXISTS` (same SPO shape); truncated on full rebuild | Reasoning / cohort / app writes |
-| `_graph` | VIEW | Build — `_data UNION ALL _inferred` | Explorer, filters, stats, GraphQL when inferred triples are included |
+| `_overrides` | Delta TABLE | Build — `CREATE TABLE IF NOT EXISTS` (`subject, predicate, object, op, origin, change_id, author, created_at`); a full rebuild clears only `origin <> 'user'` | User edits (add / modify / delete), reasoning, cohort, community |
+| `_graph` | VIEW | Build — (`_data` ∪ `_virtual` ∪ `add` rows) minus `del` rows | Explorer, filters, stats, business rules (IF-THEN and SPARQL CONSTRUCT), GraphQL when derived triples are included |
+| `_asserted` | VIEW | Build — (`_data` ∪ `_virtual`) plus user `add` rows, minus `del` rows | Asserted reads; Graph Analytics when user overrides exist; business rules |
 
 Which objects are copies vs views, and how Lakebase / Neo4j add a second
 store, is tabulated in
@@ -1052,10 +1129,10 @@ source tables
          ↘
            _graph VIEW    (interactive graph reads)
          ↗
-      _inferred TABLE     (app-written triples)
+      _overrides TABLE    (user edits + derived triples)
 ```
 
-The mapped snapshot (`_data`) is what makes KPIs identical across backends: Lakebase and Neo4j mirror those triples into their own stores, but analytics always scores `_data`, never the engine-local copy and never `_inferred`. If `_data` is missing (typical for domains last built before the materialise step was unconditional), analytics refuses the run and tells the user to rebuild — it must not be reported as a warehouse connectivity failure.
+The mapped snapshot (`_data`) is what makes KPIs identical across backends: Lakebase and Neo4j mirror those triples into their own stores, but analytics scores `_data` (or `_asserted` once a user override exists, so corrections count), never the engine-local copy and never derived triples. If `_data` is missing (typical for domains last built before the materialise step was unconditional), analytics refuses the run and tells the user to rebuild — it must not be reported as a warehouse connectivity failure.
 
 ##### Adjacency index objects
 
@@ -1072,29 +1149,37 @@ four-object triple-store family above:
 | `triplestore_<domain>_V<n>_entity_search` | Delta TABLE | `CLUSTER BY (type_uri, label_lc)` + Bloom on `label_lc,uri_lc` | same | Explorer Preview (Inferred on) |
 | `triplestore_<domain>_V<n>_entity_search_asserted` | Delta TABLE | same | same, from `_data` | Explorer Preview (Inferred off) |
 | `triplestore_<domain>_V<n>_props` | Delta TABLE | `CLUSTER BY (subject)` | same | Explorer expansion payload — all outgoing triples of typed subjects |
+| `triplestore_<domain>_V<n>_asserted_adj_out` / `_asserted_adj_in` | Delta TABLE | same as `_adj_out` / `_adj_in` | same, from the `_asserted` view | Explorer hops with Inferred off (Original Graph) |
+| `triplestore_<domain>_V<n>_virtual` | Delta VIEW | — | Prepare (*Linking virtual entities*); an empty placeholder when the context has no virtual entities | Attributes of virtual entities: literal triples of the instances typed with a referenced class, read live from each source context's `_data` and `_overrides` (nothing copied); also relations whose two ends are virtual entities of the same source context. Part of `_graph` and `_asserted`. Business rules read it but never write the type or attributes of its entities (relationships are allowed) |
+| `triplestore_<domain>_V<n>_asserted_props` | Delta TABLE | `CLUSTER BY (subject)` | same, from the `_asserted` view | Explorer expansion payload with Inferred off (Original Graph) |
 
 **Lakebase graph-index tables** use `_adj_out`, `_adj_in`,
 `_entity_search`, `_entity_search_asserted`, and `_props` suffixes. The entity
 index stores normalized URI and label columns alongside type metadata;
 `_props` has a btree index on `subject`. Both `app_managed` and
 `managed_synced` modes use the same Postgres graph layout per version
-(`_sync` bulk-data table, `__app` writable companion, and the reader-facing
+(`_sync` bulk-data table, `__overrides` writable companion, and the reader-facing
 union view `g_<dom>_v<n>`).  `rebuild_adjacency` reads hops/`_props` from the
 union view and asserted Preview from `_sync`.
 
 **Neo4j** has none of these companion tables. Native Bolt graph traversal and
 search remain unchanged; no adjacency refresh action is available.
 
+> **Initialize / Serve split.** The adjacency and search companions described
+> below are produced by **Serve** (publish or *Refresh serve*), no longer by
+> Initialize, and the *Refresh cache* button was removed from the Initialize page.
+> The notes below describe the shape of the companions and their refresh semantics.
+
 ##### Graph-cache refresh
 
-Beyond the full **Build**, a **Refresh cache** action (builder / admin
+Beyond a full serve, a **Refresh cache** operation (builder / admin
 only) rebuilds `_adj_out`, `_adj_in`, `_entity_search`, and `_props` without
 rematerializing `_data` or touching inferred triples. The entity-search
 snapshot powers Preview when **Inferred** is enabled; asserted-only searches
 fall back to the asserted SPO relation. Adjacency-driven expansion reads its
 payload from `_props`; if that table is missing, it retries against the
 reader-facing SPO relation. Lakehouse rebuild DDL always runs on
-the configured **Build SQL Warehouse**, never on the Lakehouse/RT query
+the configured **Build [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)**, never on the Lakehouse/RT query
 warehouse, because Lakehouse/RT does not support `CREATE OR REPLACE TABLE`.
 The semantics differ by mode:
 
@@ -1118,7 +1203,7 @@ The semantics differ by mode:
 > **Important:** On a Lakehouse domain in `table` materialization mode, the
 > Explorer's entity expansion (which uses adjacency tables) and a raw SPARQL
 > scan of `_graph` can disagree between builds.  Expansion reflects the
-> adjacency snapshot; SPARQL scans `_graph` which always includes `_inferred`.
+> adjacency snapshot; SPARQL scans `_graph` which always includes `_overrides`.
 > A full **Build** is required to ingest source-table changes into `_data` and
 > therefore into the adjacency snapshot.
 
@@ -1128,9 +1213,20 @@ Canonical prose also lives in [`architecture.md` § Lakehouse Unity Catalog obje
 
 ### 2. The Contract
 
-A new engine implements the single `GraphDBBackend` abstraction:
+A new engine subclasses **one of the two hats** over the shared read root
+`GraphBackend`, never `GraphBackend` directly:
 
-#### 2.1 `GraphDBBackend` (core CRUD)
+- **`MaterializedGraphBackend`** — the engine owns a copy of the triples
+  (Lakebase, Delta `table`, Neo4j). It implements the full write / companion /
+  sync surface below. This is the common case.
+- **`VirtualBackend`** — a read-only, no-copy pass-through (Delta `view`). It
+  implements only the read surface and omits the write methods.
+
+`GraphBackend` holds everything a *read* needs (named queries, reasoning SQL
+defaults, capability flags); the hats add (or omit) the write surface. The
+abstract method tables below are split accordingly.
+
+#### 2.1 `GraphBackend` (core CRUD)
 
 These abstract methods **must** be implemented:
 
@@ -1156,12 +1252,12 @@ if your engine does not speak SQL:
 - `paginated_triples` / `paginated_count`
 - `bfs_traversal`
 - `find_seed_subjects` / `find_subjects_by_patterns`
-- `transitive_closure` / `symmetric_expand` / `inverse_expand` / `shortest_path` (default SQL implementations inherited from the `SQLGraphReasoningOps` mixin; the Neo4j backend overrides them, and `inverse_expand` is a logged no-op there)
+- `transitive_closure` / `symmetric_expand` / `inverse_expand` / `shortest_path` (default SQL implementations from the `TraversalMixin`; the Neo4j backend overrides them, and `inverse_expand` is a logged no-op there)
 - `expand_entity_neighbors`
 - `delete_triples` (raises `NotImplementedError` by default)
 - `optimize_table` (no-op by default)
 
-#### 2.2 `GraphDBBackend` (graph-specific methods)
+#### 2.2 `GraphBackend` (graph-specific methods)
 
 **Constructor parameter** — every engine receives `engine_config: Dict[str, Any]`
 (default `{}`) from the factory.  This is a free-form JSON dict set by the
@@ -1189,7 +1285,34 @@ These have sensible **defaults** that you should **override** as needed:
 | `sync_from_remote(uc_path, volume_service)` | No-op | Same, for restore on cold start. |
 | `local_path()` | `None` | Your engine stores data locally. |
 | `remote_archive_path(uc_domain_path)` | `None` | Your engine has a remote archive naming convention. |
-| `get_query_translator(table_name)` | `SWRLSQLTranslator()` | Your engine needs a custom SWRL/rule translator for reasoning. |
+| `get_query_translator(table_name)` | `ShaclFlatSqlBackend()` | Your engine needs a custom rule translator for reasoning. |
+
+#### 2.3 Capability interfaces & the import boundary
+
+The store class (above) is only half the contract. Build, health/quality,
+provisioning and sandbox/simulation logic is **not** called on the store from
+outside — it lives behind four factory-vended capability interfaces so that **no
+module outside `back/core/graphdb/` imports a backend package**
+(`back.core.graphdb.{lakebase,delta,neo4j}.*`). This cloisonnement is enforced
+by `tests/units/architecture/test_backend_import_boundary.py` — it fails CI if
+any caller reaches into a backend package directly.
+
+| Capability | Vended by | What it covers | Implement when |
+|------------|-----------|----------------|----------------|
+| `GraphBuilder` | `GraphDBFactory.get_builder(domain, settings, engine=…)` | Triple materialize / build-pipeline / sync-view naming / engine-specific naming helpers | Your engine participates in Build or needs naming helpers used by callers |
+| `GraphHealthProbe` | `get_health_probe(domain, settings, engine=…)` | Health / quality / object-listing probes (or vends a raw driver handle) | Settings/health pages probe your engine |
+| `GraphProvisioner` | `get_provisioner(domain, settings, engine=…)` | Config validation, schema/instance provisioning, credential helpers | Your engine has provisioning or config-validation surface |
+| `GraphSimulation` | `get_simulation(kind)` | Sandbox write store, `__sim_`/`__smu_`/`__smp_` naming, Explorer union-view lifecycle | Your engine supports simulations |
+
+Each is a small facade that delegates to your backend package's internals. The
+method surface is engine-specific — look at the Delta, Lakebase and Neo4j impls
+(`Builder`, `Provisioner`, `HealthProbe`, …) for the
+shape. A capability the engine does not need simply has no impl and the factory
+accessor returns `None` for that engine.
+
+> **Rule of thumb:** if you are about to write
+> `from back.core.graphdb.<engine> import …` in a file outside `graphdb/`, stop —
+> add (or use) a capability accessor on `GraphDBFactory` instead.
 
 ---
 
@@ -1200,10 +1323,9 @@ These have sensible **defaults** that you should **override** as needed:
 ```
 src/back/core/graphdb/
 ├── __init__.py
-├── GraphDBBackend.py
 ├── GraphDBFactory.py
+├── interfaces/         ← the backend contract (hats + capability ABCs)
 ├── lakebase/           ← existing (Postgres flat-store reference impl)
-├── _starter_kit/       ← copy-paste template (ExampleStore.py)
 └── kuzu/               ← NEW
     ├── __init__.py
     └── KuzuStore.py
@@ -1214,23 +1336,25 @@ in PascalCase.
 
 #### Step 2 — Implement the store class
 
-Create `src/back/core/graphdb/kuzu/KuzuStore.py`.  Copy it from the starter
-kit at `src/back/core/graphdb/_starter_kit/ExampleStore.py` and rename.
-See [Section 5](#5-starter-kit) for details.
+Create `src/back/core/graphdb/kuzu/KuzuStore.py` subclassing the right hat from
+`back.core.graphdb.interfaces` — `MaterializedGraphBackend` if the engine owns a
+copy of the triples, or `VirtualBackend` for a read-only no-copy pass-through
+(then drop the write methods). Implement every abstract method of the chosen
+hat. See [Section 5](#5-implementing-the-interfaces) for the capability contract.
 
 Key decisions:
 
 1. **Query dialect**: If your engine speaks Cypher, set `supports_cypher = True`
    and `query_dialect = "cypher"`. Override the named query methods with native
-   Cypher implementations and ship a matching `SWRLCypherTranslator` (the SQL
+   Cypher implementations and ship a matching `IfThenCypherTranslator` (the SQL
    translator stays the default for SQL engines).
 
 2. **Graph model**: If your engine uses typed node/relationship tables, set
    `supports_graph_model = True` and implement `get_graph_schema()`. If it uses
-   a flat triple table (like the shipped `LakebaseFlatStore`), leave it `False`.
+   a flat triple table (like the shipped `FlatStore`), leave it `False`.
 
-3. **Reasoning translator**: Return the appropriate `SWRL*Translator` from
-   `get_query_translator()`. For SQL engines, the default `SWRLSQLTranslator`
+3. **Reasoning translator**: Return the appropriate rule backend from
+   `get_query_translator()`. For SQL engines, the default `ShaclFlatSqlBackend`
    works.
 
 4. **Sync**: If your engine stores data as local files, implement
@@ -1345,7 +1469,7 @@ Update `docs/development.md` with the new dependency (name, link, license).
 Create `tests/test_kuzu_store.py` following the patterns in
 `tests/test_lakebase_flat_store.py`. At minimum, test:
 
-- Store instantiation (with and without the library installed)
+- Store initialization (with and without the library installed)
 - `create_table` / `drop_table`
 - `insert_triples` / `query_triples` / `count_triples`
 - `table_exists` / `get_status`
@@ -1367,8 +1491,8 @@ The built-in Lakebase Postgres engine is the reference implementation:
 ```
 graphdb/lakebase/
 ├── __init__.py           ← re-exports
-├── LakebaseBase.py       ← GraphDBBackend subclass (connection pool, capabilities)
-├── LakebaseFlatStore.py  ← Flat triple table (subject, predicate, object) on Postgres
+├── Base.py       ← GraphBackend subclass (connection pool, capabilities)
+├── FlatStore.py  ← Flat triple table (subject, predicate, object) on Postgres
 ├── SyncedTableManager.py ← Lakeflow synced-table orchestration (managed_synced mode)
 └── models.py             ← Internal dataclasses
 ```
@@ -1381,51 +1505,69 @@ Lakeflow). A simpler engine can use a single store class and skip
 
 ---
 
-### 5. Starter Kit
+### 5. Implementing the interfaces
 
-A ready-to-use starter kit lives at:
+The backend contract lives in one place — `back.core.graphdb.interfaces` — and
+every engine implements it. There is no copy-paste template; subclass the ABCs
+directly.
 
 ```
-src/back/core/graphdb/_starter_kit/
-├── README.md          ← usage instructions
-├── __init__.py        ← package re-exports (template)
-└── ExampleStore.py    ← full store class with every method stubbed
+src/back/core/graphdb/interfaces/
+├── __init__.py                   ← re-exports the seven contracts
+├── GraphBackend.py               ← shared read root (abstract)
+├── MaterializedGraphBackend.py   ← copy-owning hat (full write/companion/sync)
+├── VirtualBackend.py             ← read-only, no-copy hat
+├── GraphBuilder.py               ← capability ABC
+├── GraphHealthProbe.py           ← capability ABC
+├── GraphProvisioner.py           ← capability ABC
+└── GraphSimulation.py            ← capability ABC
 ```
 
-#### How to use
+#### The store (a hat)
 
-1. **Copy** the `_starter_kit/` directory into a new subpackage:
+Pick one hat and implement its abstract methods:
 
-   ```bash
-   cp -r src/back/core/graphdb/_starter_kit src/back/core/graphdb/kuzu
-   ```
+- `MaterializedGraphBackend` — the engine owns a copy of the triples; carries
+  the write surface (`create_table`, `drop_table`, `insert_triples`) plus
+  companion/sync helpers. This is the common case (Lakebase, Delta `table`,
+  Neo4j).
+- `VirtualBackend` — read-only, no-copy pass-through (Delta `view`). No write
+  surface.
 
-2. **Rename** `ExampleStore.py` to `KuzuStore.py` (matching your engine class).
+Both share the read contract on `GraphBackend` and the capability flags
+(`supports_cypher`, `query_dialect`, `supports_graph_model`, …). The constructor
+receives the free-form `engine_config` dict from **Settings → Back end**; define
+the keys your engine needs (an empty `{}` is fine for engines without config).
 
-3. **Find and replace** these placeholders throughout the copied files:
+#### The capabilities (import boundary)
 
-   | Placeholder | Replace with | Example |
-   |-------------|-------------|---------|
-   | `ExampleStore` | Your class name | `KuzuStore` |
-   | `example_store` | Your module name (snake_case) | `kuzu_store` |
-   | `example` | Your engine identifier (lowercase) | `kuzu` |
-   | `Example` | Your engine display name | `Kuzu` |
-   | `example_library` | The Python package to import | `kuzu` |
+The store class is only half the contract. **No code outside
+`back/core/graphdb/` may import a backend package** — build, health, provision,
+and simulation logic is reached through four factory-vended capability
+interfaces instead, enforced by
+`tests/units/architecture/test_backend_import_boundary.py`.
 
-4. **Fill in** every `TODO` marker with your engine's native API calls.
+For each capability the engine needs, add a small facade subclass and wire it
+into `GraphDBFactory`:
 
-5. **Continue from [Step 3](#step-3--create-the-package-__init__py)** above
-   to register the engine in the factory, global config, and UI.
+| Capability | Factory accessor | Covers |
+|------------|------------------|--------|
+| `GraphBuilder` | `get_builder()` | build / materialize / naming helpers |
+| `GraphHealthProbe` | `get_health_probe()` | health / quality / object-listing probes |
+| `GraphProvisioner` | `get_provisioner()` | config validation / provisioning / credentials |
+| `GraphSimulation` | `get_simulation()` | sandbox store, sim naming, union-view lifecycle |
 
-The `ExampleStore.py` template contains the full method contract with
-detailed docstrings, grouped into sections:
-- Capability flags (`supports_cypher`, `query_dialect`, …)
-- Connection management (`get_connection`, `close`)
-- Schema helpers (`get_node_table`, `get_graph_schema`)
-- Sync to/from UC Volume (`sync_to_remote`, `sync_from_remote`)
-- Reasoning support (`get_query_translator`)
-- Core CRUD (`create_table`, `insert_triples`, `query_triples`, …)
-- Named query overrides (commented stubs for non-SQL engines)
+A capability the engine does not need simply has no impl (the accessor returns
+`None` — e.g. Delta has no provisioner). Each backend folder presents the same
+predictable files for the capabilities it implements (`Builder.py`,
+`HealthProbe.py`, `Simulation.py`, and `Provisioner.py` where applicable); see
+the Delta / Lakebase / Neo4j impls for the shape.
+
+> If you are about to write `from back.core.graphdb.<engine> import …` outside
+> `graphdb/`, stop — add or use a capability accessor instead.
+
+Then **continue from [Step 3](#step-3--create-the-package-__init__py)** above to
+register the engine in the factory, global config, and UI.
 
 ---
 
@@ -1434,10 +1576,12 @@ detailed docstrings, grouped into sections:
 Use this checklist to track your progress:
 
 - [ ] Create `src/back/core/graphdb/<engine>/` package with `__init__.py`
-- [ ] Implement `<EngineName>Store(GraphDBBackend)` with all abstract methods
+- [ ] Implement `<EngineName>Store(MaterializedGraphBackend)` (copy-owning) **or** `(VirtualBackend)` (read-only, no-copy) with all abstract methods
 - [ ] Override named query methods if your engine is non-SQL
 - [ ] Register engine in `GraphDBFactory.create()` + add `_create_<engine>()` method
 - [ ] Add engine name to `GRAPH_BACKENDS` in `GraphDBFactory.py` + map it in the resolvers
+- [ ] Add the capability impls your engine needs (`<Engine>GraphBuilder` / `<Engine>HealthProbe` / `<Engine>Provisioner` / `<Engine>Simulation`) and wire them into `GraphDBFactory.get_builder` / `get_health_probe` / `get_provisioner` / `get_simulation` / `classify_store`
+- [ ] **Keep backend imports inside `graphdb/`** — no `from back.core.graphdb.<engine> import …` outside the package (enforced by `test_backend_import_boundary.py`)
 - [ ] Add `<option>` to `#domainGraphBackend` in `_domain_information.html`
 - [ ] Add optional dependency to `pyproject.toml`
 - [ ] Add tests in `tests/test_<engine>_store.py`
@@ -1450,7 +1594,7 @@ Use this checklist to track your progress:
 ### 7. FAQ
 
 **Q: Can I support both flat and graph models?**
-Yes. Create a base class extending `GraphDBBackend`, then two subclasses
+Yes. Create a base class extending `GraphBackend`, then two subclasses
 (flat and graph). Register the graph variant in the factory and have it
 fall back to flat when the ontology is not available.
 
@@ -1460,7 +1604,7 @@ connected to a remote endpoint.  `sync_to_remote` / `sync_from_remote` may
 be no-ops if data is already remote.  `local_path()` should return `None`.
 
 **Q: What about the reasoning engines?**
-Reasoning engines use `GraphDBBackend.is_cypher_backend(store)` and the
+Reasoning engines use `GraphBackend.is_cypher_backend(store)` and the
 capability flags to decide which translator to use.  If your engine speaks
 Cypher, set the flag and return the appropriate translator from
 `get_query_translator()`.  If SQL, the defaults work.
@@ -1486,7 +1630,7 @@ without ever materializing the full triple set inside the FastAPI process.
 
 #### Write side (app → Lakebase Postgres)
 
-`LakebaseFlatStore` exposes two streaming bulk paths used by the pipeline:
+`FlatStore` exposes two streaming bulk paths used by the pipeline:
 
 - `bulk_insert_iter(table, triple_iter, batch_size=5000)` — per batch:
   `CREATE TEMP TABLE _ob_copy_stage … ON COMMIT DROP`, `COPY FROM STDIN`
@@ -1503,11 +1647,9 @@ delegate to the bulk iterator paths once the payload crosses
 
 #### Pipeline gating
 
-`_BuildPipeline._stream_triples_into_store` and
-`_stream_triples_out_of_store` call `bulk_insert_iter` /
-`bulk_delete_iter` when the store exposes them (Lakebase) and fall back to
-materializing the iterator into a list for backends without a streaming
-write path. `_start_background_archive` is a no-op for SQL-backed engines:
+The Serve targets call `bulk_insert_iter` / `bulk_delete_iter` when the store
+exposes them (Lakebase) and fall back to materializing the iterator into a
+list for backends without a streaming write path. Archiving is a no-op for SQL-backed engines:
 the Delta view + Postgres tables are the system of record, no archive is
 pushed to the Volume.
 
@@ -1533,7 +1675,7 @@ offered: the source is a view and has no Change Data Feed.
 | Object | Owner | Purpose |
 |--------|-------|---------|
 | `g_<dom>_v<n>_sync` | Lakeflow (read-only) | Mirrors the source view via snapshot. |
-| `g_<dom>_v<n>__app`  | App (read/write)     | Reasoning + cohort triples (datatype/lang aware). |
+| `g_<dom>_v<n>__overrides` | App (read/write) | User edits + derived triples (datatype/lang aware). |
 | `g_<dom>_v<n>`       | App DDL (`CREATE OR REPLACE VIEW`) | UNION view readers query (back-compat name). |
 
 The synced side is restricted to `(subject, predicate, object)` — the union
@@ -1564,7 +1706,7 @@ managed-synced tables register under the **same ``catalog.schema`` as the Volume
 
 #### Unity Catalog Explorer — graph triples + synced table
 
-Open **Catalog Explorer** at ``<catalog>.<registry_volume_schema>``: graph triple
+Open **[Catalog Explorer](https://docs.databricks.com/aws/en/catalog-explorer/)** at ``<catalog>.<registry_volume_schema>``: graph triple
 tables, companion, union view, and the UC synced-table registration share that
 schema segment once the store is constructed (see build log
 ``Managed-sync registers UC synced table at …``).
@@ -1573,8 +1715,9 @@ schema segment once the store is constructed (see build log
 
 #### Build pipeline branch
 
-`_BuildPipeline._apply_via_synced_pipeline(full=...)` replaces the row-level
-ingest in synced mode:
+In synced mode the Serve load replaces the row-level ingest
+(historically `_BuildPipeline._apply_via_synced_pipeline`, removed with the
+Lakehouse-only build):
 
 1. Resolve the synced UC FQN as `<catalog>.<schema>.<base>_sync` where
    *catalog* is: ``graph_engine_config.sync_uc_catalog`` if set; otherwise
@@ -1590,7 +1733,7 @@ ingest in synced mode:
    See ``_sync_uc_schema.ensure_uc_schema_for_synced_table_fqn``.
 3. `SyncedTableManager.ensure(...)` -- idempotent
    `WorkspaceClient.database.create_synced_database_table` call.
-4. `LakebaseFlatStore.ensure_synced_companion(name)` — companion table only
+4. `FlatStore.ensure_synced_companion(name)` — companion table only
    (must run before Lakeflow materializes the ``_sync`` table).
 5. `SyncedTableManager.trigger_and_wait(...)` — calls `trigger_refresh`
    (`pipelines.start_update` with ``full_refresh=True``), then waits on the
@@ -1604,7 +1747,7 @@ ingest in synced mode:
    rejects deletion, it registers the replacement under the first available
    ``_b`` / ``_c`` / ``_d`` fallback suffix and returns that actual name to the
    remaining build steps.
-6. `LakebaseFlatStore.ensure_synced_union_view(name)` — union view after the ``_sync`` table
+6. `FlatStore.ensure_synced_union_view(name)` — union view after the ``_sync`` table
    exists in Postgres (``CREATE OR REPLACE VIEW`` references the synced table).
 7. On full rebuild, `TRUNCATE` the companion so reasoning + cohort start
    from a clean slate.
@@ -1619,7 +1762,7 @@ The scheduler mirrors this logic via `_apply_synced_pipeline` in
 
 #### Read paths
 
-`LakebaseFlatStore` separates the resolvers:
+`FlatStore` separates the resolvers:
 
 - `_writable_table_id(name)` -- companion in synced mode, legacy phy in
   app-managed mode (used by `insert_triples`, COPY insert, COPY delete,
@@ -1632,7 +1775,7 @@ The scheduler mirrors this logic via `_apply_synced_pipeline` in
 
 #### Lifecycle
 
-`LakebaseFlatStore.drop_table(name)` cascades in synced mode:
+`FlatStore.drop_table(name)` cascades in synced mode:
 1. `DROP VIEW IF EXISTS` for the union view.
 2. `DROP TABLE IF EXISTS` for the companion.
 3. `SyncedTableManager.delete(uc_name, purge_data=True)` to remove the
@@ -1678,22 +1821,25 @@ companions:
 | `_entity_search` | `(uri, type_uri, label, uri_lc, label_lc)` | Preview (Inferred on) |
 | `_entity_search_asserted` | same | Preview (Inferred off) |
 | `_props` | `(subject, predicate, object)` | Expansion payload for typed subjects |
+| `_asserted_adj_out` / `_asserted_adj_in` | same as `_adj_out` / `_adj_in` | Hops for the Original Graph (no derived triples) |
+| `_asserted_props` | same as `_props` | Expansion payload for the Original Graph |
 
 The companions are snapshots of the reader-facing graph at the moment of the
 rebuild — this is a full snapshot replacement, **not** an incremental refresh.
 Build and **Refresh cache** both trigger the same `rebuild_adjacency` backend
 operation; Refresh cache is a lightweight alternative when the underlying source
 data has not changed and only the indexes need to be brought up to date.
-**Domain → General → Backend → Search cache** skips that rebuild when
+**Context Backend → Search cache** skips that rebuild when
 off; turning the switch back on leaves the domain in `pending_refresh` until
 the next successful rebuild (live SPO until then). `cache=true` on a read
 requires the companions and returns 400 if they are missing.
 
-For Lakehouse (Delta) graphs, four or five companion tables are rebuilt
-concurrently using a `ThreadPoolExecutor(max_workers=min(5, N))` per rebuild
-invocation, where N is the number of companions scheduled. The fifth companion,
-`entity_search_asserted`, is conditional: it is added only when both the
-asserted-SPO table and the companion FQN resolve to non-empty strings. Each
+For Lakehouse (Delta) graphs, up to eight companion tables are rebuilt
+concurrently using a `ThreadPoolExecutor(max_workers=N)` per rebuild
+invocation, where N is the number of companions scheduled (one worker each).
+The asserted companions (`entity_search_asserted`, `asserted_adj_out`,
+`asserted_adj_in`, `asserted_props`) are conditional: they are added only when
+the asserted-SPO table and the companion FQN resolve to non-empty strings. Each
 worker submits its DDL statement through the Databricks SQL connector, which
 maintains a thread-safe connection pool; each worker borrows a separate pooled
 connection so the CTAS statements run on the warehouse in true parallel without
@@ -1721,8 +1867,8 @@ AS SELECT subject, predicate, object FROM <mapping_view>
 ```
 
 The layout co-locates common predicate/subject filters. `OPTIMIZE` compacts
-files and applies Liquid Clustering after builds. App-written inferred triples
-remain in `_inferred`; the `_graph` view combines `_data` and `_inferred`.
+files and applies [Liquid Clustering](https://docs.databricks.com/aws/en/delta/clustering) after builds. App-written triples and
+user corrections remain in `_overrides`; the `_graph` view applies them over `_data`.
 
 In `view` materialization mode, `_data` remains a pass-through view. This avoids
 copying source data but makes raw SPO queries re-run mapping SQL. The
@@ -1732,7 +1878,7 @@ mode.
 Implementation:
 
 - `src/back/core/graphdb/delta/materialize.py`
-- `src/back/core/graphdb/delta/DeltaFlatStore.py`
+- `src/back/core/graphdb/delta/MaterializedStore.py`
 
 #### 3. Entity Preview index
 
@@ -1748,9 +1894,8 @@ Preview filters directly on `type_uri`, `uri_lc`, and `label_lc`, then probes
 with `LIMIT 501` (no warehouse `ORDER BY`). The extra row indicates that the
 displayed 500-result list was capped without running a separate count query.
 Rows are sorted by type then label in the app. Explorer Search defaults to
-**Contains** (like the backend), which also serves programmatic local-name
-lookup; **Starts with** remains available and is the better choice for
-selective indexed lookups.
+**Starts with**; **Contains** remains available, including programmatic
+local-name lookup.
 
 ##### Lakehouse layout
 
@@ -1775,13 +1920,56 @@ GIN accelerates `contains` (`LIKE '%value%'`) when the planner selects it.
 
 The optimized union table is used when Explorer **Inferred** is enabled.
 When Inferred is off, Preview uses `_entity_search_asserted`, rebuilt from
-`_data` (Lakehouse) or `_sync` (Lakebase). A missing companion falls back to
+the asserted view (`_asserted`, or `_data` / `_sync` before it exists). Explorer
+hops and the expansion payload use `_asserted_adj_*` and `_asserted_props`
+for the same reason: the Original Graph never reads the certified companions. A missing companion falls back to
 the asserted SPO relation; unrelated SQL errors are not swallowed.
+
+##### Class-name matches (#332, #334)
+
+When the Explorer search term (field **any**) equals the local name,
+`rdfs:label` or a synonym (`alternate_labels`, exported as `skos:altLabel`) of
+ontology classes, Preview also returns the instances of those
+classes, so `Study` / `Clinical Study` finds `ABC-301` even though its label
+and URI never mention the class. `ClassTermMatcher` resolves the term against
+the session ontology (`domain.get_classes()`): whole-term equality, ignoring
+case, Unicode composition, spaces, `_` and `-`; never substring or fuzzy
+matching, never subclass expansion. Every matching class contributes.
+
+The existing label/URI lookup runs unchanged. A second, independent lookup
+fetches the matched classes' instances (`type_uri IN (...) LIMIT 501` on the
+index; one typed seed query per class on the SPO fallback and Neo4j). The
+two are merged by `merge_class_preview_rows` into the bounded **501-row
+probe** (an entity found by both lookups is kept once, as a label/URI hit):
+
+- label/URI lookup **complete** (fewer than 501 rows): every label/URI row is
+  kept and class instances fill the remaining capacity
+  (e.g. 300 label/URI rows + 201 class rows);
+- label/URI lookup **truncated** (501 rows): class instances keep up to 250
+  rows and label/URI hits the rest (at least 251); slots one side cannot fill
+  go to the other.
+
+The probe is returned in retention-priority order — one class row first,
+then the label/URI rows, then the remaining class rows — and is not
+re-sorted. `GraphFilter.preview` keeps the first 500 rows of that order and
+only then sorts them for display, so the **final 500-row preview** always
+keeps at least one class match when the probe holds one. When the probe is
+full, the dropped 501st row is a class row if the probe holds two or more,
+otherwise a label/URI row. A full 251/250 probe therefore shows 251
+label/URI rows and 249 class rows; a 300/201 probe shows all 300 label/URI
+rows and 200 class rows. `capped` (more than 500 rows found) and `total`
+(probe size, at most 501) keep their meaning; which rows enter the probe is
+still decided by un-ordered `LIMIT` queries.
+
+Searches that match no class, `field="id"` lookups (URI jump) and type-only
+searches issue exactly the previous queries. With an Entity filter, class
+expansion only applies when the filter is one of the matched classes.
 
 Implementation:
 
 - `src/back/core/graphdb/entity_search.py`
-- `GraphDBBackend.find_preview_seeds`
+- `GraphBackend.find_preview_seeds`
+- `src/back/objects/digitaltwin/explorer/ClassTermMatcher.py`
 
 #### 4. Query-shape and round-trip reductions
 
@@ -1804,10 +1992,10 @@ Several smaller optimizations avoid unnecessary warehouse work:
 
 Implementations:
 
-- `GraphDBBackend.get_entity_metadata`
-- `DeltaFlatStore.table_exists`
-- `LakebaseFlatStore.table_exists`
-- `LakebaseFlatStore.find_subjects_by_patterns`
+- `GraphBackend.get_entity_metadata`
+- `MaterializedStore.table_exists`
+- `FlatStore.table_exists`
+- `FlatStore.find_subjects_by_patterns`
 
 #### 5. Bidirectional adjacency
 
@@ -1915,9 +2103,9 @@ in-process fallback.
 
 Implementation:
 
-- `GraphDBBackend.get_aggregate_stats`
-- `DeltaFlatStore._distinct_count_expr`
-- `GraphDBBackend.query_triples_for_analysis`
+- `GraphBackend.get_aggregate_stats`
+- `MaterializedStore._distinct_count_expr`
+- `GraphBackend.query_triples_for_analysis`
 
 #### 9. Snapshot rebuild and statistics
 
@@ -1929,7 +2117,7 @@ All four companions share one refresh clock:
 - cohort writes that change graph edges/properties.
 
 Graph Cache Refresh can also run as a standalone Scheduler task for a selected
-domain and version. It invokes the same full companion-index rebuild as the
+published context (scheduled tasks always target the PUBLISHED version). It invokes the same full companion-index rebuild as the
 interactive **Refresh cache** action. The task is available for Lakehouse and
 Lakebase graphs; Neo4j does not use these companions.
 
@@ -1952,7 +2140,12 @@ Freshness differs by mode:
 
 Post-write maintenance also preserves read performance:
 
-- Delta applies best-effort `OPTIMIZE` to the inferred and graph-index tables.
+- Delta applies best-effort `OPTIMIZE` to the graph-index tables, and to the
+  overrides table after a reasoning Materialize of at least
+  `OVERRIDES_OPTIMIZE_MIN_TRIPLES` (10 000) rows; smaller inserts skip it.
+- Delta writes ensure the overrides table and the `_graph` / `_asserted` views
+  once per process and table (`MaterializedStore._companion_writes`); a failed
+  write forgets the table so the next write ensures them again.
 - Lakebase runs `VACUUM ANALYZE` on app-managed bulk data and writable
   companions (only the writable companion in managed-synced mode).
 - Large Lakebase mutations use `COPY FROM STDIN` staging plus set-based
@@ -1962,15 +2155,15 @@ Post-write maintenance also preserves read performance:
 #### 10. GraphQL and MCP find read the same companions
 
 `query_graphql`'s typed list resolver (`SchemaMetadata._query_subjects` →
-`GraphDBBackend.find_subjects_by_type`) and its nested-field triple loader
-(`SchemaMetadata._load_triples` → `GraphDBBackend.get_triples_for_subjects`)
+`GraphBackend.find_subjects_by_type`) and its nested-field triple loader
+(`SchemaMetadata._load_triples` → `GraphBackend.get_triples_for_subjects`)
 read `_entity_search` and `_props` when ready, instead of the reader-facing
 SPO relation. `search` on the GraphQL list resolver then matches only
 `rdfs:label`/URI (`_entity_search`'s `label_lc`/`uri_lc`) — the same fields
 Explorer Preview searches — rather than every literal predicate.
 
 MCP's `describe_entity` and the shared `/triples/find` route
-(`DigitalTwin.find_triples_bfs` → `GraphDBBackend.bfs_traversal`) seed from
+(`DigitalTwin.find_triples_bfs` → `GraphBackend.bfs_traversal`) seed from
 `_entity_search` and walk `_adj_out`/`_adj_in` instead of a `WITH RECURSIVE`
 scan of the SPO relation, when both companions are ready. Hop endpoints then
 require both sides of an edge to have an `rdf:type` assertion, matching
@@ -1998,7 +2191,7 @@ Implementation:
   `entity_search_seed_sql`, `_entity_search_text_clause`,
   `is_missing_relation_error`.
 - `back/core/graphdb/adjacency.py`: `seeded_bfs_sql`.
-- `back/core/graphdb/GraphDBBackend.py`: `find_subjects_by_type`,
+- `back/core/graphdb/GraphBackend.py`: `find_subjects_by_type`,
   `get_triples_for_subjects`, `bfs_traversal`.
 
 #### 11. Query bounds and cancellation
@@ -2028,7 +2221,7 @@ Build and graph reads can use different warehouses:
 - Build and graph-index DDL always use the Build SQL Warehouse over Thrift.
 - Interactive reads may use a dedicated Lakehouse/RT query warehouse.
 
-Inside Databricks Apps, RT reads use the Statement Execution API with
+Inside [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), RT reads use the Statement Execution API with
 `JSON_ARRAY` and `INLINE` results. This avoids Kernel CloudFetch downloads from
 external object storage, which are unavailable from the App runtime. Internal
 chunk links are followed only on the workspace host; external links and
@@ -2061,8 +2254,8 @@ are passed as parameters, and result limits are pushed into Cypher.
 
 Implementation:
 
-- `src/back/core/graphdb/neo4j/Neo4jWriteOps.py`
-- `src/back/core/graphdb/neo4j/Neo4jReadOps.py`
+- `src/back/core/graphdb/neo4j/WriteOps.py`
+- `src/back/core/graphdb/neo4j/ReadOps.py`
 
 #### 14. Connection and transfer efficiency
 
@@ -2201,7 +2394,7 @@ existing `materialize.drop_relation` guard. The Bloom filter warning on
 `entity_search` is a warehouse-tier limitation and does not affect search
 correctness.
 
-Implementation: `src/back/core/graphdb/delta/DeltaFlatStore.py`
+Implementation: `src/back/core/graphdb/delta/MaterializedStore.py`
 (`rebuild_adjacency`, `_rebuild_adjacency_table`, `_rebuild_props_table`,
 `_rebuild_entity_search_table`).
 

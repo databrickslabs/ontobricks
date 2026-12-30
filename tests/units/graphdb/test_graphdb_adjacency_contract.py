@@ -1,4 +1,4 @@
-"""Contract tests for GraphDBBackend adjacency defaults and SPO fallback."""
+"""Contract tests for GraphBackend adjacency defaults and SPO fallback."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from back.core.graphdb.GraphDBBackend import GraphDBBackend
+from back.core.graphdb.interfaces.MaterializedGraphBackend import MaterializedGraphBackend
 from back.core.graphdb.constants import RDF_TYPE
 from back.core.graphdb.props import (
     known_missing_props,
@@ -20,7 +20,7 @@ def setup_function() -> None:
     reset_missing_props_cache()
 
 
-class FakeStore(GraphDBBackend):
+class FakeStore(MaterializedGraphBackend):
     supports_adjacency = True
     supports_entity_search = True
 
@@ -243,13 +243,14 @@ def test_bfs_falls_back_to_spo_when_existence_probe_raises(flavor):
     store.table_exists = boom  # type: ignore[method-assign]
     store.bfs_traversal("g", " WHERE 1=1", 1, search="ada")
     assert len(store.queries) == 1
-    assert "WITH RECURSIVE" in store.queries[0]
+    assert "WITH RECURSIVE" not in store.queries[0]
+    assert "FROM g WHERE 1=1" in store.queries[0]
     assert "g_entity_search" not in store.queries[0]
     assert "g_adj_out" not in store.queries[0]
 
 
-class MinimalStore(GraphDBBackend):
-    """Bare concrete subclass to exercise GraphDBBackend defaults."""
+class MinimalStore(MaterializedGraphBackend):
+    """Bare concrete subclass to exercise GraphBackend defaults."""
 
     def create_table(self, table_name: str) -> None:
         pass
@@ -467,7 +468,9 @@ def test_get_triples_page_for_subjects_ignores_placeholder_row():
 def test_get_triples_page_for_subjects_empty_subjects_short_circuits():
     store = FakeStore()
     store.supports_props = True
-    with patch("back.core.graphdb.GraphDBBackend.props_page_sql") as sql_builder:
+    with patch(
+        "back.core.graphdb.interfaces.EntityQueryMixin.props_page_sql"
+    ) as sql_builder:
         got = store.get_triples_page_for_subjects("g", [], limit=10, offset=0)
     assert got == {"rows": [], "total": 0}
     sql_builder.assert_not_called()
@@ -494,7 +497,8 @@ def test_bfs_traversal_falls_back_when_adjacency_not_ready():
     store._search_ready = True
     store.bfs_traversal("g", " WHERE subject = 'x'", depth=2)
     assert len(store.queries) == 1
-    assert "WITH RECURSIVE" in store.queries[0]
+    assert "WITH RECURSIVE" not in store.queries[0]
+    assert "FROM g WHERE subject = 'x'" in store.queries[0]
     assert "g_entity_search" not in store.queries[0]
 
 
@@ -504,7 +508,8 @@ def test_bfs_traversal_falls_back_when_entity_search_not_ready():
     store._search_ready = False
     store.bfs_traversal("g", " WHERE subject = 'x'", depth=2)
     assert len(store.queries) == 1
-    assert "WITH RECURSIVE" in store.queries[0]
+    assert "WITH RECURSIVE" not in store.queries[0]
+    assert "FROM g WHERE subject = 'x'" in store.queries[0]
 
 
 def test_bfs_traversal_falls_back_on_missing_table_error():
@@ -523,4 +528,5 @@ def test_bfs_traversal_falls_back_on_missing_table_error():
     assert rows == [{"entity": "http://seed", "min_lvl": 0}]
     assert execute.call_count == 2
     assert "g_entity_search" in execute.call_args_list[0].args[0]
-    assert "WITH RECURSIVE" in execute.call_args_list[1].args[0]
+    assert "WITH RECURSIVE" not in execute.call_args_list[1].args[0]
+    assert "FROM g WHERE subject = 'x'" in execute.call_args_list[1].args[0]

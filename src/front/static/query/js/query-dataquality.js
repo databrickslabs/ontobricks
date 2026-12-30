@@ -8,6 +8,7 @@ window.DQExecModule = {
     _templateUiBound: false,
     _shapesCache: null,
     _shapesLoaded: false,
+    _tree: null,
 
     CATEGORIES: [
         'completeness', 'cardinality', 'uniqueness',
@@ -17,7 +18,13 @@ window.DQExecModule = {
     init() {
         this._updateTripleStoreLabel();
         this._bindTemplateUiOnce();
+        this._ensureTree();
         this._loadShapes();
+    },
+
+    _ensureTree() {
+        const root = document.getElementById('dqPhaseTree');
+        if (!this._tree && root && window.PhaseTree) this._tree = new PhaseTree(root);
     },
 
     _bindTemplateUiOnce() {
@@ -44,19 +51,10 @@ window.DQExecModule = {
                 this.runAllChecks();
                 return;
             }
-            if (act === 'toggle-all-dims') {
-                e.preventDefault();
-                this.toggleAllDimensions(t.getAttribute('data-dq-checked') === '1');
-                return;
-            }
             if (act === 'hide-query-viewer') {
                 e.preventDefault();
                 this.hideQueryViewer();
             }
-        });
-
-        root.querySelectorAll('input[data-dimension]').forEach((cb) => {
-            cb.addEventListener('change', () => this._syncTile(cb));
         });
     },
 
@@ -69,9 +67,9 @@ window.DQExecModule = {
             const resp = await fetch('/ontology/dataquality/list', { credentials: 'same-origin' });
             const data = await resp.json();
             if (!data.success) return;
-            // SWRL rules, decision tables and aggregate rules run alongside the
-            // shapes, so they get a checkbox of their own or picking a few
-            // rules would still run every one of them.
+            // Simple (IF-THEN) rules run alongside the shapes, so they get a
+            // checkbox of their own or picking a few rules would still run
+            // every one of them.
             this._shapesCache = [...(data.shapes || []), ...(data.rules || [])];
             this._renderShapeCheckboxes();
         } catch (e) {
@@ -80,132 +78,44 @@ window.DQExecModule = {
     },
 
     _renderShapeCheckboxes() {
+        if (!this._tree) return;
         const shapes = this._shapesCache || [];
         this.CATEGORIES.forEach(cat => {
-            const container = document.querySelector(`[data-dq-rulelist="${cat}"]`);
-            const toggleBtn = document.querySelector(`[data-dq-expand="${cat}"]`);
-            if (!container) return;
-            const catShapes = shapes.filter(s => s.category === cat && s.enabled !== false);
-            if (!catShapes.length) return;
-
-            if (toggleBtn) {
-                const countSpan = toggleBtn.querySelector('.dq-rules-count');
-                if (countSpan) countSpan.textContent = `${catShapes.length} rule${catShapes.length !== 1 ? 's' : ''}`;
-                toggleBtn.classList.remove('d-none');
-            }
-
-            container.innerHTML = catShapes.map((s, i) => `
-                <div class="dq-rule-item">
-                    <input type="checkbox" class="form-check-input dq-rule-cb"
-                           id="dqRule_${cat}_${i}"
-                           data-dq-rule-id="${this._escAttr(s.id)}"
-                           data-dq-rule-dim="${cat}"
-                           checked>
-                    <label class="form-check-label small" for="dqRule_${cat}_${i}"
-                           title="${this._escAttr(s.id)}">
-                        ${this._escHtml(s.label || s.id)}
-                    </label>
-                    ${this._familyBadge(s.family)}
-                </div>
-            `).join('');
-
-            container.querySelectorAll('.dq-rule-cb').forEach(cb => {
-                cb.addEventListener('change', () => this._onRuleCheckChange(cat));
-            });
+            const items = shapes
+                .filter(s => s.category === cat && s.enabled !== false)
+                .map(s => ({
+                    value: s.id,
+                    label: s.label || s.id,
+                    title: s.id,
+                    badge: this._familyBadge(s.family),
+                }));
+            this._tree.renderRules(cat, items);
         });
     },
 
     // A dimension mixes SHACL shapes with rules authored elsewhere, so the
     // ones that are not shapes say where they come from.
     RULE_FAMILIES: {
-        swrl: { label: 'SWRL', title: 'SWRL rule, defined in Ontology → Rules' },
-        dt: { label: 'Decision table', title: 'Decision table, defined in Business Rules' },
-        agg: { label: 'Aggregate', title: 'Aggregate rule, defined in Business Rules' },
+        if_then: { label: 'Simple', title: 'Simple (IF/THEN) rule, defined in Ontology → Rules' },
     },
 
     _familyBadge(family) {
         const meta = this.RULE_FAMILIES[family];
-        if (!meta) return '';
-        return `<span class="badge bg-secondary bg-opacity-25 text-body-secondary fw-normal dq-rule-family"
-                      title="${this._escAttr(meta.title)}">${this._escHtml(meta.label)}</span>`;
-    },
-
-    _toggleRuleList(dim) {
-        const container = document.querySelector(`[data-dq-rulelist="${dim}"]`);
-        const btn = document.querySelector(`[data-dq-expand="${dim}"]`);
-        if (!container) return;
-        const isHidden = container.classList.contains('d-none');
-        container.classList.toggle('d-none', !isHidden);
-        if (btn) {
-            const icon = btn.querySelector('.dq-expand-chevron');
-            if (icon) icon.classList.toggle('dq-chevron-open', isHidden);
-        }
-    },
-
-    _onRuleCheckChange(dim) {
-        const dimCb = document.querySelector(`input[data-dimension="${dim}"]`);
-        const container = document.querySelector(`[data-dq-rulelist="${dim}"]`);
-        if (!dimCb || !container) return;
-        const ruleCbs = [...container.querySelectorAll('.dq-rule-cb')];
-        if (!ruleCbs.length) return;
-        const checkedCount = ruleCbs.filter(cb => cb.checked).length;
-        if (checkedCount === ruleCbs.length) {
-            dimCb.checked = true;
-            dimCb.indeterminate = false;
-        } else if (checkedCount === 0) {
-            dimCb.checked = false;
-            dimCb.indeterminate = false;
-        } else {
-            dimCb.checked = false;
-            dimCb.indeterminate = true;
-        }
-        const tile = dimCb.closest('.reasoning-tile');
-        if (tile) tile.classList.toggle('active', dimCb.checked || dimCb.indeterminate);
-    },
-
-    _syncTile(checkbox) {
-        const tile = checkbox.closest('.reasoning-tile');
-        if (tile) tile.classList.toggle('active', checkbox.checked);
-        const dim = checkbox.dataset.dimension;
-        if (!dim) return;
-        checkbox.indeterminate = false;
-        const container = document.querySelector(`[data-dq-rulelist="${dim}"]`);
-        if (container) {
-            container.querySelectorAll('.dq-rule-cb').forEach(cb => {
-                cb.checked = checkbox.checked;
-            });
-        }
-    },
-
-    toggleAllDimensions(checked) {
-        document.querySelectorAll('#dqDimCompleteness, #dqDimCardinality, #dqDimUniqueness, #dqDimConsistency, #dqDimConformance, #dqDimStructural')
-            .forEach(el => {
-                el.checked = checked;
-                el.indeterminate = false;
-                this._syncTile(el);
-            });
+        if (!meta) return null;
+        return { text: meta.label, cls: 'text-bg-secondary bg-opacity-25 text-body-secondary fw-normal', title: meta.title };
     },
 
     _getSelectedDimensions() {
-        const dims = [];
-        document.querySelectorAll('[data-dimension]').forEach(el => {
-            if (el.checked || el.indeterminate) dims.push(el.dataset.dimension);
-        });
-        return dims;
+        const phases = this._tree ? this._tree.phases() : {};
+        return Object.keys(phases).filter(key => phases[key]);
     },
 
     _getSelectedShapeIds() {
-        const ids = [];
-        document.querySelectorAll('.dq-rule-cb:checked').forEach(cb => {
-            if (cb.dataset.dqRuleId) ids.push(cb.dataset.dqRuleId);
-        });
-        return ids;
+        return this._tree ? this._tree.checkedValues() : [];
     },
 
     _setDimensionsDisabled(disabled) {
-        document.querySelectorAll('[data-dimension]').forEach(el => { el.disabled = disabled; });
-        document.querySelectorAll('.dq-rule-cb').forEach(el => { el.disabled = disabled; });
-        document.querySelectorAll('.dq-rules-toggle').forEach(el => { el.disabled = disabled; });
+        if (this._tree) this._tree.setBusy(disabled);
     },
 
     _updateTripleStoreLabel() {
@@ -233,9 +143,8 @@ window.DQExecModule = {
         const shapeIds = this._getSelectedShapeIds();
         const dimensions = this._getSelectedDimensions();
 
-        // A dimension with no shape of its own may still carry SWRL rules,
-        // decision tables or aggregate rules, so either selection can stand
-        // alone.
+        // A dimension with no shape of its own may still carry IF-THEN rules,
+        // so either selection can stand alone.
         if (!shapeIds.length && !dimensions.length) {
             showNotification('Select at least one rule or dimension to run.', 'warning');
             return;
@@ -392,7 +301,25 @@ window.DQExecModule = {
             if (!firstWithResults) firstWithResults = collapseEl;
 
             const rows = catResults.map(r => this._renderResultRow(r)).join('');
-            container.innerHTML = `<table class="table table-borderless table-sm align-middle mb-0 dq-results-table"><tbody>${rows}</tbody></table>`;
+            container.innerHTML = `
+                <div class="ob-filter-bar" role="search" aria-label="Filter ${cat} checks">
+                    <div class="ob-filter-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="search" class="form-control form-control-sm"
+                               placeholder="Filter checks" aria-label="Filter ${cat} checks by name or message"
+                               data-ob-filter="#dqResultsTable-${cat}" data-ob-count="#dqResultsCount-${cat}" data-ob-noun="check">
+                    </div>
+                    <span class="ob-runs-count ms-auto" id="dqResultsCount-${cat}" aria-live="polite"></span>
+                </div>
+                <div class="table-responsive" id="dqResultsTable-${cat}">
+                    <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap dq-results-table" data-ob-sortable>
+                        <thead><tr>
+                            <th>Pass rate</th><th>Status</th><th>Check</th><th>Message</th>
+                            <th data-no-sort><span class="visually-hidden">Actions</span></th>
+                        </tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
             if (scoreEl) scoreEl.innerHTML = this._categoryScoreBadge(catResults);
         });
 
@@ -407,10 +334,13 @@ window.DQExecModule = {
     },
 
     _renderResultRow(r) {
-        const icon = r.status === 'success' ? 'bi-check-circle-fill text-success'
-            : r.status === 'error' ? 'bi-x-circle-fill text-danger'
-            : r.status === 'warning' ? 'bi-exclamation-circle-fill text-warning'
-            : 'bi-info-circle-fill text-info';
+        const statusCell = r.status === 'success'
+            ? '<span class="ob-run-status is-success"><i class="bi bi-check-circle-fill"></i>Passed</span>'
+            : r.status === 'error'
+                ? '<span class="ob-run-status is-failed"><i class="bi bi-x-circle-fill"></i>Failed</span>'
+                : r.status === 'warning'
+                    ? '<span class="ob-run-status"><i class="bi bi-exclamation-circle-fill text-warning"></i>Warning</span>'
+                    : '<span class="ob-run-status is-pending"><i class="bi bi-info-circle-fill"></i>Skipped</span>';
         const violCount = (r.violations && r.violations.length) || 0;
         const shapeId = r.shape_id || '';
         const sidEnc = encodeURIComponent(shapeId || '');
@@ -434,9 +364,9 @@ window.DQExecModule = {
 
         return `<tr class="dq-row-${r.status}" data-shape-id="${shapeId}">
             <td class="dq-col-pct ${pctClass}" title="${pctTitle}">${pctDisplay}</td>
-            <td class="dq-col-status"><i class="bi ${icon}"></i></td>
-            <td class="dq-col-name small fw-medium">${this._escHtml(r.name || 'Check')}</td>
-            <td class="dq-col-msg text-muted small" title="${this._escAttr(r.message || '')}">${this._escHtml(r.message || '')}</td>
+            <td class="dq-col-status">${statusCell}</td>
+            <td class="dq-col-name fw-medium">${this._escHtml(r.name || 'Check')}</td>
+            <td class="dq-col-msg text-muted" title="${this._escAttr(r.message || '')}">${this._escHtml(r.message || '')}</td>
             <td class="dq-col-actions text-end text-nowrap">${sqlBtn} ${violBtn}</td>
         </tr>`;
     },
@@ -456,8 +386,6 @@ window.DQExecModule = {
         const r = this.results.find(r => r.shape_id === shapeId);
         if (!r || !r.violations || !r.violations.length) return;
 
-        const header = document.getElementById('dqExecViolationsHeader');
-        const body = document.getElementById('dqExecViolationsBody');
         document.getElementById('dqExecViolationsTitle').innerHTML =
             `<i class="bi bi-exclamation-triangle me-2"></i>${this._escHtml(r.name || 'Violations')}`;
         let countText = `${r.violations.length} violation${r.violations.length !== 1 ? 's' : ''}`;
@@ -475,16 +403,25 @@ window.DQExecModule = {
         const cols = Array.isArray(sample) ? sample.map((_, i) => `col_${i}`) : Object.keys(sample);
         const subjectCol = ['s', 'focus_node', 'subject'].find(k => cols.includes(k)) || cols[0];
 
-        header.innerHTML = cols.map(c => `<th>${this._escHtml(c)}</th>`).join('')
-            + '<th class="text-center dq-violations-actions-col"></th>';
+        // A fresh table per open: the columns change with the check, and the
+        // shared sort helper enhances a sortable table header only once.
+        const table = document.createElement('table');
+        table.className = 'table table-hover align-middle ob-runs-table';
+        table.setAttribute('data-ob-sortable', '');
+        table.innerHTML = '<thead class="sticky-top bg-white"><tr>'
+            + cols.map(c => `<th>${this._escHtml(c)}</th>`).join('')
+            + '<th class="text-center dq-violations-actions-col" data-no-sort></th>'
+            + '</tr></thead><tbody></tbody>';
+        const body = table.tBodies[0];
+        const search = document.getElementById('dqExecViolationsSearch');
+        if (search) search.value = '';
 
-        body.innerHTML = '';
         r.violations.forEach(row => {
             const vals = Array.isArray(row) ? row : cols.map(c => row[c] ?? '');
             const subjectVal = Array.isArray(row) ? vals[0] : (row[subjectCol] || '');
             const tr = document.createElement('tr');
-            tr.innerHTML = vals.map(v => `<td class="small">${this._escHtml(String(v))}</td>`).join('')
-                + '<td class="small text-center">'
+            tr.innerHTML = vals.map(v => `<td class="ob-cell-truncate" title="${this._escAttr(String(v))}">${this._escHtml(String(v))}</td>`).join('')
+                + '<td class="text-center">'
                 + '<a href="#" class="text-primary dq-kg-link" title="Search in Graph Viewer">'
                 + '<i class="bi bi-diagram-3"></i></a></td>';
             tr.querySelector('.dq-kg-link').addEventListener('click', (e) => {
@@ -494,6 +431,7 @@ window.DQExecModule = {
             });
             body.appendChild(tr);
         });
+        document.getElementById('dqExecViolationsTable').replaceChildren(table);
 
         new bootstrap.Modal(document.getElementById('dqExecViolationsModal')).show();
     },

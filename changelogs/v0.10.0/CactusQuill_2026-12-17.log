@@ -1,0 +1,215 @@
+================================================================================
+## Source-grounded attributes for ontology Generate (issue #173, part c)
+================================================================================
+
+Context: Issue #173 tracks Generate failing on large schemas. Parts (a) #206
+(Stage-3 output paging) and (b) #355 (bounded Stage-1 detection) landed in
+0.10.0, but attribute completion still inferred datatype properties from the
+entity catalog (id, label, description) only — it never saw table columns. For
+a 360-column table the attributes were invented from a description, and nothing
+checked that every source column was covered (maintainer re-check, comment
+7809111116). This implements part (c): source-grounded attributes with a
+platform-owned completeness guarantee.
+
+Changes:
+
+1. src/back/objects/ontology/generate/GenerateDraft.py
+   GenerateEntity gains `source_columns: [{table, column, type, comment}]`
+   (platform-resolved ground truth, serialized + self-healing on deserialize)
+   and a `source_column_names()` helper. `new_candidate` accepts it.
+
+2. src/agents/agent_owl_generator/schemas.py
+   Detection answer gains optional `source_tables` / `column_prefixes` per
+   candidate (bounded — never a column list); `parse_detection_page` returns
+   them as `source_hints`. New `parse_grounded_attributes_payload` +
+   `build_grounded_attributes_response_format` for one column-chunk answer
+   (`attributes` with `source_column`, `skipped_columns`; no domain/has_more —
+   the platform injects the entity id and drives the chunks).
+
+3. src/agents/agent_owl_generator/staged.py
+   `detect_entities` resolves `source_hints` against the selected metadata into
+   `GenerateEntity.source_columns` (`_resolve_source_columns`, prefix-filtered
+   for wide tables). `infer_attributes` now maps grounded entities per entity
+   in bounded column chunks (`_run_grounded_attributes`, default 40 columns,
+   `options["attribute_column_chunk_size"]`), injects the entity id as domain,
+   and enforces full coverage per chunk (`_grounded_coverage_error`: every
+   column mapped or explicitly skipped, never both/neither, no out-of-slice
+   reference) plus a grounding invariant (no attribute on a grounded entity
+   without a valid source column). Reject-only throughout; one smaller-page
+   retry on truncation. Entities without source columns (anchors, document-
+   only/manual candidates) keep the paged description-inferred path, restricted
+   to their own ids. The attributes result carries a `coverage` summary.
+
+4. src/agents/agent_owl_generator/prompts.py
+   Detection system prompt states the source-grounding contract; new
+   `build_grounded_attributes_system_prompt` / `_user_prompt` (one entity + its
+   column slice + accepted labels). `_entity_catalog` / `build_attributes_user_prompt`
+   accept an entity subset for the ungrounded fallback.
+
+5. tests/units/agents/test_owl_generator_source_grounded.py
+   New suite: source-column resolution (tables, prefixes, doc-only, unknown
+   table, serialization), grounded attribute mapping/chunking/coverage,
+   reject-only failure modes, truncation retry, multi-entity, ungrounded
+   fallback and the grounding invariant.
+
+6. tests/units/agents/test_owl_generator_schemas.py
+   Detection item-schema contract test updated for the optional source hints.
+
+7. tests/eval/large_schema_stress.py + tests/eval/test_large_schema_stress.py
+   FakeEndpoint emits source_tables/column_prefixes and answers grounded
+   chunks with full coverage; the report adds grounded-candidate and coverage
+   metrics (also logged to MLflow). New acceptance tests: every table shape
+   covers every source column; doc-only stays description-inferred.
+
+8. tests/eval/staged_contract.py + tests/eval/datasets/agent_owl_generator/baseline.jsonl
+   New deterministic checks `source_columns_from_detection` and
+   `grounded_attributes`; +12 staged eval rows (happy + adversarial for each
+   reject-only failure mode).
+
+Modified files:
+- src/back/objects/ontology/generate/GenerateDraft.py
+- src/agents/agent_owl_generator/schemas.py
+- src/agents/agent_owl_generator/staged.py
+- src/agents/agent_owl_generator/prompts.py
+- tests/units/agents/test_owl_generator_source_grounded.py
+- tests/units/agents/test_owl_generator_schemas.py
+- tests/eval/large_schema_stress.py
+- tests/eval/test_large_schema_stress.py
+- tests/eval/staged_contract.py
+- tests/eval/datasets/agent_owl_generator/baseline.jsonl
+
+Tests:
+- pytest tests/units/agents/test_owl_generator_source_grounded.py → 22 passed
+- pytest tests/units/ontology/test_generate_draft.py → 107 passed
+- pytest tests/eval/test_large_schema_stress.py → 21 passed
+- pytest tests/eval/test_staged_contract.py → 18 passed
+- large_schema_stress.py --fake → 5/5 shapes PASS, 0 truncated calls,
+  coverage complete (wide_table_450: 449 mapped + 1 skipped = 450)
+- staged contract aggregate 1.000 (threshold 0.95); 12/12 new rows 1.000
+- API/workflow/frontend consumers (generate routes, generate workflow,
+  wizard staged, draft update queue) → 172 passed; contract → 24 passed;
+  test_routes.py (minus the workspace readiness probe) → 89 passed.
+- Full `-m "not scenario"` sweep blocks in this offline environment on
+  workspace-connectivity readiness probes / Playwright e2e (pre-existing,
+  unrelated to this change); the owl-generator/draft/workflow/API/eval/contract
+  blast radius above is green.
+
+Note: a live Foundation Model stress run + MLflow eval is still pending (the
+author has no endpoint); the offline --fake stress and deterministic contract
+eval pass. The detection-answer change (source_tables / column_prefixes) is a
+design decision flagged for maintainer input on PR #363 — (c) was approved as
+a draft-contract change, and populating source_columns required a mechanism the
+discussion did not specify.
+
+================================================================================
+## Review-step per-entity attribute selector (issue #173 c, bullet 4)
+================================================================================
+
+Context: the proposal's part (c) includes an optional review-step selector so
+users can drop noise columns on a 400-column table before any LLM call. This
+adds it: a per-entity column filter persisted as excluded_source_columns,
+honored by the grounded attribute pass (excluded columns never reach the model
+and count as explicitly skipped). Ground truth (source_columns) stays intact.
+
+Changes:
+
+1. src/back/objects/ontology/generate/GenerateDraft.py
+   GenerateEntity gains excluded_source_columns (serialized, self-healing to
+   the known source columns on deserialize) plus active_source_columns() /
+   active_source_column_names(). with_updates validates exclusions are a subset
+   of the entity's source columns.
+
+2. src/back/objects/ontology/generate/GenerateWorkflow.py
+   excluded_source_columns added to _EDITABLE_FIELDS, so the existing review
+   `update` op sets the filter (no new route/op).
+
+3. src/agents/agent_owl_generator/staged.py
+   _run_grounded_attributes chunks over active_source_columns(); exclusions
+   are counted as skipped before any LLM call (an all-excluded entity makes
+   zero calls). The grounding invariant checks active source columns.
+
+4. src/front/static/ontology/js/ontology-wizard-review.js
+   Column-grounded candidates render a "Source columns (N/M mapped)" details
+   section with a toggle per column; unchecking posts excluded_source_columns
+   through the same queued update op. Mirrors the evidence/alt-label pattern.
+
+5. tests/units/agents/test_owl_generator_source_grounded.py
+   TestReviewStepSelector: exclusions dropped before the model + counted
+   skipped, all-excluded → zero calls, unknown-column rejection, round-trip /
+   self-heal, review update op.
+
+6. tests/units/front/test_wizard_source_column_selector.py
+   Node-vm behavior contract: toggling a column posts the exclusion update;
+   no selector rendered for ungrounded candidates. Plus a wiring contract.
+
+7. tests/eval/staged_contract.py + baseline.jsonl
+   grounded_attributes check honors excluded_source_columns; +3 selector rows.
+
+Modified files:
+- src/back/objects/ontology/generate/GenerateDraft.py
+- src/back/objects/ontology/generate/GenerateWorkflow.py
+- src/agents/agent_owl_generator/staged.py
+- src/front/static/ontology/js/ontology-wizard-review.js
+- tests/units/agents/test_owl_generator_source_grounded.py
+- tests/units/front/test_wizard_source_column_selector.py
+- tests/eval/staged_contract.py
+- tests/eval/datasets/agent_owl_generator/baseline.jsonl
+
+Tests:
+- pytest tests/units/agents/test_owl_generator_source_grounded.py → 27 passed
+- pytest tests/units/front/test_wizard_source_column_selector.py → 3 passed
+- wizard staged + draft update queue + selector → 77 passed
+- workflow + generate routes + staged contract + stress → 136 passed
+- staged contract aggregate 1.000; 15/15 new rows 1.000
+- large_schema_stress.py --fake → 5/5 PASS, coverage complete
+
+================================================================================
+## Review feedback: unassigned-column report + bounded prior results (#173 c)
+================================================================================
+
+Context: benoitcayladbx's triage review on PR #363 approved the detection
+source_tables/column_prefixes mechanism and asked for (1) a platform-side
+report of columns that matched no detected entity (so nothing is silently
+dropped) and (2) a non-blocking fix to keep Stage-3c input bounded — the full
+attributes dict was embedded verbatim in the axioms prompt (~67k chars on
+wide_table_450).
+
+Changes:
+
+1. src/agents/agent_owl_generator/staged.py
+   _resolve_source_columns now also returns the columns of the referenced
+   source tables that matched no detected entity's prefixes. DetectionResult
+   gains unassigned_source_columns; detect_entities surfaces a user-visible
+   warning (on_step) plus a server log listing the count and examples.
+
+2. src/agents/agent_owl_generator/prompts.py
+   _prior_results_block summarizes a prior substage past _PRIOR_RESULTS_MAX_ITEMS
+   (60) as a count instead of embedding the full dict. wide_table_450 axioms
+   input drops from ~67k to ~3.9k chars.
+
+3. tests/eval/large_schema_stress.py
+   The detect stage report adds unassigned_source_columns (also printed).
+
+4. tests/units/agents/test_owl_generator_source_grounded.py
+   TestUnassignedColumnReport (reported + fully-assigned) and
+   TestPriorResultsSummary (large summarized, small listed).
+
+5. tests/eval/staged_contract.py + baseline.jsonl
+   source_columns_from_detection check asserts expect_unassigned; +1 eval row.
+
+Modified files:
+- src/agents/agent_owl_generator/staged.py
+- src/agents/agent_owl_generator/prompts.py
+- tests/eval/large_schema_stress.py
+- tests/units/agents/test_owl_generator_source_grounded.py
+- tests/eval/staged_contract.py
+- tests/eval/datasets/agent_owl_generator/baseline.jsonl
+
+Tests:
+- blast radius (agents + draft + workflow + routes + frontend + eval) → 468 passed
+- staged contract aggregate 1.000; 16/16 new rows 1.000
+- large_schema_stress.py --fake → 5/5 PASS, 0 truncations, 0 unassigned on the
+  acceptance shapes; wide_table_450 axioms max_input_chars ~3.9k (was ~67k)
+
+Remaining before merge (maintainer runs on their side, as with #355): live
+Foundation Model stress run + MLflow eval run URI.

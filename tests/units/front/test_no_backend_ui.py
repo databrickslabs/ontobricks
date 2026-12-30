@@ -18,7 +18,8 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_information.html"
+INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_serve.html"
+CONFIG_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_information.html"
 DOMAIN_HTML = REPO_ROOT / "src/front/templates/domain.html"
 INFO_CSS = REPO_ROOT / "src/front/static/domain/css/domain-information.css"
 BASE_HTML = REPO_ROOT / "src/front/templates/base.html"
@@ -120,7 +121,7 @@ class TestTheGraphBackendCards:
         assert 'tabindex="-1"' in select
 
     def test_the_tabs_use_the_data_quality_card_surface(self):
-        html = _read(INFO_HTML)
+        html = _read(CONFIG_HTML)
         form_anchor = html.index('id="domainForm"')
         form_tag = html[
             html.rindex("<form", 0, form_anchor) : html.index(">", form_anchor)
@@ -135,7 +136,7 @@ class TestTheGraphBackendCards:
         assert "ob-tab-content" not in content_tag
 
     def test_the_tab_header_matches_the_data_quality_nav_fill_contract(self):
-        html = _read(INFO_HTML)
+        html = _read(CONFIG_HTML)
         anchor = html.index('id="domainInfoTabs"')
         tab_header = html[html.rindex("<ul", 0, anchor) : anchor]
         assert "nav nav-tabs ob-tabs nav-fill" in tab_header
@@ -158,7 +159,7 @@ class TestTheGraphBackendCards:
 
 class TestTheMcpToolsCarryTheGraphMarker:
     def test_each_tool_checkbox_declares_whether_it_needs_a_graph(self):
-        html = _read(INFO_HTML)
+        html = _read(CONFIG_HTML)
         assert "data-requires-graph=" in html
         assert "tool.requires_graph" in html
 
@@ -258,14 +259,13 @@ class TestTheMcpTabRehydratesUnderTheConstraint:
 
 
 class TestTheNavbarDisablesGraphFeatures:
-    def test_the_mapping_and_kg_subnav_tabs_are_marked(self):
+    def test_the_kg_app_switcher_tile_is_marked(self):
         html = _read(BASE_HTML)
-        mapping = html[html.index('id="subnavMappingDropdown"') - 300 :
-                       html.index('id="subnavMappingDropdown"')]
-        kg = html[html.index('id="subnavKgDropdown"') - 300 :
-                  html.index('id="subnavKgDropdown"')]
-        assert "nav-requires-graph" in mapping
-        assert "nav-requires-graph" in kg
+        menu = html[html.index("ob-app-switcher-list") : html.index("userMenuDropdown")]
+        assert 'class="ob-app-switcher-item nav-requires-graph"' in menu
+        assert "kg_m.v.route" in menu
+        assert 'id="subnavMappingDropdown"' not in html
+        assert 'id="subnavKgDropdown"' not in html
 
     def test_the_navbar_defines_and_calls_the_gate(self):
         js = _read(NAVBAR_JS)
@@ -304,7 +304,7 @@ class TestTheAddDomainDialogDefaultsToLakehouse:
 
     def test_the_dialog_explains_the_choices_and_where_to_change_them(self):
         dialog = self._dialog()
-        assert "Domain → General" in dialog
+        assert "<strong>Configuration</strong>" in dialog
         for choice in ("Lakehouse", "Lakebase", "Neo4j", "No Backend"):
             assert choice in dialog
 
@@ -321,4 +321,4 @@ class TestThePagesRedirectAGraphlessDomain:
         src = _read(route)
         assert "is_graphless_backend" in src
         assert "RedirectResponse" in src
-        assert "/domain/?section=information" in src
+        assert "/domain/?section=home" in src

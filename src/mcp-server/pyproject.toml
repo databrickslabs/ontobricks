@@ -22,6 +22,9 @@ constraint-dependencies = [
     # Pulled in transitively (fastmcp/databricks-sdk). Dependabot #60/#61.
     "pydantic-settings>=2.14.2",
     # Security floors for transitive dependencies reported by Dependabot.
+    # certifi>=2026.10.19 removes a compromised root certificate
+    # (GHSA-6q48-6c7w-9gw2, Dependabot #209).
+    "certifi>=2026.10.19",
     # cryptography 50.0.0 removes the PKCS#7 Bleichenbacher oracle. The
     # standalone MCP graph has no MLflow upper bound blocking this release.
     "cryptography>=50.0.0",
@@ -32,9 +35,6 @@ constraint-dependencies = [
     # schemaless BER/CER/DER containers (Dependabot #313-#316). Transitive
     # via pyasn1-modules/rsa (google-auth).
     "pyasn1>=0.6.5",
-    # certifi>=2026.10.19 removes a compromised root certificate
-    # (GHSA-6q48-6c7w-9gw2, Dependabot #209).
-    "certifi>=2026.10.19",
     # fastmcp-slim>=3.4.10: post-transform component authorization was
     # skipped on direct calls (GHSA-7xgj-8392-5q4r, Dependabot #246).
     # Transitive alt distribution of fastmcp.

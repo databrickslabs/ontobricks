@@ -1,6 +1,5 @@
 """Pytest configuration and shared fixtures for OntoBricks."""
 
-import importlib
 import importlib.util
 import os
 import warnings
@@ -57,8 +56,30 @@ def setup_test_env(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_global_config_cold_start_sleep(monkeypatch):
     """Skip the global-config cold-start retry pauses (tests opt back in)."""
+    import importlib
+
     module = importlib.import_module("back.objects.session.GlobalConfigService")
     monkeypatch.setattr(module, "_COLD_START_RETRY_DELAYS_S", ())
+
+
+@pytest.fixture(autouse=True)
+def reset_lakebase_store_shared_state():
+    """Isolate the process-wide Lakebase store state (registry id, lazy-heal flags)."""
+    from back.objects.registry.store.lakebase.store import _reset_shared_state
+
+    _reset_shared_state()
+    yield
+    _reset_shared_state()
+
+
+@pytest.fixture(autouse=True)
+def reset_ensured_delta_companions():
+    """Isolate the process-wide memo of ensured Delta overrides companions."""
+    from back.core.graphdb.delta.MaterializedStore import forget_ensured_companions
+
+    forget_ensured_companions()
+    yield
+    forget_ensured_companions()
 
 
 @pytest.fixture(autouse=True)
@@ -159,7 +180,7 @@ def sample_ontology_config():
             },
         ],
         "constraints": [],
-        "swrl_rules": [],
+        "if_then_rules": [],
         "axioms": [],
         "expressions": [],
     }

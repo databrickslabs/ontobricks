@@ -14,6 +14,7 @@ from .StatementExecutionWarehouse import StatementExecutionWarehouse
 from .uc import UnityCatalog, VolumeFileService
 from .WorkspaceService import WorkspaceService
 from .DashboardService import DashboardService
+from .KnowledgePageService import KnowledgePageService
 from .SecretsService import SecretsService
 
 
@@ -37,12 +38,14 @@ class DatabricksClient:
         warehouse_id: Optional[str] = None,
         use_cloud_fetch: Optional[bool] = None,
         use_sea: Optional[bool] = None,
+        on_behalf_of: bool = False,
     ) -> None:
         self.auth = DatabricksAuth(
             host=host,
             token=token,
             warehouse_id=warehouse_id,
             use_cloud_fetch=use_cloud_fetch,
+            on_behalf_of=on_behalf_of,
             use_sea=use_sea,
         )
         if self.auth.is_app_mode and self.auth.use_kernel:
@@ -53,6 +56,7 @@ class DatabricksClient:
         self.volumes = VolumeFileService(auth=self.auth)
         self.workspace = WorkspaceService(self.auth)
         self.dashboards = DashboardService(self.auth)
+        self.knowledge_pages = KnowledgePageService(self.auth)
         self.secrets = SecretsService(self.auth)
 
     @property
@@ -156,8 +160,8 @@ class DatabricksClient:
     def get_current_user_email(self):
         return self.workspace.get_current_user_email()
 
-    def get_current_user_groups(self):
-        return self.workspace.get_current_user_groups()
+    def get_current_user_groups(self, *, raise_on_error: bool = False):
+        return self.workspace.get_current_user_groups(raise_on_error=raise_on_error)
 
     def list_workspace_users(self, max_results=500):
         return self.workspace.list_users(max_results)

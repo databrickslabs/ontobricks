@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any
+from typing import Any, Dict
 
 from back.core.graphdb.adjacency import typed_in_select, typed_out_select
 from back.core.graphdb.entity_search import entity_search_select
 from back.core.graphdb.props import props_select
-from back.core.graphdb.lakebase._companion_ddl import view_phy
+from back.core.graphdb.lakebase._companion_ddl import asserted_phy, view_phy
 from back.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -36,6 +36,26 @@ def adj_in_phy(graph_name: str) -> str:
     return _bounded_identifier(view_phy(graph_name), "_adj_in")
 
 
+def asserted_adj_out_phy(graph_name: str) -> str:
+    """Asserted-graph outgoing adjacency (``<base>_asserted_adj_out``)."""
+    return _bounded_identifier(_asserted_view_stem(graph_name), "_adj_out")
+
+
+def asserted_adj_in_phy(graph_name: str) -> str:
+    """Asserted-graph incoming adjacency (``<base>_asserted_adj_in``)."""
+    return _bounded_identifier(_asserted_view_stem(graph_name), "_adj_in")
+
+
+def asserted_props_phy(graph_name: str) -> str:
+    """Asserted-graph property companion (``<base>_asserted_props``)."""
+    return _bounded_identifier(_asserted_view_stem(graph_name), "_props")
+
+
+def _asserted_view_stem(graph_name: str) -> str:
+    """``<base>_asserted`` view name for any graph/companion name of one version."""
+    return asserted_phy(_asserted_stem_phy(graph_name))
+
+
 def entity_search_phy(graph_name: str) -> str:
     return _bounded_identifier(view_phy(graph_name), "_entity_search")
 
@@ -46,7 +66,7 @@ def entity_search_asserted_phy(graph_name: str) -> str:
 
 def _asserted_stem_phy(graph_name: str) -> str:
     phy = view_phy(graph_name)
-    for suffix in ("_sync", "__app"):
+    for suffix in ("_sync", "__overrides", "__app", "_asserted"):
         if phy.endswith(suffix):
             return phy[: -len(suffix)]
     return phy
@@ -220,6 +240,60 @@ def rebuild_props_data(cur: Any, union_view: str, props: str) -> None:
     cur.execute(
         f"INSERT INTO {props} (subject, predicate, object) "
         f"{props_select(union_view)}"
+    )
+
+
+# Scoped refresh: ``_ob_cache_keys`` holds the subjects of the changed triples;
+# ``typed`` marks a subject whose ``rdf:type`` changed (its incoming edges change).
+CACHE_KEYS_TEMP = "_ob_cache_keys"
+_SUBJECTS = f"(SELECT uri FROM {CACHE_KEYS_TEMP})"
+_RETYPED = f"(SELECT uri FROM {CACHE_KEYS_TEMP} WHERE typed)"
+
+
+def stage_cache_keys(cur: Any, keys: Dict[str, bool]) -> None:
+    """Create the ``ON COMMIT DROP`` key table and COPY ``{subject: retyped}`` into it."""
+    cur.execute(
+        f"CREATE TEMP TABLE {CACHE_KEYS_TEMP} "
+        "(uri TEXT PRIMARY KEY, typed BOOLEAN NOT NULL) ON COMMIT DROP"
+    )
+    with cur.copy(f"COPY {CACHE_KEYS_TEMP} (uri, typed) FROM STDIN") as cp:
+        for uri, typed in keys.items():
+            cp.write_row((uri, typed))
+
+
+def refresh_adjacency_for_keys(
+    cur: Any, spo: str, adj_out: str, adj_in: str, *, retyped: bool
+) -> None:
+    """Recompute the edges of the staged subjects (and into re-typed ones)."""
+    out_rows = f"src IN {_SUBJECTS}" + (f" OR dst IN {_RETYPED}" if retyped else "")
+    out_scope = f"t.subject IN {_SUBJECTS}" + (
+        f" OR t.object IN {_RETYPED}" if retyped else ""
+    )
+    cur.execute(f"DELETE FROM {adj_out} WHERE {out_rows}")
+    cur.execute(
+        f"INSERT INTO {adj_out} (src, predicate, dst) "
+        f"{typed_out_select(spo, out_scope)} ON CONFLICT DO NOTHING"
+    )
+    cur.execute(f"DELETE FROM {adj_in} WHERE src IN {_SUBJECTS}")
+    cur.execute(
+        f"INSERT INTO {adj_in} (dst, predicate, src) "
+        f"{typed_in_select(spo, f't.subject IN {_SUBJECTS}')} ON CONFLICT DO NOTHING"
+    )
+
+
+def refresh_entity_search_for_keys(cur: Any, spo: str, search: str) -> None:
+    cur.execute(f"DELETE FROM {search} WHERE uri IN {_SUBJECTS}")
+    cur.execute(
+        f"INSERT INTO {search} (uri, type_uri, label, uri_lc, label_lc) "
+        f"{entity_search_select(spo, _SUBJECTS)} ON CONFLICT DO NOTHING"
+    )
+
+
+def refresh_props_for_keys(cur: Any, spo: str, props: str) -> None:
+    cur.execute(f"DELETE FROM {props} WHERE subject IN {_SUBJECTS}")
+    cur.execute(
+        f"INSERT INTO {props} (subject, predicate, object) "
+        f"{props_select(spo, _SUBJECTS)}"
     )
 
 

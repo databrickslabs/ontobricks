@@ -408,6 +408,13 @@ ALTER TABLE "${SCHEMA}".domain_versions
 CREATE INDEX IF NOT EXISTS idx_domain_versions_status
     ON "${SCHEMA}".domain_versions(domain_id, status);
 
+-- domain_versions serve-state columns (v0.10.0 Lakehouse build + Serve-on-Publish)
+ALTER TABLE "${SCHEMA}".domain_versions
+    ADD COLUMN IF NOT EXISTS serve_backend text NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS serve_status text NOT NULL DEFAULT 'not_served',
+    ADD COLUMN IF NOT EXISTS last_served text NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS serve_error text NOT NULL DEFAULT '';
+
 -- domains.review_quorum (per-domain sign-off quorum added after initial release)
 ALTER TABLE "${SCHEMA}".domains
     ADD COLUMN IF NOT EXISTS review_quorum integer NOT NULL DEFAULT 1;
@@ -484,6 +491,95 @@ CREATE TABLE IF NOT EXISTS "${SCHEMA}".graph_analytics_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_graph_analytics_runs_domain_version
     ON "${SCHEMA}".graph_analytics_runs(domain_id, version, computed_at DESC);
+
+-- community_runs / pattern_runs (Detect run history, added in 0.10.0)
+CREATE TABLE IF NOT EXISTS "${SCHEMA}".community_runs (
+    id                  bigserial PRIMARY KEY,
+    domain_id           uuid NOT NULL
+                        REFERENCES "${SCHEMA}".domains(id) ON DELETE CASCADE,
+    version             text NOT NULL,
+    status              text NOT NULL DEFAULT 'completed',
+    class_filter        jsonb NOT NULL DEFAULT '[]'::jsonb,
+    node_count          bigint NOT NULL DEFAULT 0,
+    cluster_count       integer NOT NULL DEFAULT 0,
+    converged           boolean NOT NULL DEFAULT true,
+    duration_ms         bigint NOT NULL DEFAULT 0,
+    task_id             text NOT NULL DEFAULT '',
+    error               text NOT NULL DEFAULT '',
+    run_page_url        text NOT NULL DEFAULT '',
+    computed_at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_community_runs_domain_version
+    ON "${SCHEMA}".community_runs(domain_id, version, computed_at DESC);
+
+CREATE TABLE IF NOT EXISTS "${SCHEMA}".pattern_runs (
+    id                  bigserial PRIMARY KEY,
+    domain_id           uuid NOT NULL
+                        REFERENCES "${SCHEMA}".domains(id) ON DELETE CASCADE,
+    version             text NOT NULL,
+    status              text NOT NULL DEFAULT 'completed',
+    anchor_type         text NOT NULL DEFAULT '',
+    hop_count           integer NOT NULL DEFAULT 0,
+    min_support         integer NOT NULL DEFAULT 0,
+    detail_level        text NOT NULL DEFAULT '',
+    anchor_count        bigint NOT NULL DEFAULT 0,
+    pattern_count       integer NOT NULL DEFAULT 0,
+    duration_ms         bigint NOT NULL DEFAULT 0,
+    task_id             text NOT NULL DEFAULT '',
+    error               text NOT NULL DEFAULT '',
+    run_page_url        text NOT NULL DEFAULT '',
+    computed_at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_pattern_runs_domain_version
+    ON "${SCHEMA}".pattern_runs(domain_id, version, computed_at DESC);
+
+-- evolution_runs / evolution_results (Ontology Evolve run state).
+-- Same DDL as schema.sql and EvolutionRuns.evolution_ddl (unit-tested).
+CREATE TABLE IF NOT EXISTS "${SCHEMA}".evolution_runs (
+    domain_id        uuid NOT NULL
+                     REFERENCES "${SCHEMA}".domains(id) ON DELETE CASCADE,
+    id               text NOT NULL,
+    parent_version   text NOT NULL,
+    status           text NOT NULL DEFAULT 'CREATED',
+    stage            text NOT NULL DEFAULT '',
+    revision         integer NOT NULL DEFAULT 1,
+    idempotency_key  text NOT NULL,
+    owner            text NOT NULL DEFAULT '',
+    task_id          text NOT NULL DEFAULT '',
+    cancel_requested boolean NOT NULL DEFAULT false,
+    manifest         jsonb NOT NULL DEFAULT '{}'::jsonb,
+    intent           jsonb NOT NULL DEFAULT '{}'::jsonb,
+    coverage         jsonb NOT NULL DEFAULT '{}'::jsonb,
+    proposal         jsonb NOT NULL DEFAULT '{}'::jsonb,
+    candidate        jsonb NOT NULL DEFAULT '{}'::jsonb,
+    evaluation       jsonb NOT NULL DEFAULT '{}'::jsonb,
+    accepted_version text NOT NULL DEFAULT '',
+    error_code       text NOT NULL DEFAULT '',
+    error            text NOT NULL DEFAULT '',
+    heartbeat_at     timestamptz,
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    updated_at       timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (domain_id, id),
+    UNIQUE (domain_id, idempotency_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_evolution_runs_domain_parent
+    ON "${SCHEMA}".evolution_runs(domain_id, parent_version, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS "${SCHEMA}".evolution_results (
+    id           bigserial PRIMARY KEY,
+    domain_id    uuid NOT NULL
+                 REFERENCES "${SCHEMA}".domains(id) ON DELETE CASCADE,
+    run_id       text NOT NULL,
+    question_id  text NOT NULL,
+    arm          text NOT NULL,
+    status       text NOT NULL,
+    observed     jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_evolution_results_run
+    ON "${SCHEMA}".evolution_results(domain_id, run_id, created_at);
 
 -- domain_review_events (validation/review audit log added after initial release)
 CREATE TABLE IF NOT EXISTS "${SCHEMA}".domain_review_events (
@@ -651,7 +747,7 @@ CREATE INDEX IF NOT EXISTS idx_schedule_runs_domain
     );
 SQL
         then
-            echo "  ✓ schema migrations applied (domain_versions.status, domains.review_quorum, domains.mcp_policy, build_runs, graph_analytics, graph_analytics_runs, domain_review_events, domain_comments, domain_tasks, domain_edit_locks, domain_change_events, schedules/schedule_runs generic tasks)"
+            echo "  ✓ schema migrations applied (domain_versions.status, domains.review_quorum, domains.mcp_policy, build_runs, graph_analytics, graph_analytics_runs, community_runs, pattern_runs, evolution_runs, evolution_results, domain_review_events, domain_comments, domain_tasks, domain_edit_locks, domain_change_events, schedules/schedule_runs generic tasks)"
         else
             echo "  ⚠ schema migration failed — continuing (SP grants below may partially succeed)"
         fi

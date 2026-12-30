@@ -305,7 +305,7 @@ class CohortService:
         ``shared_triples=True`` (live previews) loads the graph through the
         process-wide single-flight cache instead of a private copy.
         """
-        from back.core.graph_analysis.CohortBuilder import CohortBuilder
+        from back.core.graph_analysis.cohort.CohortBuilder import CohortBuilder
         from shared.config.constants import DEFAULT_BASE_URI
 
         ontology = getattr(self._domain, "ontology", {}) or {}
@@ -608,7 +608,7 @@ class CohortService:
         store: Any,
         graph_name: str,
     ) -> Dict[str, Any]:
-        """Return ``{instance_count}`` for *class_uri* in the live graph."""
+        """Return ``{instance_count}`` for *class_uri* in the Original Graph."""
         return self._run_preview(
             store,
             graph_name,
@@ -685,7 +685,7 @@ class CohortService:
         """Per-hop frontier diagnostic for the rule's ``links``.
 
         Honours the rule's ``compatibility`` so the starting frontier
-        matches what *Preview cohorts* sees.  Returns the structure
+        matches what *Preview* sees.  Returns the structure
         emitted by :meth:`CohortBuilder.trace_paths`.
         """
         class_uri = rule_dict.get("class_uri", "")

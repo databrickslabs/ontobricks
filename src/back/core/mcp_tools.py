@@ -90,6 +90,31 @@ MCP_DOMAIN_TOOLS: tuple[Dict[str, Any], ...] = (
         "requires_graph": True,
     },
     {
+        "name": "list_simulations",
+        "label": "List simulations",
+        "description": "List what-if scenarios. Ready rows are selectable sandboxes.",
+        "requires_graph": True,
+    },
+    {
+        "name": "select_simulation",
+        "label": "Select simulation",
+        "description": "Read subsequent graph tools against a ready sandbox, "
+        "or the Original Graph when id is omitted.",
+        "requires_graph": True,
+    },
+    {
+        "name": "create_simulation",
+        "label": "Create simulation",
+        "description": "Create a draft what-if scenario (label, scope, patches).",
+        "requires_graph": True,
+    },
+    {
+        "name": "run_simulation",
+        "label": "Run simulation",
+        "description": "Run a scenario: seed sandbox, apply facts, reason.",
+        "requires_graph": True,
+    },
+    {
         "name": "get_entity_context",
         "label": "Get entity context",
         "description": "A node's dataset rows, cross-domain bridges and "
@@ -113,7 +138,7 @@ MCP_DOMAIN_TOOLS: tuple[Dict[str, Any], ...] = (
     {
         "name": "run_entity_business_rule",
         "label": "Run entity business rule",
-        "description": "Trigger a SWRL business rule declared on the entity's "
+        "description": "Trigger an IF-THEN business rule declared on the entity's "
         "class and write the inferred triples to the graph (Builder role).",
         "requires_graph": True,
     },
@@ -163,7 +188,7 @@ MCP_CONTEXT_FEATURES: tuple[Dict[str, str], ...] = (
     {
         "name": "business_rules",
         "label": "Business rules",
-        "description": "SWRL rules declared on a class that can be triggered "
+        "description": "IF-THEN rules declared on a class that can be triggered "
         "on one entity to materialise inferred facts. Disabling this also "
         "refuses execution, not just the listing.",
     },

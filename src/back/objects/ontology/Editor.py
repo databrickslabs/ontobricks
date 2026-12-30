@@ -11,6 +11,7 @@ from back.core.errors import NotFoundError, ValidationError
 from back.core.logging import get_logger
 from back.objects.ontology.ClassModel import ClassModel
 from back.objects.ontology.Owl import Owl
+from back.objects.ontology.ReferenceClass import ReferenceClass
 
 if TYPE_CHECKING:
     from back.objects.session.DomainSession import DomainSession
@@ -151,39 +152,21 @@ class Editor:
                 orphaned_props,
             )
 
+        class_renames, property_renames = self._rewrite_and_remap_uris(
+            old_classes, old_props, ontology_config
+        )
+        self._sync_parents_with_classes(
+            old_classes, ontology_config.get("classes", []), class_renames
+        )
+
         existing_constraints = s.constraints
-        existing_swrl_rules = s.swrl_rules
+        existing_if_then_rules = s.if_then_rules
         existing_axioms = s.axioms
         existing_expressions = s.expressions
 
-        new_class_uris = {
-            c.get("uri") for c in ontology_config.get("classes", []) if c.get("uri")
-        }
-        new_property_uris = {
-            p.get("uri") for p in ontology_config.get("properties", []) if p.get("uri")
-        }
-
-        entity_before = s.get_entity_mappings()
-        removed_counts = self.prune_mappings_to_ontology_uris(
-            new_class_uris, new_property_uris
+        removed_entity, removed_rel = self._prune_mappings_for_config(
+            ontology_config
         )
-        removed_entity = removed_counts["entity_mappings_removed"]
-        removed_rel = removed_counts["relationship_mappings_removed"]
-
-        if removed_entity > 0 or removed_rel > 0:
-            orphaned_uris = [
-                m.get("ontology_class")
-                for m in entity_before
-                if m.get("ontology_class") not in new_class_uris
-            ]
-            logger.warning(
-                "Orphan cleanup: removing %d entity mappings (orphan URIs: %s) and %d rel mappings. "
-                "New class URIs: %s",
-                removed_entity,
-                orphaned_uris,
-                removed_rel,
-                list(new_class_uris)[:10],
-            )
 
         s.clear_generated_content()
         domain_name = (s.info.get("name") or "").strip()
@@ -206,16 +189,44 @@ class Editor:
                 "classes": ontology_config.get("classes", []),
                 "properties": ontology_config.get("properties", []),
                 "constraints": ontology_config.get("constraints", existing_constraints),
-                "swrl_rules": ontology_config.get("swrl_rules", existing_swrl_rules),
+                "if_then_rules": ontology_config.get("if_then_rules", existing_if_then_rules),
                 "axioms": ontology_config.get("axioms", existing_axioms),
                 "expressions": ontology_config.get("expressions", existing_expressions),
             }
         )
-        self._record_ontology_diff(
+        self._reconcile_after_save(
             old_classes,
             ontology_config.get("classes", []),
             old_props,
             ontology_config.get("properties", []),
+            class_renames,
+        )
+        s.save()
+
+        return {
+            "success": True,
+            "message": "Ontology saved",
+            "stats": Owl.get_ontology_stats(ontology_config),
+            "mappings_cleaned": {
+                "entity_mappings_removed": removed_entity,
+                "relationship_mappings_removed": removed_rel,
+            },
+            "uri_renames": {"classes": class_renames, "properties": property_renames},
+            "attribute_uris": ClassModel.attribute_uris(ontology_config),
+        }
+
+    def _reconcile_after_save(
+        self,
+        old_classes: List[Dict[str, Any]],
+        new_classes: List[Dict[str, Any]],
+        old_props: List[Dict[str, Any]],
+        new_props: List[Dict[str, Any]],
+        class_renames: Dict[str, str],
+    ) -> None:
+        """Record ontology diff, sync entity groups, and reconcile design views."""
+        self._record_ontology_diff(old_classes, new_classes, old_props, new_props)
+        self._sync_groups_with_classes(
+            self._class_name_renames(old_classes, new_classes, class_renames)
         )
         # Keep the design-layout views in sync with the ontology we just
         # persisted. Each view stores its own copy of the structural content
@@ -232,17 +243,86 @@ class Editor:
             logger.exception(
                 "design-layout reconciliation failed — ontology still saved"
             )
-        s.save()
 
-        return {
-            "success": True,
-            "message": "Ontology saved",
-            "stats": Owl.get_ontology_stats(ontology_config),
-            "mappings_cleaned": {
-                "entity_mappings_removed": removed_entity,
-                "relationship_mappings_removed": removed_rel,
-            },
+    def _rewrite_and_remap_uris(
+        self,
+        old_classes: List[Dict[str, Any]],
+        old_props: List[Dict[str, Any]],
+        ontology_config: Dict[str, Any],
+    ) -> Tuple[Dict[str, str], Dict[str, str]]:
+        """Re-derive URIs after renames and point mappings at the new URIs."""
+        class_renames, property_renames = ClassModel.rewrite_renamed_uris(
+            old_classes,
+            ontology_config.get("classes", []),
+            old_props,
+            ontology_config.get("properties", []),
+        )
+        self.remap_mapping_uris(class_renames, property_renames)
+        return class_renames, property_renames
+
+    def _prune_mappings_for_config(
+        self, ontology_config: Dict[str, Any]
+    ) -> Tuple[int, int]:
+        """Drop mappings whose URIs left the ontology; log orphan cleanup."""
+        s = self._domain
+        new_class_uris = {
+            c.get("uri") for c in ontology_config.get("classes", []) if c.get("uri")
         }
+        new_property_uris = {
+            p.get("uri") for p in ontology_config.get("properties", []) if p.get("uri")
+        }
+        entity_before = s.get_entity_mappings()
+        removed_counts = self.prune_mappings_to_ontology_uris(
+            new_class_uris, new_property_uris
+        )
+        removed_entity = removed_counts["entity_mappings_removed"]
+        removed_rel = removed_counts["relationship_mappings_removed"]
+        if removed_entity > 0 or removed_rel > 0:
+            orphaned_uris = [
+                m.get("ontology_class")
+                for m in entity_before
+                if m.get("ontology_class") not in new_class_uris
+            ]
+            logger.warning(
+                "Orphan cleanup: removing %d entity mappings (orphan URIs: %s) "
+                "and %d rel mappings. New class URIs: %s",
+                removed_entity,
+                orphaned_uris,
+                removed_rel,
+                list(new_class_uris)[:10],
+            )
+        return removed_entity, removed_rel
+
+    def remap_mapping_uris(
+        self,
+        class_renames: Dict[str, str],
+        property_renames: Dict[str, str],
+    ) -> None:
+        """Point entity and relationship mappings at the URIs of renamed items.
+
+        Mappings reference URIs (``ontology_class``, ``property``,
+        ``source_class``, ``target_class``); without this step, renaming an item
+        would make its mappings look orphaned and the prune would drop them.
+        Mutates the mapping rows in place; the caller saves the session.
+        """
+        if not class_renames and not property_renames:
+            return
+        s = self._domain
+        for mapping in s.get_entity_mappings():
+            for key in ("ontology_class", "class_uri"):
+                if mapping.get(key) in class_renames:
+                    mapping[key] = class_renames[mapping[key]]
+        for mapping in s.get_relationship_mappings():
+            if mapping.get("property") in property_renames:
+                mapping["property"] = property_renames[mapping["property"]]
+            for key in ("source_class", "target_class"):
+                if mapping.get(key) in class_renames:
+                    mapping[key] = class_renames[mapping[key]]
+        logger.info(
+            "Remapped mappings for renamed URIs: %d class(es), %d relationship(s)",
+            len(class_renames),
+            len(property_renames),
+        )
 
     def _sync_design_layout_with_ontology(self) -> None:
         """Reconcile design-layout views with the ontology (prune stale copies).
@@ -374,6 +454,113 @@ class Editor:
                             if not isinstance(n, str) or n in surviving_names
                         ]
 
+    @staticmethod
+    def _class_name_renames(
+        old_classes: List[Dict[str, Any]],
+        new_classes: List[Dict[str, Any]],
+        class_uri_renames: Dict[str, str],
+    ) -> Dict[str, str]:
+        """Map ``{old_name: new_name}`` from URI renames produced on editor save."""
+        if not class_uri_renames:
+            return {}
+        old_name_by_uri = {
+            c.get("uri"): c.get("name")
+            for c in old_classes
+            if c.get("uri") and c.get("name")
+        }
+        new_name_by_uri = {
+            c.get("uri"): c.get("name")
+            for c in new_classes
+            if c.get("uri") and c.get("name")
+        }
+        return {
+            old_name_by_uri[old_uri]: new_name_by_uri[new_uri]
+            for old_uri, new_uri in class_uri_renames.items()
+            if old_uri in old_name_by_uri
+            and new_uri in new_name_by_uri
+            and old_name_by_uri[old_uri] != new_name_by_uri[new_uri]
+        }
+
+    def _sync_groups_with_classes(
+        self, name_renames: Optional[Dict[str, str]] = None
+    ) -> None:
+        """Keep entity-group members aligned after class deletions or renames.
+
+        Groups store member names independently of ``ontology.classes``.
+        Without this reconciliation, deleting or renaming an entity leaves
+        stale member names that trigger DC-E04 Sanity Checks errors and
+        dangling ``owl:unionOf`` entries in generated OWL.
+        """
+        groups = self._domain.groups
+        if not groups:
+            return
+        valid_refs: Set[str] = set()
+        for cls in self._domain.get_classes():
+            for key in ("name", "localName", "uri"):
+                val = cls.get(key)
+                if val:
+                    valid_refs.add(val)
+        renames = name_renames or {}
+        for group in groups:
+            members = group.get("members")
+            if not isinstance(members, list):
+                continue
+            updated: List[str] = []
+            seen: Set[str] = set()
+            for member in members:
+                resolved = renames.get(member, member)
+                if resolved in valid_refs and resolved not in seen:
+                    updated.append(resolved)
+                    seen.add(resolved)
+            group["members"] = updated
+
+    def _sync_parents_with_classes(
+        self,
+        old_classes: List[Dict[str, Any]],
+        new_classes: List[Dict[str, Any]],
+        class_uri_renames: Dict[str, str],
+    ) -> None:
+        """Keep ``subClassOf`` parents of *new_classes* aligned with this save.
+
+        A parent deleted in this save leaves its children without a parent
+        (instead of a dangling reference that DC-E01 flags). A renamed parent
+        is followed by name and URI. Dangling parents that already existed
+        before the save are left untouched so Sanity Checks keeps reporting them.
+        """
+        new_uris = {c.get("uri") for c in new_classes if c.get("uri")}
+        # A renamed class changes URI: its old URI is not a deletion.
+        removed = [
+            c
+            for c in old_classes
+            if c.get("uri")
+            and c["uri"] not in new_uris
+            and c["uri"] not in class_uri_renames
+        ]
+        self._clear_parents_of(new_classes, removed)
+
+        renames = self._class_name_renames(old_classes, new_classes, class_uri_renames)
+        for cls in new_classes:
+            parent = cls.get("parent") or ""
+            if parent in renames:
+                cls["parent"] = renames[parent]
+                parent_uri = cls.get("parent_uri") or ""
+                if parent_uri in class_uri_renames:
+                    cls["parent_uri"] = class_uri_renames[parent_uri]
+
+    @staticmethod
+    def _clear_parents_of(
+        classes: List[Dict[str, Any]], removed: List[Dict[str, Any]]
+    ) -> None:
+        """Clear ``parent`` / ``parent_uri`` of *classes* pointing to a *removed* class."""
+        names = {c["name"] for c in removed if c.get("name")}
+        uris = {c["uri"] for c in removed if c.get("uri")}
+        if not names and not uris:
+            return
+        for cls in classes:
+            if cls.get("parent") in names or cls.get("parent_uri") in uris:
+                cls["parent"] = ""
+                cls["parent_uri"] = ""
+
     def delete_class_by_uri(self, class_uri: Optional[str]) -> Dict[str, Any]:
         """Remove a class by URI and drop entity mappings that reference it."""
         if not class_uri:
@@ -391,6 +578,8 @@ class Editor:
         )
         removed_name = (removed or {}).get("name") or class_uri
         s.ontology["classes"] = classes
+        self._clear_parents_of(classes, [removed] if removed else [])
+        self._sync_groups_with_classes()
         entity_mappings = s.get_entity_mappings()
         original_mapping_len = len(entity_mappings)
         entity_mappings = [
@@ -446,6 +635,12 @@ class Editor:
             "mapping_removed": len(rel_mappings) < original_mapping_len,
         }
 
+    @staticmethod
+    def _name_taken(items: List[Dict[str, Any]], name: str) -> bool:
+        """Names compare case-insensitively, as the Studio checks them."""
+        wanted = str(name or "").casefold()
+        return bool(wanted) and any(str(i.get("name") or "").casefold() == wanted for i in items)
+
     def add_class(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Build a class from *data*, append if unique URI and name, clear cache and save."""
         s = self._domain
@@ -453,7 +648,7 @@ class Editor:
         new_class = ClassModel.build_class_from_data(data)
         if any(c.get("uri") == new_class["uri"] for c in classes):
             raise ValidationError("Class with this URI already exists")
-        if any(c.get("name") == new_class["name"] for c in classes):
+        if self._name_taken(classes, new_class["name"]):
             raise ValidationError("Class with this name already exists")
         classes.append(new_class)
         s.ontology["classes"] = classes
@@ -474,12 +669,17 @@ class Editor:
         new_name = data.get("name")
         for i, cls in enumerate(classes):
             if cls.get("uri") == class_uri:
+                ReferenceClass.refuse_edit(cls)
                 if new_name and new_name != cls.get("name"):
-                    if any(c.get("name") == new_name for j, c in enumerate(classes) if j != i):
+                    if self._name_taken(classes[:i] + classes[i + 1:], new_name):
                         raise ValidationError("Class with this name already exists")
                 old_cls = dict(cls)
                 classes[i] = ClassModel.build_class_from_data(data, cls)
                 s.ontology["classes"] = classes
+                old_name = old_cls.get("name") or ""
+                updated_name = classes[i].get("name") or ""
+                if old_name and updated_name and old_name != updated_name:
+                    self._sync_groups_with_classes({old_name: updated_name})
                 s.clear_generated_content()
                 meta = s.diff_meta(old_cls, classes[i])
                 if meta:
@@ -500,7 +700,7 @@ class Editor:
         new_property = ClassModel.build_property_from_data(data)
         if any(p.get("uri") == new_property["uri"] for p in properties):
             raise ValidationError("Property with this URI already exists")
-        if any(p.get("name") == new_property["name"] for p in properties):
+        if self._name_taken(properties, new_property["name"]):
             raise ValidationError("Property with this name already exists")
         properties.append(new_property)
         s.ontology["properties"] = properties
@@ -523,7 +723,7 @@ class Editor:
         for i, prop in enumerate(properties):
             if prop.get("uri") == property_uri:
                 if new_name and new_name != prop.get("name"):
-                    if any(p.get("name") == new_name for j, p in enumerate(properties) if j != i):
+                    if self._name_taken(properties[:i] + properties[i + 1:], new_name):
                         raise ValidationError("Property with this name already exists")
                 old_prop = dict(prop)
                 properties[i] = ClassModel.build_property_from_data(data, prop)

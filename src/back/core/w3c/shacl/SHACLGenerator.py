@@ -155,6 +155,14 @@ class SHACLGenerator:
         for param, value in params.items():
             self._set_param(g, ps, param, value)
 
+    @staticmethod
+    def _datatype_uri(value) -> URIRef:
+        """Resolve ``integer``, ``xsd:integer`` or a full IRI to a datatype IRI."""
+        name = str(value)
+        if name.startswith("xsd:"):
+            return URIRef(str(XSD) + name.removeprefix("xsd:"))
+        return DATATYPE_MAP.get(name, URIRef(name))
+
     def _set_param(self, g: Graph, ps: BNode, param: str, value) -> None:
         mapping = {
             "sh:minCount": (SH.minCount, lambda v: Literal(int(v))),
@@ -170,7 +178,7 @@ class SHACLGenerator:
             "sh:hasValue": (SH.hasValue, Literal),
             "sh:class": (SH["class"], lambda v: URIRef(v)),
             "sh:node": (SH.node, lambda v: URIRef(v)),
-            "sh:datatype": (SH.datatype, lambda v: DATATYPE_MAP.get(str(v), URIRef(v))),
+            "sh:datatype": (SH.datatype, self._datatype_uri),
         }
         if param == "sh:in":
             lst_node = BNode()

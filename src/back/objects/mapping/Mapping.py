@@ -10,21 +10,23 @@ from pathlib import Path
 import time
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tuple
 
-import requests
 
 from shared.config.settings import get_settings
 from shared.config.constants import (
     AUTO_ASSIGN_CHUNK_COOLDOWN,
     AUTO_ASSIGN_CHUNK_SIZE,
     DEFAULT_BASE_URI,
-    HTTP_USER_AGENT,
 )
 from back.core.databricks import DocumentParseService
+from back.core.helpers.SQLHelpers import SQLHelpers
 from back.core.logging import get_logger
 from back.core.w3c.rdf_utils import uri_local_name
-from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from back.core.errors import InfrastructureError, ValidationError
 from back.objects.session import is_valid_session_id
+from back.objects.ontology.ReferenceClass import ReferenceClass
+from back.objects.mapping.AutoAssignLiveFeed import AutoAssignLiveFeed
+from back.objects.mapping.MappingDiagnostics import MappingDiagnostics
+from back.objects.mapping.reset import reset_mappings
 
 logger = get_logger(__name__)
 
@@ -134,6 +136,7 @@ class Mapping:
         documents: Optional[list] = None,
         on_step: Optional[Callable[[str, int], None]] = None,
         max_iterations: Optional[int] = None,
+        on_mapping: Optional[Callable[[str, dict], None]] = None,
     ) -> "AutoAssignAgentResult":
         """Run ``agent_auto_assignment`` (blocking).
 
@@ -155,6 +158,7 @@ class Mapping:
             documents=documents,
             on_step=on_step,
             max_iterations=max_iterations,
+            on_mapping=on_mapping,
         )
 
     def run_auto_assign_task(
@@ -196,13 +200,12 @@ class Mapping:
             documents = Mapping.fetch_documents_for_agent(domain, host, token)
 
             tm.advance_step(task.id, "Running AI mapping agent…")
-            task.result = {
-                "live_stats": True,
-                "entities_assigned": 0,
-                "entities_total": len(entities),
-                "relationships_assigned": 0,
-                "relationships_total": len(relationships),
-            }
+            feed = AutoAssignLiveFeed(
+                task,
+                entities_total=len(entities),
+                relationships_total=len(relationships),
+            )
+            feed.publish()
             logger.info("Auto-assign agent thread started — task=%s", task.id)
 
             all_items = [("entity", e) for e in entities] + [
@@ -222,8 +225,8 @@ class Mapping:
                 chunk_size,
             )
 
-            entity_mapping_by_uri: Dict[str, Dict[str, Any]] = {}
-            rel_mapping_by_uri: Dict[str, Dict[str, Any]] = {}
+            entity_mapping_by_uri = feed.entities
+            rel_mapping_by_uri = feed.relationships
             total_iterations = 0
             total_usage = {"prompt_tokens": 0, "completion_tokens": 0}
             chunk_errors: List[str] = []
@@ -279,12 +282,12 @@ class Mapping:
                     )
                     time.sleep(AUTO_ASSIGN_CHUNK_COOLDOWN)
 
-                def on_step(msg: str, progress_pct: int = 0, _idx=chunk_idx, _num=chunk_num) -> None:
+                def on_step(msg: str, progress_pct: int = 0) -> None:
                     overall_pct = _auto_assign_chunk_pct(
-                        _idx, num_chunks, progress_pct
+                        chunk_idx, num_chunks, progress_pct
                     )
                     tm.update_progress(
-                        task.id, overall_pct, f"[{_num}/{num_chunks}] {msg}"
+                        task.id, overall_pct, f"[{chunk_num}/{num_chunks}] {msg}"
                     )
 
                 context_entity_mappings = entity_mappings + list(
@@ -301,14 +304,14 @@ class Mapping:
                         endpoint_name=llm_endpoint,
                         client=client,
                         metadata=schema_context,
-                        ontology={
-                            "entities": chunk_entities,
-                            "relationships": chunk_rels,
-                        },
+                        ontology=ReferenceClass.agent_ontology(
+                            domain.get_classes(), chunk_entities, chunk_rels
+                        ),
                         entity_mappings=context_entity_mappings,
                         relationship_mappings=context_rel_mappings,
                         documents=documents,
                         on_step=on_step,
+                        on_mapping=feed.item_callback(chunk_entity_uris, chunk_rel_uris),
                     )
                 except Exception as chunk_exc:
                     logger.exception(
@@ -318,6 +321,7 @@ class Mapping:
                         chunk_exc,
                     )
                     chunk_errors.append(f"Chunk {chunk_num}: {chunk_exc}")
+                    feed.rollback_chunk()
                     continue
 
                 if agent_result.error and not agent_result.success:
@@ -328,17 +332,10 @@ class Mapping:
                         agent_result.error,
                     )
                     chunk_errors.append(f"Chunk {chunk_num}: {agent_result.error}")
+                    feed.rollback_chunk()
                     continue
 
-                for em in agent_result.entity_mappings:
-                    uri = em.get("ontology_class") or em.get("class_uri", "")
-                    if uri and uri in chunk_entity_uris:
-                        entity_mapping_by_uri[uri] = em
-                for rm in agent_result.relationship_mappings:
-                    uri = rm.get("property", "")
-                    if uri and uri in chunk_rel_uris:
-                        rel_mapping_by_uri[uri] = rm
-
+                feed.commit_chunk(agent_result, chunk_entity_uris, chunk_rel_uris)
                 all_steps.extend(agent_result.steps)
                 total_iterations += agent_result.iterations
                 for k in total_usage:
@@ -366,19 +363,7 @@ class Mapping:
                     f"[{chunk_num}/{num_chunks}] Entities: {e_done}/{len(entities)}, "
                     f"Relationships: {r_done}/{len(relationships)}",
                 )
-                # Republish the cumulative agent step log on every chunk.
-                # ``Task.to_dict`` serializes ``result`` while the task is
-                # still running, so the Mapping overlay's existing poll shows
-                # per-entity/relationship reasoning live instead of only at
-                # completion.
-                task.result = {
-                    "live_stats": True,
-                    "entities_assigned": e_done,
-                    "entities_total": len(entities),
-                    "relationships_assigned": r_done,
-                    "relationships_total": len(relationships),
-                    "agent_steps": serialize_agent_steps(all_steps),
-                }
+                feed.publish(serialize_agent_steps(all_steps))
 
                 logger.info(
                     "Chunk %d/%d done: +%d entities, +%d rels (cumulative: %d entities, %d rels)",
@@ -592,7 +577,7 @@ class Mapping:
         item_name = item.get("name", "?")
         entities = [item] if item_type == "entity" else []
         relationships = [item] if item_type == "relationship" else []
-        ontology_payload = {"entities": entities, "relationships": relationships}
+        ontology_payload = ReferenceClass.agent_ontology(domain.get_classes(), entities, relationships)
 
         try:
             tm.start_task(task.id, f"Auto-mapping {item_type}: {item_name}…")
@@ -703,7 +688,8 @@ class Mapping:
         tables = (self._domain.catalog_metadata or {}).get("tables", [])
         if not tables:
             raise ValidationError(
-                "No metadata loaded. Please load metadata first in Settings.",
+                "No metadata loaded. Load Unity Catalog tables under "
+                "Context → Metadata before running Auto-Map.",
             )
         return {"tables": tables}
 
@@ -712,7 +698,7 @@ class Mapping:
         mapping = {
             "ontology_class": data.get("ontology_class", ""),
             "ontology_class_label": data.get("ontology_class_label", ""),
-            "sql_query": data.get("sql_query", ""),
+            "sql_query": SQLHelpers.rewrite_collapsed_uc_fqn(data.get("sql_query") or ""),
             "id_column": data.get("id_column", ""),
             "label_column": data.get("label_column", ""),
             "catalog": data.get("catalog", ""),
@@ -731,7 +717,7 @@ class Mapping:
         mapping = {
             "property": data.get("property", ""),
             "property_label": data.get("property_label", ""),
-            "sql_query": data.get("sql_query", ""),
+            "sql_query": SQLHelpers.rewrite_collapsed_uc_fqn(data.get("sql_query") or ""),
             "source_class": data.get("source_class", ""),
             "source_class_label": data.get("source_class_label", ""),
             "target_class": data.get("target_class", ""),
@@ -755,9 +741,9 @@ class Mapping:
         domain = self._domain
         mappings = domain.get_entity_mappings()
         new_mapping = Mapping.build_entity_mapping(data)
+        ReferenceClass.refuse_entity_mapping(domain.get_classes(), new_mapping["ontology_class"])
 
-        was_update = False
-        old_mapping = None
+        was_update, old_mapping = False, None
         for i, m in enumerate(mappings):
             if m.get("ontology_class") == new_mapping["ontology_class"]:
                 if m.get("excluded") and "excluded" not in new_mapping:
@@ -867,9 +853,6 @@ class Mapping:
         domain.assignment["relationships"] = mapping_config.get(
             "relationships", mapping_config.get("relationship_mappings", [])
         )
-        if mapping_config.get("r2rml_output"):
-            domain.assignment["r2rml_output"] = mapping_config["r2rml_output"]
-
         domain.clear_generated_content()
         self._record_mapping_diff(
             old_entities,
@@ -928,17 +911,9 @@ class Mapping:
                         meta=meta,
                     )
 
-    def reset_mapping(self) -> None:
-        domain = self._domain
-        domain.assignment["entities"] = []
-        domain.assignment["relationships"] = []
-        domain.assignment["r2rml_output"] = ""
-        domain.clear_generated_content()
-        domain.record_change(
-            "mapping_reset", entity_type="mapping",
-            summary="All mappings reset",
-        )
-        domain.save()
+    def reset_mapping(self, keep_exclusions: bool = False) -> None:
+        """Delete all mappings; ``keep_exclusions`` keeps hidden items (see ``reset``)."""
+        reset_mappings(self._domain, keep_exclusions=keep_exclusions)
 
     def generate_r2rml(self) -> str:
         """Generate R2RML from current mapping configuration.
@@ -987,7 +962,7 @@ class Mapping:
 
         domain.assignment["entities"] = entity_mappings
         domain.assignment["relationships"] = relationship_mappings
-        domain.assignment["r2rml_output"] = r2rml_content
+        domain.set_r2rml(r2rml_content)
         domain.save()
 
         return {
@@ -1059,7 +1034,7 @@ class Mapping:
 
     @staticmethod
     def test_sql_query(client: Any, sql_query: str, limit: int = 100) -> Dict[str, Any]:
-        test_query = sql_query.strip().rstrip(";")
+        test_query = SQLHelpers.rewrite_collapsed_uc_fqn(sql_query).strip().rstrip(";")
         test_query = re.sub(
             r"\s+LIMIT\s+\d+\s*$", "", test_query, flags=re.IGNORECASE
         ).strip()
@@ -1586,7 +1561,7 @@ class Mapping:
         unmapped_entities = []
         for cls in active_classes:
             uri = cls.get("uri") or cls.get("name")
-            if uri not in mapped_class_uris:
+            if uri not in mapped_class_uris and not cls.get("reference"):
                 unmapped_entities.append(
                     {
                         "name": cls.get("name", ""),
@@ -1613,7 +1588,8 @@ class Mapping:
         for cls in active_classes:
             cls_uri = cls.get("uri") or cls.get("name")
             data_props = cls.get("dataProperties", [])
-            if not data_props or cls_uri not in mapped_class_uris:
+            # Virtual classes: mapped in their source, ignore leftover mapping.
+            if not data_props or cls.get("reference") or cls_uri not in mapped_class_uris:
                 continue
             em = mapping_by_class.get(cls_uri, {})
             attr_map = em.get("attribute_mappings", {})
@@ -2163,647 +2139,6 @@ class Mapping:
             "tables_checked": len(live_columns),
         }
 
-    @classmethod
-    def _references_excluded_entity(
-        cls, rel: Dict[str, Any], excluded_lookup: Dict[str, Dict]
-    ) -> bool:
-        """Return ``True`` when *rel*'s source or target resolves to an
-        entity the user has excluded.
-
-        Such a relationship is treated as excluded by the diagnostics —
-        e.g. ``has: Meter → MeterReading`` is dropped when ``MeterReading``
-        is excluded, instead of being reported as a "target entity not
-        found" error.
-        """
-        if not excluded_lookup:
-            return False
-        src = cls._resolve_entity(
-            excluded_lookup,
-            rel.get("source_class", ""),
-            rel.get("source_class_label", ""),
-        )
-        tgt = cls._resolve_entity(
-            excluded_lookup,
-            rel.get("target_class", ""),
-            rel.get("target_class_label", ""),
-        )
-        return bool(src or tgt)
-
-    @staticmethod
-    def _probe_query_rows(
-        sql_query: str, client: Any
-    ) -> Tuple[Dict[str, str], Optional[int]]:
-        """Run ``COUNT(*)`` over *sql_query* and report row presence + count.
-
-        Returns ``(check, row_count)`` where *check* is a dict with keys
-        ``check``, ``status``, ``detail`` suitable for an entity/relationship
-        ``checks`` list, and *row_count* is the number of rows the query
-        returns (``None`` when the probe failed). A single ``COUNT(*)``
-        round-trip yields both the row count and the data-presence signal.
-        Errors thrown by the warehouse (e.g. syntax errors, missing tables)
-        are surfaced as ``error`` status so the user sees an actionable
-        message rather than a silent failure.
-        """
-        try:
-            probe = re.sub(
-                r"\s+LIMIT\s+\d+\s*$",
-                "",
-                sql_query.strip().rstrip(";"),
-                flags=re.IGNORECASE,
-            ).strip()
-            rows = client.execute_query(
-                f"SELECT COUNT(*) AS cnt FROM ({probe}) AS _diag_count"
-            )
-            count = 0
-            if rows:
-                first = rows[0]
-                value = (
-                    next(iter(first.values()))
-                    if isinstance(first, dict)
-                    else first[0]
-                )
-                count = int(value) if value is not None else 0
-            if count > 0:
-                return (
-                    {
-                        "check": "has_data",
-                        "status": "ok",
-                        "detail": f"Query returns {count:,} row(s)",
-                    },
-                    count,
-                )
-            return (
-                {
-                    "check": "has_data",
-                    "status": "warning",
-                    "detail": "Query returns no rows — source table may be empty",
-                },
-                0,
-            )
-        except Exception as exc:  # noqa: BLE001
-            return (
-                {
-                    "check": "has_data",
-                    "status": "error",
-                    "detail": f"Query execution failed: {exc}",
-                },
-                None,
-            )
-
     def run_diagnostics(self, *, client: Any = None) -> Dict[str, Any]:
-        """Run comprehensive validation on all entity and relationship mappings.
-
-        Checks column existence in source SQL, entity-relationship
-        cross-references, ontology consistency, and — when *client* is
-        provided — verifies that the app's SQL principal has SELECT on
-        every distinct source table referenced by the mapping. Row counts
-        are recorded on each item; an empty source is a warning, a
-        successful query with rows is not treated as an issue.
-
-        The body is composed of small, focused helpers (``_diagnose_entity``,
-        ``_diagnose_relationship``, ``_build_entity_lookup``,
-        ``_build_ontology_index``, ``_aggregate_status``) so that adding a
-        new check or surface only touches one method.
-        """
-        domain = self._domain
-        ontology = domain.ontology or {}
-        assignment = domain.assignment or {}
-
-        ont_index = self._build_ontology_index(ontology)
-        entities = assignment.get("entities", [])
-        relationships = assignment.get("relationships", [])
-        entity_lookup = self._build_entity_lookup(entities)
-
-        active_entities = [e for e in entities if not e.get("excluded")]
-
-        # A relationship whose source *or* target entity has been excluded is
-        # itself implicitly excluded — flagging it as a "missing entity" error
-        # would be misleading because the user deliberately dropped that side.
-        excluded_lookup = self._index_entities_by_alias(
-            [e for e in entities if e.get("excluded")]
-        )
-        active_rels = [
-            r
-            for r in relationships
-            if not r.get("excluded")
-            and not self._references_excluded_entity(r, excluded_lookup)
-        ]
-
-        entity_results = [self._diagnose_entity(ent, ont_index) for ent in active_entities]
-        InstanceIdentity.flag_collisions(ontology, active_entities, entity_results)
-        rel_results = [
-            self._diagnose_relationship(rel, entity_lookup, ont_index)
-            for rel in active_rels
-        ]
-
-        # When a warehouse client is available, probe each SQL query for row
-        # presence and count, and compare bound columns against the live
-        # source schema to catch upstream drift.
-        if client is not None:
-            live_columns = self._fetch_live_columns(client)
-
-            for ent, result in zip(active_entities, entity_results):
-                sql = (ent.get("sql_query") or "").strip()
-                if sql:
-                    data_check, count = self._probe_query_rows(sql, client)
-                    result["row_count"] = count
-                    # Rows present is informational (row_count badge), not an issue.
-                    if data_check["status"] != "ok":
-                        result["checks"].append(data_check)
-                # A parseable projection is already validated above; the drift
-                # checks skip those mappings themselves.
-                result["checks"].extend(self._entity_drift_checks(ent, live_columns))
-                result["status"] = self._aggregate_status(result["checks"])
-
-            for rel, result in zip(active_rels, rel_results):
-                sql = (rel.get("sql_query") or "").strip()
-                if sql:
-                    data_check, count = self._probe_query_rows(sql, client)
-                    result["row_count"] = count
-                    if data_check["status"] != "ok":
-                        result["checks"].append(data_check)
-                result["checks"].extend(
-                    self._relationship_drift_checks(rel, live_columns)
-                )
-                result["status"] = self._aggregate_status(result["checks"])
-
-        permission_section = self._run_permission_checks(client)
-        perm_checks = permission_section["checks"]
-        perm_summary = permission_section["summary"]
-
-        ok = (
-            sum(1 for e in entity_results if e["status"] == "ok")
-            + sum(1 for r in rel_results if r["status"] == "ok")
-            + perm_summary["ok"]
-        )
-        warnings = (
-            sum(1 for e in entity_results if e["status"] == "warning")
-            + sum(1 for r in rel_results if r["status"] == "warning")
-            + perm_summary["warnings"]
-        )
-        errors = (
-            sum(1 for e in entity_results if e["status"] == "error")
-            + sum(1 for r in rel_results if r["status"] == "error")
-            + perm_summary["errors"]
-        )
-
-        return {
-            "success": True,
-            "entities": entity_results,
-            "relationships": rel_results,
-            "permissions": perm_checks,
-            "summary": {
-                "total": len(entity_results) + len(rel_results) + len(perm_checks),
-                "ok": ok,
-                "warnings": warnings,
-                "errors": errors,
-            },
-        }
-
-    @staticmethod
-    def _build_ontology_index(ontology: Dict[str, Any]) -> Dict[str, Dict]:
-        """Build URI- and name-keyed lookup tables for classes and properties."""
-        return {
-            "classes": {
-                c.get("uri", ""): c
-                for c in ontology.get("classes", [])
-                if c.get("uri")
-            },
-            "class_names": {
-                c.get("name", ""): c
-                for c in ontology.get("classes", [])
-                if c.get("name")
-            },
-            "props": {
-                p.get("uri", ""): p
-                for p in ontology.get("properties", [])
-                if p.get("uri")
-            },
-            "prop_names": {
-                p.get("name", ""): p
-                for p in ontology.get("properties", [])
-                if p.get("name")
-            },
-        }
-
-    @staticmethod
-    def _index_entities_by_alias(entities: List[Dict]) -> Dict[str, Dict]:
-        """Index *entities* by every alias (table, label, class URI, local name)
-        used downstream — no ``excluded`` filtering is applied here."""
-        entity_lookup: Dict[str, Dict] = {}
-        for m in entities:
-            for key in (
-                m.get("table"),
-                m.get("ontology_class_label"),
-                (m.get("ontology_class_label") or "").lower(),
-                m.get("ontology_class"),
-            ):
-                if key:
-                    entity_lookup[key] = m
-            class_uri = m.get("ontology_class", "")
-            if class_uri:
-                local = uri_local_name(class_uri)
-                if local:
-                    entity_lookup[local] = m
-                    entity_lookup[local.lower()] = m
-        return entity_lookup
-
-    @staticmethod
-    def _build_entity_lookup(entities: List[Dict]) -> Dict[str, Dict]:
-        """Index non-excluded entity mappings by every alias used downstream."""
-        return Mapping._index_entities_by_alias(
-            [m for m in entities if not m.get("excluded")]
-        )
-
-    @staticmethod
-    def _aggregate_status(checks: List[Dict[str, str]]) -> str:
-        """Return the worst status (``error`` > ``warning`` > ``ok``) in *checks*."""
-        worst = "ok"
-        for c in checks:
-            if c["status"] == "error":
-                return "error"
-            if c["status"] == "warning":
-                worst = "warning"
-        return worst
-
-    @staticmethod
-    def _column_in_output(column: str, available_cols: Optional[Set[str]]) -> bool:
-        """Return True when *column* is one of the SELECT output names.
-
-        Matches the bare name and Spark implicit aliases (``obj_id s`` → ``s``)
-        so leftover excluded columns and ``AS``-less aliases are not reported
-        as missing.
-        """
-        if not column:
-            return True
-        if not available_cols:
-            return True
-        needle = column.strip().strip('`"')
-        if needle in available_cols or column in available_cols:
-            return True
-        for name in available_cols:
-            token = str(name).replace("`", "").strip().split()[-1]
-            if token == needle:
-                return True
-        return False
-
-    @staticmethod
-    def _diagnose_entity(
-        ent: Dict[str, Any], ont_index: Dict[str, Dict]
-    ) -> Dict[str, Any]:
-        """Validate a single entity mapping (source, id/label/attribute columns, ontology class)."""
-        from back.objects.digitaltwin import DigitalTwin
-
-        ont_classes = ont_index["classes"]
-        ont_class_names = ont_index["class_names"]
-
-        label = ent.get("ontology_class_label") or ent.get(
-            "ontology_class", "Unknown"
-        )
-        class_uri = ent.get("ontology_class", "")
-        sql_query = (ent.get("sql_query") or "").strip()
-        table = ent.get("table") or ""
-        source = sql_query or table or ""
-        id_col = ent.get("id_column", "")
-        label_col = ent.get("label_column", "")
-        attr_map = ent.get("attribute_mappings", {})
-        excluded_attrs = set(ent.get("excluded_attributes") or [])
-
-        checks: List[Dict[str, str]] = []
-        available_cols = (
-            DigitalTwin._extract_select_columns(sql_query) if sql_query else None
-        )
-
-        if not source:
-            checks.append(
-                {
-                    "check": "source",
-                    "status": "error",
-                    "detail": "No SQL query or table defined",
-                }
-            )
-        else:
-            checks.append(
-                {"check": "source", "status": "ok", "detail": f"Source defined"}
-            )
-
-        if not id_col:
-            checks.append(
-                {
-                    "check": "id_column",
-                    "status": "error",
-                    "detail": "No ID column defined",
-                }
-            )
-        elif available_cols and not Mapping._column_in_output(id_col, available_cols):
-            checks.append(
-                {
-                    "check": "id_column",
-                    "status": "error",
-                    "detail": f"Column '{id_col}' not in source output {sorted(available_cols)}",
-                }
-            )
-        else:
-            checks.append(
-                {
-                    "check": "id_column",
-                    "status": "ok",
-                    "detail": f"Column '{id_col}' found",
-                }
-            )
-
-        if label_col:
-            if available_cols and not Mapping._column_in_output(label_col, available_cols):
-                checks.append(
-                    {
-                        "check": "label_column",
-                        "status": "error",
-                        "detail": f"Column '{label_col}' not in source output {sorted(available_cols)}",
-                    }
-                )
-            else:
-                checks.append(
-                    {
-                        "check": "label_column",
-                        "status": "ok",
-                        "detail": f"Column '{label_col}' found",
-                    }
-                )
-
-        for attr_name, col_name in attr_map.items():
-            if not col_name or attr_name in excluded_attrs:
-                continue
-            if available_cols and not Mapping._column_in_output(col_name, available_cols):
-                checks.append(
-                    {
-                        "check": f"attribute:{attr_name}",
-                        "status": "error",
-                        "detail": f"Column '{col_name}' not in source output {sorted(available_cols)}",
-                    }
-                )
-            elif available_cols:
-                checks.append(
-                    {
-                        "check": f"attribute:{attr_name}",
-                        "status": "ok",
-                        "detail": f"Column '{col_name}' found",
-                    }
-                )
-
-        if class_uri and class_uri not in ont_classes:
-            local = uri_local_name(class_uri)
-            if local not in ont_class_names:
-                checks.append(
-                    {
-                        "check": "ontology_class",
-                        "status": "warning",
-                        "detail": f"Class '{class_uri}' not found in ontology",
-                    }
-                )
-            else:
-                checks.append(
-                    {
-                        "check": "ontology_class",
-                        "status": "ok",
-                        "detail": f"Class '{local}' found",
-                    }
-                )
-        elif class_uri:
-            checks.append(
-                {
-                    "check": "ontology_class",
-                    "status": "ok",
-                    "detail": f"Class '{uri_local_name(class_uri)}' found",
-                }
-            )
-
-        return {
-            "ontology_class": class_uri,
-            "label": label,
-            "status": Mapping._aggregate_status(checks),
-            "source": source,
-            "available_columns": (
-                sorted(available_cols) if available_cols else None
-            ),
-            "row_count": None,
-            "checks": checks,
-        }
-
-    @classmethod
-    def _diagnose_relationship(
-        cls,
-        rel: Dict[str, Any],
-        entity_lookup: Dict[str, Dict],
-        ont_index: Dict[str, Dict],
-    ) -> Dict[str, Any]:
-        """Validate a single relationship mapping (SQL columns, source/target entities, property domain/range)."""
-        from back.objects.digitaltwin import DigitalTwin
-
-        ont_props = ont_index["props"]
-        ont_prop_names = ont_index["prop_names"]
-
-        prop_uri = rel.get("property", "")
-        prop_label = rel.get("property_label") or prop_uri
-        sql_query = (rel.get("sql_query") or "").strip()
-        src_class = rel.get("source_class", "")
-        src_label = rel.get("source_class_label", "")
-        tgt_class = rel.get("target_class", "")
-        tgt_label = rel.get("target_class_label", "")
-        src_id_col = rel.get("source_id_column") or rel.get("source_column", "")
-        tgt_id_col = rel.get("target_id_column") or rel.get("target_column", "")
-        attr_map = rel.get("attribute_mappings") or {}
-        excluded_attrs = set(rel.get("excluded_attributes") or [])
-
-        checks: List[Dict[str, str]] = []
-        available_cols = (
-            DigitalTwin._extract_select_columns(sql_query) if sql_query else None
-        )
-
-        if not sql_query:
-            checks.append(
-                {
-                    "check": "source",
-                    "status": "error",
-                    "detail": "No SQL query defined",
-                }
-            )
-        else:
-            checks.append(
-                {"check": "source", "status": "ok", "detail": "SQL query defined"}
-            )
-
-        if src_id_col and src_id_col not in excluded_attrs:
-            if available_cols and not Mapping._column_in_output(
-                src_id_col, available_cols
-            ):
-                checks.append(
-                    {
-                        "check": "source_id_column",
-                        "status": "error",
-                        "detail": f"Column '{src_id_col}' not in source output {sorted(available_cols)}",
-                    }
-                )
-            else:
-                checks.append(
-                    {
-                        "check": "source_id_column",
-                        "status": "ok",
-                        "detail": f"Column '{src_id_col}' found",
-                    }
-                )
-
-        if tgt_id_col and tgt_id_col not in excluded_attrs:
-            if available_cols and not Mapping._column_in_output(
-                tgt_id_col, available_cols
-            ):
-                checks.append(
-                    {
-                        "check": "target_id_column",
-                        "status": "error",
-                        "detail": f"Column '{tgt_id_col}' not in source output {sorted(available_cols)}",
-                    }
-                )
-            else:
-                checks.append(
-                    {
-                        "check": "target_id_column",
-                        "status": "ok",
-                        "detail": f"Column '{tgt_id_col}' found",
-                    }
-                )
-
-        for attr_name, col_name in attr_map.items():
-            if not col_name or attr_name in excluded_attrs or col_name in excluded_attrs:
-                continue
-            if available_cols and not Mapping._column_in_output(
-                col_name, available_cols
-            ):
-                checks.append(
-                    {
-                        "check": f"attribute:{attr_name}",
-                        "status": "error",
-                        "detail": f"Column '{col_name}' not in source output {sorted(available_cols)}",
-                    }
-                )
-            elif available_cols:
-                checks.append(
-                    {
-                        "check": f"attribute:{attr_name}",
-                        "status": "ok",
-                        "detail": f"Column '{col_name}' found",
-                    }
-                )
-
-        resolved_src = cls._resolve_entity(entity_lookup, src_class, src_label)
-        if resolved_src:
-            checks.append(
-                {
-                    "check": "source_entity",
-                    "status": "ok",
-                    "detail": f"Resolves to entity '{resolved_src.get('ontology_class_label') or resolved_src.get('ontology_class', '?')}'",
-                }
-            )
-        else:
-            name = src_label or src_class or "(empty)"
-            checks.append(
-                {
-                    "check": "source_entity",
-                    "status": "error",
-                    "detail": f"Source entity '{name}' not found in entity mappings",
-                }
-            )
-
-        resolved_tgt = cls._resolve_entity(entity_lookup, tgt_class, tgt_label)
-        if resolved_tgt:
-            checks.append(
-                {
-                    "check": "target_entity",
-                    "status": "ok",
-                    "detail": f"Resolves to entity '{resolved_tgt.get('ontology_class_label') or resolved_tgt.get('ontology_class', '?')}'",
-                }
-            )
-        else:
-            name = tgt_label or tgt_class or "(empty)"
-            checks.append(
-                {
-                    "check": "target_entity",
-                    "status": "error",
-                    "detail": f"Target entity '{name}' not found in entity mappings",
-                }
-            )
-
-        ont_prop = ont_props.get(prop_uri) or ont_prop_names.get(prop_label)
-        if ont_prop:
-            checks.append(
-                {
-                    "check": "ontology_property",
-                    "status": "ok",
-                    "detail": f"Property '{ont_prop.get('name', prop_uri)}' found",
-                }
-            )
-            ont_domain = ont_prop.get("domain", "")
-            ont_range = ont_prop.get("range", "")
-            if ont_domain and resolved_src:
-                src_name = (resolved_src.get("ontology_class_label") or "").lower()
-                src_uri = resolved_src.get("ontology_class", "")
-                if ont_domain.lower() != src_name and ont_domain != src_uri:
-                    local_src = uri_local_name(src_uri)
-                    if ont_domain.lower() != local_src.lower():
-                        checks.append(
-                            {
-                                "check": "domain_match",
-                                "status": "warning",
-                                "detail": f"Ontology domain is '{ont_domain}' but source entity is '{src_name or local_src}'",
-                            }
-                        )
-            if ont_range and resolved_tgt:
-                tgt_name = (resolved_tgt.get("ontology_class_label") or "").lower()
-                tgt_uri = resolved_tgt.get("ontology_class", "")
-                if ont_range.lower() != tgt_name and ont_range != tgt_uri:
-                    local_tgt = uri_local_name(tgt_uri)
-                    if ont_range.lower() != local_tgt.lower():
-                        checks.append(
-                            {
-                                "check": "range_match",
-                                "status": "warning",
-                                "detail": f"Ontology range is '{ont_range}' but target entity is '{tgt_name or local_tgt}'",
-                            }
-                        )
-        elif prop_uri:
-            checks.append(
-                {
-                    "check": "ontology_property",
-                    "status": "warning",
-                    "detail": f"Property '{prop_uri}' not found in ontology",
-                }
-            )
-
-        return {
-            "property": prop_uri,
-            "label": prop_label,
-            "source_class": src_label or src_class,
-            "target_class": tgt_label or tgt_class,
-            "status": cls._aggregate_status(checks),
-            "available_columns": (
-                sorted(available_cols) if available_cols else None
-            ),
-            "row_count": None,
-            "checks": checks,
-        }
-
-    @staticmethod
-    def _resolve_entity(
-        entity_lookup: Dict[str, Dict],
-        class_ref: str,
-        label_ref: str,
-    ) -> Optional[Dict]:
-        """Resolve a class reference to an entity mapping using multiple keys."""
-        for key in (class_ref, label_ref, (label_ref or "").lower()):
-            if key and key in entity_lookup:
-                return entity_lookup[key]
-        if class_ref:
-            local = uri_local_name(class_ref)
-            for key in (local, local.lower()):
-                if key in entity_lookup:
-                    return entity_lookup[key]
-        return None
+        """Run comprehensive validation on all entity and relationship mappings."""
+        return MappingDiagnostics(self).run(client=client)

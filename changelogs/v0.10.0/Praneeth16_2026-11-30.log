@@ -1,0 +1,35 @@
+## Evolve: review fixes for #244
+
+Context: Rebased on 0.10.0 (38+ commits) and addressed the #244 review.
+
+Changes:
+1. src/back/objects/ontology/evolution/EvaluationService.py, CandidateBuilder.py
+   Arm graphs are dropped when an evaluation ends, whatever the outcome; each
+   arm's relation names are recorded before its build so a dead worker's
+   tables can be swept. Cancel is also checked before each question.
+2. src/api/routers/internal/evolution.py
+   Listing runs marks dead workers' runs INTERRUPTED and drops what they left;
+   a failing sweep never fails the read.
+3. src/front/static/ontology/js/ontology-evolve.js, _ontology_evolve.html
+   Counts coerced to numbers; tables use the Work-List classes.
+4. src/back/objects/ontology/autofix_apply.py
+   Evolve's mapping pass moved to `_apply_all`, documented as unreachable
+   from Sanity Checks.
+5. src/back/objects/ontology/evolution/{CoverageService,CoverageLedger,PathGapFinder}.py,
+   src/back/objects/registry/store/lakebase/{EvolutionRuns,EvolutionAccept,EvolutionSchema}.py
+   Split to stay within 400 LOC per class and 50 LOC per method. An unknown
+   output class is now reported as the gap, like an unknown filter class.
+6. src/back/objects/ontology/evolution/IntentValidator.py, src/agents/agent_ontology_evolution/
+   An output class picked between classes one question phrase fits equally
+   is left to coverage unless a page quote names that phrase. Dates in
+   filters are written YYYY-MM-DD.
+7. tests/eval/datasets/agent_ontology_evolution/
+   Old holdout retired to dev; fresh holdout written independently.
+8. app.yaml.template, marketplace/app.yaml, schema.sql, lakebase-perms.sh, docs
+   Flag shipped in the Marketplace manifest; DDL drift test covers all three
+   copies; known limitations documented.
+
+Modified files:
+- see the PR file list
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12903 passed

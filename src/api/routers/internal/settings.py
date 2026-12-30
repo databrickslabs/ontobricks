@@ -26,7 +26,12 @@ from api.routers.internal._helpers import map_route_errors
 from back.core.logging import get_logger, LogManager
 
 from back.objects.domain import SettingsService as config_service
-from back.objects.domain.settings import GitHubSettings
+from back.objects.domain.settings import (
+    GitHubSettings,
+    RegistryDomainSettings,
+    RegistrySettings,
+    WorkspaceUiSettings,
+)
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 logger = get_logger(__name__)
@@ -55,7 +60,8 @@ async def get_current_config(
     settings: Settings = Depends(get_settings),
 ):
     """Get current Databricks configuration."""
-    return config_service.build_current_config(session_mgr, settings)
+    # Blocking registry / Databricks I/O: run off the event loop.
+    return await run_blocking(config_service.build_current_config, session_mgr, settings)
 
 
 @router.post("/save")
@@ -338,6 +344,60 @@ async def initialize_registry(
     )
 
 
+@router.post("/registry/setup", dependencies=[Depends(require(ROLE_ADMIN))])
+async def setup_registry(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """First-run setup: create the registry schema as the caller, then Initialize.
+
+    Body: ``{"catalog": "...", "schema": "..."}``. For installs with no
+    deploy-time registry location (Databricks Marketplace).
+    """
+    return await _run_registry_setup(
+        RegistrySettings.setup_registry_result, request, session_mgr, settings
+    )
+
+
+@router.post("/registry/setup/check", dependencies=[Depends(require(ROLE_ADMIN))])
+async def check_registry_setup(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Dry-run the first-run setup as the caller; changes nothing.
+
+    Body: ``{"catalog": "...", "schema": "..."}``. Returns ``{"checks": [...]}``,
+    each with a status and, when it fails, the fix.
+    """
+    return await _run_registry_setup(
+        RegistrySettings.setup_check_result, request, session_mgr, settings
+    )
+
+
+async def _run_registry_setup(
+    fn, request: Request, session_mgr: SessionManager, settings: Settings
+):
+    """Call *fn* with the body's catalog/schema and the caller's token and email."""
+    try:
+        data = await request.json()
+    except ValueError as exc:
+        raise ValidationError("Expected a JSON body with catalog and schema") from exc
+    if not isinstance(data, dict):
+        raise ValidationError("Expected a JSON body with catalog and schema")
+    email, _name, user_token, _role, _domain_role = _settings_request_identity(request)
+    return await run_blocking(
+        fn,
+        session_mgr,
+        settings,
+        str(data.get("catalog") or "").strip(),
+        str(data.get("schema") or "").strip(),
+        user_token,
+        email,
+    )
+
+
 @router.post(
     "/registry/grant-permissions",
     dependencies=[Depends(require(ROLE_ADMIN))],
@@ -370,24 +430,52 @@ async def list_registry_domains(
 
     Non-admin users only see domains they have a role on; admins see all.
     """
-    result = config_service.list_registry_domains_result(
-        session_mgr,
-        settings,
-        user_role=getattr(request.state, "user_role", "") or "",
-    )
-    result["domains"] = filter_visible_domains(
-        request, session_mgr, settings, result.get("domains", [])
-    )
-    return result
+    def _work():
+        result = config_service.list_registry_domains_result(
+            session_mgr,
+            settings,
+            user_role=getattr(request.state, "user_role", "") or "",
+        )
+        result["domains"] = filter_visible_domains(
+            request, session_mgr, settings, result.get("domains", [])
+        )
+        return result
+
+    # Blocking registry / Databricks I/O: run off the event loop.
+    return await run_blocking(_work)
 
 
 @router.get("/registry/bridges")
 async def list_registry_bridges(
+    published_only: bool = Query(False),
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """List all bridges across every domain in the registry."""
-    return config_service.list_registry_bridges_result(session_mgr, settings)
+    """List every domain with its bridges and virtual links (Home context ecosystem)."""
+    # Blocking registry / Databricks I/O: run off the event loop.
+    return await run_blocking(
+        config_service.list_registry_bridges_result,
+        session_mgr,
+        settings,
+        published_only=published_only,
+    )
+
+
+@router.get("/registry/domains/{domain_name}/graph-objects")
+async def list_registry_domain_graph_objects(
+    domain_name: str,
+    version: str = Query(""),
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """List Unity Catalog graph objects associated with a context (or one version)."""
+    return await run_blocking(
+        RegistryDomainSettings.list_domain_graph_objects_result,
+        domain_name,
+        session_mgr,
+        settings,
+        version=version,
+    )
 
 
 @router.delete("/registry/domains/{domain_name}")
@@ -396,11 +484,48 @@ async def delete_registry_domain(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
     delete_github: bool = Query(False),
+    delete_graph_objects: bool = Query(False),
 ):
     """Delete a domain folder and all its versions from the registry."""
     return config_service.delete_registry_domain_result(
-        domain_name, session_mgr, settings, delete_github=delete_github
+        domain_name,
+        session_mgr,
+        settings,
+        delete_github=delete_github,
+        delete_graph_objects=delete_graph_objects,
     )
+
+
+@router.post(
+    "/registry/domains/{domain_name}/clone",
+    dependencies=[Depends(require(ROLE_ADMIN))],
+)
+async def clone_registry_domain(
+    domain_name: str,
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Clone one version of a context into a new context (admin only).
+
+    Body: ``{"new_name": str, "version": str (default: latest),
+    "base_uri": str (default: auto from the name), "base_uri_auto": bool}``.
+    The clone has a single version ``1`` in DRAFT; the graph is not copied.
+    """
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise ValidationError("Request body must be a JSON object")
+    with map_route_errors("clone registry context", logger):
+        return await run_blocking(
+            RegistryDomainSettings.clone_registry_domain_result,
+            domain_name,
+            str(payload.get("version") or ""),
+            str(payload.get("new_name") or ""),
+            str(payload.get("base_uri") or ""),
+            bool(payload.get("base_uri_auto", False)),
+            session_mgr,
+            settings,
+        )
 
 
 @router.delete("/registry/domains/{domain_name}/versions/{version}")
@@ -411,6 +536,7 @@ async def delete_registry_version(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
     delete_github: bool = Query(False),
+    delete_graph_objects: bool = Query(False),
 ):
     """Delete a single version file from a domain in the registry."""
     return config_service.delete_registry_version_result(
@@ -420,6 +546,7 @@ async def delete_registry_version(
         session_mgr=session_mgr,
         settings=settings,
         delete_github=delete_github,
+        delete_graph_objects=delete_graph_objects,
     )
 
 
@@ -648,8 +775,12 @@ async def get_default_emoji(
     settings: Settings = Depends(get_settings),
 ):
     """Get default emoji setting (instance-global)."""
-    domain = get_domain(session_mgr)
-    return {"success": True, "emoji": resolve_default_emoji(domain, settings)}
+    def _work():
+        domain = get_domain(session_mgr)
+        return {"success": True, "emoji": resolve_default_emoji(domain, settings)}
+
+    # Blocking registry / Databricks I/O: run off the event loop.
+    return await run_blocking(_work)
 
 
 @router.post("/set-default-emoji")
@@ -724,6 +855,8 @@ async def save_ui_branding(
     app_title: str = Form(""),
     primary_color: str = Form(""),
     aurora_color: str = Form(""),
+    button_primary_color: str = Form(""),
+    button_secondary_color: str = Form(""),
     reset_logo: bool = Form(False),
     logo_file: UploadFile | None = File(None),
     session_mgr: SessionManager = Depends(get_session_manager),
@@ -746,6 +879,8 @@ async def save_ui_branding(
         app_title=app_title,
         primary_color=primary_color,
         aurora_color=aurora_color,
+        button_primary_color=button_primary_color,
+        button_secondary_color=button_secondary_color,
         logo_content=logo_content,
         logo_mime=logo_mime,
         reset_logo=reset_logo,
@@ -902,6 +1037,37 @@ async def save_data_assets_import_limit(
     )
 
 
+@router.get("/explorer-per-type-cap")
+async def get_explorer_per_type_cap(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Get the default Explorer per-type cap (0 = no cap)."""
+    return await run_blocking(
+        WorkspaceUiSettings.get_explorer_per_type_cap_result, session_mgr, settings
+    )
+
+
+@router.post("/save-explorer-per-type-cap")
+async def save_explorer_per_type_cap(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Save the default Explorer per-type cap (admin only, stored globally). Default 20."""
+    data = await request.json()
+    try:
+        cap = int(data.get("explorer_per_type_cap", 20))
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("explorer_per_type_cap must be an integer") from exc
+    email, _display_name, user_token, _user_role, _user_domain_role = _settings_request_identity(
+        request
+    )
+    return WorkspaceUiSettings.save_explorer_per_type_cap_result(
+        cap, email, user_token, session_mgr, settings
+    )
+
+
 @router.get("/edit-lock-ttl")
 async def get_edit_lock_ttl(
     session_mgr: SessionManager = Depends(get_session_manager),
@@ -934,7 +1100,8 @@ async def get_analytics_job_enabled(
     settings: Settings = Depends(get_settings),
 ):
     """Get whether oversized graphs may use the serverless analytics job."""
-    return config_service.get_analytics_job_enabled_result(session_mgr, settings)
+    # Blocking registry / Databricks I/O: run off the event loop.
+    return await run_blocking(config_service.get_analytics_job_enabled_result, session_mgr, settings)
 
 
 @router.post("/save-analytics-job-enabled")
@@ -950,6 +1117,88 @@ async def save_analytics_job_enabled(
         _settings_request_identity(request)
     )
     return config_service.save_analytics_job_enabled_result(
+        enabled, email, user_token, session_mgr, settings
+    )
+
+
+@router.get("/evolution-enabled")
+async def get_evolution_enabled(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Get whether Ontology → Evolve is turned on (off by default)."""
+    return await run_blocking(WorkspaceUiSettings.get_evolution_enabled_result, session_mgr, settings)
+
+
+@router.post("/save-evolution-enabled")
+async def save_evolution_enabled(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Save the Ontology → Evolve toggle (admin only, global)."""
+    data = await request.json()
+    enabled = bool(data.get("evolution_enabled", False))
+    email, _display_name, user_token, _user_role, _user_domain_role = (
+        _settings_request_identity(request)
+    )
+    return WorkspaceUiSettings.save_evolution_enabled_result(
+        enabled, email, user_token, session_mgr, settings
+    )
+
+
+@router.get("/communities-enabled")
+async def get_communities_enabled(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Get whether Intelligence → Communities is turned on (on by default)."""
+    return await run_blocking(
+        WorkspaceUiSettings.get_communities_enabled_result, session_mgr, settings
+    )
+
+
+@router.post("/save-communities-enabled")
+async def save_communities_enabled(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Save the Intelligence → Communities toggle (admin only, global)."""
+    data = await request.json()
+    enabled = bool(data.get("communities_enabled", True))
+    email, _display_name, user_token, _user_role, _user_domain_role = (
+        _settings_request_identity(request)
+    )
+    return WorkspaceUiSettings.save_communities_enabled_result(
+        enabled, email, user_token, session_mgr, settings
+    )
+
+
+@router.get("/patterns-enabled")
+async def get_patterns_enabled(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Get whether Intelligence → Patterns is turned on (on by default)."""
+    return await run_blocking(
+        WorkspaceUiSettings.get_patterns_enabled_result, session_mgr, settings
+    )
+
+
+@router.post("/save-patterns-enabled")
+async def save_patterns_enabled(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Save the Intelligence → Patterns toggle (admin only, global)."""
+    data = await request.json()
+    enabled = bool(data.get("patterns_enabled", True))
+    email, _display_name, user_token, _user_role, _user_domain_role = (
+        _settings_request_identity(request)
+    )
+    return WorkspaceUiSettings.save_patterns_enabled_result(
         enabled, email, user_token, session_mgr, settings
     )
 
@@ -1138,7 +1387,8 @@ async def teams_matrix(
     settings: Settings = Depends(get_settings),
 ):
     """Return the Teams matrix payload: domains, principals, and assignments."""
-    return config_service.build_teams_matrix_result(session_mgr, settings)
+    # Blocking registry / Databricks I/O: run off the event loop.
+    return await run_blocking(config_service.build_teams_matrix_result, session_mgr, settings)
 
 
 @router.post(
@@ -1172,7 +1422,8 @@ async def get_delta_warehouse(
     settings: Settings = Depends(get_settings),
 ):
     """Return the Delta SQL-warehouse selection + registry location."""
-    return config_service.get_delta_warehouse_result(session_mgr, settings)
+    # Blocking registry / Databricks I/O: run off the event loop.
+    return await run_blocking(config_service.get_delta_warehouse_result, session_mgr, settings)
 
 
 @router.get("/triple-store/databricks-health")
@@ -1205,7 +1456,8 @@ async def get_graph_engine_config(
     settings: Settings = Depends(get_settings),
 ):
     """Return the engine-specific JSON configuration."""
-    return config_service.get_graph_engine_config_result(session_mgr, settings)
+    # Blocking registry / Databricks I/O: run off the event loop.
+    return await run_blocking(config_service.get_graph_engine_config_result, session_mgr, settings)
 
 
 @router.get("/graph-engine/lakebase-health")
@@ -1329,7 +1581,10 @@ async def get_graph_engine_neo4j_health(
         )
 
 
-@router.post("/graph-engine/neo4j-drop-label")
+@router.post(
+    "/graph-engine/neo4j-drop-label",
+    dependencies=[Depends(require(ROLE_ADMIN))],
+)
 async def post_graph_engine_neo4j_drop_label(
     request: Request,
     session_mgr: SessionManager = Depends(get_session_manager),
@@ -1468,7 +1723,10 @@ async def get_graph_engine_lakebase_sync_objects(
         )
 
 
-@router.post("/graph-engine/drop-uc-object")
+@router.post(
+    "/graph-engine/drop-uc-object",
+    dependencies=[Depends(require(ROLE_ADMIN))],
+)
 async def post_graph_engine_drop_uc_object(
     request: Request,
     session_mgr: SessionManager = Depends(get_session_manager),
@@ -1487,7 +1745,10 @@ async def post_graph_engine_drop_uc_object(
         )
 
 
-@router.post("/graph-engine/lakebase-drop-object")
+@router.post(
+    "/graph-engine/lakebase-drop-object",
+    dependencies=[Depends(require(ROLE_ADMIN))],
+)
 async def post_graph_engine_lakebase_drop_object(
     request: Request,
     session_mgr: SessionManager = Depends(get_session_manager),
@@ -1583,10 +1844,11 @@ async def set_graph_engine_config(
 
 
 # ===========================================
-# Scheduled tasks (builds, cohorts, analytics, inference)
+# Scheduled tasks (serve refresh, cohorts, analytics, cache refresh)
 #
 # One generic surface for every task type: the type is a path/body
-# field, and its options travel in the ``config`` object.
+# field, and its options travel in the ``config`` object. Every type
+# targets a context's PUBLISHED version.
 # ===========================================
 
 
@@ -1596,7 +1858,8 @@ async def list_schedules(
     settings: Settings = Depends(get_settings),
 ):
     """Return every schedule, of every task type, plus the type catalogue."""
-    return config_service.list_schedules_result(session_mgr, settings)
+    # Blocking registry / Databricks I/O: run off the event loop.
+    return await run_blocking(config_service.list_schedules_result, session_mgr, settings)
 
 
 @router.post("/schedules")
@@ -1704,6 +1967,76 @@ async def get_all_analytics_runs(
     """
     return config_service.get_all_analytics_runs_result(
         session_mgr, settings, folder=domain or None, limit=limit, offset=offset
+    )
+
+
+@router.get("/runs/community")
+async def get_all_community_runs(
+    domain: Optional[str] = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """One page of community-detection runs across every domain (newest-first).
+
+    Backs the Community tab of Settings → Automation → Runs. Only Detect runs
+    are recorded (completed or failed); spans every version.
+    """
+    return config_service._all_runs_result(
+        "community",
+        session_mgr,
+        settings,
+        folder=domain or None,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/runs/patterns")
+async def get_all_pattern_runs(
+    domain: Optional[str] = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """One page of pattern-detection runs across every domain (newest-first).
+
+    Backs the Patterns tab of Settings → Automation → Runs. Only Detect runs
+    are recorded (completed or failed); spans every version.
+    """
+    return config_service._all_runs_result(
+        "pattern",
+        session_mgr,
+        settings,
+        folder=domain or None,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/runs/simulation")
+async def get_all_simulation_runs(
+    domain: Optional[str] = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """One page of simulation runs across every domain (newest-first).
+
+    Backs the Simulation tab of Settings → Automation → Runs (moved from
+    Intelligence → Simulation → Runs). Spans every version; ``domain`` is
+    optional.
+    """
+    return config_service._all_runs_result(
+        "simulation",
+        session_mgr,
+        settings,
+        folder=domain or None,
+        limit=limit,
+        offset=offset,
     )
 
 

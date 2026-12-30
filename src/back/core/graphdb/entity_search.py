@@ -14,21 +14,29 @@ Escape = Callable[[str], str]
 
 __all__ = [
     "Escape",
+    "class_instances_select_sql",
     "entity_search_seed_sql",
     "entity_search_select",
     "entity_search_uri_search_sql",
     "is_asserted_only_relation",
     "is_missing_relation_error",
     "is_view_not_table_error",
+    "merge_class_preview_rows",
     "preview_select_sql",
     "sort_preview_rows",
 ]
 
 
 def is_asserted_only_relation(table_name: str) -> bool:
-    """Whether *table_name* excludes the inferred companion."""
+    """Whether *table_name* is the asserted graph (no derived triples).
+
+    The asserted relation is the ``…_asserted`` view on both backends (Delta
+    and Lakebase); ``…_data`` / ``…_sync`` are its fallbacks before the view
+    exists. Any of them must route to the asserted companions, never to the
+    certified ones that include reasoning / cohort / community rows.
+    """
     leaf = table_name.rsplit(".", 1)[-1]
-    return leaf.endswith("_data") or leaf.endswith("_sync")
+    return leaf.endswith(("_data", "_sync", "_asserted"))
 
 
 def _exception_haystack(exc: Exception) -> str:
@@ -55,8 +63,12 @@ def is_view_not_table_error(exc: Exception) -> bool:
     return "expect_table_not_view" in _exception_haystack(exc)
 
 
-def entity_search_select(spo: str) -> str:
-    """Return one deterministic type/label row per typed subject."""
+def entity_search_select(spo: str, subjects: str = "") -> str:
+    """Return one deterministic type/label row per typed subject.
+
+    *subjects* (a SQL relation or list of URIs) limits the rows to those subjects.
+    """
+    only = f" AND subject IN {subjects}" if subjects else ""
     return (
         f"SELECT typed.subject AS uri, typed.object AS type_uri, "
         f"COALESCE(lab.object, '') AS label, "
@@ -64,11 +76,11 @@ def entity_search_select(spo: str) -> str:
         f"LOWER(COALESCE(lab.object, '')) AS label_lc "
         f"FROM ("
         f"SELECT subject, MIN(object) AS object FROM {spo} "
-        f"WHERE predicate = '{RDF_TYPE}' GROUP BY subject"
+        f"WHERE predicate = '{RDF_TYPE}'{only} GROUP BY subject"
         f") typed "
         f"LEFT JOIN ("
         f"SELECT subject, MIN(object) AS object FROM {spo} "
-        f"WHERE predicate = '{RDFS_LABEL}' GROUP BY subject"
+        f"WHERE predicate = '{RDFS_LABEL}'{only} GROUP BY subject"
         f") lab ON lab.subject = typed.subject"
     )
 
@@ -203,6 +215,65 @@ def preview_select_sql(
         f"SELECT uri, type_uri, label FROM {search_table}{where} "
         f"LIMIT {int(limit)}"
     )
+
+
+def class_instances_select_sql(
+    *,
+    search_table: str,
+    type_uris: list[str],
+    limit: int,
+    escape: Escape,
+) -> str:
+    """Bounded Preview lookup of the instances of *type_uris* (issue #332).
+
+    Exact ``type_uri`` membership, same semantics as the Entity filter; no
+    ORDER BY, like :func:`preview_select_sql`.
+    """
+    if int(limit) <= 0:
+        raise ValueError("limit must be greater than zero")
+    if not type_uris:
+        raise ValueError("type_uris must not be empty")
+    in_list = ", ".join(f"'{escape(t)}'" for t in type_uris)
+    return (
+        f"SELECT uri, type_uri, label FROM {search_table} "
+        f"WHERE type_uri IN ({in_list}) LIMIT {int(limit)}"
+    )
+
+
+def merge_class_preview_rows(
+    text_rows: list[dict], class_rows: list[dict], limit: int
+) -> list[dict]:
+    """Combine label/URI hits and class-instance hits into at most *limit* rows.
+
+    Allocation within the *limit*-row probe (issue #332):
+
+    * A URI found by both lookups counts as a label/URI hit (kept once).
+    * Label/URI lookup complete (fewer than *limit* rows): every label/URI
+      row is kept and class rows fill the remaining capacity.
+    * Label/URI lookup truncated (*limit* rows): class rows keep up to
+      ``limit // 2`` slots and label/URI rows the rest; slots one side cannot
+      fill go to the other.
+
+    Rows are returned in **retention-priority order**, so any prefix keeps the
+    highest-priority rows: one class row first (so a caller trimming the
+    probe to ``limit - 1`` never drops the only class match), then the
+    label/URI rows, then the remaining class rows. Callers must trim before
+    re-sorting for display.
+    """
+    limit = int(limit)
+    seen = {r["uri"] for r in text_rows}
+    extra: list[dict] = []
+    for row in class_rows:
+        if row["uri"] not in seen:
+            seen.add(row["uri"])
+            extra.append(row)
+    if len(text_rows) < limit:
+        text_take = len(text_rows)
+    else:
+        text_take = min(len(text_rows), limit - min(len(extra), limit // 2))
+    class_take = min(len(extra), limit - text_take)
+    kept_text, kept_class = text_rows[:text_take], extra[:class_take]
+    return kept_class[:1] + kept_text + kept_class[1:]
 
 
 def sort_preview_rows(rows: list[dict]) -> list[dict]:

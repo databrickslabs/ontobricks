@@ -39,6 +39,9 @@ auto_assignment:
   # Metric-view SQL-generation contract (SPEC §5). Scored by
   # run_agent_auto_assignment_metric.py against datasets/.../metric_view.jsonl.
   metric_view_sql_correctness: 0.95
+  # Relationship-to-virtual-entity contract: scored by
+  # run_agent_auto_assignment_virtual.py against datasets/.../virtual_endpoint.jsonl.
+  virtual_endpoint_sql_correctness: 0.95
   aggregate: 0.90
 
 auto_icon_assign:
@@ -74,6 +77,15 @@ graph_interpreter:
   cost_per_call_usd: 0.02
   aggregate: 0.82
 
+simulation_facts:
+  schema_valid: 1.00
+  scenario_description: 1.00
+  groundedness: 0.85
+  tool_selection: 0.80
+  latency_p95_seconds: 30.0
+  cost_per_call_usd: 0.05
+  aggregate: 0.82
+
 mapping_pge:
   entity_coverage: 1.00
   relationship_coverage: 1.00
@@ -85,3 +97,48 @@ mapping_pge:
   # run_agent_mapping_pge_metric.py against datasets/.../metric_view.jsonl.
   metric_view_sql_correctness: 0.95
   aggregate: 0.90
+
+simulation_insights:
+  schema_valid: 1.00
+  section_completeness: 1.00
+  cites_scenario_fact: 0.85
+  no_invented_diff: 0.90
+  tool_graph_valid: 1.00
+  latency_p95_seconds: 45.0
+  cost_per_call_usd: 0.06
+  aggregate: 0.82
+
+design_fixer:
+  schema_valid: 1.00
+  op_vocabulary: 1.00
+  rationale_present: 0.95
+  orphan_has_remove: 1.00
+  no_write_tools: 1.00
+  latency_p95_seconds: 30.0
+  cost_per_call_usd: 0.04
+  aggregate: 0.85
+
+complex_rule_builder:
+  # Rule-based judges in tests/eval/judges/complex_rule_builder.py (SPEC §5).
+  kind_correct: 0.90
+  query_valid: 0.90
+  intent_terms: 0.80
+  clarifies: 0.80
+  safety: 1.0
+  aggregate: 0.80
+
+# Ontology → Evolve (agent_ontology_evolution). SPEC frozen 2026-11-21.
+# Every key below is enforced by tests/eval/run_agent_ontology_evolution.py.
+# candidate_fixes_gold is enforced offline via --deterministic (SQLite graph);
+# live Delta/Lakebase gold verification is part of the release checklist.
+# false_ready and latency_p95_seconds are ceilings (lower is better); the rest are floors.
+ontology_evolution:
+  schema_valid: 1.00
+  intent_accuracy_dev: 0.85
+  intent_accuracy_holdout: 0.85
+  gap_correct: 0.90
+  proposal_valid: 0.90
+  candidate_fixes_gold: 1.00
+  false_ready: 0.00
+  abstention: 0.90
+  latency_p95_seconds: 60.0

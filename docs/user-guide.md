@@ -6,12 +6,14 @@
 - [Introduction](#introduction)
 - [Prerequisites](#prerequisites)
 - [Settings: Lakehouse Health (Registry permissions)](#settings-lakehouse-health-registry-permissions)
-- [Knowledge Store](#knowledge-store)
+- [Documents](#documents)
+- [Pages](#pages)
 - [Application Workflow](#application-workflow)
 - [Step 1: Design Ontology](#step-1-design-ontology)
-- [Step 2: Map Data Assets (Mapping)](#step-2-map-data-assets-mapping)
-- [Step 3: Knowledge Graph (Sync & Explore)](#step-3-knowledge-graph-sync--explore)
-- [Domain Management & Version Control](#domain-management--version-control)
+- [Step 2: Map Data Assets (Context → Setup → Initialize)](#step-2-map-data-assets-context--setup--initialize)
+- [Step 3: Graph (Sync & Explore)](#step-3-graph-sync--explore)
+- [Step 4: Intelligence (Cohorts, Discovery & Simulation)](#step-4-intelligence-cohorts-discovery--simulation)
+- [Context Management & Version Control](#context-management--version-control)
 - [Best Practices](#best-practices)
 - [GraphQL API](#graphql-api)
 - [MCP Server (Databricks Playground)](#mcp-server-databricks-playground)
@@ -35,14 +37,14 @@ OntoBricks is a visual tool for designing ontologies, mapping them to Databricks
 
 Before starting, ensure you have:
 - Access to a Databricks workspace
-- Personal access token from Databricks
-- SQL Warehouse ID
+- [Personal access token](https://docs.databricks.com/aws/en/dev-tools/auth/pat) from Databricks
+- [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) ID
 - Catalog and schema with tables to map
 
 ## Settings: Lakehouse Health (Registry permissions)
 
 The **Settings → Lakehouse → Health** tab validates whether the application
-principal has the Unity Catalog permissions required to operate on the saved
+principal has the [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) permissions required to operate on the saved
 Registry location (`catalog.schema`).
 
 ### What Health checks
@@ -62,7 +64,7 @@ grants (for example from catalog-level assignments) are accepted.
 
 ### Principal resolution
 
-In Databricks Apps, Health checks permissions for `DATABRICKS_CLIENT_ID`.
+In [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), Health checks permissions for `DATABRICKS_CLIENT_ID`.
 Outside Databricks Apps, it falls back to the authenticated Databricks user.
 The resolved principal is shown in the Health panel.
 
@@ -81,23 +83,23 @@ The Health tab is intentionally domain-independent. It does not inspect:
 - R2RML VIEW existence or content
 - data-table or inferred-table existence
 - row counts
-- SQL Warehouse state
+- [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) state
 - materialization mode
 
 Use the **Lakehouse → Objects** tab for asset inventory and object-level
 visibility. The inventory includes only domain versions configured with the
-Lakehouse backend; UC objects belonging to Lakebase or Neo4j versions are
+Lakehouse backend; UC objects belonging to [Lakebase](https://docs.databricks.com/aws/en/oltp/) or Neo4j versions are
 excluded. Health answers only one question: "Can this principal operate on the
 configured Registry schema?"
 
-## Knowledge Store
+## Documents
 
-Use **Domain → Knowledge Store** to upload specifications, glossaries, and other
+Use **Context → Documents** to upload specifications, glossaries, and other
 evidence for ontology Generate and Mapping. OntoBricks parses each supported
-file once after upload and stores **only the parsed text** in Lakebase (the
+file once after upload and stores **only the parsed text** in [Lakebase](https://docs.databricks.com/aws/en/oltp/) (the
 original binary is **not** retained). Both agents then read the same durable
 parsed text; agent runs never re-parse the source. You can view a document's
-parsed content directly in the Knowledge Store, upload new files, and **purge one
+parsed content directly on the Documents page, upload new files, and **purge one
 or several documents at once** (multi-select). There is a **10 MB per-file upload
 limit**, and previews show the parsed text only — there is no binary download.
 
@@ -108,34 +110,93 @@ The document list shows one of three states:
 - **Parse failed** — the parsed text could not be produced; use **Retry** after
   fixing warehouse access or a transient parser issue.
 
-UTF-8 text formats are ready immediately. Unsupported formats remain failed
-and are not sent to Generate or Mapping. Creating a new domain version copies the
-parsed documents forward.
+The Documents page lists the supported import types:
+
+- **Parsed by Databricks** (`ai_parse_document`, text extracted once):
+  PDF, Word (`.docx`, `.doc`), PowerPoint (`.pptx`, `.ppt`), and images
+  (`.png`, `.jpg`, `.jpeg`).
+- **Read as text** (UTF-8, ready immediately): `.txt`, `.md`, `.csv`, `.json`,
+  `.xml`, `.html`, `.css`, `.js`, `.ts`, `.py`, `.sql`, `.log`, `.yaml`, `.yml`,
+  `.toml`, `.ini`, `.cfg`, `.ttl`, `.owl`, `.rdf`.
+
+The file picker is filtered to these extensions. Any other type is rejected with
+*Unsupported document type* and is not sent to Generate or Mapping. Creating a new
+domain version copies the parsed documents forward.
+
+## Pages
+
+Use **Context → Pages** to search [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) Knowledge Pages (Genie Ontology
+pages) and build the list that should later feed **Ontology → Generate**. The
+screen does **not** dump every page up front: use the **Genie Pages search**
+(title / synonym / keyword, optional Databricks Domain and state), **Add**
+matches to **Pages for Ontology Generate**, then **Save selection**. The saved
+set lives on the context as `domain.info.knowledge_pages` (title, domain, state,
+description, synonyms — not the page body). Preview loads the Markdown body on
+demand.
+
+On **Ontology → Generate**, the **Pages** tab lists this curated set (all
+included by default). Uncheck any page to skip it for that detect run. Included
+page bodies are fetched from Databricks and passed to the detection agent as
+additional documentation (alongside Documents and guidelines).
+
+Requires Databricks authentication and permission to list Knowledge Pages
+(account Manage Discover, or MANAGE DOMAIN when filtering by a Databricks Domain).
 
 ## Application Workflow
 
-OntoBricks follows a 3-step workflow:
+OntoBricks follows a clear, four-stage workflow designed to separate safe drafting from live consumption:
 
 ```
-1. Design Ontology → 2. Assign Data Assets → 3. Knowledge Graph (Sync & Explore)
+1. Design Ontology → 2. Initialize (Map & Virtual Graph) → 3. Explore & Validate → 4. Publish & Serve
 ```
+
+### Initializing vs. Publishing (For Business Users)
+
+If you are building or governing a knowledge graph, it helps to think of **Initialize** and **Publish** as two separate rooms:
+
+- **Initialize** (`Context → Setup → Initialize`) is your **private workshop (Draft)**.
+  1. Connect your ontology entities and relationships to your Databricks tables (manually in the **Mapping** or **Items** tabs, or automatically with **Auto-Map**).
+  2. Click **Initialize**. OntoBricks exposes a **virtual graph** directly over your Lakehouse tables — **no data is copied**, so it always reflects your latest tables.
+  3. Open the **Playground** (`Explorer`, `Query`, `Chat`, `Data Quality`, `Business rules`, `Intelligence`) to inspect the graph, check data quality, and test your business rules safely.
+  4. Any manual edits or test inferences you run while drafting live in the Draft's **Overridden Graph** (visible under `Initialize → Overrides`). They are strictly for exploration and testing and are **never** pushed automatically to your consumers.
+
+- **Context Backend** (`Context → Setup → Context Backend`) is where you choose **where the published graph will live** once you go live:
+  - **Lakehouse** — stays in Databricks Unity Catalog (virtual view by default, or an optional materialized copy).
+  - **Lakebase** — fast, low-latency serving for interactive apps, APIs, and AI agents.
+  - **Neo4j** — property-graph serving for native graph workloads.
+  - You can also turn on the **Search cache** here to speed up Explorer, GraphQL, and MCP lookups.
+
+- **Publish** (`Context → Governance → Publication`) is **opening the doors to everyone**.
+  1. Track your progress at a glance in **Context → Setup → General** (*Context Stage*: Draft → Initialize → Published Graph) or in **Context → Governance → Publication**.
+  2. Submit your draft for review if your team uses approvals (reviewers can comment in **Discussions**), then click **Publish**.
+  3. **Business Rules run automatically on Publish**: The Publication workflow shows a read-only list of all enabled **Simple (IF-THEN)** and **Complex (SPARQL)** rules from **Ontology → Rules & constraints → Business Rules**. When you publish, OntoBricks loads your clean mapped data onto the chosen serving backend, runs those enabled rules directly on it, and rebuilds the search cache if enabled.
+  4. **Virtual entities check**: If your context uses virtual entities from another context, that source context must be published first.
+  5. **One live version at a time**: Publishing a new version automatically returns any previously published version of the same context to Draft, so consumers (Explorer, APIs, MCP agents) always see one authoritative version.
+  6. **Inspect what happened**: Every publish and refresh is logged in **Context → Collaboration → Audit trail → Publication** (and in **Publication → Audit**). Click the eye icon (**View publication details**) on any entry to see total triples loaded, duration, each step's status, and per-rule inferred/removed counts.
+  7. **Keep it fresh**: Whenever your underlying tables or enabled business rules change, click **Refresh Backend** in the Publication page header (the same action as **Refresh serve** on Context Backend; or schedule automatic refreshes in **Settings → Automation → Scheduler**) — no need to create a new version.
 
 ### Settings page navigation behavior
 
-The level-two bar below the top navbar (`#obSubnav`) uses one shared slot with
-mutually exclusive behavior:
+The unified top chrome (`#obSubnav`) is always visible (brand, Activity, User).
+Domain chrome inside it is mutually exclusive:
 
-- On **Settings** with a loaded domain, it shows only **Back to domain**
-  (`#settingsDomainReturnLink`).
-- On **Settings** with no loaded domain, the full level-two bar remains hidden.
-- On non-Settings pages with a loaded domain, it shows the normal domain
-  context + four-workspace rail.
-- On non-Settings pages with no loaded domain, it remains hidden.
-- Hitting a workspace URL (`/domain/`, `/ontology/`, `/mapping/`, `/dtwin/`)
-  with no domain in session immediately redirects to Home. Settings, About,
-  and Home stay reachable without a domain.
+- On **Settings** or **Home** with a loaded domain, it shows **Back to context**
+  (`#settingsDomainReturnLink`) and hides the workspace rail.
+- On **Settings** or **Home** with no loaded domain, domain chrome stays hidden.
+- On workspace pages with a loaded domain, the right side shows Context + version,
+  Open, Close, Save, then the **app switcher** (Context, Ontology, Graph, Intelligence,
+  and Settings for admins).
+- On workspace pages with no loaded domain, domain chrome stays hidden.
+- The app switcher always opens that workspace's **Home** page
+  (`?section=home`), which groups features by the same sidebar menu sections
+  (short explanations and Help Center links on each tile). Settings is
+  admin-only in the switcher.
+- Hitting a workspace URL (`/domain/`, `/ontology/`, `/dtwin/`) with no
+  domain in session immediately redirects to Home. Legacy `/mapping/` URLs
+  redirect into Context → Setup → Initialize when a domain is loaded, or Home when not.
+  Settings, About, and Home stay reachable without a domain.
 
-Clicking **Back to domain** opens the same Workspace Map modal used by the
+Clicking **Back to context** opens the same Workspace Map modal used by the
 domain context target. If JavaScript is unavailable, it safely falls back to
 `/domain/`.
 
@@ -151,21 +212,23 @@ Product conventions (class `name` vs `rdfs:label`, instance `{Class}/{id}`,
 
 ### Option A: Studio (Recommended)
 
-Click **Business Views** in the sidebar to use the visual drag-and-drop interface.
+Open **Ontology → Studio** for the interactive ontology canvas. Use the toolbar **View** dropdown to show **All** entities or filter to a saved **Business View**. To rename a Business View, open the dropdown and click the pencil next to it (not available to viewers). Create a Business View from a multi-selection (right-click → Create Business View); the dropdown switches to that view and filters the canvas. Creating an ontology group also snapshots a Business View named `Group_<groupName>`; selecting that view shows the group's current members (live membership) only; links between members, including inheritance, are drawn. Manage entity groups from the Studio **Groups** toolbar button (create/edit/delete). Assign an entity to a group from the right pane **General** tab or via right-click → **Add to group** (works with multi-select too). When an entity already belongs to a group, right-click also offers **Remove from group**. An entity can belong to only one group. Collapsed groups use the **+** badge on a member node (group circle with **+** to expand). The toolbar **expand/collapse all groups** button collapses every group, or expands them all when they are already collapsed.
 
 #### Creating Entities
 
-1. Click the **+ Add Entity** button in the toolbar
-2. A new entity box appears on the canvas
-3. **Edit the entity name** by clicking on it
+1. Right-click the empty canvas and choose **Add Entity**
+2. Create the entity in the modal; it appears on the canvas
+3. **Edit the entity ID** by clicking on it
 4. **Add attributes** using the + button on the entity
 5. **Move entities** by dragging them around the canvas
+
+An entity or relationship **ID** is also the local part of its URI. Renaming one updates its URI to the new ID and keeps its mappings attached; the URI is then used by the triples built afterwards, so run a build again after a rename. The freed ID can be reused without creating a duplicate URI.
 
 #### Customizing Entities
 
 Each entity supports:
 - **Icon**: Click the icon button (🎨) to select an emoji
-- **Auto-Map Icons**: In the **Model** view, click the smiley face button (😊) in the toolbar to automatically assign emoji icons to all entities that still have the default icon. This uses the LLM saved in **Domain → General → AI**. With **No LLM** selected, the control stays visible but unavailable.
+- **Auto-Map Icons**: In the **Model** view, click the smiley face button (😊) in the toolbar to automatically assign emoji icons to all entities that still have the default icon. This uses the LLM saved in **Context → Configuration → AI**. With **No LLM** selected, the control stays visible but unavailable.
 - **Description**: Click the description button (📝) to add notes
 - **Attributes**: Add data properties directly on the entity
 
@@ -173,7 +236,7 @@ Each entity supports:
 
 1. Click and drag from one entity's connector (○) to another
 2. A relationship line is created between them
-3. **Edit the relationship name** by clicking on the label
+3. **Edit the relationship ID** by clicking on the label
 4. **Add relationship attributes** using the + button on the relationship
 
 #### Creating Inheritance Links
@@ -221,7 +284,7 @@ If `Employé` inherits from `Personne` and `Personne` has `habiteÀ → Ville`, 
 
 **Instance IRI scope**
 
-By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), so a parent and a subclass mapped with the same ID become two separate nodes. Set **Domain → General → Instance IRI scope** to **Per hierarchy** to mint instance URIs from the root class instead (`…/Parte/{id}` for an `Azienda`). A parent and a subclass that share an ID then become one node carrying both types and all their relationships. Sibling subclasses under the same root must use distinct IDs, otherwise their instances merge; Mapping → Diagnostics flags mapped siblings with an `identity_scope` warning. Changing the scope requires rebuilding the Knowledge Graph.
+By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), so a parent and a subclass mapped with the same ID become two separate nodes. Set **Context → Configuration → Identity → Instance IRI scope** to **Per hierarchy** to mint instance URIs from the root class instead (`…/Parte/{id}` for an `Azienda`). A parent and a subclass that share an ID then become one node carrying both types and all their relationships. Sibling subclasses under the same root must use distinct IDs, otherwise their instances merge; Context → Setup → Initialize → Diagnostics flags mapped siblings with an `identity_scope` warning. Changing the scope requires rebuilding the Knowledge Graph.
 
 **Select**
 
@@ -243,13 +306,33 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
 3. The view contains **only** the selected entities. Object-property and inheritance links are included only when **both** endpoints are selected. Neighbours are not pulled in.
 4. The app then switches to **Business Views** with that layout. Right-click a **single** entity still creates `Auto_<entityName>` plus that entity's 1-hop neighbourhood.
 
-**Import entities from another domain**
+**Add an entity (create or reuse)**
 
-1. Click **Import entity** in the Studio header (hidden for viewers and read-only versions).
-2. Pick a **Source domain**. OntoBricks reads its latest version.
-3. Tick the entities to copy. The right column lists, for each ticked entity, its related entities (relationships, parent, children); tick any of them to import them too. The footer shows how many entities and relationships will be imported.
-4. Entities whose name already exists in the current domain are flagged **Exists**. **Keep existing** (default) skips the copy and uses the existing entity as the endpoint of imported relationships; **Rename** imports the copy under a new name.
-5. Click **Import**. Imported entities get your domain's base URI, keep their attributes, icon, description and parent (when the parent is imported or already exists), and record their origin (`importedFrom`). A relationship is created when both endpoints are imported or already exist. Mappings, rules, constraints and groups are not imported.
+1. Right-click the empty canvas and choose **Add Entity** (hidden for viewers and read-only versions). The modal has two tabs.
+2. **Create from scratch** (default): type the name. The name is checked here and in every other registry context as you type. A name already used here is refused. A name used in another context shows the matching context and version, with **Copy** or **Link** buttons. Otherwise **Create entity** opens the entity form with the name filled in.
+   - **Find an existing term** (top of the tab) searches the classes already in this ontology, including copied or linked entities and imported vocabularies, by label, local name, full IRI or `prefix:localName` (for example `foaf:Agent`). Each result shows its label, full IRI and origin. Terms that share a label with another IRI are flagged so you pick by IRI.
+   - Picking a class that is **already an entity here** never creates a duplicate: choose **Open entity**, or **Use as parent class** to make it the parent of the entity you are creating.
+   - Picking a class that is only **referenced by IRI** (for example the superclass of an imported class that is not an entity yet) fills the name with its local name. **Create entity** then creates it with that **original IRI**, and the subclass link resolves to it. Changing the name drops the reuse, and the entity gets an IRI under this context's Base URI.
+   - Example: an imported `Person` declares `foaf:Agent` as its parent. Search `foaf:agent`, pick it, and click **Create entity**: the new `Agent` entity has the IRI `http://xmlns.com/foaf/0.1/Agent`.
+3. **Reuse existing**: pick a **Source context**, then the **Version** to import from. The version is always set: the latest one is preselected, and you can pick an older one. The context you have open is not offered. Every imported entity keeps that version: a virtual entity is always read from the version it was imported from, even when the source context has newer versions.
+4. Tick the entities to import. The right column lists, for each ticked entity, its related entities (relationships, parent, children); tick any of them to import them too.
+5. Each ticked entity has a mode:
+
+   | Mode | Shown when | What it does |
+   |------|------------|--------------|
+   | **Copy** (default) | The name is free here | Adds a local copy that you map in this context. |
+   | **Keep existing** (default) | The name already exists here (**Exists** badge) | Copies nothing; the existing entity is the endpoint of the imported relationships. |
+   | **Virtual** | Always | Adds a *reference* entity mapped in its source context (see [Virtual entities](#virtual-entities)). When the name already exists here, the local entity becomes the reference and takes the IRI of the source entity (when the source class still carries an IRI minted in another namespace, e.g. after a clone, the IRI it should have under the source's Base URI is used; every mapping, constraint, SHACL shape and rule that used the old IRI is updated); if it was mapped, the modal warns that its local mapping becomes inactive (**Unlink** reactivates it and keeps the source IRI). Rebuild the graph afterwards so instance IRIs follow. |
+   | **Rename** | The name already exists here | Copies the entity under a new name (prefilled with `<name>_<context>`). |
+
+   The footer reads *N entities, N virtual entities and N relationships will be added*.
+5. Click **Import**. A notification sums up the imported, virtual and relationship counts, and a second one lists what was kept or skipped.
+
+What is imported:
+
+- **Copies** keep their source URI (a rename rewrites the local name under the source namespace), their attributes, icon, description and parent (when the parent is imported or already exists here), and record their origin in `importedFrom`.
+- A **relationship** is created when both endpoints are imported or already exist here, at least one of them is new, and the relationship name is free. Relationships to and from a virtual entity are created too.
+- Mappings, rules, constraints and groups are not imported.
 
 ### Option B: Form-Based Interface
 
@@ -259,11 +342,11 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
 2. Enter an **Ontology Name** (e.g., "MyOrganization")
    - Used in the URI and file naming
 3. The **Base URI** is auto-generated from:
-   - The Default Base URI Domain (from Settings)
-   - The domain name
-   - Format: `{domain}/{DomainName}#`
+   - The **Default Base URI** (from Settings)
+   - The context name
+   - Format: `{default base URI}/{ContextName}#`
    - Example: `https://databricks-ontology.com/MyOrganization#`
-   - Toggle the **Custom** switch on the Domain page to enter a custom URI
+   - Toggle the **Custom** switch on **Context → Configuration** (Global tab) to enter a custom URI
 
 #### Add Classes (Entities)
 
@@ -288,11 +371,16 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
 2. Click **Add Property** button
 3. Enter:
    - **Name**: Relationship identifier (e.g., "worksIn", "manages")
-   - **Domain**: Select source entity from dropdown
-   - **Range**: Select target entity from dropdown
+   - **Source**: Select the source entity (OWL domain) from the dropdown
+   - **Target (Range)**: Select the target entity from the dropdown
    - **Direction**: Choose Forward, Reverse, or Bidirectional
 4. **Add Attributes**: Add relationship properties if needed
 5. Click **Apply** to write the relationship into the session
+
+**Reuse an existing relationship IRI.** The **Add Relationship** panel and the canvas **Create Relationship** dialog (drag from one entity to another) both have a **Reuse an existing relationship** search. It works like the Add Entity term search: it finds object properties of this ontology, including imported ones, by label, local name, IRI or prefix. Picking one locks its ID (the IRI stays the same while the ID equals the IRI's local name) and binds it to the source and target you choose. The relationship is updated in place, so no copy is made and no new IRI is created.
+
+- A relationship with no source and target yet, or with only the matching side set, can be reused.
+- A relationship that already links another pair of entities is not offered. Reusing one relationship between several source/target pairs is not supported yet.
 
 **Example Relationships:**
 - worksIn (Person → Department)
@@ -303,11 +391,21 @@ By default every mapped class mints its own instance URIs (`…/Azienda/{id}`), 
 
 OntoBricks provides advanced ontology features under the **Advanced** section in the sidebar.
 
-#### SWRL Rules (Graphical Editor)
+#### If-Then Rules (Graphical Editor)
 
-Click **Business Rules** in the sidebar to define inference rules using SWRL (Semantic Web Rule Language). OntoBricks provides a **graphical D3-based editor** for building rules visually.
+Click **Business Rules** in the sidebar to define IF–THEN inference rules.
 
-1. Click **Add Rule** to open the fullscreen rule editor
+**Exporting and importing rules.** The Business rules header has two controls:
+
+- **Export** downloads `<domain>_rules.json`, one file with all Simple and Complex rules of the domain.
+- **Import** opens a file picker and then a confirmation. Rules are matched by name: a rule with the same name is replaced, a new name is added. Each rule is validated on its own. Invalid rules are listed in the **Import summary** and skipped; the valid ones are still imported.
+
+Simple rules are no longer written into the generated OWL. Use the rules file to move rules between domains. OWL files exported before this change still bring their Simple rules on import.
+OntoBricks provides a **graphical D3-based editor** for building rules visually.
+Rules are executed as **SHACL-AF** (SHACL Advanced Features); the editor shows
+the generated SHACL-AF live as you build a rule.
+
+1. Click **Add** to open the fullscreen rule editor
 2. The editor has two panes:
    - **Left**: Interactive D3 graph showing your ontology classes and relationships
    - **Right**: Rule builder with **IF** (antecedent) and **THEN** (consequent) atom lists
@@ -315,18 +413,38 @@ Click **Business Rules** in the sidebar to define inference rules using SWRL (Se
    - Right-click a class or relationship on the graph to open the context menu
    - Choose **Add to IF** or **Add to THEN** to add atoms
    - Variable names (e.g., `?x`, `?y`) are assigned automatically
-   - The SWRL preview updates live as you add atoms
-4. **Advanced mode**: Toggle the Advanced section to edit raw antecedent/consequent text directly
-5. Enter a **Rule Name** and optional **Description**
-6. Click **Save Rule**
+   - Click **Show SHACL code** to reveal a collapsible pane with the generated
+     SHACL-AF for the rule; it updates live as you add atoms (hidden by default)
+4. **Set attributes (THEN)**: beside adding relationships, a rule can set a
+   **data property** to a literal value — add a row under **THEN &rarr; Set
+   attributes**, pick the entity and attribute, and type the value (e.g.
+   `priority = "high"`). This is a **replace** update: any existing value for
+   that attribute on the matched entity is removed and the new one set.
+5. **Action (THEN)**: the THEN part has an **Action** switch.
+   - **Assert** (default) infers the THEN triples, as above.
+   - **Remove** deletes the triples the IF part matches. Right-click the class,
+     relationship or attribute to delete and choose **Add to THEN**; its variables
+     stay bound by the **IF** conditions. For example, IF `Meter(?m)` and
+     `Customer(?c)`, THEN `meterOf(?m, ?c)` with **Remove** deletes every
+     `meterOf` link between a meter and a customer. THEN `Meter(?m)` removes the
+     meter membership of each matched meter. A literal such as `status = "closed"`
+     removes only the matching value.
 
-**Import/Export**: Click the header **SWRL** button to open a modal
-(same pattern as Data Quality → SHACL). Refresh shows the current rules as
-OntoBricks SWRL text (`# Rule:` / optional `# Description:` /
-`antecedent -> consequent`). Export downloads a `.swrl` file; Import appends
-parsed rules to the existing list (duplicate names are allowed).
+     A removal is hidden through the same overrides as a Complex removal rule, and
+     runs with the reasoning pipeline (not per entity). It is not a quality check,
+     and it is not exported as SHACL-AF (the SHACL view and file omit it).
+6. **Advanced rules**: rules using built-ins, negation, or derived classes that
+   the visual graph cannot fully represent are shown read-only (their generated
+   SHACL-AF is displayed and preserved on save).
+7. Enter a **Rule Name** and optional **Description**
+8. Click **Save Rule**
 
-**Example SWRL Rules:**
+**View/Export**: Click the header **SHACL** button to open a modal
+(same pattern as Data Quality → SHACL). It shows all rules as their generated
+**SHACL-AF** Turtle (read-only, since transpilation is one-directional) and
+Export downloads a `.ttl` file.
+
+**Example IF-THEN Rules:**
 
 ```
 Rule: InferGrandparent
@@ -339,6 +457,107 @@ Consequent: hasManager(?x, ?y)
 ```
 
 Rules are compiled to **Spark/Postgres SQL** for execution in the Reasoning pipeline. The capability flags on `GraphDBBackend` reserve a slot for a future Cypher / Gremlin engine.
+
+#### Complex Rules (SPARQL CONSTRUCT)
+
+The **Complex** tab holds rules written as a SPARQL `CONSTRUCT { … } WHERE { … }`
+query, for patterns the IF/THEN editor cannot draw (several inferred triples,
+`OR` conditions, string tests, multi-triple `NOT EXISTS`). Undeclared prefixes
+such as `:Order` or `ex:total` resolve against the domain's ontology; a
+declared `PREFIX` keeps its IRI. The chat assistant writes ontology names in
+the `:name` form, and an ontology IRI typed in full is shortened to `:name`
+when the draft is updated, so it matches the stored triples.
+
+Like Simple rules, Complex rules compile to Spark/Postgres SQL on the triple
+store and only return triples that are not already in the graph. Only this
+subset compiles:
+
+- triple patterns that are connected through shared variables;
+- `FILTER` with `=`, `!=`, `<`, `>`, `<=`, `>=` (numbers are compared as
+  numbers), `&&`, `||`, `CONTAINS`, `STRSTARTS`, `STRENDS`, and
+  `NOT EXISTS { … }` made of triple patterns;
+- any number of triples in the `CONSTRUCT` head, each using variables bound in
+  `WHERE`.
+
+Anything else (`OPTIONAL`, `UNION`, `BIND`, `GROUP BY`, `LIMIT`, property
+paths, variable predicates, sub-queries…) is refused: **Validate** shows the
+reason, and an enabled rule cannot be saved until it compiles. A disabled rule
+can still be saved, so an older rule that no longer compiles can be switched
+off. If such a rule is still enabled, the reasoning run skips it and reports it
+in the phase errors (`sparql_rules_errors`).
+
+```sparql
+CONSTRUCT { ?o a :LargeOrder . ?o :reviewStatus "pending" }
+WHERE {
+  ?o a :Order . ?o :total ?t .
+  FILTER(?t > 10000 && NOT EXISTS { ?o :approvedBy ?m })
+}
+```
+
+#### Removal Rules (SPARQL DELETE)
+
+A Complex rule can also **remove** triples. Write a `DELETE` query in the rule
+editor: the **Rule type** line reads **Remove triples (DELETE)** and the Preview
+box appears. The first keyword of the query decides the rule type: `CONSTRUCT`
+infers triples, `DELETE` removes them. A removal rule hides the stored
+triples its pattern matches. It never changes the source tables: the hidden
+triples are recorded as overrides in the `_overrides` table (Lakebase and Delta),
+and the original triples stay in place underneath. On Neo4j the matching triples
+are deleted from the property graph itself.
+
+The chat assistant in the rule editor drafts removal rules too: ask it to
+remove something and it writes the `DELETE`, and the **Rule type** line follows
+the query. When your request does not say what should disappear, it asks
+first: only the link, the entity itself (its class membership and the link the
+condition uses), or only its class membership. If several relationships could
+be the link you mean (for example `Contract hasMeter Meter` and `Customer owns
+Meter` for "owned meters"), it then asks which one. It asks one question at a
+time, and the question always appears above its answer buttons. You still
+**Preview** before saving.
+
+Three forms are accepted, each with no `INSERT`, `GRAPH` or property-path part:
+
+```sparql
+# 1. Every triple that matches the WHERE pattern
+DELETE WHERE { ?m :meterOf :Customer_42 . ?m :status ?o }
+
+# 2. Specific triples, written out
+DELETE DATA { :m1 :meterOf :Customer_42 }
+
+# 3. Template and pattern
+DELETE { ?m :status ?o } WHERE { ?m :meterOf :Customer_42 . ?m :status ?o }
+```
+
+Rules to know before you save:
+
+- **Guard**: at least one triple pattern must bind a subject or an object. A
+  delete of a whole predicate (`DELETE WHERE { ?s :status ?o }`) is refused.
+- **Preview first**: **Preview** counts the triples the rule would hide without
+  writing anything. Save is available only for the query you previewed; editing
+  the query clears the preview.
+- **Confirmation**: a removal that would hide more than **10,000** triples needs
+  the confirmation box ticked before it can be saved.
+- **Removals follow the reasoning run**: a Build clears the rows that reasoning
+  derived, removals included, and keeps your manual overrides. The enabled
+  removal rules hide their triples again on the next reasoning run. Disabling a
+  removal rule and running reasoning brings the triples back.
+- **Applying a removal**: running reasoning from **Graph → Business rules** only
+  selects the triples to hide; the execution report shows them as **N to hide**
+  on the Complex Rules row, and the **Inferred** tab lists each one with a red
+  **Removed** badge and the rule that selected it. Click **Materialise** with **Append to graph
+  database** ticked to hide them. The **Write to Delta table** option exports
+  inferred triples only, so it is not offered for a run that only removes.
+- **Manual edits win**: a triple you added by hand (a user override) is kept. A
+  removal rule does not hide it.
+- **Same run**: in one reasoning run the removal rules run before the Complex
+  `CONSTRUCT` rules. A `CONSTRUCT` rule reads the graph without the triples the
+  removals match, so it does not derive new triples from data that the run is
+  removing. This applies to a triple a user added by hand too, even though that
+  triple is still kept in the graph.
+- **Missing triples**: a `DELETE DATA` of a triple that is not in the graph is
+  not an error. The run reports a warning (`removal_not_found`) in the results.
+- **Literals** are matched on their lexical value only, so a typed literal in
+  `DELETE DATA` must be written exactly as stored.
 
 #### Expressions & Axioms
 
@@ -360,6 +579,53 @@ Click **Expr. & Axioms** in the sidebar to define OWL class expressions and axio
 | Union Of | Contact | Person, Company |
 | Inverse Of | isParentOf | hasParent |
 | Property Chain | hasGrandparent | hasParent, hasParent |
+
+#### Sanity Checks
+
+Open **Ontology → Sanity Checks** (last entry of the **Design** sidebar group) to lint the schema itself (not instance data). Checks are **advisory**: they never block save, mapping, Knowledge Graph build, or publish. Click **Refresh** after edits. Click a finding to jump to the entity, relationship, or group. Attribute findings open the owning entity when they have a domain. Orphaned attributes (no domain) are not listed under Relationships.
+
+**Auto-fix.** Most findings show an **Auto-fix** button (and **Fix all** when a rule has two or more fixable findings). Clicking it opens a confirmation modal that explains the proposed change(s), offers ranked alternatives when a decision is needed (for orphan attributes: attach to an entity or remove), and applies only after you confirm. Mechanical rules (broken refs, naming) are fixed deterministically; judgement rules (descriptions, orphan ownership, near-duplicates) use the domain LLM when one is selected in **Context → Configuration → AI**. With **No LLM**, Auto-fix still works for mechanical rules, missing labels (humanised ID), and orphan attributes (entity picker + Remove). Duplicate URI (DC-E06) and deep hierarchy (DC-I05) have no Auto-fix — they need a manual decision.
+
+| ID | Severity | What it flags |
+|----|----------|----------------|
+| DC-E01 | error | Parent class does not exist |
+| DC-E02 | error | Property domain does not exist |
+| DC-E03 | error | Object-property range does not exist |
+| DC-E04 | error | Group member does not exist |
+| DC-E05 | error | Subclass cycle |
+| DC-E06 | error | Duplicate URI (same kind) |
+| DC-W01 | warning | Orphan class (no parent, child, group, or property use) |
+| DC-W02 | warning | Missing label |
+| DC-W03 | warning | Property with no domain |
+| DC-W04 | warning | Property with no range |
+| DC-W05 | warning | Duplicate normalized name |
+| DC-I01 | info | Missing description |
+| DC-I02 | info | Class local name is not PascalCase |
+| DC-I03 | info | Property local name is not camelCase |
+| DC-I04 | info | Near-duplicate names (edit distance 1) |
+| DC-I05 | info | Hierarchy deeper than 5 |
+
+**Context → Governance → Publication** shows the same error / warning / info counts in its **Consistency checks** card (*Sanity Checks (advisory)* line), with an **Open** link to this section.
+
+#### Evolve
+
+Open **Ontology → Evolve** (after **Sanity Checks**) to check whether the loaded version can answer a business question and, when it cannot, to get a reviewed fix. Evolve reads a parent version of any status and never edits it: a fix becomes a new DRAFT version only when you accept it. It needs the Lakebase registry; evaluation also needs the Lakehouse (Delta) graph backend. Evolve is **off by default and hidden from the Ontology menus** until an admin ticks **Enable Ontology → Evolve (experimental)** in **Settings → Global → Experimental features** (admin only, applies to all users; the entry appears on the next page load). The page title carries an **Experimental feature** badge, and a **How it works** tab next to the working area walks through the five steps (question, coverage, proposal, evaluation on a copy, accept as DRAFT) with an energy example. If the graph backend is not Lakehouse (Delta), a note at the top explains that coverage and proposals still work but evaluation is unavailable.
+
+1. **Question.** Type the question and edit the JSON intent directly, or — when an LLM is selected under Configuration → AI — use **Suggest intent (experimental)** to draft the typed intent (output entity, filters, aggregate) from the ontology and from the Genie Pages selected under Context → Pages for this version. Page quotes it relied on are shown under the question; a quote is kept only if it appears in the page word for word. The suggestion is a draft: edit the JSON before you check it. A path hint is kept only when a page quote backs it.
+2. **Coverage.** **Check coverage** lists every requirement (entity, mapping, relationship, filter value, source access) with its state on the current source data. Hover a requirement, its state badge or the info icon next to a reason to see what it means and what to check (for example *class_not_mapped*: the version has no usable data mapping for that entity — a table and an id column — in Mapping). *Supported as is* means the preconditions hold, not that an answer is correct. When a link is missing, coverage profiles candidate joins in the data (declared keys first, then name and value checks).
+3. **Proposed change.** **Propose a fix** (the default, deterministic path; needs no LLM) builds the rule-based fix from the best join. **Ask the assistant (experimental)** lets the LLM pick among the same profiled joins (up to three, best first), name the relationship and describe it in the words of your Genie Pages. It cannot write SQL; the mapping is always built from the checked columns. When more than one join is valid, the assistant ranks them and you must pick one (**Use this join**) before evaluating. Business meaning always shows *needs review*.
+4. **Evaluation.** **Build and compare** builds the parent and the candidate into separate temporary graphs from the same source data, runs the question (and any protected questions) on both and compares each answer with the expected ids or a gold table. **Accept as a new draft version** creates the next DRAFT version; review and publish work as usual, and the review shows the evaluation it came from.
+
+Genie Pages are read with your own access; a selected page you cannot read is listed as skipped. Page text can name a concept or settle which reading of a question is meant. It is never treated as proof that a join holds or that an answer is right.
+
+**Known limitations**
+
+- **Genie Page grounding is skipped in Databricks Apps.** Reading Genie Knowledge Pages as the signed-in user requires a Knowledge Pages OAuth scope, while the deployed app currently requests only the `sql` user scope. In Databricks Apps, selected Genie Pages are reported as *skipped* (`access_denied`) and the assistant runs from the ontology and profiled joins only; page grounding works when running locally.
+- **Builds run as the app.** Evaluate checks source-table access as you before starting, then builds and queries the two temporary arm graphs as the app's service principal inside the registry UC schema until cleanup drops them. For row-filter/column-mask implications and registry schema grant recommendations, see [Deployment Guide §3.2.1](deployment.md#321--registry-schema-grant-review-when-ontology-evolve-is-enabled).
+- **Cancel waits for a running build.** While an evaluation runs, a **Cancel** button next to *Build and compare* stops it. A cancel is checked before each graph build and before each question. A build that has already started finishes first, because the Delta build has no point where it can stop.
+- **Temporary graphs are dropped when the evaluation ends**, whatever the result; the answers and the decision stay on the run. Use **Clean up** (drops the temporary graphs, keeps the run) or **Delete run** (drops them and removes the run, after a confirmation) in the run bar under *Check coverage*. The UI hides **Delete run** on accepted runs because they back the new version's review link. If a drop fails during evaluation or **Clean up**, the run keeps its current status and records leftovers in `manifest.relations_left` (background sweeps retry eligible leftovers until a pass makes no progress, then mark them `sweep_exhausted` so manual **Clean up** or **Delete run** is needed); if a drop fails during **Delete run**, the run is kept as *Cleanup failed* so you can retry once access is restored. A cleanup claim left by a dead worker can be taken over after 10 minutes. Operators should audit `SHOW TABLES … LIKE '*__evo*'` directly in UC rather than relying only on run status.
+- **Restarts are noticed on the next visit.** If the app restarts during an evaluation, the run stays *Running* until someone next lists or opens an Evolve run. It is then marked *Interrupted* (after 5 minutes without a heartbeat), and the temporary tables it recorded are dropped shortly after, in the background, the next time the runs of that context are listed (the list itself does not wait for the drops). An interrupted run can be evaluated again.
+- Evaluation needs the Lakehouse (Delta) graph backend. Questions with totals or with filters other than *equals* (greater than, less than, not equal) are reported as unsupported.
 
 #### Data Quality (SHACL Shapes)
 
@@ -387,30 +653,14 @@ Click **Data Quality** in the sidebar to define data quality rules using W3C SHA
 **Conditional rules (the IF block)**: a conformance or consistency rule can be
 guarded so it only applies to the instances matching a set of conditions —
 *IF `status` = active AND `amount` > 1000, THEN `email` must match the pattern*.
-Each condition is a property, an operator and a value, built the same way as a
-decision-table condition in Business Rules. The **All / Any** toggle combines
+Each condition is a property, an operator and a value. The **All / Any** toggle combines
 the rows with AND or OR. Conditions may reference any attribute of the target
 entity, or a relationship with the `exists` / `does not exist` operators. A rule
 with no conditions applies to every instance, exactly as before.
 
 **Import/Export**: Shapes can be exported as W3C-compliant SHACL Turtle and imported from existing SHACL files. A guarded rule is exported as its own node shape with a SHACL-AF `sh:target [ a sh:SPARQLTarget ]`. Conditions are not reconstructed on import: the constraint comes back unguarded and the import result reports how many rules lost their conditions.
 
-**Validation**: Shapes are executed in the Knowledge Graph → Data Quality section. Every check is compiled to SQL and run against the triple-store VIEW, which the build creates whatever graph engine the domain uses, so a rule gives the same answer on Lakebase, Delta and Neo4j domains. The VIEW carries the triples mapped from your source tables; triples added by reasoning live in the graph store and are deliberately outside the scope of data quality. A numeric-range rule also reports a value that is not a number at all, since SHACL treats a value it cannot compare as a violation. A rule that cannot be compiled to SQL is listed with an info icon and no pass rate rather than counted as passing.
-
-### Linked Datasets (Unity Catalog tables, views, and metric views)
-
-An entity type can link **one or more Unity Catalog datasets** (tables, views,
-or metric views) to provide underlying row context in the Knowledge Graph,
-MCP tools, and Graph Chat.
-
-1. Go to **Ontology** → **Entities** and select an entity type
-2. Open the **Links** tab and find the **Datasets** section
-3. Click **+ Add** to open the dataset picker:
-   - Select a catalog, schema, and table, view, or **metric view** (badged with `METRIC VIEW`)
-   - Select the **Key column** that matches the entity's identifier (for metric views, dimension columns are preferred)
-   - Add an optional description explaining what this dataset contributes
-4. Click **Apply** to link the dataset; repeat to link additional datasets for the same class
-5. In Graph Explorer, selecting an entity node surfaces all linked datasets as equal peers, with metric-aware aggregation queries automatically used for metric views
+**Validation**: Shapes are executed in the Graph → Data Quality section. Every check is compiled to SQL and run against the triple-store VIEW, which the build creates whatever graph engine the domain uses, so a rule gives the same answer on [Lakebase](https://docs.databricks.com/aws/en/oltp/), Delta and Neo4j domains. The VIEW carries the triples mapped from your source tables; triples added by reasoning live in the graph store and are deliberately outside the scope of data quality. A numeric-range rule also reports a value that is not a number at all, since SHACL treats a value it cannot compare as a violation. A rule that cannot be compiled to SQL is listed with an info icon and no pass rate rather than counted as passing.
 
 ### Dashboard Mapping
 
@@ -436,7 +686,7 @@ When viewing an entity in the Knowledge Graph visualization, the dashboard will 
 ### Class Actions (Unity Catalog functions)
 
 Beyond linked datasets (tables, views, or metric views), an entity type can expose
-**actions** — Unity Catalog functions that operate on a single entity and can be
+**actions** — [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) functions that operate on a single entity and can be
 run from the Graph Explorer or from an MCP client.
 
 1. Go to **Ontology** → **Entities** and select an entity type
@@ -508,22 +758,23 @@ alone.
 > trade for a value that is always current. Use a mapped attribute when you need
 > to query it.
 
-### Inference Rules on an Entity (SWRL)
+### Inference Rules on an Entity (IF-THEN)
 
-An entity type can also expose **inference rules**: SWRL rules from
-**Ontology → Business Rules → SWRL** that a user can trigger on a single entity
+An entity type can also expose **inference rules**: IF-THEN rules from
+**Ontology → Business Rules → IF-THEN** that a user can trigger on a single entity
 from the Graph Explorer. Unlike functions and jobs, a rule **writes to the
 graph**: the triples it infers for that entity are materialised.
 
 1. Go to **Ontology** → **Entities** and select an entity type
-2. Open the **Behaviour** tab and find the **Inference rules (SWRL)** section
+2. Open the **Behaviour** tab and find the **Inference rules (IF-THEN)** section
 3. Click **Add** — the picker lists the rules that use this class or one of its
    parents
 4. Click **Apply** (writes into the session; publish the domain to persist)
 
-In the Graph Explorer the rules appear under **Inference rules** in the entity
-details panel and the node right-click menu. Running one requires the Builder
-role on the domain and asks for confirmation first.
+In the Graph Explorer the rules appear in the **Behaviour** section of the
+entity details panel and the node right-click menu, together with class
+functions, jobs, and **Simulate from here**. Running a rule requires the
+Builder role on the domain and asks for confirmation first.
 
 ### Entity Panel Tabs (Ontology Studio)
 
@@ -535,7 +786,7 @@ each section does:
 | **General** | Name, label, icon, description, group |
 | **Attrs.** | Mapped attributes (data properties), then **Virtual attributes** (computed when viewed) |
 | **Model** | Inherits from, inherited relationships, equivalent to, disjoint with, bridges to other domains |
-| **Behaviour** | What the Knowledge Graph can run on one entity, each section tagged with its effect: **Functions** (return a result), **Jobs** (run in background), **Inference rules (SWRL)** (write to the graph) |
+| **Behaviour** | What the Knowledge Graph can run on one entity, each section tagged with its effect: **Functions** (return a result), **Jobs** (run in background), **Inference rules (IF-THEN)** (write to the graph) |
 | **Links** | Dashboard and datasets |
 
 Every section inside a tab has the same layout:
@@ -543,12 +794,12 @@ Every section inside a tab has the same layout:
 - a header with the section icon and title, a count of its items, an effect
   chip where relevant, and a **+ Add** button on the right (a small menu on
   **Mapped attributes**: *From data assets* or *Manually*; **Change** on
-  Dashboard once linked; **+ Add** on Datasets to link multiple assets);
+  Dashboard and Dataset once one is linked);
 - a one-line explanation, with the longer help behind the ⓘ button;
 - one row per item (icon, name, kind, full name, remove button), or a dashed
   empty state with a direct "Add …" link.
 
-Descriptions on functions, jobs, virtual attributes and datasets are always
+Descriptions on functions, jobs, virtual attributes and the dataset are always
 editable in place: the field shows its border only when hovered or focused.
 **Equivalent to** and **Disjoint with** show the chosen entities as chips;
 pick another entity from **+ Add entity…** and click a chip's × to remove it.
@@ -563,7 +814,7 @@ process — you can navigate away and come back at any point, and every step
 in progress survives a page reload:
 
 1. **Configure & Detect** — choose which **catalog/schema** metadata to
-   include, (optionally) select uploaded **Knowledge Store** documents, write custom
+   include, (optionally) select uploaded **Documents**, write custom
    **Guidelines** or pick a **Quick Template**, then click **Detect
    Entities**. Detection only proposes entities — relationships and
    attributes are inferred later, after review. This runs as a background
@@ -597,13 +848,13 @@ in progress survives a page reload:
 If your data sources, documents, or ontology change after detection, a
 banner flags the draft as stale and offers a one-click **Re-detect**.
 
-Generation uses the LLM saved in **Domain → General → AI** (an executable
-Unity AI Gateway model service or a legacy Model Serving endpoint). With
+Generation uses the LLM saved in **Context → Configuration → AI** (an executable
+Unity [AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/) model service or a legacy [Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/) endpoint). With
 **No LLM** selected, **Detect Entities** stays visible but unavailable.
 
 #### Documents (PDF and other formats)
 
-Documents uploaded under **Domain → Knowledge Store** feed the Wizard. Files are
+Documents uploaded under **Context → Documents** feed the Wizard. Files are
 parsed once at upload using the Databricks `ai_parse_document` function (called
 inline with the uploaded bytes as base64), which runs on your configured **SQL
 warehouse** — so a warehouse must be configured. No Volume access grant is
@@ -638,7 +889,7 @@ LLM as the Wizard. Open it, type a request (for example “Show me all
 relationships”), and the agent reads or edits the in-session ontology.
 
 It does **not** pick a model of its own. Select and save an AI Gateway model
-service or Model Serving endpoint in **Domain → General → AI** first. With
+service or Model Serving endpoint in **Context → Configuration → AI** first. With
 **No LLM**, the assistant stays visible but unavailable.
 
 ### Option D: Import Industry-Standard Ontologies
@@ -655,37 +906,41 @@ Industry-standard modules are fetched directly from their official servers/repos
 
 ### Preview OWL Output
 
-Open **Studio** and click **Export** (top right) to download the generated OWL in Turtle format.
+Open **Ontology → General** and switch to the **OWL** tab to preview the generated OWL in Turtle format (default). Use **Copy**, **Download** or **Regenerate** from that tab to get the same OWL. The format picker next to **Download** switches the preview between **Turtle (.ttl)** and W3C [JSON-LD](https://www.w3.org/TR/json-ld11/) (**JSON-LD (.jsonld)**); **Copy** and **Download** use the format displayed. Switching to JSON-LD first re-syncs the ontology with the current design. The Export menu (local file, Unity Catalog) always exports Turtle. REST clients and MCP can request the same document as JSON-LD via `format=json-ld` on `GET /api/v1/domain/ontology` or `GET /export-owl`.
 
 ### Save Your Ontology
 
 - **Validate**: Click to check for issues
-- **Save**: Write the domain to the Lakebase registry
-- **Load**: Load an existing domain (opens **Domain → General**)
+- **Save**: Write the context to the Lakebase registry
+- **Load**: Load an existing context (opens **Context → Home**)
 
 ---
 
-## Step 2: Map Data Assets (Mapping)
+## Step 2: Map Data Assets (Context → Setup → Initialize)
 
-Navigate to the **Mapping** page by clicking "Mapping" in the navigation bar.
+Open **Context** in the navigation bar, then open **Initialize** in the **Setup**
+sidebar group. Mapping is part of the Initialize page, whose tabs are
+**Informations** | **Mapping** (canvas) | **Status** (tree) | **Runs** | **Overrides**.
+The mapping summary (the former *Mapping → Informations* page) is appended to the
+**Informations** tab, and the Data Assets / Ontology prerequisites are small lines under
+**Mapping** in its *Readiness Status* card. Legacy `/mapping/`, `section=design`, `section=information` and
+Manual URLs redirect to the matching Initialize tab.
 
 > **Note**: You must have an ontology loaded before creating mappings. The "Ontology" indicator in the navbar should show a green checkmark.
 
 Users with an **Editor** or **Builder** role on the current domain can browse
-Unity Catalog and import, update, or remove data sources. `CAN_MANAGE` is only
-required for shared application configuration such as SQL Warehouse selection.
-
-### General (Sidebar)
-
-Click **General** in the sidebar to view the current mapping status:
-- Summary of mapped vs unmapped entities
-- Summary of mapped vs unmapped relationships
-- Count of mapped attributes across all entities
-- Overall completion percentage and status
+[Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) and import, update, or remove data sources. `CAN_MANAGE` is only
+required for shared application configuration such as [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) selection.
 
 ### Mapping Studio
 
-Click **Studio** in the sidebar to use the visual mapping interface. This view provides an interactive force-directed graph of your ontology with color-coded mapping status:
+The mapping workspace lives on the **Initialize** page:
+
+- **Informations**: the graph status panels (Readiness Status lists the Data Assets and Ontology loaded), followed by the mapping summary: overview metrics, completion gauges for Entities, Attributes, and Relationships, mapping status, and detailed entity / relationship breakdown.
+- **Mapping**: Interactive force-directed graph of your ontology with color-coded mapping status.
+- **Status**: Category-grouped tree view of entities and relationships with Expand All / Collapse All.
+
+Mapping and Status share the same bottom mapping panel, which sticks to the bottom of the card. The page keeps a fixed height and each pane scrolls inside it (on phones the panes flow normally). On the **Mapping** and **Status** tabs only, a toolbar above the tabs content offers **Unmap all**, **Auto-Map**, **Import** (import an R2RML `.ttl` / `.rdf` file), **Export** (export R2RML mapping), and **Discuss**.
 
 - **Green nodes**: Fully assigned entities (all attributes mapped)
 - **Orange nodes**: Partially assigned entities (some attributes missing)
@@ -695,7 +950,7 @@ Click **Studio** in the sidebar to use the visual mapping interface. This view p
 
 1. Click on any entity node in the graph to open the mapping panel
 2. The panel has three tabs:
-   - **Wizard**: AI-powered SQL generation using the domain LLM from **Domain → General → AI** and table metadata
+   - **Wizard**: AI-powered SQL generation using the domain LLM from **Context → Configuration → AI** and table metadata
    - **SQL**: Direct SQL editing
     - **Mapping**: Interactive column-mapping grid with data preview
 3. For **already-assigned** entities, the preview query runs automatically on first access. Switching away and back reuses the preview while the entity SQL and row limit remain unchanged; use **Refresh** to run it again explicitly.
@@ -745,9 +1000,9 @@ SELECT person1_id as source_id, person2_id as target_id
 FROM main.default.person_collaboration
 ```
 
-### Manual Mapping (Sidebar)
+### Status tab
 
-Click **Manual** in the sidebar for a tree-based view of all entities and relationships organized by mapping status. The bottom panel shares the same UI and functionality as the Studio view panel — clicking an item opens the same Wizard/SQL/Mapping tabs.
+Open the **Status** tab of **Context → Setup → Initialize** for a tree-based view of all entities and relationships organized by mapping status. Mapping and Status share the same bottom mapping pane — clicking an item opens the Wizard / SQL / Mapping tabs there.
 
 #### Excluding and Including Attributes
 
@@ -774,21 +1029,57 @@ Two bulk-action buttons are available at the top of the attributes table:
 
 **Effect on the Auto-Map KPI page:** The Attribute gauge and tile count only included attributes. If you have 14 attributes and exclude 1, the tile shows `13 / 13` (100%) rather than `13 / 14`.
 
-### Auto-Map (Sidebar)
+### Virtual entities
 
-Click **Auto-Map** in the sidebar to batch-assign all unmapped entities and relationships:
+A **virtual entity** is a reference to an entity of another context, created with the **Virtual** mode of *Add Entity* (right-click on the canvas) in Ontology → Studio. It keeps its source URI and is **mapped in its source context**, not here. Use it to reuse an entity that already lives elsewhere instead of duplicating it. Relationships to and from it are created and mapped in this context, so the two graphs share the same instance IRIs.
 
-1. The page shows counts of unassigned entities and relationships, including how many are excluded (`· N excl.`).
-2. If tables or columns are missing `COMMENT` descriptions, a **metadata quality warning** is displayed with a collapsible list and a link to the Domain → Metadata editor. Poor descriptions reduce LLM mapping accuracy.
+**In Ontology → Studio**
+
+- The node carries a **↗** badge. Its panel is fully read-only: a green *Virtual entity* notice names the source context and every field is frozen. The API refuses to update it, and the automatic icon assignment skips it.
+- **Model → Bridges** shows an automatic, read-only bridge row *Mapped in \<context\>* (badge *auto*) with an **Unlink** button. This bridge is derived from the entity when it is read and is never stored. If you add a manual bridge to the same entity of the same context, the manual one wins: the derived row is then hidden in the panel, and the Explorer, MCP and the classes API use the manual bridge only.
+- **Unlink** turns the entity back into a local class, which you can then map and edit here. Its origin (`importedFrom`) is kept.
+- **Inherited bridges.** The bridges the source context authored on that entity (for example `Customer` → `Contract` in Finance) also appear on the virtual entity, in the Explorer right-click menu, the entity panel, the classes API and MCP. They are read from the source context's **latest published version**, so publish the source after changing its bridges. They are not stored here, keep the label authored in the source, and a manual bridge to the same target wins. Bridges that point back to this context are left out. In the Explorer, clicking a bridge jumps to the target entity and shows it on the canvas directly.
+
+**In Context → Setup → Initialize → Mapping / Status**
+
+- It is shown **green** with a **↗** badge, and listed under **Mapped** in the Status tab with a *Virtual* badge.
+- Clicking it opens a panel that reads *Virtual entity: mapped in \<context\>. Nothing to map here.* Right-click offers no Auto-Map, Unmap or Exclude. **Unlink to map it here** turns it into a local entity, which you can then map like any other. Saving an entity mapping for a virtual entity is refused.
+- Its **relationships are mapped here**, as usual: when the virtual entity is the source or target of a relationship, the relationship panel marks that end *Virtual: no table here, \<context\> holds the entities.* Only the relationship SQL and its two ID columns are needed. The ID of the virtual end is read as-is from a column of the local table (usually a foreign key such as `customer_id`), and the IRI is minted in the source context's namespace (`{source instance base}{segment}/{id}`).
+- **Auto-Map** never maps the virtual entity itself, but it does map relationships that touch it, from the local table's foreign key. When no column of the local table can hold the virtual entity's ID, the agent skips that relationship; map it by hand.
+- Diagnostics report a relationship endpoint that is virtual as **ok** (*Virtual entity 'X' (mapped in …)*), not as a missing mapping.
+- Diagnostics also check the **snapshot** of each virtual entity. If the source context now mints its instances under another base URI or segment, or the source entity no longer exists, or the source context cannot be read, the entity is listed as a **warning** in the entity results. Import the entity again in **Virtual** mode to refresh the snapshot.
+- **Explorer retrieves the attributes automatically.** Selecting a virtual node reads its attributes from the source context and shows them in the Attributes section (the button stays as **Refresh from \<context\>**, and as the retry after a failure; a failed automatic read is not retried by itself). Prepare also links the referenced entities of every source context in a read-only **`…_virtual` view** (a *Linking virtual entities* step): the literal attributes of the instances typed with a referenced class, read live from the source's data and overrides, nothing copied. That view is part of the **`…_graph`** and **`…_asserted`** views, so the Explorer and the **business rules** (IF-THEN and SPARQL CONSTRUCT) see real and virtual attributes alike. The Explorer reads the attributes from the linked view first and falls back to the source context when it does not exist yet. A source that was never prepared, or cannot be read, is left out without failing Prepare. Because the view is live, a change in the source shows up at the next read, without re-running Prepare; a change of the source's version does require a re-Prepare. **Business rules read virtual entities but never write their type or attributes.** In the IF-THEN editor a virtual entity's attributes can be used in conditions, but a virtual entity or one of its attributes is never offered as the target of an assignment; the validation refuses a rule whose THEN part (or SPARQL CONSTRUCT / DELETE template) asserts or removes the membership or an attribute of a virtual entity, and at run time any such inferred or removed triple is discarded. **Relationships are the exception**: a rule may link or unlink a virtual entity (for example `owns(?x, ?z)` with `?x` a virtual `Customer`), because the relationship is mapped and stored in this context and the source context never sees it. Relations are included in `…_virtual` when both ends are virtual entities of the same source context; a relation between virtual entities of two different source contexts is not linked yet.
+- The R2RML output has no entity mapping for a virtual entity; its relationship mappings are kept. The build adds a type and a label triple for the entity, minted in the source namespace (never under this context's Base URI).
+
+**In Graph → Explorer**
+
+- In Ontology → Studio, a virtual entity shows **all of its source content read-only** (disabled): the attributes, virtual attributes, Model (parent, description, disjoint and equivalent constraints), Behaviour (functions, jobs, rules, dataset, dashboard) and Links (bridges). The panel reads the source class from the version the entity is pinned to (the version it was imported from, never the latest) each time it opens; nothing is copied or stored here, so this context's runtime (Explorer, inference, MCP) is unchanged. If the source cannot be read, the panel shows the local copy with a warning. A local entity that inherits from a virtual entity lists the source attributes of that parent under **Inherited attributes**, and its inherited relationships, as for any parent. At build time this context's graph gets only a type and a label for the entity (read from the inactive local mapping when there is one), under the **source IRI**, so it is searchable here and shares the node of its relationships; its attributes stay in the source context. Its Entity Info shows the owning context in the **Domain** row, and the **Attributes** section fills in automatically when the node is selected. The values are read from that context's graph, at its highest PUBLISHED version (or its latest draft when no version is published). The read is read-only: nothing is copied or stored here, and the values are kept for the page; **Refresh from \<context\>** reads them again. The Explorer stays on the context you have open.
+- To go to the owning context, use either the **Context** section of the Explorer's side panel (it shows the pinned **Version** and an **Open \<context\> v\<version\>** button) or right-click the virtual entity and choose **Open in \<context\> v\<version\>**. Either way, that exact version of the context is loaded and the Graph Viewer opens on the entity.
+- Both actions need at least the **Viewer** role on the source context.
+
+**Limitations**
+
+- The source context has no *referenced by* view: it does not list the contexts that reference its entities.
+- Referenced instances carry no `rdf:type` triple in this context's graph, so they do not count in type statistics and are not targeted by SHACL shapes on their class. Relationships and the bridge still work, because they match the instance IRI path (`{segment}/{id}`).
+- The snapshot of the source (its instance base and segment) is frozen when the entity is linked. If the source context later changes its base URI or instance IRI scope, Diagnostics warns about it; import the entity again in **Virtual** mode to refresh the snapshot.
+
+### Auto-Map (Modal)
+
+Open **Auto-Map** from the Mapping / Status toolbar (or from the Informations tab when mappings are not ready) to batch-assign all unmapped entities and relationships:
+
+1. The dialog shows counts of unassigned entities and relationships, including how many are excluded (`· N excl.`).
+2. If tables or columns are missing `COMMENT` descriptions, a **metadata quality warning** is displayed with a collapsible list and a link to the Context → Metadata → Unity Catalog editor. Poor descriptions reduce LLM mapping accuracy.
 3. Click **Start Auto-Map** to launch an asynchronous task. Loaded **Unity Catalog metric views** are mapped with metric-aware SQL (dimensions projected, measures wrapped in `MEASURE()`, `GROUP BY` the dimensions — never `SELECT *`).
-4. Progress is tracked with a progress bar — you can navigate away and return later.
+4. Progress is tracked with a progress bar — you can navigate away and return later; deep-link `/dtwin/?open=automap` reopens the dialog.
 5. Results are displayed in a report table showing success/failure per item.
 
 **Live agent activity**: while the run is in progress, expand **Agent activity log** in the progress overlay to watch the agent work item by item — which tool it called, what it got back, and how long each step took. The log refreshes roughly every 1.5 seconds and keeps growing until the run ends, so a long auto-map is no longer a silent progress bar.
 
+**Live results in Mapping and Status**: click **Run in background** to close the dialog, then open **Context → Setup → Initialize** (Mapping / Status tabs) while the run continues — other Graph sections stay locked until Auto-Map finishes. Each entity or relationship turns green (fully mapped) or yellow/orange (mapped, some attributes have no column — shown as **Partial** in Status) as soon as the agent submits it, and briefly pulses so you can follow progress step by step. Zoom, pan and collapsed Status groups are kept. Items from a chunk that fails go back to *Not mapped*, and the final server state is reloaded when the run ends. Mapping edits are not saved while Auto-Map runs, because the run's final save would overwrite them.
+
 **Cancelling a run**: **Cancel** stops the agent at the next item boundary instead of at the end of the batch. Everything already mapped is kept, and the run is recorded as cancelled.
 
-**Execution report in the Audit Trail**: every auto-map run — completed, failed, or cancelled — writes an **Auto-mapping agent run** entry on the **Mapping** tab of **Domain → Audit trail**, with the status, the entity/relationship counts, the duration, and the full ordered step list the overlay showed live. Like the individual mapping change entries, it appears once the domain version has been saved to the registry.
+**Execution report in the Audit Trail**: every auto-map run — completed, failed, or cancelled — writes an **Auto-mapping agent run** entry on the **Mapping** tab of **Context → Governance → Audit trail**, with the status, the entity/relationship counts, the duration, and the full ordered step list the overlay showed live. Like the individual mapping change entries, it appears once the domain version has been saved to the registry.
 
 **Re-Assign Missing Attributes**: If some entities are assigned but have incomplete attribute mappings, a third card appears showing the count and a **Re-Assign Missing Attributes** button. This re-runs auto-mapping only for those specific entities to fill in the missing *included* attribute mappings (excluded attributes are ignored).
 
@@ -804,12 +1095,12 @@ A green checkmark appears in the navbar when all mappings are complete.
 
 ### Mapping Diagnostics
 
-**Mapping → Diagnostics** lists only failed or warning checks. Entities and
-relationships whose queries return rows are not treated as failures; the row
-count stays on the item as information. Excluded (unmapped) attributes and
-relationship ID columns are skipped — they do not raise a missing-column
-issue. Spark implicit aliases such as ``obj_id s`` are treated as column
-``s``.
+**Diagnostics** opens as a modal from Context → Setup → Initialize when mappings are not
+ready. It lists only failed or warning checks. Entities and relationships
+whose queries return rows are not treated as failures; the row count stays on
+the item as information. Excluded (unmapped) attributes and relationship ID
+columns are skipped — they do not raise a missing-column issue. Spark
+implicit aliases such as ``obj_id s`` are treated as column ``s``.
 
 ### Source Schema Drift
 
@@ -837,16 +1128,13 @@ covers those.
 
 ### R2RML Output
 
-The R2RML mapping output is available from **Mapping → Studio → Export** (top right) and in the **Domain** section under **R2RML**. Navigate to Domain → R2RML to:
-- View the automatically generated R2RML mapping in Turtle format
-- Copy to clipboard
-- Download as `.ttl` file
+Open **Context → Setup → Initialize → Mapping** (or **Status**) and click **Export** in the toolbar to download the generated R2RML in Turtle format. **Import** (same toolbar) loads an R2RML `.ttl` / `.rdf` file back into the mappings.
 
 ---
 
-## Step 3: Knowledge Graph (Sync & Explore)
+## Step 3: Graph (Sync & Explore)
 
-Navigate to the **Knowledge Graph** page by clicking "Knowledge Graph" in the navigation bar (URL: `/dtwin`).
+Navigate to the **Graph** page by clicking **Graph** in the navigation bar (URL: `/dtwin`).
 
 > **Note**: You need both Ontology and Mapping loaded (green checkmarks in navbar). The Sync page shows a readiness status and disables actions until both are ready.
 
@@ -855,21 +1143,35 @@ Navigate to the **Knowledge Graph** page by clicking "Knowledge Graph" in the na
 Click **Build** in the sidebar to manage your triple store:
 
 - **Readiness Status**: Shows whether Ontology and mappings (including attribute mappings) are all complete
-- **Synchronize**: Generates all triples from your mappings and writes them to the Delta view in Unity Catalog and to the configured Graph DB engine (Lakebase Postgres)
+- **Synchronize**: Generates all triples from your mappings and writes them to the Delta view in [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) and to the configured Graph DB engine ([Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/))
 - **Last Updated**: When the table contains data, the status area displays the last modification date and time (for Delta from Unity Catalog metadata; for Lakebase from the Postgres `count_triples` + table metadata)
 
 **Storage kind (Lakehouse domains).** On a Lakehouse domain the page names the kind of object `…_data` is, because the two [materialization modes](#materialization-modes-lakehouse) produce objects with the same name and very different behaviour. Next to the target FQN a badge reads either **TABLE · materialized copy** or **VIEW · no data copy**, and the page's subtitle, the note under the FQN, and the status card title all follow the same mode:
 
-| | `Materialized - Faster but needs refresh` | `Views only` |
+| | `Materialized Graph` | `Virtual Graph (no copy)` |
 |---|---|---|
 | Badge | **TABLE · materialized copy** | **VIEW · no data copy** |
 | What Build does | Copies the gateway output into the Delta table | Refreshes the gateway definition; copies nothing |
-| Triple count shown | Row count of the `_props` search-cache companion (approximate, see below) | Row count of the `_props` search-cache companion (approximate, see below) |
+| Triple count shown | Row count of a search-cache property companion (approximate, see below) | Row count of a search-cache property companion (approximate, see below) |
 | Freshness | Point-in-time snapshot — rebuild to refresh | Always reflects current source data |
 
-In both modes `…_inferred` stays a Delta table, so reasoning and cohort writes are unaffected.
+In both modes `…_overrides` stays a Delta table, so edits, reasoning and cohort writes are unaffected.
 
-**Where the triple count comes from.** The status card and the header badge read the row count of the `_props` search-cache companion in both modes, so the page never re-runs the mapping SQL. The number approximates the build total: `_props` keeps only triples whose subject has an `rdf:type`, and it is stale while the cache is being rebuilt. If the relation has rows but the `_props` count is missing or cannot be read (for example the Search cache is off or has not been built yet), the card reads **count not available — refresh the search cache** instead of a number, and the badge reads **Triples loaded**. **Refresh cache** rebuilds the companions.
+**Where the triple count comes from.** The status card and the header badge read the row count of a search-cache property companion in both modes (`_asserted_props` for the mapped `…_data` relation, `_props` for the full graph), so the page never re-runs the mapping SQL. The number approximates the build total: the companions keep only triples whose subject has an `rdf:type`, and they are stale while the cache is being rebuilt. If the relation has rows but the companion count is missing or cannot be read (for example the Search cache is off or has not been built yet), the card reads **count not available — refresh the search cache** instead of a number, and the badge reads **Triples loaded**. **Refresh cache** rebuilds the companions.
+
+**Cache tab.** The Build page has a **Cache** tab (after Overrides) for Search cache. It shows whether the cache is **On** or **Off**, the state (**Ready** or **Refresh required**), **Cache updated** (last companion rebuild, or the Build that first created them), a strip with the triple count of the **Overridden Graph** (mapped data + user edits + derived triples), of the **Original Graph** (mapped data + user edits only, the graph the Explorer shows as *Original Graph*) and of the derived triples (split into Reasoning, Cohorts and Communities). Below it, one row per companion family (adjacency out/in, properties, entity search) with its table, status and row count in an **Overridden Graph** column group and an **Original Graph** column group. Use **Activate / deactivate** to open Context Settings → Search cache, and **Refresh cache** (also in the Build page ⋮ menu) to rebuild the companions. Neo4j domains show a notice instead.
+
+**Objects tab.** The **Objects** tab of **Context → Publication Workflow** (next to **Workflow**) lists the physical objects the current context version built in its graph backend: Postgres tables and views plus Unity Catalog sync registrations for Lakebase, Unity Catalog views and tables for the Lakehouse (Delta), the graph and its node/edge counts for Neo4j, and the analytics job output for the version. Everyone with access to the context can read the list. Only app **admins** see the **Drop** buttons and **Delete all** (the drop endpoints are admin-only on the server too). The list is grouped **by usage** by default (Graph data, Inferred, Search cache, Simulations, Analytics, with the same names as the Cache tab) or **by source** with the toggle at the top right (Lakebase (Postgres), Unity Catalog or Neo4j; the analytics output tables are Unity Catalog tables, so they are listed in the Unity Catalog group, last). Within a group, views come before tables and Lakeflow registrations before their source. The workspace-wide lists stay available in Settings → Lakebase / Lakehouse / Neo4j → Objects.
+
+**Overrides tab.** The Build page has an **Overrides** tab next to Build and Runs. It breaks down the derived override rows (materialized inferred triples) by origin:
+
+| Category | What it counts |
+|----------|----------------|
+| Reasoning | Facts produced by reasoning rules |
+| Cohorts | Cohort membership and cohort metadata written by cohort runs |
+| Communities | Community membership and cluster metadata written by community runs |
+
+Each row shows **Triples**, **Entities** (distinct subjects) and **Groups** (distinct cohorts or communities; not applicable to Reasoning). The total equals the Overview "Inferred triples" figure. The tab reloads each time it is opened; **Refresh** reloads it on demand. Until the first Build (or the first edit) creates the overrides table, the tab shows the empty state instead of an error. Neo4j domains show a notice instead, because the breakdown is not implemented for that backend yet.
 
 **Explorer index snapshot.** Build materialises `_adj_out` / `_adj_in` for
 entity expansion, `_entity_search` (union) and `_entity_search_asserted` for
@@ -877,7 +1179,7 @@ Preview, and `_props` for the final expansion payload fetch. The **Refresh cache
 action refreshes those companions from the same graph snapshot.
 Preview with **Inferred** disabled uses `_entity_search_asserted` instead of
 the union search snapshot. On Lakehouse domains, this action always uses
-the configured **Build SQL Warehouse**; the optional Lakehouse/RT warehouse is
+the configured **Build [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)**; the optional Lakehouse/RT warehouse is
 used only for graph reads and cannot execute the required table DDL. Freshness
 depends on backend and mode:
 
@@ -895,24 +1197,24 @@ depends on backend and mode:
 >
 > **Note (Lakehouse `table` mode):** between two full Builds, Explorer expansion
 > (adjacency-driven) and a raw SPARQL scan of `_graph` can show different
-> results.  Expansion sees the adjacency snapshot; SPARQL includes `_inferred`
+> results.  Expansion sees the adjacency snapshot; SPARQL includes `_overrides`
 > rows not yet reflected in the adjacency tables.  A full **Build** reconciles
-> both.  The **Refresh cache** button on the Build panel lets builders
-> update hop indexes without waiting for a full rebuild — useful after reasoning
-> or cohort runs that add edges.
+> both.  **Refresh serve** (Context Backend) rebuilds the hop indexes and
+> search cache of a published version — useful after reasoning or cohort runs
+> that add edges.
 
-### Runs (Sidebar)
+### Runs (Build / Analytics tabs)
 
-Click **Runs** in the sidebar (next to **Build**, in the **Management** group) to see the domain's run history. The page has two tabs, each with its own table, newest first — **neither has a version filter, so both always span every version of the domain**:
+Run history is no longer a separate Graph sidebar item. Each producer owns its history:
 
-- **Build runs** (the tab shown first) — one row per synchronize (`Build`) run: ID, date & time, version, status, triple count, and a **Details** button.
-- **Analytics runs** — one row per analysis launched from the **Analytics** page, with 11 columns: Date & Time, Scope, Version, Status, Nodes, Edges, Components, Avg Degree, Density, Duration, and **Details**. **Scope** shows the entity type(s) the run was filtered to, or *All types*. **Version** is shown per row because, with no filter, rows from different domain versions interleave in the same list. A **failed** run shows a red **Failed** badge and dashes in its metric columns instead of the zeros it stored internally — a run that errored out is not the same thing as a graph with zero nodes.
+- **Context → Setup → Initialize → Runs** — one row per synchronize (`Initialize`) run: ID, date & time, version, status, triple count, and a **Details** button. Newest first; every version of the domain, no filter.
+- **Intelligence → Discovery → Analytics → Runs** — one row per analysis launched from the Analytics tab, with 11 columns: Date & Time, Scope, Version, Status, Nodes, Edges, Components, Avg Degree, Density, Duration, and **Details**. **Scope** shows the entity type(s) the run was filtered to, or *All types*. **Version** is shown per row because rows from different domain versions interleave. A **failed** run shows a red **Failed** badge and dashes in its metric columns instead of the zeros it stored internally.
 
-Click **Details** on an analytics row to open a modal with the full scope (entity-type local names plus their raw URIs), the graph metrics, the run duration, the background task ID, and any error text if the run failed.
+Click **Details** on an analytics row to open a modal with the full scope (entity-type local names plus their raw URIs), the graph metrics, the run duration, the background task ID, and any error text if the run failed. The **Refresh** button on each Runs tab reloads that table only.
 
-Both tabs are filled when you open the section, whichever one is showing, so switching between them never waits on a fetch. The two load independently: if one fails, the other still renders normally and only the failing tab shows an inline error. The **Refresh** button above the tabs reloads both.
+> **Every domain at once.** These tabs are scoped to the domain you have loaded. From **Settings → Automation → Runs** (admin only) an admin sees build, analytics, community, pattern and simulation history across **every** context in the registry, with a **Context** column, a **Context** filter that defaults to *All contexts*, and page controls (25 / 50 / 100 rows). Both surfaces read the same registry tables, so a run shows up in both.
 
-> **Every domain at once.** This page is scoped to the domain you have loaded. From **Settings → Automation → Runs** (admin only) an admin sees the same two tabs across **every** domain in the registry, with a **Domain** column, a **Domain** filter that defaults to *All domains*, and page controls (25 / 50 / 100 rows) — cross-domain history is far too long to show in one list. Both pages read the same registry tables, so a run shows up in both.
+**Community runs** and **Pattern runs** (Settings → Automation → Runs) list every Detect run on the Community and Patterns pages: one row per run that finished, **completed** or **failed**, newest first. Each row shows the scope (entity type or anchor type), the version, the status, the node and community counts (or anchors and patterns for Patterns), and the duration. **Details** opens the parameters, the counts, the error text if the run failed, and a link to the Databricks job run. Materialize and Save are not listed.
 
 ### Data Quality (Sidebar)
 
@@ -920,12 +1222,9 @@ Click **Data Quality** in the sidebar to run SHACL-based quality checks against 
 
 - Quality checks run **asynchronously** as a background task with progress tracking
 - You can navigate away and return — the task resumes from where it left off
-- Multi-rule runs CTAS the R2RML gateway VIEW once into a task-scoped Delta snapshot, run up to four workers against that copy, then drop it. If CTAS fails, checks fall back to the live VIEW (sequential). A run with fewer than two checks skips the snapshot.
-- A scrollable **activity log** shows `task.log_entries` while the run executes and stays visible after success or failure
 - Validates cardinality, value constraints, property characteristics, and global rules
 - Shows pass/fail results with violation details
 - Displays the generated SQL for each check
-- Quality SQL always uses the **Build** SQL Warehouse (`engine="view"`), never a Lakehouse//RT query warehouse
 
 ### Explorer (Sidebar)
 
@@ -946,11 +1245,39 @@ select seed entities and returns after you choose **Explore selected**.
 - **Pan**: Click and drag background
 - **Fit to View**: Click the fullscreen button to fit all entities in view
 
+**Grouping by type.** After **Explore selected**, neighbours that share a
+type and a relationship fold into one `Type (N)` node, where `N` is the true
+count in the graph. Click it to expand; **Show more** in Details loads the
+next batch and **Collapse** (or a double-click on a member) folds it back.
+**Per type**, next to **Max entities**, sets how many load per group
+(default from **Settings → Global → Explorer entities per type**).
+**View → Show all instances** draws every entity instead.
+
+**Graph source.** The **Graph** dropdown in the Explorer header switches
+the targeted view. A **ready** simulation is the live inferred knowledge
+graph **UNION** the sandbox after-picture: simulated predicates overlay
+live ones, and the rest of each entity (existing properties and relations)
+stays visible. API, MCP and Explorer always read that overlay. Explorer
+behaviour is otherwise unchanged (search, expand, hops, max entities).
+Entity **Inference rules (IF-THEN)** run against the sandbox (not the live
+graph) and write inferred triples there, so a rule such as attach-meter
+can see extra contracts asserted by the scenario. Opening Explorer from a
+scenario Results URI (or the Results **Explorer** button) lands on that
+sandbox via ``?simulation=``. Use **Original Graph** to query the built
+knowledge graph only. The same dropdown is on Query (SPARQL / GraphQL)
+and Chat. Programmatic callers use ``GET /api/v1/simulations`` then pass
+``simulation_id`` on ``/api/v1/digitaltwin/triples``, ``/triples/find``,
+``/stats``, GraphQL, or SPARQL.
+
 **Find & Filter:**
 - **Find**: Search for entities by label or URI — matching entities and their neighbors are highlighted and the camera zooms to focus on results
 - **Filters**: Advanced filtering by entity type, field (label/URI), match type
-  (contains by default; starts with, exact, ends with), with relationship depth
+  (starts with by default; contains, exact, ends with), with relationship depth
   control — rebuilds the graph with only matching triples
+- **Class names**: a search value equal to an entity type's name, label or
+  synonym (e.g. `Study`, `Clinical Study` or `Trial`, case-insensitive) also
+  lists that type's instances, even when their labels are only IDs such as
+  `ABC-301`
 
 **Entity Details Panel (right):**
 When you click on an entity in the graph, the right panel shows:
@@ -977,11 +1304,11 @@ Right-click any entity node and pick **Expand neighbours (N hops)** to enrich th
 - The hop count follows the **Depth** slider in the right-pane filter panel (default `2`).
 - The centered canvas overlay reports the expansion and rendering phases and blocks graph interaction until the update finishes.
 - Newly added entities are merged with the existing graph, briefly ringed with a highlight, and the camera zooms to frame them.
-- The same context menu still exposes the existing **View Dashboard**, **Dataset preview**, **Actions**, **Bridges** and **Compute virtual attributes** entries when configured for the entity's class.
+- The same context menu still exposes **View Dashboard**, **Dataset preview**, **Behaviour** (functions, jobs, inference rules), **Bridges** and **Compute virtual attributes** when configured for the entity's class.
 
 ### SPARQL Playground
 
-Open **Knowledge Graph → Query → SPARQL** to run read-only SPARQL against the
+Open **Graph → Query → SPARQL** to run read-only SPARQL against the
 current domain mapping. The editor starts with the ontology prefix and an
 all-triples SELECT; the **Samples** menu also provides by-class, by-label, and
 entity-type queries.
@@ -1024,22 +1351,24 @@ base URI.
 
 **Data Clusters:**
 
-The Graph Viewer includes a **Data Clusters** panel (in the View tab) for detecting communities in the graph:
+The Graph Viewer **View** tab colours and collapses communities that were
+materialized in **Intelligence → Discovery → Communities**. Explorer does not run
+detection itself.
 
-1. **Detect clusters (local)**: Runs the Louvain community detection algorithm client-side using Graphology on the currently displayed subgraph. Adjust the **Resolution** slider to control cluster granularity (higher = more clusters).
-2. **Full graph (backend)**: Sends a request to the server which loads the entire triple store into NetworkX and runs the selected algorithm (Louvain, Label Propagation, or Greedy Modularity) on the full dataset. Use this for large graphs that exceed the visible subgraph.
-3. **Color by cluster**: Toggle to recolor nodes by their detected community instead of by entity type.
-4. **Collapse / Expand**: Collapse clusters into super-nodes that show the cluster size and member count. Click a collapsed cluster super-node to see its members in the detail panel. Expand individual clusters or all at once.
-5. **Clear clusters**: Reset all cluster assignments and return to the default visualization.
+1. **Color by cluster**: Recolor nodes by their materialized community instead of by entity type.
+2. **Collapse / Expand**: Collapse clusters into super-nodes that show the cluster size and member count. Click a collapsed cluster super-node to see its members in the detail panel. Expand individual clusters or all at once.
 
-The cluster panel also displays:
-- Total number of detected clusters
-- A color-coded chip list of all clusters with their sizes
-- Click a chip to toggle collapse/expand for that cluster
+If the panel is empty, run Detect then Materialize under Intelligence. The
+cluster list shows sizes and chips; click a chip to toggle collapse for that
+cluster.
 
-### Analytics (Sidebar)
+### Analytics (Intelligence → Discovery)
 
-Click **Analytics** in the sidebar to compute and visualise centrality and structural metrics for the entities in your knowledge graph. Analytics always runs on a **serverless Databricks Lakeflow job** — there is no in-memory or SQL-pushdown fallback.
+Operator how-to (when to run, how to read the Dashboard, Data Model Health,
+Interpret): **[Intelligence → Analytics](intelligence.md#discovery--analytics)**.
+The rest of this section is the chart and job reference.
+
+Open **Intelligence → Discovery → Analytics** to compute and visualise centrality and structural metrics for the entities in your knowledge graph. Analytics always runs on a **serverless Databricks Lakeflow job** — there is no in-memory or SQL-pushdown fallback.
 
 Because the job can take a while on large graphs, it runs **asynchronously** in the background. The **last** result is persisted in the registry (the `graph_analytics` table), so re-opening the Analytics page (or the Domain Validation cockpit) shows the previously computed result immediately without recomputing — a "Last computed …" line marks when it was produced.
 
@@ -1063,7 +1392,7 @@ Because the job can take a while on large graphs, it runs **asynchronously** in 
 2. (Optional) Pick an **entity type** to restrict the analysis to one class (e.g. "Customer"). The scope resets to **All types (full graph)** every time the dialog opens, so each run is a deliberate choice. Selecting a type shows only instances of that type in the charts while still computing metrics on the full connected subgraph for accuracy. The filter is applied in SQL inside the Lakeflow job, against the Delta snapshot — not by the graph store — so there is no in-memory limit to work around. **Cancel** closes the dialog without running.
 3. Click **Run Analysis** in the dialog to launch. The analysis starts as a background task (tracked in the global task bell, top-right) and a spinner shows on the page behind while it runs — you can keep working elsewhere in the meantime. When it completes, the stored result loads automatically on the **Dashboard** tab: six KPI tiles appear (Nodes, Edges, Components, Avg Degree, Density, Elapsed), a distribution strip of five histogram tiles, and one full-width ranking chart for the selected metric. Each new run replaces the previous stored result for that domain version.
 
-> **Looking for past runs?** The Analytics page itself only ever shows the **last** result per domain version. The full run history — every analysis ever launched, across every version, including failed runs — lives on **Knowledge Graph → Management → Runs** as a second table below the build-runs table (see **Runs (Sidebar)** above).
+> **Looking for past runs?** The Analytics tab itself only ever shows the **last** result per domain version. The full run history — every analysis ever launched, across every version, including failed runs — lives on the **Runs** tab of the same page (see **Runs (Build / Analytics tabs)** above).
 
 #### Reading the Dashboard
 
@@ -1081,7 +1410,7 @@ The **Dashboard** tab has three layers: KPI tiles, a **distribution strip**, and
 
 **Ranking chart.** One full-width ranked **point-and-line** chart shows **all scored nodes** for the selected metric (default PageRank), ordered by rank from left (highest score) to right (lowest score). The x-axis is rank position and the y-axis is the metric value. Metric switches reuse cached series when available and otherwise issue one request to `/dtwin/metrics/series`.
 
-The backend always runs one exhaustive ordered metric query. For series up to **5,000** nodes, the response returns every point. Above that threshold, the backend keeps **2,000 representative source points** with their original ranks using server-side visual sampling. The chart renders those retained points directly and the status line states both the exhaustive total and the rendered retained-point count.
+The SQL warehouse ranks every scored node, splits the ranks into **1,000 equal buckets**, and returns only the first and last node of each bucket with its original rank. The series is sorted, so those two points bound every value in between and the curve keeps its shape. The app therefore receives at most **2,000 points** whatever the graph size, and graphs with up to 1,000 nodes come back whole. The status line states both the exhaustive total and the rendered point count.
 
 - **Click a point** to jump directly to that entity in the Graph Viewer (the filter is pre-populated).
 - **Hover a point** to see rank, label, URI, and score in the tooltip.
@@ -1117,14 +1446,14 @@ Use the **Top N** input at the top of the results section to control how many en
 
 After an analysis completes, an **Interpret** button (✦ icon) appears in the toolbar.
 
-1. Click **Interpret** — an AI agent (`agent_graph_interpreter`) calls the LLM saved in **Domain → General → AI**. The agent may call `get_entity_details` one or more times to look up specific top-ranked entities before writing its insights.
+1. Click **Interpret** — an AI agent (`agent_graph_interpreter`) calls the LLM saved in **Context → Configuration → AI**. The agent may call `get_entity_details` one or more times to look up specific top-ranked entities before writing its insights.
 2. The **AI Insights** card renders three structured sections:
    - **Key Findings** — 2–4 sentences on the graph structure and standout patterns
    - **Notable Entities** — up to 5 entities with reasons they stand out; clicking an entity name navigates to the Graph Viewer
    - **Recommendations** — 2–4 actionable suggestions
 3. Click **Add to audit trail** (journal icon in the card header) to save the AI insights as a comment on the current domain version. The discussion panel opens automatically so you can see the new entry.
 
-> **Tip**: The LLM target used is the one saved in **Domain → General → AI**.
+> **Tip**: The LLM target used is the one saved in **Context → Configuration → AI**.
 > With **No LLM** selected, Interpret remains visible but unavailable and
 > provides guidance to configure a model.
 
@@ -1177,7 +1506,7 @@ Click **Data Quality** in the sidebar to run automated quality checks on your tr
 
 ### Data Quality — SHACL (Sidebar)
 
-Click **Data Quality** in the Knowledge Graph sidebar to run SHACL shape validations against the triple store:
+Click **Data Quality** in the Graph sidebar (**Compute** group) to run SHACL shape validations against the triple store:
 
 1. Shapes defined in **Ontology → Data Quality** are listed with their category, target class, and severity
 2. Click **Run Validation** to execute all enabled shapes
@@ -1185,23 +1514,25 @@ Click **Data Quality** in the Knowledge Graph sidebar to run SHACL shape validat
 4. Results show pass/fail status with violation counts and details
 5. For small datasets, PySHACL can validate in-memory without SQL
 
-### Inference (Sidebar)
+### Business rules (Sidebar)
 
-Click **Inference** in the Knowledge Graph sidebar to run the multi-phase reasoning pipeline:
+Click **Business rules** in the Graph sidebar (**Compute** group) to run the multi-phase reasoning pipeline:
 
 1. **OWL 2 RL** — Forward-chaining deductive closure on the ontology (infers subclass hierarchies, domain/range typing, property entailments)
-2. **SWRL Rules** — Evaluates user-defined rules (violation detection and optional materialization)
+2. **IF-THEN Rules** — Evaluates user-defined rules (violation detection and optional materialization)
 3. **Graph Reasoning** — Transitive closure, symmetric expansion and `owl:inverseOf` expansion, driven by the axioms declared in **Expr. & Axioms** (a self `propertyChain` `p ∘ p ⊑ p` makes `p` transitive; an `inverseOf` axiom adds the missing reverse triples, tagged `graph:inverse`). Neo4j does not support inverse expansion yet (logged no-op)
 4. **Constraint Checking** — Validates cardinality, functional properties, value constraints, and global rules
 
 Results are displayed as inferred triples and violations. Inferred triples can be **materialized** (written back) to the triple store.
 
-Rule outputs are materialised in full: datatype results (literal objects such as `riskTier = "high"`) are persisted alongside entity links, and an **Aggregate** rule with a *Result entity* types each matching group member with that class. An aggregate rule needs a group-by or aggregate property to classify instances (a global count only reports a violation).
+Rule outputs are materialised in full: datatype results (literal objects such as `riskTier = "high"`) are persisted alongside entity links and class memberships.
 
 On a Lakehouse backend, ticking both **Write to Delta table** and **Append to graph database** no longer writes every triple twice when the Delta target is the graph's own `…_inferred` table: OntoBricks runs a single replace-write instead (the table is emptied first, as the Delta write always did).
 
-Builders can use **Purge Inferences** from **Build** (Lakebase and
-Lakehouse), **Inference**, or **Cohorts** to remove all materialized
+In the **Business rules** phase tree (Graph → Business rules), rule names are links: clicking one opens the rule editor in place (the IF-THEN graph editor for Simple rules, the SPARQL editor for Complex rules). Users without ontology edit rights see the rule read-only. After you save, the list refreshes and your ticked rules stay ticked.
+
+Builders can use **Purge overrides** from the Build page ⋮ menu (Lakebase and
+Lakehouse), **Purge** on **Business rules**, or **Intelligence → Configuration → Cohorts → Runs** to remove all materialized
 reasoning and cohort triples from the
 active graph. The confirmation dialog names the active graph and shows the
 combined number of generated triples that will be deleted. The Cockpit
@@ -1214,23 +1545,215 @@ source triples safely.
 
 ---
 
-## Domain Management & Version Control
+## Step 4: Intelligence (Cohorts, Discovery & Simulation)
 
-OntoBricks stores domains in the **Lakebase registry** (Postgres) with built-in version control. Navigate to the **Domain** page by clicking "Domain" in the navigation bar.
+**Intelligence** is the workspace where you *learn from* and *experiment
+with* a built knowledge graph. It never changes your source tables: Discovery
+results are previews until you explicitly materialise them, and simulations
+run on private copies.
 
-### Domain Structure
+This section describes every Intelligence page and its features. The full
+operator guide — detailed how-tos, the energy walkthrough and troubleshooting —
+is **[Intelligence](intelligence.md)**.
 
-Each domain is a named row family in the Lakebase registry (not a Unity Catalog Volume):
+### Overview
+
+The left sidebar has three groups. The app switcher always opens Intelligence
+**Home** (tiles grouped like the sidebar).
+
+| Group | Page | Business question it answers | Writes to the Original Graph? |
+|-------|------|------------------------------|---------------------------|
+| *(landing)* | **Home** | *Where do I start?* | Never |
+| **Configuration** | **Cohorts** | *Which entities belong together according to rules I define?* | Only when you **Materialise** a cohort run |
+| **Discovery** | **Analytics** | *Which entities matter most structurally (influence, bridges, density)?* | Never (reads the mapped graph; results cached in the registry) |
+| **Discovery** | **Communities** | *Which entities are tightly connected to each other?* | Only when you **Materialize** the partition |
+| **Discovery** | **Patterns** | *Which entities look alike (same kind of neighbourhood and profile)?* | Never (saved as a [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) snapshot) |
+| **Simulation** | **Scenarios** | *What would change if these facts were true?* | Never (private sandbox per scenario) |
+| **Simulation** | **Compare** | *How does a scenario differ from today's Original Graph, and what does it mean for the business?* | Never |
+
+### Home
+
+Opening **Intelligence** from the app switcher always lands on **Home**: a
+directory of tiles grouped like the sidebar (Configuration, Discovery,
+Simulation). Click a tile to open that page. The **?** on a tile and the
+header **Help** button open the Intelligence guide in the Help Center; the
+resources strip opens the Starter Guide, the Intelligence guide and the
+Workflow.
+
+### Cohorts (Configuration)
+
+Cohorts group entities with explicit rules you can explain, for example
+*customers who share the same substation and the same tariff family*. Unlike
+Communities and Patterns, you decide the grouping logic.
+
+- **Design** — pick the target class, the linking paths (which relationships
+  connect members), the compatibility filters and the grouping type, then
+  **Save**. You can also describe the rule in natural language and let the
+  assistant draft it.
+- **Runs** — pick a saved rule, **Preview** the groups it finds on the live
+  graph, then **Materialise** them as `:inCohort` triples and/or a Unity
+  Catalog table. **Outputs** configures those targets. **Purge**
+  removes materialised cohort and reasoning triples.
+
+Saved cohorts can be reused as the scope of a Scenario. Rule reference:
+[Cohort discovery](advanced_features.md#cohort-discovery).
+
+### Analytics (Discovery)
+
+Analytics scores every entity of the mapped graph on five metrics: **PageRank**
+(global influence), **Betweenness** (bridging role), **Degree** (raw
+connectivity), **Closeness** (reachability) and **Clustering** (local density).
+It never writes to the graph.
+
+- **Run Analysis** — optionally restrict to one entity type, then run in the
+  background on a serverless Databricks job.
+- **Dashboard** — KPI tiles, one distribution histogram per metric, and a
+  ranking chart. Click a point to open that entity in Explorer. **Top N**
+  trims the detail table only.
+- **Data Model Health** — flags entity types that look flat (no relationships,
+  or one relationship across many instances): candidates to exclude from the
+  sync.
+- **AI Insights** — **Interpret** writes Key Findings, Notable Entities and
+  Recommendations with the domain's LLM; **Add to audit trail** posts them on
+  the domain version. Unavailable under **No LLM**.
+- **Runs** — every analysis launched from this page, with scope, version,
+  status, metrics, duration and details (failed runs included).
+
+Chart internals and the job reference are in
+[Analytics (Intelligence → Discovery)](#analytics-intelligence--discovery)
+above and [Intelligence → Analytics](intelligence.md#discovery--analytics).
+
+### Communities (Discovery)
+
+Communities finds clusters of tightly connected entities, with no groups
+defined in advance. It uses label propagation on a Databricks job and can be
+limited to one entity type. Communities is an **experimental feature that is on
+by default**: an admin can hide it (and refuse new Detect / Materialize runs)
+with **Enable Intelligence → Discovery → Communities (experimental)** in
+**Settings → Global → Experimental features**.
+
+1. **Detect** — computes a bounded preview of the largest communities, with
+   size statistics, modularity, rounds and whether the run converged.
+2. **Materialize** — writes the partition into the graph as `Cluster` +
+   `:inCluster` triples, so Explorer can colour and collapse it. It replaces
+   the previous partition. The **Materialized (Explorer)** card shows what is
+   currently in the graph.
+3. **Purge** — removes the materialised partition. The last Detect preview is
+   kept.
+
+The **How it works** tab explains the algorithm in business terms.
+
+### Patterns (Discovery)
+
+Patterns finds entities that *look alike*: recurring neighbourhood profiles
+for one entity type, even when the entities are not connected to each other.
+The neighbourhood follows relationships in their own direction only (subject
+to object), starting from each entity.
+
+- **List** — saved runs. Every Detect run is saved automatically to Unity
+  Catalog under the entity type and date/time; opening a card restores its
+  catalog and diagrams.
+- **New** (Detect) — choose the entity type, **Hops** (1–5), **Numeric bins**,
+  **Min support** and **Refine top-N**. Each field has an (i) tooltip. The
+  job runs on Databricks.
+- **Run details** — KPIs: **Hops**, **Entities** (instances of the type in the
+  run), **Patterns** (how many profiles were found) and **Coverage** (share of
+  the type that follows at least one pattern). A collapsible bar chart ranks
+  patterns by matching entities.
+- **Pattern view** — the detail level (*Exact*, *Neighbours (1 hop)*, *Own
+  attributes*, *Structure only*), a layered diagram (hover a box to highlight
+  its path, hover an arrow for min / max / count), and **Matching entities**
+  with links to Explorer.
+
+The graph is never changed. The **How it works** tab explains the method.
+
+### Scenarios (Simulation)
+
+A scenario is a safe *what if*. It copies a slice of the graph (an entity
+neighbourhood or a cohort) into a private sandbox, applies hypothetical facts,
+re-runs the reasoning you ticked, and lists what would be added or removed.
+The Original Graph is never modified.
+
+- **List** — saved scenarios with scope, number of facts, status (*draft*,
+  *running*, *ready*, *failed*) and the added / removed counts of the last run.
+- **Workbench** — header buttons **Save**, **Run** and **Purge** (Purge drops
+  the sandbox and keeps the scenario as a draft). Four tabs:
+  - **General** — name, description, slice (*Entity neighbourhood* or *Cohort*),
+    hops and entity cap.
+  - **Hypothetical facts** — **Set** replaces a value, **Add** keeps existing
+    values and adds one, **Remove** deletes one exact value or link. **Add
+    fact** opens a three-step wizard (entity type → predicate → object).
+    **Propose facts** lets an agent draft facts from a plain-language
+    description; review them before you run.
+  - **Reasoning** — T-Box (OWL 2 RL), Simple rules, Graph reasoning and Complex
+    rules. Simple rules and graph reasoning are on by default; expand a group to
+    tick individual rules.
+  - **Results** — KPIs and two paged tables, **Added** (tagged *your fact* or
+    *inferred*) and **Removed**. **Explorer** opens the sandbox.
+- **From Explorer** — **Simulate from here** on any entity opens the workbench
+  with that entity's neighbourhood already set as the scope.
+
+Limits: a scope holds at most 5,000 entities and 250,000 copied triples. A
+larger scope fails the run with a message instead of being cut silently.
+
+### Compare (Simulation)
+
+Compare answers *how would today's real graph differ if this scenario
+happened, and what does it mean for the business?*
+
+- **Graphs** — pick a **ready** scenario and the **Original Graph** (inferred or
+  asserted only). The overlay loads automatically: grey unchanged, amber
+  modified, green added, red removed. **Refresh** reloads it, **Metrics** shows
+  exact counts, and **Selection & Guide** shows the details of a clicked node or
+  link.
+- **Evaluate** — type a business question in **Prompt** and press **Ask both**:
+  the same question runs on the Original Graph and on the sandbox. **Business
+  insights** comments on the difference, **Open report** builds a printable
+  summary, and **Export PDF** uses the browser print dialog.
+
+### Activity and run history
+
+- Long operations (Detect, Materialize, Analytics, scenario Run) run in the
+  background. Follow them in the navbar **Activity** panel and come back later.
+- Each page keeps its last result. The full history is on **Analytics → Runs**
+  and, for admins, in **Settings → Automation → Runs** (build, analytics,
+  community, pattern and simulation runs for every domain).
+- Every Intelligence page header has the **ontology discussion** button and the
+  graph readiness badge. Section and item are part of the URL (for example
+  `?section=patterns`), so a shared link reopens the same view.
+
+### Before you start and typical flow
+
+Before you start, save the domain and build the graph (**Graph → Management →
+Build**). Analytics, Communities and Patterns also need *Compute large-graph
+metrics on Databricks* in **Settings → Global** and the matching Databricks
+jobs. Scenarios and Compare work on [Lakebase](https://docs.databricks.com/aws/en/oltp/), Lakehouse and Neo4j domains.
+
+A typical first pass: **Analytics** (who is influential?) → **Communities**
+(which groups are connected?) → **Patterns** (who looks alike?) → a **Cohort**
+(turn an insight into a rule) → a **Scenario** from Explorer → **Compare** and
+**Evaluate**. The end-to-end energy example is in the
+[operator guide](intelligence.md#end-to-end-example-energy--utilities).
+
+---
+
+## Context Management & Version Control
+
+OntoBricks stores contexts in the **[Lakebase](https://docs.databricks.com/aws/en/oltp/) registry** (Postgres) with built-in version control. Navigate to the **Context** page by clicking "Context" in the navigation bar.
+
+### Context Structure
+
+Each context is a named row family in the Lakebase registry (not a [Unity Catalog Volume](https://docs.databricks.com/aws/en/volumes/)):
 - **Name**: CamelCase identifier (sanitized for catalog objects)
 - **Versions**: Integer versions (`v1`, `v2`, …) with Draft / In Review / Published lifecycle
-- **Contents**: Ontology, mappings, design layout, Knowledge Store parsed documents, and domain metadata
+- **Contents**: Ontology, mappings, design layout, Knowledge Store parsed documents, and context metadata
 - **Optional GitHub mirror**: reviewable commits of the same documents; Lakebase stays the source of truth
 
 **What is Saved:**
 - ✅ Ontology (classes, properties, constraints, rules, axioms)
 - ✅ Mappings (entity and relationship mappings)
-- ✅ Design layout (OntoViz positions and visual configuration)
-- ✅ Domain metadata (name, description, author)
+- ✅ Design layout (Studio positions and visual configuration)
+- ✅ Context metadata (name, description, author)
 
 **What is NOT Saved (Security):**
 - ❌ Databricks credentials (host, token)
@@ -1238,30 +1761,30 @@ Each domain is a named row family in the Lakebase registry (not a Unity Catalog 
 - ❌ R2RML output (regenerated on load)
 - ❌ Generated OWL (regenerated on load)
 
-### Domain → General (Global Tab)
+### Context → Configuration (Global Tab)
 
-The **Global** tab in the Domain → General section contains the main domain settings:
+The **Global** tab in the Context → Configuration section contains the main context settings:
 
 | Field | Description |
 |-------|-------------|
-| **Domain Name** | CamelCase, alphanumeric only (e.g. `MyOntologyDomain`). Defaults to `NewDomain`. Non-alphanumeric characters are stripped automatically and words are capitalized as you type. |
+| **Context Name** | CamelCase, alphanumeric only (e.g. `MyOntologyContext`). Defaults to `NewContext`. Non-alphanumeric characters are stripped automatically and words are capitalized as you type. |
 | **Version** | Current version number with version selector. |
-| **Base URI** | The base namespace for all ontology entities. By default, auto-generated from `Settings → Default Base URI Domain / DomainName#`. Toggle the **Custom** switch to enter a custom URI. |
-| **Description** | Free-text description of the domain. |
+| **Base URI** | The base namespace for all ontology entities. By default, auto-generated from `Settings → Default Base URI Domain / ContextName#`. Toggle the **Custom** switch to enter a custom URI. Changing it does not rewrite existing IRIs: use **Ontology Studio → General → Align IRIs on Base URI** to move them. |
+| **Description** | Free-text description of the context. |
 | **Author** | Automatically pre-filled with the current Databricks user email. Editable. |
-| **API / MCP** | Toggle **Expose via API & MCP** to make this domain visible through the REST API (`/api/v1/domains`) and the MCP server. Disabled by default. Once exposed, the [MCP tab](#mcp-tab) narrows down which tools and ontology attachments the domain actually publishes. |
+| **API / MCP** | Toggle **Expose via API & MCP** to make this context visible through the REST API (`/api/v1/domains`) and the MCP server. Disabled by default. Once exposed, the [MCP tab](#mcp-tab) narrows down which tools and ontology attachments the context actually publishes. |
 
-#### LLM Tab
+#### AI Tab
 
 Click **Browse** to search models available to the signed-in Databricks identity.
-**New Domain** uses the same picker. The list is grouped:
+**New Context** uses the same picker. The list is grouped:
 
-1. **AI Gateway** first — Unity Catalog model services you can execute, including
+1. **[AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/)** first — [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) model services you can execute, including
    `system.ai.*` and custom three-part names such as
    `main.ai.monclaudesonnetamoi`. Refresh reloads the catalog. The identity needs
    Unity Catalog `EXECUTE`, or an effective `ALL_PRIVILEGES` grant inherited by
-   the application service principal, on a Gateway service.
-2. **Model Serving (Legacy)** — existing Serving endpoints.
+   the application [service principal](https://docs.databricks.com/aws/en/admin/users-groups/service-principals), on a Gateway service.
+2. **[Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/) (Legacy)** — existing Serving endpoints.
 
 Save the selection on the domain. Ontology generation, Assistant, Auto Icons,
 Business Rules, Mapping Auto-Map and SQL generation, Graph Chat, and Analytics
@@ -1273,21 +1796,20 @@ Selecting **No LLM** and saving the domain is a strict domain-level opt-out.
 All domain-scoped LLM actions remain visible but unavailable: Ontology
 generation, Assistant and automatic icons, AI Business Rules, Mapping Auto-Map
 and SQL generation, Graph Chat, and Analytics Interpret. Activating one points
-you back to **Domain → General → AI** and does not start an LLM request.
+you back to **Context → Configuration → AI** and does not start an LLM request.
 
 The AI tab and **Browse** picker remain usable. Select and save an AI Gateway
 model service or Model Serving endpoint to make the LLM actions available
 again without reloading the page. Deterministic features remain available with
-No LLM, including ontology pitfalls, OWL/SWRL reasoning, SHACL validation, and
-cohort operations.
+No LLM, including OWL/IF-THEN reasoning, SHACL validation, and cohort operations.
 
-#### Triple Store Tab
+#### Backend Tab
 
 | Field | Description |
 |-------|-------------|
 | **Backend** | Select the Graph DB engine for this domain (`lakebase`, `databricks` / Lakehouse, or `neo4j`). Build always also creates the Unity Catalog triple-store family below. |
-| **Access type** | Lakehouse only. `Views only` (default) makes `…_data` a pass-through view over the gateway — nothing is duplicated. `Materialized - Faster but needs refresh` copies the mapped triples into `…_data` at build time. See [Materialization modes](#materialization-modes-lakehouse). |
-| **Search cache** | Lakehouse and Lakebase. On by default, except on Lakehouse `Views only`, where it starts off because nothing refreshes the companion tables automatically (enabling it there shows a warning; **Keep disabled** reverts the switch). Materializes adjacency, entity-search, and property indexes used by Explorer, GraphQL lists, and MCP `describe_entity`. Turn off to always read the live triple relation (Lakehouse Views only then hits mapping SQL). Re-enabling does not reuse a stale snapshot — Build or **Refresh cache** is required first (`pending_refresh`). Request `cache=true`/`false` on find, filter, GraphQL, and MCP overrides the switch. |
+| **Access type** | Lakehouse only. `Virtual Graph (no copy)` (default) makes `…_data` a pass-through view over the gateway — nothing is duplicated. `Materialized Graph` copies the mapped triples into `…_data` at build time. See [Materialization modes](#materialization-modes-lakehouse). |
+| **Search cache** | Lakehouse and Lakebase. Off by default for new contexts (existing contexts keep their setting). Materializes adjacency, entity-search, and property indexes used by Explorer, GraphQL lists, and MCP `describe_entity`. Turn off to always read the live triple relation (Lakehouse Virtual Graph (no copy) then hits mapping SQL). Re-enabling does not reuse a stale snapshot — Build or **Refresh cache** is required first (`pending_refresh`). Request `cache=true`/`false` on find, filter, GraphQL, and MCP overrides the switch. |
 | **Triple-Store** | Read-only. Base name in the domain's registry `catalog.schema`: `triplestore_<domain>_V<version>`. Build creates four related objects from that base (see below). |
 | **Graph DB table** | Read-only. For Lakebase, the flat triple table name is derived as `g_<domain>_v<version>` in the configured Postgres schema (default `ontobricks_graph`). |
 
@@ -1298,9 +1820,10 @@ When you **commit** the domain name (blur the field or trigger `change`) or chan
 | Object | Kind | What it is for |
 |--------|------|----------------|
 | `triplestore_<domain>_V<n>` | VIEW | Live R2RML mapping over your source tables |
-| `…_data` | Delta TABLE *or* VIEW | Mapped triples — what **Analytics** reads; also the bulk half of the graph. A pass-through view by default (`Views only`); a Delta table under `Materialized` access type |
-| `…_inferred` | Delta TABLE | Reasoning / cohort / app-written triples |
-| `…_graph` | VIEW | `_data ∪ _inferred` — what Explorer and most graph reads use |
+| `…_data` | Delta TABLE *or* VIEW | Mapped triples — what **Analytics** reads; also the bulk half of the graph. A pass-through view by default (`Virtual Graph (no copy)`); a Delta table under `Materialized Graph` access type |
+| `…_overrides` | Delta TABLE | Your edits (added, modified or deleted triples) plus reasoning / cohort triples. A Build keeps your edits |
+| `…_graph` | VIEW | `_data` with your overrides applied — what Explorer and most graph reads use |
+| `…_asserted` | VIEW | `_data` with only your edits applied (no derived triples) |
 
 Full detail: [Architecture → Lakehouse Unity Catalog objects](architecture.md#lakehouse-unity-catalog-objects).
 
@@ -1308,7 +1831,7 @@ Full detail: [Architecture → Lakehouse Unity Catalog objects](architecture.md#
 
 | Backend | Storage | Sync | Best for |
 |---------|---------|------|----------|
-| **Lakehouse (Delta)** | The UC objects above (SQL Warehouse) | Build CTAS + companion tables, or views only | Unity Catalog governance, analytics on the mapped snapshot, no separate graph DB |
+| **Lakehouse (Delta)** | The UC objects above ([SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)) | Build CTAS + companion tables, or Virtual Graph (no copy) | Unity Catalog governance, analytics on the mapped snapshot, no separate graph DB |
 | **Lakebase Postgres** | Flat `(subject, predicate, object)` table on the App-bound Lakebase instance | App-managed (`COPY FROM STDIN`) or managed-synced (Lakeflow) | Low-latency reads from the FastAPI process, reasoning, BFS / cohort builds |
 | **Neo4j** | Bolt-connected property graph | Build `MERGE` of mapped triples | Cypher traversal workloads |
 
@@ -1320,22 +1843,22 @@ Short version:
 | Backend / mode | Copy of mapped triples? | How they are created | Indexes (`_adj_*`, `_entity_search`, `_props`) |
 |----------------|-------------------------|----------------------|--------------------------------------|
 | Lakehouse · **Materialized** | Yes — `_data` TABLE | Build CTAS + `OPTIMIZE` on the Build SQL Warehouse | Physical Delta tables rebuilt at end of Build and by **Refresh cache** |
-| Lakehouse · **Views only** | No — `_data` is a pass-through VIEW | Build only refreshes VIEW DDL | Still physical Delta tables (a snapshot of hops/search). Refresh cache recaptures live sources |
-| Lakebase · **app_managed** | Yes, twice: UC `_data` TABLE + Postgres `_sync` | App streams warehouse rows into `_sync`; `__app` holds inferred rows; readers use the union view | Postgres tables rebuilt from that union view |
-| Lakebase · **managed_synced** | Yes, twice: UC `_data` TABLE + Lakeflow `_sync` | Lakeflow owns `_sync`; the app owns `__app` and the union view | Same Postgres index rebuild |
+| Lakehouse · **Virtual Graph (no copy)** | No — `_data` is a pass-through VIEW | Build only refreshes VIEW DDL | Still physical Delta tables (a snapshot of hops/search). Refresh cache recaptures live sources |
+| Lakebase · **app_managed** | Yes, twice: UC `_data` TABLE + Postgres `_sync` | App streams warehouse rows into `_sync`; `__overrides` holds edits and derived rows; readers use the union view | Postgres tables rebuilt from that union view |
+| Lakebase · **managed_synced** | Yes, twice: UC `_data` TABLE + Lakeflow `_sync` | Lakeflow owns `_sync`; the app owns `__overrides` and the union view | Same Postgres index rebuild |
 | Neo4j | Yes, twice: UC `_data` TABLE + Neo4j nodes | Build `MERGE` | None — native Bolt traversal |
 
 **Performance:**
-- **Delta** materialises the R2RML VIEW into `_data` with **Liquid Clustering** (`CLUSTER BY (predicate, subject)`), co-locating rows by predicate and subject for faster filtering. After each build, an `OPTIMIZE` runs on `_data` to compact files and apply the clustering layout. Interactive reads typically hit the `_graph` union VIEW. **Overview** and the KG status badge read the graph-index companions (`_entity_search`, `_adj_*`, `_props`) instead of `COUNT(*)` on that VIEW — a pass-through `_graph` on a large mapping would otherwise time out. Under `Views only` materialization there is nothing to cluster or optimise on `_data`, and SPARQL / uncached traversals still re-execute the mapping SQL.
+- **Delta** materialises the R2RML VIEW into `_data` with **[Liquid Clustering](https://docs.databricks.com/aws/en/delta/clustering)** (`CLUSTER BY (predicate, subject)`), co-locating rows by predicate and subject for faster filtering. After each build, an `OPTIMIZE` runs on `_data` to compact files and apply the clustering layout. Interactive reads typically hit the `_graph` union VIEW. **Overview** and the KG status badge read the graph-index companions (`_entity_search`, `_adj_*`, `_props`) instead of `COUNT(*)` on that VIEW — a pass-through `_graph` on a large mapping would otherwise time out. Under `Virtual Graph (no copy)` there is nothing to cluster or optimise on `_data`, and SPARQL / uncached traversals still re-execute the mapping SQL.
 - **Lakebase** stores triples in Postgres flat tables. Two modes are available: `managed_synced` (what Settings → Lakebase proposes: Databricks Lakeflow Snapshot-syncs a table from the mapped view; Triggered/Continuous need CDF and cannot run on a view) and `app_managed` (the app streams batches via `COPY FROM STDIN`, used at runtime when `sync_mode` was never saved).
 
 #### Materialization modes (Lakehouse)
 
-A Lakehouse domain chooses how `…_data` is built, in **Domain → General →
+A Lakehouse domain chooses how `…_data` is built, in **Context → Configuration →
 Backend → Access type**. The rest of the object family is identical
 either way, and a change takes effect on the next Build.
 
-| | Views only (default) | Materialized - Faster but needs refresh |
+| | Virtual Graph (no copy) (default) | Materialized Graph |
 |---|---|---|
 | `…_data` | View: `SELECT subject, predicate, object FROM <gateway view>` | Delta table, `CLUSTER BY (predicate, subject)` |
 | Storage used | None | One copy of every mapped triple |
@@ -1345,16 +1868,17 @@ either way, and a change takes effect on the next Build.
 
 Two things are unaffected by the choice:
 
-- **Inferred triples** keep their own `…_inferred` Delta table. Reasoning and
-  cohort output has no source table to be derived from, so it always lands in
-  real storage.
+- **Edits and inferred triples** keep their own `…_overrides` Delta table.
+  They have no source table to be derived from, so they always land in real
+  storage. Deleting or modifying a mapped value adds an override row; the
+  mapped value is hidden, not erased, so it is stable across Builds.
 - **Graph Analytics** always scans a Delta table. For a view-only domain the
   job materializes a temporary `…_analytics` snapshot for the duration of one
   run and drops it at the end — its iterative BFS would otherwise re-run the
   whole mapping query on every pass. A leftover snapshot (from a run that died)
   is listed under **Settings → Lakehouse** and can be purged there.
 
-Pick `Views only` when source data changes constantly and you would rather pay
+Pick `Virtual Graph (no copy)` when source data changes constantly and you would rather pay
 per query than rebuild, or when duplicating the triples is not acceptable for
 governance or cost reasons. Keep the default when the graph is queried
 interactively — Explorer, GraphQL and reasoning all read through `…_graph`, and
@@ -1397,7 +1921,7 @@ unrecoverable.
 | **Bridges** | Cross-domain links declared between ontology classes. |
 | **Actions** | Unity Catalog functions declared on a class. |
 | **Virtual attributes** | Class attributes computed on demand by a Unity Catalog function instead of being mapped. |
-| **Business rules** | SWRL rules attached to a class that can be run on an entity (`run_entity_business_rule`). |
+| **Business rules** | IF-THEN rules attached to a class that can be run on an entity (`run_entity_business_rule`). |
 
 > **The Actions overlap.** The `invoke_entity_action` *tool* and the
 > **Actions** *context element* are two switches over the same feature.
@@ -1422,43 +1946,40 @@ saving any version persists it. It travels with the domain through exports and
 imports. See [Per-domain MCP policy](mcp.md#per-domain-mcp-policy) for the
 wire format.
 
-### Saving Domains
+### Saving Contexts
 
 #### First Save
 
-1. Go to **Domain** page
-2. Fill in domain details:
-   - **Name**: Domain name in CamelCase (becomes the volume folder name)
+1. Open **Context → Configuration** (Global tab)
+2. Fill in the context details:
+   - **Context Name**: CamelCase name (also used for the registry folder and catalog object names)
    - **Description**: Optional description
    - **Author**: Your name (auto-filled from Databricks)
-3. Select **Catalog** and **Schema** for storage
-4. Click **Save to Unity Catalog**
+3. Click **Save** in the top bar
 
-If a domain with the **same sanitized folder name** already exists in the registry, the save is **blocked** (inline validation on the domain name and a final check when you confirm save) — pick a different CamelCase name.
+If a context with the **same sanitized name** already exists in the registry, the save is **blocked** (inline validation on the context name and a final check when you confirm save) — pick a different CamelCase name.
 
-OntoBricks will:
-1. Create a volume named after your domain (if it doesn't exist)
-2. Save the domain as `v{version}.json`
+OntoBricks writes the context version to the Lakebase registry.
 
 #### Subsequent Saves
 
-When you save an existing domain:
-- The current version file is **overwritten**
-- Use **Create New Version** to preserve history
+When you save an existing context:
+- The current version is **overwritten**
+- Use **New Version** (Versions popup or Context → Versions) to preserve history
 
-### Domain Cockpit (Validation)
+### General page (Cockpit)
 
-Under **Domain → Validation** (Cockpit), tiles summarise registry and build readiness. The **Published Version** tile shows which registry version is currently **exposed via API and MCP** — the numeric-latest version whose lifecycle status is **PUBLISHED**. That can differ from the version you have **loaded** in the editor; when it does, the tile adds a *(not loaded)* hint.
+Under **Context → General** (the first item of the Context menu, before **Configuration**), tiles summarise registry and build readiness. The page paints **per section** with its own spinner: ontology / mapping / asset tiles arrive first (in-session), then the documents count and Knowledge Graph status (live UC / Lakebase checks) fill in as they complete — there is no full-page wait. The **Published Version** tile shows the numeric-latest **PUBLISHED** registry version. The external API and MCP can target **any** version (`domain_version`); when omitted they use the numeric-latest version regardless of status. That can differ from the version you have **loaded** in the editor; when it does, the tile adds a *(not loaded)* hint.
 
 #### Version lifecycle (DRAFT / IN-REVIEW / PUBLISHED)
 
-Every domain version carries a **lifecycle status**, shown as a colour-coded badge wherever the domain + version appears (navbar, Domain → General, Registry → Browse, Domain → Versions, and the query headers):
+Every domain version carries a **lifecycle status**, shown as a colour-coded badge wherever the domain + version appears (navbar, Context → Configuration, Registry → Browse, Context → Versions, and the query headers):
 
 - **DRAFT** (amber) — editable. New versions always start here.
 - **IN-REVIEW** (blue) — locked for editing, pending review. Requires a successful build first.
-- **PUBLISHED** (green) — locked for editing and served on the API/MCP.
+- **PUBLISHED** (green) — locked for editing. The API/MCP also serve DRAFT and IN-REVIEW versions.
 
-Transitions are made from **Registry → Browse** (or Domain → General):
+Transitions are made from **Registry → Browse** (or Context → Configuration):
 DRAFT → IN-REVIEW → PUBLISHED (admin or builder), IN-REVIEW → DRAFT (admin or builder), and PUBLISHED → DRAFT (admin only). While a version is **not DRAFT**, its ontology/mapping editors and metadata/document writes stay locked. Builders and admins can still use **Build** (`/dtwin/sync/start`), **Load** (`/dtwin/sync/load`), and reasoning materialisation to refresh graph data from the frozen design without reverting the version to DRAFT. Read-only Knowledge Graph operations (Explorer filter/expand, stats, status, etc.) also remain fully accessible regardless of lifecycle status.
 
 #### Single-editor concurrency (open in edit vs. view) & the Close button
@@ -1473,25 +1994,28 @@ To keep two people from silently overwriting each other, a **DRAFT** version can
 - The lock is **held until the editor explicitly closes the domain**, or until their
   editing session goes idle for the lease period (10 minutes by default). Simply navigating
   around the app keeps the lease alive automatically, and closing a tab does **not** hand the
-  domain to someone else straight away — the editor keeps it until they click **Close** or
-  the lease lapses. The editor's browser quietly renews the lease in the background while the
+  domain to someone else straight away — the editor keeps it until they click **Close** (top bar
+  or workspace map header) or the lease lapses. The top-bar **Open** button does not release the
+  lock; it only opens the Contexts popup. The editor's browser quietly renews the lease in the background while the
   domain is open, so an actively-used session never expires. **Hover the domain name in the
   top navbar** while you are editing to see a live countdown of the remaining lease (the time
   before it would expire if the tab went idle).
-- **Opening a different domain closes the current one for you.** Loading another domain
-  (navbar **Load Domain**, or **Registry → Browse → Load**) releases your lock on the
-  previously-open domain **before** the new one opens, so you never hold two locks at once.
-  Switching to another **version of the same domain** releases the old version's lock
+- **Opening a different context closes the current one for you.** Loading another context
+  (navbar **Load Context**, or **Registry → Browse → Load**) releases your lock on the
+  previously-open context **before** the new one opens, so you never hold two locks at once.
+  Switching to another **version of the same context** releases the old version's lock
   **after** the new version loads.
 
-**Closing a domain** — the top sub-navigation shows three buttons: **Versions** (switch or reload),
-**Close**, and **Save** (persist the domain to the registry). Clicking **Close** asks whether to *save
+**Closing a context** — the top sub-navigation shows the context name and its version (`vN ▾`), then
+**Close** and **Save** (persist the context to the registry). The version crumb opens the version
+switcher (see below). Clicking **Close** asks whether to *save
 before closing* (**Save & Close** / **Close without saving** / **Cancel**), then releases the
 edit lock and returns you to the Home page. Once you close, the next person can open the
-domain in edit mode.
+context in edit mode.
 
-**Switching version** — the **Versions** button (left of **Close** and **Save**, icon `bi-123`) opens a popup
-listing every version of the currently open domain, with the current one flagged. Pick the
+**Switching version** — click the version crumb (`vN ▾`, right after the domain name) to open a popup
+listing every version of the currently open domain, with the current one flagged. The popup also has
+**New Version** to create the next draft. Pick the
 current version to **reload** it from the Registry (discarding in-session edits) or another
 version to **switch** to it. On a **DRAFT** version, a *"Save my changes before switching"*
 box is ticked by default — leave it on to persist your work first, or untick it to discard
@@ -1526,10 +2050,16 @@ so viewers know exactly who to ask to close the domain.
 > The same user opening the domain in two tabs shares one lock (it is keyed by e-mail), so
 > a reload or a second tab never locks you out of your own domain.
 
-#### Validation & Review workflow (My Tasks + Domain → Validation)
+#### Validation & Review workflow (My Tasks + Context → Governance → Publication)
 
 For a guided, business-user-oriented review on top of the raw lifecycle, OntoBricks adds a
 review workflow that collects reviewer sign-offs and keeps a durable audit trail.
+
+The **Context → Publication Workflow** page has three tabs: **Workflow** (lifecycle, then the
+Serve card on the left two thirds and the consistency checks and context access on the right
+third), **Objects** (the physical objects the version built in its graph backend, moved here
+from the Initialize page) and **Audit** (the audit trail of every decision). The tab is kept in
+the URL (`?section=review&tab=objects`, `tab=audit`).
 
 - **Home → My Tasks** — a cross-domain worklist of the versions that need *you* (shown on
   the home page when you have pending items). Each row shows the domain, version, status,
@@ -1537,26 +2067,70 @@ review workflow that collects reviewer sign-offs and keeps a durable audit trail
   on a built DRAFT), **Review & sign off** (any domain member, on an IN-REVIEW version), or
   **Publish** (builders/admins, once the quorum is met). "Review & sign off" loads the domain
   and opens its Validation workspace.
-- **Domain → Validation** — the per-version review workspace:
-  - **Consistency checks** — a soft readiness summary (ontology valid, mapping complete,
-    warehouse configured, Knowledge Graph built) with shortcuts to the Cockpit and Pitfalls.
-    These checks are advisory and never block publishing.
-  - **Your actions** — context-aware buttons: Submit for review, **Approve** / **Request
-    changes** (with an optional comment for the audit trail), Publish, or Reopen.
-  - **Audit trail** — Domain → Audit trail **Status** tab lists every decision (submitted, approved, changes requested,
+- **Context → Governance → Publication** — the per-version review workspace:
+  - **Lifecycle & Draft readiness checklist** — the three-stage diagram (**Draft → In Review → Published**) shows a live readiness checklist inside the **Draft** stage (`<progress>` counter + per-item status and direct links to Ontology Studio, Initialize / Mapping, Rules, and Context Backend). Graphless contexts (*No Backend*) skip mapping and graph-build prerequisites. Outside Draft, the checklist collapses into a compact summary while the **In Review** and **Published** stages show sign-off progress, published date, and active Serve target.
+  - **Consistency checks** — a soft readiness summary (ontology valid, mapping complete, warehouse configured, Knowledge Graph initialized) with live counts and direct **Edit / Fix** shortcuts to each configuration screen. These checks are advisory and never block publishing.
+  - **Context access & External Contexts** — show the current context's team/role assignments and linked external contexts (virtual entity sources) with direct **Manage** / **Edit** shortcuts.
+  - **Your actions** — context-aware buttons in the page header, above the tabs: Submit for
+    review, **Approve** / **Request changes** (with an optional comment for the audit trail),
+    Publish, or Back to Draft. **Submit for review** and **Publish** are the filled primary
+    button, always right-most; the chat-bubble icon next to them opens the context
+    discussion. Notes that explain a missing action (for example why Submit is blocked, or
+    the admin quorum override) appear under the Lifecycle diagram.
+  - **Audit trail** — Context → Governance → Audit trail **Status** tab lists every decision (submitted, approved, changes requested,
     published, reopened) with the actor, timestamp, comment, and the `from → to` status
     snapshot for lifecycle transitions. Ontology and mapping edits live on their own tabs
     as compact `entity | field | old → new` rows (relationships are object properties;
-    SWRL, SHACL, groups, axioms, expressions, and business-rule CRUD are included). The
+    IF-THEN, SHACL, groups, axioms, expressions, and business-rule CRUD are included). The
     **GitHub** tab lists mirror commits, tags, and generation warnings for that version
     (see [Configuration → GitHub](#configuration--github-repository-mirror)). Entries
     appear after the domain is saved to the registry. The Generate wizard still records one
     summary line rather than a per-element diff.
+- **Serve (Publish & Serve)** — the graph is always *built* in the Lakehouse. The target
+  that receives the graph is chosen on **Context Backend** (backend, non-secret overrides,
+  search cache). The **Serve** card of the Publication page shows that target (read-only,
+  with its brand icon), the state of the served graph, a progress bar while the Serve runs,
+  and the list of the **objects the Serve creates** (collapsed by default; before the first Serve:
+  *Objects to be created*; afterwards: *Objects created by this Serve*), grouped by source with their
+  kind (table, view, synced table, graph). The list is a preview derived from the Serve
+  target and the search-cache switch; it never connects to the backend:
+  - **Backend** — *Lakehouse (in place)* (default; nothing is copied), *Lakebase* or
+    *Neo4j*. Each backend exposes a few **non-secret overrides** (for example the Lakebase
+    schema or the Neo4j database name). Credentials are never entered here: they stay in
+    **Settings** / Databricks secrets, and a secret-bearing override is rejected.
+  - **Publish & Serve** — Lakehouse and *No Backend* publish immediately. Lakebase and
+    Neo4j start a background Serve (the Serve card shows its progress bar with the Serve
+    steps beneath it — same per-step log as the former Build page: status icon, duration and
+    the live detail of the running step — and the Activity Center lists the task). The version only
+    becomes **PUBLISHED** after the Serve succeeds; on failure it stays **IN-REVIEW** with
+    its sign-offs, the error is shown, and you can retry.
+  - **Refresh** — once a version is *online*, **Refresh** re-projects the Lakehouse graph
+    to the backend. A failed refresh keeps the version online and records the error.
+    **Settings → Automation → Scheduler** can run a *Serve refresh* on a schedule. Scheduled
+    tasks only apply to published contexts: Build and Publish are never scheduled.
+  - **Published versions read from the backend** — while a version is **PUBLISHED**,
+    Graph → **Overview**, **Explorer**, **Query** and **Chat** read the serve backend only;
+    the initialized graph is no longer reachable from the UI, and a backend that cannot be
+    reached is reported as an error rather than silently replaced by the initialized graph. On
+    Lakebase and Neo4j, SPARQL runs in memory over the served graph (large graphs are refused
+    — use GraphQL) and simulation sandboxes are not offered in the Explorer. **Data Quality**
+    and **Business rules** are disabled (menu entries, Home tiles, and the data-quality and
+    business-rule actions of Explorer entities); reopen the version as a draft to use them.
+  - **Reopen** — PUBLISHED → DRAFT resets the serve state and can optionally drop the
+    served graph. A running Serve blocks reopen. Simulations always run on the Lakehouse
+    build, never on the served backend.
+  - **One published version per context** — publishing a version automatically sends the
+    previously **PUBLISHED** version of the same context back to **DRAFT** (its serve state
+    is reset to *not served*, and the audit trail records "Superseded by version N"). The
+    switch is atomic, so a context never shows zero or two published versions. A Serve
+    running on the currently published version blocks the new publish until it finishes. The
+    superseded version's graph stays in the Lakebase / Neo4j store until the version is
+    served again.
 - **Roles & quorum** — Submit and Publish stay builder/admin. **Publish** unlocks for a
   builder only once the **sign-off quorum** is reached; an **admin** (app-level or domain-level)
   may **publish at any time, overriding the quorum** (the override is flagged in the audit
   trail). The quorum is a **per-domain** setting (default `1`), configured on
-  **Domain → General → Global** ("Sign-off quorum") and applied to every version of that
+  **Context → Configuration → Global** ("Sign-off quorum") and applied to every version of that
   domain. **Sign-off** (approve / request changes) is open to any principal with a role on the
   domain; **request changes** sends the version back to DRAFT for editing. **Reopen**
   (PUBLISHED → DRAFT) is admin-only.
@@ -1564,9 +2138,9 @@ review workflow that collects reviewer sign-offs and keeps a durable audit trail
   registry table, so the full "who validated what, when" history survives restarts and is
   queryable.
 
-### Version Management (Domain → Versions)
+### Version Management (Context → Versions)
 
-Domain → Versions presents saved versions as newest-first cards. Each card
+Context → Versions presents saved versions as newest-first cards. Each card
 shows lifecycle status, description, author, last update, last build, and
 whether the version is Loaded or Latest. Lifecycle status is independent from
 the API/MCP **Active** selection managed in **Registry → Browse**.
@@ -1590,23 +2164,65 @@ the API/MCP **Active** selection managed in **Registry → Browse**.
 
 #### Creating a New Version
 
-1. Open **Domain** → **Versions** → **New Version**, or click **New Version** in the navbar **Versions** popup. Both entry points share the same ungated create-version workflow.
+1. Open **Context** → **Versions** → **New Version**, or click **New Version** in the navbar **Versions** popup. Both entry points share the same ungated create-version workflow.
 2. OntoBricks increments the version number, saves under `/domains/<folder>/V<n>/`, and keeps prior versions. After you confirm from the popup, the popup closes and the branded loading overlay stays until the new version is loaded; a failure restores the popup.
 
-#### Loading a Domain from Registry
+#### Loading a Context from Registry
 
-1. Use **Load Domain** in the top navbar (or **Registry → Browse** → **Load** on a version row, **Home → Open**, or Domain → Versions load/reload).
+1. Use **Load Context** in the top navbar (or **Registry → Browse** → **Load** on a version row, **Home → Open**, or Context → Versions load/reload).
 2. Pick a domain and version in the dialog. Editability follows lifecycle
    status: Draft versions are editable, while In Review and Published versions
    are read-only, whether or not they are the latest.
-3. OntoBricks always opens **Domain → General** (`/domain/?section=information`).
+3. OntoBricks always opens **Context → Home** (`/domain/?section=home`).
    It does not stay on Home or reload Registry Browse. Publication and
    Validation entry points that already jump to `?section=review` are unchanged.
 
-When the Registry popup opens, OntoBricks briefly reuses a recently loaded
-Browse list and starts loading Bridges in the background. This avoids duplicate
-requests during modal opening and makes the first switch to Bridges faster.
-Use the tab's **Refresh** button whenever an immediate server refresh is needed.
+#### Cloning a Context
+
+Administrators can clone a context from **Registry → Browse**: hover a context row and click the
+**Clone** button (next to Delete).
+
+1. Enter the **new context name** (CamelCase alphanumeric, same rules as *New Context*).
+2. Pick the **source version** (the latest is preselected). It becomes **v1** of the new context.
+3. Check the **Base URI**. It is prefilled as `<default Base URI>/<Name>#` and follows the name until you
+   edit it (then it is stored as a custom URI). It must differ from the source's Base URI, because
+   every URI of the source (classes, properties, mapping) is rewritten under the new prefix.
+4. Click **Clone Context**. The new context appears in the list with a single **DRAFT** version.
+
+Copied: ontology, mapping, settings and the parsed Knowledge Store documents. Not copied: the built
+graph and its caches (build the clone to create them), build and analytics history, comments, tasks,
+schedules, role assignments, and what-if scenarios. A name that already exists is refused. If the
+documents cannot be copied the clone is still created and a warning is shown.
+
+Entity and relationship IRIs are re-homed under the clone's Base URI (`<Base URI><LocalName>`), including
+those the source had minted in an older namespace such as `https://ontobricks.com/ontology#`. External
+vocabularies and entities linked to or copied from another context keep their IRI. The response reports
+the count as `iris_aligned`.
+
+API: `POST /settings/registry/domains/{name}/clone` (admin) with
+`{"new_name", "version", "base_uri", "base_uri_auto"}`.
+
+The Home page shows two launch tiles (**Contexts** and **My tasks**) that open the
+Registry popup, and the **Context ecosystem** canvas directly under them (it is no
+longer part of the popup). The canvas always draws **every** context of the registry,
+linked or not (isolated ones carry a *no links* badge), and the links between them with
+two kinds of arrows: a solid blue arrow for a **bridge** (a class declares a counterpart
+entity in another context) and a dashed green open arrow for a **virtual link** (a
+virtual/reference entity mapped in another context points at its source entity). A
+legend above the canvas names both. Each context bubble carries a small badge on its
+top-left edge with its graph backend (the Lakebase, Lakehouse or Neo4j logo, or a slash for
+*No backend*), the same as the Backend column of the Contexts table. A link whose other end is not in the registry (for
+example a bridge to a deleted or renamed context) is still drawn: the missing context shows as
+a red dotted *not in registry* bubble. The canvas sits directly on the page background
+(no white card). Click a **context name** to open it: a small popup lists the available
+versions (with their status; the loaded one is flagged) and clicking one loads it after
+the usual confirmation; a context with a single version skips the popup and loads
+directly (if that version is already loaded you are simply taken to it). Drag the handle under the canvas to resize its
+height (Up/Down arrow keys when focused, double-click to reset; the height is kept for
+the browser session). OntoBricks briefly reuses a recently loaded Browse list and loads
+the canvas after the Contexts list; a spinner shows until the graph is ready. Deleting a
+version or importing an `.obx` file refreshes the canvas automatically; use its
+**Refresh** button for an immediate server refresh.
 
 ### Version status (loaded vs latest vs MCP-active)
 
@@ -1619,9 +2235,9 @@ Four related ideas:
 | **Lifecycle status** | The version's Draft, In Review, or Published review state. Card actions change this state; it does not select the API/MCP version. |
 | **Active (API/MCP)** | The one version flagged for external tools and MCP — shown on the Cockpit **Active Version** tile and changed only from **Registry → Browse**. |
 
-### Domain Save/Load
+### Context Save/Load
 
-Domains are saved as versioned documents in the Lakebase registry. Use the **Save** button (in the domain sub-navigation) and the **Load Domain** option in the top menu to persist and restore your work; after a generic load the app opens **Domain → General**. The **Versions** button reloads the current domain or loads another of its versions from the Registry (that also lands on General), and the **Close** button releases the edit lock and returns you to the Home page.
+Contexts are saved as versioned documents in the Lakebase registry. Use the **Save** button (in the context sub-navigation; a yellow dot means there are registry changes not yet saved, and **Ctrl+S** / **⌘S** saves) and the **Load Context** option in the top menu to persist and restore your work; after a generic load the app opens **Context → Home**. The version crumb (`vN ▾`) reloads the current context or loads another of its versions from the Registry (that also lands on Home), and the **Close** button releases the edit lock and returns you to the Registry Home page.
 
 ### Best Practices for Version Control
 
@@ -1654,7 +2270,8 @@ Domains are saved as versioned documents in the Lakebase registry. Use the **Sav
 4. **Use Consistent Column Types**: Source/target columns should match entity IDs
 5. **Exclude Irrelevant Attributes Early**: Before running Auto-Map, open each entity's Status tab and uncheck attributes you don't need. Auto-Map will skip excluded attributes, producing leaner SQL with no extra columns.
 6. **Quote Special Column Names**: If a source column contains spaces, hyphens, or dots, use backtick quoting in your SQL (`` `column name` AS column_name ``) so the mapping and R2RML export work correctly.
-7. **Use Metadata Quality Warning**: Check the Auto-Map page for the metadata quality warning before running Auto-Map — adding table and column descriptions in Domain → Metadata significantly improves mapping accuracy.
+7. **Quote [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) tables per segment**: Write `catalog.schema.table` or `` `catalog`.`schema`.`table` ``. A single pair of backticks around the whole three-level name is illegal Spark SQL; Mapping save, Auto-Map, and Diagnostics rewrite or flag it.
+8. **Use Metadata Quality Warning**: Check the Auto-Map page for the metadata quality warning before running Auto-Map — adding table and column descriptions in Context → Metadata → Unity Catalog significantly improves mapping accuracy.
 
 ### Knowledge Graph Tips
 
@@ -1662,7 +2279,7 @@ Domains are saved as versioned documents in the Lakebase registry. Use the **Sav
 2. **Check Quality**: Run quality checks after syncing to catch constraint violations early
 3. **Use Graph Viewer**: The interactive graph is the best way to explore entity relationships
 4. **Review Triples**: Browse the triples grid to verify the generated data looks correct
-5. **Performance**: The `/stats` API aggregates all scalar metrics in a single SQL query and the `/triples/find` BFS traversal uses a recursive CTE, minimizing SQL Warehouse round trips
+5. **Performance**: The `/stats` API aggregates all scalar metrics in a single SQL query and the `/triples/find` BFS traversal uses a recursive CTE, minimizing [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) round trips
 6. **Programmatic Access**: Use the Knowledge Graph API (`/api/v1/digitaltwin/`) or the MCP server for programmatic and conversational access to your graph viewer
 7. **Use Analytics for Governance**: Run the Analytics section after each sync to spot high-influence entities (PageRank), bottlenecks (Betweenness), and isolated sub-graphs (connected components count > 1). Use the AI Interpretation feature to get an instant narrative summary of the graph structure.
 8. **Save Insights to Audit Trail**: After interpreting analytics results, click **Add to audit trail** to keep a record of the AI-generated observations in the domain's review history.
@@ -1676,8 +2293,8 @@ Once your triple store is materialized (synced via Knowledge Graph), OntoBricks 
 ### Accessing GraphQL
 
 1. Navigate to **Settings** → **Developer** → **API** and scroll to the
-   **GraphQL API** section. The domain selector contains API-exposed PUBLISHED
-   domains only; graph Try-it actions remain disabled for ontology-only or
+   **GraphQL API** section. The domain selector lists registry domains and
+   every version; graph Try-it actions remain disabled for ontology-only or
    not-yet-built domains while ontology actions stay available.
 2. Alternatively, visit `/graphql/{domain_name}` to open the **GraphiQL Playground** directly
 
@@ -1748,7 +2365,7 @@ OntoBricks includes an MCP server that exposes knowledge-graph tools to LLM clie
 
 | Tool | Description |
 |------|-------------|
-| `list_domains` | List all domains with ≥1 PUBLISHED version in the registry |
+| `list_domains` | List the domains with a PUBLISHED version (the MCP serves published contexts only) |
 | `select_domain` | Activate a domain for subsequent queries |
 | `list_domain_versions` | List registry versions for a domain |
 | `get_design_status` | Ontology / metadata / assignment readiness for a domain |
@@ -1756,7 +2373,7 @@ OntoBricks includes an MCP server that exposes knowledge-graph tools to LLM clie
 | `describe_entity` | Full-text description of an entity with BFS traversal |
 | `get_entity_context` | Linked dataset rows (all linked UC tables/views/metric views), cross-domain bridges, and class actions for a node |
 | `invoke_entity_action` | Run a class action: UC function (entity ID as the single argument) or Databricks Job (`job:<id>`) |
-| `run_entity_business_rule` | Run a SWRL business rule attached to the entity's class and materialise the inferred triples (Builder role) |
+| `run_entity_business_rule` | Run an IF-THEN business rule attached to the entity's class and materialise the inferred triples (Builder role) |
 | `check_entity_shacl_facets` | Check one entity against the SHACL shapes of its class, its ancestors and the whole graph (pass / fail / not applicable / not evaluated / error, with the values found) |
 | `get_graphql_schema` | Auto-generated GraphQL schema (SDL) for the domain |
 | `query_graphql` | Execute a GraphQL query with structured results |
@@ -1777,18 +2394,18 @@ app, or publish a single MCP domain. See [docs/mcp.md](mcp.md).
 3. Select **mcp-ontobricks** from the MCP Servers list
 4. Ask questions like *"What entity types are in the graph viewer?"* or *"Tell me about Jacob Martinez"*
 
-### Enabling Domains for MCP
+### Enabling Contexts for MCP
 
-Domains must have the **API / MCP** flag enabled to be visible through the MCP server:
+Contexts must have the **API / MCP** flag enabled to be visible through the MCP server:
 
-1. Go to **Domain > General > Global** tab
+1. Go to **Context > Configuration > Global** tab
 2. Toggle **Expose via API & MCP** to ON
-3. Save the domain
+3. Save the context
 
-### Tailoring what a domain publishes
+### Tailoring what a context publishes
 
-Exposure is all-or-nothing; what happens next is not. Open **Domain >
-General > MCP** to choose which of the seven domain-scoped tools the
+Exposure is all-or-nothing; what happens next is not. Open **Context >
+Configuration > MCP** to choose which of the seven domain-scoped tools the
 domain publishes, and whether datasets, bridges and actions are **Preferred**,
 **Normal** or **Disabled**. The tool list is recomputed when the client calls
 `select_domain`, so changes land without restarting the MCP server, and a tool
@@ -1821,7 +2438,7 @@ See the [MCP tab](#mcp-tab) for the full description of each control, and the
 
 ### Step 2: Create Mappings (Mapping)
 
-1. Open **Mapping** → **Studio**
+1. Open **Context → Setup → Initialize → Mapping**
 2. Click on each entity to configure its mapping:
 
 **Entity Mappings:**
@@ -1842,7 +2459,7 @@ See the [MCP tab](#mcp-tab) for the full description of each control, and the
 
 ### Step 3: Explore (Knowledge Graph)
 
-1. Go to **Knowledge Graph** → **Status** and click **Synchronize** to generate triples from your mappings
+1. Go to **Graph** → **Build** and click **Build** to generate triples from your mappings
 2. Once synced, click **Triples** to browse all generated triples in a sortable grid
 3. Click **Explorer** to explore the graph viewer as an interactive sigma.js WebGL graph
 4. Click on any entity node to see its type, label, attributes, and values in the details panel
@@ -1854,21 +2471,27 @@ See the [MCP tab](#mcp-tab) for the full description of each control, and the
 
 ### Lakebase domain objects
 
-**Settings → Lakebase → Objects** groups each domain/version's reader view,
-`_sync` bulk table, `__app` writable companion, `_adj_in`, `_adj_out`, and
-`_entity_search`, and `_props` tables into one collapsible card. Its count includes every
-listed storage and index object. Individual **Drop** actions remain available;
-**Delete all objects for this domain** removes the whole group, including the
-four rebuildable graph-index tables.
+**Settings → [Lakebase](https://docs.databricks.com/aws/en/oltp/) → Objects** groups each domain/version's reader view,
+`_sync` bulk table, `__overrides` writable companion, `_adj_in`, `_adj_out`,
+`_entity_search`, `_entity_search_asserted`, and `_props` tables into one collapsible card. Simulation
+sandbox tables (`__sim_<id>`), Explorer overlay views (`__smu_<id>`),
+overlay-key companions (`__smp_<id>`), before-picture companions (`__smb_<id>`),
+and origin companions (`__smo_<id>`) fold into that same card under
+a **Simulations** subsection, keyed by scenario id — they are not listed
+as extra domain cards. Each scenario row has **Delete**, which drops that
+sandbox, its companions, and its overlay views together (views first). Its count includes every listed storage, index, and
+simulation object. Individual **Drop** actions remain available; **Delete
+all objects for this domain** removes the whole group, including the four
+rebuildable graph-index tables and any simulation sandboxes.
 
 ### Lakehouse SQL warehouses and CloudFetch
 
 > **Required role:** Administrator.
 
-**Settings → Lakehouse → SQL Warehouse** owns both compute roles:
+**Settings → Lakehouse → [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)** owns both compute roles:
 
 - **Build SQL Warehouse** — classic or serverless warehouse (never Lakehouse//RT) used for mapping views, materialization, and other writes. Build SQL always uses the Thrift transport; SEA/Kernel is not configurable for this role. You can override the Databricks App `sql-warehouse` resource default from this selector.
-- **Query SQL Warehouse** — disabled by default and mirrored from Build. Enable **Use Lakehouse//RT for queries** to choose a distinct warehouse for Knowledge Graph reads. RT warehouses reject `CREATE VIEW` / CTAS, so Build and **Refresh cache** never use the Query warehouse. Disabling the option and applying restores Build for reads. In Databricks Apps, RT reads use the Statement Execution API with `INLINE` JSON results, avoiding Kernel CloudFetch storage downloads. Local development keeps the SQL connector's Kernel path.
+- **Query SQL Warehouse** — disabled by default and mirrored from Build. Enable **Use Lakehouse//RT for queries** to choose a distinct warehouse for Knowledge Graph reads. RT warehouses reject `CREATE VIEW` / CTAS, so Build and **Refresh cache** never use the Query warehouse. Disabling the option and applying restores Build for reads. In [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), RT reads use the Statement Execution API with `INLINE` JSON results, avoiding Kernel CloudFetch storage downloads. Local development keeps the SQL connector's Kernel path.
 
 **Settings → Databricks → Use CloudFetch** controls whether Thrift SQL clients download result files via CloudFetch. It does not affect Lakehouse//RT: Apps uses `INLINE` Statement Execution results and local development uses Kernel. INLINE responses are capped at 24 MiB; OntoBricks rejects a truncated response rather than displaying an incomplete graph.
 
@@ -1893,7 +2516,7 @@ every user on the next page load. They are not stored in a domain version.
 | **Application title** | The name shown in the navbar, browser tab, and `alt=` text. | 1–60 characters (trimmed, Unicode code points). Default: `OntoBricks`. |
 | **Brand icon** | SVG, PNG, JPEG, WebP, or GIF uploaded as the favicon and navbar logo. | Max 1 MB. Default: the built-in OntoBricks logo. |
 | **Default entity icon** | Emoji used for new ontology classes. | Any emoji. Default: 📦. Saved immediately when you pick a new icon (no **Save** click). |
-| **Primary color** | Hex color (`#RRGGBB`) for buttons, active navigation, focus rings, and highlights. | Any valid 6-digit uppercase hex. Default: `#4F46E5`. |
+| **Primary color** | Hex color (`#RRGGBB`) for buttons, active navigation, focus rings, and highlights. | Any valid 6-digit uppercase hex. Default: `#737373`. |
 
 #### Derived palette
 
@@ -1924,7 +2547,7 @@ is not yet affected until you save.
 - **Reset icon** (the dedicated button in the Branding card) reverts only the
   icon draft back to the built-in default logo, leaving any unsaved title or
   color edits intact. The icon is not persisted until you click **Save**.
-- **Default** restores `OntoBricks`, `#4F46E5`, and the built-in logo as a
+- **Default** restores `OntoBricks`, `#737373`, and the built-in logo as a
   **local preview**, and immediately restores the factory default entity icon
   (📦) in the registry. You must still click **Save** to persist title, color,
   and logo.
@@ -1976,7 +2599,7 @@ returns. Save stays disabled until then.
 1. Create a repository (an empty one is fine) and a fine-grained personal
    access token (or GitHub App token) limited to it with **Contents: read and
    write**.
-2. Store the token in a Databricks secret and grant the app service principal
+2. Store the token in a [Databricks secret](https://docs.databricks.com/aws/en/security/secrets/) and grant the app [service principal](https://docs.databricks.com/aws/en/admin/users-groups/service-principals)
    `READ` on the scope (`databricks secrets put-acl --scope <scope> --principal <app-sp> --permission READ`).
 3. In **Settings → Configuration → GitHub** tick **Enable GitHub mirror**
    (the repository fields appear only then). Fill in *Owner*, *Repository*,
@@ -2010,7 +2633,7 @@ Published versions are tagged `<Domain>/V<n>`. There is no `git` clone on the
 app host: commits go through the GitHub Git Data API.
 
 **History in the Audit trail.** Every push that produced a commit (or a
-warning) is logged on the **GitHub** tab of **Domain → Audit trail**, per
+warning) is logged on the **GitHub** tab of **Context → Governance → Audit trail**, per
 version: who triggered it, a link to the commit, the release tag for published
 versions, and any OWL / R2RML / SHACL generation warnings. Failed pushes are
 logged there too with the error. Pushes that change nothing are not logged.
@@ -2030,7 +2653,7 @@ domains/<Domain>/
     info.json                          # domain options (LLM endpoint, MCP, graph backend, ...)
     ontology/ontology.json             # classes, properties, groups, base URI, ...
     ontology/constraints.json | axioms.json | expressions.json | shacl_shapes.json
-    ontology/rules/swrl.json | sparql.json | decision_tables.json | aggregate.json | cohort.json
+    ontology/rules/if_then.json | sparql.json | cohort.json
     ontology/<Domain>.owl.ttl          # OWL ontology (Turtle, generated)
     ontology/shacl.ttl                 # SHACL shapes (Turtle, when shapes exist)
     mapping/assignment.json            # entity / relationship mappings
@@ -2058,7 +2681,7 @@ import. The repository must already be configured and claimed in Settings.
 **Solutions**:
 - Verify Databricks host URL is correct (include `https://`)
 - Check token has not expired
-- Ensure SQL Warehouse is running
+- Ensure [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) is running
 - Verify network connectivity
 
 ### No Tables Showing
@@ -2076,7 +2699,7 @@ import. The repository must already be configured and claimed in Settings.
 
 **Solutions**:
 - Confirm the token has **Contents: read and write** on that repository
-- Confirm the Databricks secret scope/key (or `ONTOBRICKS_GITHUB_TOKEN` locally)
+- Confirm the [Databricks secret](https://docs.databricks.com/aws/en/security/secrets/) scope/key (or `ONTOBRICKS_GITHUB_TOKEN` locally)
 - If the repository is claimed by another instance, tick **Take over** only if
   you intend to reuse it
 - A GitHub outage never fails a registry save; retry **Sync all now** after
@@ -2108,7 +2731,7 @@ import. The repository must already be configured and claimed in Settings.
 **Problem**: Error when validating mappings
 
 **Solutions**:
-- Ensure all ontology classes are mapped (via Mapping → Studio)
+- Ensure all ontology classes are mapped (via Context → Setup → Initialize → Mapping / Status)
 - Check all object properties have relationship mappings
 - Verify all entity attributes are assigned to SQL columns (check for orange indicators in Studio view)
 - Use Auto-Map → Re-Assign Missing Attributes to fix incomplete attribute mappings
@@ -2119,7 +2742,7 @@ import. The repository must already be configured and claimed in Settings.
 **Problem**: Triples are missing from the Graph DB after the App restarts
 
 **Solutions**:
-- Lakebase Postgres is the source of truth for the graph engine — verify the App is bound to the Lakebase instance (`PGHOST` / `PGDATABASE` env vars set by the Apps runtime)
+- [Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/) is the source of truth for the graph engine — verify the App is bound to the Lakebase instance (`PGHOST` / `PGDATABASE` env vars set by the Apps runtime)
 - If the Lakebase instance was paused or scaled to zero, the connection layer retries on `SQLSTATE 57P03`. Wait a few seconds and re-trigger the build.
 - Re-run the Knowledge Graph sync — the build is idempotent (`INSERT … ON CONFLICT DO NOTHING`)
 - For `managed_synced` mode, check the Lakeflow synced-table status under **Settings → Back end**
@@ -2160,10 +2783,10 @@ import. The repository must already be configured and claimed in Settings.
 ### Navigation
 
 - **Deep-linked sections**: Sidebar section changes update the URL (`?section=<id>`), so you can bookmark or share a specific section. Browser Back/Forward navigates between previously visited sections.
-- **Domain identity target**: The contextual identity launcher (`Domain` name + version badge) lives in the L2 rail. Clicking it opens the workspace map.
-- **Workspace map launcher**: `Open workspace map` opens a four-column menu directory for Domain, Ontology, Mapping, and Knowledge Graph actions. It launches sections/routes without forcing a jump to `/domain/`.
-- **Workspace active state**: The current workspace becomes a static highlighted segment (`aria-current="page"`); only inactive workspace targets keep dropdown menus.
-- **Inline breadcrumb**: The breadcrumb trail is rendered inside the L2 rail (between workspace targets and actions) and appears only when there is more than one crumb.
+- **Context identity target**: The contextual identity launcher (context name + version badge) lives in the L2 rail. Clicking it opens the workspace map.
+- **App switcher**: The 9-dot control left of Close opens Context, Ontology, Graph, Intelligence, and (for admins) Settings. Each option always lands on that workspace's Home page.
+- **Workspace map launcher**: Clicking the context name opens a four-column menu directory for Context, Ontology, Graph, and Intelligence actions (including Home).
+- **Workspace active state**: The current workspace row in the app switcher is marked `aria-current="page"` with a check.
 - **Mobile icon state**: On narrow screens, workspace and action labels are visually hidden and controls remain as titled icons with keyboard focus support.
 
 ---
@@ -2190,10 +2813,10 @@ This guide walks you through creating a fully populated **graph viewer triple st
 
 Before you start, make sure you have:
 
-- A **Databricks workspace** with tables in Unity Catalog
-- A **SQL Warehouse** (Serverless or Classic)
-- An executable **Unity AI Gateway model service** or a legacy **Databricks
-  Model Serving endpoint** for LLM features. You can instead save **No LLM**
+- A **Databricks workspace** with tables in [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/)
+- A **[SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)** (Serverless or Classic)
+- An executable **Unity [AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/) model service** or a legacy **Databricks
+  [Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/) endpoint** for LLM features. You can instead save **No LLM**
   and still import metadata, design the ontology, map SQL by hand, and build
   the graph; Wizard, Auto-Map, Assistant, Graph Chat, and Interpret stay
   unavailable until you select a model.
@@ -2228,7 +2851,7 @@ Step 7: Validate with quality checks
 
 ### Step 1: Configure Databricks Connection
 
-Navigate to **Settings** (gear icon in the top-right corner).
+Navigate to **Settings** from the User dropdown (admins only), or open `/settings`.
 
 1. Enter your **Databricks Host** URL (e.g., `https://your-workspace.cloud.databricks.com`).
 2. Enter your **Personal Access Token**.
@@ -2240,11 +2863,11 @@ The connection status indicator in the navbar should turn green.
 
 ---
 
-### Step 2: Set Up the Domain
+### Step 2: Set Up the Context
 
-Navigate to **Domain** in the top navbar, then open the **General** sidebar section.
+Navigate to **Context** in the top navbar, then open the **Configuration** sidebar section.
 
-1. Enter a **Domain Name** (e.g., `CustomerAnalytics`).
+1. Enter a **Context Name** (e.g., `CustomerAnalytics`).
 2. Set the **Base URI** for your ontology (e.g., `https://ontobricks.com/ontology/`). This is the namespace for all generated RDF resources.
 3. Open the **LLM** tab, click **Browse**, search the AI Gateway and legacy
    Model Serving groups, and select the model used for ontology generation,
@@ -2255,19 +2878,18 @@ Navigate to **Domain** in the top navbar, then open the **General** sidebar sect
 
 ### Step 3: Import Table Metadata
 
-Navigate to **Domain > Metadata** in the sidebar.
+Navigate to **Context → Metadata → Unity Catalog** in the sidebar.
 
 This step tells OntoBricks about the Databricks tables you want to model in your ontology.
 
-1. Select a **Catalog** from the dropdown.
-2. Select a **Schema** from the dropdown.
-3. Click **List Tables** to see all available tables.
-4. **Check the tables** you want to include in your ontology (or use "Select All").
-5. Click **Initialize Metadata**.
+1. Click **Add Data Asset**. A single **Add Data Assets from Unity Catalog** dialog opens.
+2. Select a **Catalog** from the dropdown, then a **Schema**. The tables of that schema are listed in the same dialog as soon as the schema is selected. Use **Refresh** to reload catalogs, schemas and the table list from Unity Catalog.
+3. **Check the new tables** you want to include (already-loaded assets have no checkbox). Use "Select All", "Select New Only", or the filter box as needed.
+4. Click **Add N assets**. The load runs in the background and its progress is shown on the page.
 
 Imports are capped at **40 data assets** by default (tables, views, and metric views combined). Admins change the cap under **Settings → Global → Data assets import limit** (1–500). If the schema has more assets than remaining slots, extras are skipped until you raise the limit or remove existing assets.
 
-OntoBricks fetches column names, types, and comments from Unity Catalog for each selected table. This metadata is used by the Wizard and Auto-Map features to understand your data structure.
+OntoBricks fetches column names, types, and comments from Unity Catalog for each selected table. This metadata is used by the Wizard and Auto-Map features to understand your data structure. The **Loaded Unity Catalog Assets** list paints first; the **Rights** column (service-principal SELECT) is filled in the background afterward so the page stays responsive.
 
 > **Tip**: Include all tables that are relevant to the domain you want to model. The more context the LLM has, the better the ontology and mappings will be.
 
@@ -2286,7 +2908,7 @@ applied:
 - When Unity Catalog reports no column changes the refresh is applied silently —
   the dialog only appears when there is something to decide.
 - If any column was dropped, the dialog warns that mappings bound to it will
-  break, so run **Mapping → Diagnostics** afterwards.
+  break, so run **Context → Setup → Initialize → Diagnostics** afterwards.
 
 Your own column comments survive a refresh: a comment you typed in OntoBricks is
 carried over whenever the column still exists upstream.
@@ -2318,7 +2940,7 @@ longer knows about.
 
 Navigate to **Ontology** in the top navbar, then open **Generate** in the sidebar.
 
-The Wizard uses the LLM saved in **Domain → General → AI** and the
+The Wizard uses the LLM saved in **Context → Configuration → AI** and the
 imported metadata to design an ontology, across three steps — **Configure &
 Detect**, **Review Entities**, **Complete** — shown as a stepper at the top
 of the section. You can navigate away at any point; the in-progress draft
@@ -2374,7 +2996,7 @@ links.
 
 ### Step 5: Auto-Map Data Mappings
 
-Navigate to **Mapping** in the top navbar, then open **Auto-Map** in the sidebar.
+Open **Context → Setup → Initialize → Mapping** (or **Status**) and click **Auto-Map** in the toolbar, or use the Auto-Map button on the Informations tab when mappings are not ready.
 
 Auto-Map uses the LLM to automatically generate SQL queries that map each ontology entity and relationship to your Databricks tables.
 
@@ -2398,9 +3020,19 @@ You can verify individual mappings by switching to the **Studio** view:
 
 ---
 
-### Step 6: Synchronize to the Triple Store
+### Step 6: Initialize the Graph, then Serve It
 
-Navigate to **Knowledge Graph** in the top navbar. The **Status** section opens by default.
+> **Initialize vs Serve.** **Context → Setup → Initialize** (formerly *Prepare* / *Build*)
+> always initializes the graph **virtually** in the Lakehouse: governed views over
+> your mapped tables, no copy, live data, using the Lakehouse//RT query
+> warehouse when configured. There is no search cache before serving.
+> **Context Backend** is where you pick the backend that receives the published
+> graph — **Lakehouse** (virtual by default, with an optional *Materialize into a
+> Delta table* switch), **Lakebase** or **Neo4j** — and the search cache. The
+> graph is served when the version is published, and **Refresh serve** re-serves
+> it later. Ontology-only contexts (`none`) have no graph to prepare or serve.
+
+Navigate to **Graph** in the top navbar. The **Explorer** section opens by default.
 
 Before syncing, OntoBricks validates readiness:
 - **Ontology**: At least one entity with a valid URI
@@ -2429,19 +3061,17 @@ audit trails or troubleshooting, and **Hide** to collapse the card without
 stopping the underlying task. Monitoring starts immediately, refreshes rapidly
 through the short setup stages, and slows during the long adjacency build so
 each row reflects the latest server state without overlapping requests.
-When the page first opens, the Build panel shows only a spinner until its
+When the page first opens, the Initialize panel shows only a spinner until its
 Lakehouse information is ready. If that request fails, use **Retry** from the
 error state; build information and actions remain hidden until loading succeeds.
 
-> **Note**: If the triple store table already exists, you can choose to **drop and recreate** it or append to the existing data.
-
-> **Triple Store Backend**: OntoBricks always materializes a Delta view in Unity Catalog (governance + lineage) and a flat triple table in the domain's Graph DB engine (Lakebase Postgres, Lakehouse, or Neo4j). The backend is chosen **per domain** under **Domain → General → Knowledge Graph** (engine *connection* settings live under **Settings → Back end**).
+> **Triple Store Backend**: OntoBricks always initializes a virtual Delta view in Unity Catalog (governance + lineage). The published graph is then served from the domain's serve backend ([Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/), Lakehouse, or Neo4j). The backend is chosen **per domain** under **Context Backend** (engine *connection* settings live under **Settings → Back end**).
 
 ---
 
 ### Step 7: Validate with Quality Checks
 
-Still in the **Knowledge Graph** section, open **Data Quality** in the sidebar.
+Still in the **Graph** section, open **Data Quality** in the sidebar.
 
 Quality checks validate the triple store against your ontology using two complementary systems:
 
@@ -2482,19 +3112,19 @@ SHACL shapes are compiled to **Spark SQL** and executed on the SQL warehouse aga
 
 ### Step 7b: Run Reasoning (Optional)
 
-Still in the **Knowledge Graph** section, open **Inference** in the sidebar.
+Still in the **Graph** section, open **Inference** in the sidebar.
 
 Reasoning discovers new facts (inferred triples) from your ontology rules:
 
 1. Select the reasoning **phases** to run:
    - **T-Box (OWL 2 RL)**: Infers class hierarchies, property inheritance, and domain/range constraints
-   - **SWRL Rules**: Executes your custom business rules (e.g., "if Person hasParent Parent and Parent hasParent Grandparent, then Person hasGrandparent Grandparent")
+   - **IF-THEN Rules**: Executes your custom business rules (e.g., "if Person hasParent Parent and Parent hasParent Grandparent, then Person hasGrandparent Grandparent")
    - **Structural**: Applies transitivity, symmetry, and inverse expansion from the ontology's property characteristics and axioms
 2. Optionally enable **Materialization** to write inferred triples back to the triple store
 3. Click **Start Reasoning**
 4. Review the inferred triples — each shows the source rule and reasoning phase
 
-> **Note**: Reasoning is most effective when you have SWRL rules defined (Ontology > Business Rules) and a rich ontology with property characteristics.
+> **Note**: Reasoning is most effective when you have IF-THEN rules defined (Ontology > Business Rules) and a rich ontology with property characteristics.
 
 ---
 
@@ -2507,10 +3137,11 @@ Open **Explorer** in the sidebar to explore the graph viewer interactively:
 - **Find** specific entities by name, type, or URI — matching entities and their neighbors are highlighted
 - **Find Path** highlights the shortest undirected path(s) between two entities already on the canvas (including through group/cluster super-nodes). Open it from the header or empty-canvas menu, or right-click an entity: **Find path (From)** opens the dialog with that entity as source; **Find path (To)** highlights immediately (Search seed → clicked entity, no dialog). Click a node or empty canvas to clear the highlight.
 - **Search** by entity type, field, match type, and relationship depth
-- **Cap expansion** with the max-entities control (default 5 000, up to 20 000). The server uses the value you pick, including in Databricks Apps.
+- **Cap expansion** with the max-entities control (default 5 000, up to 20 000). The server uses the value you pick, including in [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/).
 - **Navigate** relationships — click an entity to see its attributes, values, and connected entities in the detail panel
-- **Toggle labels** for node and edge labels
-- **Hide orphans** to focus on connected entities
+- **Graph** chooses the live asserted graph, the live inferred graph, or one ready simulation sandbox per scenario. Opening Explorer from the sidebar always selects **Overridden Graph**; an inbound link (for example Results → Explorer with `?simulation=`) keeps that sandbox.
+- **View** opens canvas help: entity and relationship labels, hide orphans, and quality rings
+- **Groups toggle** (toolbar, same control as Ontology → Studio) collapses or expands every ontology group on the canvas. Groups start **expanded** when the Explorer opens. The Groups popup and empty-canvas menu still list the same expand/collapse-all actions.
 
 ---
 
@@ -2519,8 +3150,8 @@ Open **Explorer** in the sidebar to explore the graph viewer interactively:
 | Step | Where | Action | Automated? |
 |------|-------|--------|------------|
 | 1 | Settings | Configure Databricks connection | Manual (one-time) |
-| 2 | Domain > General | Set LLM target and triple store table | Manual (one-time) |
-| 3 | Domain > Metadata | Import table metadata from Unity Catalog | One click |
+| 2 | Context > Configuration | Set LLM target and triple store table | Manual (one-time) |
+| 3 | Context → Metadata → Unity Catalog | Import table metadata from Unity Catalog | One click |
 | 4 | Ontology > Generate | Detect → review → complete ontology from metadata using LLM | Detect + Continue |
 | 5 | Mapping > Auto-Map | Auto-map entities and relationships to SQL | One click |
 | 6 | Knowledge Graph > Build | Synchronize to triple store | One click |
@@ -2606,8 +3237,8 @@ OntoBricks supports multiple ways to create or bootstrap an ontology: from scrat
 
 | Method | Source | Formats | Use Case |
 |--------|--------|---------|----------|
-| **OWL** | Local file or Unity Catalog Volume | `.ttl`, `.owl`, `.rdf`, `.xml` | Load an existing OWL ontology |
-| **RDFS** | Local file or Unity Catalog Volume | `.ttl`, `.rdf`, `.xml`, `.rdfs`, `.n3`, `.nt` | Load an RDF Schema |
+| **OWL** | Local file or [Unity Catalog Volume](https://docs.databricks.com/aws/en/volumes/) | `.ttl`, `.owl`, `.rdf`, `.xml`, `.jsonld`, `.json` | Load an existing OWL ontology (Turtle, RDF/XML, or JSON-LD) |
+| **RDFS** | Local file or [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) Volume | `.ttl`, `.rdf`, `.xml`, `.rdfs`, `.n3`, `.nt`, `.jsonld` | Load an RDF Schema |
 | **FIBO** | EDM Council spec server | RDF/XML, Turtle | Financial industry ontology |
 | **CDISC** | PhUSE GitHub repository | RDF/XML, Turtle | Clinical data standards |
 | **IOF** | IOF GitHub repository | RDF/XML | Digital manufacturing ontology |
@@ -2623,9 +3254,9 @@ Import an ontology written in the **Web Ontology Language (OWL)**.
 #### From a Local File
 
 1. Open **Ontology > Import > OWL**.
-2. Click **Choose File** and select an OWL file (`.ttl`, `.owl`, `.rdf`, `.xml`).
+2. Click **Choose File** and select an OWL file (`.ttl`, `.owl`, `.rdf`, `.xml`, `.jsonld`, `.json`).
 3. Click **Import**.
-4. OntoBricks parses the file and loads all classes, properties, constraints, SWRL rules, and axioms.
+4. OntoBricks parses the file (Turtle, RDF/XML, or JSON-LD) and loads all classes, properties, constraints, IF-THEN rules, and axioms.
 
 OntoBricks keeps the ontology IRI and label from the file, full IRIs for
 external `rdfs:subClassOf`, domain, and range references, language tags on
@@ -2678,7 +3309,7 @@ Import an **RDF Schema** file. RDFS provides a lighter vocabulary than OWL — c
 
 1. Open **Ontology > Import > FIBO**.
 2. Check the domains you want. **Foundations (FND)** is always included because all other domains depend on it.
-3. Click **Import Selected Domains**.
+3. Click **Import**.
 4. OntoBricks fetches the modules from `spec.edmcouncil.org`, merges them with RDFLib, and parses the result.
 5. A summary notification shows the number of classes and properties imported.
 
@@ -2710,7 +3341,7 @@ https://spec.edmcouncil.org/fibo/ontology/master/latest/
 
 1. Open **Ontology > Import > CDISC**.
 2. Check the standards you want. **Schemas** is always included.
-3. Click **Import Selected Standards**.
+3. Click **Import**.
 4. OntoBricks fetches the modules from GitHub, merges them, and applies a custom mapper that translates CDISC-specific constructs (DomainContext, Domain, Dataset, DataElement) into OWL classes and properties.
 
 #### Source
@@ -2749,7 +3380,7 @@ This produces a more meaningful ontology structure than a raw RDF parse.
 
 1. Open **Ontology > Import > IOF**.
 2. Check the domains you want. **Core** is always included because all domain ontologies depend on it.
-3. Click **Import Selected Domains**.
+3. Click **Import**.
 4. OntoBricks fetches the RDF modules from GitHub, merges them with RDFLib, and parses the result.
 5. A post-processing step extracts relationships from OWL restrictions and resolves BFO property labels to human-readable names.
 
@@ -2831,7 +3462,7 @@ After import you can:
 ### Tips
 
 - **Start small**: When importing a large standard like FIBO, start with the required foundation module and one domain to evaluate the result before adding more.
-- **Network access**: Industry-standard imports require outbound internet access to fetch modules from their public repositories. If running in Databricks Apps with restricted egress, download the files manually and use the OWL file import instead.
+- **Network access**: Industry-standard imports require outbound internet access to fetch modules from their public repositories. If running in [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/) with restricted egress, download the files manually and use the OWL file import instead.
 - **Incremental import**: Each import replaces the current ontology. If you need to combine multiple standards, export after each import and merge the OWL files externally.
 - **Layout reset**: After importing a large ontology, use **Auto-Layout** in the **Ontology Studio** view to arrange entities automatically.
 
@@ -2840,48 +3471,65 @@ After import you can:
 ## Feature inventory
 
 ### Ontology Design
-- **Ontology Studio (menu)**: Primary visual ontology workspace under **Ontology → Studio** — OntoViz canvas, toolbar, and floating AI Assistant (the sidebar label is *Studio*, not “Model”). The assistant uses the LLM saved in **Domain → General → AI** (Unity AI Gateway or Model Serving); it is unavailable when **No LLM** is selected.
-- **Visual Ontology Editor (OntoViz)**: Drag-and-drop canvas to create entities, relationships, and inheritance hierarchies with icons and attributes.
+- **Ontology Studio (menu)**: Primary visual ontology workspace under **Ontology → Studio** — D3 canvas, toolbar, and floating AI Assistant (the sidebar label is *Studio*, not “Model”). The assistant uses the LLM saved in **Context → Configuration → AI** (Unity [AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/) or [Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/)); it is unavailable when **No LLM** is selected.
+- **Visual Ontology Editor**: Drag-and-drop canvas to create entities, relationships, and inheritance hierarchies with icons and attributes.
 - **Class Hierarchies**: Define rdfs:subClassOf relationships with automatic property inheritance from parent to child entities.
-- **SWRL Rules**: Create inference rules using a **graphical D3-based editor** — fullscreen modal with IF/THEN atom builders, ontology-aware context menu, live SWRL preview, and raw-edit mode for advanced users. A header **SWRL** button opens a modal (mirroring Data Quality’s SHACL) to view, export, and append-import OntoBricks SWRL text.
+- **Business Rules — Simple & Complex**: Two paradigms under **Business Rules**. **Simple** rules are IF/THEN inference rules authored in a **graphical D3-based editor** — fullscreen modal with IF/THEN atom builders, ontology-aware context menu, and a collapsible **Show SHACL code** pane with the live generated SHACL-AF; they run as SHACL-AF. A header **SHACL** button opens a modal (mirroring Data Quality’s SHACL) to view and export the generated SHACL-AF rules (read-only, one-directional). **Complex** rules are user-authored SPARQL `CONSTRUCT` queries that infer new triples from graph patterns.
 - **OWL Constraints**: Define cardinality, value restrictions, and property characteristics (functional, transitive, symmetric).
 - **SHACL Data Quality Shapes**: Define data quality rules using W3C SHACL — six categories (completeness, cardinality, uniqueness, consistency, conformance, structural), Turtle round-trip (generate/import), and SQL compilation for triple store execution.
-- **Decision Tables & Aggregate Rules**: Both editors explain each field and show a live plain-English preview of what the rule does, with warnings for combinations the engine cannot apply. In a decision table, each column reads one attribute and each row is an AND of conditions. A cell only requires its attribute when it holds a condition, so instances missing that attribute still match *any* or empty cells. The output either **sets a value** (`riskTier = high`) or **assigns an entity** (types the instance, e.g. `HighRiskCustomer`). The hit policy decides what happens when several OR rows match the same instance: *First* keeps the first row, *All* fires every row, and *Unique* reports a conflict and applies no output.
-- **Conditional data quality rules**: Guard a conformance or consistency rule with an optional IF block — *IF `status` = active AND `amount` > 1000, THEN `email` must match the pattern*. Conditions use the same property/operator/value rows as the Business Rules decision table, plus `exists` / `does not exist` on relationships, and compile to a SHACL-AF `sh:SPARQLTarget` on export.
+- **Conditional data quality rules**: Guard a conformance or consistency rule with an optional IF block — *IF `status` = active AND `amount` > 1000, THEN `email` must match the pattern*. Conditions use property/operator/value rows, plus `exists` / `does not exist` on relationships, and compile to a SHACL-AF `sh:SPARQLTarget` on export.
 - **OWL Axioms**: Express class relationships, property chains, and complex expressions (equivalent, disjoint, union, intersection).
-- **Ontology Pitfalls Detector**: Detect 19 structural, logical, and semantic pitfalls (P1.1–P4.7) in four categories via the **Ontology → Pitfalls** sidebar panel. Fast/graph-only checks run immediately; ML-heavy checks (semantic similarity, NLP naming) require the optional `[pitfalls]` extra (`uv sync --frozen --extra pitfalls`). Each check shows a description tooltip and ⚡/💻 speed indicator. Results group by category with an accordion display.
-- **OWL Generation**: Automatic generation of W3C-compliant OWL/Turtle from visual design. **Ontology → Generate** also reads Unity Catalog **metric views**: dimension columns are entity evidence, measures are never proposed as classes. The Generate source list badges metric views the same way as Domain → Metadata.
-- **LLM-Powered Auto-Map Icons**: Automatically assign emoji icons to entities based on their names using the LLM saved in **Domain → General → AI** (Ontology Studio toolbar). Entities that still use the default icon are mapped immediately; if every entity already has a custom icon, the toolbar asks for confirmation before remapping all of them. Unavailable when **No LLM** is selected.
-- **Ontology Studio (D3 Graph)**: Force-directed graph view of the full ontology under **Ontology → Studio**. Click an entity to select it, open its panel, and highlight its 1-hop neighbourhood (connected links + neighbours dimmed). The toolbar **Select** toggle (bounding-box icon) turns click-to-toggle and empty-canvas marquee on without holding a modifier; Ctrl/Cmd-click and Ctrl/Cmd-drag still work when the toggle is off. Ctrl/Cmd-click toggles an entity in a multi-selection without opening the panel. Ctrl/Cmd-drag on empty canvas draws a marquee that replaces the selection with every entity inside the rectangle (an empty marquee leaves the current set). Plain drag on empty canvas still pans; Escape clears a multi-selection (after connection mode, if any). Dragging one selected node moves the whole set. Right-click a multi-selection offers **Create Business View** and **Delete N entities** only — Create Business View writes `Auto_Selection` (numeric suffix on collision) with exactly the selected entities plus object-property/inheritance links whose both endpoints are selected, then opens Business Views. Single-entity right-click still creates `Auto_<entity>` plus the 1-hop neighbourhood. Click a relationship to highlight its two endpoints. Subclasses show dashed inherited outgoing relations from ancestor object-properties (read-only; Mapping reuses the declaring class’s mapping). Toggle inheritance links and the OntoViz-style dotted canvas grid (both persisted). Search any entity by name to pan/zoom to it with neighbourhood highlight. Metadata-only saves (label, icon, reference, relationship direction) refresh visible nodes in place; topology changes still rebuild the map.
-- **Import Entity (Studio)**: The Studio header **Import entity** button copies entities from another registry domain (latest version). A modal lists the source entities with their 1-hop related entities (opt-in), previews the entity/relationship counts, flags name conflicts (keep existing or rename), and imports the selection with attributes, icon, description, resolvable parent, and the relationships whose endpoints are imported or already exist. URIs are rebased on the current domain and each copy records `importedFrom`. Mappings, rules, constraints and groups are not imported.
+- **OWL Generation**: Automatic generation of W3C-compliant OWL (Turtle by default; JSON-LD on request) from visual design. **Ontology → Generate** also reads [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) **metric views**: dimension columns are entity evidence, measures are never proposed as classes. The Generate source list badges metric views the same way as Context → Metadata → Unity Catalog.
+- **LLM-Powered Auto-Map Icons**: Automatically assign emoji icons to entities based on their names using the LLM saved in **Context → Configuration → AI** (Ontology Studio toolbar). Entities that still use the default icon are mapped immediately; if every entity already has a custom icon, the toolbar asks for confirmation before remapping all of them. Unavailable when **No LLM** is selected.
+- **Ontology Studio (D3 Graph)**: Force-directed graph view of the full ontology under **Ontology → Studio**. Selecting an entity or relationship shows its URI under the name in the side panel. Click an entity to select it, open its panel, and highlight its 1-hop neighbourhood (connected links + neighbours dimmed). The toolbar **Select** toggle (bounding-box icon) turns click-to-toggle and empty-canvas marquee on without holding a modifier; Ctrl/Cmd-click and Ctrl/Cmd-drag still work when the toggle is off. Ctrl/Cmd-click toggles an entity in a multi-selection without opening the panel. Ctrl/Cmd-drag on empty canvas draws a marquee that replaces the selection with every entity inside the rectangle (an empty marquee leaves the current set). Plain drag on empty canvas still pans; Escape clears a multi-selection (after connection mode, if any). Dragging one selected node moves the whole set. Right-click a multi-selection offers **Create Business View** and **Delete N entities** only — Create Business View writes `Auto_Selection` (numeric suffix on collision) with exactly the selected entities plus object-property/inheritance links whose both endpoints are selected, then opens Business Views. Single-entity right-click still creates `Auto_<entity>` plus the 1-hop neighbourhood. Click a relationship to highlight its two endpoints. Subclasses show dashed inherited outgoing relations from ancestor object-properties (read-only; Mapping reuses the declaring class’s mapping). Toggle inheritance links and the dotted canvas grid (both persisted). Search any entity by name to pan/zoom to it with neighbourhood highlight. Metadata-only saves (label, icon, reference, relationship direction) refresh visible nodes in place; topology changes still rebuild the map.
+- **Studio term picker**: *Add Entity*, *Add Relationship* and the canvas *Create Relationship* dialog search the classes and relationships already in the ontology (including imported vocabularies and entities from other contexts) by label, local name, IRI or `prefix:localName`, and reuse the term with its original IRI instead of minting a new one. An existing entity is opened or used as a parent, never duplicated. A class referenced only by IRI is created with that IRI. An unbound relationship is bound in place. A relationship already bound to another pair is refused.
+- **Add Entity (Studio)**: *Add Entity* on the Studio canvas (right-click) creates an entity from scratch, with its name checked against this context and the other registry contexts, or imports entities from another registry context, at the version you pick (kept on each imported entity; virtual entities are read from that pinned version, never the latest). A modal lists the source entities with their 1-hop related entities (opt-in), previews the entity, virtual-entity and relationship counts, and offers one mode per entity: **Copy** (default; labelled **Keep existing** when the name already exists here), **Virtual**, or **Rename** (name conflicts only). Copies bring attributes, icon, description, resolvable parent, and the relationships whose endpoints are imported or already exist; source URIs are kept (rename rewrites the local name under the source namespace) and each copy records `importedFrom`. Mappings, rules, constraints and groups are not imported.
+- **Virtual entities**: An entity imported as **Virtual** is a read-only reference class that keeps its source URI and is mapped in its source context. Relationships to and from it are created and mapped here, an automatic *Mapped in \<context\>* bridge is derived at read time (a manual bridge to the same target wins), the Explorer retrieves its attributes from \<context\> automatically, and **Unlink** turns it back into a local class. See [Virtual entities](#virtual-entities).
 - **Dashboard Mapping**: Assign Databricks dashboards to entity types with parameter mapping for embedded display in the Graph Viewer.
 
 ### Data Mapping
 - **Mapping Studio**: Map ontology classes and relationships to Databricks tables with an interactive Studio canvas. Subclass entities show inherited outgoing relations as dashed edges and Status-tab links; mapping stays one SQL per property URI on the declaring class.
-- **Unity Catalog Metric Views as sources**: UC Metric Views load alongside tables and views in Domain → Metadata (each source carries an `object_kind` of `table`, `view`, or `metric_view`; metric-view columns are additionally tagged `dimension` or `measure`). The picker and loaded-sources list flag metric views with a dedicated badge. When a metric view is mapped, the `agent_mapping_pge` agent generates metric-aware SQL — dimensions are projected directly, measures are wrapped in `MEASURE(<col>) AS <col>`, and a `GROUP BY` over the projected dimensions is added — never `SELECT *`. A deterministic evaluator rejects any metric-view mapping that selects `*`, leaves a measure unwrapped, or omits the required `GROUP BY`.
+- **Unity Catalog Metric Views as sources**: UC Metric Views load alongside tables and views in Context → Metadata → Unity Catalog (each source carries an `object_kind` of `table`, `view`, or `metric_view`; metric-view columns are additionally tagged `dimension` or `measure`). The picker and loaded-sources list flag metric views with a dedicated badge. When a metric view is mapped, the `agent_mapping_pge` agent generates metric-aware SQL — dimensions are projected directly, measures are wrapped in `MEASURE(<col>) AS <col>`, and a `GROUP BY` over the projected dimensions is added — never `SELECT *`. A deterministic evaluator rejects any metric-view mapping that selects `*`, leaves a measure unwrapped, or omits the required `GROUP BY`.
 - **Direct Edit Mode**: Clicking an already-assigned entity or relationship immediately loads the editable column-mapping grid (no extra Edit button click needed).
-- **AI-Powered Wizard**: Generate SQL queries using the domain LLM from **Domain → General → AI** with table context from project metadata. Unavailable when **No LLM** is selected.
+- **AI-Powered Wizard**: Generate SQL queries using the domain LLM from **Context → Configuration → AI** with table context from project metadata. Unavailable when **No LLM** is selected.
 - **Attribute-Level Mapping**: Map individual ontology attributes to SQL columns with multi-pass matching (exact, normalized, substring, positional).
 - **Per-Attribute Include / Exclude**: Each attribute in the **Status tab** of the bottom panel has a checkbox. Unchecking an attribute excludes it from the mapping — excluded attributes are shown with strikethrough styling and a dash icon, are skipped in gap reporting, are not generated in the R2RML export, and are hidden from the auto-mapping agent. Exclusions survive Unmap/re-map cycles and are never overwritten by Auto-Map.
 - **Auto-Exclude Unmapped Attributes**: The Status tab exposes an **Auto-Exclude unmapped** button that bulk-excludes all attributes that have no column assignment yet. Useful for quickly scoping a mapping to only the attributes you care about.
+- **Exclude Unmapped Entities**: Bulk-excludes every class that has no mapping SQL, plus the object properties whose domain or range is one of those classes — leaving those edges active would keep failing Build. Available as **Exclude unmapped** on the Mapping Studio toolbar next to **Auto-Exclude**, and on the **❌ Not Mapped** node of the Manual mapping tree. Both state the count and ask for confirmation before applying, and both are reversed by **Include excluded**. Unlike **Auto-Exclude**, which only drops orphans and inheritance-only nodes, this also covers connected classes that Auto-Map never mapped — the common case after importing a large ontology such as BFO or CCO. Build behaviour is unchanged: excluding is the explicit way to scope a build, and an unmapped term left included still blocks it.
+- **Labels in the Manual mapping tree**: Entities and relationships show their `rdfs:label` first, then the local name in muted text. For example, a BFO or CCO class reads *Act of Communication* `ont00000003` instead of the bare code. Domain and range use the class labels too, rows are sorted by the text shown first, and the tooltip gives the full IRI.
 - **Partial Mapping Detection (includes-aware)**: Entities with incomplete attribute mappings are highlighted orange on the Studio canvas. The check now considers only *included* attributes — an entity is green when every included attribute has a column assignment, regardless of how many attributes are excluded.
 - **Auto-Map**: Batch-map all unmapped entities and relationships asynchronously with progress tracking.
 - **Auto-Map KPI — Excluded Counts**: Entity, Relationship, and Attribute KPI tiles on the Auto-Map page show the number of excluded items alongside mapped/total counts (e.g. `13 / 13 · 1 excl.`).
-- **Metadata Quality Warning**: The Auto-Map page detects tables and columns with missing `COMMENT` descriptions and displays a collapsible warning. Poor metadata quality reduces LLM mapping accuracy; a direct link opens the Domain → Metadata editor.
+- **Metadata Quality Warning**: The Auto-Map page detects tables and columns with missing `COMMENT` descriptions and displays a collapsible warning. Poor metadata quality reduces LLM mapping accuracy; a direct link opens the Context → Metadata → Unity Catalog editor.
 - **Re-Assign Missing Attributes**: Targeted re-mapping for entities that have some included attributes unmapped (excluded attributes are ignored by this check).
 - **Column Names with Spaces / Special Characters**: The auto-mapping agent is instructed to backtick-quote unsafe column names and alias them to safe `snake_case` names. The R2RML generator double-quotes column names (per R2RML spec §7.4) in `rr:column` values and `rr:template` column references whenever a name is not a plain SQL identifier.
+- **Unity Catalog table names**: Mapping SQL must use `catalog.schema.table` or separately quoted segments (`` `catalog`.`schema`.`table` ``). A single pair of backticks around the full three-level name is rewritten on save/submit and flagged by Context → Setup → Initialize → Diagnostics (`uc_fqn_quoting`).
 - **Preview Limit**: Control the number of preview rows displayed in the Mapping grid; SQL is stored without LIMIT clause.
-- **Unified Panel UI**: Studio and Manual views share the same panel design (tabs, forms, tables) for a consistent experience.
+- **Unified Panel UI**: Studio Mapping and Status share the same bottom mapping pane (tabs, forms, tables).
 - **SQL Query Testing**: Test and validate SQL queries directly in the mapping interface before saving.
 - **Relationship Direction**: Control forward, reverse, or bidirectional relationships with visual indicators.
 - **R2RML Generation**: Automatic generation of W3C-compliant R2RML mappings from visual configuration. Excluded attributes are never emitted as `rr:predicateObjectMap` triples.
-- **Unmap all**: Clear every entity and relationship mapping from both **Mapping → General** and **Mapping → Studio** via a shared confirmation dialog (`Unmap all`). Attribute exclusions stamped on ontology objects are re-evaluated after the wipe so the Studio canvas stays consistent.
-- **Mapping Diagnostics**: **Mapping → Diagnostics** lists only warnings and errors. Queries that return rows are informational (row count badge), not failures. Excluded attributes and relationship ID columns are not reported as missing, including Spark implicit aliases (`obj_id s` → `s`).
+- **Unmap all**: Clear every entity and relationship mapping from **Context → Setup → Initialize → Mapping / Status** via a shared confirmation dialog (`Unmap all`). Hidden (excluded) entities and relationships and excluded attributes are **kept**: only the mappings are deleted, so hidden items stay grey instead of turning red ("not mapped"). The same holds when you unmap a single entity or relationship — an excluded item stays excluded.
+- **Mapping Diagnostics**: **Context → Setup → Initialize → Diagnostics** lists only warnings and errors. Queries that return rows are informational (row count badge), not failures. Excluded attributes and relationship ID columns are not reported as missing, including Spark implicit aliases (`obj_id s` → `s`).
 
-### Knowledge Graph (Sync & Explore)
-- **Two Layers**: Every build materializes a Delta view (Unity Catalog, governance) and a Graph DB engine (Lakebase Postgres today; pluggable behind `GraphDBFactory`).
+### Intelligence
+- **Home**: Opening Intelligence lands on a tile directory (Configuration, Discovery, Simulation) with links to the Starter Guide and this operator guide.
+- **Cohort design and run**: **Intelligence → Configuration → Cohorts** is one page with two tabs. **Design** authors grouping rules; **Runs** previews and materialises them (`:inCohort` and/or a Unity Catalog table). Former Ontology / Knowledge Graph Cohort pages and the old **Runs** entry redirect here.
+- **Analytics**: **Intelligence → Discovery → Analytics** runs the centrality job (see **Graph Analytics** below). Tabs: **Dashboard** (KPIs, metric histograms, ranking chart), **Data Model Health** (flat entity types to exclude from the sync), **AI Insights** (**Interpret** with the domain LLM; **Add to audit trail**), and **Runs** (every launched analysis, failed ones included).
+- **Community detection**: **Intelligence → Discovery → Communities** previews a label-propagation partition computed on a Databricks job (optional entity-type scope, modularity, convergence), then **Materialize** writes `Cluster` + `:inCluster` triples (one active partition). Explorer colours and collapses that partition; **Purge** removes it.
+- **Pattern detection**: **Intelligence → Discovery → Patterns** lists saved neighbourhood snapshots; **New** opens the Detect dialog (entity, hops, numeric bins, min support, refine top-N, each with an (i) tooltip), runs a Databricks job, saves the run automatically to Unity Catalog, and opens it. Run KPIs: Hops, Entities, Patterns, Coverage; a bar chart ranks matching entities; each pattern shows the detail level, a layered diagram with hover lineage highlight and relationship badges, and a **Matching entities** dialog. The graph is never changed.
+- **What-if sandboxes (Scenarios)**: Assert hypothetical facts (Set / Add / Remove) on a private copy of an entity neighbourhood or a cohort, re-run the ticked reasoning phases, and inspect the before/after diff. The Original Graph is never mutated. Knowledge Graph **Explorer**, **Query**, and **Chat** share a **Graph** dropdown listing live inferred, live asserted, and one entry per ready sandbox (and Results → **Explorer** opens the sandbox). GraphQL and Chat tools read that overlay; SPARQL still compiles to mapped warehouse tables.
+- **Compare and Evaluate**: **Intelligence → Simulation → Compare** overlays a ready sandbox on today's Original Graph (inferred or asserted only) with colour-coded nodes and links and exact metrics; **Evaluate** asks one question to both graphs, adds a business-insights commentary, and builds a printable / PDF report.
+- **How it works tabs**: Communities, Patterns and Scenarios each have a **How it works** tab with business-friendly diagrams, an energy & utilities example, and collapsed technical details. Every Intelligence page header has the **ontology discussion** button and the graph readiness badge.
+- **Scenario workbench**: **General**, **Hypothetical facts** (Set / Add / Remove; **Add fact** wizard; **Propose facts** drafts facts from plain language for review), **Reasoning** (T-Box, Simple rules, Graph reasoning, Complex rules) and **Results** (Added / Removed tables). Header buttons **Save**, **Run**, **Purge**. **Simulate from here** on an Explorer entity pre-fills the scope.
+- **Compare metrics and report**: the overlay loads for a ready scenario; **Metrics** shows exact counts; **Selection & Guide** explains the clicked node or link; **Evaluate** → **Ask both**, **Business insights**, **Open report** and **Export PDF**.
+- **Cohort runs**: the **Runs** tab previews a rule and materialises it to `:inCohort` and/or a Unity Catalog table (**Outputs**); **Purge overrides** (Build page ⋮ menu) removes the materialised cohort and reasoning triples.
+- **Background runs and history**: long operations appear in the navbar **Activity** panel; Analytics **Runs** and Settings → Automation → Runs (admin) keep the history.
+
+### Graph (Sync & Explore)
+- **Two Layers**: Every build materializes a Delta view (Unity Catalog, governance) and a Graph DB engine ([Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/) today; pluggable behind `GraphDBFactory`).
 - **Readiness Status**: Validates ontology, entity mappings, relationship mappings, and attribute mapping completeness before enabling sync and explore actions.
-- **Graph readiness indicator**: Each Knowledge Graph sub-page (Explorer, Chat, Insights, Analytics, Cohorts, GraphQL, Data Quality, Inference) shows a badge next to the title — *Building…*, *Graph ready · \<backend\>*, or *Graph not built* with a **Go to Build** shortcut. The backend label reflects the domain's selected engine (Lakebase / Lakehouse / Neo4j).
+- **Graph readiness indicator**: Each Knowledge Graph sub-page (Explorer, Chat, Overview, GraphQL, Data Quality, Inference) and **Intelligence** pages (including Cohorts, Analytics, Communities, Patterns, Scenarios, Compare) show a badge next to the title — *Building…*, *Graph ready · \<backend\>*, or *Graph not initialized* with a **Go to Initialize** shortcut. The backend label reflects the domain's selected engine (Lakebase / Lakehouse / Neo4j).
 - **Triple Store Sync**: Synchronize generated triples to a Unity Catalog table — SQL is generated automatically from R2RML mappings (no manual query writing required).
 - **Last Updated Timestamp**: Triple store status displays the last modification date and time retrieved from Unity Catalog Delta table metadata (`DESCRIBE DETAIL`).
 - **Auto-Load Triple Store**: Triples and Graph Viewer views automatically load data from the triple store on navigation (no manual button click required).
@@ -2889,47 +3537,49 @@ After import you can:
 - **SHACL Validation**: Run SHACL shapes against the triple store — shapes are compiled to SQL and executed against the triple-store VIEW, with violation reporting and pass rates.
 - **Triples Grid**: Interactive data grid with sorting, filtering, and grouping capabilities to browse triple store contents.
 - **Graph Viewer**: Interactive sigma.js WebGL-powered graph to explore entities and relationships visually with search, filtering, depth control, and entity detail panels. **Find Path** highlights the shortest undirected path(s) between two loaded entities (text search picker) without querying the rest of the store. The bottom-left stopwatch reports the latest search's Preview, Expansion, Display, and Total times (seed-selection dwell excluded). Delta/Lakehouse expansion traverses and fetches the bounded subgraph in one Query Warehouse statement; other graph backends retain native or iterative traversal. Graph status on first paint is cache-first so Explorer is not blocked on full triple `COUNT(*)` scans.
-- **Search cache switch**: Domain → General → Backend (Lakehouse / Lakebase) enables or disables adjacency, entity-search, and property companions. Default on; re-enable requires Build or Refresh cache. Public find, session find/filter, GraphQL, and MCP `describe_entity` accept `cache` to force companions on or off for one request.
-- **Lakehouse//RT query path**: Administrators can enable **Use Lakehouse//RT for queries** under **Settings → Lakehouse → SQL Warehouse**. Builds stay on a classic or serverless **Build** warehouse; Query is a distinct optional warehouse because RT compute rejects `CREATE VIEW` / CTAS. The native Kernel backend, bounded retries, and an optional **Use CloudFetch** toggle (**Settings → Databricks**) keep RT reads working in Databricks Apps.
-- **Data Cluster Detection**: Detect communities in the graph viewer using Louvain, Label Propagation, or Greedy Modularity algorithms — client-side (Graphology) for the visible subgraph and server-side (NetworkX) for the full graph; color-by-cluster mode, adjustable resolution slider, cluster collapse/expand into super-nodes, and cluster member details on click.
-- **Graph Analytics**: Dedicated **Analytics** sidebar section that computes five centrality metrics over the mapped knowledge graph using a serverless Databricks Lakeflow job: PageRank (global influence), Betweenness Centrality (bridging, Brandes–Pich estimate), Degree Centrality (raw connectivity), Closeness Centrality (reachability, Brandes–Pich estimate), and Clustering Coefficient (local density). Results are organised in three tabs — **Dashboard**, **Data Model Health**, and **AI Insights**. The Dashboard shows a KPI row, then a **distribution strip** of five small histogram tiles (one per metric) summarising **every scored node in the graph** — so you can tell whether a top-ranked score is an outlier or typical — followed by a single full-width ranked **point-and-line chart** for the selected metric across **all scored nodes** (sorted by rank). Each metric switch uses one `/dtwin/metrics/series` response. The backend runs one exhaustive ordered query and, when totals exceed **5,000** nodes, returns **2,000 retained source points** with original ranks using server-side visual sampling; the chart renders those retained points directly and reports exhaustive total vs rendered points in the status line. Click a distribution tile or use the segmented control to switch metrics; a **Log scale** toggle redraws the histograms on a logarithmic count axis for heavy-tailed metrics. Histograms use 20 linear bins; median and p90 are interpolated approximations and labelled as such. Betweenness and Closeness are Brandes–Pich estimates and may be unavailable for a run (depth cap / pivots disabled) — their tiles then read "Not computed for this run". Legacy cached results (computed before this redesign) still render KPIs, the ranking chart and the detail table; distribution tiles prompt you to re-run the analysis. Clicking a ranking point navigates directly to the entity in the Graph Viewer. A PageRank Detail Table shows all five scores side-by-side with relative mini-bars, and **Top N now controls this table only** (not the chart). The ranking chart card has an explanatory popup (formula, worked example, importance). **Run Analysis** opens an **Analysis scope** dialog where an optional entity type restricts the run to a single class; the scope resets to the full graph each time it opens, and the funnel line above the results always names the scope the displayed result was computed with. Requires the admin toggle enabled, the job bundle deployed, and the domain built (which materialises the Delta snapshot the job reads).
-- **AI Graph Interpretation**: After running an Analytics computation, click **Interpret** to invoke the `agent_graph_interpreter` AI agent. The agent uses the LLM saved in **Domain → General → AI**, may call `get_entity_details` to look up top-ranked entities, and produces three structured insight sections (Key Findings, Notable Entities, Recommendations). Results are rendered as styled Bootstrap cards with markdown support. Clickable entity names in "Notable Entities" jump to the Graph Viewer. Unavailable when **No LLM** is selected.
+- **Search cache switch**: Context Backend (Lakehouse / Lakebase) enables or disables adjacency, entity-search, and property companions. The cache is built when the version is served (publish or **Refresh serve**) and only read once the version is PUBLISHED. Public find, session find/filter, GraphQL, and MCP `describe_entity` accept `cache` to force companions on or off for one request.
+- **Lakehouse//RT query path**: Administrators can enable **Use Lakehouse//RT for queries** under **Settings → Lakehouse → [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)**. Builds stay on a classic or serverless **Build** warehouse; Query is a distinct optional warehouse because RT compute rejects `CREATE VIEW` / CTAS. The native Kernel backend, bounded retries, and an optional **Use CloudFetch** toggle (**Settings → Databricks**) keep RT reads working in [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/).
+- **Data Cluster visualization**: Explorer View tab colours and collapses communities materialized from **Intelligence → Discovery → Communities** (label propagation on a Databricks job). Detection and materialize live on Intelligence, not Explorer.
+- **Graph Analytics**: **Intelligence → Discovery → Analytics** computes five centrality metrics over the mapped knowledge graph using a serverless Databricks Lakeflow job: PageRank (global influence), Betweenness Centrality (bridging, Brandes–Pich estimate), Degree Centrality (raw connectivity), Closeness Centrality (reachability, Brandes–Pich estimate), and Clustering Coefficient (local density). Results are organised in three tabs — **Dashboard**, **Data Model Health**, and **AI Insights**. The Dashboard shows a KPI row, then a **distribution strip** of five small histogram tiles (one per metric) summarising **every scored node in the graph** — so you can tell whether a top-ranked score is an outlier or typical — followed by a single full-width ranked **point-and-line chart** for the selected metric across **all scored nodes** (sorted by rank). Each metric switch uses one `/dtwin/metrics/series` response. The warehouse ranks every node and returns only the first and last node of each of **1,000 rank buckets** (at most **2,000 points**, whatever the graph size); the chart reports exhaustive total vs rendered points in the status line. Click a distribution tile or use the segmented control to switch metrics; a **Log scale** toggle redraws the histograms on a logarithmic count axis for heavy-tailed metrics. Histograms use 20 linear bins; median and p90 are interpolated approximations and labelled as such. Betweenness and Closeness are Brandes–Pich estimates and may be unavailable for a run (depth cap / pivots disabled) — their tiles then read "Not computed for this run". Legacy cached results (computed before this redesign) still render KPIs, the ranking chart and the detail table; distribution tiles prompt you to re-run the analysis. Clicking a ranking point navigates directly to the entity in the Graph Viewer. A PageRank Detail Table shows all five scores side-by-side with relative mini-bars, and **Top N now controls this table only** (not the chart). The ranking chart card has an explanatory popup (formula, worked example, importance). **Run Analysis** opens an **Analysis scope** dialog where an optional entity type restricts the run to a single class; the scope resets to the full graph each time it opens, and the funnel line above the results always names the scope the displayed result was computed with. Requires the admin toggle enabled, the job bundle deployed, and the domain built (which materialises the Delta snapshot the job reads).
+- **AI Graph Interpretation**: After running an Analytics computation, click **Interpret** to invoke the `agent_graph_interpreter` AI agent. The agent uses the LLM saved in **Context → Configuration → AI**, may call `get_entity_details` to look up top-ranked entities, and produces three structured insight sections (Key Findings, Notable Entities, Recommendations). Results are rendered as styled Bootstrap cards with markdown support. Clickable entity names in "Notable Entities" jump to the Graph Viewer. Unavailable when **No LLM** is selected.
 - **Audit Trail Integration**: From the AI Insights card, click **Add to audit trail** to post the AI-generated interpretation as a comment on the current domain version (markdown-formatted). The discussion panel opens automatically to show the new entry.
 - **Dashboard Embedding**: View assigned Databricks dashboards with entity-specific parameters directly in the Graph Viewer.
 - **Class Actions (Unity Catalog functions)**: Bind any number of UC functions to an ontology class in **Ontology → Studio → Behaviour → Functions**, each with its own description. Run them on a node from the details pane or its right-click menu; the result (scalar or table) opens in a popup. Each function must take exactly one argument — the entity's ID — and the invocation endpoint enforces an allow-list so only functions declared on the node's own class can be called. The same actions are surfaced to the MCP server through `get_entity_context` and `invoke_entity_action`.
-- **Class Actions (Databricks Jobs)**: In the same **Behaviour** tab (**Jobs** section), bind workspace Jobs that declare an `entity_id` parameter. OntoBricks only starts the Job (`run_now`); Spark still uses the Job's run-as identity. On Lakehouse domains in App mode the trigger is on-behalf-of the signed-in user. Triggering a Job from Explorer opens a popup that checks the run actually started and tells you right away whether it is **Running** or **Queued**, with a link to the run in Databricks. The popup keeps following the run while it is open (Running → Succeeded / Failed), and you can close it at any time: the run stays in the navbar **Background Tasks** hourglass, which shows its live state and the same run link. Invoke the same `job:<job_id>` name from Explorer or MCP `invoke_entity_action`.
+- **Class Actions (Databricks Jobs)**: In the same **Behaviour** tab (**Jobs** section), bind workspace Jobs that declare an `entity_id` parameter. OntoBricks only starts the Job (`run_now`); Spark still uses the Job's run-as identity. On Lakehouse domains in App mode the trigger is on-behalf-of the signed-in user. Triggering a Job from Explorer opens a popup that checks the run actually started and tells you right away whether it is **Running** or **Queued**, with a link to the run in Databricks. The popup keeps following the run while it is open (Running → Succeeded / Failed), and you can close it at any time: the run stays in the navbar **Activity** panel (`bi-inboxes`), which shows its live state and the same run link. Invoke the same `job:<job_id>` name from Explorer or MCP `invoke_entity_action`.
 
-- **Entity Inference Rules (SWRL)**: In **Ontology → Studio → Behaviour → Inference rules (SWRL)**, attach one or more SWRL rules to a class. The picker lists only the rules whose atoms cite the class or one of its parent classes. In **Knowledge Graph → Explorer**, run a rule on a node from the details pane or its right-click menu. A confirmation modal shows the rule, then the rule runs **scoped to that entity**, the inferred triples are materialised into the graph, and the canvas refreshes. Datatype `swrlb:` builtins become SQL WHERE filters on **both** inference and materialization (Lakebase rewrites comparison/math builtins with `TRY_CAST`). MCP clients get the same capability through `run_entity_business_rule`, which runs immediately without a confirmation step. Running a rule requires the **Builder** role on the domain. Renaming or deleting a rule in the SWRL editor updates the class references. Neo4j-backed domains infer nothing yet, because Cypher translation of SWRL rules is not implemented.
+- **Entity Inference Rules (IF-THEN)**: In **Ontology → Studio → Behaviour → Inference rules (IF-THEN)**, attach one or more IF-THEN rules to a class. The picker lists only the rules whose atoms cite the class or one of its parent classes. In **Graph → Explorer**, run a rule on a node from the details pane or its right-click menu. A confirmation modal shows the rule, then the rule runs **scoped to that entity**, the inferred triples are materialised into the graph, and the canvas refreshes. With a **simulation** selected as the graph source, the same action reads and writes that sandbox instead of the Original Graph. MCP clients get the same capability through `run_entity_business_rule`, which runs immediately without a confirmation step against the Original Graph. Running a rule requires the **Builder** role on the domain. Renaming or deleting a rule in the IF-THEN editor updates the class references. Neo4j supports graph-shaped rules with class and object-property atoms; unsupported literal or builtin atoms report an explicit rule error.
 - **Virtual Attributes (computed on demand)**: A class of attribute that no mapping feeds and no build materialises — a Unity Catalog function computes it from the entity's ID when someone asks. Declare them in **Ontology → Studio → Attrs. → Virtual attributes** by picking a UC function that takes exactly one parameter; one attribute is created per returned column (or a single one for a scalar function), read from `information_schema`. In the Graph Explorer they appear in their own **Virtual Attributes** section under the mapped ones with a per-function **Compute** button, a **Compute all**, and a right-click shortcut; computed values are cached per entity for the page's lifetime, with **Recompute** as the refresh. Over MCP the declarations always ride along with `get_entity_context`; when a question is about a virtual attribute's value, the model should call `compute_virtual_attributes(entity_uri)` to run the UC function — nothing is computed unless asked. A failing function reports its error without denying the attributes that still resolve. Because they are never materialised, virtual attributes are **not queryable** in SPARQL or GraphQL and take no part in mappings, R2RML, SHACL or data-quality checks.
-- **Entity SHACL facets**: Check one entity against every enabled SHACL shape that applies to it — the shapes on its class, on its parent classes, and the global ones. In **Knowledge Graph → Explorer**, right-click a node and choose **Data quality → Data Quality Checks (N)**, or use **Check** in the node's **Data quality** section. The **Data Quality Checks** popup shows a scrollable activity log while the
-check runs, then one gauge per dimension (completeness, cardinality, uniqueness, consistency, conformance, structural): the share of checked shapes that passed, ignoring the ones that did not apply, were not evaluated or errored — a dash means nothing in that dimension could be checked. Clicking a gauge opens its section. Below, the shapes are listed by dimension in sections that start collapsed, each with its status — passed, failed (with its severity), not applicable (guard condition false), not evaluated (no SQL translation, such as `sh:closed`) or error — the values the entity carries on the constrained property, and the ancestor an inherited shape comes from. The status chips filter the list and open the sections that hold a match. Results are cached per entity for the page's lifetime; **Re-check** recomputes them. Checked nodes get a ring on the canvas: red when a Violation failed, amber when a Warning/Info failed or a shape errored, green when every shape passed or did not apply. The **Quality** toolbar toggle hides the rings. MCP clients get the same check through `check_entity_shacl_facets(entity_uri)`, which can be disabled per domain in the MCP policy.
+- **Entity SHACL facets**: Check one entity against every enabled SHACL shape that applies to it — the shapes on its class, on its parent classes, and the global ones. In **Graph → Explorer**, right-click a node and choose **Data quality → Data Quality Checks (N)**, or use **Check** in the node's **Data quality** section. The check runs in the background: a notification confirms it started, the node's **Details** pane opens with its **Data quality** section expanded, and a scrollable activity log shows the progress while the
+check runs, then one gauge per dimension (completeness, cardinality, uniqueness, consistency, conformance, structural): the share of checked shapes that passed, ignoring the ones that did not apply, were not evaluated or errored — a dash means nothing in that dimension could be checked. Clicking a gauge opens its section. Below, the shapes are listed by dimension in sections that start collapsed, each with its status — passed, failed (with its severity), not applicable (guard condition false), not evaluated (no SQL translation, such as `sh:closed`) or error — the values the entity carries on the constrained property, and the ancestor an inherited shape comes from. The status chips filter the list and open the sections that hold a match. Results are cached per entity for the page's lifetime; **Re-check** recomputes them. Checked nodes get a ring on the canvas: red when a Violation failed, amber when a Warning/Info failed or a shape errored, green when every shape passed or did not apply. **View → Quality rings** hides the rings. MCP clients get the same check through `check_entity_shacl_facets(entity_uri)`, which can be disabled per domain in the MCP policy.
 - **Graph Chat Depth is a hard limit**: The **Depth** dropdown now caps how far the assistant can traverse (`describe_entity` never goes deeper than the selected value, whatever the model asks for), so the same question no longer returns different totals at different settings. Search results list the entity types reached with counts, and a truncated result is reported as an explicit `TRUNCATED` warning with the number of omitted triples. The assistant is told not to present a total as complete when a type is missing or the result is truncated. Not yet covered: *Auto* depth and an aggregate counting tool (issue #252).
-- **Graph Chat ↔ MCP alignment**: Knowledge Graph → Chat discovers Datasets, Bridges, and Class Actions the same way MCP does (`get_entity_context`). **Viewers** can search / expand Explorer and use Graph Chat (those POSTs only read); load and node-action writes stay blocked. Executing an Action from Graph Chat is **confirmation-gated**: the agent proposes via `request_entity_action`, the UI shows a Confirm/Cancel card, and only Confirm runs the allow-listed UC function. Graph Chat does **not** expose MCP's direct `invoke_entity_action` tool.
-- **Named Neo4j connections**: Settings → Neo4j holds multiple named Bolt profiles (URI, database, username, Databricks secret). Domains with Graph Backend = Neo4j must pick one connection on Domain → General → Knowledge Graph; Test connection / Objects operate on the selected profile.
+- **Graph Chat ↔ MCP alignment**: Graph → Chat discovers Datasets, Bridges, and Class Actions the same way MCP does (`get_entity_context`). Executing an Action from Graph Chat is **confirmation-gated**: the agent proposes via `request_entity_action`, the UI shows a Confirm/Cancel card, and only Confirm runs the allow-listed UC function. Graph Chat does **not** expose MCP's direct `invoke_entity_action` tool.
+- **Named Neo4j connections**: Settings → Neo4j holds multiple named Bolt profiles (URI, database, username, [Databricks secret](https://docs.databricks.com/aws/en/security/secrets/)). Domains with Graph Backend = Neo4j must pick one connection on Context Backend; Test connection / Objects operate on the selected profile.
 - **Violation Details**: View quality check violations in a detailed modal with entity information.
 
 ### Project Management
-- **Lakebase registry**: Save and load domains from the Postgres registry (optional GitHub mirror; Unity Catalog Volume is for ad-hoc export bundles only).
-- **Version Control**: Domain → Versions presents newest-first cards with Loaded and Latest badges, metadata, and inline lifecycle actions that immediately synchronize global badges and read-only state. App administrators can permanently delete only older, unloaded Draft versions; loaded, latest, In Review, and Published versions are protected, and the destructive Lakebase statement atomically rechecks Draft status before Knowledge Store cleanup. Registry-row deletion and Knowledge Store cleanup cannot share one transaction; a cleanup failure therefore returns a truthful 5xx partial-deletion error rather than success. Lifecycle status (Draft / In Review / Published) is separate from the **Active** version exposed through API/MCP, which is selected in **Registry → Browse**.
+- **Lakebase registry**: Save and load domains from the Postgres registry (optional GitHub mirror; [Unity Catalog Volume](https://docs.databricks.com/aws/en/volumes/) is for ad-hoc export bundles only).
+- **Version Control**: Context → Versions presents newest-first cards with Loaded and Latest badges, metadata, and inline lifecycle actions that immediately synchronize global badges and read-only state. App administrators can permanently delete only older, unloaded Draft versions; loaded, latest, In Review, and Published versions are protected, and the destructive Lakebase statement atomically rechecks Draft status before Knowledge Store cleanup. Registry-row deletion and Knowledge Store cleanup cannot share one transaction; a cleanup failure therefore returns a truthful 5xx partial-deletion error rather than success. Lifecycle status (Draft / In Review / Published) is separate from the **Active** version exposed through API/MCP, which is selected in **Registry → Browse**.
 - **Single-editor concurrency**: A DRAFT domain version can only be **edited by one user at a time**. The first opener edits; anyone else opening the same version is automatically **read-only** with a banner naming the current editor. The lock uses a **renew-only lease** — the editor's browser keeps it alive while the domain is open, so an active session never expires, but a lock left behind (crashed/abandoned tab) auto-releases once its lease lapses (configurable in **Settings → Global → Edit Lock Lease**, or via `ONTOBRICKS_EDIT_LOCK_TTL_S`; default 10 min; `0` disables). It is also released immediately when the editor clicks **Close** (which prompts *Save before closing?* and returns to Home) or an **app-admin takes over**. The **Save** and **Close** buttons sit together in the domain sub-navigation.
-- **Domain Cockpit (Validation)**: Readiness tiles including **Active Version** — the version currently exposed via API/MCP (from the registry), with a *(not loaded)* hint when it differs from the version open in the session. Distinct from “latest on disk” vs read-only UI gating (still driven by whether the loaded version is the latest).
-- **Audit Trail**: Domain → Audit trail splits ontology vs mapping into tabs (plus Status, Builds, and GitHub). Change rows are compact: the icon is the action, and the line names the asset with previous → new values on edits. Events are buffered in the working session and flushed to the registry (`domain_change_events`) on **Save to registry**. A version dropdown scopes the timeline. GitHub pushes that produced a commit or warning appear on the GitHub tab.
-- **New-domain loading**: After **New Domain** from the navbar, a full-page spinner runs until Domain → General has finished its initial fetches (LLM endpoints, version status, domain info).
-- **Load lands on Domain → General**: Home → Open, navbar **Load Domain**, Registry → Browse → Load, Domain → Versions load/reload, and domain import navigate to `/domain/?section=information` instead of reloading the current page. Publication / Validation jumps keep `?section=review`.
-- **CamelCase domain names**: New domains must use alphanumeric CamelCase names (no spaces or special characters); the creation UI sanitizes as you type and the backend rejects invalid names.
-- **Domain → General — Knowledge Graph fields**: Triple-store FQN and Graph DB table name (e.g. Lakebase `g_<domain>_v<version>`) refresh when the domain name is **committed** (blur / `change`) or the version changes, so previews match naming rules before save. When the backend is Neo4j, a required **Neo4j connection** dropdown lists Settings profiles (no per-domain database override).
-- **Duplicate domain names**: Save to registry is blocked when the sanitized name already exists (`/domain/check-name` + guard on **Save**); inline validation clears when the name is cleared or the check errors.
-- **Navbar domain identity**: Top bar name/version invalidate cached `/navbar/state` (and related caches) after domain mutations so reloads and navigations do not show stale labels for up to 15 seconds.
-- **Import/Export**: Import OWL and RDFS ontologies, import industry-standard ontologies (FIBO, CDISC, IOF, HL7 FHIR R4/R4B/R5), import/export R2RML mappings, and export OWL files.
+- **Context General (Cockpit)**: Readiness tiles including **Active Version** — the version currently exposed via API/MCP (from the registry), with a *(not loaded)* hint when it differs from the version open in the session. Distinct from “latest on disk” vs read-only UI gating (still driven by whether the loaded version is the latest).
+- **Audit Trail**: Context → Governance → Audit trail splits ontology vs mapping into tabs (plus Status, Builds, and GitHub). Change rows are compact: the icon is the action, and the line names the asset with previous → new values on edits. Events are buffered in the working session and flushed to the registry (`domain_change_events`) on **Save to registry**. A version dropdown scopes the timeline. GitHub pushes that produced a commit or warning appear on the GitHub tab.
+- **New-domain loading**: After **New Context** from the navbar, a full-page spinner runs until Context → Configuration has finished its initial fetches (LLM endpoints, version status, domain info).
+- **Load lands on Context → Home**: Home → Open, navbar **Load Context**, Registry → Browse → Load, Context → Versions load/reload, and domain import navigate to `/domain/?section=home` instead of reloading the current page. Configuration (`?section=information`) hydrates on demand. Publication / Validation jumps keep `?section=review`. New Context still opens Configuration after the first save.
+- **CamelCase context names**: New contexts must use alphanumeric CamelCase names (no spaces or special characters); the creation UI sanitizes as you type and the backend rejects invalid names.
+- **Context → Configuration — Knowledge Graph fields**: Triple-store FQN and Graph DB table name (e.g. Lakebase `g_<domain>_v<version>`) refresh when the domain name is **committed** (blur / `change`) or the version changes, so previews match naming rules before save. When the backend is Neo4j, a required **Neo4j connection** dropdown lists Settings profiles (no per-domain database override).
+- **Duplicate context names**: Save to registry is blocked when the sanitized name already exists (`/domain/check-name` + guard on **Save**); inline validation clears when the name is cleared or the check errors.
+- **Navbar context identity**: Top bar name/version invalidate cached `/navbar/state` (and related caches) after domain mutations so reloads and navigations do not show stale labels for up to 15 seconds.
+- **Import/Export**: Import OWL (Turtle, RDF/XML, JSON-LD) and RDFS ontologies, import industry-standard ontologies (FIBO, CDISC, IOF, HL7 FHIR R4/R4B/R5), import/export R2RML mappings, and export OWL as Turtle or JSON-LD.
+- **Align IRIs on Base URI**: Ontology Studio → General previews, then moves the entity and relationship IRIs minted under another namespace (e.g. after a clone) under the context Base URI and points each virtual entity back at the IRI of its source class, updating mappings and rules. `POST /ontology/align-iris` (`{"dry_run": true}` to preview).
+- **Clone a Context**: Admins can clone a chosen version of a context into a new context (v1, DRAFT) from **Registry → Browse**, with a new name and Base URI (URIs rewritten); ontology, mapping, settings and documents are copied, the graph is not.
 - **Registry OBX Export/Import**: Export one or more registry domains to a portable `.obx` file directly from **Registry → Browse** with per-domain version-mode selection (Latest / Active / All / Choose). Import with per-domain selection checkboxes plus conflict resolution (Skip / Add missing versions / Rename). Existing local versions are never replaced; the highest newly written version starts as DRAFT. An integer `format_version` field ensures backward compatibility as the format evolves.
 - **GitHub Repository Mirror**: One GitHub repository per instance (**Settings → GitHub**) receives a commit on every registry save, organised by domain and version, with the OWL and R2RML Turtle files next to the JSON sources (ontology, rules, mappings, layouts, options). Restore with **Import → Load from GitHub repository**. See [Configuration → GitHub](#configuration--github-repository-mirror).
 - **Project Save/Load**: Save and load projects as JSON for backup or sharing.
 
 ### Databricks Integration
 - **Native Unity Catalog Support**: Browse catalogs, schemas, tables, and volumes directly from the UI. Table, schema, and catalog names may start with a digit (for example `5_g_subscribers`) when they are backtick-quoted, matching Unity Catalog.
-- **SQL Warehouse Connectivity**: Connect to Databricks SQL Warehouses for query execution, with a dedicated Build warehouse and an optional Lakehouse Query warehouse (see Knowledge Graph → Lakehouse//RT query path).
+- **SQL Warehouse Connectivity**: Connect to Databricks SQL Warehouses for query execution, with a dedicated Build warehouse and an optional Lakehouse Query warehouse (see Graph → Lakehouse//RT query path).
 - **Dashboard Integration**: Fetch and embed Databricks dashboards with dynamic parameter mapping.
-- **LLM picker**: Domain → General → AI (and New Domain) browse Unity AI Gateway model services first, then legacy Model Serving endpoints. **No LLM** is a strict domain-level opt-out for every in-app LLM action.
+- **LLM picker**: Context → Configuration → AI (and New Context) browse Unity AI Gateway model services first, then legacy Model Serving endpoints. **No LLM** is a strict domain-level opt-out for every in-app LLM action.
 - **Secure Credentials**: Databricks credentials are never saved to project files.
 
 ### GraphQL API
@@ -2945,7 +3595,7 @@ check runs, then one gauge per dimension (completeness, cardinality, uniqueness,
 - **Project Selection**: Two-step workflow — `list_domains` to browse available graph viewers, `select_domain` to activate one.
 - **Entity Discovery**: `list_entity_types` and `describe_entity` provide human-readable text descriptions with BFS traversal. `describe_entity` accepts optional `cache` (true = require companions, false = live SPO).
 - **GraphQL via MCP**: `get_graphql_schema` and `query_graphql` tools let LLM agents introspect and query the typed GraphQL API.
-- **Per-Domain MCP Policy**: Each domain picks, in **Domain → General → MCP**, which of the eight domain-scoped tools it publishes and how its ontology attachments (Datasets, Bridges, Actions, Virtual attributes) are surfaced — **Preferred** (the hint becomes a directive instruction), **Normal**, or **Disabled** (withheld from every MCP *and* external REST response). The four registry-level tools stay always-on, since they run before a domain is resolved. An unconfigured domain behaves exactly as before.
+- **Per-Domain MCP Policy**: Each domain picks, in **Context → Configuration → MCP**, which of the eight domain-scoped tools it publishes and how its ontology attachments (Datasets, Bridges, Actions, Virtual attributes) are surfaced — **Preferred** (the hint becomes a directive instruction), **Normal**, or **Disabled** (withheld from every MCP *and* external REST response). The four registry-level tools stay always-on, since they run before a domain is resolved. An unconfigured domain behaves exactly as before.
 - **Hot Tool-Set Switch**: The tool list is recomputed inside `select_domain` using FastMCP session-scoped visibility, so policy changes land without an MCP restart. Tools also re-check the policy on entry, so a stale cached tool list gets a refusal rather than a result. The selected domain is isolated per MCP session id; clients that do not reuse a session (Playground) must pass `domain_name` or set `MCP_DEFAULT_DOMAIN`.
 - **Databricks Playground**: Deployed as `mcp-ontobricks`, auto-discoverable by LLM agents in the Databricks Playground.
 - **Multi-Client**: Works with Cursor, Claude Desktop, or any MCP-compatible client.
@@ -2954,14 +3604,14 @@ check runs, then one gauge per dimension (completeness, cardinality, uniqueness,
 - **Configurable UI branding**: Admins set application title, primary color, brand icon, and default entity icon under **Settings → Configuration → UI**. Title/color/logo are previewed locally then saved atomically to the registry `global_config.ui_branding` object; the default entity icon is written immediately to `default_emoji`. **Default** restores factory title/color/logo as a preview (Save to persist) and restores 📦 immediately. All users see the saved brand; only admins can change it.
 - **Deep-Linkable Sections**: Sidebar section changes push `?section=<id>` to browser history — sections are bookmarkable and navigable with Back/Forward.
 - **Registry modal from navbar**: Open **Registry → Browse** as a modal overlay from the top navbar without leaving the current domain; legacy `/registry/` URLs redirect into Home with the modal opened.
-- **Registry Browse for “Active” version**: Expand a domain in **Registry → Browse** to set which version is **Active** (API/MCP); the Domain app no longer exposes a per-version toggle on **Domain → Versions** (badge only).
-- **Versions popup New Version**: The navbar Versions popup can create the next DRAFT version of the open domain; Domain → Versions uses the same action. The loaded-domain badge stays visible across Settings navigation and transient navbar refresh failures.
-- **Breadcrumb Navigation**: Auto-generated breadcrumb bar below the navbar shows Registry > Domain > Ontology > Section context.
+- **Registry Browse for “Active” version**: Expand a domain in **Registry → Browse** to set which version is **Active** (API/MCP); the Domain app no longer exposes a per-version toggle on **Context → Versions** (badge only).
+- **Versions popup New Version**: The navbar Versions popup can create the next DRAFT version of the open domain; Context → Versions uses the same action. The loaded-domain badge stays visible across Settings navigation and transient navbar refresh failures.
+- **Navigation context**: The L2 row shows the domain and version badge, Open / Close / Save, and the app switcher; the sidebar starts on **Home** for each workspace. **Open** shows the Contexts popup on the current page (no redirect, no save prompt); **Close** keeps its save/discard prompt.
 - **Keyboard Shortcuts**: `Cmd/Ctrl+S` to save domain, `Cmd/Ctrl+K` to focus sidebar search, `?` for a shortcut overlay.
 - **Toast Notifications**: All user feedback uses non-blocking toast notifications (no `alert()` dialogs).
 
 ### Performance
-- **SQL Connection Pooling**: `SQLWarehouse` maintains `queue.Queue`-based pools of database connections, eliminating per-query TLS handshake overhead. Pools are **keyed by caller identity** (service principal vs a hash of each user's OBO token) so a connection minted for one user is never reused for another.
+- **SQL Connection Pooling**: `SQLWarehouse` maintains `queue.Queue`-based pools of database connections, eliminating per-query TLS handshake overhead. Pools are **keyed by caller identity** ([service principal](https://docs.databricks.com/aws/en/admin/users-groups/service-principals) vs a hash of each user's OBO token) so a connection minted for one user is never reused for another.
 - **Dedicated Thread Pool**: Blocking Databricks I/O runs in a dedicated `ThreadPoolExecutor` (configurable via `ONTOBRICKS_THREAD_POOL_SIZE`, default 20). Knowledge Graph stats, load, BFS, and neighbour expansion run on that pool so a slow warehouse query does not freeze the rest of the UI. Explorer preview applies seed `LIMIT` in SQL.
 - **Consistent Asset Versioning**: All static assets use deterministic `?v={{ asset_version }}` cache busting.
 
@@ -2969,6 +3619,7 @@ check runs, then one gauge per dimension (completeness, cardinality, uniqueness,
 - **CSRF Protection**: Double-submit cookie pattern for all state-changing requests; `X-CSRF-Token` header auto-attached by the frontend fetch wrapper.
 - **Secure Cookies**: Session cookies use `secure=True` and `samesite=lax` in Databricks Apps deployments (HTTPS-only).
 - **On-Behalf-Of (OBO) Unity Catalog access**: In Databricks Apps, every non-build UC data read runs as the **signed-in user**, not the app service principal — SPARQL/GraphQL Delta reads, Graph Explorer, mapping preview & UC browse, Class Actions (`EXECUTE`), and virtual-attribute compute all use the caller's forwarded token (`x-forwarded-access-token`). UC governance is therefore enforced per user. The path is **fail-closed**: a UC read with no forwarded user token is denied rather than silently run as the SP. Build (view/triplestore materialisation) stays on the control-plane service principal. Local dev is unaffected (OBO is a no-op outside App mode).
+- **Ontology → Evolve temporary arm graphs**: Probes and access checks run on-behalf-of the caller, `/evolution/runs*` requires at least the domain Builder role, and arm builds/queries run as the app service principal in `<registry_catalog>.<registry_schema>`. See [Deployment Guide §3.2.1](deployment.md#321--registry-schema-grant-review-when-ontology-evolve-is-enabled) for grant review and `*__evo*` auditing.
 - **Per-domain graph gating (Lakebase / Neo4j)**: Reads against backends that carry no UC identity (Lakebase Postgres, Neo4j) require **Team membership** on the loaded domain — at least the **Viewer** role — enforced by `assert_domain_graph_read` on every graph read endpoint; App admins bypass. The MCP server forwards the end-user identity on acting headers (not `x-forwarded-*`, which the UI Apps proxy overwrites from the MCP service principal) so the same OBO + Team rules apply to MCP-driven reads.
 
 ### Observability

@@ -30,8 +30,8 @@ http://localhost:8000/api/v1
 ## Interactive references
 
 Use **Settings → Developer → API** for the curated endpoint catalog and
-interactive Try-it controls. Its selectors list only API-exposed PUBLISHED
-domains and PUBLISHED versions. The selected-domain status distinguishes
+interactive Try-it controls. Its selectors list registry domains and every
+version (DRAFT, IN-REVIEW, and PUBLISHED). The selected-domain status distinguishes
 ontology-only domains, graph-backed domains awaiting their first build, and
 graph-ready domains; controls that require graph data are disabled until a
 graph exists while ontology operations remain available.
@@ -41,7 +41,7 @@ The generated references remain available at `/api/docs` (Swagger UI),
 
 ## Authentication
 
-All endpoints that access Unity Catalog require Databricks authentication. Credentials can be provided via:
+All endpoints that access [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) require Databricks authentication. Credentials can be provided via:
 
 ### HTTP Headers (Recommended)
 ```
@@ -74,7 +74,7 @@ These are **not** the same as `GET /api/v1/health`.
 | Endpoint | Who | What it returns |
 |----------|-----|-----------------|
 | `GET /health` | Public | Cheap liveness: `{status, version, service, timestamp}`. Always HTTP 200. No catalog names, paths, or exception text. |
-| `GET /settings/diagnostics/readiness` | Admin | Full readiness: Databricks auth, SQL warehouse, registry DDL, Lakebase USAGE, … as `{status, summary, checks}`. Settings → Health → Databricks calls this. |
+| `GET /settings/diagnostics/readiness` | Admin | Full readiness: Databricks auth, [SQL warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/), registry DDL, [Lakebase](https://docs.databricks.com/aws/en/oltp/) USAGE, … as `{status, summary, checks}`. Settings → Health → Databricks calls this. |
 
 Probes that only need HTTP 200 should keep calling `/health`. Anything that parsed the old `checks` list from `/health` must switch to the readiness endpoint.
 
@@ -126,7 +126,7 @@ URLs use `/api/v1/domains` and `/api/v1/domain/…` for **domain** operations (s
 
 #### `POST /api/v1/domains/list`
 
-List domains in the Lakebase registry identified by the catalog / schema / volume triplet (the volume name is the registry key, not a JSON-on-Volume store).
+List domains in the [Lakebase](https://docs.databricks.com/aws/en/oltp/) registry identified by the catalog / schema / volume triplet (the volume name is the registry key, not a JSON-on-Volume store).
 
 **Request:**
 ```json
@@ -355,17 +355,19 @@ Execute a SPARQL query against a domain's ontology.
     "project_path": "/Volumes/catalog/schema/volume/domain.json",
     "query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 10",
     "limit": 100,
-    "engine": "local"
+    "engine": "local",
+    "output_format": "rows"
 }
 ```
 
 **Parameters:**
-- `project_path` (required): Path to the domain JSON file in Unity Catalog
+- `project_path` (required): Path to the domain JSON file in [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/)
 - `query` (required): SPARQL query string
-- `limit` (optional): Maximum number of results (default: 100)
+- `limit` (optional): Maximum number of results (default: 100). For `CONSTRUCT`/`DESCRIBE` with `output_format=json-ld`, this truncates triples (not complete subgraphs).
 - `engine` (optional): Query engine - `local` (RDFLib) or `spark` (default: `local`)
+- `output_format` (optional): `rows` (default tabular bindings) or `json-ld` (`CONSTRUCT`/`DESCRIBE` only; rejected for `SELECT`/`ASK`)
 
-**Response:**
+**Response (rows):**
 ```json
 {
     "success": true,
@@ -376,6 +378,24 @@ Execute a SPARQL query against a domain's ontology.
         "columns": ["s", "p", "o"],
         "count": 1,
         "engine": "local"
+    }
+}
+```
+
+**Response (`output_format=json-ld` on CONSTRUCT/DESCRIBE):**
+```json
+{
+    "success": true,
+    "data": {
+        "results": [],
+        "columns": [],
+        "count": 3,
+        "engine": "local",
+        "format": "json-ld",
+        "jsonld": {
+            "@context": {"ex": "http://example.org/"},
+            "@graph": [{"@id": "ex:entity1", "@type": "ex:Person"}]
+        }
     }
 }
 ```
@@ -577,6 +597,8 @@ type Query {
 
 The Knowledge Graph API provides stateless, programmatic access to the graph viewer — triple store status, entity search, ontology artifacts, and build triggers. All endpoints accept an optional `project_name` query parameter to load a domain from the registry instead of the browser session.
 
+Pass `simulation_id` on `GET /digitaltwin/triples`, `GET /digitaltwin/triples/find`, `GET /digitaltwin/stats`, and GraphQL to read a **ready** what-if sandbox — the same inferred overlay Explorer uses (`include_inferred` only switches the Original Graph). Create and run scenarios with [`/api/v1/simulations`](#simulation-api).
+
 ### Base URL
 
 ```
@@ -597,7 +619,7 @@ Returns the domain registry location (catalog, schema, volume).
 
 #### `GET /api/v1/domains`
 
-List all domains that have at least one **PUBLISHED** version in the registry.
+List all domains that have at least one version in the registry.
 
 **Response:**
 ```json
@@ -626,7 +648,7 @@ List all domains that have at least one **PUBLISHED** version in the registry.
 ```
 
 `mcp_policy` is the domain's [per-domain MCP policy](mcp.md#per-domain-mcp-policy),
-authored in **Domain → General → MCP**. Only non-default entries are
+authored in **Context → Configuration → MCP**. Only non-default entries are
 stored, so `{}` means "every tool exposed, every ontology attachment surfaced
 normally" — the pre-0.8 behaviour. `disabled_tools` never contains a
 registry-level tool, and a missing `context` key defaults to `normal`.
@@ -635,19 +657,18 @@ The MCP server reads this field to decide which tools to publish for the
 session; it is informational for other clients, since the disabling itself is
 also enforced server-side on the endpoints below.
 
-`graph_backend` is the backend configured on the numeric-latest PUBLISHED
-version: `none`, `lakebase`, `databricks`, or `neo4j`. `has_graph` reports
+`graph_backend` is the backend configured on the numeric-latest version
+(any lifecycle status): `none`, `lakebase`, `databricks`, or `neo4j`. `has_graph` reports
 runtime availability, not configuration: it is `true` only after that version
 has a successful graph build. Clients can therefore distinguish an
 ontology-only domain (`graph_backend: "none"`) from a graph-backed domain that
 has not been built yet.
 
 > **Lifecycle & API access.** Each domain version has a lifecycle status —
-> `DRAFT` → `IN-REVIEW` → `PUBLISHED`. The external API and MCP only serve data
-> for **PUBLISHED** versions; when no version is requested the **numeric-latest
-> PUBLISHED** version is used. Requesting a non-PUBLISHED version explicitly
-> (e.g. `domain_version=2`) returns an error. Multiple PUBLISHED versions may
-> coexist.
+> `DRAFT` → `IN-REVIEW` → `PUBLISHED`. The external API, GraphQL, and MCP
+> serve **every** version. Pass `domain_version` to target one; when omitted
+> the **numeric-latest** version is used regardless of status. Lifecycle
+> still locks **design edits** on non-DRAFT versions.
 
 ---
 
@@ -655,7 +676,7 @@ has not been built yet.
 
 #### `GET /api/v1/domain/classes`
 
-Return per-class **dataset**, **bridge**, Unity Catalog **action** and **virtual
+Return per-class **dataset**, **bridge**, [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) **action** and **virtual
 attribute** metadata for every class in the domain's published ontology, without
 loading the full OWL. This is what the MCP server caches on `select_domain` to
 build its `[Context]` blocks. Only non-empty values are included, and virtual
@@ -711,8 +732,8 @@ attributes are declarations only — their values come from
 #### `GET /api/v1/domain/versions`
 
 Returns all versions for a domain in the registry, latest first. Each version is
-annotated with its lifecycle `status` and an `is_published` flag (only PUBLISHED
-versions are data-accessible via the API/MCP).
+annotated with its lifecycle `status` and an `is_published` flag. Every
+version is data-accessible via the API/MCP.
 
 **Parameters:**
 - `domain_name` (query, required): Domain name in the registry
@@ -727,8 +748,8 @@ Returns a comprehensive readiness status including ontology, metadata, and mappi
 
 **Parameters:**
 - `domain_name` (query, optional): Domain name in the registry
-- `domain_version` (query, optional): Specific PUBLISHED version to load
-  (numeric-latest PUBLISHED if omitted)
+- `domain_version` (query, optional): Specific version to load (any
+  lifecycle status; numeric-latest if omitted)
 
 **Response:**
 ```json
@@ -773,10 +794,12 @@ Check backend type, table name, data availability, and triple count. The respons
 
 #### `GET /api/v1/domain/ontology`
 
-Return the domain's OWL ontology in Turtle format.
+Return the domain's OWL ontology. Defaults to Turtle; pass `format=json-ld` for JSON-LD.
 
 **Parameters:**
-- `project_name` (query, optional): Domain name in the registry
+- `domain_name` (query, optional): Context name in the registry
+- `domain_version` (query, optional): Context version (latest if omitted)
+- `format` (query, optional): `turtle` (default) or `json-ld`
 
 ---
 
@@ -799,6 +822,24 @@ Return the Spark SQL that produces triples from the source tables.
 
 **Parameters:**
 - `project_name` (query, optional): Domain name in the registry
+
+---
+
+### Simulation API
+
+#### `GET /api/v1/simulations`
+
+List what-if scenarios for the domain (`domain_name` / `domain_version` like the Knowledge Graph API). Ready rows can be passed as `simulation_id` on graph queries.
+
+#### `POST /api/v1/simulations`
+
+Create a draft scenario. Body: `label`, `description`, `scope` (`type`, `focus`, `hops`), `patches`, `phases`.
+
+#### `POST /api/v1/simulations/{id}/run`
+
+Seed the sandbox, apply hypothetical facts, reason. Returns `{task_id}`. Poll `GET /api/v1/simulations/tasks/{task_id}` until the scenario `status` is `ready`.
+
+Also: `GET /{id}`, `PUT /{id}`, `DELETE /{id}`, `POST /{id}/abort`, `POST /{id}/purge`, `GET /{id}/diff`, `GET /runs`.
 
 ---
 
@@ -842,14 +883,9 @@ BFS-based entity search with depth control.
 #### `GET /api/v1/digitaltwin/nodes/context`
 
 Resolve the ontology class for an entity URI and return its external context:
-linked Unity Catalog datasets (all linked tables, views, and metric views, optionally
-with rows), cross-domain bridges, the Unity Catalog function actions declared on the
-class, and its virtual attributes (optionally computed). No action is executed here.
-
-The payload exposes `datasets: [...]` listing every linked UC asset (with its kind:
-`TABLE`, `VIEW`, or `METRIC_VIEW`, and preview rows if requested), while keeping the
-singular `dataset` (the first entry) for backward compatibility. Metric views use
-metric-aware SQL (`MEASURE()` + `GROUP BY` + key filter) rather than raw `SELECT *`.
+linked Unity Catalog dataset (optionally with rows), cross-domain bridges, the
+Unity Catalog function actions declared on the class, and its virtual attributes
+(optionally computed). No action is executed here.
 
 **Parameters:**
 - `entity_uri` (query): Full URI of the entity node
@@ -886,6 +922,27 @@ returning several sets `message` instead of aggregating.
 > computed even with `compute_virtual_attributes=true`. The flags are simply
 > ignored rather than raising.
 
+**Virtual entities.** When the entity's class is a
+[virtual entity](user-guide.md#virtual-entities) (mapped in another context),
+`bridges` also carries a derived entry computed at read time and never stored:
+`target_domain` = the source context, `target_class_name` / `target_class_uri`
+= the source class, `label` = `"Mapped in <context>"`. An authored bridge to
+the same context and class replaces it, and it is dropped like any bridge
+when the source context is not API/MCP-visible. With `follow_bridges=true` the
+target traversal starts from the entity's exact IRI in the source graph. The
+node-context response carries no `auto` flag; the derived entry of
+[`GET /api/v1/domain/classes`](#get-apiv1domainclasses) carries `auto: true`.
+
+**Inherited bridges.** For a virtual entity, `bridges` also carries the bridges
+its source context authored on the same class (read from the source's latest
+published version). They keep the authored `label`; an authored bridge of the
+context to the same target replaces them.
+
+`GET /ontology/bridges/inherited` (internal UI route) returns
+`{"success": true, "classes": {"<class name>": [bridge, ...]}}` for the
+loaded context's virtual classes; the Graph Explorer merges it into its
+right-click and entity-panel bridge lists.
+
 #### `POST /api/v1/digitaltwin/nodes/action`
 
 Invoke a class action on a node: a Unity Catalog function or a Databricks Job
@@ -919,17 +976,17 @@ with `success: false` and nothing is executed. Table-valued UC functions run as
 
 #### `POST /api/v1/digitaltwin/nodes/business-rule`
 
-Run one of the SWRL business rules attached to the node's class (Ontology →
-Studio → Behaviour → **Inference rules (SWRL)**), **scoped to that entity**, and
+Run one of the IF-THEN business rules attached to the node's class (Ontology →
+Studio → Behaviour → **Inference rules (IF-THEN)**), **scoped to that entity**, and
 materialise the inferred triples into the graph.
 
 **Body:**
 - `entity_uri`: Instance URI of the node the rule is triggered on
-- `rule`: Name of a SWRL rule declared in the class's `business_rules` list
+- `rule`: Name of an IF-THEN rule declared in the class's `business_rules` list
 - `domain_name` / `domain_version` (optional): Registry domain and version
 
 Only rules declared on the resolved class (and still present and enabled in the
-domain's SWRL rules) can be run — the ontology is the allow-list. The rule's
+domain's IF-THEN rules) can be run — the ontology is the allow-list. The rule's
 antecedent gets an extra predicate binding the class variable(s) to
 `entity_uri`, so only facts involving that entity are inferred. Re-running is
 idempotent: facts already in the graph are not inserted twice.
@@ -942,7 +999,7 @@ idempotent: facts already in the graph are not inserted twice.
 > domain sets **Business rules** to **Disabled** in its MCP policy, every call
 > is refused.
 >
-> **Neo4j.** The Cypher translation of SWRL rules is not implemented yet, so on
+> **Neo4j.** The Cypher translation of IF-THEN rules is not implemented yet, so on
 > a Neo4j-backed domain the call succeeds with `inferred_count: 0`.
 
 The Graph Explorer uses a confirm-gated internal flow instead:
@@ -1003,9 +1060,7 @@ and one `facets` entry per shape with its `status`:
 502 with a readable `message`.
 
 `/api/v1/digitaltwin/nodes/context` and `/api/v1/domain/classes` expose the
-matching `shacl_shape_count`. `/api/v1/domain/classes` also exposes the list of
-`datasets: [...]` configured on each class (with `dataset` kept for single-dataset back-compat).
-The Graph Explorer starts the same check on the
+matching `shacl_shape_count`. The Graph Explorer starts the same check on the
 session domain with `POST /dtwin/nodes/shacl/start` and polls `/tasks/{id}`
 so the popup can show a live activity log; `GET /dtwin/nodes/shacl` remains
 for MCP and other synchronous callers.
@@ -1093,7 +1148,7 @@ curl -X POST http://localhost:8000/api/v1/query \
 
 ## Notes
 
-1. **Stateless**: The API is stateless - each request loads the domain fresh from Unity Catalog.
+1. **Stateless**: The API is stateless - each request loads the domain fresh from [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/).
 2. **Engine**: Currently, only the `local` engine (RDFLib) is fully supported. The `spark` engine requires additional setup.
 3. **R2RML Required**: SPARQL queries require the domain to have an R2RML mapping generated. Use the web interface to generate mappings first.
 4. **Security**: Never share your Databricks token. Consider using environment variables or secure credential management.
@@ -1111,7 +1166,7 @@ This document describes the REST API endpoints available in OntoBricks.
 ### Base URL
 
 - **Local Development**: `http://localhost:8000`
-- **Databricks Apps**: `https://<workspace>.databricks.com/apps/<app-id>/`
+- **[Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/)**: `https://<workspace>.databricks.com/apps/<app-id>/`
 
 ---
 
@@ -1124,9 +1179,9 @@ This document describes the REST API endpoints available in OntoBricks.
 | Core/Navbar | `/` | Session status, file browsing |
 | Settings | `/settings` | Databricks connection, settings |
 | GitHub mirror | `/settings/github` | Instance repository config, test/claim, sync-all, OBX rebuild (admin) |
-| Scheduled Builds | `/settings/schedules` | Automated triple store build scheduling |
+| Scheduler | `/settings/schedules` | Scheduled refreshes of published contexts (serve, cohort, analytics, cache refresh) |
 | Ontology | `/ontology` | Ontology design, OWL operations |
-| SWRL Rules | `/ontology/swrl` | SWRL rule management |
+| IF-THEN Rules | `/ontology/if_then` | IF-THEN rule management |
 | Constraints | `/ontology/constraints` | Property constraints |
 | Axioms | `/ontology/axioms` | OWL expressions & axioms |
 | SHACL Data Quality | `/ontology/dataquality` | SHACL shape CRUD, Turtle import/export |
@@ -1134,9 +1189,31 @@ This document describes the REST API endpoints available in OntoBricks.
 | SQL Wizard | `/mapping/wizard` | LLM-assisted SQL generation for mappings |
 | Knowledge Graph | `/dtwin` | Sync, graph viewer, quality checks, internal query execution |
 | Data Quality Execution | `/dtwin/dataquality` | Run SHACL checks against triple store |
-| Reasoning | `/dtwin/reasoning` | OWL 2 RL + SWRL inference, inferred triples |
+| Reasoning | `/dtwin/reasoning` | OWL 2 RL + IF-THEN inference, inferred triples |
 | GraphQL | `/graphql` (UI); `/api/v1/graphql` (external API mount) | Auto-generated typed GraphQL schema from ontology |
 | Domain | `/domain` | Domain save/load operations (UI route) |
+| Evolve | `/evolution` | Question coverage, assisted intent and fix proposals, paired candidate evaluation, accept as DRAFT version |
+
+---
+
+### Evolve Endpoints (`/evolution`)
+
+Requires Ontology → Evolve to be turned on by an admin in **Settings → Global → Experimental features** (off by default; requests are refused while it is off) and the Lakebase registry. Every request names the loaded context folder as `domain` (409 if it differs from the session) and, for runs, the run `revision` (409 on a stale revision). Mutations require domain Builder. Writes on a run never change the parent version.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/evolution/capabilities` | Feature flag, graph backend support, `assistant` (an LLM is selected) |
+| POST | `/evolution/intent/suggest` | Body `domain`, `parent_version`, `question`. Returns a suggested `intent`, `citations` (verified page quotes), `ambiguities`, `notes`, and `agent` (model, usage, pages read). Nothing is stored |
+| GET / POST | `/evolution/runs` | List runs (also marks runs whose worker stopped as INTERRUPTED and starts a background sweep that drops the temporary tables they left; the call does not wait for the drops); create a run (`parent_version`, `intent`, `question`, `idempotency_key`, optional `suggestion` to record whether the intent was kept as suggested) |
+| GET / DELETE | `/evolution/runs/{id}` | Run state; delete a run and its run-owned graph tables |
+| PATCH | `/evolution/runs/{id}/intent` | Replace the intent (clears coverage, proposal and evaluation) |
+| POST | `/evolution/runs/{id}/assess` | Coverage check |
+| POST | `/evolution/runs/{id}/proposal` | Rule-based proposal; `source: "agent"` for assistant alternatives; `operations` to validate a builder's edit; `selected: i` to switch alternative (and confirm the join when several are valid) |
+| POST | `/evolution/runs/{id}/evaluate` | 202; builds both arms and compares answers (`expected_ids`, or `gold_table` + `target_question_id`, optional `checks`), then drops the arm tables. Poll the run |
+| GET | `/evolution/runs/{id}/results` | Per-question, per-arm results |
+| POST | `/evolution/runs/{id}/accept` | Next DRAFT version from a PASS run (idempotent) |
+| POST | `/evolution/runs/{id}/cleanup` | Drop run-owned graph tables, keep the run. A cleanup claim older than 10 minutes (dead worker) can be taken over |
+| POST | `/evolution/runs/{id}/cancel` | Cancel |
 
 ---
 
@@ -1206,7 +1283,7 @@ POST /reset-session
 
 #### Browse Volume Files
 
-List files in a Unity Catalog volume.
+List files in a [Unity Catalog volume](https://docs.databricks.com/aws/en/volumes/).
 
 ```http
 POST /browse-volume
@@ -1240,7 +1317,7 @@ POST /browse-volume
 
 #### Read Volume File
 
-Read a file from a Unity Catalog volume.
+Read a file from a [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) volume.
 
 ```http
 POST /read-volume-file
@@ -1391,7 +1468,7 @@ POST /settings/save
 #### GitHub repository mirror (admin)
 
 Instance-wide mirror of the registry into one GitHub repository. The PAT is
-never stored — only a Databricks secret scope/key (or `ONTOBRICKS_GITHUB_TOKEN`
+never stored — only a [Databricks secret](https://docs.databricks.com/aws/en/security/secrets/) scope/key (or `ONTOBRICKS_GITHUB_TOKEN`
 locally). See [User Guide — GitHub](user-guide.md#configuration--github-repository-mirror).
 
 ```http
@@ -1438,11 +1515,11 @@ POST /settings/ui-branding
   "success": true,
   "branding": {
     "app_title": "OntoBricks",
-    "primary_color": "#4F46E5",
+    "primary_color": "#737373",
     "logo_url": "/static/global/img/favicon.svg",
     "is_custom_logo": false,
     "palette": {
-      "primary_rgb": "79, 70, 229",
+      "primary_rgb": "115, 115, 115",
       "primary_dark": "#4338CA",
       "on_primary": "#FFFFFF"
     }
@@ -1486,6 +1563,17 @@ Maximum Unity Catalog tables, views, and metric views a domain may import
 ```json
 { "success": true, "data_assets_import_limit": 40 }
 ```
+
+#### Get/Save Explorer Per-Type Cap
+
+```http
+GET /settings/explorer-per-type-cap
+POST /settings/save-explorer-per-type-cap
+```
+
+Default **Per type** value of the Explorer (default **20**, range 0–1000,
+`0` = no cap). Stored globally; any user can read it, only admins save it.
+Save body: `{ "explorer_per_type_cap": 20 }`.
 
 #### Get/Save Edit-Lock Lease TTL
 
@@ -1564,6 +1652,32 @@ POST /ontology/save
 {
   "success": true,
   "message": "Ontology configuration saved to session"
+}
+```
+
+#### Design checks (sanity)
+
+```http
+GET /ontology/design-checks
+```
+
+Runs the advisory ontology design catalog against the session ontology (classes, properties, groups). Does not persist anything and does not change `ontology_valid`.
+
+**Response:**
+```json
+{
+  "success": true,
+  "findings": [
+    {
+      "rule": "DC-E01",
+      "severity": "error",
+      "kind": "class",
+      "uri": "http://example.org#Child",
+      "name": "Child",
+      "message": "Parent 'Missing' is not a class in this ontology."
+    }
+  ],
+  "summary": { "error": 1, "warning": 0, "info": 0 }
 }
 ```
 
@@ -1660,6 +1774,70 @@ POST /ontology/reset
 GET /ontology/get-loaded-ontology
 ```
 
+#### Import entities from another context
+
+Backs the Studio **Add Entity** modal ([Virtual entities](user-guide.md#virtual-entities),
+[architecture](architecture.md#virtual-entities-reference-classes)). The source is the
+latest registry version of another context; the loaded context is refused.
+
+```http
+GET /ontology/entity-import/domains/{domain_name}/catalog
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "domain": "customer360",
+  "version": "3",
+  "entities": [
+    {"name": "Customer", "label": "Customer", "emoji": "👤", "description": "",
+     "parent": "", "attributes": 4, "exists": true, "existing_mapped": false}
+  ],
+  "relationships": [{"name": "owns", "domain": "Customer", "range": "Contract"}]
+}
+```
+
+`exists` flags a same-named class in the loaded context; `existing_mapped` says
+that class already has an active entity mapping.
+
+```http
+POST /ontology/entity-import
+```
+
+**Request Body:**
+```json
+{
+  "domain": "customer360",
+  "entities": ["Contract"],
+  "links": ["Customer"],
+  "renames": {"Contract": "CustomerContract"}
+}
+```
+
+`entities` are copied (mapped in this context); `links` become virtual entities
+(`reference: true` plus an `importedFrom` snapshot). An entity cannot be in both
+lists, and linked entities cannot be renamed.
+
+**Response:**
+```json
+{
+  "success": true,
+  "imported": ["CustomerContract"],
+  "linked": ["Customer"],
+  "skipped": [],
+  "relationships": ["owns"],
+  "skipped_relationships": []
+}
+```
+
+```http
+POST /ontology/entity-import/unlink
+```
+
+**Request Body:** `{"entity": "Customer"}` — turns a virtual entity back into a
+local class (provenance is kept). **Response:** `{"success": true, "name": "Customer"}`.
+
 #### Save to Unity Catalog
 
 ```http
@@ -1682,7 +1860,7 @@ POST /ontology/assistant/chat
 
 Conversational ontology editing used by **Ontology → Studio**. The request
 does not include an LLM target; the route uses the LLM saved on the domain
-(`llm_endpoint` + `llm_endpoint_kind`, AI Gateway or Model Serving). An empty
+(`llm_endpoint` + `llm_endpoint_kind`, [AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/) or [Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/)). An empty
 target (**No LLM**) returns HTTP 400.
 
 **Request Body:**
@@ -1713,19 +1891,20 @@ POST /ontology/assistant/invoke
 
 OpenAI Responses-compatible wrapper around the same agent. The route injects
 the saved domain LLM target into `custom_inputs` (`endpoint_name`,
-`endpoint_kind`, credentials). Request-supplied host, token, or endpoint
-fields are ignored.
+`endpoint_kind`) and hands the credentials to the agent constructor, so they
+never appear in the MLflow-traced request. Request-supplied host, token, or
+endpoint fields are ignored.
 
 ---
 
-### SWRL Rules Endpoints
+### IF-THEN Rules Endpoints
 
-SWRL (Semantic Web Rule Language) rules for automatic inference.
+IF-THEN rules for automatic inference.
 
-#### List SWRL Rules
+#### List IF-THEN Rules
 
 ```http
-GET /ontology/swrl/list
+GET /ontology/if-then/list
 ```
 
 **Response:**
@@ -1743,10 +1922,10 @@ GET /ontology/swrl/list
 }
 ```
 
-#### Save SWRL Rule
+#### Save IF-THEN Rule
 
 ```http
-POST /ontology/swrl/save
+POST /ontology/if-then/save
 ```
 
 **Request Body:**
@@ -1764,10 +1943,86 @@ POST /ontology/swrl/save
 
 **Note:** Set `index` to -1 for new rules, or the rule index to update existing.
 
-#### Delete SWRL Rule
+`rule.action` is optional: `"assert"` (default, infers the THEN triples) or
+`"retract"` (removes the triples the IF part matches through the removal
+overlay). A retraction's THEN part may be a class membership (`Class(?x)`, removes
+the `rdf:type` triple), a relationship (`prop(?x, ?y)`) or an attribute value
+(`prop(?x, "value")`), each with variables bound by the IF part; built-ins and
+negation are rejected. `POST /ontology/shacl-rules/preview` accepts the same `action` and
+returns the SPARQL `DELETE` form for a retraction.
+
+#### Export Rules
 
 ```http
-POST /ontology/swrl/delete
+GET /ontology/rules/export
+```
+
+Downloads all Simple (`if_then_rules`) and Complex (`sparql_rules`) rules of the active domain as one JSON document (`Content-Disposition: attachment; filename="<domain>_rules.json"`):
+
+```json
+{
+  "format": "ontobricks-rules",
+  "version": 1,
+  "exported_at": "2026-11-10T09:00:00Z",
+  "domain": "MyDomain",
+  "if_then_rules": [
+    {"name": "InferGrandparent", "description": "", "antecedent": "...", "consequent": "...", "enabled": true}
+  ],
+  "sparql_rules": [
+    {"name": "CustomerHasClaim", "description": "", "query": "CONSTRUCT { ... } WHERE { ... }", "enabled": true}
+  ]
+}
+```
+
+#### Import Rules
+
+```http
+POST /ontology/rules/import
+```
+
+**Request Body:** a document in the format above. Files with another `format`, or a `version` above `1`, are rejected with a 4xx error and nothing is saved.
+
+**Behaviour:** upsert by name. A rule with a known name replaces the existing one in place; a new name is appended. Each rule is validated with the same checks as the single-rule save routes (Simple: `Rules.validate_if_then_rule`; enabled Complex: `SPARQLRuleEngine.validate_rule`). Invalid rules are skipped and reported; the valid ones are still saved.
+
+**Response:**
+```json
+{
+  "success": true,
+  "added": ["NewRule"],
+  "replaced": ["InferGrandparent"],
+  "rejected": [{"type": "if_then_rules", "name": "Broken", "reason": "Rule antecedent is required"}]
+}
+```
+
+#### Preview a Removal Rule
+
+```http
+POST /ontology/rules/sparql_rules/removal-preview
+```
+
+Counts the triples a removal rule (SPARQL `DELETE`) would hide, without writing anything. The rule type comes from the query: a query that is not a `DELETE` (for example a `CONSTRUCT`) returns `success: false` with the error `Only a DELETE rule has a removal preview`.
+
+**Request Body:**
+```json
+{
+  "rule": {
+    "name": "drop_meters",
+    "query": "PREFIX : <http://ex.org/onto#> DELETE WHERE { ?m :meterOf :Customer_42 . ?m :status ?o }"
+  }
+}
+```
+
+**Response (valid rule):**
+```json
+{"success": true, "count": 3, "requires_confirmation": false, "errors": []}
+```
+
+`requires_confirmation` is `true` when `count` is above 10,000; the editor then asks for the confirmation box before the rule can be saved. An invalid rule returns `success: false` with `errors` and HTTP 200.
+
+#### Delete IF-THEN Rule
+
+```http
+POST /ontology/if-then/delete
 ```
 
 **Request Body:**
@@ -1777,10 +2032,10 @@ POST /ontology/swrl/delete
 }
 ```
 
-#### Validate SWRL Rule
+#### Validate IF-THEN Rule
 
 ```http
-POST /ontology/swrl/validate
+POST /ontology/if-then/validate
 ```
 
 **Request Body:**
@@ -2141,13 +2396,17 @@ GET /ontology/axioms/get-by-type/<axiom_type>
 
 ### Mapping Endpoints
 
-#### Get Mapping Page
+#### Get Mapping Page (redirect)
 
 ```http
 GET /mapping/
 ```
 
-Returns the mapping configuration HTML page.
+Legacy HTML entry point. Redirects (303) into **Graph → Management → Prepare**
+(`/dtwin/?section=sync&tab=build` by default; `section=design&tab=visual|list` and
+`section=manual` map to the matching Prepare tab; the rest of the query string, such as
+`?open=automap`, is preserved). Mapping JSON APIs remain under
+`/mapping/*` (see below).
 
 #### Get Tables
 
@@ -2314,8 +2573,14 @@ POST /mapping/parse-r2rml
 #### Reset Mappings
 
 ```http
-POST /mapping/reset
+POST /mapping/reset?keep_exclusions=false
 ```
+
+Deletes every entity and relationship mapping and the generated R2RML. `POST /mapping/clear` is an alias with the same query parameter.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `keep_exclusions` | `false` | When `true`, hidden (excluded) entities/relationships and excluded attributes survive as exclusion-only entries; only the mappings are removed. The Studio's **Unmap all** sends `true`. |
 
 #### Download R2RML
 
@@ -2479,6 +2744,20 @@ entities with their type and label so the user can pick which ones to explore.
 }
 ```
 
+With `per_type_cap` (0-1000), the expand keeps at most that many neighbours
+per (seed, type, predicate, direction) at each hop and adds `type_counts`:
+one `{seed, entity_type, predicate, direction, count}` row with the true
+count per group. Without it the expand is uncapped.
+
+```http
+POST /dtwin/sync/filter/expand-type
+```
+
+Next page of one `Type (N)` group. Body: `seed_uri`, `entity_type`,
+`predicate`, `direction` (`out` or `in`), `offset`, `limit`. Returns the
+triples of the page members with `total`, `next_offset` and `has_more`.
+Viewers can call it, like `/dtwin/sync/filter`.
+
 ---
 
 #### Get Triple Store Status
@@ -2502,7 +2781,7 @@ The `last_modified` field is retrieved from the Unity Catalog Delta table metada
 
 #### Auto-Map Entity Icons (LLM)
 
-Use the LLM saved in **Domain → General → AI** to suggest emoji icons for entity names.
+Use the LLM saved in **Context → Configuration → AI** to suggest emoji icons for entity names.
 
 ```http
 POST /dtwin/auto-assign-icons
@@ -2528,13 +2807,13 @@ POST /dtwin/auto-assign-icons
 }
 ```
 
-> **Note**: Requires a saved LLM on the domain (`llm_endpoint`). An empty target (**No LLM**) returns HTTP 400 with guidance to select a model in Domain → General → AI.
+> **Note**: Requires a saved LLM on the domain (`llm_endpoint`). An empty target (**No LLM**) returns HTTP 400 with guidance to select a model in Context → Configuration → AI.
 
 ---
 
 ### Data Quality Execution Endpoints
 
-Execute SHACL data quality checks against the triple store (Delta view or the active Graph DB engine — Lakebase Postgres).
+Execute SHACL data quality checks against the triple store (Delta view or the active Graph DB engine — [Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/)).
 
 #### Execute Quality Checks (Synchronous)
 
@@ -2589,7 +2868,7 @@ Returns a `task_id` for progress polling via `GET /tasks/{task_id}/status`.
 
 ### Reasoning Endpoints
 
-Run OWL 2 RL inference and SWRL rule execution against the triple store.
+Run OWL 2 RL inference and IF-THEN rule execution against the triple store.
 
 #### Start Reasoning (Async)
 
@@ -2600,13 +2879,13 @@ POST /dtwin/reasoning/start
 **Request Body:**
 ```json
 {
-  "phases": ["tbox", "swrl", "structural"],
+  "phases": ["tbox", "if_then", "structural"],
   "materialize": true,
   "target_table": "catalog.schema.triples_inferred"
 }
 ```
 
-Returns a `task_id`. Reasoning runs OWL 2 RL T-Box closure, SWRL rules, and optional structural reasoning (transitivity, symmetry).
+Returns a `task_id`. Reasoning runs OWL 2 RL T-Box closure, IF-THEN rules, and optional structural reasoning (transitivity, symmetry).
 
 #### Get Inferred Triples
 
@@ -2625,11 +2904,21 @@ GET /dtwin/reasoning/inferred
       "predicate": "https://example.org/ontology#hasGrandparent",
       "object": "https://example.org/Person/P003",
       "rule": "InferGrandparent",
-      "phase": "swrl"
+      "phase": "if_then"
     }
   ]
 }
 ```
+
+#### Purge Overrides
+
+```http
+DELETE /dtwin/reasoning/inferred
+```
+
+Starts a background task that deletes the derived overrides (reasoning, cohorts,
+communities); mapped source triples and user overrides are kept. Returns a
+`task_id`; the completed task's `result` is `{"graph_name", "purged_count"}`.
 
 ---
 
@@ -2760,8 +3049,8 @@ Returns the domain registry location (catalog, schema, volume).
 GET /api/v1/domains
 ```
 
-List all domains that have at least one PUBLISHED version in the registry. The
-API/MCP serves the numeric-latest PUBLISHED version (see the lifecycle note
+List all domains that have at least one version in the registry. The
+API/MCP serves the numeric-latest version of any status (see the lifecycle note
 above). Each entry carries the domain's `mcp_policy`, configured
 `graph_backend` (`none`, `lakebase`, `databricks`, or `neo4j`), and `has_graph`
 availability flag.
@@ -2839,9 +3128,9 @@ Check backend type, table name, data availability, and triple count. The respons
 GET /api/v1/domain/ontology
 ```
 
-**Query Parameters:** `project_name` (optional)
+**Query Parameters:** `domain_name` (optional), `domain_version` (optional), `format` (`turtle` default, or `json-ld`)
 
-Return the domain's OWL ontology in Turtle format.
+Return the domain's OWL ontology in Turtle or JSON-LD.
 
 #### R2RML Mapping
 
@@ -2901,15 +3190,17 @@ and include exact `total`, alias-expanded `entity_count`, and additive
 
 ---
 
-### Scheduled Builds Endpoints
+### Scheduler Endpoints
 
-Manage scheduled triple store builds (requires APScheduler).
+Recurring refreshes of **published** contexts (requires APScheduler). One generic surface covers every task type: `serve_refresh` (default), `cohort`, `analytics` and `cache_refresh`. Builds and publishes are never scheduled. The task type travels in the path or body, and type-specific options travel in `config`.
 
 #### List Schedules
 
 ```http
 GET /settings/schedules
 ```
+
+Returns every schedule, of every task type, plus the task-type catalogue.
 
 #### Create/Update Schedule
 
@@ -2920,26 +3211,62 @@ POST /settings/schedules
 **Request Body:**
 ```json
 {
-  "project_name": "my_domain",
-  "cron": "0 2 * * *",
-  "enabled": true
+  "task_type": "serve_refresh",
+  "domain_name": "my_domain",
+  "target_key": "",
+  "interval_minutes": 60,
+  "enabled": true,
+  "config": {}
 }
+```
+
+The target is always the context's PUBLISHED version, so the body cannot pin a version. The request is refused when the context has no PUBLISHED version or is ontology-only. `task_type` defaults to `serve_refresh`; `target_key` is the cohort rule id for `cohort`.
+
+#### Scheduler Status
+
+```http
+GET /settings/schedules/status
+```
+
+Diagnostic: APScheduler state (running, jobs, next-run times).
+
+#### Cohort Rules for a Context
+
+```http
+GET /settings/schedules/rules/{domain_name}
+```
+
+Lists the saved cohort rules of a context, for the schedule modal.
+
+#### Run History
+
+```http
+GET /settings/schedules/{task_type}/{domain_name}/history?target=
 ```
 
 #### Delete Schedule
 
 ```http
-DELETE /settings/schedules/{schedule_id}
+DELETE /settings/schedules/{task_type}/{domain_name}?target=
 ```
+
+#### Run Now
+
+```http
+POST /settings/schedules/{task_type}/{domain_name}/run-now?target=
+```
+
+Fires the schedule immediately, off its own clock.
 
 ---
 
 ### Run History Endpoints
 
-Read the registry's build-run trace (`build_runs`) and analytics-run history
-(`graph_analytics_runs`). **All four are admin-only**, like every other
-`/settings` path. The first two back **Settings → Automation → Runs**; the last
-two are per-domain readers kept for programmatic use.
+Read the registry's build-run trace (`build_runs`), analytics-run history
+(`graph_analytics_runs`), community-detection history (`community_runs`) and
+pattern-detection history (`pattern_runs`). **All of them are admin-only**, like
+every other `/settings` path. The cross-domain readers back **Settings →
+Automation → Runs**; the per-domain readers are kept for programmatic use.
 
 #### List Build Runs (every domain, paginated)
 
@@ -2977,6 +3304,28 @@ Same contract and same response envelope as above, over analytics runs
 `connected_components`, `avg_degree`, `density`, `duration_ms`,
 `computed_at`). Spans every version of every domain.
 
+#### List Community Runs (every domain, paginated)
+
+```http
+GET /settings/runs/community?domain=&limit=25&offset=0
+```
+
+Same contract and envelope. One row per community-detection run that finished,
+completed or failed (`status`, `class_filter`, `node_count`, `cluster_count`,
+`converged`, `duration_ms`, `error`, `run_page_url`, `computed_at`). Only Detect
+runs are recorded; Materialize is not.
+
+#### List Pattern Runs (every domain, paginated)
+
+```http
+GET /settings/runs/patterns?domain=&limit=25&offset=0
+```
+
+Same contract and envelope. One row per pattern-detection run that finished,
+completed or failed (`status`, `anchor_type`, `hop_count`, `min_support`,
+`detail_level`, `anchor_count`, `pattern_count`, `duration_ms`, `error`,
+`run_page_url`, `computed_at`). Saving a pattern is not recorded.
+
 #### Build Runs for One Domain
 
 ```http
@@ -3011,8 +3360,8 @@ GET /mapping/wizard/llm-endpoints
 ```
 
 Returns executable Unity AI Gateway model services first (`kind: "ai_gateway"`),
-then legacy Model Serving endpoints (`kind: "serving"`). Domain → General →
-**Browse** and New Domain use this same list. Gateway rows require Unity Catalog
+then legacy Model Serving endpoints (`kind: "serving"`). Context → Configuration →
+**Browse** and New Context use this same list. Gateway rows require Unity Catalog
 `EXECUTE` or an effective `ALL_PRIVILEGES` grant for the application service
 principal. Saving a row on the domain is what Ontology Assistant, Wizard,
 Auto-Map, and the other in-app agents actually call.
@@ -3143,8 +3492,8 @@ OntoBricks uses Databricks authentication for all data operations:
 
 **Required Environment Variables:**
 - `DATABRICKS_HOST`: Workspace URL (with `https://`)
-- `DATABRICKS_TOKEN`: Personal access token or service principal token
-- `DATABRICKS_SQL_WAREHOUSE_ID`: SQL Warehouse identifier
+- `DATABRICKS_TOKEN`: [Personal access token](https://docs.databricks.com/aws/en/dev-tools/auth/pat) or [service principal](https://docs.databricks.com/aws/en/admin/users-groups/service-principals) token
+- `DATABRICKS_SQL_WAREHOUSE_ID`: [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) identifier
 
 ---
 
@@ -3173,7 +3522,7 @@ HTML routes are thin; they call **domain objects** under `back/objects/*` and **
 | `front/routes/mapping.py`, `api/routers/internal/mapping.py` | `back/objects/mapping/mapping.py`, `back/core/w3c/r2rml/*` | Table mapping & R2RML |
 | `front/routes/dtwin.py`, `api/routers/internal/dtwin.py` | `back/objects/digitaltwin/digitaltwin.py`, `back/core/w3c/sparql/SparqlTranslator.py` | Knowledge Graph, SPARQL, query UI |
 | `front/routes/domain.py`, `api/routers/internal/domain.py` | `back/objects/domain/Domain.py`, `back/objects/session/DomainSession.py` | Domain save/load & registry UX |
-| `api/routers/internal/tasks.py` | (handlers in routes; registry scheduler via `back/objects/registry`) | Task status / triggers |
+| `api/routers/internal/tasks.py` | `back/core/task_manager` | Task status / cancel. Owner-scoped: users see their own and system tasks, admins see all; `clear-completed` is admin-only |
 | `api/routers/v1.py`, `api/routers/domains.py`, `api/routers/digitaltwin.py` | `api/service.py` | External stateless REST |
 | `back/fastapi/graphql_routes.py` | `back/core/graphql/GraphQLSchemaBuilder.py`, `back/core/graphql/ResolverFactory.py` | GraphQL (also mounted under `/api/v1/graphql`) |
 

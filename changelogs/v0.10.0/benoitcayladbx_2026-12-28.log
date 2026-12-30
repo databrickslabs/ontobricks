@@ -1,0 +1,76 @@
+## Refresh the v0.10.0 release and clear the sqlparse Dependabot alert
+
+Context: Nine commits landed after the first v0.10.0 release preparation
+(66c7ae90): PRs #369, #380, #382, #383, #384, #386, #387, #389 and #390. The
+release documents did not cover them. Dependabot also reported sqlparse #367
+(GHSA-xmww-55xg-h3vc, fixed in 0.6.1).
+
+Changes:
+
+1. pyproject.toml, uv.lock
+   Raised the sqlparse floor to 0.6.1. No other package changed. pypi.org is
+   blocked locally, so the version was resolved through the proxy and the
+   URLs were written with the public CDN host.
+2. README.md, docs/README.md
+   Added business-term Find, Explorer grouping by type, the Studio term
+   picker, Exclude unmapped and mapping labels to "What's new in 0.10.0".
+3. docs/user-guide.md
+   Documented the labels in the Manual mapping tree, with an example.
+4. docs/backend.md
+   Added synonyms to the class-name match section.
+5. docs/development.md, licenses/README.md
+   Updated the sqlparse floor.
+6. releases/ReleaseNotes_V0.10.0.md
+   Extended the release window, and added the new features, fixes, security
+   status and upgrade notes.
+7. releases/Roadmap_2026-12.md
+   Moved the delivered issues, removed issues closed as not planned (#260,
+   #272), and added the new enhancement issues (#370, #372 to #379, #388).
+8. CONTRIBUTORS.md
+   Added @Suchi-BITS, @tatsat3mutee and @iwang-1, and completed the entries of
+   @CactusQuill and @ashishsinha1602.
+
+Dependabot alerts still open: Pillow #366 has no patched version. docutils
+(#363, #364) and MLflow (#360 to #362) are fixed on 0.10.0, and transformers
+(#365) is not in its lock; these close when 0.10.0 reaches the default branch.
+
+Modified files:
+- pyproject.toml
+- uv.lock
+- README.md
+- docs/README.md
+- docs/user-guide.md
+- docs/backend.md
+- docs/development.md
+- licenses/README.md
+- releases/ReleaseNotes_V0.10.0.md
+- releases/Roadmap_2026-12.md
+- CONTRIBUTORS.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-28.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` → 14669 passed, 336 skipped,
+10 deselected, 0 failed in 119.33s. Architecture suite: 11 passed. Sphinx docs
+build: 0 warnings.
+
+## Deploy v0.10.0 and validate it on the deployed app
+
+Context: Commit 34f69fd3 was deployed with `make deploy` to ontobricks-10x and
+mcp-ontobricks-10x. Both apps were RUNNING one minute after the deploy, and
+`/healthz` returned 200.
+
+Changes:
+
+1. releases/ReleaseNotes_V0.10.0.md
+   Added the results of the deployed-app tests to the test status line.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-28.log
+
+Tests (deployed app):
+- `tests/live_integration` → 17 passed
+- `tests/e2e -m "not scenario"` → 306 passed, 12 skipped, 0 failed in 4182s.
+  Skips: 5 tests write to the shared registry, 6 expect a local server, and 1
+  needs an LLM endpoint in the test context.
+- `make scenario-campaign` → 9 passed, 0 failed in 1400.78s
+- `tests/e2e/scenarios/test_full_lifecycle.py` (local server) → 1 passed

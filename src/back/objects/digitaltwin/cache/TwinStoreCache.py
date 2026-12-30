@@ -9,10 +9,20 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, Optional
 
-from back.core.errors import InfrastructureError
+from back.core.errors import InfrastructureError, ValidationError
 from back.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def _graph_table_or_empty(domain: Any, settings: Any) -> str:
+    """Graph relation for status probes; ``""`` while no UC target is configured."""
+    from back.core.helpers import effective_graph_query_table
+
+    try:
+        return effective_graph_query_table(domain, settings)
+    except ValidationError:
+        return ""
 
 # Session TTL for ``domain.triplestore.stats`` sections (status, dt_existence, aggregate stats).
 _TS_STATS_CACHE_TTL_SECONDS = 300
@@ -24,11 +34,47 @@ def _digital_twin():
     return DigitalTwin
 
 
+# Key stamping the read backend a cached section was computed against.
+_READ_BACKEND_KEY = "_read_backend"
+
+
+def is_context_prepared(domain_session) -> bool:
+    """Return True when the context's Knowledge Graph has been prepared.
+
+    Zero-I/O check:
+    1. Graphless ("No Backend") contexts are never prepared.
+    2. If a fresh triplestore ``status`` cache entry exists with a definitive
+       ``has_data`` boolean, trust it (reflects post-drop or live probes).
+    3. Otherwise fall back to ``domain.last_build`` (stamped on build,
+       cleared on new/reset/clone/rename).
+    """
+    from back.core.graphdb.GraphDBFactory import is_graphless_backend
+
+    info = getattr(domain_session, "info", None) or {}
+    if is_graphless_backend(info.get("graph_backend")):
+        return False
+    try:
+        cached = TwinStoreCache(domain_session).get_ts_cache("status")
+        if isinstance(cached, dict) and cached.get("has_data") is not None:
+            return bool(cached.get("has_data"))
+    except Exception:
+        pass
+    return bool(
+        getattr(domain_session, "last_build", "") or info.get("last_build")
+    )
+
+
 class TwinStoreCache:
-    """Per-section TTL cache plus live graph / Lakebase / Neo4j existence probes."""
+    """Per-section TTL cache plus Original Graph / Lakebase / Neo4j existence probes."""
 
     def __init__(self, domain) -> None:
         self._domain = domain
+
+    def _read_backend(self) -> str:
+        """Backend the domain's reads currently hit (see ``resolve_read_backend``)."""
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+        return GraphDBFactory.resolve_read_backend(self._domain)
 
     def get_ts_cache(self, section: str) -> Optional[dict]:
         """Read a cached triplestore section (e.g. ``'stats'``, ``'status'``) from the domain.
@@ -49,12 +95,23 @@ class TwinStoreCache:
         if not isinstance(entry, dict):
             return None
 
+        # An entry computed against another backend (e.g. the prepared
+        # Lakehouse graph, before the version was published and served) must
+        # not answer for the current one.
+        stamped = entry.get(_READ_BACKEND_KEY)
+        if stamped and stamped != self._read_backend():
+            return None
+
         # Per-section timestamp (preferred).
         section_ts = entry.get("_ts")
         if section_ts is not None:
             if (time.time() - float(section_ts)) > _TS_STATS_CACHE_TTL_SECONDS:
                 return None
-            return {k: v for k, v in entry.items() if k != "_ts"}
+            return {
+                k: v
+                for k, v in entry.items()
+                if k not in ("_ts", _READ_BACKEND_KEY)
+            }
 
         # Fallback: shared timestamp written by older code paths.
         shared_ts = ts.get("_ts_cache_timestamp")
@@ -74,7 +131,11 @@ class TwinStoreCache:
         ts = self._domain.triplestore
         if "stats" not in ts:
             ts["stats"] = {}
-        ts["stats"][section] = {**data, "_ts": time.time()}
+        ts["stats"][section] = {
+            **data,
+            "_ts": time.time(),
+            _READ_BACKEND_KEY: self._read_backend(),
+        }
         # Keep the shared key for any legacy readers.
         ts["_ts_cache_timestamp"] = time.time()
         self._domain.save()
@@ -179,7 +240,7 @@ class TwinStoreCache:
         domain = self._domain
         graph_engine = _digital_twin().resolve_graph_engine(domain, settings)
         view_table = effective_view_table(domain)
-        graph_name = effective_graph_query_table(domain, settings)
+        graph_name = _graph_table_or_empty(domain, settings)
 
         result: Dict[str, Any] = {
             "view_exists": None,
@@ -207,13 +268,8 @@ class TwinStoreCache:
             try:
                 from back.core.graphdb import GraphDBFactory
                 from back.core.graphdb.engine_config import lakebase_section
-                from back.core.graphdb.lakebase.LakebaseBase import LakebaseBase
-                from back.core.graphdb.lakebase.LakebaseFlatStore import (
-                    resolve_lakebase_graph_schema,
-                    resolve_sync_uc_fallback_catalog,
-                )
-                from back.core.graphdb.lakebase._companion_ddl import synced_phy
 
+                builder = GraphDBFactory.get_builder(domain, settings, engine="lakebase")
                 engine_config = lakebase_section(
                     GraphDBFactory._resolve_graph_engine_config(domain, settings) or {}
                 )
@@ -222,20 +278,18 @@ class TwinStoreCache:
                     or "app_managed"
                 )
                 schema_raw = str(engine_config.get("schema") or "").strip()
-                lk_schema = resolve_lakebase_graph_schema(domain, settings, schema_raw)
-                lk_table = (
-                    LakebaseBase.physical_table_id(graph_name) if graph_name else ""
-                )
+                lk_schema = builder.resolve_graph_schema(schema_raw)
+                lk_table = builder.physical_table_id(graph_name) if graph_name else ""
                 result["lakebase_schema"] = lk_schema
                 result["lakebase_table"] = lk_table
                 # Database display needs a live connection; leave blank while pending.
                 if sync_mode == "managed_synced" and lk_schema and graph_name:
                     catalog = str(engine_config.get("sync_uc_catalog") or "").strip()
                     if not catalog:
-                        catalog = resolve_sync_uc_fallback_catalog(domain, settings)
+                        catalog = builder.resolve_sync_uc_fallback_catalog()
                     if catalog:
                         result["lakebase_synced_uc"] = (
-                            f"{catalog}.{lk_schema}.{synced_phy(graph_name)}"
+                            f"{catalog}.{lk_schema}.{builder.synced_phy(graph_name)}"
                         )
             except Exception as exc:  # noqa: BLE001 — keep skeleton best-effort
                 logger.debug(
@@ -250,6 +304,11 @@ class TwinStoreCache:
         try:
             folder = domain.domain_folder
             if not folder:
+                return
+            # Schedules always build the PUBLISHED version, so their timestamp
+            # says nothing about a draft branched from it (#394).
+            status = (getattr(domain, "info", None) or {}).get("status")
+            if status and str(status).upper() != "PUBLISHED":
                 return
             from back.objects.registry import get_scheduler, RegistryCfg
 
@@ -283,8 +342,33 @@ class TwinStoreCache:
         except Exception as exc:
             logger.debug("sync_last_build_from_schedule: %s", exc)
 
+    def is_confirmed_never_built(self, settings) -> bool:
+        """True when the registry confirms this version has no recorded build.
+
+        Object names depend only on context name and version, so rows can
+        belong to a deleted context of the same name (#394). The registry is
+        checked because another session may have built this version. When it
+        cannot answer, return False and keep the live probe's result.
+        """
+        domain = self._domain
+        folder = getattr(domain, "domain_folder", "")
+        version = str(getattr(domain, "current_version", "") or "")
+        if getattr(domain, "last_build", "") or not folder or not version:
+            return False
+        try:
+            from back.objects.registry import RegistryService
+
+            svc = RegistryService.from_context(domain, settings)
+            ok, data, _msg = svc.read_version(
+                folder, version, include_simulations=False
+            )
+            return bool(ok) and not (data.get("info") or {}).get("last_build")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not verify the last build of %s: %s", folder, exc)
+            return False
+
     async def fetch_graph_triplestore_status(self, settings) -> Dict[str, Any]:
-        """Live graph backend row count and paths.
+        """Original Graph backend row count and paths.
 
         ``has_data`` is tri-state: ``True``/``False`` once the probe has answered,
         and ``None`` when the engine could not be reached. A failed probe must
@@ -294,7 +378,6 @@ class TwinStoreCache:
         ``graph_check_error`` carries the reason when ``has_data`` is ``None``.
         """
         from back.core.helpers import (
-            effective_graph_name,
             effective_graph_query_table,
             effective_view_table,
             run_blocking,
@@ -303,11 +386,24 @@ class TwinStoreCache:
 
         domain = self._domain
         try:
-            graph_name = effective_graph_query_table(domain, settings)
+            graph_name = _graph_table_or_empty(domain, settings)
+            if not graph_name:
+                # No Unity Catalog target configured yet: nothing can have
+                # been built, which is an answer rather than a failure.
+                return {
+                    "success": True,
+                    "has_data": False,
+                    "count": 0,
+                    "view_table": effective_view_table(domain),
+                    "graph_name": None,
+                    "graph_check_error": None,
+                    "reason": "Graph does not exist yet",
+                }
             view_table = effective_view_table(domain)
             graph_store = get_graphdb(domain, settings)
             graph_exists = False
             graph_count = 0
+            graph_has_rows = False
             graph_path = None
             probe_error = None
             if graph_store:
@@ -318,12 +414,22 @@ class TwinStoreCache:
                     if graph_exists:
                         gs = await run_blocking(graph_store.get_status, graph_name)
                         graph_count = int(gs.get("count", 0) or 0)
+                        # A live LIMIT 1 probe can confirm rows even when no count
+                        # is available (count_kind "exists_only", e.g. cache off).
+                        graph_has_rows = bool(gs.get("has_data"))
                         graph_path = gs.get("path")
                 except Exception as e:
                     logger.warning("Graph status check failed: %s", e)
                     probe_error = str(e) or e.__class__.__name__
 
-            graph_ok = None if probe_error else (graph_exists and graph_count > 0)
+            graph_ok = None if probe_error else (
+                graph_exists and (graph_count > 0 or graph_has_rows)
+            )
+            never_built = bool(graph_ok) and await run_blocking(
+                self.is_confirmed_never_built, settings
+            )
+            if never_built:
+                graph_ok, graph_count = False, 0
             build_stamp = (domain.triplestore or {}).get("build_last_update")
             result: Dict[str, Any] = {
                 "success": True,
@@ -339,6 +445,8 @@ class TwinStoreCache:
                 result["path"] = graph_path
             if graph_ok is None:
                 result["reason"] = "Could not check the graph status"
+            elif never_built:
+                result["reason"] = "This version has not been built yet"
             elif not graph_ok:
                 # Keyed on existence, not on the count: an existing-but-empty
                 # graph used to be reported as never built.
@@ -367,7 +475,6 @@ class TwinStoreCache:
         import asyncio
 
         from back.core.helpers import (
-            effective_graph_name,
             effective_graph_query_table,
             effective_view_table,
             run_blocking,
@@ -377,7 +484,7 @@ class TwinStoreCache:
         domain = self._domain
         graph_engine = _digital_twin().resolve_graph_engine(domain, settings)
         view_table = effective_view_table(domain)
-        graph_name = effective_graph_query_table(domain, settings)
+        graph_name = _graph_table_or_empty(domain, settings)
         last_built = domain.last_build or None
         last_update = domain.last_update or None
 
@@ -415,12 +522,8 @@ class TwinStoreCache:
         try:
             from back.core.graphdb import GraphDBFactory
             from back.core.graphdb.engine_config import lakebase_section
-            from back.core.graphdb.lakebase.LakebaseFlatStore import (
-                resolve_sync_uc_fallback_catalog,
-                resolve_lakebase_graph_schema,
-            )
-            from back.core.graphdb.lakebase._companion_ddl import synced_phy
 
+            builder = GraphDBFactory.get_builder(domain, settings, engine="lakebase")
             engine_config = lakebase_section(
                 GraphDBFactory._resolve_graph_engine_config(domain, settings) or {}
             )
@@ -428,19 +531,18 @@ class TwinStoreCache:
 
             # Populate schema/table from config so the card shows values even without Postgres
             schema_raw = str(engine_config.get("schema") or "").strip()
-            lk_schema = resolve_lakebase_graph_schema(domain, settings, schema_raw)
+            lk_schema = builder.resolve_graph_schema(schema_raw)
             if graph_name:
-                from back.core.graphdb.lakebase.LakebaseBase import LakebaseBase
-                lk_table = LakebaseBase.physical_table_id(graph_name)
+                lk_table = builder.physical_table_id(graph_name)
 
             # Compute UC sync FQN (managed_synced only)
             if lk_sync_mode == "managed_synced":
                 catalog = str(engine_config.get("sync_uc_catalog") or "").strip()
                 if not catalog:
-                    catalog = resolve_sync_uc_fallback_catalog(domain, settings)
+                    catalog = builder.resolve_sync_uc_fallback_catalog()
                 uc_schema = lk_schema  # always equals the graph schema
                 if catalog and uc_schema:
-                    lk_synced_uc_cfg = f"{catalog}.{uc_schema}.{synced_phy(graph_name)}"
+                    lk_synced_uc_cfg = f"{catalog}.{uc_schema}.{builder.synced_phy(graph_name)}"
         except Exception as e:
             logger.warning("DT existence: lakebase config resolution failed: %s", e)
 
@@ -477,9 +579,7 @@ class TwinStoreCache:
                 "lk_check_error": None,
             }
             try:
-                from back.core.graphdb.lakebase.LakebaseFlatStore import (
-                    resolve_sync_uc_fallback_catalog,
-                )
+                from back.core.graphdb import GraphDBFactory
 
                 graph_store = get_graphdb(domain, settings)
                 if graph_store:
@@ -495,7 +595,9 @@ class TwinStoreCache:
                         data["lk_database"] = db_fn() or ""
                     if getattr(graph_store, "is_synced", False) and not lk_synced_uc_cfg:
                         try:
-                            fallback_cat = resolve_sync_uc_fallback_catalog(domain, settings)
+                            fallback_cat = GraphDBFactory.get_builder(
+                                domain, settings, engine="lakebase"
+                            ).resolve_sync_uc_fallback_catalog()
                             data["lk_synced_uc"] = graph_store.synced_uc_name(
                                 graph_name, fallback_catalog=fallback_cat
                             )
@@ -604,7 +706,7 @@ class TwinStoreCache:
             # this previously reported "Neo4j backend unavailable" even though
             # the connection (Settings → Neo4j → Test/Health) works.
             store = get_graphdb(domain, settings)
-            if store is None or store.__class__.__name__ != "Neo4jStore":
+            if store is None or store.__class__.__name__ != "Store":
                 result["neo4j_check_error"] = (
                     "Neo4j backend unavailable (check the connection in Settings → Neo4j)."
                 )
@@ -630,9 +732,10 @@ class TwinStoreCache:
             logger.warning("DT existence: neo4j graph check failed: %s", e)
             result["neo4j_check_error"] = str(e)
 
-        from back.core.graphdb.neo4j.Neo4jWriteOps import sanitise_label
+        from back.core.graphdb import GraphDBFactory
 
-        marker = sanitise_label(graph_name) if graph_name else ""
+        n4j = GraphDBFactory.get_builder(None, engine="neo4j")
+        marker = n4j.sanitise_label(graph_name) if graph_name else ""
         db = result["neo4j_database"]
         result["neo4j_marker_label"] = marker
         result["graph_display"] = " · ".join([p for p in (db, marker) if p]) or marker

@@ -34,9 +34,49 @@ window.ManualModule = {
      * Refresh the tree view
      */
     refresh: function() {
+        const prev = this.currentItem
+            || (typeof currentPanelType !== 'undefined' && currentPanelType && currentPanelUri
+                ? { type: currentPanelType, uri: currentPanelUri, name: null }
+                : null);
         this.buildTree();
+        if (prev) {
+            this.selectInTree(prev.type, prev.uri, prev.name);
+        }
     },
     
+    /**
+     * Rebuild the tree while an Auto-Map streams results: keep collapsed
+     * nodes and scroll positions, and pulse the rows that just changed.
+     */
+    refreshLive: function(changedUris) {
+        const container = document.getElementById('manualAssignmentTree');
+        if (!this.initialized || !container) return;
+        const nodeKey = node => {
+            const root = node.closest('.root-node');
+            return `${root ? root.dataset.status : ''}/${node.dataset.category || node.dataset.status || ''}`;
+        };
+        const collapsed = new Set();
+        container.querySelectorAll('.manual-tree-toggle[data-expanded="false"]').forEach(btn => {
+            collapsed.add(nodeKey(btn.closest('.manual-tree-node')));
+        });
+        const scrolled = [];
+        for (let el = container; el; el = el.parentElement) {
+            if (el.scrollTop > 0) scrolled.push([el, el.scrollTop]);
+        }
+
+        this.refresh();
+
+        container.querySelectorAll('.manual-tree-toggle').forEach(btn => {
+            if (collapsed.has(nodeKey(btn.closest('.manual-tree-node')))) this.toggleNode(btn);
+        });
+        scrolled.forEach(([el, top]) => { el.scrollTop = top; });
+        const changed = new Set(changedUris || []);
+        if (typeof window.flashLiveMapped !== 'function') return;
+        container.querySelectorAll('.manual-tree-node.item-node').forEach(li => {
+            if (changed.has(li.dataset.uri)) window.flashLiveMapped(li);
+        });
+    },
+
     /**
      * Build and render the mapping tree
      */
@@ -91,17 +131,43 @@ window.ManualModule = {
                 name: cls.name || cls.localName || cls.uri.split('#').pop(),
                 label: cls.label || cls.name,
                 emoji: cls.emoji || '📦',
-                mapped: !!mapping && !!mapping.sql_query
+                mapped: !!mapping && !!mapping.sql_query,
+                virtual: !!cls.reference
             };
+            item.partial = item.mapped && typeof window.entityAttributeStatus === 'function'
+                && window.entityAttributeStatus(cls, mapping) === 'partial';
             if (cls.excluded) {
                 excludedEntities.push(item);
-            } else if (item.mapped) {
+            } else if (item.mapped || item.virtual) {
                 assignedEntities.push(item);
             } else {
                 notAssignedEntities.push(item);
             }
         });
         
+        // A relationship stores its endpoints as names, IRI local names or full
+        // IRIs, depending on the importer, so index the class labels by each.
+        const classLabels = new Map();
+        classes.forEach(cls => {
+            const label = cls.label || cls.name || cls.localName;
+            [cls.uri, cls.name, cls.localName, extractLocalName(cls.uri)].forEach(key => {
+                if (key && label && !classLabels.has(key)) classLabels.set(key, label);
+            });
+        });
+        const endpointLabel = (ref, qualifiedRef) => {
+            if (!ref) return '';
+            const isFullIri = value => /^(https?:\/\/|urn:)/i.test(value);
+            // An edited endpoint can leave a stale qualified IRI behind, so use
+            // it only to complete a short reference that names the same term.
+            const key = !isFullIri(ref) && qualifiedRef && this.isSameName(extractLocalName(qualifiedRef), extractLocalName(ref))
+                ? qualifiedRef : ref;
+            const localName = extractLocalName(key);
+            // A full IRI must match exactly: another namespace is another term.
+            return classLabels.get(key)
+                || (!isFullIri(key) && classLabels.get(localName))
+                || localName;
+        };
+
         // Categorize relationships
         const assignedRelationships = [];
         const notAssignedRelationships = [];
@@ -114,8 +180,8 @@ window.ManualModule = {
                 uri: prop.uri,
                 name: prop.name || prop.localName || prop.uri.split('#').pop(),
                 label: prop.label || prop.name,
-                domain: prop.domain,
-                range: prop.range,
+                domainLabel: endpointLabel(prop.domain, prop.domain_uri),
+                rangeLabel: endpointLabel(prop.range, prop.range_uri),
                 direction: prop.direction || 'forward',
                 mapped: !!mapping && !!mapping.sql_query
             };
@@ -128,15 +194,22 @@ window.ManualModule = {
             }
         });
         
-        // Sort alphabetically
-        const sortByName = (a, b) => a.name.localeCompare(b.name);
-        assignedEntities.sort(sortByName);
-        notAssignedEntities.sort(sortByName);
-        excludedEntities.sort(sortByName);
-        assignedRelationships.sort(sortByName);
-        notAssignedRelationships.sort(sortByName);
-        excludedRelationships.sort(sortByName);
+        // Sort alphabetically by the text each row shows first
+        const sortByLabel = (a, b) => (a.label || a.name).localeCompare(b.label || b.name);
+        assignedEntities.sort(sortByLabel);
+        notAssignedEntities.sort(sortByLabel);
+        excludedEntities.sort(sortByLabel);
+        assignedRelationships.sort(sortByLabel);
+        notAssignedRelationships.sort(sortByLabel);
+        excludedRelationships.sort(sortByLabel);
         
+        // Targets for the bulk "Exclude unmapped" action on the Not Mapped
+        // node, derived from the same filtered lists the tree renders so the
+        // count the user confirms is the count that changes.
+        this.excludeTargets = computeUnmappedExcludeTargets(
+            classes, properties, entityMappings
+        );
+
         // Build tree HTML
         let html = '<ul class="manual-tree-list">';
         
@@ -164,6 +237,14 @@ window.ManualModule = {
      * Render a root node (Assigned or Not Assigned)
      */
     renderRootNode: function(status, label, totalCount, entities, relationships) {
+        const targets = this.excludeTargets || { entityUris: [], relationshipUris: [] };
+        const pending = targets.entityUris.length + targets.relationshipUris.length;
+        const bulkAction = (status === 'not-assigned' && pending > 0) ? `
+                    <button type="button" class="btn btn-sm btn-outline-secondary manual-tree-bulk-action"
+                            id="manualExcludeUnmapped"
+                            title="Exclude every class without a mapping SQL, plus the object properties that reference them">
+                        <i class="bi bi-dash-circle me-1"></i> Exclude unmapped
+                    </button>` : '';
         let html = `
             <li class="manual-tree-node root-node ${status}" data-status="${status}">
                 <div class="manual-tree-node-content">
@@ -173,7 +254,7 @@ window.ManualModule = {
                     <span class="manual-tree-label">
                         <span class="item-name">${label}</span>
                         <span class="manual-count-badge">${totalCount}</span>
-                    </span>
+                    </span>${bulkAction}
                 </div>
                 <div class="manual-tree-children">
                     <ul class="manual-tree-list nested">
@@ -234,6 +315,15 @@ window.ManualModule = {
     },
     
     /**
+     * Compare two names, ignoring the case and separators that the OWL importer
+     * changes (``BFO_0000001`` becomes ``Bfo0000001``)
+     */
+    isSameName: function(a, b) {
+        const normalize = name => String(name || '').replace(/[\s_-]+/g, '').toLowerCase();
+        return normalize(a) === normalize(b);
+    },
+
+    /**
      * Render an item node (Entity or Relationship)
      */
     renderItemNode: function(item, category, parentStatus) {
@@ -243,30 +333,39 @@ window.ManualModule = {
         let statusBadge;
         if (parentStatus === 'excluded') {
             statusBadge = '<span class="manual-status-badge excluded">Excluded</span>';
+        } else if (item.virtual) {
+            statusBadge = '<span class="manual-status-badge virtual" title="Mapped in another context">Virtual</span>';
+        } else if (parentStatus === 'assigned' && item.partial) {
+            statusBadge = '<span class="manual-status-badge partial" title="Some attributes have no column">Partial</span>';
         } else if (parentStatus === 'assigned') {
             statusBadge = '<span class="manual-status-badge assigned">Mapped</span>';
         } else {
             statusBadge = '<span class="manual-status-badge not-assigned">Not Mapped</span>';
         }
         
-        let displayName = item.name;
-        if (type === 'relationship' && item.domain && item.range) {
-            const getLocalName = (uri) => uri ? uri.split('#').pop().split('/').pop() : '';
-            const source = item.direction === 'reverse' ? getLocalName(item.range) : getLocalName(item.domain);
-            const target = item.direction === 'reverse' ? getLocalName(item.domain) : getLocalName(item.range);
-            displayName += ` <small class="text-muted">(${source} → ${target})</small>`;
+        // Label first; the IRI local name follows, muted, only when it adds
+        // something. Importers may respell the local name in item.name.
+        const label = item.label || item.name;
+        const localName = extractLocalName(item.uri) || item.name;
+        const hasOwnLabel = label !== item.name || !this.isSameName(label, localName);
+        let displayName = escapeHtml(label);
+        if (hasOwnLabel && label !== localName) {
+            displayName += ` <small class="text-muted">${escapeHtml(localName)}</small>`;
+        }
+        if (type === 'relationship' && item.domainLabel && item.rangeLabel) {
+            const [source, target] = item.direction === 'reverse'
+                ? [item.rangeLabel, item.domainLabel]
+                : [item.domainLabel, item.rangeLabel];
+            displayName += ` <small class="text-muted">(${escapeHtml(source)} → ${escapeHtml(target)})</small>`;
         }
         
-        const escapedName = item.name.replace(/"/g, '&quot;');
-        const escapedLabel = (item.label || item.name).replace(/"/g, '&quot;');
-        
         return `
-            <li class="manual-tree-node item-node ${type}-item" data-type="${type}" data-uri="${item.uri}" data-name="${escapedName}" data-label="${escapedLabel}">
+            <li class="manual-tree-node item-node ${type}-item" data-type="${type}" data-uri="${escapeAttr(item.uri)}" data-name="${escapeAttr(item.name)}" data-label="${escapeAttr(label)}">
                 <div class="manual-tree-node-content">
                     <span class="manual-tree-spacer"></span>
                     <span class="manual-tree-label">
                         ${emoji ? `<span class="emoji-inline">${emoji}</span>` : `<i class="bi ${icon}"></i>`}
-                        <span class="item-name">${displayName}</span>
+                        <span class="item-name" title="${escapeAttr(item.uri)}">${displayName}</span>
                         ${statusBadge}
                     </span>
                 </div>
@@ -298,6 +397,55 @@ window.ManualModule = {
                 this.selectItem(type, uri, name, label, content);
             });
         });
+
+        // Bulk exclude on the Not Mapped root node
+        const bulkBtn = container.querySelector('#manualExcludeUnmapped');
+        if (bulkBtn) {
+            bulkBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.excludeUnmapped();
+            });
+        }
+    },
+
+    /**
+     * Exclude every unmapped class plus the object properties that reference
+     * it (issue #143), after confirming the count. Reversible through
+     * Include excluded in Mapping Studio.
+     */
+    excludeUnmapped: async function() {
+        const { entityUris, relationshipUris } = this.excludeTargets
+            || { entityUris: [], relationshipUris: [] };
+
+        if (entityUris.length === 0 && relationshipUris.length === 0) {
+            showNotification('Nothing to exclude - every class has a mapping SQL', 'info', 2500);
+            return;
+        }
+
+        const confirmed = await showConfirmDialog({
+            title: 'Exclude unmapped',
+            message: `Exclude ${entityUris.length} unmapped class(es) and `
+                + `${relationshipUris.length} object property(ies) that reference them?`,
+            detailHtml: 'Excluded terms are left out of R2RML and the graph. '
+                + 'Nothing is deleted, and <strong>Include excluded</strong> '
+                + 'in Mapping Studio reverses this.',
+            confirmText: 'Exclude',
+            confirmClass: 'btn-danger',
+            icon: 'dash-circle'
+        });
+        if (!confirmed) return;
+
+        try {
+            // Checks each response and stamps local state only on success.
+            await postBulkExclude(entityUris, relationshipUris);
+
+            const total = entityUris.length + relationshipUris.length;
+            showNotification(`Excluded ${total} item(s)`, 'success', 2500);
+            this.refresh();
+            if (typeof updateMappingCompletionStatus === 'function') updateMappingCompletionStatus();
+        } catch (error) {
+            showNotification('Exclude unmapped failed: ' + error.message, 'error');
+        }
     },
     
     /**
@@ -354,6 +502,64 @@ window.ManualModule = {
     },
     
     /**
+     * Highlight a tree row without opening the panel (used by Visual↔List sync).
+     * Expands collapsed ancestors and scrolls the row into view when found.
+     */
+    selectInTree: function(type, uri, name) {
+        const container = document.getElementById('manualAssignmentTree');
+        if (!container) return false;
+
+        container.querySelectorAll('.manual-tree-node-content.selected').forEach(el => {
+            el.classList.remove('selected');
+        });
+
+        let node = null;
+        if (uri) {
+            try {
+                node = container.querySelector(
+                    `.manual-tree-node.item-node[data-type="${type}"][data-uri="${CSS.escape(uri)}"]`
+                );
+            } catch (_) {
+                node = Array.from(container.querySelectorAll(`.manual-tree-node.item-node[data-type="${type}"]`))
+                    .find(el => el.dataset.uri === uri) || null;
+            }
+        }
+        if (!node && name) {
+            node = Array.from(container.querySelectorAll(`.manual-tree-node.item-node[data-type="${type}"]`))
+                .find(el => el.dataset.name === name) || null;
+        }
+        if (!node) return false;
+
+        // Expand every collapsed ancestor so the row is visible.
+        let ancestor = node.parentElement;
+        while (ancestor && ancestor !== container) {
+            if (ancestor.classList && ancestor.classList.contains('manual-tree-children')
+                    && ancestor.classList.contains('collapsed')) {
+                const parentNode = ancestor.closest('.manual-tree-node');
+                const toggle = parentNode && parentNode.querySelector(':scope > .manual-tree-node-content .manual-tree-toggle');
+                if (toggle) this.toggleNode(toggle);
+            }
+            ancestor = ancestor.parentElement;
+        }
+
+        const content = node.querySelector('.manual-tree-node-content');
+        if (content) {
+            content.classList.add('selected');
+            try {
+                content.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            } catch (_) { /* noop */ }
+        }
+
+        this.currentItem = {
+            type: type,
+            uri: node.dataset.uri || uri || null,
+            name: node.dataset.name || name || null,
+            label: node.dataset.label || name || null
+        };
+        return true;
+    },
+
+    /**
      * Select an item and open the panel
      */
     selectItem: function(type, uri, name, label, contentElement) {
@@ -368,53 +574,22 @@ window.ManualModule = {
         // Store current item
         this.currentItem = { type, uri, name, label };
         
-        // Open panel with content
+        // Open panel with content (also syncs Visual selection via open*FromDesign)
         this.openPanel(type, uri, name, label);
     },
     
     /**
-     * Open the panel for an item - reuses the Designer panel content functions
+     * Open the shared Studio mapping pane (the Visual bottom panel).
      */
     openPanel: function(type, uri, name, label) {
-        const container = document.getElementById('manual-container');
-        const titleSpan = document.getElementById('manualPanelItemName');
-        const titleIcon = document.querySelector('#manualPanelTitle i');
-        const panelBody = document.getElementById('manualPanelBody');
-        
-        // Update title
-        titleSpan.textContent = label || name;
-        titleIcon.className = type === 'entity' ? 'bi bi-box' : 'bi bi-arrow-left-right';
-        
-        // Load content using the same functions from mapping-design.js
-        if (type === 'entity') {
-            // Find the class in ontology
-            const ontologyClass = MappingState.loadedOntology?.classes?.find(c => c.uri === uri);
-            if (ontologyClass && typeof loadEntityPanelContent === 'function') {
-                // Use the Designer's panel content function with our panel body
-                loadEntityPanelContent(uri, label || name, panelBody);
-                // Re-initialize Bootstrap tabs after content is loaded
-                this.initBootstrapTabs(panelBody);
-            } else {
-                panelBody.innerHTML = '<div class="alert alert-warning">Entity not found in ontology</div>';
-            }
-        } else {
-            // Find the property in ontology
-            const ontologyProperty = MappingState.loadedOntology?.properties?.find(p => p.uri === uri);
-            if (ontologyProperty && typeof loadRelationshipPanelContent === 'function') {
-                // Use the Designer's panel content function with our panel body
-                loadRelationshipPanelContent(ontologyProperty, panelBody);
-                // Re-initialize Bootstrap tabs after content is loaded
-                this.initBootstrapTabs(panelBody);
-            } else {
-                panelBody.innerHTML = '<div class="alert alert-warning">Relationship not found in ontology</div>';
-            }
+        const item = { uri: uri, name: name, label: label };
+        if (type === 'entity' && typeof openEntityMappingFromDesign === 'function') {
+            openEntityMappingFromDesign(item);
+            return;
         }
-        
-        // Show panel (bottom)
-        container.classList.add('panel-open');
-        
-        // Enable save button listener
-        this.setupSaveButton();
+        if (type !== 'entity' && typeof openRelationshipMappingFromDesign === 'function') {
+            openRelationshipMappingFromDesign(item);
+        }
     },
     
     /**
@@ -455,32 +630,13 @@ window.ManualModule = {
      * Close the panel
      */
     closePanel: function() {
-        const container = document.getElementById('manual-container');
-        if (container) container.classList.remove('panel-open');
-        
-        // Hand the shared panel back and drop any in-flight preview query
-        if (typeof releaseMappingPanel === 'function') releaseMappingPanel();
-        
-        // Clear selection
         document.querySelectorAll('#manualAssignmentTree .manual-tree-node-content.selected').forEach(el => {
             el.classList.remove('selected');
         });
-        
         this.currentItem = null;
-        const saveBtn = document.getElementById('manualSavePanelBtn');
-        if (saveBtn) saveBtn.disabled = true;
-        
-        // Reset panel body to placeholder
-        const panelBody = document.getElementById('manualPanelBody');
-        if (panelBody) {
-            panelBody.innerHTML = `
-                <div class="text-muted small text-center py-4">
-                    <i class="bi bi-hand-index"></i> Click on an entity or relationship above to configure its mapping
-                </div>
-            `;
+        if (typeof closeMappingPanel === 'function') {
+            closeMappingPanel();
         }
-        const titleSpan = document.getElementById('manualPanelItemName');
-        if (titleSpan) titleSpan.textContent = 'Select an item above';
     },
     
     /**
@@ -494,9 +650,7 @@ window.ManualModule = {
         
         if (type === 'entity') {
             // Remove entity mapping from state
-            const existingIndex = MappingState.config.entities.findIndex(m => m.ontology_class === uri);
-            if (existingIndex >= 0) {
-                MappingState.config.entities.splice(existingIndex, 1);
+            if (unmapMappingEntry(MappingState.config.entities, 'ontology_class', uri, 'ontology_class_label')) {
                 showNotification(`Mapping for "${displayName}" removed`, 'success', 2000);
                 autoSaveMappings();
             } else {
@@ -504,9 +658,7 @@ window.ManualModule = {
             }
         } else {
             // Remove relationship mapping from state
-            const existingIndex = MappingState.config.relationships.findIndex(m => m.property === uri);
-            if (existingIndex >= 0) {
-                MappingState.config.relationships.splice(existingIndex, 1);
+            if (unmapMappingEntry(MappingState.config.relationships, 'property', uri, 'property_label')) {
                 showNotification(`Mapping for "${displayName}" removed`, 'success', 2000);
                 autoSaveMappings();
             } else {
@@ -696,19 +848,15 @@ window.ManualModule = {
     }
 };
 
-// Initialize when manual section becomes active
-document.addEventListener('sectionChange', function(e) {
-    if (e.detail?.section === 'manual') {
-        ManualModule.init();
-    }
-});
+// The List tab (Prepare → List) is initialised by MappingStudioTabs._onShown (mapping-design.js).
 
 /**
  * Toolbar / panel controls: data-action delegation (no inline onclick in templates).
  */
 (function initManualActionDelegation() {
     function bind() {
-        const root = document.getElementById('manual-section');
+        const root = document.getElementById('mappingStudioListRoot')
+            || document.getElementById('manual-section');
         if (!root || root.dataset.manualActionsBound === '1') return;
         root.dataset.manualActionsBound = '1';
         root.addEventListener('click', function (e) {
@@ -724,18 +872,6 @@ document.addEventListener('sectionChange', function(e) {
                     break;
                 case 'manual-refresh':
                     ManualModule.refresh();
-                    break;
-                case 'manual-reset-panel':
-                    ManualModule.resetPanel();
-                    break;
-                case 'manual-auto-map':
-                    ManualModule.autoMap();
-                    break;
-                case 'manual-close-panel':
-                    ManualModule.closePanel();
-                    break;
-                case 'manual-save-mapping':
-                    ManualModule.saveMapping();
                     break;
                 default:
                     break;

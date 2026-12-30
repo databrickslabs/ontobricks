@@ -54,3 +54,22 @@ def test_copy_version_documents_empty_source_is_successful_noop():
 
     assert copied == 0
     assert errors == []
+
+
+def test_cloner_copies_documents_across_contexts_text_only():
+    from back.objects.registry.DomainCloner import DomainCloner
+
+    store = FakeDocumentStore()
+    _seed_ready(store, "sales", "3", "spec.pdf")
+    cloner = DomainCloner(_service(store))
+
+    copied, errors = cloner._copy_documents("sales", "3", "salescopy")
+
+    assert (copied, errors) == (1, [])
+    assert store.read_document_text("salescopy", "1", "spec.pdf") == (
+        "# Parsed",
+        "ai_parse_document",
+        "ready",
+    )
+    assert store.read_document_bytes("salescopy", "1", "spec.pdf") is None
+    assert store.count_documents("sales", "3") == 1, "source is untouched"

@@ -18,9 +18,8 @@ document.addEventListener('DOMContentLoaded', function () {
             '<i class="bi bi-' + icon + ' me-1"></i>' + text + '</span>';
     }
 
-    function versionBadge(version) {
-        return '<span class="badge bg-secondary-subtle text-secondary border">' +
-            (version && version !== 'latest' ? 'v' + escapeHtml(version) : 'Latest') + '</span>';
+    function publishedBadge() {
+        return badge('success', 'check2-circle', 'Published');
     }
 
     function checked(id) {
@@ -33,13 +32,17 @@ document.addEventListener('DOMContentLoaded', function () {
         if (el) el.checked = !!value;
     }
 
+    // Each scheduled type is one descriptor. Serve Refresh is the default:
+    // it re-projects a published context, which is the one refresh a
+    // published context needs. Build and publish are interactive, so they
+    // have no descriptor here.
     const TYPES = {
-        build: {
-            label: 'Knowledge Graph build',
-            badge: () => badge('primary', 'diagram-3', 'Build'),
-            details: (s) => versionBadge(s.version),
+        serve_refresh: {
+            label: 'serve refresh',
+            badge: () => badge('success', 'broadcast', 'Serve'),
+            details: () => publishedBadge(),
             historyColumns: [],
-            readConfig: () => ({ drop_existing: true }),
+            readConfig: () => ({}),
             applyConfig: () => {},
         },
         cohort: {
@@ -52,7 +55,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (cfg.output_uc !== false) out += ' ' + badge('primary', 'table', 'UC');
                 return '<span class="text-muted small me-1">Rule:</span><code class="small">' +
                     escapeHtml(s.target_key || '') + '</code>' + out +
-                    '<span class="ms-2">' + versionBadge(s.version) + '</span>';
+                    '<span class="ms-2">' + publishedBadge() + '</span>';
             },
             historyColumns: [
                 { header: 'UC Rows', value: (h) => (h.detail || {}).uc_rows_written },
@@ -72,81 +75,28 @@ document.addEventListener('DOMContentLoaded', function () {
         analytics: {
             label: 'graph analytics run',
             badge: () => badge('warning', 'graph-up', 'Analytics'),
-            details: (s) => versionBadge(s.version),
+            details: () => publishedBadge(),
             historyColumns: [],
             readConfig: () => ({}),
             applyConfig: () => {},
         },
-        reasoning: {
-            label: 'inference run',
-            badge: () => badge('success', 'lightbulb', 'Inference'),
-            details: (s) => {
-                const cfg = s.config || {};
-                const phases = cfg.phases || {};
-                const on = Object.keys(phases).filter(k => phases[k]);
-                let out = '';
-                if (cfg.materialize_graph) out += ' ' + badge('primary', 'diagram-3', 'Graph');
-                if (cfg.materialize_delta) out += ' ' + badge('primary', 'table', 'Delta');
-                return '<span class="text-muted small me-1">Phases:</span>' +
-                    '<code class="small">' + escapeHtml(on.join(', ') || 'none') + '</code>' +
-                    out + '<span class="ms-2">' + versionBadge(s.version) + '</span>';
-            },
-            historyColumns: [
-                { header: 'To Graph', value: (h) => (h.detail || {}).append_graph_count },
-                { header: 'To Delta', value: (h) => (h.detail || {}).materialize_count },
-            ],
-            readConfig: () => {
-                const phases = {};
-                document.querySelectorAll('.schedule-phase').forEach(el => {
-                    phases[el.dataset.phase] = el.checked;
-                });
-                return {
-                    phases: phases,
-                    materialize_graph: checked('scheduleMaterializeGraph'),
-                    materialize_delta: checked('scheduleMaterializeDelta'),
-                    materialize_table: (document.getElementById('scheduleMaterializeTable') || {}).value || '',
-                };
-            },
-            applyConfig: (cfg) => {
-                const phases = cfg.phases || {};
-                document.querySelectorAll('.schedule-phase').forEach(el => {
-                    el.checked = !!phases[el.dataset.phase];
-                });
-                setChecked('scheduleMaterializeGraph', cfg.materialize_graph !== false);
-                setChecked('scheduleMaterializeDelta', !!cfg.materialize_delta);
-                const table = document.getElementById('scheduleMaterializeTable');
-                if (table) {
-                    table.value = cfg.materialize_table || '';
-                    table.disabled = !cfg.materialize_delta;
-                }
-            },
-            validate: (cfg) => {
-                if (!Object.keys(cfg.phases || {}).some(k => cfg.phases[k])) {
-                    return 'Enable at least one inference phase';
-                }
-                if (!cfg.materialize_graph && !cfg.materialize_delta) {
-                    return 'Pick at least one materialisation target';
-                }
-                if (cfg.materialize_delta && (cfg.materialize_table || '').split('.').length !== 3) {
-                    return 'The Delta target must be a fully qualified catalog.schema.table';
-                }
-                return '';
-            },
-        },
         cache_refresh: {
             label: 'graph cache refresh',
             badge: () => badge('secondary', 'arrow-repeat', 'Cache'),
-            details: (s) => versionBadge(s.version),
+            details: () => publishedBadge(),
             historyColumns: [],
             readConfig: () => ({}),
             applyConfig: () => {},
         },
     };
 
+    // Rows of a type this build no longer runs (build, reasoning). They stay
+    // listed so they can be removed, but they are never armed.
     const DEFAULT_TYPE = {
-        label: 'task',
-        badge: (s) => badge('secondary', 'clock', escapeHtml(s.task_type || '?')),
-        details: (s) => versionBadge(s.version),
+        label: 'retired',
+        badge: () => badge('warning', 'exclamation-triangle', 'Retired'),
+        details: (s) => '<span class="text-muted small">Type <code>' +
+            escapeHtml(s.task_type || '?') + '</code> is no longer scheduled; remove it.</span>',
         historyColumns: [],
         readConfig: () => ({}),
         applyConfig: () => {},
@@ -214,21 +164,19 @@ document.addEventListener('DOMContentLoaded', function () {
         editing = null;
         document.getElementById('scheduleModalLabel').innerHTML =
             '<i class="bi bi-clock-history me-2"></i>Add Schedule';
-        setType('build');
+        setType('serve_refresh');
         setTypeDisabled(false);
 
         document.getElementById('scheduleDomain').disabled = false;
         const ruleSel = document.getElementById('scheduleCohortRule');
         ruleSel.disabled = true;
-        ruleSel.innerHTML = '<option value="">Select a domain first</option>';
+        ruleSel.innerHTML = '<option value="">Select a context first</option>';
         rulesById = {};
         document.getElementById('scheduleIntervalValue').value = '1';
         document.getElementById('scheduleIntervalUnit').value = 'hours';
 
         document.getElementById('scheduleEnabled').checked = true;
         resetOutputs();
-        resetReasoningFields();
-        resetVersionSelect();
         applyTypeVisibility();
         loadDomainsForModal();
         new bootstrap.Modal(document.getElementById('scheduleModal')).show();
@@ -236,11 +184,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     document.getElementById('scheduleCohortRule')?.addEventListener('change', function () {
         prefillOutputsFromRule(this.value);
-    });
-
-    document.getElementById('scheduleMaterializeDelta')?.addEventListener('change', function () {
-        const table = document.getElementById('scheduleMaterializeTable');
-        if (table) table.disabled = !this.checked;
     });
 
     document.querySelectorAll('input[name="scheduleType"]').forEach(input => {
@@ -256,15 +199,13 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('scheduleDomain')?.addEventListener('change', function () {
         var domainName = this.value;
         if (domainName) {
-            loadVersionsForDomain(domainName);
             if (currentType() === 'cohort') {
                 loadRulesForDomain(domainName);
             }
         } else {
-            resetVersionSelect();
             const ruleSel = document.getElementById('scheduleCohortRule');
             ruleSel.disabled = true;
-            ruleSel.innerHTML = '<option value="">Select a domain first</option>';
+            ruleSel.innerHTML = '<option value="">Select a context first</option>';
         }
     });
 
@@ -272,7 +213,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function currentType() {
         const checkedInput = document.querySelector('input[name="scheduleType"]:checked');
-        return (checkedInput && checkedInput.value) || 'build';
+        return (checkedInput && checkedInput.value) || 'serve_refresh';
     }
 
     function setType(taskType) {
@@ -304,15 +245,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         const hint = document.getElementById('scheduleOutputUcHint');
         if (hint) hint.textContent = " — uses the rule's saved target";
-    }
-
-    function resetReasoningFields() {
-        TYPES.reasoning.applyConfig({
-            phases: { tbox: true, swrl: true, graph: true },
-            materialize_graph: true,
-            materialize_delta: false,
-            materialize_table: '',
-        });
     }
 
     function prefillOutputsFromRule(ruleId) {
@@ -374,24 +306,37 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             const order = Object.keys(TYPES);
+            const rank = (t) => {
+                const i = order.indexOf(t);
+                return i < 0 ? order.length : i;
+            };
             rows.sort((a, b) => {
-                const ta = order.indexOf(a.task_type);
-                const tb = order.indexOf(b.task_type);
+                const ta = rank(a.task_type);
+                const tb = rank(b.task_type);
                 if (ta !== tb) return ta - tb;
                 return (a.domain_name || '').localeCompare(b.domain_name || '');
             });
 
-            let html = '<div class="table-responsive">' +
-                '<table class="table table-sm table-hover align-middle mb-0">' +
+            let html = '<div class="ob-filter-bar" role="search" aria-label="Filter schedules">' +
+                '<div class="ob-filter-search">' +
+                    '<i class="bi bi-search" aria-hidden="true"></i>' +
+                    '<input type="search" class="form-control form-control-sm" id="schedulesSearch"' +
+                    ' placeholder="Filter schedules" aria-label="Filter schedules by context, type or status"' +
+                    ' data-ob-filter="#schedulesTableContainer" data-ob-count="#schedulesCount" data-ob-noun="schedule">' +
+                '</div>' +
+                '<span class="ob-runs-count ms-auto" id="schedulesCount" aria-live="polite"></span>' +
+            '</div>';
+            html += '<div class="table-responsive">' +
+                '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap" data-ob-sortable>' +
                 '<thead><tr>' +
-                    '<th class="ps-3" style="width:22%;">Domain</th>' +
-                    '<th style="width:18%;">Type</th>' +
+                    '<th>Context</th>' +
+                    '<th>Type</th>' +
                     '<th>Details</th>' +
-                    '<th style="width:11rem;">Frequency</th>' +
-                    '<th class="text-center" style="width:7rem;">Status</th>' +
-                    '<th style="width:9rem;">Last Run</th>' +
-                    '<th style="width:11rem;">Next Run</th>' +
-                    '<th class="text-end pe-3" style="width:8rem;"></th>' +
+                    '<th>Frequency</th>' +
+                    '<th>Status</th>' +
+                    '<th>Last run</th>' +
+                    '<th>Next run</th>' +
+                    '<th class="text-end" data-no-sort></th>' +
                 '</tr></thead><tbody>';
 
             schedulesByRow = rows;
@@ -400,17 +345,19 @@ document.addEventListener('DOMContentLoaded', function () {
                 const spec = typeOf(s.task_type);
                 const domainName = s.domain_name || '';
 
-                const enabledBadge = s.enabled
-                    ? '<span class="badge bg-success-subtle text-success border">Active</span>'
-                    : '<span class="badge bg-secondary-subtle text-secondary border">Paused</span>';
+                const enabledStatus = s.retired
+                    ? '<span class="ob-run-status is-pending"><i class="bi bi-slash-circle" aria-hidden="true"></i>Retired</span>'
+                    : s.enabled
+                    ? '<span class="ob-run-status is-success"><i class="bi bi-play-circle-fill" aria-hidden="true"></i>Active</span>'
+                    : '<span class="ob-run-status is-pending"><i class="bi bi-pause-circle" aria-hidden="true"></i>Paused</span>';
 
-                let statusBadge = '';
+                let lastStatus = '';
                 if (s.last_status === 'success') {
-                    statusBadge = ' <span class="badge bg-success-subtle text-success border" title="' +
-                        escapeHtml(s.last_message || '') + '"><i class="bi bi-check-circle"></i></span>';
+                    lastStatus = '<i class="bi bi-check-circle text-success ms-2" role="img" aria-label="Last run succeeded" title="' +
+                        escapeHtml(s.last_message || 'Last run succeeded') + '"></i>';
                 } else if (s.last_status === 'error') {
-                    statusBadge = ' <span class="badge bg-danger-subtle text-danger border" title="' +
-                        escapeHtml(s.last_message || '') + '"><i class="bi bi-x-circle"></i></span>';
+                    lastStatus = '<i class="bi bi-x-circle text-danger ms-2" role="img" aria-label="Last run failed" title="' +
+                        escapeHtml(s.last_message || 'Last run failed') + '"></i>';
                 }
 
                 const lastRun = s.last_run ? formatRelativeTime(s.last_run) : '<span class="text-muted">—</span>';
@@ -419,16 +366,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 const dataAttrs = 'data-index="' + index + '" ';
 
                 html += '<tr>' +
-                    '<td class="ps-3 fw-semibold text-nowrap">' +
+                    '<td class="fw-semibold text-nowrap">' +
                         '<i class="bi bi-box me-1 text-primary"></i>' + escapeHtml(domainName) +
                     '</td>' +
                     '<td>' + spec.badge(s) + '</td>' +
                     '<td class="small">' + spec.details(s) + '</td>' +
-                    '<td class="small text-muted text-nowrap">' + formatFrequency(s.interval_minutes) + '</td>' +
-                    '<td class="text-center text-nowrap">' + enabledBadge + statusBadge + '</td>' +
-                    '<td class="small text-muted text-nowrap">' + lastRun + '</td>' +
-                    '<td class="small text-muted text-nowrap">' + nextRun + '</td>' +
-                    '<td class="text-end pe-3 text-nowrap">' +
+                    '<td class="text-muted text-nowrap" data-sort="' + (Number(s.interval_minutes) || 0) + '">' +
+                        formatFrequency(s.interval_minutes) + '</td>' +
+                    '<td class="text-nowrap">' + enabledStatus + lastStatus + '</td>' +
+                    '<td class="text-muted text-nowrap" data-sort="' + escapeHtml(s.last_run || '') + '">' + lastRun + '</td>' +
+                    '<td class="text-muted text-nowrap" data-sort="' + escapeHtml(s.next_run || '') + '">' + nextRun + '</td>' +
+                    '<td class="text-end text-nowrap">' +
                         '<div class="btn-group btn-group-sm" role="group">' +
                             '<button type="button" class="btn btn-sm btn-outline-success border-0 schedule-runnow-btn" ' +
                                 dataAttrs + 'title="Run now (one-shot, recurring schedule untouched)">' +
@@ -476,7 +424,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function openEditModal(s) {
-        const taskType = s.task_type || 'build';
+        const taskType = s.task_type || 'serve_refresh';
         const domainName = s.domain_name || '';
         const targetKey = s.target_key || '';
         const config = s.config || {};
@@ -495,7 +443,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const ruleSel = document.getElementById('scheduleCohortRule');
         resetOutputs();
-        resetReasoningFields();
         if (taskType === 'cohort') {
             ruleSel.innerHTML = '<option value="' + escapeHtml(targetKey) + '" selected>' +
                 escapeHtml(targetKey) + '</option>';
@@ -518,41 +465,8 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('scheduleIntervalUnit').value = uv.unit;
 
         document.getElementById('scheduleEnabled').checked = !!s.enabled;
-        loadVersionsForDomain(domainName, s.version || 'latest');
         applyTypeVisibility();
         new bootstrap.Modal(document.getElementById('scheduleModal')).show();
-    }
-
-    function resetVersionSelect(selectedValue) {
-        var vSelect = document.getElementById('scheduleVersion');
-        if (!vSelect) return;
-        vSelect.innerHTML = '<option value="latest">Latest</option>';
-        if (selectedValue && selectedValue !== 'latest') {
-            vSelect.value = selectedValue;
-        }
-    }
-
-    async function loadVersionsForDomain(domainName, selectedValue) {
-        var vSelect = document.getElementById('scheduleVersion');
-        if (!vSelect) return;
-        vSelect.innerHTML = '<option value="latest">Loading...</option>';
-        try {
-            var resp = await fetch('/domain/list-versions?domain_name=' + encodeURIComponent(domainName),
-                { credentials: 'same-origin' });
-            var data = await resp.json();
-            vSelect.innerHTML = '<option value="latest">Latest</option>';
-            if (data.success && data.versions) {
-                data.versions.forEach(function (v) {
-                    var opt = document.createElement('option');
-                    opt.value = v;
-                    opt.textContent = 'v' + v;
-                    vSelect.appendChild(opt);
-                });
-            }
-            if (selectedValue) vSelect.value = selectedValue;
-        } catch (e) {
-            vSelect.innerHTML = '<option value="latest">Latest</option>';
-        }
     }
 
     async function loadRulesForDomain(domainName, selectedValue) {
@@ -595,23 +509,34 @@ document.addEventListener('DOMContentLoaded', function () {
 
     async function loadDomainsForModal() {
         const select = document.getElementById('scheduleDomain');
-        select.innerHTML = '<option value="">Loading domains...</option>';
+        select.innerHTML = '<option value="">Loading contexts...</option>';
         try {
             const resp = await fetch('/settings/registry/domains', { credentials: 'same-origin' });
             const data = await resp.json();
-            select.innerHTML = '<option value="">Select a domain</option>';
-            const schedRows = data.domains || data.projects || [];
-            if (data.success && schedRows.length) {
-                schedRows.forEach(p => {
-                    const opt = document.createElement('option');
-                    opt.value = p.name;
-                    opt.textContent = p.name;
-                    select.appendChild(opt);
-                });
+            select.innerHTML = '<option value="">Select a published context</option>';
+            const contexts = (data.success && Array.isArray(data.domains)) ? data.domains : [];
+            contexts.forEach(p => {
+                const live = publishedVersion(p);
+                if (!live) return;
+                const opt = document.createElement('option');
+                opt.value = p.name;
+                opt.textContent = p.name + ' (v' + live + ')';
+                select.appendChild(opt);
+            });
+            if (select.options.length === 1) {
+                select.innerHTML = '<option value="">No published contexts</option>';
             }
         } catch (e) {
-            select.innerHTML = '<option value="">Error loading domains</option>';
+            select.innerHTML = '<option value="">Error loading contexts</option>';
         }
+    }
+
+    // The number of a context's PUBLISHED version, or '' when it has none.
+    function publishedVersion(context) {
+        const live = (context.versions || []).find(
+            v => String(v.status || '').toUpperCase() === 'PUBLISHED'
+        );
+        return live ? String(live.version) : '';
     }
 
     async function saveSchedule() {
@@ -624,7 +549,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const intervalMinutes = unitValueToMinutes();
 
         if (!domainName) {
-            showNotification('Please select a domain', 'warning');
+            showNotification('Please select a context', 'warning');
             return;
         }
         if (needsTarget(taskType) && !targetKey) {
@@ -658,7 +583,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     target_key: targetKey,
                     interval_minutes: intervalMinutes,
                     enabled: document.getElementById('scheduleEnabled').checked,
-                    version: (document.getElementById('scheduleVersion') || {}).value || 'latest',
                     config: config,
                 }),
             });
@@ -699,7 +623,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         try {
             const resp = await fetch(
-                scheduleUrl(s.task_type || 'build', s.domain_name || '', 'run-now', s.target_key),
+                scheduleUrl(s.task_type || 'serve_refresh', s.domain_name || '', 'run-now', s.target_key),
                 { method: 'POST', credentials: 'same-origin' }
             );
             const data = await resp.json().catch(() => ({}));
@@ -723,7 +647,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     async function deleteSchedule(s) {
-        const taskType = s.task_type || 'build';
+        const taskType = s.task_type || 'serve_refresh';
         const confirmed = await showConfirmDialog({
             title: 'Remove Schedule',
             message: 'Remove the scheduled ' + typeOf(taskType).label +
@@ -752,7 +676,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     async function openHistoryModal(s) {
-        const taskType = s.task_type || 'build';
+        const taskType = s.task_type || 'serve_refresh';
         const spec = typeOf(taskType);
         const extraColumns = spec.historyColumns || [];
 
@@ -804,25 +728,35 @@ document.addEventListener('DOMContentLoaded', function () {
                     avgDuration + 's avg</span>' +
                 '</div>';
 
-            html += '<div class="schedule-history-table-wrapper">' +
-                '<table class="table table-sm table-hover align-middle mb-0 schedule-history-table">' +
+            html += '<div class="ob-filter-bar px-3 pt-2" role="search" aria-label="Filter runs">' +
+                '<div class="ob-filter-search">' +
+                    '<i class="bi bi-search" aria-hidden="true"></i>' +
+                    '<input type="search" class="form-control form-control-sm" id="scheduleHistorySearch"' +
+                    ' placeholder="Filter runs" aria-label="Filter runs by status or message"' +
+                    ' data-ob-filter="#scheduleHistoryTable" data-ob-count="#scheduleHistoryCount" data-ob-noun="run">' +
+                '</div>' +
+                '<span class="ob-runs-count ms-auto" id="scheduleHistoryCount" aria-live="polite"></span>' +
+            '</div>';
+            html += '<div class="schedule-history-table-wrapper" id="scheduleHistoryTable">' +
+                '<table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky schedule-history-table" data-ob-sortable>' +
                 '<thead><tr>' +
-                    '<th class="ps-3">Time</th>' +
-                    '<th class="text-center">Status</th>' +
+                    '<th>Time</th>' +
+                    '<th>Status</th>' +
                     '<th class="text-end">Duration</th>' +
                     '<th class="text-end">Count</th>' +
                     extraColumns.map(c => '<th class="text-end">' + escapeHtml(c.header) + '</th>').join('') +
-                    '<th class="ps-3">Message</th>' +
+                    '<th>Message</th>' +
                 '</tr></thead><tbody>';
 
             history.forEach(h => {
-                let statusBadge;
+                let runStatus;
                 if (h.status === 'success') {
-                    statusBadge = '<span class="badge bg-success-subtle text-success border"><i class="bi bi-check-circle me-1"></i>OK</span>';
+                    runStatus = '<span class="ob-run-status is-success"><i class="bi bi-check-circle-fill" aria-hidden="true"></i>OK</span>';
                 } else if (h.status === 'error') {
-                    statusBadge = '<span class="badge bg-danger-subtle text-danger border"><i class="bi bi-x-circle me-1"></i>Error</span>';
+                    runStatus = '<span class="ob-run-status is-failed"><i class="bi bi-x-circle-fill" aria-hidden="true"></i>Error</span>';
                 } else {
-                    statusBadge = '<span class="badge bg-secondary-subtle text-secondary border">' + escapeHtml(h.status || '--') + '</span>';
+                    runStatus = '<span class="ob-run-status is-pending"><i class="bi bi-dash-circle" aria-hidden="true"></i>' +
+                        escapeHtml(h.status || '--') + '</span>';
                 }
 
                 const timeStr = h.timestamp ? formatAbsoluteTime(h.timestamp) : '--';
@@ -831,16 +765,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 const msgStr = h.message || '';
 
                 html += '<tr>' +
-                    '<td class="ps-3 small text-nowrap">' + timeStr + '</td>' +
-                    '<td class="text-center">' + statusBadge + '</td>' +
-                    '<td class="text-end small font-monospace">' + durationStr + '</td>' +
-                    '<td class="text-end small font-monospace">' + countStr + '</td>' +
+                    '<td data-sort="' + escapeHtml(h.timestamp || '') + '">' + timeStr + '</td>' +
+                    '<td>' + runStatus + '</td>' +
+                    '<td class="text-end font-monospace" data-sort="' + (h.duration_s != null ? h.duration_s : '') + '">' +
+                        durationStr + '</td>' +
+                    '<td class="text-end font-monospace">' + countStr + '</td>' +
                     extraColumns.map(c => {
                         const v = c.value(h);
-                        return '<td class="text-end small font-monospace">' +
+                        return '<td class="text-end font-monospace">' +
                             (v != null ? Number(v).toLocaleString() : '--') + '</td>';
                     }).join('') +
-                    '<td class="small text-muted schedule-history-msg" title="' + escapeHtml(msgStr) + '">' +
+                    '<td class="text-muted schedule-history-msg" title="' + escapeHtml(msgStr) + '">' +
                         escapeHtml(msgStr.length > 80 ? msgStr.substring(0, 80) + '...' : msgStr) + '</td>' +
                 '</tr>';
             });
@@ -855,16 +790,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function formatAbsoluteTime(isoStr) {
-        try {
-            const d = new Date(isoStr);
-            const pad = n => String(n).padStart(2, '0');
-            const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
-            return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
-                   pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) +
-                   ' (' + tz + ')';
-        } catch {
-            return isoStr;
-        }
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
+        return formatDateTime(isoStr) + ' (' + tz + ')';
     }
 
     function formatRelativeTime(isoStr) {

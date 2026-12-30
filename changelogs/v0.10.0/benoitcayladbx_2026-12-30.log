@@ -1,0 +1,231 @@
+## Release notes: final validation results and late changes
+
+Context: The v0.10.0 release notes predated the December 29 validation, the
+parent-link fix and the "What's new in 0.10" Help Center page. Two known
+problems found during validation were filed as issues #394 (leftover Delta
+tables after a context is deleted) and #395 (generated rules the engine rejects).
+
+Changes:
+1. releases/ReleaseNotes_V0.10.0.md — updated the release window and test
+   status, and added the parent-link fix and the Help Center page.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` → 14676 passed, 336 skipped,
+10 deselected, 0 failed.
+
+## Fix #394 (opt-in UC graph object cleanup & clear last_build on branch) and #395 (filter uncompilable SPARQL proposals)
+
+Context: Resolved two bugs identified during 0.10.0 validation:
+- #394: Deleting a context or version left Unity Catalog Delta graph objects
+  behind, and branching a new version carried over the previous version's
+  `last_build` timestamp.
+- #395: The business rules generator agent could propose SPARQL rules using
+  unsupported constructs (`NOW()`, computed `FILTER` expressions, or `FILTER`
+  inside `NOT EXISTS`) that `SparqlConstructCompiler` rejects on accept.
+
+Changes:
+1. `src/back/objects/domain/Domain.py` — cleared `last_build` in session info
+   and exported version payload inside `create_new_domain_version`.
+2. `src/back/objects/domain/settings/RegistryDomainSettings.py` — added
+   `list_domain_graph_objects_result`, `_drop_domain_graph_objects` (reusing
+   `GraphEngineSettings.graph_engine_drop_uc_object_result`), and opt-in
+   `delete_graph_objects: bool = False` on `delete_registry_domain_result` and
+   `delete_registry_version_result`.
+3. `src/api/routers/internal/settings.py`, `src/api/routers/internal/domain.py`
+   — added `GET /settings/registry/domains/{domain_name}/graph-objects` and
+   `delete_graph_objects` query parameter on context and version delete routes.
+4. `src/front/static/global/js/utils.js`, `src/front/static/registry/js/registry.js`,
+   `src/front/static/domain/js/domain-versions.js` — extended `showConfirmDialog`
+   to support multiple checkboxes; updated context and version delete dialogs to
+   state that UC graph objects are kept unless opted in and offer an opt-in
+   checkbox (off by default).
+5. `src/agents/agent_business_rules_generator/engine.py` — documented SPARQL
+   compiler constraints (no `NOW()`/computed `FILTER`, triple-pattern-only
+   `NOT EXISTS`, fixed-date example) in `SYSTEM_PROMPT` and added
+   `_drop_uncompilable_sparql_rules` to drop any proposal rejected by
+   `SparqlConstructCompiler` before returning proposals to the user.
+6. `.planning/agent-business-rules-generator/SPEC.md`,
+   `tests/eval/datasets/agent_business_rules_generator/regression.jsonl`,
+   `tests/eval/run_agent_business_rules_generator.py` — added AI feature
+   lifecycle spec, regression dataset, and offline eval harness for #395.
+7. `tests/units/registry/test_delete_graph_objects_and_branch_last_build.py`,
+   `tests/units/agents/test_agent_business_rules_generator.py` — added unit tests
+   for #394 and #395.
+
+Modified files:
+- src/back/objects/domain/Domain.py
+- src/back/objects/domain/settings/RegistryDomainSettings.py
+- src/api/routers/internal/settings.py
+- src/api/routers/internal/domain.py
+- src/front/static/global/js/utils.js
+- src/front/static/registry/js/registry.js
+- src/front/static/domain/js/domain-versions.js
+- src/agents/agent_business_rules_generator/engine.py
+- .planning/agent-business-rules-generator/SPEC.md
+- tests/eval/datasets/agent_business_rules_generator/regression.jsonl
+- tests/eval/run_agent_business_rules_generator.py
+- tests/units/registry/test_delete_graph_objects_and_branch_last_build.py
+- tests/units/agents/test_agent_business_rules_generator.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests:
+- `uv run --frozen python tests/eval/run_agent_business_rules_generator.py` → 4/4 (100.00%)
+- `uv run --frozen pytest -q -m "not scenario"` → see the follow-up section below.
+
+## Follow-up on #394 and #395: safe object matching, stale build state, real tests
+
+Context: The first #394 cleanup compared the wrong keys. It missed the
+context's own `triplestore_*` objects and selected the `graph_metrics_*` tables
+of every context. The tests mocked the naming helpers and did not detect it.
+A version that was never built could also still be reported as built.
+
+Changes:
+1. src/back/objects/domain/settings/RegistryDomainSettings.py — match the whole
+   `<folder>_<version>` key, so only the target context or version is selected.
+2. src/back/objects/domain/Domain.py — clear the session `last_build` and the
+   cached graph status when a version is branched.
+3. src/back/objects/digitaltwin/cache/TwinStoreCache.py — report no data when the
+   registry confirms that the version was never built; do not apply the
+   published version's scheduled build date to a draft.
+4. src/api/routers/digitaltwin.py — same never-built check in the external status.
+5. src/front/static/domain/js/domain-versions.js, src/front/static/registry/js/registry.js
+   — list the objects in both delete dialogs and clarify the text.
+6. tests/units/registry/test_delete_graph_objects_and_branch_last_build.py —
+   rewritten to use the real naming helpers and session.
+7. tests/units/front/test_domain_versions_cards.py,
+   tests/units/agents/test_agent_business_rules_generator.py — added tests for the
+   opt-in checkbox and for the SPARQL filter inside the agent run.
+
+Modified files:
+- src/back/objects/domain/settings/RegistryDomainSettings.py
+- src/back/objects/domain/Domain.py
+- src/back/objects/digitaltwin/cache/TwinStoreCache.py
+- src/api/routers/digitaltwin.py
+- src/front/static/domain/js/domain-versions.js
+- src/front/static/registry/js/registry.js
+- tests/units/registry/test_delete_graph_objects_and_branch_last_build.py
+- tests/units/front/test_domain_versions_cards.py
+- tests/units/agents/test_agent_business_rules_generator.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` → 14693 passed, 336 skipped,
+10 deselected, 0 failed. Offline check for #395: 4/4. No live LLM or MLflow
+evaluation was run, and no object was dropped in a real workspace.
+
+## Document target version branches in the contributor guide
+
+Context: The contributor guide did not state which branch a PR must target.
+Contributors need to know that fixes go to the next patch version branch
+(`x.yy.(zz+1)`) and features go to the next minor version branch (`x.(yy+1).0`),
+both derived from the version on `master`. The guide also still referred to
+`main`, while the repository default branch is `master`, and to `release/<version>`
+branches, while the existing version branches are named with the bare version
+(e.g. `0.10.0`, `0.8.3`).
+
+Changes:
+1. docs/contributing.md — §3 and §5: replaced `main` with `master` and pointed the
+   day-to-day loop at the target version branch.
+2. docs/contributing.md — §13: added a "Target branches" subsection with the fix
+   and feature rules (example: `master` at `0.12.4` → `0.12.5` and `0.13.0`);
+   version branch naming is the bare version.
+3. docs/contributing.md — §14: PR bar requires the target version branch as base;
+   `git rebase upstream/<target-version-branch>`; "pull the target version branch"
+   after merge.
+4. docs/contributing.md — §16: release flow works on the version branch cut from
+   `master` instead of `release/<version>`.
+
+Modified files:
+- docs/contributing.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` → 14693 passed, 336 skipped,
+10 deselected, 0 failed (docs-only change; no behaviour affected).
+
+## Fix flaky E2E click on the Visual map node (Order)
+
+Context: `TestVisualListSelectionSync::test_visual_click_selects_row_in_list`
+failed intermittently with `Cannot read properties of null (reading
+'dispatchEvent')`. The test waited for the `Order` map node in one Playwright
+call and dispatched the click in a second call; the map re-renders
+asynchronously in between, so the node was detached when the click ran. Same
+failure rate on the pre-change base commit f6d64a27 (base 2/5 passed, HEAD 3/5
+passed), so it is a test timing bug, not a product regression.
+
+Changes:
+1. tests/e2e/mapping/test_mapping_flows.py — merged the wait and the click into
+   one `wait_for_function` predicate: it finds the node, dispatches the click and
+   returns true only after the click, so the click fires exactly once in the same
+   in-page task.
+
+Modified files:
+- tests/e2e/mapping/test_mapping_flows.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: `ONTOBRICKS_E2E_PROFILE=DEFAULT uv run --frozen pytest tests/e2e/mapping/test_mapping_flows.py::TestVisualListSelectionSync::test_visual_click_selects_row_in_list` → 10 of 10 isolated runs passed; full `tests/e2e/mapping/test_mapping_flows.py` → 15 passed, 1 skipped (Auto-Map needs an LLM serving endpoint), 0 failed in 46.19s.
+
+## Finalise v0.10.0 release preparation
+
+Context: Completed the v0.10.0 release runbook (Steps 0–9): verified README,
+docs, Help Center sync, Sphinx build, CONTRIBUTORS.md, licenses/README.md,
+architecture/routine/live/E2E/scenario suites, and deployed app health.
+Dependabot #368 (`pyarrow>=26.0.1`, critical) could not be re-locked because
+`https://pypi.org/simple/` returned HTTP 503; #366 (`pillow`) has no patched
+version yet. Both are flagged in the release report.
+
+Changes:
+1. releases/ReleaseNotes_V0.10.0.md — updated the Test status line with the
+   December 30, 2026 validation counts (architecture, routine, Sphinx, Help
+   Center, live smoke, browser E2E, and deployed scenario campaign).
+2. releases/Roadmap_2026-12.md — bumped Last updated to 2026-12-30.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- releases/Roadmap_2026-12.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests:
+- `uv run --frozen pytest -q tests/units/architecture` → 11 passed, 0 failed
+- `uv run --frozen pytest -q -m "not scenario"` → 14693 passed, 336 skipped, 10 deselected, 0 failed
+- `bash ci/build_docs.sh` → 0 warnings, 0 errors
+- `tests/live_integration/` (app + MCP) → 17 passed, 0 failed
+- Deployed scenario campaign (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`) → 9 passed, 0 failed
+- `tests/e2e` (dev sandbox) → 317 passed, 1 skipped, 0 failed
+
+## Align UI terminology in update_to_0.10.0.md
+
+Context: Updated two legacy UI terms in `update_to_0.10.0.md` to match the final
+v0.10.0 naming (`Initialize` / `Publish & Serve` and `Ontology Evaluate`).
+
+Changes:
+1. update_to_0.10.0.md — replaced "Lakehouse-first Prepare & Serve-on-Publish"
+   with "Initialize and Publish & Serve", and "Ontology Evolve" with "Ontology
+   Evaluate" in the registry changes table.
+
+Modified files:
+- update_to_0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: docs-only wording update (routine suite already verified at 14693 passed, 0 failed).
+
+## Document the upgrade behaviour for existing contexts
+
+Context: `update_to_0.10.0.md` covered the registry schema but not what an
+existing context needs after the upgrade (re-initialization, serve refresh,
+rules, virtual entities). Added a section based on the v0.10.0 release notes
+and the serve-state code (`serve_state.py`).
+
+Changes:
+1. update_to_0.10.0.md — new section "Existing contexts after the upgrade" with
+   a per-state table: PUBLISHED (optional Refresh serve), DRAFT, virtual entities
+   (re-run Initialize), Decision Tables / Aggregate rules (recreate as IF-THEN or
+   SPARQL CONSTRUCT), Complex rules (re-save and run), case-only name duplicates,
+   and the opt-in hierarchy IRI scope (rebuild the graph).
+
+Modified files:
+- update_to_0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: docs-only change (routine suite already verified at 14693 passed, 0 failed).

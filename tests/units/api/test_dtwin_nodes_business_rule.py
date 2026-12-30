@@ -1,4 +1,4 @@
-"""Routes for triggering an entity business rule (SWRL) from the Explorer and MCP.
+"""Routes for triggering an entity business rule (IF-THEN) from the Explorer and MCP.
 
 Internal: ``/dtwin/nodes/business-rule/request`` mints a one-time token,
 ``/confirm`` consumes it and runs the rule once, ``/cancel`` discards it.
@@ -56,7 +56,7 @@ def domain():
     d = MagicMock()
     d.info = {"name": "Customer 360"}
     d.domain_folder = "customer-360"
-    d.swrl_rules = [_RULE]
+    d.if_then_rules = [_RULE]
     d.get_classes.return_value = _CLASSES
     return d
 
@@ -82,6 +82,7 @@ def test_request_mints_token_without_running(client, wired):
     assert pending["rule"] == "VipCustomer"
     assert pending["entity_label"] == "CUST001"
     assert pending["consequent"] == "VIP(?c)"
+    assert pending["simulation_id"] is None
     wired.assert_not_called()
 
 
@@ -97,10 +98,57 @@ def test_confirm_runs_once_then_rejects_reuse(client, wired):
     wired.assert_called_once()
     assert wired.call_args.kwargs["rule_name"] == "VipCustomer"
     assert wired.call_args.kwargs["entity_uri"] == _ENTITY
+    assert wired.call_args.kwargs.get("simulation_id") in (None, "")
 
     second = client.post("/dtwin/nodes/business-rule/confirm", json={"token": token})
     assert second.status_code == 400
     wired.assert_called_once()
+
+
+def test_request_treats_live_source_as_no_simulation(client, wired, monkeypatch):
+    class FakeSim:
+        def __init__(self, *a, **k):
+            pass
+
+        def sandbox_relation(self, sid):
+            raise AssertionError(f"must not look up live source {sid!r}")
+
+    monkeypatch.setattr("back.objects.intelligence.Simulation", FakeSim)
+    for sentinel in ("live", "live:inferred"):
+        resp = client.post(
+            "/dtwin/nodes/business-rule/request",
+            json={
+                "entity_uri": _ENTITY,
+                "rule": "VipCustomer",
+                "simulation_id": sentinel,
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["pending_business_rule"]["simulation_id"] is None
+
+
+def test_confirm_forwards_simulation_id(client, wired, monkeypatch):
+    class FakeSim:
+        def __init__(self, *a, **k):
+            pass
+
+        def sandbox_relation(self, sid):
+            assert sid == "sim1"
+            return "g__sim_sim1"
+
+    monkeypatch.setattr("back.objects.intelligence.Simulation", FakeSim)
+    token = client.post(
+        "/dtwin/nodes/business-rule/request",
+        json={
+            "entity_uri": _ENTITY,
+            "rule": "VipCustomer",
+            "simulation_id": "sim1",
+        },
+    ).json()["pending_business_rule"]["token"]
+
+    first = client.post("/dtwin/nodes/business-rule/confirm", json={"token": token})
+    assert first.status_code == 200
+    assert wired.call_args.kwargs["simulation_id"] == "sim1"
 
 
 def test_request_rejects_rule_not_on_class(client, wired):
@@ -211,21 +259,21 @@ async def test_public_route_runs_for_builder(monkeypatch, domain):
     assert run.call_args.kwargs["rule_name"] == "VipCustomer"
 
 
-def test_swrl_rename_and_delete_cascade_to_class_refs(client, monkeypatch):
+def test_if_then_rename_and_delete_cascade_to_class_refs(client, monkeypatch):
     from api.routers.internal import ontology as ont
 
     classes = [{"name": "Customer", "business_rules": [{"name": "VipCustomer"}]}]
     d = MagicMock()
-    d.swrl_rules = [dict(_RULE)]
+    d.if_then_rules = [dict(_RULE)]
     d.get_classes.return_value = classes
     d.diff_meta.return_value = {}
     monkeypatch.setattr(ont, "get_domain", lambda _sm: d)
 
     renamed = {**_RULE, "name": "VipClient"}
-    resp = client.post("/ontology/swrl/save", json={"rule": renamed, "index": 0})
+    resp = client.post("/ontology/if-then/save", json={"rule": renamed, "index": 0})
     assert resp.status_code == 200
     assert classes[0]["business_rules"] == [{"name": "VipClient"}]
 
-    resp = client.post("/ontology/swrl/delete", json={"index": 0})
+    resp = client.post("/ontology/if-then/delete", json={"index": 0})
     assert resp.status_code == 200
     assert classes[0]["business_rules"] == []

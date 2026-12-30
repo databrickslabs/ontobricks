@@ -1,6 +1,7 @@
 /**
- * Databricks triple-store build page — R2RML VIEW into a Delta TABLE, or into
- * a pass-through VIEW when the domain uses view-only materialization.
+ * Lakehouse "Prepare" page — R2RML VIEW exposed through a pass-through VIEW
+ * (the prepared graph is always virtual). A Delta copy and the search cache
+ * are created later, by the Serve step (Context Backend).
  */
 
 const DBX_BUILD_TASK_KEY = 'ontobricks_databricks_build_task';
@@ -20,8 +21,8 @@ const _dbxTimedBuildLog = TimedTaskLog.create({
     totalId: "dbxBuildLogTotal",
     badgeId: "dbxBuildLogBadge",
     exportButtonId: "dbxBuildLogExport",
-    title: "OntoBricks — Lakehouse Graph Build Log",
-    filenamePrefix: "lakehouse-graph-build",
+    title: "OntoBricks — Lakehouse Graph Initialize Log",
+    filenamePrefix: "lakehouse-graph-initialize",
 });
 
 function showDbxBuildLog() {
@@ -127,23 +128,41 @@ function applyTripleStoreBackendPanels() {
 
     if (lakePanel) lakePanel.classList.toggle('d-none', isDbx);
     if (dbxPanel) dbxPanel.classList.toggle('d-none', !isDbx);
+
+    const lakeActions = document.getElementById('sync-lakebase-actions');
+    const dbxActions = document.getElementById('sync-databricks-actions');
+    if (lakeActions) lakeActions.classList.toggle('d-none', isDbx);
+    if (dbxActions) {
+        dbxActions.classList.toggle('d-none', !isDbx);
+        dbxActions.classList.toggle('d-flex', isDbx);
+    }
 }
 
 function _updateDbxAdjacencyButton() {
-    const btn = document.getElementById('dbxAdjacencyRefreshBtn');
-    if (!btn) return;
     const backend = String(_tsxBackend() || 'lakebase').toLowerCase();
     const visible = backend === 'databricks';
-    if (backend !== 'databricks') {
-        btn.classList.add('d-none');
-        btn.disabled = true;
-        return;
-    }
-    btn.classList.toggle('d-none', !visible);
-    btn.disabled = !dbxBuildReady
+    const disabled = !visible
+        || !dbxBuildReady
         || !dbxGraphHasData
         || dbxBuildRunning
         || dbxAdjacencyRefreshRunning;
+    const btn = document.getElementById('dbxAdjacencyRefreshBtn');
+    if (btn) {
+        if (!visible) {
+            btn.classList.add('d-none');
+            btn.disabled = true;
+        } else {
+            btn.classList.toggle('d-none', !visible);
+            btn.disabled = disabled;
+        }
+    }
+    // Header kebab item (Lakehouse): mirror disable state; parent group is
+    // already backend-gated so the item stays visible.
+    document.querySelectorAll('.js-dbx-adjacency-refresh').forEach((item) => {
+        if (item.id === 'dbxAdjacencyRefreshBtn') return;
+        item.disabled = disabled;
+        item.classList.toggle('disabled', disabled);
+    });
 }
 
 /**
@@ -157,7 +176,7 @@ function _updateDbxAdjacencyButton() {
 function _applyDbxStorageKind(isViewMode) {
     const label = document.getElementById('dbxBuildDataTableLabel');
     if (label) {
-        label.textContent = isViewMode ? 'Target view' : 'Target Delta table';
+        label.textContent = isViewMode ? 'Target view' : 'Served Delta table';
     }
 
     const badge = document.getElementById('dbxBuildStorageBadge');
@@ -172,27 +191,28 @@ function _applyDbxStorageKind(isViewMode) {
             ? '<i class="bi bi-eye me-1"></i>VIEW · no data copy'
             : '<i class="bi bi-table me-1"></i>TABLE · materialized copy';
         badge.title = isViewMode
-            ? 'Views only: ..._data is a SELECT over the gateway view, so it '
+            ? 'Virtual Graph (no copy): ..._data is a SELECT over the gateway view, so it '
               + 'always reflects the current source data.'
-            : 'Materialized: ..._data is a Delta copy of the gateway view, '
-              + 'refreshed only by a build.';
+            : 'Served as a Delta table: ..._data is a Delta copy of the gateway view '
+              + 'made by Serve; Initialize turns it back into a virtual view.';
     }
 
     const note = document.getElementById('dbxBuildStorageNote');
     if (note) {
         note.textContent = isViewMode
-            ? 'Views only — Build refreshes the gateway definition; no triples '
-              + 'are copied. Inferred triples keep their own Delta table.'
-            : 'Materialized — Build copies the gateway output into this Delta '
-              + 'table, so it is a point-in-time snapshot of the source.';
+            ? 'Virtual graph — Initialize refreshes the gateway definition; no triples are copied. '
+              + 'A Delta copy, if requested, is made when the version is served (Context Backend). '
+              + 'Inferred triples keep their own Delta table.'
+            : 'Served as a Delta table — a point-in-time copy of the source made by Serve. '
+              + 'Run Initialize to go back to a virtual view.';
         note.classList.remove('d-none');
     }
 
     const subtitle = document.getElementById('dbxBuildSubtitle');
     if (subtitle) {
         subtitle.textContent = isViewMode
-            ? 'Expose mapped triples through a governed Unity Catalog view — no data copy'
-            : 'Materialize mapped triples into a governed Delta table in Unity Catalog';
+            ? 'Initialize the virtual graph: mapped triples exposed through a governed Unity Catalog view — no data copy'
+            : 'Served graph: mapped triples copied into a governed Delta table in Unity Catalog';
     }
 }
 
@@ -226,13 +246,64 @@ async function loadDatabricksBuildInfo() {
         _applyDbxStorageKind(isViewMode);
 
         const r = data.readiness || {};
+        const ch = data.changes || {};
+        const rebuildWarning = document.getElementById('dbxBuildRebuildWarning');
+        if (rebuildWarning) {
+            const showWarning = !!(ch.needs_rebuild || r.ontology_changed || r.assignment_changed);
+            rebuildWarning.classList.toggle('d-none', !showWarning);
+            rebuildWarning.classList.toggle('d-flex', showWarning);
+        }
         dbxBuildReady = !!r.mapping_valid;
         const readinessCard = document.getElementById('dbxBuildReadinessCard');
         if (readinessCard) {
+            const canOfferAutoMap = !(window.OB && typeof window.OB.canEditOntology === 'function'
+                && !window.OB.canEditOntology());
+            const mappingBadge = dbxBuildReady
+                ? '<span class="badge bg-success bg-opacity-10 text-success border border-success">'
+                    + '<i class="bi bi-check-circle-fill me-1"></i>Ready</span>'
+                : '<span class="badge bg-danger text-white border border-danger">'
+                    + '<i class="bi bi-x-circle-fill me-1"></i>Not ready</span>';
+            const autoMapBtn = (!dbxBuildReady && canOfferAutoMap)
+                ? '<button type="button"'
+                    + ' class="btn btn-sm btn-outline-primary py-0 px-2"'
+                    + ' id="dbxBuildAutoMapBtn" data-automap-run'
+                    + ' onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.runFromPage();"'
+                    + ' title="Run Auto-Map to generate the SQL mappings">'
+                    + '<i class="bi bi-lightning-charge me-1"></i>Auto-Map</button>'
+                : '';
+            const diagBtn = !dbxBuildReady
+                ? '<button type="button"'
+                    + ' class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1"'
+                    + ' id="dbxBuildMappingDiagBtn"'
+                    + ' onclick="if (typeof MappingDiagnostics !== \'undefined\') MappingDiagnostics.open();"'
+                    + ' title="Open Mapping Diagnostics">'
+                    + '<i class="bi bi-shield-check me-1"></i>Diagnostics</button>'
+                : '';
+            const notReadyAlert = dbxBuildReady ? ''
+                : '<div class="alert alert-warning small mb-0 mt-2">'
+                    + '<div class="d-flex align-items-start gap-2">'
+                    + '<i class="bi bi-exclamation-triangle mt-1 flex-shrink-0"></i>'
+                    + '<div><strong>Mapping must be ready before you can initialize the graph.</strong>'
+                    + '<ol class="mb-0 ps-3 mt-1">'
+                    + '<li>Run <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" data-automap-run onclick="if (typeof AutoAssignModule !== \'undefined\') AutoAssignModule.runFromPage();">Auto-Map</button> (or map manually in the'
+                    + ' <a href="/dtwin/?section=sync&amp;tab=visual">Mapping</a> tab)'
+                    + ' so Mapping shows Ready.</li>'
+                    + '<li>View <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" onclick="if (typeof MappingDiagnostics !== \'undefined\') MappingDiagnostics.open();">Diagnostics</button> to inspect mapping issues or schema drift.</li>'
+                    + '<li>Click <strong>Initialize</strong> to expose the graph.</li>'
+                    + '</ol></div></div></div>';
             readinessCard.innerHTML =
-                '<h6 class="fw-semibold mb-2"><i class="bi bi-clipboard-check me-1"></i>Readiness</h6>' +
-                '<div class="small">Mapping: ' + (r.mapping_valid ? '<span class="text-success">Ready</span>' : '<span class="text-warning">Not ready</span>') +
-                '</div>';
+                '<h6 class="fw-semibold mb-2"><i class="bi bi-clipboard-check me-1"></i>Readiness Status</h6>'
+                + '<div class="d-flex align-items-center gap-2 flex-wrap">'
+                + '<span class="text-muted small"><i class="bi bi-diagram-2 me-1"></i>Mapping</span>'
+                + mappingBadge
+                + autoMapBtn
+                + diagBtn
+                + '</div>'
+                + '<div class="mapping-prereq-lines mt-1" data-mapping-prereq></div>'
+                + notReadyAlert;
+            if (typeof renderMappingPrereqLines === 'function') renderMappingPrereqLines();
+            // A one-click Auto-Map may still be running: keep its triggers busy.
+            if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.syncPageTriggers();
         }
 
         const ts = data.triplestore_status || {};
@@ -243,18 +314,28 @@ async function loadDatabricksBuildInfo() {
         const countUnavailable = ts.count_kind === 'exists_only';
         const statusCard = document.getElementById('dbxBuildStatusCard');
         if (statusCard) {
-            const exists = ts.exists ? 'Yes' : 'No';
             const icon = isViewMode ? 'bi-eye' : 'bi-table';
             const title = isViewMode ? 'View status' : 'Delta table status';
-            const triples = countUnavailable
-                ? '<span class="text-warning">count not available — refresh the search cache</span>'
-                : '<strong>' + count + '</strong>';
+            let statusBadge;
+            if (ts.exists) {
+                statusBadge =
+                    '<span class="badge bg-success bg-opacity-10 text-success border border-success">'
+                    + '<i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>Initialized</span>';
+            } else if (ts.has_data === null) {
+                statusBadge =
+                    '<span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">'
+                    + '<i class="bi bi-question-circle me-1" aria-hidden="true"></i>Status unavailable</span>';
+            } else {
+                statusBadge =
+                    '<span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">'
+                    + '<i class="bi bi-dash-circle me-1" aria-hidden="true"></i>Not initialized</span>';
+            }
             statusCard.innerHTML =
                 '<h6 class="fw-semibold mb-2"><i class="bi ' + icon + ' me-1"></i>' + title + '</h6>' +
-                '<div class="small">Exists: ' + exists + ' · Triples: ' + triples + '</div>' +
-                (isViewMode
-                    ? '<div class="small text-muted mt-1">No triples are copied — the count is read from the search cache.</div>'
-                    : '');
+                '<div class="d-flex align-items-center gap-2 flex-wrap">' +
+                '<span class="text-muted small"><i class="bi bi-database me-1" aria-hidden="true"></i>Graph</span>' +
+                statusBadge +
+                '</div>';
         }
 
         const btn = document.getElementById('dbxBuildStartBtn');
@@ -305,7 +386,7 @@ async function startDatabricksBuild() {
         });
         const data = await resp.json();
         if (!resp.ok || !data.success || !data.task_id) {
-            throw new Error(_apiErrorMessage(data, 'Build could not start'));
+            throw new Error(_apiErrorMessage(data, 'Initialize could not start'));
         }
         sessionStorage.setItem(DBX_BUILD_TASK_KEY, data.task_id);
         pollDatabricksBuildTask(data.task_id);
@@ -315,7 +396,7 @@ async function startDatabricksBuild() {
         _updateDbxAdjacencyButton();
         const msg = e.message || String(e);
         _showDbxBuildResult('error', '<strong>Build could not start.</strong> ' + _dbxEscape(msg));
-        _dbxNotify('Build failed to start: ' + msg, 'error');
+        _dbxNotify('Initialize failed to start: ' + msg, 'error');
     }
 }
 
@@ -323,9 +404,8 @@ async function startDatabricksAdjacencyRefresh() {
     if (!dbxBuildReady || dbxBuildRunning || dbxAdjacencyRefreshRunning || !dbxGraphHasData) {
         return;
     }
-    const btn = document.getElementById('dbxAdjacencyRefreshBtn');
-    if (btn) btn.disabled = true;
     dbxAdjacencyRefreshRunning = true;
+    _updateDbxAdjacencyButton();
     _hideDbxBuildResult();
     _resetDbxProgressBar();
 
@@ -437,30 +517,39 @@ function _finishDbxBuild(task) {
         const err = task.error || task.message || 'Unknown error';
         _showDbxBuildResult(
             'error',
-            '<strong>Build failed.</strong><div class="mt-1">' + _dbxEscape(err) + '</div>'
+            '<strong>Initialize failed.</strong><div class="mt-1">' + _dbxEscape(err) + '</div>'
         );
-        _dbxNotify('Delta build failed: ' + err, 'error');
+        _dbxNotify('Initialize failed: ' + err, 'error');
         return;
     }
 
     if (task.status === 'cancelled') {
         _showDbxBuildResult('warning', '<strong>Build cancelled.</strong>');
-        _dbxNotify('Build cancelled', 'warning');
+        _dbxNotify('Initialize cancelled', 'warning');
         return;
     }
 
+    // The shared graph status (query-sync.js) gates every KG sub-page. Re-probe
+    // it so Explorer / Query unlock without a page reload.
+    if (typeof checkTripleStoreStatus === 'function') checkTripleStoreStatus(true);
+    const rebuildWarning = document.getElementById('dbxBuildRebuildWarning');
+    if (rebuildWarning) {
+        rebuildWarning.classList.add('d-none');
+        rebuildWarning.classList.remove('d-flex');
+    }
+
     const triples = task.result && task.result.triple_count;
-    const msg = task.message || 'Build completed';
+    const msg = task.message || 'Initialize completed';
     if (triples === 0) {
         _showDbxBuildResult(
             'warning',
-            '<strong>Build finished with warnings.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
+            '<strong>Initialize finished with warnings.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
         );
         _dbxNotify(msg, 'warning');
     } else {
         _showDbxBuildResult(
             'success',
-            '<strong>Build succeeded.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
+            '<strong>Initialize succeeded.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
         );
         _dbxNotify(msg, 'success');
     }
@@ -507,9 +596,9 @@ function pollDatabricksBuildTask(taskId) {
             const msg = e.message || String(e);
             _showDbxBuildResult(
                 'error',
-                '<strong>Could not monitor build.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
+                '<strong>Could not monitor the run.</strong><div class="mt-1">' + _dbxEscape(msg) + '</div>'
             );
-            _dbxNotify('Build monitoring failed: ' + msg, 'error');
+            _dbxNotify('Initialize monitoring failed: ' + msg, 'error');
             console.warn('[DatabricksBuild] poll error', e);
         }
     }
@@ -548,7 +637,13 @@ document.addEventListener('DOMContentLoaded', async function () {
     document.getElementById('dbxBuildRefreshBtn')?.addEventListener('click', loadDatabricksBuildInfo);
     document.getElementById('dbxBuildLoadRetry')?.addEventListener('click', loadDatabricksBuildInfo);
     document.getElementById('dbxBuildStartBtn')?.addEventListener('click', startDatabricksBuild);
-    document.getElementById('dbxAdjacencyRefreshBtn')?.addEventListener('click', startDatabricksAdjacencyRefresh);
+    document.getElementById('dbxAdjacencyRefreshBtn')?.addEventListener(
+        'click', startDatabricksAdjacencyRefresh
+    );
+    document.querySelectorAll('.js-dbx-adjacency-refresh').forEach((el) => {
+        if (el.id === 'dbxAdjacencyRefreshBtn') return;
+        el.addEventListener('click', startDatabricksAdjacencyRefresh);
+    });
     document.getElementById('dbxBuildLogHide')?.addEventListener('click', hideDbxBuildLog);
     document.getElementById('dbxBuildLogExport')?.addEventListener('click', exportDbxBuildLog);
 

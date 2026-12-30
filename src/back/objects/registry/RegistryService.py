@@ -33,11 +33,10 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from back.core.errors import InfrastructureError
 from back.core.logging import get_logger
-from back.core.mcp_tools import coerce_mcp_policy
 from back.core.databricks import VolumeFileService
 from back.objects.registry.registry_cache import (
     get_cached_registry_details,
@@ -48,6 +47,12 @@ from back.objects.registry.registry_cache import (
     set_cached_published_domain,
     invalidate_registry_cache,
 )
+from back.objects.registry.ontology_links import (
+    extract_domain_links,
+    restrict_to_published,
+)
+from back.objects.registry.PublishExclusivity import PublishExclusivity
+from back.objects.registry.mcp_domains import list_mcp_domain_entries
 from back.objects.registry.RegistryCfg import RegistryCfg
 
 logger = get_logger(__name__)
@@ -352,7 +357,7 @@ class RegistryService:
             ok, details, msg = await run_blocking(self.list_domain_details)
             if not ok:
                 logger.warning(
-                    "Could not list registry domains for URI resolution: %s",
+                    "Could not list registry contexts for URI resolution: %s",
                     msg,
                 )
                 return None
@@ -374,14 +379,14 @@ class RegistryService:
 
             if best_match.strip().lower() in (current_name, current_folder_l):
                 logger.debug(
-                    "URI %s belongs to the current domain; no switch needed",
+                    "URI %s belongs to the current context; no switch needed",
                     entity_uri,
                 )
                 return None
 
             if current_base and entity_uri.startswith(current_base):
                 logger.debug(
-                    "URI %s matches current domain base URI; no switch needed",
+                    "URI %s matches current context base URI; no switch needed",
                     entity_uri,
                 )
                 return None
@@ -398,78 +403,31 @@ class RegistryService:
         """Return the ontology dict from the latest version in a domain document."""
         versions = doc.get("versions")
         if versions:
-            latest_key = sorted(versions.keys(), reverse=True)
-            if latest_key:
-                return versions[latest_key[0]].get("ontology", {})
+            latest = max(versions, key=RegistryService._version_sort_key)
+            return versions[latest].get("ontology", {})
         return doc.get("ontology", {})
 
     def list_mcp_domains(
-        self, require_ontology: bool = False
+        self, require_ontology: bool = False, published_only: bool = False
     ) -> Tuple[bool, List[Dict[str, Any]], str]:
-        """List domains that have an MCP-enabled version.
+        """List domains that have at least one registry version.
 
-        Returns ``(ok, domains, message)`` where each domain includes its name,
-        description, MCP policy, configured graph backend, and graph
-        availability. When *require_ontology* is ``True`` only domains whose
-        MCP version has a non-empty ``classes`` list are included.
+        Returns ``(ok, domains, message)``; each domain carries its name,
+        description, MCP policy, graph backend, graph availability and
+        ``published_version``. *published_only* keeps the PUBLISHED contexts
+        only (the MCP surface); *require_ontology* keeps those whose served
+        version declares a class. See :mod:`back.objects.registry.mcp_domains`.
         """
-        # Fast path: the cached two-query metadata listing already carries
-        # per-version ``status`` + description, so a domain's PUBLISHED
-        # membership can be decided without the O(domains × versions)
-        # full-document scan the previous implementation performed.
         ok, details, msg = self.list_domain_details_cached()
         if not ok:
             return False, [], msg
-
-        result: List[Dict[str, Any]] = []
-        for d in details:
-            name = d.get("name", "")
-            published = [
-                v
-                for v in d.get("versions", [])
-                if (v.get("status") or "").upper() == "PUBLISHED"
-            ]
-            if not published:
-                continue
-            # ``has_graph`` reflects the numeric-latest PUBLISHED version (the
-            # one the external API/MCP serves): True once it has been built at
-            # least once. An ontology-only domain publishes with no build, so
-            # this stays False and the MCP surface falls back to the ontology
-            # tool alone.
-            latest_published = max(
-                published, key=RegistryService._version_sort_key
-            )
-            from back.core.graphdb.GraphDBFactory import normalize_graph_backend
-
-            graph_backend = normalize_graph_backend(
-                latest_published.get("graph_backend")
-            )
-            has_graph = bool(latest_published.get("last_build"))
-            if require_ontology:
-                # Metadata only carries the latest version's ontology, so
-                # confirm the PUBLISHED version has classes with one targeted
-                # read (still far cheaper than scanning every version).
-                try:
-                    mcp_ver, mcp_data = self.find_published_version(name)
-                    if not mcp_ver:
-                        continue
-                    ver_data = mcp_data.get("versions", {}).get(mcp_ver, {})
-                    ont = ver_data.get("ontology", mcp_data.get("ontology", {}))
-                    if not ont.get("classes"):
-                        continue
-                except Exception:
-                    logger.debug("Could not inspect ontology for domain %s", name)
-                    continue
-            result.append(
-                {
-                    "name": name,
-                    "description": d.get("description", ""),
-                    "mcp_policy": coerce_mcp_policy(d.get("mcp_policy")),
-                    "graph_backend": graph_backend,
-                    "has_graph": has_graph,
-                }
-            )
-        return True, result, ""
+        entries = list_mcp_domain_entries(
+            self,
+            details,
+            published_only=published_only,
+            require_ontology=require_ontology,
+        )
+        return True, entries, ""
 
     def delete_domain(self, folder: str) -> List[str]:
         """Delete a domain (rows + binary directory) and return any errors."""
@@ -549,7 +507,7 @@ class RegistryService:
         ok, versions, _ = self.list_versions(folder)
         if not ok:
             return []
-        versions.sort(key=lambda v: [int(x) for x in v.split(".")], reverse=reverse)
+        versions.sort(key=self._version_sort_key, reverse=reverse)
         return versions
 
     def get_latest_version(self, folder: str) -> Optional[str]:
@@ -557,9 +515,9 @@ class RegistryService:
         vs = self.list_versions_sorted(folder)
         return vs[0] if vs else None
 
-    def read_version(self, folder: str, version: str) -> Tuple[bool, dict, str]:
+    def read_version(self, folder: str, version: str, include_simulations: bool = True) -> Tuple[bool, dict, str]:
         """Read and parse a version document from Lakebase."""
-        return self._store.read_version(folder, version)
+        return self._store.read_version(folder, version, include_simulations=include_simulations)
 
     @staticmethod
     def version_document_has_ontology(
@@ -784,7 +742,7 @@ class RegistryService:
         """
         latest = self.get_latest_version(folder)
         if not latest:
-            return False, {}, "", f'No versions found for domain "{folder}"'
+            return False, {}, "", f'No versions found for context "{folder}"'
         ok, data, msg = self.read_version(folder, latest)
         if not ok:
             return False, {}, latest, msg
@@ -794,8 +752,8 @@ class RegistryService:
         """Find the numeric-latest ``PUBLISHED`` version for *folder*.
 
         The API/MCP surface serves the highest-numbered version whose
-        lifecycle ``status`` is ``PUBLISHED``. Multiple PUBLISHED versions
-        may coexist; this returns the most recent one.
+        lifecycle ``status`` is ``PUBLISHED`` (at most one per context, see
+        :class:`PublishExclusivity`; legacy data holding several: latest wins).
 
         Returns ``(version_str, data_dict)`` or ``(None, {})`` when no
         version is PUBLISHED.
@@ -820,8 +778,8 @@ class RegistryService:
         """Load the numeric-latest PUBLISHED version for *folder*.
 
         Unlike :meth:`load_latest_domain_data` there is **no fallback** to
-        a non-PUBLISHED version — the API/MCP surface only serves data for
-        PUBLISHED versions.
+        a non-PUBLISHED version. The API/MCP default path uses
+        :meth:`load_latest_domain_data` instead.
 
         Returns ``(ok, data_dict, version_str, error_msg)``.
         """
@@ -832,7 +790,7 @@ class RegistryService:
             False,
             {},
             "",
-            f'No PUBLISHED version available for domain "{folder}"',
+            f'No PUBLISHED version available for context "{folder}"',
         )
 
     def load_published_domain_data_cached(
@@ -857,8 +815,8 @@ class RegistryService:
     def set_version_status(
         self, folder: str, version: str, status: str
     ) -> Tuple[bool, str]:
-        """Set the lifecycle ``status`` of a single (domain, version)."""
-        ok, msg = self._store.update_version_status(folder, version, status)
+        """Set a version's lifecycle ``status`` (PUBLISHED is exclusive per context)."""
+        ok, msg = PublishExclusivity.set_status(self, folder, version, status)
         if ok:
             invalidate_registry_cache(self.cache_key)
         return ok, msg
@@ -1026,66 +984,80 @@ class RegistryService:
 
     # -- bridge aggregation ---------------------------------------------
 
-    def list_all_bridges(self) -> Tuple[bool, List[Dict[str, Any]], str]:
-        """Collect all bridges across every domain in the registry.
+    def list_all_bridges(
+        self,
+        domains: Optional[Sequence[str]] = None,
+        *,
+        published_only: bool = False,
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """Collect the bridges and virtual links of the domains in the registry.
 
-        Iterates over each domain
-        (via :meth:`RegistryStore.list_domain_folders`),
-        loads its latest version, and extracts
-        bridges from ``ontology.classes[].bridges``.
+        *domains* limits the read to those folders (default: every domain).
+        When *published_only* is True, only bridges and virtual links between
+        PUBLISHED contexts are kept (unpublished contexts remain listed with
+        empty link lists).
 
-        Returns ``(ok, domains_with_bridges, error_msg)`` where each entry
-        has ``name``, ``base_uri``, and ``bridges`` (list of bridge dicts
-        with ``source_class``, ``source_class_uri``, ``source_emoji``,
-        ``target_domain``, ``target_class_name``, ``target_class_uri``,
-        ``label``).
+        Reads the latest PUBLISHED ontology of every domain (numeric-latest
+        for a never-published one) in one store call
+        (:meth:`RegistryStore.list_latest_ontologies`) and extracts
+        bridges from ``ontology.classes[].bridges`` and virtual links from
+        the reference classes (``reference`` + ``importedFrom.domain``).
+
+        Returns ``(ok, domains, error_msg)`` where each entry has ``name``,
+        ``base_uri``, ``bridges`` (list of bridge dicts with ``source_class``,
+        ``source_class_uri``, ``source_emoji``, ``target_domain``,
+        ``target_class_name``, ``target_class_uri``, ``label``) and
+        ``virtual_links`` (list of dicts with ``class``, ``class_uri``,
+        ``emoji``, ``source_domain``, ``source_class_name``,
+        ``source_class_uri``). Every domain with a version is listed, links
+        or not.
         """
-        ok, names, msg = self._store.list_domain_folders()
+        ok, rows, msg = self._store.list_latest_ontologies(folders=domains)
         if not ok:
             return False, [], msg
 
-        result: List[Dict[str, Any]] = []
-        for name in sorted(names):
-            if name.startswith("."):
-                continue
-
-            try:
-                d_ok, data, _ver, d_msg = self.load_latest_domain_data(name)
-                if not d_ok:
-                    continue
-
-                ontology = self._extract_latest_ontology(data)
-                base_uri = ontology.get("base_uri", "")
-                raw_classes = ontology.get("classes", [])
-
-                bridges: List[Dict[str, Any]] = []
-                for cls in raw_classes:
-                    cls_bridges = cls.get("bridges") or []
-                    if not cls_bridges:
-                        continue
-                    for b in cls_bridges:
-                        bridges.append(
-                            {
-                                "source_class": cls.get("name", ""),
-                                "source_class_uri": cls.get("uri", ""),
-                                "source_emoji": cls.get("emoji", "📦"),
-                                "target_domain": b.get("target_domain")
-                                or b.get("target_project", ""),
-                                "target_class_name": b.get("target_class_name", ""),
-                                "target_class_uri": b.get("target_class_uri", ""),
-                                "label": b.get("label", ""),
-                            }
-                        )
-
-                result.append(
-                    {
-                        "name": name,
-                        "base_uri": base_uri,
-                        "bridges": bridges,
-                    }
+        entries = [
+            e
+            for row in sorted(rows, key=lambda r: r["name"])
+            if not row["name"].startswith(".")
+            and (
+                e := self._domain_links_entry(
+                    row["name"],
+                    row["ontology"],
+                    row.get("graph_backend", ""),
+                    row.get("version", ""),
+                    row.get("status", ""),
                 )
-            except Exception:
-                logger.debug("Could not read bridges for domain %s", name)
+            )
+            is not None
+        ]
+        if published_only:
+            restrict_to_published(entries)
+        return True, entries, ""
 
-        return True, result, ""
+    @staticmethod
+    def _domain_links_entry(
+        name: str,
+        ontology: Dict[str, Any],
+        graph_backend: str = "",
+        version: str = "",
+        status: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        """Bridges and virtual links of one domain (``None`` if unreadable)."""
+        from back.core.graphdb.GraphDBFactory import normalize_graph_backend
+
+        try:
+            bridges, virtual_links = extract_domain_links(ontology)
+            return {
+                "name": name,
+                "version": version,
+                "status": status,
+                "base_uri": ontology.get("base_uri", ""),
+                "graph_backend": normalize_graph_backend(graph_backend),
+                "bridges": bridges,
+                "virtual_links": virtual_links,
+            }
+        except Exception:
+            logger.debug("Could not read bridges for domain %s", name)
+            return None
 

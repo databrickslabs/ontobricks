@@ -1,15 +1,16 @@
-"""Tests for GraphDBFactory, GraphDBBackend, and graph DB capability flags."""
+"""Tests for GraphDBFactory, GraphBackend, and graph DB capability flags."""
 
 import pytest
 from unittest.mock import patch, MagicMock
 
 from back.core.graphdb.GraphDBFactory import GraphDBFactory, _get_factory_singleton
-from back.core.graphdb.GraphDBBackend import GraphDBBackend
+from back.core.graphdb.interfaces.GraphBackend import GraphBackend
+from back.core.graphdb.interfaces.MaterializedGraphBackend import MaterializedGraphBackend
 
 
 def _concrete_backend():
-    """Build a minimal concrete GraphDBBackend subclass for testing."""
-    class _Concrete(GraphDBBackend):
+    """Build a minimal concrete MaterializedGraphBackend subclass for testing."""
+    class _Concrete(MaterializedGraphBackend):
         def get_connection(self): return None
         def close(self): pass
         def create_table(self, n): pass
@@ -24,7 +25,7 @@ def _concrete_backend():
     return _Concrete()
 
 
-class TestGraphDBBackend:
+class TestGraphBackend:
     """Test the abstract base class default behaviour / capability flags."""
 
     def test_supports_cypher_default(self):
@@ -34,7 +35,7 @@ class TestGraphDBBackend:
         assert backend.query_dialect == "sql"
 
     def test_is_cypher_backend_false(self):
-        assert GraphDBBackend.is_cypher_backend(MagicMock(spec=[])) is False
+        assert GraphBackend.is_cypher_backend(MagicMock(spec=[])) is False
 
     def test_get_node_table_default(self):
         assert _concrete_backend().get_node_table("test") == "test"
@@ -53,8 +54,10 @@ class TestGraphDBBackend:
 
     def test_get_query_translator_default(self):
         translator = _concrete_backend().get_query_translator()
-        from back.core.reasoning.swrl.SWRLSQLTranslator import SWRLSQLTranslator
-        assert isinstance(translator, SWRLSQLTranslator)
+        from back.core.reasoning.shacl_rules.ShaclFlatSqlBackend import (
+            ShaclFlatSqlBackend,
+        )
+        assert isinstance(translator, ShaclFlatSqlBackend)
 
 
 class TestGraphDBFactory:
@@ -70,13 +73,13 @@ class TestGraphDBFactory:
         s2 = _get_factory_singleton()
         assert s1 is s2
 
-    def test_default_engine_is_lakebase(self):
+    def test_default_engine_is_the_lakehouse(self):
         factory = GraphDBFactory()
         domain = MagicMock()
         domain.info = {"name": "Test"}
-        with patch.object(factory, "_create_lakebase", return_value=MagicMock()) as mock_create:
+        with patch.object(factory, "get_build_store", return_value=MagicMock()) as mock_build:
             factory.create(domain)
-            mock_create.assert_called_once()
+            mock_build.assert_called_once()
 
     def test_engine_config_passed_through(self):
         factory = GraphDBFactory()
@@ -131,7 +134,7 @@ class TestGraphDBFactory:
                 ),
             ),
             patch(
-                "back.core.graphdb.lakebase.LakebaseFlatStore.LakebaseFlatStore",
+                "back.core.graphdb.lakebase.FlatStore.FlatStore",
             ) as mock_lb,
         ):
             mock_lb.return_value = MagicMock()
@@ -170,7 +173,7 @@ class TestGraphDBFactory:
                 ),
             ),
             patch(
-                "back.core.graphdb.lakebase.LakebaseFlatStore.LakebaseFlatStore",
+                "back.core.graphdb.lakebase.FlatStore.FlatStore",
             ) as mock_lb,
         ):
             mock_lb.return_value = MagicMock()
@@ -215,7 +218,7 @@ class TestGraphDBFactory:
                 ),
             ),
             patch(
-                "back.core.graphdb.lakebase.LakebaseFlatStore.LakebaseFlatStore",
+                "back.core.graphdb.lakebase.FlatStore.FlatStore",
             ) as mock_lb,
         ):
             mock_lb.return_value = MagicMock()
@@ -257,7 +260,7 @@ class TestGraphDBFactory:
                 ),
             ),
             patch(
-                "back.core.graphdb.lakebase.LakebaseFlatStore.LakebaseFlatStore",
+                "back.core.graphdb.lakebase.FlatStore.FlatStore",
             ) as mock_lb,
         ):
             mock_lb.return_value = MagicMock()
@@ -290,7 +293,7 @@ class TestGraphDBFactory:
             patch("back.core.graphdb.lakebase.LAKEBASE_AVAILABLE", True),
             patch("back.core.databricks.get_lakebase_auth", return_value=mock_auth),
             patch(
-                "back.core.graphdb.lakebase.LakebaseFlatStore.LakebaseFlatStore",
+                "back.core.graphdb.lakebase.FlatStore.FlatStore",
             ) as mock_lb,
         ):
             mock_lb.return_value = MagicMock()

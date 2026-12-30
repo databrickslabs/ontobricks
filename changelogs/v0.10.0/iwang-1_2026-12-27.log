@@ -1,0 +1,25 @@
+## Keep XSD datatypes valid in SHACL export and import
+
+Context: Shapes generated from the ontology store their datatype as
+`xsd:integer`. The export wrote it as the IRI `<xsd:integer>`, which other
+SHACL tools do not know. Importing a standard file stored the full XSD IRI,
+which has no SQL type, so the data quality run could not check the shape.
+
+Changes:
+
+1. src/back/core/w3c/shacl/SHACLGenerator.py
+   Expand `xsd:` names to the XSD namespace IRI
+2. src/back/core/w3c/shacl/SHACLParser.py
+   Store XSD datatype IRIs in the `xsd:` form
+3. tests/back/core/w3c/shacl/test_shacl_generator.py
+   Cover the round trip, the SQL check and a datatype outside XSD
+
+Modified files:
+- changelogs/v0.10.0/iwang-1_2026-12-27.log
+- src/back/core/w3c/shacl/SHACLGenerator.py
+- src/back/core/w3c/shacl/SHACLParser.py
+- tests/back/core/w3c/shacl/test_shacl_generator.py
+
+Tests: pytest -q -m "not scenario" on tests/back, tests/contract,
+tests/property, tests/integration and tests/units, without the readiness
+tests → 14291 passed, 0 failed

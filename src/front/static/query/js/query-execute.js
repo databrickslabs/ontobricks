@@ -8,6 +8,8 @@ const SPARQLPlayground = (() => {
     let baseUri = "https://databricks-ontology.com/";
     let resultsGrid = null;
     let currentResult = null;
+    const GRIDJS_BASE = "https://cdn.jsdelivr.net/npm/gridjs@6.2.0/dist/";
+    let gridjsLoad = null;
 
     const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
     const RDFS = "http://www.w3.org/2000/01/rdf-schema#";
@@ -176,7 +178,11 @@ LIMIT ${limit}`,
                 method: "POST",
                 credentials: "same-origin",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ query, limit: readLimit() }),
+                body: JSON.stringify(
+                    (typeof KgGraphSource !== 'undefined')
+                        ? KgGraphSource.applyToBody({ query, limit: readLimit() })
+                        : { query, limit: readLimit() }
+                ),
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok || !data.success) {
@@ -204,6 +210,24 @@ LIMIT ${limit}`,
                 button.innerHTML = '<i class="bi bi-play-fill me-1"></i>Run';
             }
         }
+    }
+
+    // Grid.js is loaded on first use (once); the plain table is shown until it arrives.
+    function loadGridJs() {
+        if (!gridjsLoad) {
+            gridjsLoad = new Promise((resolve, reject) => {
+                const css = document.createElement("link");
+                css.rel = "stylesheet";
+                css.href = GRIDJS_BASE + "theme/mermaid.min.css";
+                document.head.appendChild(css);
+                const script = document.createElement("script");
+                script.src = GRIDJS_BASE + "gridjs.umd.js";
+                script.onload = resolve;
+                script.onerror = () => reject(new Error("Failed to load Grid.js"));
+                document.head.appendChild(script);
+            });
+        }
+        return gridjsLoad;
     }
 
     function displayResults(result) {
@@ -246,6 +270,13 @@ LIMIT ${limit}`,
 
         try {
             if (typeof gridjs === "undefined" || !gridjs.Grid) {
+                loadGridJs()
+                    .then(() => {
+                        if (currentResult && typeof gridjs !== "undefined" && gridjs.Grid) {
+                            displayResults(currentResult);
+                        }
+                    })
+                    .catch(() => {});
                 throw new Error("Grid.js unavailable");
             }
             const gridData = rows.map((row) => columns.map((col) => formatCell(row[col])));
@@ -253,6 +284,7 @@ LIMIT ${limit}`,
                 columns: columns.map((col) => ({ name: escapeHtml(String(col)), sort: true })),
                 data: gridData,
                 sort: true,
+                search: true,
                 resizable: true,
                 fixedHeader: true,
                 autoWidth: true,
@@ -266,8 +298,17 @@ LIMIT ${limit}`,
 
     function renderFallbackTable(rows, columns, formatCell, container) {
         let html = [
-            '<div class="table-responsive">',
-            '  <table class="table table-sm table-striped table-hover mb-0">',
+            '<div class="ob-filter-bar" role="search" aria-label="Filter results">',
+            '  <div class="ob-filter-search">',
+            '    <i class="bi bi-search" aria-hidden="true"></i>',
+            '    <input type="search" class="form-control form-control-sm" placeholder="Filter results"',
+            '           aria-label="Filter result rows" data-ob-filter="#sparqlResultsFallbackTable"',
+            '           data-ob-count="#sparqlResultsFallbackCount" data-ob-noun="row">',
+            "  </div>",
+            '  <span class="ob-runs-count ms-auto" id="sparqlResultsFallbackCount" aria-live="polite"></span>',
+            "</div>",
+            '<div class="table-responsive" id="sparqlResultsFallbackTable">',
+            '  <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>',
             "    <thead><tr>",
             columns.map((col) => `<th>${escapeHtml(String(col))}</th>`).join(""),
             "    </tr></thead>",

@@ -1,7 +1,7 @@
 # OntoBricks Documentation
 
 OntoBricks is a **Graph Viewer Builder** for the Databricks platform. Design
-ontologies visually, map them to Unity Catalog tables, materialize a triple
+ontologies visually, map them to [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) tables, materialize a triple
 store, and explore the result as an interactive graph — all from one Databricks
 App.
 
@@ -11,97 +11,33 @@ Center and the Sphinx site include the same files, grouped the same way.
 **New here?** [Get Started](getting-started.md) → [Examples](examples.md) →
 [User Guide](user-guide.md).
 
-## What's new in 0.9.5
+## What's new in 0.10.0
 
-Patch on 0.9.4. Full details:
-[Release notes V0.9.5](../releases/ReleaseNotes_V0.9.5.md).
-Product direction: [Roadmap December 2026](../releases/Roadmap_2026-12.md).
+Operator guides for this version.
 
 | Feature | Where it is documented |
 |---------|------------------------|
-| Cohort live previews: shared cache, concurrency gate, fail-closed size guard, `counters` endpoint | [Advanced features](advanced_features.md) |
-| Lakebase Autoscaling: synced tables via the Postgres API, bare branch resolution, schema privilege check | [Backend](backend.md), [Deployment](deployment.md) |
-| Graph Chat loopback headers for non-ASCII display names | [Release notes](../releases/ReleaseNotes_V0.9.5.md) |
-| Deploy restores app self-permissions before the apps start | [Deployment](deployment.md) |
-| Explorer expand cap keeps searched entities; Find defaults to *Contains* | [User Guide](user-guide.md) |
-| `DESCRIBE` clustering and partition sections no longer read as columns | [Release notes](../releases/ReleaseNotes_V0.9.5.md) |
-| Global-config read resilience on Lakebase wake-up; saves refuse failed reads (#313 / #319) | [Release notes](../releases/ReleaseNotes_V0.9.5.md) |
-| `TaskManager` cleanup safe under active-task bursts (#337) | [Release notes](../releases/ReleaseNotes_V0.9.5.md) |
-| Transitive `filelock>=4.3.0` security floor (30 Dependabot alerts cleared) and code-review fixes | [Release notes](../releases/ReleaseNotes_V0.9.5.md) |
-
-## What's new in 0.9.4
-
-Patch on 0.9.3. Full details:
-[Release notes V0.9.4](../releases/ReleaseNotes_V0.9.4.md).
-Product direction: [Roadmap December 2026](../releases/Roadmap_2026-12.md).
-
-| Feature | Where it is documented |
-|---------|------------------------|
-| Axiom-driven graph reasoning (`propertyChain` transitivity, `owl:inverseOf` expansion) | [User Guide](user-guide.md), [Architecture](architecture.md), [Backend](backend.md) |
-| Rule outputs with literal objects; Aggregate result class; no double write on Lakehouse | [User Guide](user-guide.md) |
-| Cohort live previews bounded on large graphs (100k triples) | [Advanced features](advanced_features.md) |
-| Graph Chat Depth is a hard limit; truncation reported | [User Guide](user-guide.md) |
-| Views-only triple count read from `_props`; `count_kind` on the status endpoint | [User Guide](user-guide.md), [API](api.md), [MCP](mcp.md) |
-| Search cache off by default on Lakehouse Views only | [User Guide](user-guide.md) |
-| `MCP_LEGACY_CONNECTION` switch | [MCP](mcp.md) |
-
-## What's new in 0.9.3
-
-Patch on 0.9.2. Full details:
-[Release notes V0.9.3](../releases/ReleaseNotes_V0.9.3.md).
-Product direction: [Roadmap November 2026](../releases/Roadmap_2026-11.md).
-
-| Feature | Where it is documented |
-|---------|------------------------|
-| Hierarchy instance IRI scope (opt-in root-class URIs) | [User Guide](user-guide.md), [Advanced features](advanced_features.md#ontology-specifics), [Architecture](architecture.md) |
-| Registry import Add missing / Rename / DRAFT newest | [User Guide](user-guide.md), [Advanced features](advanced_features.md#registry-import-and-export) |
-| Graph Chat `ONTOBRICKS_DTWIN_CHAT_MAX_TOKENS` (default 8192) | [Getting Started](getting-started.md) |
-| OBX + GitHub only (no `registry_transfer` CLI) | [Advanced features](advanced_features.md#registry-import-and-export) |
-
-## What's new in 0.9.2
-
-Patch on 0.9.1. Full details:
-[Release notes V0.9.2](../releases/ReleaseNotes_V0.9.2.md).
-
-| Feature | Where it is documented |
-|---------|------------------------|
-| Several datasets per class, metric views included | [User Guide](user-guide.md#ontology-studio-map-full-graph), [Advanced features](advanced_features.md#ontology-specifics), [MCP](mcp.md#available-tools) |
-| MCP end-user identity forward (`X-OntoBricks-Acting-*`) | [Architecture](architecture.md#agents--mcp-server), [Deployment](deployment.md#e-permission-layers) |
-| MCP stateless domain resolution (`domain_name`) | [User Guide](user-guide.md#available-mcp-tools), [MCP](mcp.md#available-tools) |
-| SPARQL typed value `FILTER` compilation to SQL | [Architecture](architecture.md#query-engines) |
-| Apps deployment user API scopes reduced to `[sql]` | [Deployment](deployment.md#appyaml-configuration--full-reference) |
-| Local setup interpreter fallback on macOS (Python 3.9) | [Deployment](deployment.md#prerequisites) |
-
-## What's new in 0.9.1
-
-Patch on 0.9.0. Full details:
-[Release notes V0.9.1](../releases/ReleaseNotes_V0.9.1.md).
-
-| Feature | Where it is documented |
-|---------|------------------------|
-| Viewer Explorer search and Graph Chat (read-only POSTs) | [Development](development.md#enforcement-rules) |
-| SWRL `swrlb:` builtins on inference and materialization | [User Guide](user-guide.md#feature-inventory) |
-| Auto-Map Metric View SQL (`MEASURE` + `GROUP BY`) | [User Guide](user-guide.md#auto-map-sidebar), [Architecture](architecture.md) |
-| Bulk / entity Data Quality snapshot and live activity log | [User Guide](user-guide.md#data-quality-sidebar), [API](api.md) |
-| Lakebase quality SQL on the Build warehouse | [Graph backends](backend.md) |
-
-## What's new in 0.9.0
-
-Operator guides for this version. Full details:
-[Release notes V0.9.0](../releases/ReleaseNotes_V0.9.0.md).
-
-| Feature | Where it is documented |
-|---------|------------------------|
-| Lakehouse//RT query warehouse, SEA, CloudFetch | [Get Started](getting-started.md#sql-warehouses-and-explorer-timing), [User Guide](user-guide.md#lakehouse-sql-warehouses-and-cloudfetch), [Deployment](deployment.md) |
-| Three-stage Ontology Generate (detect → review → complete) | [User Guide](user-guide.md#option-c-ai-powered-wizard) |
-| Knowledge Store (parsed text in Lakebase, no Volume) | [User Guide](user-guide.md#knowledge-store), [Get Started](getting-started.md#upload-documents-to-the-knowledge-store-optional) |
-| Ontology Studio (renamed Designer), entity panel tabs | [User Guide](user-guide.md#ontology-studio-map-full-graph) |
-| Entity Data Quality Checks, SWRL on an entity, Jobs as class actions | [User Guide](user-guide.md#feature-inventory), [MCP](mcp.md) |
-| SPARQL playground | [User Guide](user-guide.md#sparql-playground) |
-| GitHub domain mirror | [User Guide](user-guide.md#github-mirror), [Advanced features](advanced_features.md#load-from-github-repository) |
-| Load opens Domain → General | [User Guide](user-guide.md#domain-saveload) |
-| No LLM, AI Gateway picker, OBO / MCP Team gate | [User Guide](user-guide.md#no-llm-mode), [Deployment](deployment.md) |
-| App `/health` vs readiness, CSRF | [API](api.md#csrf-protection), [Deployment](deployment.md) |
+| What-if simulation sandboxes: scenarios, hypothetical facts, Compare, run history | [Intelligence](intelligence.md#simulation--scenarios), [Intelligence](intelligence.md#simulation--compare), [Architecture](architecture.md#simulation--what-if-sandboxes) |
+| Simulation REST API and simulation graph source on queries | [API](api.md#simulation-api) |
+| Graph Analytics (centrality job, Dashboard, Data Model Health, Interpret, Runs) | [Intelligence](intelligence.md#discovery--analytics) |
+| Patterns and communities at scale (Coverage KPI, hub pruning, Home tiles) | [Intelligence](intelligence.md#discovery--patterns), [Intelligence](intelligence.md#discovery--communities), [Intelligence](intelligence.md#home) |
+| Graph Chat and entity search in the viewer | [User Guide](user-guide.md#explorer-sidebar) |
+| Live activity log on Data Quality checks; right-click checks run in the background and show progress in the Details pane | [User Guide](user-guide.md#data-quality-sidebar) |
+| Auto-Map emits [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) metric-view SQL | [User Guide](user-guide.md#auto-map-modal) |
+| W3C JSON-LD for OWL import/export, SPARQL CONSTRUCT/DESCRIBE, MCP | [Architecture](architecture.md#2b-json-ld-json-for-linked-data), [API](api.md), [MCP](mcp.md) |
+| Typed SPARQL value FILTERs compiled to SQL | [User Guide](user-guide.md#sparql-playground) |
+| Graph DB cloisonnement (capability interfaces per engine family) | [Architecture](architecture.md#backend-capability-and-object-lifecycle), [Graph backends](backend.md#engine-integration) |
+| MCP end-user identity forwarding, graph tools without sticky session | [MCP](mcp.md) |
+| Virtual entities: import entities from another context as Copy or Virtual; bridge derived automatically; Unlink; inherited attributes in Mapping | [User Guide](user-guide.md#virtual-entities), [Architecture](architecture.md#virtual-entities-reference-classes) |
+| Ready-made `example_customer` context in `examples/`: install script, Unity Catalog functions and views, seeding at startup and deploy | [Examples](examples.md#loading-the-data), [Deployment](deployment.md#example-context), [examples/](../examples/README.md) |
+| Lakebase Autoscaling: synced tables via the Postgres API, bare branch names resolved against the project, schema-access check | [Backends](backend.md#lakebase-graph-store), [Deployment](deployment.md) |
+| Publication Workflow Draft readiness checklist and actionable cards (direct edit links, graphless *No Backend* support) | [User Guide](user-guide.md#validation--review-workflow-my-tasks--context--governance--publication) |
+| Initialize reorganised into Informations, Mapping and Status; one PUBLISHED version per context (previous version demoted automatically) | [User Guide](user-guide.md#validation--review-workflow-my-tasks--context--governance--publication), [Backend](backend.md) |
+| Studio AI Assistant (explains and validates each proposal) and the single Add Entity modal (create from scratch, or Copy / Link from another context) | [User Guide](user-guide.md#ai-assistant-studio), [API](api.md) |
+| Ontology Evaluate (experimental, off by default): question coverage, proposed fixes, candidate evaluation, accept as DRAFT | [User Guide](user-guide.md#evolve), [API](api.md#evolve-endpoints-evolution), [Deployment](deployment.md) |
+| Find by class name, label or synonym; Explorer neighbours grouped by type with a per-type cap | [User Guide](user-guide.md#explorer-sidebar), [Backends](backend.md#3-entity-preview-index), [API](api.md) |
+| Studio term picker (reuse classes and relationships by IRI), bulk **Exclude unmapped**, labels in the Manual mapping tree | [User Guide](user-guide.md#feature-inventory) |
+| Clone a context from Registry → Browse (admin) | [User Guide](user-guide.md#cloning-a-context) |
 
 The in-app Help Center serves these same files. [ontobricks.org](https://ontobricks.org/)
 mirrors the last published `master` snapshot and stays on the previous
@@ -113,32 +49,33 @@ release until this documentation is published.
 
 | Guide | What you'll find |
 |-------|------------------|
-| [Get Started](getting-started.md) | Install, first run, Databricks setup, environment variables |
+| [Get Started](getting-started.md) | Install, first run, Databricks setup, environment variables, [First Steps including Intelligence](getting-started.md#7-discover-and-simulate-intelligence) |
 | [Examples](examples.md) | Family-tree and customer-journey walkthroughs |
 
 ## Using OntoBricks
 
 | Guide | What you'll find |
 |-------|------------------|
-| [User Guide](user-guide.md) | Domain cockpit, Studio, Knowledge Store, staged Generate, mapping, Explorer quality/rules/jobs, SPARQL, GitHub mirror. Ends with the [feature inventory](user-guide.md#feature-inventory) |
+| [User Guide](user-guide.md) | Context General (cockpit), Configuration, Studio, Documents, staged Generate, mapping, Explorer quality/rules/jobs, SPARQL, GitHub mirror. Ends with the [feature inventory](user-guide.md#feature-inventory). Intelligence is summarised as [Step 4](user-guide.md#step-4-intelligence-cohorts-discovery--simulation) |
+| [Intelligence](intelligence.md) | Home, Cohorts, Analytics, Communities, Patterns, Scenarios, Compare / Evaluate, run history, energy walkthrough |
 | [Advanced features](advanced_features.md) | [Ontology specifics](advanced_features.md#ontology-specifics) (`name` vs `label`, URI minting, `ontobricks:` vocabulary), [registry import and export](advanced_features.md#registry-import-and-export) (OBX, GitHub mirror), [cohort discovery](advanced_features.md#cohort-discovery) |
 | [MCP](mcp.md) | MCP server, Playground, clients, [Unity Catalog + Genie One registration](mcp.md#register-the-mcp-in-unity-catalog-and-genie-one) |
 
 ## Platform
 
-Each domain picks a graph engine (Lakebase, Lakehouse / Delta, Neo4j, or none).
+Each domain picks a graph engine ([Lakebase](https://docs.databricks.com/aws/en/oltp/), Lakehouse / Delta, Neo4j, or none).
 
 | Guide | What you'll find |
 |-------|------------------|
 | [Graph backends](backend.md) | [Lakebase graph store](backend.md#lakebase-graph-store) (Postgres schema, write modes, bootstrap), [Neo4j backend](backend.md#neo4j-backend) (Aura / Community / Enterprise), [engine integration](backend.md#engine-integration) (backend contract, UC layout, [query optimizations](backend.md#graph-query-optimizations)) |
-| [Architecture](architecture.md) | System design, standards, agents, OntoViz, [Lakehouse UC objects](architecture.md#lakehouse-unity-catalog-objects), [data access engine map](architecture.md#data-access-engine-map) |
+| [Architecture](architecture.md) | System design, standards ([SHACL data quality](architecture.md#shacl-data-quality), RDF, OWL, R2RML, SPARQL, JSON-LD), agents, [Ontology Studio canvas](architecture.md#ontology-studio-canvas-architecture), [Lakehouse UC objects](architecture.md#lakehouse-unity-catalog-objects), [data access engine map](architecture.md#data-access-engine-map) |
 | [API](api.md) | External REST & GraphQL, internal REST |
 
 ## Deploy & develop
 
 | Guide | What you'll find |
 |-------|------------------|
-| [Deployment](deployment.md) | Local dev, Databricks Apps, grants, MCP deploy, plus the [deployment checklist](deployment.md#deployment-checklist), [Asset Bundle reference](deployment.md#asset-bundle-reference) and [sizing questionnaire](deployment.md#production-sizing-questionnaire) |
+| [Deployment](deployment.md) | Local dev, [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), grants, MCP deploy, plus the [deployment checklist](deployment.md#deployment-checklist), [Asset Bundle reference](deployment.md#asset-bundle-reference) and [sizing questionnaire](deployment.md#production-sizing-questionnaire) |
 | [Development](development.md) | Dependencies, tests, permissions, [code map](development.md#code-map) |
 
 ## About
@@ -178,9 +115,5 @@ Project overview: root [README](../README.md).
 ## Quick links
 
 - [Main README](../README.md)
-- [Release notes V0.9.5](../releases/ReleaseNotes_V0.9.5.md)
-- [Release notes V0.9.4](../releases/ReleaseNotes_V0.9.4.md)
-- [Release notes V0.9.3](../releases/ReleaseNotes_V0.9.3.md)
-- [Release notes V0.9.2](../releases/ReleaseNotes_V0.9.2.md)
-- [Roadmap December 2026](../releases/Roadmap_2026-12.md)
+- [Release notes V0.9.0](../releases/ReleaseNotes_V0.9.0.md)
 - [Swagger UI](http://localhost:8000/docs) (local run)

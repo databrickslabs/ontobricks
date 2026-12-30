@@ -1,48 +1,62 @@
-"""Graph analysis: community detection, cohort discovery, and graph metrics."""
+"""Graph analysis, grouped by type of analysis.
 
-from back.core.graph_analysis.CohortVocabulary import CohortVocabulary
-from back.core.graph_analysis.CommunityDetector import CommunityDetector
-from back.core.graph_analysis.GraphBuilder import GraphBuilder
-from back.core.graph_analysis.JobMetrics import (
-    JobMetrics,
-    METRIC_SERIES_COLUMNS,
-    METRIC_SERIES_SAMPLE_SIZE,
-    METRIC_SERIES_SAMPLE_THRESHOLD,
-    analytics_snapshot,
-    metric_series_query,
-    sample_metric_series,
-    validate_metric_series_column,
-    resolve_analytics_source,
+Topic sub-packages: ``community`` (community detection), ``cohort`` (cohort
+discovery), ``pattern`` (pattern discovery) and ``metrics`` (graph metrics).
+Shared job plumbing (``LakeflowRunner``, ``preflight``, ``models``,
+``profiles``) stays at this level.
+"""
+
+from back.core.graph_analysis.cohort import CohortBuilder, CohortVocabulary
+from back.core.graph_analysis.community import (
+    CommunityMaterializer,
+    CommunityVocabulary,
+    JobCommunities,
+    community_output_table,
 )
 from back.core.graph_analysis.LakeflowRunner import LakeflowRunner
-from back.core.graph_analysis.preflight import (
-    analytics_job_configured,
-    analytics_job_status,
-    probe_data_table,
+from back.core.graph_analysis.metrics import (
+    METRIC_SERIES_BUCKETS,
+    METRIC_SERIES_COLUMNS,
+    JobMetrics,
+    analytics_snapshot,
+    metric_series_query,
+    resolve_analytics_source,
+    validate_metric_series_column,
 )
 from back.core.graph_analysis.models import (
-    MODE_JOB,
-    ClusterRequest,
-    ClusterResult,
-    DetectionResult,
-    DetectionStats,
-    EntityTypeProfile,
-    MetricsRequest,
-    NodeMetrics,
-    MetricsStats,
-    MetricsResult,
-    CohortHop,
-    CohortLink,
-    CohortCompat,
-    CohortUCTarget,
-    CohortOutput,
-    CohortRule,
-    CohortGroup,
-    CohortStats,
-    CohortResult,
     COHORT_COMPAT_TYPES,
     COHORT_GROUP_TYPES,
     COHORT_LINKS_COMBINE,
+    MODE_JOB,
+    CohortCompat,
+    CohortGroup,
+    CohortHop,
+    CohortLink,
+    CohortOutput,
+    CohortResult,
+    CohortRule,
+    CohortStats,
+    CohortUCTarget,
+    EntityTypeProfile,
+    MetricsRequest,
+    MetricsResult,
+    MetricsStats,
+    NodeMetrics,
+)
+from back.core.graph_analysis.pattern import (
+    JobPatterns,
+    SavedPatternStore,
+    pattern_output_table,
+    saved_pattern_table,
+)
+from back.core.graph_analysis.preflight import (
+    analytics_job_configured,
+    analytics_job_status,
+    community_job_configured,
+    community_job_status,
+    pattern_job_configured,
+    pattern_job_status,
+    probe_data_table,
 )
 
 # ---------------------------------------------------------------------------
@@ -60,37 +74,12 @@ COHORT_SIZE_FRAGMENT = CohortVocabulary.COHORT_SIZE_FRAGMENT
 COHORT_PATH_FRAGMENT = CohortVocabulary.COHORT_PATH_FRAGMENT
 
 
-def cohort_class_uri(base_uri: str) -> str:
-    """Return the ``Cohort`` class URI for a given domain.
-
-    Backward-compatible wrapper around
-    :meth:`CohortVocabulary.cohort_class`.
-    """
-    return CohortVocabulary.cohort_class(base_uri)
-
-
 def in_cohort_predicate(base_uri: str) -> str:
     """Return the ``inCohort`` predicate URI for a given domain.
 
     Backward-compatible wrapper around :meth:`CohortVocabulary.in_cohort`.
     """
     return CohortVocabulary.in_cohort(base_uri)
-
-
-def from_rule_predicate(base_uri: str) -> str:
-    """Return the ``fromRule`` predicate URI for a given domain.
-
-    Backward-compatible wrapper around :meth:`CohortVocabulary.from_rule`.
-    """
-    return CohortVocabulary.from_rule(base_uri)
-
-
-def cohort_size_predicate(base_uri: str) -> str:
-    """Return the ``cohortSize`` predicate URI for a given domain.
-
-    Backward-compatible wrapper around :meth:`CohortVocabulary.cohort_size`.
-    """
-    return CohortVocabulary.cohort_size(base_uri)
 
 
 def cohort_uri_prefix(base_uri: str, rule_id: str) -> str:
@@ -112,20 +101,28 @@ def cohort_uri(base_uri: str, rule_id: str, content_hash: str) -> str:
 
 __all__ = [
     "CohortVocabulary",
-    "CommunityDetector",
-    "GraphBuilder",
+    "CommunityVocabulary",
+    "CommunityMaterializer",
+    "SavedPatternStore",
+    "JobPatterns",
+    "pattern_output_table",
+    "saved_pattern_table",
+    "JobCommunities",
+    "community_output_table",
     "JobMetrics",
+    "METRIC_SERIES_BUCKETS",
     "METRIC_SERIES_COLUMNS",
-    "METRIC_SERIES_SAMPLE_THRESHOLD",
-    "METRIC_SERIES_SAMPLE_SIZE",
     "LakeflowRunner",
     "analytics_snapshot",
     "metric_series_query",
-    "sample_metric_series",
     "validate_metric_series_column",
     "resolve_analytics_source",
     "analytics_job_configured",
     "analytics_job_status",
+    "community_job_configured",
+    "community_job_status",
+    "pattern_job_configured",
+    "pattern_job_status",
     "probe_data_table",
     "EntityTypeProfile",
     "MetricsRequest",
@@ -133,10 +130,6 @@ __all__ = [
     "MetricsStats",
     "MetricsResult",
     "MODE_JOB",
-    "ClusterRequest",
-    "ClusterResult",
-    "DetectionResult",
-    "DetectionStats",
     "CohortHop",
     "CohortLink",
     "CohortCompat",
@@ -154,10 +147,7 @@ __all__ = [
     "FROM_RULE_FRAGMENT",
     "COHORT_SIZE_FRAGMENT",
     "COHORT_PATH_FRAGMENT",
-    "cohort_class_uri",
     "in_cohort_predicate",
-    "from_rule_predicate",
-    "cohort_size_predicate",
     "cohort_uri_prefix",
     "cohort_uri",
 ]

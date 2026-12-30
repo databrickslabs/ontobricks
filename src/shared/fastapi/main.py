@@ -5,7 +5,16 @@ This is the main FastAPI application (UI, GraphQL, health).
 Run with: uvicorn shared.fastapi.main:app --reload --port 8000
 """
 
+import asyncio
 import os
+
+# Run as a pre-existing service principal instead of the app SP (deploy.config.sh
+# APP_RUN_AS_DEPLOY_SP). Must run before any DatabricksAuth / WorkspaceClient /
+# Lakebase connection reads these variables.
+if os.environ.get("ONTO_SPN_CLIENT_ID") and os.environ.get("ONTO_SPN_CLIENT_SECRET"):
+    os.environ["DATABRICKS_CLIENT_ID"] = os.environ["ONTO_SPN_CLIENT_ID"]
+    os.environ["DATABRICKS_CLIENT_SECRET"] = os.environ["ONTO_SPN_CLIENT_SECRET"]
+    os.environ["PGUSER"] = os.environ["ONTO_SPN_CLIENT_ID"]
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -45,7 +54,7 @@ tags_metadata = [
     {
         "name": "Ontology",
         "description": "Ontology management - Create and manage OWL ontologies with classes, "
-        "properties, relationships, constraints, and SWRL rules.",
+        "properties, relationships, constraints, and IF-THEN rules.",
     },
     {
         "name": "Mapping",
@@ -58,8 +67,8 @@ tags_metadata = [
         "Queries are translated to SQL and executed on Databricks.",
     },
     {
-        "name": "Domain",
-        "description": "Domain management - Save, load, import/export complete domain configurations "
+        "name": "Context",
+        "description": "Context management - Save, load, import/export complete context configurations "
         "including ontology, mappings, and settings.",
     },
     {
@@ -106,6 +115,22 @@ This page documents the **application** surface (UI JSON routes, GraphQL, settin
 """
 
 
+async def _seed_examples(settings) -> None:
+    """Background startup task: seed the bundled example contexts."""
+    from back.core.helpers import run_blocking
+    from back.objects.registry.ExampleSeeder import ExampleSeeder
+
+    try:
+        results = await run_blocking(ExampleSeeder.run, settings)
+    except Exception as exc:  # noqa: BLE001 -- must never surface at startup
+        logger.warning("Example seeding task failed: %s", exc)
+        return
+    for result in results:
+        logger.info(
+            "Example seed: %s %s %s", result.folder or "-", result.status, result.message
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan - startup and shutdown events."""
@@ -133,8 +158,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Could not start build scheduler: %s", e)
 
+    # Example contexts (examples/*/*.obx): import the ones that are missing.
+    # Runs off the event loop so a slow registry never delays readiness, and
+    # never raises (ExampleSeeder.run reports failures instead).
+    example_seed_task = asyncio.create_task(_seed_examples(settings))
+
     yield
 
+    example_seed_task.cancel()
     if build_scheduler is not None:
         build_scheduler.stop()
     logger.info("OntoBricks FastAPI shutting down")
@@ -164,6 +195,7 @@ _VIEWER_BLOCKED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 _VIEWER_READ_ONLY_POSTS = frozenset(
     {
         "/dtwin/sync/filter",
+        "/dtwin/sync/filter/expand-type",
         "/dtwin/assistant/chat",
         "/dtwin/assistant/chat/stream",
         "/dtwin/graphql/execute",
@@ -190,6 +222,8 @@ _PERM_ADMIN_ONLY_EXCEPTIONS = {
     "/settings/registry": {"GET"},
     "/settings/registry/domains": {"GET"},
     "/settings/registry/bridges": {"GET"},
+    # The Explorer seeds its per-type cap selector from the admin default.
+    "/settings/explorer-per-type-cap": {"GET"},
     # Graph DB engine *connection* config is global; non-admins need read access
     # so the Settings UI (and tab refresh) match persisted state. Writes remain
     # POST + admin-only. The backend *selection* moved per-domain.
@@ -211,6 +245,9 @@ _DOMAIN_SCOPED_PREFIXES = (
     "/ontology/",
     "/mapping/",
     "/dtwin/",
+    "/simulation/",
+    "/intelligence/",
+    "/evolution/",
 )
 
 # Routes that live under a domain-scoped prefix but enumerate
@@ -275,6 +312,7 @@ _STATUS_GATE_EDIT_PATHS = (
     "/domain/design-views/delete",
     "/domain/metadata/",
     "/domain/documents/",
+    "/clear-ontology",
 )
 
 # Non-mutating POST endpoints that live under an editing prefix but only
@@ -487,7 +525,7 @@ class PermissionMiddleware(BaseHTTPMiddleware):
                 if self._wants_json(request):
                     return self._forbidden_json(
                         request,
-                        "You are not a member of this domain's team",
+                        "You are not a member of this context's team",
                     )
                 return RedirectResponse(
                     "/access-denied?reason=domain", status_code=302

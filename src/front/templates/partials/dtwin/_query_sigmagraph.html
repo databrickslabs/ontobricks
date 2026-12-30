@@ -4,30 +4,13 @@
 
 <div class="section-header d-flex justify-content-between align-items-center mb-4">
     <div>
-        <h4 class="mb-1"><i class="bi bi-share me-2"></i>Graph Explorer{% include "partials/dtwin/_kg_status_indicator.html" %}</h4>
+        <h4 class="mb-1"><i class="bi bi-compass me-2"></i>Graph Explorer{% include "partials/dtwin/_kg_status_indicator.html" %}</h4>
         <p class="text-muted mb-0 small">Interactive graph visualization</p>
     </div>
     <div class="d-flex align-items-center gap-2 flex-wrap">
-        <div class="form-check form-check-inline mb-0">
-            <input class="form-check-input" type="checkbox" id="sgShowLabels" checked data-sg-change="toggleLabels">
-            <label class="form-check-label small" for="sgShowLabels">Labels</label>
-        </div>
-        <div class="form-check form-check-inline mb-0">
-            <input class="form-check-input" type="checkbox" id="sgShowEdgeLabels" checked data-sg-change="toggleEdgeLabels">
-            <label class="form-check-label small" for="sgShowEdgeLabels">Edges</label>
-        </div>
-        <div class="form-check form-check-inline mb-0">
-            <input class="form-check-input" type="checkbox" id="sgHideOrphans" data-sg-change="refresh">
-            <label class="form-check-label small" for="sgHideOrphans">Hide orphans</label>
-        </div>
-        <div class="form-check form-check-inline mb-0">
-            <input class="form-check-input" type="checkbox" id="sgShowInferred" checked data-sg-change="toggleInferred">
-            <label class="form-check-label small" for="sgShowInferred">Inferred</label>
-        </div>
-        <div class="form-check form-check-inline mb-0" title="Ring the entities whose SHACL facets were checked">
-            <input class="form-check-input" type="checkbox" id="sgShowQualityRings" checked data-sg-change="toggleQualityRings">
-            <label class="form-check-label small" for="sgShowQualityRings">Quality</label>
-        </div>
+        {% with select_id="sgSimulationSelect" %}
+        {% include "partials/dtwin/_kg_graph_source.html" %}
+        {% endwith %}
         <div class="d-inline-flex align-items-center gap-1 mb-0">
             <label class="form-label small mb-0 text-muted" for="sgMaxEntities"><i class="bi bi-speedometer2"></i></label>
             <select class="form-select form-select-sm py-0 sg-compact-select" id="sgMaxEntities" title="Max entities returned by graph search">
@@ -40,12 +23,33 @@
                 <option value="20000">20 000</option>
             </select>
         </div>
+        <div class="d-inline-flex align-items-center gap-1 mb-0">
+            <label class="form-label small mb-0 text-muted" for="sgPerTypeCap"><i class="bi bi-diagram-2"></i></label>
+            <select class="form-select form-select-sm py-0 sg-compact-select" id="sgPerTypeCap" title="Related entities loaded per type and relationship">
+                <option value="10">10 / type</option>
+                <option value="20" selected>20 / type</option>
+                <option value="50">50 / type</option>
+                <option value="100">100 / type</option>
+                <option value="250">250 / type</option>
+                <option value="0">All / type</option>
+            </select>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-sg-action="openCanvasHelp" title="Canvas labels, orphans, and quality rings">
+            <i class="bi bi-sliders me-1"></i> View
+        </button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-sg-action="openFindPathModal" title="Find shortest path between two loaded entities">
             <i class="bi bi-signpost-split me-1"></i> Find Path
         </button>
         <button type="button" class="btn btn-sm btn-outline-primary" data-sg-action="openOntologyViewer" title="View ontology model">
             <i class="bi bi-bezier2"></i> Ontology
         </button>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Expand or collapse all groups">
+            <button type="button" class="btn btn-outline-secondary" id="sgToggleAllGroupsBtn"
+                    data-sg-action="toggleAllGroups"
+                    title="Collapse all groups" aria-label="Collapse all groups" aria-pressed="false">
+                <i class="bi bi-arrows-collapse"></i>
+            </button>
+        </div>
         <div class="btn-group btn-group-sm">
             <button type="button" class="btn btn-outline-primary" data-sg-action="reload" title="Reload from Results">
                 <i class="bi bi-arrow-counterclockwise"></i>
@@ -61,10 +65,13 @@
             </button>
         </div>
         <button type="button" class="btn btn-sm btn-outline-primary onto-discuss-btn"
-                title="Open the Knowledge Graph discussion" onclick="openTwinDiscussion()">
+                title="Open the Graph discussion" onclick="openTwinDiscussion()">
             <i class="bi bi-chat-dots"></i>
         </button>
     </div>
+</div>
+<div id="sgSimulationBanner" class="alert alert-info py-1 px-2 small d-none mb-2" role="status">
+    Viewing the Original Graph unioned with <strong id="sgSimulationBannerLabel"></strong>. Search, expand, and hops are unchanged; simulated predicates overlay live ones, existing facts stay visible.
 </div>
 <div class="visualization-layout" id="sgLayout">
     <!-- Graph Wrapper (graph + filter pane) -->
@@ -242,35 +249,14 @@
                                 </div>
                             </div>
                             <div class="sg-cluster-controls mb-2">
-                                <label class="form-label small mb-1" for="sgClusterAlgorithm">Algorithm</label>
-                                <select class="form-select form-select-sm mb-1" id="sgClusterAlgorithm">
-                                    <option value="louvain" selected>Louvain</option>
-                                    <option value="label_propagation">Label Propagation</option>
-                                    <option value="greedy_modularity">Greedy Modularity</option>
-                                </select>
-                                <label class="form-label small mb-1" for="sgClusterResolution">Resolution: <span id="sgClusterResolutionValue">1.00</span></label>
-                                <input type="range" class="form-range form-range-sm sg-cluster-slider" id="sgClusterResolution"
-                                       min="0.1" max="3.0" step="0.05" value="1.0"
-                                       data-sg-input="updateClusterResolutionLabel">
-                                <div class="d-flex gap-1 mt-1">
-                                    <button type="button" class="btn btn-sm btn-outline-success flex-grow-1" data-sg-action="detectClusters">
-                                        <i class="bi bi-bezier2"></i> Detect (local)
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-outline-primary flex-grow-1" data-sg-action="detectClustersBackend" title="Run detection on full graph via backend">
-                                        <i class="bi bi-cloud-arrow-down"></i> Full graph
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-outline-warning" data-sg-action="clearClusters" title="Clear clusters">
-                                        <i class="bi bi-x-lg"></i>
-                                    </button>
-                                </div>
-                                <div class="form-check mt-2 mb-1">
+                                <div class="form-check mt-1 mb-1">
                                     <input class="form-check-input" type="checkbox" id="sgClusterColorBy" data-sg-change="toggleClusterColorBy">
                                     <label class="form-check-label small" for="sgClusterColorBy">Color by cluster</label>
                                 </div>
                             </div>
                             <div class="small text-muted mb-1" id="sgClusterCount"></div>
                             <div id="sgClusterList" class="sg-cluster-list">
-                                <span class="text-muted small">No clusters detected yet.</span>
+                                <span class="text-muted small">No materialized clusters — run Intelligence → Discovery → Communities.</span>
                             </div>
                             <hr class="my-3">
                             <!-- Entity Types section -->
@@ -353,21 +339,26 @@
                     <i class="bi bi-exclamation-triangle me-1"></i>
                     Too many results (<span id="sgSeedTotalCount">0</span> total). Showing the first 500 — refine your search for better results.
                 </div>
-                <div class="px-3 py-2 border-bottom bg-light d-flex justify-content-between align-items-center">
-                    <div class="form-check mb-0">
-                        <input class="form-check-input" type="checkbox" id="sgSeedSelectAll" data-sg-change="toggleSeedSelectAll">
-                        <label class="form-check-label small fw-semibold" for="sgSeedSelectAll">Select all</label>
+                <div class="ob-filter-bar px-3 pt-3" role="search" aria-label="Filter search results">
+                    <div class="ob-filter-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="search" class="form-control form-control-sm" id="sgSeedQuickFilter"
+                               placeholder="Filter results" aria-label="Filter search results by type, label or URI"
+                               data-sg-input="filterSeedTable">
                     </div>
-                    <input type="text" class="form-control form-control-sm sg-seed-quick-filter" id="sgSeedQuickFilter" placeholder="Quick filter..." data-sg-input="filterSeedTable">
+                    <div class="form-check mb-0 ms-auto">
+                        <input class="form-check-input" type="checkbox" id="sgSeedSelectAll" data-sg-change="toggleSeedSelectAll">
+                        <label class="form-check-label small" for="sgSeedSelectAll">Select all</label>
+                    </div>
                 </div>
                 <div class="sg-seed-table-wrap">
-                    <table class="table table-sm table-hover mb-0 sg-seed-table">
+                    <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky sg-seed-table" data-ob-sortable>
                         <thead>
                             <tr>
-                                <th class="sg-seed-table-check-col"></th>
-                                <th class="small">Type</th>
-                                <th class="small">Name / Label</th>
-                                <th class="small">URI</th>
+                                <th class="sg-seed-table-check-col" data-no-sort></th>
+                                <th>Type</th>
+                                <th>Name / label</th>
+                                <th>URI</th>
                             </tr>
                         </thead>
                         <tbody id="sgSeedTableBody">
@@ -423,4 +414,5 @@
     </div>
 </div>
 
+{% include "partials/dtwin/_query_sigmagraph_canvas_help_modal.html" %}
 {% include "partials/dtwin/_query_shacl_facets_modal.html" %}

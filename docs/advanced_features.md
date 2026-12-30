@@ -1,8 +1,9 @@
 # Advanced features
 
-Deeper topics beyond the day-to-day flow in the [User Guide](user-guide.md):
-how OntoBricks models an ontology, how domains move between environments
-(OBX and GitHub mirror), and constraint-based cohort discovery.
+Deeper topics beyond the day-to-day flow in the [User Guide](user-guide.md)
+and the [Intelligence](intelligence.md) operator guide: how OntoBricks models
+an ontology, how domains move between environments (OBX and GitHub mirror),
+and constraint-based cohort discovery.
 
 <!-- toc -->
 **Contents**
@@ -124,7 +125,7 @@ blank-node restriction or leftover RDF.
 | **Cardinality / value restriction** | `owl:Restriction` on `subClassOf` | `min`/`max`/`exactCardinality`, `allValuesFrom`, `someValuesFrom`, `hasValue` |
 | **Property characteristic** | extra `rdf:type` on the property | functional, inverseFunctional, transitive, symmetric, asymmetric, reflexive, irreflexive |
 | **Value constraint** | `ontobricks:ValueConstraint` | String/regex-style checks, **not** OWL |
-| **SWRL rule** | `ontobricks:SWRLRule` | Stored as text annotations, compiled to SQL |
+| **IF-THEN rule** | `ontobricks:IfThenRule` | Stored as text annotations, compiled to SQL |
 | **Global DQ rule** | `ontobricks:GlobalRule` | e.g. `noOrphans`, `requireLabels` |
 | **SHACL shape** | separate SHACL graph | Data quality, not OWL TBox |
 | **Ontology header** | `owl:Ontology` | label, optional lang, leftover DCTERMS/PROV/`owl:versionInfo` |
@@ -148,17 +149,22 @@ Databricks/product layer.
 | `ontobricks:direction` | object property | `forward` / `reverse` / bidirectional (UI + graph, not OWL) |
 | `ontobricks:dashboard` | class | Databricks dashboard URL |
 | `ontobricks:dashboardParams` | class | JSON: map dashboard filters → `__ID__` or an attribute |
-| `ontobricks:dataset` | class | JSON array of linked Unity Catalog tables/views/metric views (legacy singular object still accepted on read) |
+| `ontobricks:dataset` | class | JSON array of linked [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) tables/views/metric views (legacy singular object still accepted on read) |
 | `ontobricks:actions` | class | JSON: UC functions, **exactly one arg = entity local ID** |
 | `ontobricks:virtualAttributes` | class | JSON: computed attrs via UC functions (same 1-arg ID contract); **not** emitted as `owl:DatatypeProperty` |
 | `ontobricks:bridges` | class | JSON: cross-project bridges |
-| `ontobricks:businessRules` | class | JSON: SWRL rule names attached to the class |
+| `ontobricks:businessRules` | class | JSON: IF-THEN rule names attached to the class |
 | `ontobricks:ValueConstraint` + `appliesTo` / `onAttribute` / `checkType` / `checkValue` / `caseSensitive` / `hasValueConstraint` | class | Product value checks |
 | `ontobricks:GlobalRule` + `ruleName` | ontology | Graph-wide DQ (`requireLabels`, `noOrphans`) |
-| `ontobricks:SWRLRule` + `antecedent` / `consequent` | ontology | Rule text |
+| `ontobricks:IfThenRule` + `antecedent` / `consequent` | ontology | Rule text |
 
-Session-only (not always OWL): `importedFrom` on entities copied from another
-domain.
+Session-only (not always OWL): `importedFrom` on entities imported from another
+context, and `reference: true` on virtual entities (mapped in the source
+context; the *Mapped in \<context\>* bridge is derived at read time, never
+stored). `importedFrom` holds `domain`, `version` and the source class `uri`;
+on a virtual entity it also holds the frozen `instance_base` and `segment`
+the source context mints instance IRIs with. Unlink drops `reference` and keeps
+`importedFrom`.
 
 Default ontology base URI (when Settings has not overridden it):
 `https://databricks-ontology.com/`.
@@ -195,7 +201,7 @@ Mapped individuals are **not** the class IRI. R2RML always mints:
 {base_uri}{ClassLocalName}/{id_column_value}
 ```
 
-With **Instance IRI scope = Per hierarchy** (Domain → General), `ClassLocalName` is the root of the class's designer `parent` chain, so `Azienda ⊂ Parte` mints `…#Parte/{id}`. Classes without a parent are unchanged.
+With **Instance IRI scope = Per hierarchy** (Context → Configuration → Identity), `ClassLocalName` is the root of the class's designer `parent` chain, so `Azienda ⊂ Parte` mints `…#Parte/{id}`. Classes without a parent are unchanged.
 
 Example: `https://databricks-ontology.com/MyOrg#Customer/C-42`
 
@@ -228,9 +234,10 @@ The explorer is a **projection** of triples:
 | **Typed entity** | Has `rdf:type` to an ontology class; icon/color/group from that class |
 | **Orphan** | Subject with no `rdf:type` (`noOrphans` rule) |
 | **Literal** | Not a node; attributes hang off the entity |
-| **Inferred** | Triples from OWL-RL / SWRL / decision tables; shown with provenance, can be purged |
+| **Inferred** | Triples from OWL-RL / Simple (IF-THEN) / Complex (SPARQL) rules; shown with provenance, can be purged |
 | **Group collapse** | UI grouping of types that share an `ontobricks:isGroup` class |
 | **External / imported class** | Badge when the class IRI is outside the domain namespace |
+| **Virtual entity instance** | Object of a local relationship whose IRI starts with a reference class's `{instance_base}{segment}/`; it has no `rdf:type` (nor attributes) in this graph, so the Explorer types it from that prefix |
 
 `rdf:type` and `rdfs:label` are treated as **infra predicates**, not business
 relationships.
@@ -287,22 +294,35 @@ Implementation: `OntologyRdfExtras` (`CONSUMED_PREDICATES` +
 
 - **Class-first editor.** You design entities; OWL is a serialization of
   session JSON (`classes`, `properties`, `constraints`, `axioms`,
-  `expressions`, `groups`, `swrl_rules`, `rdf_extras`).
+  `expressions`, `groups`, `if_then_rules`, `rdf_extras`).
 - **Design layout** is separate from OWL (positions, views). It is
   reconciled when classes, attributes, or relationships change.
 - **One parent in the designer** (`parent` / first named `subClassOf`). Extra
   named parents or annotations can survive only via extras or axioms.
 - **Groups are union classes**, not SKOS collections or RDF named graphs.
-- **SWRL is annotation + SQL**, not a full W3C SWRL/RIF document.
+- **IF-THEN is annotation + SQL**, not a full W3C IF-THEN/RIF document.
 - **SHACL is a sibling artifact** (shapes file / session list), compiled to
   SQL against the triple VIEW.
 - **Generate wizard** keeps a draft `id` (UUID-like) distinct from the
   minted OWL `name`, and unique normalized labels.
 - **Industry import** (FIBO / CDISC / IOF / FHIR) goes through the same
   parser; conflict merge keys are **URI then name**.
-- **Cross-domain import** rewrites IRIs to the target `base_uri`, keeps
-  icon/description/parent, records `importedFrom`. Mappings, rules,
-  constraints, and groups are **not** copied.
+- **Cross-context import** (Studio → right-click → **Add Entity**) keeps source IRIs
+  (rename rewrites the local name under the source namespace), keeps the
+  existing entity on a name collision unless you pick **Rename** or
+  **Virtual**, keeps attributes/icon/description/parent, records
+  `importedFrom`. Mappings, rules, constraints, and groups are **not** copied.
+- **Virtual** entities (per-entity choice on the same import) are created in this
+  context as reference classes, or convert the same-named local class, which then
+  takes the source class IRI (all references to the old IRI are rewritten; the
+  response and the change log carry `uri_renames`). They are
+  read-only here and refuse an entity mapping. Relationships to and from them
+  are created and mapped here. R2RML emits no TriplesMap for the reference class
+  (an existing local entity mapping becomes inactive), keeps the relationship
+  mappings, and mints the virtual end as `{instance_base}{segment}/{id}` from
+  the snapshot, so both contexts share one IRI per instance. The
+  *Mapped in \<context\>* bridge is derived from the snapshot; a manual bridge
+  to the same context and class suppresses it.
 - **Class actions and virtual attributes** take exactly one parameter: the
   entity local ID extracted from the instance URI.
 - **Dashboard parameters** may bind to `__ID__` (local ID) or to a class
@@ -396,9 +416,9 @@ Once **Settings → Configuration → GitHub** points at a claimed repository:
 3. OntoBricks reads the JSON tree (`GET /settings/github/obx`) and opens the
    same Skip / Add missing versions / Rename preview as a file import.
 4. Confirm **Import**. Turtle files (`.owl.ttl`, `.r2rml.ttl`, `shacl.ttl`)
-   are ignored; Lakebase is written from the JSON sources.
+   are ignored; [Lakebase](https://docs.databricks.com/aws/en/oltp/) is written from the JSON sources.
 
-The GitHub token must already resolve (Databricks secret or
+The GitHub token must already resolve ([Databricks secret](https://docs.databricks.com/aws/en/security/secrets/) or
 `ONTOBRICKS_GITHUB_TOKEN`). A GitHub outage does not affect an already-loaded
 domain; it only blocks this restore path and background pushes.
 
@@ -456,13 +476,13 @@ to the OBX export/import HTTP APIs used by Registry → Browse.
 Cohort Discovery turns the question *"which entities travel together?"* into a
 deterministic, explainable, idempotent rule that any business user can author,
 preview, materialise, and re-run.  It complements — not replaces — the
-existing reasoning engines (OWL 2 RL, SWRL, SPARQL CONSTRUCT, Decision
-Tables, Aggregate Rules); cohort rules live in their own slot
+existing reasoning engines (OWL 2 RL, Simple/IF-THEN, Complex/SPARQL CONSTRUCT
+rules); cohort rules live in their own slot
 (`ontology.cohort_rules`) and never interfere with W3C standard reasoning.
 
 This document is the canonical user/developer reference.  The release-
 requirement specification that drove the implementation lives at
-[`releasereq/cohort_design.md`](../releasereq/cohort_design.md).
+`releasereq/cohort_design.md` (not shipped in this repository).
 
 ---
 
@@ -478,14 +498,14 @@ A cohort is a set of entities that:
 
 The user writes this as a **CohortRule** in five small sections.  The engine
 runs it, produces deterministic cohort URIs, and writes the result either
-into the graph viewer (as `:inCohort` triples) or into a Unity Catalog
+into the graph viewer (as `:inCohort` triples) or into a [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/)
 Delta table — or both.
 
 ---
 
 ### 2. Authoring a rule (UX)
 
-In the Knowledge Graph, open **Advanced → Cohorts**.  The form has five
+In **Intelligence → Configuration → Cohorts**, open the **Design** tab.  The form has five
 sections, each with live feedback:
 
 1. **Identity** — *Rule name* + optional *Description*.  The internal id is
@@ -547,8 +567,8 @@ The sticky **action bar** at the bottom of the form lets you:
 
 | Button | What it does |
 |---|---|
-| **Preview cohorts** | Runs `/dtwin/cohorts/dry-run` and switches to the **Preview** tab (no writes). |
-| **Save rule** | `POST /dtwin/cohorts/rules` — versioned with the domain (works in both Volume and Lakebase modes). |
+| **Preview** | Runs `/dtwin/cohorts/dry-run` and switches to the **Preview** tab (no writes). |
+| **Save** | `POST /dtwin/cohorts/rules` — versioned with the domain (works in both Volume and [Lakebase](https://docs.databricks.com/aws/en/oltp/) modes). |
 | **Materialise** | Opens a small modal confirming what gets written. Idempotent per rule. |
 | **Configure outputs** | Toggle graph triples on/off and configure the optional Unity Catalog Delta target. |
 | **View JSON** | Inspect the canonical `CohortRule` payload. |
@@ -653,7 +673,7 @@ The **Configure outputs** modal exposes two safety nets:
 
 ### 4. Persistence (where rules live)
 
-Cohort rules live alongside SWRL/SPARQL/aggregate rules in
+Cohort rules live alongside Simple (IF-THEN) / Complex (SPARQL) rules in
 `session.ontology.cohort_rules`.  They are versioned and persisted by the
 existing registry layer:
 
@@ -664,7 +684,7 @@ existing registry layer:
   rule-agnostic, so no schema migration was needed.
 
 In-memory access goes through `DomainSession.cohort_rules` (property +
-setter, mirroring `aggregate_rules`).  `export_for_save()` includes the
+setter, mirroring `sparql_rules`).  `export_for_save()` includes the
 list automatically.  Activating an older domain version reloads its
 historical rules transparently.
 
@@ -672,7 +692,7 @@ historical rules transparently.
 
 ### 5. The algorithm
 
-The engine (`back/core/graph_analysis/CohortBuilder.py`) is **backend-
+The engine (`back/core/graph_analysis/cohort/CohortBuilder.py`) is **backend-
 agnostic**: it talks to the triplestore exclusively through
 `store.query_triples(graph_name)` and `store.insert_triples(...)`, which
 work on every supported backend (Delta + Spark SQL, Lakebase Postgres SQL,
@@ -705,7 +725,7 @@ counters and the Why? explainer:
 
 For algorithmic detail (SQL dispatch, complexity, schema-drift handling,
 worked example), see
-[`releasereq/cohort_design.md` §9](../releasereq/cohort_design.md).
+`releasereq/cohort_design.md` §9 (not shipped in this repository).
 
 ---
 

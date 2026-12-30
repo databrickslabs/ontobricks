@@ -31,6 +31,9 @@ CAMPAIGN_DOMAIN_NAME = "ZzTestScenario1"
 CAMPAIGN_DOMAIN_FOLDER = CAMPAIGN_DOMAIN_NAME.lower()
 METADATA_DOMAIN_NAME = "ZzTestMetadataIntegrity"
 ZERO_COPY_DOMAIN_NAME = "ZzTestZeroCopy"
+VIRTUAL_SOURCE_DOMAIN_NAME = "ZzTestVirtualSource"
+VIRTUAL_CONSUMER_DOMAIN_NAME = "ZzTestVirtualConsumer"
+BUSINESS_RULES_DOMAIN_NAME = "ZzTestBusinessRules"
 LIFECYCLE_DOMAIN_NAME = "ZzSalesDomain"
 # Folders from before the Zz rename — still purged at campaign start.
 _LEGACY_CAMPAIGN_FOLDERS = frozenset(
@@ -77,6 +80,35 @@ def base_url() -> str:
         or os.environ.get("ONTOBRICKS_SCENARIO_BASE")
         or "http://localhost:8000"
     ).rstrip("/")
+
+
+def scenario_catalog() -> str:
+    """Resolve the Unity Catalog catalog for live scenario datasets & scratch tables.
+
+    Precedence: ``ONTOBRICKS_SCENARIO_CATALOG`` (per-run override) →
+    ``EXAMPLE_CATALOG`` (shared ``.env`` / ``deploy.config.sh`` coordinate) →
+    ``REGISTRY_CATALOG`` → ``"benoit_cayla"``.
+    """
+    return (
+        os.environ.get("ONTOBRICKS_SCENARIO_CATALOG")
+        or os.environ.get("EXAMPLE_CATALOG")
+        or os.environ.get("REGISTRY_CATALOG")
+        or "benoit_cayla"
+    ).strip()
+
+
+def scenario_schema() -> str:
+    """Resolve the Unity Catalog schema for live scenario datasets & scratch tables.
+
+    Precedence: ``ONTOBRICKS_SCENARIO_SCHEMA`` (per-run override) →
+    ``EXAMPLE_SCHEMA`` (shared ``.env`` / ``deploy.config.sh`` coordinate) →
+    ``"example_customer"``.
+    """
+    return (
+        os.environ.get("ONTOBRICKS_SCENARIO_SCHEMA")
+        or os.environ.get("EXAMPLE_SCHEMA")
+        or "example_customer"
+    ).strip()
 
 
 def is_campaign_leftover(name: str) -> bool:

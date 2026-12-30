@@ -57,6 +57,7 @@ from agents.tools.sql import (
     SQL_TOOL_HANDLERS,
 )
 from agents.tracing import trace_agent
+from agents.llm_utils import llm_failure_message
 
 logger = get_logger(__name__)
 
@@ -238,6 +239,10 @@ succeeds, with the full mapping payload.
 
 SQL RULES FOR ENTITIES (CRITICAL)
 • Always use the full table name from the slice (catalog.schema.table).
+• Quote each Unity Catalog segment separately, never wrap the full \
+catalog.schema.table in one pair of backticks: FROM `catalog.schema.table` \
+is illegal Spark SQL. Write FROM catalog.schema.table or \
+FROM `catalog`.`schema`.`table`.
 • The FIRST column MUST be aliased AS ID — it MUST be the canonical-ID \
 column the slice specifies for the chosen table.
 • The SECOND column MUST be aliased AS Label — pick the most human-readable \
@@ -556,7 +561,7 @@ def run_entity_generator(
                     "EntityGenerator: endpoint refused tools — cannot produce a mapping"
                 )
                 return result
-            result.error = f"LLM request failed: {exc}"
+            result.error = llm_failure_message(exc)
             result.iterations = current_iteration
             result.usage = total_usage
             logger.error(
@@ -572,7 +577,7 @@ def run_entity_generator(
             logger.error("EntityGenerator: timeout at iteration %d", current_iteration)
             return result
         except requests.exceptions.RequestException as exc:
-            result.error = f"LLM request failed: {exc}"
+            result.error = llm_failure_message(exc)
             result.iterations = current_iteration
             result.usage = total_usage
             logger.error(

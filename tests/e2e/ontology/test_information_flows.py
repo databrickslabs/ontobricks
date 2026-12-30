@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 import pytest
 
+pytestmark = pytest.mark.needs_domain
+
 
 def _csrf_headers(context) -> dict:
     cookies = {c["name"]: c["value"] for c in context.cookies()}
@@ -40,7 +42,7 @@ class TestOntologyInformationSection:
     def test_section_active_by_default(self, page, live_server):
         page.goto(f"{live_server}/ontology")
         page.wait_for_load_state("domcontentloaded")
-        assert page.locator("#information-section").is_visible()
+        assert page.locator("#home-section").is_visible()
 
     def test_name_field_present(self, page, live_server):
         _switch_to(page, "information", live_server)

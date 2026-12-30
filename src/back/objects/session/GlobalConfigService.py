@@ -16,17 +16,19 @@ deployments.
 """
 
 import time
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from back.core.logging import get_logger
 from back.core.helpers import (
     DEFAULT_APP_TITLE,
+    DEFAULT_AURORA_COLOR,
+    DEFAULT_BUTTON_PRIMARY_COLOR,
+    DEFAULT_BUTTON_SECONDARY_COLOR,
     DEFAULT_PRIMARY_COLOR,
     normalize_ui_branding,
 )
 from back.core.query_limits import (
-    clamp_graph_chat_result_cap,
-    clamp_graph_query_timeout_s,
+    clamp_explorer_per_type_cap,
     get_graph_chat_result_cap as _effective_result_cap,
     get_graph_query_timeout_s as _effective_timeout_s,
     set_graph_chat_result_cap_override,
@@ -38,17 +40,24 @@ logger = get_logger(__name__)
 
 _CACHE_TTL = 300  # seconds — admin-only settings rarely change
 
-# After a failed read, non-forced loads serve the fallback (the last
-# successful read, else the empty template) for this long before hitting
-# the store again, so a Lakebase cold start neither hammers the store nor
-# hides the stored config for the full TTL.
-_FAILED_LOAD_RETRY_S = 10
+# When a backend fetch fails but we still hold a previous (non-empty)
+# cache, keep serving it for up to this many seconds before giving up.
+# This stops a single Lakebase outage from cascading into multi-second
+# request hangs across every endpoint that resolves the graph engine.
+_STALE_CACHE_TTL = 30 * 60  # 30 minutes
+
+# After a failed read, non-forced loads serve the fallback (the last successful
+# read, else the empty template) for this long before hitting the store again,
+# so a Lakebase cold start neither hammers the store nor pins the empty template
+# for ``_CACHE_TTL``: an empty ``graph_engine_config`` makes every consumer
+# resolve the wrong Lakebase graph schema.
+_EMPTY_RETRY_S = 15
 
 # The first failed read of a process that has never read the store (fresh
 # start, Lakebase compute waking from scale-to-zero) is retried after these
 # pauses before falling back, so its first requests get the stored config
 # rather than the empty template. Later failures fail fast (the
-# _FAILED_LOAD_RETRY_S fallback paces them) until a read succeeds, so a store
+# ``_EMPTY_RETRY_S`` fallback paces them) until a read succeeds, so a store
 # that stays down does not block every request; a warm process serves its
 # last good read instead.
 _COLD_START_RETRY_DELAYS_S = (1.0, 2.0)
@@ -56,14 +65,34 @@ _COLD_START_RETRY_DELAYS_S = (1.0, 2.0)
 _UNREADABLE_MSG = "Could not read the current global config — not saved, retry shortly"
 
 
+def _parse_bool(raw: Any) -> Optional[bool]:
+    """Parse a stored toggle: ``None`` when absent or not recognisable.
+
+    JSON can round-trip through a text column in some backends, so ``"false"``
+    must not read back as truthy the way a bare ``bool(raw)`` would have it.
+    """
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    if isinstance(raw, str):
+        token = raw.strip().lower()
+        if token in {"1", "true", "yes", "on"}:
+            return True
+        if token in {"0", "false", "no", "off"}:
+            return False
+    return None
+
+
 class GlobalConfigService:
     """Read/write instance-wide configuration via the active store."""
 
     def __init__(self):
-        # Only ever holds the result of a successful store read.
         self._cache: Optional[Dict[str, Any]] = None
         self._cache_ts: float = 0.0
-        self._failed_ts: float = 0.0
+        self._retry_after: float = 0.0
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -97,19 +126,16 @@ class GlobalConfigService:
         *,
         force: bool = False,
     ) -> Dict[str, Any]:
-        """Load and cache the global config from the active store.
-
-        A failed read never replaces a successful one: the last successful
-        read is served (stale, whatever its age) and the empty template only
-        when nothing was ever read. After a failure, non-forced loads serve
-        that fallback for ``_FAILED_LOAD_RETRY_S`` before retrying the store.
-        """
+        """Load and cache the global config from the active store."""
         now = time.time()
-        if not force:
-            if self._cache is not None and (now - self._cache_ts) < _CACHE_TTL:
-                return self._cache
-            if (now - self._failed_ts) < _FAILED_LOAD_RETRY_S:
-                return self._fallback()
+        if (
+            not force
+            and self._cache is not None
+            and (now - self._cache_ts) < _CACHE_TTL
+        ):
+            return self._cache
+        if not force and now < self._retry_after:
+            return self._fallback(now)
 
         if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
             return self._empty()
@@ -117,35 +143,24 @@ class GlobalConfigService:
         data, read_ok = self._read_store(host, token, registry_cfg)
         if read_ok:
             return data
-        if self._cache is not None:
-            logger.info("Serving stale global config (age=%.1fs)", now - self._cache_ts)
-        return self._fallback()
-
-    def invalidate(self) -> None:
-        """Expire the cache so the next load re-reads the store.
-
-        The last successful read stays available as the fallback should that
-        re-read fail.
-        """
-        self._cache_ts = 0.0
+        return self._fallback(now)
 
     def _read_store(
         self, host: str, token: str, registry_cfg: Dict[str, str]
     ) -> Tuple[Dict[str, Any], bool]:
         """Read the store once; return ``(data, read_ok)`` for this call only.
 
-        ``read_ok`` is ``True`` only when this call read the store; ``data``
-        is then the stored config (the empty template when none is saved)
-        and becomes the cache. On a read error the cache is left untouched
-        and ``({}, False)`` is returned. Writers decide from this result, not
-        from shared instance state another request could change.
+        ``read_ok`` is ``True`` only when this call read the store; ``data`` is
+        then the stored config (the empty template when none is saved) and
+        becomes the cache. On a read error the cache is left untouched and
+        ``({}, False)`` is returned, so writers decide from this result rather
+        than from shared instance state another request could change.
 
         Only the first failure of a process that has never read the store
-        waits: it is retried after ``_COLD_START_RETRY_DELAYS_S`` (a save on a
-        cold process waits too, instead of being refused). Once that episode
-        is exhausted, reads fail fast until one succeeds.
+        waits: it is retried after ``_COLD_START_RETRY_DELAYS_S``. Once that
+        episode is exhausted, reads fail fast until one succeeds.
         """
-        cold = self._cache is None and not self._failed_ts
+        cold = self._cache is None and self._retry_after == 0.0
         retry_delays = list(_COLD_START_RETRY_DELAYS_S) if cold else []
         while True:
             try:
@@ -155,7 +170,10 @@ class GlobalConfigService:
             except Exception as e:
                 if not retry_delays:
                     logger.warning("Error loading global config: %s", e)
-                    self._failed_ts = time.time()
+                    self._retry_after = time.time() + _EMPTY_RETRY_S
+                    logger.warning(
+                        "Global config unavailable, retrying in %ss", _EMPTY_RETRY_S
+                    )
                     return {}, False
                 delay = retry_delays.pop(0)
                 logger.info(
@@ -165,35 +183,34 @@ class GlobalConfigService:
                     delay,
                 )
                 time.sleep(delay)
+
         if data:
-            self._apply_runtime_overrides(data)
+            # Apply the persisted process-wide settings so admin overrides
+            # survive a cold restart (0 / unset clears the override, so the env
+            # var / built-in default applies).
+            if "registry_cache_ttl" in data:
+                set_registry_cache_ttl(int(data["registry_cache_ttl"]))
+            if "graph_query_timeout_s" in data:
+                set_graph_query_timeout_override(
+                    int(data["graph_query_timeout_s"] or 0) or None
+                )
+            if "graph_chat_result_cap" in data:
+                set_graph_chat_result_cap_override(
+                    int(data["graph_chat_result_cap"] or 0) or None
+                )
             logger.info("Loaded global config (backend=%s)", store.backend)
         else:
             data = self._empty()
         self._cache = data
         self._cache_ts = time.time()
-        self._failed_ts = 0.0
+        self._retry_after = 0.0
         return data, True
 
-    @staticmethod
-    def _apply_runtime_overrides(data: Dict[str, Any]) -> None:
-        """Apply persisted process-wide settings so they survive a cold restart."""
-        if "registry_cache_ttl" in data:
-            set_registry_cache_ttl(int(data["registry_cache_ttl"]))
-        # 0 / unset clears the override, so the env var / built-in default applies.
-        if "graph_query_timeout_s" in data:
-            set_graph_query_timeout_override(
-                int(data["graph_query_timeout_s"] or 0) or None
-            )
-        if "graph_chat_result_cap" in data:
-            set_graph_chat_result_cap_override(
-                int(data["graph_chat_result_cap"] or 0) or None
-            )
-
-    def _fallback(self) -> Dict[str, Any]:
-        """Return the last successful read, else the empty template."""
-        cached = self._cache
-        return cached if cached is not None else self._empty()
+    def _fallback(self, now: float) -> Dict[str, Any]:
+        """Last successful read while fresh enough (stale-while-revalidate), else defaults."""
+        if self._cache and (now - self._cache_ts) < _STALE_CACHE_TTL:
+            return self._cache
+        return self._empty()
 
     def get(
         self,
@@ -300,21 +317,11 @@ class GlobalConfigService:
         registry_cfg: Dict[str, str],
         updates: Dict[str, Any],
     ) -> Tuple[bool, str]:
-        """Merge *updates* into the stored global config and persist it."""
-        return self._save_merged(host, token, registry_cfg, lambda _current: updates)
+        """Merge *updates* into the stored global config and persist it.
 
-    def _save_merged(
-        self,
-        host: str,
-        token: str,
-        registry_cfg: Dict[str, str],
-        build_updates: Callable[[Dict[str, Any]], Dict[str, Any]],
-    ) -> Tuple[bool, str]:
-        """Read the store, merge ``build_updates(current)`` into it and persist.
-
-        Refuses to write unless this call read the store: the updates are
-        never merged into the cache (possibly stale) or the empty template
-        from a failed read, which would overwrite the stored config.
+        Refuses to write unless this call read the store: the updates are never
+        merged into the cache (possibly stale) or the empty template from a
+        failed read, which would overwrite the stored config.
         """
         if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
             return (
@@ -326,7 +333,6 @@ class GlobalConfigService:
         if not read_ok:
             return False, _UNREADABLE_MSG
         data = dict(current)
-        updates = build_updates(current)
         data["version"] = data.get("version", 1)
         data.update(updates)
 
@@ -430,25 +436,17 @@ class GlobalConfigService:
         registry_cfg: Dict[str, str],
         branding: Dict[str, Any],
     ) -> Tuple[bool, str]:
-        """Persist a normalized UI branding payload under ``ui_branding``.
-
-        The branding is merged into the ``ui_branding`` read from the store in
-        the same save, never into the cached copy.
-        """
-        return self._save_merged(
-            host,
-            token,
-            registry_cfg,
-            lambda current: self._ui_branding_updates(current, branding),
+        """Persist a normalized UI branding payload under ``ui_branding``."""
+        prev_cache = self._cache
+        prev_cache_ts = self._cache_ts
+        source = (
+            self._cache
+            if isinstance(self._cache, dict)
+            else self.load(host, token, registry_cfg, force=True)
         )
-
-    @staticmethod
-    def _ui_branding_updates(
-        current: Dict[str, Any], branding: Dict[str, Any]
-    ) -> Dict[str, Any]:
-        """Return the ``ui_branding`` / ``navbar_logo`` updates for *branding*."""
-        existing = current.get("ui_branding")
-        merged = dict(existing) if isinstance(existing, dict) else {}
+        data = dict(source)
+        current = data.get("ui_branding")
+        merged = dict(current) if isinstance(current, dict) else {}
         merged.update(dict(branding or {}))
 
         normalized = normalize_ui_branding(merged)
@@ -456,13 +454,23 @@ class GlobalConfigService:
         merged["app_title"] = normalized.app_title
         merged["primary_color"] = normalized.primary_color
         merged["aurora_color"] = normalized.aurora_color
+        merged["button_primary_color"] = normalized.button_primary_color
+        merged["button_secondary_color"] = normalized.button_secondary_color
         merged["logo_data_url"] = normalized.logo_data_url
-        return {
+
+        updates = {
             "ui_branding": merged,
             # Keep legacy key synchronized to prevent stale resurrection when
             # unified branding is reset to default logo.
             "navbar_logo": merged["logo_data_url"],
         }
+        ok, msg = self._save(host, token, registry_cfg, updates)
+        if not ok:
+            self._cache = prev_cache
+            self._cache_ts = prev_cache_ts
+        # On success, _save() already refreshed and updated the cache from the
+        # force-loaded union. Avoid overwriting it with the pre-save snapshot.
+        return ok, msg
 
     # NOTE: The graph *backend selection* (formerly the global ``graph_engine`` /
     # ``triple_store_backend`` keys) moved to a mandatory per-domain choice —
@@ -497,11 +505,14 @@ class GlobalConfigService:
         """
         if not isinstance(config, dict):
             return False, "graph_engine_config must be a JSON object"
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
         from back.core.graphdb.engine_config import normalize_graph_engine_config
-        from back.core.graphdb.lakebase.LakebaseBase import validate_engine_config_keys
 
         nested = normalize_graph_engine_config(config)
-        ok_keys, msg_keys = validate_engine_config_keys(nested.get("lakebase") or {})
+        provisioner = GraphDBFactory.get_provisioner(None, engine="lakebase")
+        ok_keys, msg_keys = provisioner.validate_engine_config(
+            nested.get("lakebase") or {}
+        )
         if not ok_keys:
             return False, msg_keys
         return self._save(host, token, registry_cfg, {"graph_engine_config": nested})
@@ -518,32 +529,27 @@ class GlobalConfigService:
 
         When *use_sea* is provided it is stored alongside ``warehouse_id``;
         when ``None`` any previously saved ``use_sea`` value is preserved.
-        The other engines' config is taken from the store read in the same
-        save, never from the cached copy.
         """
-        wid = (warehouse_id or "").strip()
-        return self._save_merged(
-            host,
-            token,
-            registry_cfg,
-            lambda current: self._lakehouse_warehouse_updates(current, wid, use_sea),
-        )
-
-    @staticmethod
-    def _lakehouse_warehouse_updates(
-        current: Dict[str, Any], warehouse_id: str, use_sea: Optional[bool]
-    ) -> Dict[str, Any]:
-        """Return the ``graph_engine_config`` update for the Lakehouse warehouse."""
         from back.core.graphdb.engine_config import normalize_graph_engine_config
 
-        raw = current.get("graph_engine_config")
-        nested = normalize_graph_engine_config(raw if isinstance(raw, dict) else {})
+        wid = (warehouse_id or "").strip()
+        data = self.load(host, token, registry_cfg)
+        nested = normalize_graph_engine_config(
+            data.get("graph_engine_config")
+            if isinstance(data.get("graph_engine_config"), dict)
+            else {}
+        )
         lh = dict(nested.get("lakehouse") or {})
-        lh["warehouse_id"] = warehouse_id
+        lh["warehouse_id"] = wid
         if use_sea is not None:
             lh["use_sea"] = bool(use_sea)
         nested["lakehouse"] = lh
-        return {"graph_engine_config": nested}
+        return self._save(
+            host,
+            token,
+            registry_cfg,
+            {"graph_engine_config": nested},
+        )
 
     def get_registry_cache_ttl(
         self, host: str, token: str, registry_cfg: Dict[str, str]
@@ -565,10 +571,8 @@ class GlobalConfigService:
     ) -> Tuple[bool, str]:
         """Persist a new registry cache TTL (seconds) in the global config file."""
         ttl = max(10, int(ttl))
-        ok, msg = self._save(host, token, registry_cfg, {"registry_cache_ttl": ttl})
-        if ok:
-            set_registry_cache_ttl(ttl)
-        return ok, msg
+        set_registry_cache_ttl(ttl)
+        return self._save(host, token, registry_cfg, {"registry_cache_ttl": ttl})
 
     def get_graph_query_timeout_s(
         self, host: str, token: str, registry_cfg: Dict[str, str]
@@ -593,20 +597,15 @@ class GlobalConfigService:
         registry_cfg: Dict[str, str],
         seconds: int,
     ) -> Tuple[bool, str]:
-        """Persist and apply the graph-read statement timeout (``0`` = unset).
-
-        The process-wide override changes only once the value is stored.
-        """
+        """Persist and apply the graph-read statement timeout (``0`` = unset)."""
         seconds = max(0, int(seconds))
-        # Persist the clamped value (not the raw input) so config and the
-        # Settings UI can never show a timeout the database won't honour.
-        to_save = clamp_graph_query_timeout_s(seconds) if seconds else 0
-        ok, msg = self._save(
+        set_graph_query_timeout_override(seconds or None)
+        # Persist the clamped effective value (not the raw input) so config and
+        # the Settings UI can never show a timeout the database won't honour.
+        to_save = 0 if seconds <= 0 else _effective_timeout_s()
+        return self._save(
             host, token, registry_cfg, {"graph_query_timeout_s": to_save}
         )
-        if ok:
-            set_graph_query_timeout_override(to_save or None)
-        return ok, msg
 
     def get_graph_chat_result_cap(
         self, host: str, token: str, registry_cfg: Dict[str, str]
@@ -629,20 +628,15 @@ class GlobalConfigService:
         registry_cfg: Dict[str, str],
         count: int,
     ) -> Tuple[bool, str]:
-        """Persist and apply the Graph Chat triple result cap (``0`` = unset).
-
-        The process-wide override changes only once the value is stored.
-        """
+        """Persist and apply the Graph Chat triple result cap (``0`` = unset)."""
         count = max(0, int(count))
-        # Persist the clamped value so config/UI stay consistent with the
-        # enforced cap.
-        to_save = clamp_graph_chat_result_cap(count) if count else 0
-        ok, msg = self._save(
+        set_graph_chat_result_cap_override(count or None)
+        # Persist the clamped effective value so config/UI stay consistent with
+        # the enforced cap.
+        to_save = 0 if count <= 0 else _effective_result_cap()
+        return self._save(
             host, token, registry_cfg, {"graph_chat_result_cap": to_save}
         )
-        if ok:
-            set_graph_chat_result_cap_override(to_save or None)
-        return ok, msg
 
     def get_data_assets_import_limit(
         self, host: str, token: str, registry_cfg: Dict[str, str]
@@ -669,6 +663,17 @@ class GlobalConfigService:
         return self._save(
             host, token, registry_cfg, {"data_assets_import_limit": to_save}
         )
+
+    def get_explorer_per_type_cap(self, host: str, token: str, registry_cfg: Dict[str, str]) -> int:
+        """Return the default Explorer per-type cap (0 = no cap)."""
+        val = self.get(host, token, registry_cfg, "explorer_per_type_cap", "")
+        return clamp_explorer_per_type_cap(val)
+
+    def set_explorer_per_type_cap(
+        self, host: str, token: str, registry_cfg: Dict[str, str], cap: int
+    ) -> Tuple[bool, str]:
+        to_save = clamp_explorer_per_type_cap(cap)
+        return self._save(host, token, registry_cfg, {"explorer_per_type_cap": to_save})
 
     def get_edit_lock_ttl_s(
         self, host: str, token: str, registry_cfg: Dict[str, str]
@@ -713,20 +718,9 @@ class GlobalConfigService:
         var that enables it. Deliberately absent from :meth:`_empty` so a failed
         or unconfigured load yields ``None`` rather than masking that fallback.
         """
-        raw = self.load(host, token, registry_cfg).get("analytics_job_enabled", None)
-        if raw is None or raw == "":
-            return None
-        if isinstance(raw, bool):
-            return raw
-        if isinstance(raw, (int, float)):
-            return bool(raw)
-        if isinstance(raw, str):
-            token_ = raw.strip().lower()
-            if token_ in {"1", "true", "yes", "on"}:
-                return True
-            if token_ in {"0", "false", "no", "off"}:
-                return False
-        return None
+        return _parse_bool(
+            self.load(host, token, registry_cfg).get("analytics_job_enabled", None)
+        )
 
     def set_analytics_job_enabled(
         self,
@@ -738,6 +732,83 @@ class GlobalConfigService:
         """Persist the admin's graph-analytics job on/off toggle."""
         return self._save(
             host, token, registry_cfg, {"analytics_job_enabled": bool(enabled)}
+        )
+
+    def get_evolution_enabled(
+        self, host: str, token: str, registry_cfg: Dict[str, str]
+    ) -> bool:
+        """Return whether an admin turned Ontology → Evolve on (default ``False``).
+
+        Two-state, unlike :meth:`get_analytics_job_enabled`: the feature is
+        opt-in and has no deployment default to fall back to, so an unset,
+        unreadable or unparseable value all mean "off".
+        """
+        return bool(
+            _parse_bool(self.load(host, token, registry_cfg).get("evolution_enabled"))
+        )
+
+    def set_evolution_enabled(
+        self,
+        host: str,
+        token: str,
+        registry_cfg: Dict[str, str],
+        enabled: bool,
+    ) -> Tuple[bool, str]:
+        """Persist the admin's Ontology → Evolve on/off toggle."""
+        return self._save(
+            host, token, registry_cfg, {"evolution_enabled": bool(enabled)}
+        )
+
+    def get_communities_enabled(
+        self, host: str, token: str, registry_cfg: Dict[str, str]
+    ) -> bool:
+        """Return whether Intelligence → Communities is on (default ``True``).
+
+        The mirror image of :meth:`get_evolution_enabled`: an experimental
+        feature that ships **on**, so only an explicit admin "off" hides it.
+        Unset and unparseable values mean "on".
+        """
+        parsed = _parse_bool(
+            self.load(host, token, registry_cfg).get("communities_enabled")
+        )
+        return True if parsed is None else parsed
+
+    def set_communities_enabled(
+        self,
+        host: str,
+        token: str,
+        registry_cfg: Dict[str, str],
+        enabled: bool,
+    ) -> Tuple[bool, str]:
+        """Persist the admin's Intelligence → Communities on/off toggle."""
+        return self._save(
+            host, token, registry_cfg, {"communities_enabled": bool(enabled)}
+        )
+
+    def get_patterns_enabled(
+        self, host: str, token: str, registry_cfg: Dict[str, str]
+    ) -> bool:
+        """Return whether Intelligence → Patterns is on (default ``True``).
+
+        Same contract as :meth:`get_communities_enabled`: an experimental
+        feature that ships **on**, so only an explicit admin "off" hides it.
+        Unset and unparseable values mean "on".
+        """
+        parsed = _parse_bool(
+            self.load(host, token, registry_cfg).get("patterns_enabled")
+        )
+        return True if parsed is None else parsed
+
+    def set_patterns_enabled(
+        self,
+        host: str,
+        token: str,
+        registry_cfg: Dict[str, str],
+        enabled: bool,
+    ) -> Tuple[bool, str]:
+        """Persist the admin's Intelligence → Patterns on/off toggle."""
+        return self._save(
+            host, token, registry_cfg, {"patterns_enabled": bool(enabled)}
         )
 
     def get_github_config(
@@ -782,6 +853,9 @@ class GlobalConfigService:
                 "version": 1,
                 "app_title": DEFAULT_APP_TITLE,
                 "primary_color": DEFAULT_PRIMARY_COLOR,
+                "aurora_color": DEFAULT_AURORA_COLOR,
+                "button_primary_color": DEFAULT_BUTTON_PRIMARY_COLOR,
+                "button_secondary_color": DEFAULT_BUTTON_SECONDARY_COLOR,
                 "logo_data_url": "",
             },
             "use_cloud_fetch": True,

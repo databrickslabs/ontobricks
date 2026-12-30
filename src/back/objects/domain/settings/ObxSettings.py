@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from back.core.errors import InfrastructureError, OntoBricksError, ValidationError
 from shared.config.settings import Settings
 from back.core.logging import get_logger
+from back.objects.registry.DomainRename import DomainRename
 from back.objects.session import SessionManager
 from back.objects.domain.settings.SettingsService import SettingsService
 
@@ -62,7 +63,7 @@ class ObxSettings:
             wanted = [str(v) for v in (explicit or [])]
             return [v for v in available if v in set(wanted)]
         raise ValidationError(
-            f"Unknown export mode '{mode}' for domain '{folder}' "
+            f"Unknown export mode '{mode}' for context '{folder}' "
             f"(expected one of: all, active, latest, selected)"
         )
 
@@ -95,14 +96,14 @@ class ObxSettings:
 
             entries = (spec or {}).get("domains") or []
             if not entries:
-                raise ValidationError("No domains selected for export")
+                raise ValidationError("No contexts selected for export")
 
             exported_domains: List[Dict[str, Any]] = []
             errors: List[str] = []
             for entry in entries:
                 name = (entry.get("name") or "").strip()
                 if not name:
-                    errors.append("Domain entry without a name was skipped")
+                    errors.append("Context entry without a name was skipped")
                     continue
                 mode = entry.get("mode") or "latest"
                 explicit = entry.get("versions")
@@ -111,7 +112,7 @@ class ObxSettings:
                     svc, name, mode, explicit
                 )
                 if not versions:
-                    errors.append(f'No versions to export for domain "{name}"')
+                    errors.append(f'No versions to export for context "{name}"')
                     continue
 
                 version_docs: Dict[str, Any] = {}
@@ -121,9 +122,11 @@ class ObxSettings:
                     if not ok:
                         errors.append(f'{name} v{ver}: {msg}')
                         continue
-                    version_docs[ver] = data
+                    exported_doc = copy.deepcopy(data)
+                    ObxSettings._force_doc_draft(exported_doc, ver)
+                    version_docs[ver] = exported_doc
                     if not latest_info:
-                        latest_info = data.get("info", {}) or {}
+                        latest_info = copy.deepcopy(exported_doc.get("info", {}) or {})
 
                 if not version_docs:
                     continue
@@ -138,7 +141,7 @@ class ObxSettings:
 
             if not exported_domains:
                 raise ValidationError(
-                    "Nothing to export (no readable versions for the selected domains)"
+                    "Nothing to export (no readable versions for the selected contexts)"
                 )
 
             envelope = _ss.obx_format.build_envelope(
@@ -205,43 +208,15 @@ class ObxSettings:
 
     @staticmethod
     def _normalize_base_prefix(uri: str) -> str:
-        return (uri or "").rstrip("/#")
+        return DomainRename.normalize_base_prefix(uri)
 
     @staticmethod
     def _rewrite_uri_prefix(value: str, old_prefix: str, new_prefix: str) -> str:
-        if not value or not old_prefix:
-            return value
-        old = ObxSettings._normalize_base_prefix(old_prefix)
-        new = ObxSettings._normalize_base_prefix(new_prefix)
-        if not old or not value.startswith(old):
-            return value
-        rest = value[len(old) :]
-        if rest and rest[0] not in "/#":
-            return value
-        sep = (
-            "#"
-            if (new_prefix or "").endswith("#")
-            else ("/" if (new_prefix or "").endswith("/") else "#")
-        )
-        if rest.startswith("#") or rest.startswith("/"):
-            rest = rest[1:]
-        return f"{new}{sep}{rest}" if rest else f"{new}{sep}"
+        return DomainRename.rewrite_uri_prefix(value, old_prefix, new_prefix)
 
     @staticmethod
     def _rewrite_uri_strings(node: Any, old_prefix: str, new_prefix: str) -> Any:
-        if isinstance(node, dict):
-            return {
-                k: ObxSettings._rewrite_uri_strings(v, old_prefix, new_prefix)
-                for k, v in node.items()
-            }
-        if isinstance(node, list):
-            return [
-                ObxSettings._rewrite_uri_strings(v, old_prefix, new_prefix)
-                for v in node
-            ]
-        if isinstance(node, str):
-            return ObxSettings._rewrite_uri_prefix(node, old_prefix, new_prefix)
-        return node
+        return DomainRename.rewrite_uri_strings(node, old_prefix, new_prefix)
 
     @staticmethod
     def _prepare_renamed_version_doc(
@@ -251,50 +226,9 @@ class ObxSettings:
         base_uri: str,
     ) -> Dict[str, Any]:
         """Rewrite identity, URIs, and clear graph runtime for a renamed OBX version."""
-        prepared = copy.deepcopy(doc)
-        old_base = ""
-        ont = prepared.get("ontology")
-        if isinstance(ont, dict):
-            old_base = ont.get("base_uri") or ""
-        if not old_base:
-            nested0 = (prepared.get("versions") or {}).get(version) or {}
-            if isinstance(nested0, dict):
-                n_ont = nested0.get("ontology") or {}
-                if isinstance(n_ont, dict):
-                    old_base = n_ont.get("base_uri") or ""
-
-        def rewrite_identity(node: Dict[str, Any], *, root: bool = False) -> None:
-            info = node.get("info")
-            if root or isinstance(info, dict):
-                info = node.setdefault("info", {})
-                info["name"] = display_name
-                info["last_build"] = ""
-            ontology = node.get("ontology")
-            if isinstance(ontology, dict):
-                ontology["base_uri"] = base_uri
-                ontology["base_uri_auto"] = True
-                ontology["name"] = display_name
-            if "last_build" in node:
-                node["last_build"] = ""
-            triplestore = node.get("triplestore")
-            if isinstance(triplestore, dict):
-                triplestore["stats"] = {}
-
-        rewrite_identity(prepared, root=True)
-        versions = prepared.get("versions")
-        nested = versions.get(version) if isinstance(versions, dict) else None
-        if isinstance(nested, dict):
-            rewrite_identity(nested)
-
-        if old_base and ObxSettings._normalize_base_prefix(
-            old_base
-        ) != ObxSettings._normalize_base_prefix(base_uri):
-            rewritten = ObxSettings._rewrite_uri_strings(
-                prepared, old_base, base_uri
-            )
-            prepared.clear()
-            prepared.update(rewritten)
-        return prepared
+        return DomainRename.prepare_renamed_version_doc(
+            doc, version, display_name, base_uri
+        )
 
     @staticmethod
     def preview_obx_import_result(
@@ -369,20 +303,18 @@ class ObxSettings:
             ) from e
 
     @staticmethod
-    def _mark_highest_new_as_draft(
-        prepared_by_ver: Dict[str, Dict[str, Any]],
-        new_versions: List[str],
-    ) -> None:
-        if not new_versions:
+    def _force_doc_draft(doc: Dict[str, Any], ver: Optional[str] = None) -> None:
+        """Force lifecycle status to DRAFT on a version document (top-level and nested)."""
+        if not isinstance(doc, dict):
             return
-        from back.objects.registry.RegistryService import RegistryService
-
-        highest = max(new_versions, key=RegistryService._version_sort_key)
-        doc = prepared_by_ver[highest]
         doc.setdefault("info", {})["status"] = "DRAFT"
-        nested = (doc.get("versions") or {}).get(highest)
-        if isinstance(nested, dict):
-            nested.setdefault("info", {})["status"] = "DRAFT"
+        versions = doc.get("versions")
+        if isinstance(versions, dict):
+            if ver is not None and isinstance(versions.get(ver), dict):
+                versions[ver].setdefault("info", {})["status"] = "DRAFT"
+            for nested in versions.values():
+                if isinstance(nested, dict) and isinstance(nested.get("info"), dict):
+                    nested["info"]["status"] = "DRAFT"
 
     @staticmethod
     def _prepare_docs_for_import(
@@ -415,9 +347,9 @@ class ObxSettings:
                 if action == "rename"
                 else copy.deepcopy(doc)
             )
+            ObxSettings._force_doc_draft(body, ver)
             prepared[ver] = body
             to_write.append(ver)
-        ObxSettings._mark_highest_new_as_draft(prepared, to_write)
         return prepared, to_write, skipped
 
     @staticmethod
@@ -435,7 +367,7 @@ class ObxSettings:
             rename_display_name = (decision.get("new_name") or "").strip()
             if not re.fullmatch(r"[A-Z][A-Za-z0-9]{0,63}", rename_display_name):
                 raise ValidationError(
-                    "Imported domain name must be CamelCase alphanumeric"
+                    "Imported context name must be CamelCase alphanumeric"
                 )
             target_folder = _ss.sanitize_domain_folder(rename_display_name)
             if svc.domain_exists(target_folder):
@@ -457,7 +389,7 @@ class ObxSettings:
         if action in ("overwrite", "add_missing"):
             return folder, "add_missing", "", ""
         raise ValidationError(
-            f"Unknown import action '{action}' for domain '{folder}'"
+            f"Unknown import action '{action}' for context '{folder}'"
         )
 
     @staticmethod
@@ -471,7 +403,7 @@ class ObxSettings:
     ) -> None:
         raw_name = (entry.get("name") or "").strip()
         if not raw_name:
-            summary["errors"].append("Domain entry without a name was skipped")
+            summary["errors"].append("Context entry without a name was skipped")
             return
         folder = _ss.sanitize_domain_folder(raw_name)
         decision = decision_map.get(folder) or decision_map.get(raw_name) or {}
@@ -563,7 +495,7 @@ class ObxSettings:
                 "success": True,
                 "message": (
                     f"Imported {summary['imported_versions']} version(s) "
-                    f"across {len(summary['domains'])} domain(s)"
+                    f"across {len(summary['domains'])} context(s)"
                 ),
                 **summary,
             }

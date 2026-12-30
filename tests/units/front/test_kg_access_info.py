@@ -1,6 +1,6 @@
 """UI contract for the Knowledge Graph tab's Data Access & Permissions block.
 
-The Domain → General → Knowledge Graph tab explains, per backend, whose
+The Context Backend page explains, per backend, whose
 identity a graph read runs under (OBO vs service principal) and what a read
 requires (UC grants and/or Team membership). This locks that copy so the OBO
 model stays documented in the UI where users pick a backend.
@@ -14,7 +14,7 @@ from jinja2 import Environment
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_information.html"
+INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_serve.html"
 INFO_JS = REPO_ROOT / "src/front/static/domain/js/domain-information.js"
 
 
@@ -26,8 +26,8 @@ def _access_block() -> str:
     html = _read(INFO_HTML)
     anchor = html.index('id="graphAccessInfoSection"')
     start = html.rindex("<div", 0, anchor)
-    # The section closes right before the MCP tab comment.
-    end = html.index("<!-- ======== MCP Tab ======== -->", anchor)
+    # The section closes right before the end-of-controls comment.
+    end = html.index("<!-- ======== End of backend controls ======== -->", anchor)
     return html[start:end]
 
 

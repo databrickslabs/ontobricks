@@ -1,0 +1,474 @@
+================================================================================
+2026-12-16 — Expand Scenario 6 (Virtual Entities) to 4 Virtual Entities & Richer Consumer Context
+================================================================================
+
+Context:
+Expanded the live E2E scenario 6 (`test_scenario_06_virtual_entities.py`) from a
+single virtual entity (`Customer`) to a multi-entity source context with 4
+interconnected entities and a consumer context that links all 4 as virtual
+entities while extending the model with additional local entities and
+cross-context/local relationships.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_06_virtual_entities.py`
+   - Expanded `ZzTestVirtualSource` to 4 entities (`Customer`, `Account`,
+     `Product`, `Region`) backed by 4 scratch UC tables and connected by 3
+     source relationships (`belongsToAccount`, `locatedInRegion`,
+     `subscribesTo`).
+   - Linked all 4 source entities as virtual entities (`reference=True`) into
+     `ZzTestVirtualConsumer` and verified inherited source attributes for each
+     (`Customer.loyaltyPoints`, `Account.tier`, `Product.category`,
+     `Region.countryCode`).
+   - Extended `ZzTestVirtualConsumer` with 3 local mapped entities
+     (`SupportTicket`, `SupportAgent`, `Escalation`, plus `PriorityTicket` and
+     `VipCustomer`) and 6 mapped relationships: 4 cross-context relationships
+     targeting all 4 virtual entities (`reportedBy`, `concernsProduct`,
+     `coversRegion`, `impactsAccount`) and 2 local relationships
+     (`assignedTo`, `escalatesTicket`).
+   - Retained the read-only guard check and IF-THEN business rule reasoning +
+     materialization over virtual `Customer.loyaltyPoints`.
+2. `tests/e2e/scenarios/README.md`
+   - Updated the Scenario 6 summary row to reflect the 4 virtual entities and
+     expanded consumer context.
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_06_virtual_entities.py
+- tests/e2e/scenarios/README.md
+
+Test results:
+- `uv run --frozen pytest tests/e2e/scenarios/test_scenario_06_virtual_entities.py --collect-only -q`: 1 test collected
+- `uv run --frozen pytest -q -m "not scenario"`: 14052 passed, 336 skipped, 9 deselected (exit code 0)
+
+================================================================================
+2026-12-16 — Scheduler aligned with Prepare / Publish: refreshes of published contexts only
+================================================================================
+
+Context:
+Under the Prepare / Publish workflow, a build and a publish are interactive
+and cannot be scheduled any more; only refreshes of an already-published
+context make sense on a timer. The Scheduler task-type registry is trimmed to
+the four refresh types and every type now targets the context's PUBLISHED
+version, resolved when the run starts. A scheduled Serve refresh is recorded
+in the Publication audit, as a manual refresh is, with actor `scheduler`.
+
+Changes:
+1. `src/back/objects/registry/schedule/__init__.py`
+   - `TASK_TYPES` is now `serve_refresh` (default), `cohort`, `analytics`,
+     `cache_refresh`. Added `is_registered(key)` so legacy rows can be told
+     apart from live types.
+2. `src/back/objects/registry/schedule/build.py`, `reasoning.py` (deleted)
+   - Build and Inference task types removed (interactive under Prepare / Publish).
+3. `src/back/objects/registry/schedule/TaskContext.py`
+   - Added the `PUBLISHED_VERSION` sentinel and `registry_service_for(...)`.
+   - `load_domain_headless` resolves `PUBLISHED_VERSION` through
+     `RegistryService.load_published_domain_data`; a context with no PUBLISHED
+     version raises `NotFoundError`.
+4. `src/back/objects/registry/schedule/BuildScheduler.py`
+   - `save_schedule` no longer takes a version; it stores `version = "published"`
+     and refuses contexts with no PUBLISHED version or ontology-only
+     (`_require_published`).
+   - Legacy `build` / `reasoning` rows are returned with `retired = true`, are
+     not armed at startup (`_restore_jobs`) and carry no next-run time.
+   - `_run_scheduled_task` builds its `TaskContext` on the PUBLISHED version.
+5. `src/back/objects/registry/schedule/serve_refresh.py`
+   - After a successful scheduled serve, `_record_publication_audit` writes a
+     `ACTION_COMMENTED` review event as `SCHEDULER_ACTOR = "scheduler"`
+     (best effort: a failed audit write is logged and does not fail the run).
+6. `src/back/objects/registry/ServeRun.py`
+   - New `refresh_summary(backend, result)` static method, shared wording for
+     manual and scheduled refreshes.
+7. `src/back/objects/registry/collab/ServePublication.py`
+   - `_on_refresh_success` uses `ServeRun.refresh_summary`.
+8. `src/back/objects/domain/settings/ScheduleSettings.py`
+   - `save_schedule_result` defaults to `serve_refresh`, ignores a body version.
+   - Cohort-rule listing reads the PUBLISHED version.
+9. `src/api/routers/internal/settings.py`
+   - Router comment updated to the four task types (no behaviour change).
+10. `src/front/templates/partials/settings/_settings_schedule.html`
+    - Four type radios (Serve refresh checked by default); no Build / Inference
+      fields and no version picker; "Published context" selector that says only
+      published contexts are listed.
+11. `src/front/static/config/js/schedule.js`
+    - Type descriptors for the four types only; `loadDomainsForModal` lists only
+      contexts with a PUBLISHED version (`publishedVersion()`); the reasoning and
+      version code paths are removed.
+12. Tests
+    - `tests/units/registry/test_scheduled_serve_refresh.py` (new): published
+      resolution, `scheduler` audit entry, `refresh_summary`.
+    - `tests/units/registry/test_scheduler_tasks.py`, `test_scheduler_crud.py`:
+      four types, retired legacy rows, publish gate, delegated handoff.
+    - `tests/units/registry/test_serve_publication.py`: removed the build
+      `auto_refresh_served` test; the Serve refresh test now asserts the audit
+      entry (fixture gained `domain_name`, `loaded_version`, `registry_service`).
+    - `tests/units/settings/test_settings_schedule.py`,
+      `test_schedule_endpoints.py`: four types, default `serve_refresh`, version
+      in body not forwarded, rejected-config and run-now use current types.
+    - `tests/units/front/test_settings_schedule_page.py`: four radios, default
+      Serve refresh, no build / inference / version fields, published-only picker.
+13. Documentation
+    - `docs/architecture.md`: Scheduler section rewritten (four types, published
+      target, retired rows, field table); component table and tree comment.
+    - `docs/api.md`: Scheduler endpoints rewritten to the real routes (the
+      previous section documented `cron` / `project_name` routes that do not exist).
+    - `docs/backend.md`: serve_refresh / `auto_refresh_served` note; cache refresh
+      runs on a published context.
+    - `docs/user-guide.md`: Settings → Automation → Scheduler wording.
+    - `docs/development.md`: APScheduler and registry descriptions.
+
+Modified files:
+- src/back/objects/registry/schedule/__init__.py
+- src/back/objects/registry/schedule/build.py (deleted)
+- src/back/objects/registry/schedule/reasoning.py (deleted)
+- src/back/objects/registry/schedule/TaskContext.py
+- src/back/objects/registry/schedule/BuildScheduler.py
+- src/back/objects/registry/schedule/serve_refresh.py
+- src/back/objects/registry/ServeRun.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/back/objects/domain/settings/ScheduleSettings.py
+- src/api/routers/internal/settings.py
+- src/front/templates/partials/settings/_settings_schedule.html
+- src/front/static/config/js/schedule.js
+- tests/units/registry/test_scheduled_serve_refresh.py (new)
+- tests/units/registry/test_scheduler_tasks.py
+- tests/units/registry/test_scheduler_crud.py
+- tests/units/registry/test_serve_publication.py
+- tests/units/settings/test_settings_schedule.py
+- tests/units/settings/test_schedule_endpoints.py
+- tests/units/front/test_settings_schedule_page.py
+- docs/architecture.md, docs/api.md, docs/backend.md, docs/user-guide.md, docs/development.md
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14071 passed, 336 skipped, 9 deselected, 0 failed.
+- `node --check src/front/static/config/js/schedule.js`: OK.
+- `ruff check` on touched files: only pre-existing `UP006/UP035` (typing.Dict/List style used across the codebase) and import-order notes; the one new F541 was fixed.
+
+================================================================================
+2026-12-16 — Add tests/README.md inventory of all tests and E2E scenarios
+================================================================================
+
+Context:
+Added a comprehensive `tests/README.md` documenting how to run the test suite,
+describing all live E2E scenarios under `tests/e2e/scenarios/`, and listing all
+817 test files grouped by directory with a one-sentence description for each.
+
+Changes:
+1. `tests/README.md` (new)
+   - Added test runner commands (`pytest -q -m "not scenario"`, `make scenario-campaign`, single-scenario invocation).
+   - Added a dedicated Live E2E Scenarios table describing all 9 scenario files.
+   - Added a directory summary table and complete one-sentence inventory of all 817 test files.
+
+Modified files:
+- tests/README.md (new)
+
+Test results:
+- Documentation-only change; no code files modified.
+
+================================================================================
+2026-12-16 — Fix property URI in Scenario 6 & run deployed scenario campaign
+================================================================================
+
+Context:
+During the live scenario campaign against the deployed `ontobricks-10x` app,
+adding multiple cross-context properties in `test_scenario_06_virtual_entities.py`
+collided on empty `uri` because `/ontology/property/add` requires explicit unique
+URIs when adding more than one property.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_06_virtual_entities.py`
+   - Passed `"uri": f"{_DST_BASE_URI}{rel_name}"` in the `/ontology/property/add`
+     payload for each cross-context relationship.
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_06_virtual_entities.py
+
+Test results:
+- Deployed `ontobricks-10x` (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`): `RUNNING`, `/healthz` HTTP 200.
+- `DATABRICKS_CONFIG_PROFILE=DEFAULT make scenario-campaign ONTOBRICKS_LIVE_BASE=https://ontobricks-10x-2508734981122804.aws.databricksapps.com`: 7 passed (`scenario_0`..`scenario_5`, `scenario_validation`), 1 failed (`scenario_6` before URI fix).
+- Re-run `test_scenario_06_virtual_entities.py` against deployed app after URI fix: **1 passed in 75.77s** (`virtual_entities=['Customer', 'Account', 'Product', 'Region'], materialized=1`).
+
+================================================================================
+2026-12-16 — Add R2RML tab (Copy, Download, Regenerate) to Prepare page
+================================================================================
+
+Context:
+Added an R2RML tab to the Prepare page (`_query_build.html`) matching the OWL
+tab in Ontology (`_ontology_owl_content.html`), providing a read-only R2RML
+preview along with Copy, Download, and Regenerate actions.
+
+Changes:
+1. `src/front/templates/partials/mapping/_mapping_r2rml_content.html` (new)
+   - Added R2RML tab body with header, Copy (`#copyR2rml`), Download
+     (`#downloadR2rml`), Regenerate (`#regenerateR2rml`) buttons, status alert
+     (`#r2rmlStatusMessage`), and read-only monospace textarea (`#r2rmlPreview`).
+2. `src/front/templates/partials/dtwin/_query_build.html`
+   - Added `R2RML` tab button (`#buildTabR2rmlBtn`, `data-build-tab="r2rml"`)
+     and tab pane (`#buildPaneR2rml`) including `_mapping_r2rml_content.html`.
+3. `src/front/static/mapping/js/mapping-r2rml.js`
+   - Wired `#buildTabR2rmlBtn` (`shown.bs.tab`) to populate `#r2rmlPreview`
+     (auto-generating via `POST /mapping/generate` directly from server-side
+     session mappings even before client-side `MappingState.config.entities` is
+     hydrated), plus `#copyR2rml`, `#downloadR2rml`, and `#regenerateR2rml`
+     click handlers.
+4. `src/front/static/global/css/pages.css`
+   - Styled `#r2rmlPreview` and `#buildPaneR2rml.active` identically to
+     `#owlPreview` / `#general-pane-owl.active` (`0.85rem` monospace, full-height
+     flex-fill scrolling textarea).
+5. `tests/units/front/test_mapping_studio_tabs.py`
+   - Updated `TAB_ORDER` and tab-label assertions for `R2RML` and added
+     `test_r2rml_tab_has_preview_copy_download_and_regenerate`.
+
+Modified files:
+- src/front/templates/partials/mapping/_mapping_r2rml_content.html (new)
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/static/mapping/js/mapping-r2rml.js
+- tests/units/front/test_mapping_studio_tabs.py
+
+Test results:
+- `node --check src/front/static/mapping/js/mapping-r2rml.js`: OK
+- `uv run --frozen pytest -q tests/units/front/test_mapping_studio_tabs.py`: 22 passed
+- `uv run --frozen pytest -q -m "not scenario"`: 14074 passed, 336 skipped, 9 deselected (0 failed)
+
+================================================================================
+2026-12-16 — Group Lakebase objects by context in Settings → Lakebase
+================================================================================
+
+Context:
+In `Settings → Lakebase → Objects`, tables with `__overrides`, views with
+`_asserted`, and multiple versions (`_v1`, `_v2`, ...) of the same context were
+rendered as separate cards instead of being grouped under their context.
+
+Changes:
+1. `src/front/static/config/js/settings.js`
+   - Updated `objectBase(name, kind)` in `loadLakebaseObjects()` to strip
+     `__overrides` (tables), `_asserted` (views), and trailing `_v<N>` version
+     suffixes so all physical objects for a context collapse into one context
+     card.
+2. `tests/units/front/test_lakebase_object_grouping.py`
+   - Added contract assertions for `__overrides`, `_asserted`, and `/_v\d+$/i`.
+
+Modified files:
+- src/front/static/config/js/settings.js
+- tests/units/front/test_lakebase_object_grouping.py
+
+Test results:
+- `node --check src/front/static/config/js/settings.js`: OK
+- `uv run --frozen pytest -q tests/units/front/test_lakebase_object_grouping.py`: 6 passed
+
+
+--------------------------------------------------------------------------------
+## Context General — Publication process mini status boxes
+
+Context:
+On the Context → General (`domain/?section=validation`) page, renamed the
+Publication stage box to "Publication process" and embedded compact versions of
+the three lifecycle status boxes (`Draft`, `In Review`, `Published`) from the
+Context Publication Workflow page.
+
+Changes:
+1. `src/front/templates/partials/domain/_domain_validation.html`
+   - Renamed `#stageStepPublication` label from `Publication` to `Publication process`.
+   - Added `.pub-mini-flow` (`#stagePubMiniFlow`) containing the three compact
+     status boxes (`#stagePubMiniDraft`, `#stagePubMiniInReview`,
+     `#stagePubMiniPublished`) with connecting chevron arrows.
+2. `src/front/static/domain/css/domain-validation.css`
+   - Added compact `.pub-mini-flow`, `.pub-mini-stage` (`tone-draft`,
+     `tone-inreview`, `tone-published` + `is-todo`/`is-done`/`is-current`), and
+     `.pub-mini-arrow` styles, and widened `#stageStepPublication` slightly
+     (`flex: 1.55 1 0`) so all three mini boxes fit cleanly on one row.
+3. `src/front/static/domain/js/domain-validation.js`
+   - Added `_updatePubMiniStages(status)` to sync the three mini status boxes
+     and connecting arrows with the active version's lifecycle status
+     (`DRAFT`, `IN_REVIEW`, `PUBLISHED`) and reset them while loading.
+4. `tests/units/front/test_validation_review_style_parity.py`
+   - Added `test_publication_process_stage_includes_three_mini_status_boxes`.
+
+Modified files:
+- src/front/templates/partials/domain/_domain_validation.html
+- src/front/static/domain/css/domain-validation.css
+- src/front/static/domain/js/domain-validation.js
+- tests/units/front/test_validation_review_style_parity.py
+
+Test results:
+- `node --check src/front/static/domain/js/domain-validation.js`: OK
+- `uv run --frozen pytest -q tests/units/front/test_validation_review_style_parity.py`: 5 passed
+- `uv run --frozen pytest -q -m "not scenario"`: 14075 passed, 336 skipped, 9 deselected (0 failed)
+
+--------------------------------------------------------------------------------
+## Context General — Published Graph backend logo & cleaner Publication process box
+
+Context:
+Refined the Context Stage pipeline on Context → General (`domain/?section=validation`):
+switched the Published Graph stage box icon to the configured backend brand logo
+and removed the redundant bottom version/status badge from the Publication process
+box since the mini status boxes already highlight the active status.
+
+Changes:
+1. `src/front/templates/partials/domain/_domain_validation.html`
+   - Replaced `<i class="bi bi-hdd-rack"></i>` in `#stageStepServed` with
+     `<i id="stageStepServedIcon" class="ob-brand-icon ob-icon-postgresql" aria-hidden="true"></i>`.
+   - Removed the redundant `#stageStepPublicationState` footer row from
+     `#stageStepPublication`.
+2. `src/front/static/domain/js/domain-validation.js`
+   - Updated `loadStagePublished()` to sync `#stageStepServedIcon` via
+     `_psSetBackendBrandIcon(stepIconEl, backend)`.
+   - Passed `null` as `stateId` for `#stageStepPublication` in
+     `_setStageStepLoading` / `_setStageStep`.
+3. `src/front/static/domain/css/domain-validation.css`
+   - Removed background and border on `#stageStepServed .review-stage-icon` and
+     `#stagePublishedCard .stage-acc-icon` so the backend brand logo renders
+     without a tinted box behind it.
+4. `tests/units/front/test_validation_review_style_parity.py`
+   - Asserted `#stageStepServedIcon` presence/wiring and `#stageStepPublicationState`
+     removal.
+
+Modified files:
+- src/front/templates/partials/domain/_domain_validation.html
+- src/front/static/domain/js/domain-validation.js
+- tests/units/front/test_validation_review_style_parity.py
+
+Test results:
+- `node --check src/front/static/domain/js/domain-validation.js`: OK
+- `uv run --frozen pytest -q tests/units/front/test_validation_review_style_parity.py tests/units/front/test_backend_brand_icons.py`: 15 passed
+
+
+
+
+
+## Dependency security fix — mlflow 3.18.0+ (Dependabot #360)
+
+Context:
+Dependabot alert #360 (GHSA-wqmh-qccw-pqwf / CVE-2026-53995, high) reports a
+FileStore trace-ID path traversal in MLflow < 3.18.0. The existing pin
+`mlflow>=3.17.2` (comment referencing Dependabot #263) did not cover this fix.
+
+Changes:
+1. `pyproject.toml`
+   - Raised the floor to `mlflow>=3.18.0` and updated the rationale comment
+     with the new advisory reference.
+2. `uv.lock`
+   - Re-locked `mlflow`, `mlflow-skinny`, `mlflow-tracing` 3.17.2 -> 3.18.1.
+   - `hypothesis` (dev/test only) also re-resolved 6.153.2 -> 6.173.2 as a
+     side effect of the re-lock.
+   - Registry URLs restored to `files.pythonhosted.org` / `pypi.org` (the
+     re-lock ran through the internal index proxy; those references were
+     rewritten so the lock stays portable).
+
+Modified files:
+- pyproject.toml
+- uv.lock
+- changelogs/v0.10.0/benoitcayladbx_2026-12-16.log
+
+Test results:
+- `uv run --frozen python -c "import mlflow"`: mlflow 3.18.1
+- `uv run --frozen pytest -q -m "not scenario"`: 14075 passed, 336 skipped, 9 deselected (0 failed)
+
+
+================================================================================
+## Product tagline: the Context Factory enables change and adjustment
+================================================================================
+
+Context:
+The home hero tagline described the product as a factory but did not say that
+contexts can be changed afterwards. The README subtitle still said "knowledge
+store", a name that 0.10.0 renamed to Documents.
+
+Changes:
+1. src/front/templates/home.html
+   Hero tagline: "The Context Factory for your Databricks data" →
+   "The Context Factory for your Databricks data: change it, adjust it, evolve it".
+2. README.md
+   Subtitle: "Design, build, understand and test your knowledge store — on Databricks." →
+   "Build, adjust and evolve your contexts — the Context Factory for Databricks data."
+
+Modified files:
+- src/front/templates/home.html
+- README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-16.log
+
+Test results:
+- `uv run --frozen pytest -q -p no:cacheprovider tests/units/front`: 3018 passed, 1 skipped, 0 failed
+
+
+================================================================================
+## Rename the product term "Context Factory" to "Context Forge"
+================================================================================
+
+Context:
+The "Context Factory" tagline is replaced by "Context Forge" everywhere the
+product presents itself. The new term stresses shaping and adjusting contexts
+by hand, not only producing them.
+
+Changes:
+1. src/front/templates/home.html
+   Hero tagline: "The Context Factory for your Databricks data: change it,
+   adjust it, evolve it" → "The Context Forge for your Databricks data: change
+   it, adjust it, evolve it".
+2. README.md
+   Subtitle: "... the Context Factory for Databricks data." → "... the Context
+   Forge for Databricks data."
+3. Historical changelog entries (benoitcayladbx_2026-12-12.log and the entry
+   above) still mention "Context Factory". They record what was true at the
+   time and are left unchanged.
+
+Modified files:
+- src/front/templates/home.html
+- README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-16.log
+
+Test results:
+- `uv run --frozen pytest -q -p no:cacheprovider tests/units/front`: 3018 passed, 1 skipped, 0 failed
+
+
+================================================================================
+## Global config: cold-start read retry and refused saves on an unreadable config (#319)
+================================================================================
+
+Context: Issue #319 (failed global-config read cached as empty and can overwrite
+saved settings) was fixed on master / 0.9.5 by #313 and its follow-up
+558115a7. The 0.10.0 port (#347) only had the first step: a save still merged
+its updates into the forced load's result, which is the stale cache or the
+empty template when the read fails. The store re-reads the config inside
+save_global_config, so the overwrite happens when the second read succeeds
+(Lakebase compute waking up). A first read on a cold process also gave up
+immediately and served the empty template.
+
+Changes:
+
+1. src/back/objects/session/GlobalConfigService.py
+   - New `_read_store()` reads the store once and returns `(data, read_ok)`
+     for that call only. A successful read (including the empty template when
+     no row exists) becomes the cache; a failed read leaves the cache alone.
+   - The first failure of a process that never read the store is retried
+     after `_COLD_START_RETRY_DELAYS_S` (1 s, 2 s). Later failures fail fast
+     and are paced by `_EMPTY_RETRY_S`.
+   - `_save()` reads through `_read_store()` and refuses to write
+     (`_UNREADABLE_MSG`) unless this call read the store. It never merges into
+     the stale cache or the empty template.
+2. tests/conftest.py
+   Autouse fixture that disables the cold-start pauses; tests opt back in.
+3. tests/units/settings/test_global_config_cache.py
+   Failed reads are modelled as raised exceptions (the store no longer returns
+   `{}` on error). New cases: cold-start recovery, cold-start exhaustion then
+   fail-fast, no pause on a warm failure, `force` bypasses the window, refused
+   save on an unreadable store, refused save against a stale cache, and a save
+   that merges into the freshly read config.
+4. tests/units/settings/test_ui_branding.py
+   `test_global_save_force_refreshes_before_merge` checked that `_save` calls
+   `load(force=True)`. It now checks the saved document, which is the behaviour
+   that matters.
+
+Not ported in this change (follow-ups from 558115a7):
+- set_registry_cache_ttl / set_graph_query_timeout_s / set_graph_chat_result_cap
+  still apply the process-wide override before the save.
+- GitHubMirror.config_for still caches a failed config read for 60 s.
+
+Modified files:
+- src/back/objects/session/GlobalConfigService.py
+- tests/conftest.py
+- tests/units/settings/test_global_config_cache.py
+- tests/units/settings/test_ui_branding.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-16.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/settings tests/units/registry tests/units/api tests/units/architecture`: 3011 passed, 1 skipped, 0 failed (after updating test_ui_branding; one failure before the update)
+- `uv run --frozen pytest -q -m "not scenario"`: 14100 passed, 337 skipped, 9 deselected (0 failed)

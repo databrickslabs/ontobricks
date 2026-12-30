@@ -79,7 +79,8 @@
                 '<td class="diag-check-detail">' + _escapeHtml(c.detail) + '</td>' +
                 '</tr>';
         });
-        return '<table class="diag-checks-table">' + rows.join('') + '</table>';
+        return '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap diag-checks-table">' +
+            '<tbody>' + rows.join('') + '</tbody></table>';
     }
 
     function _renderEntityRow(ent) {
@@ -116,12 +117,12 @@
         var refsDisplay = refs.length > 160 ? refs.substring(0, 160) + '…' : refs;
         var label = perm.table || perm.check || 'Permission check';
 
-        var inner = '<table class="diag-checks-table">' +
-            '<tr class="diag-check-row diag-check-' + perm.status + '">' +
+        var inner = '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap diag-checks-table">' +
+            '<tbody><tr class="diag-check-row diag-check-' + perm.status + '">' +
                 '<td class="diag-check-icon">' + _icon(perm.status) + '</td>' +
                 '<td class="diag-check-name">' + _escapeHtml(perm.check || 'select') + '</td>' +
                 '<td class="diag-check-detail">' + _escapeHtml(perm.detail) + '</td>' +
-            '</tr></table>';
+            '</tr></tbody></table>';
 
         return '<div class="diag-item diag-item-' + perm.status + '">' +
             '<div class="diag-item-header" data-bs-toggle="collapse" data-bs-target="#' + id + '">' +
@@ -181,8 +182,30 @@
         if (el) el.classList.toggle('d-none', !visible);
     }
 
+    /** True when the backend found no entity, relationship or source table to check. */
+    function _isNothingMapped(data) {
+        var summary = data.summary || {};
+        return !(summary.total || 0)
+            && !(data.entities || []).length
+            && !(data.relationships || []).length
+            && !(data.permissions || []).length;
+    }
+
+    /**
+     * Nothing is mapped yet: "No ... issues" under green zero badges would read
+     * as a clean bill of health, so show a dedicated state that points at the fix.
+     */
+    function _showNothingMapped() {
+        var canEdit = !(window.OB && typeof window.OB.canEditOntology === 'function'
+            && !window.OB.canEditOntology());
+        var btn = document.getElementById('diagNothingMappedAutoMapBtn');
+        if (btn) btn.classList.toggle('d-none', !canEdit || typeof window.AutoAssignModule === 'undefined');
+        _showSection('diagNothingMapped', true);
+    }
+
     async function runDiagnostics() {
         _showSection('diagEmptyState', false);
+        _showSection('diagNothingMapped', false);
         _showSection('diagResults', false);
         _showSection('diagKpiTiles', false);
         _showSection('diagLoading', true);
@@ -193,6 +216,11 @@
             var data = await resp.json();
 
             if (!data.success) throw new Error(data.message || 'Diagnostics failed');
+
+            if (_isNothingMapped(data)) {
+                _showNothingMapped();
+                return;
+            }
 
             var summary = data.summary || {};
             document.getElementById('diagTotalCount').textContent = summary.total || 0;
@@ -230,8 +258,48 @@
         }
     }
 
+    function openDiagnosticsModal() {
+        var modalEl = document.getElementById('mappingDiagnosticsModal');
+        if (!modalEl || typeof bootstrap === 'undefined' || !bootstrap.Modal) {
+            if (typeof showNotification === 'function') {
+                showNotification('Diagnostics dialog is not available.', 'warning');
+            }
+            return;
+        }
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        runDiagnostics();
+    }
+
+    window.MappingDiagnostics = {
+        open: openDiagnosticsModal,
+        run: runDiagnostics
+    };
+
     document.addEventListener('DOMContentLoaded', function () {
         var btn = document.getElementById('runDiagnosticsBtn');
         if (btn) btn.addEventListener('click', runDiagnostics);
+
+        // Run Auto-Map once this popup is fully closed, so the page (not a stacked
+        // modal) shows the busy state.
+        var autoMapBtn = document.getElementById('diagNothingMappedAutoMapBtn');
+        var diagModalEl = document.getElementById('mappingDiagnosticsModal');
+        if (autoMapBtn && diagModalEl) {
+            autoMapBtn.addEventListener('click', function () {
+                diagModalEl.addEventListener('hidden.bs.modal', function () {
+                    if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.runFromPage();
+                }, { once: true });
+                bootstrap.Modal.getOrCreateInstance(diagModalEl).hide();
+            });
+        }
+
+        var params = new URLSearchParams(window.location.search);
+        var autoOpen = params.get('open') === 'diagnostics'
+            || window.__OB_OPEN_MAPPING_DIAGNOSTICS === true
+            || window.location.hash === '#diagnostics'
+            || params.get('section') === 'diagnostics';
+        window.__OB_OPEN_MAPPING_DIAGNOSTICS = false;
+        if (autoOpen) {
+            setTimeout(openDiagnosticsModal, 300);
+        }
     });
 })();

@@ -2,25 +2,28 @@
 <!-- CSS: /static/query/css/query-chat.css -->
 <!-- JS:  /static/query/js/query-chat.js -->
 
-<div class="section-header d-flex justify-content-between align-items-start mb-2">
+<div class="section-header d-flex justify-content-between align-items-center mb-4">
     <div>
         <h4 class="mb-1"><i class="bi bi-chat-dots me-2"></i>Graph Chat{% include "partials/dtwin/_kg_status_indicator.html" %}</h4>
         <p class="text-muted mb-0 small">
             Chat with your graph viewer in natural language
         </p>
     </div>
-    <div class="graph-chat-header-actions d-flex align-items-center gap-2">
+    <div class="graph-chat-header-actions d-flex align-items-center gap-2 flex-wrap">
+        {% with select_id="chatGraphSource" %}
+        {% include "partials/dtwin/_kg_graph_source.html" %}
+        {% endwith %}
         <button id="chatClearBtnTop" class="btn btn-sm btn-outline-danger" title="Clear the current conversation">
             <i class="bi bi-trash3 me-1"></i>Clear chat
         </button>
         <button type="button" class="btn btn-sm btn-outline-primary onto-discuss-btn"
-                title="Open the Knowledge Graph discussion" onclick="openTwinDiscussion()">
+                title="Open the Graph discussion" onclick="openTwinDiscussion()">
             <i class="bi bi-chat-dots"></i>
         </button>
     </div>
 </div>
 
-<div class="graph-chat-container">
+<div class="card graph-chat-container">
     <div class="assistant-messages graph-chat-messages" id="chatMessages">
         <div class="assistant-welcome">
             <div class="assistant-welcome-icon">
@@ -34,7 +37,7 @@
                     <i class="bi bi-list-ul me-1"></i>List entity types
                 </button>
                 <button class="btn btn-sm btn-outline-primary assistant-suggestion" data-requires-llm
-                        data-message="Show me the GraphQL schema for this domain.">
+                        data-message="Show me the GraphQL schema for this context.">
                     <i class="bi bi-braces-asterisk me-1"></i>GraphQL schema
                 </button>
                 <button class="btn btn-sm btn-outline-primary assistant-suggestion" data-requires-llm
@@ -71,7 +74,7 @@
                         <option value="3">3</option>
                     </select>
                 </span>
-                <span class="graph-chat-limit" title="Maximum number of user+assistant turns kept per domain in this session">
+                <span class="graph-chat-limit" title="Maximum number of user+assistant turns kept per context in this session">
                     <i class="bi bi-gear-fill"></i>
                     <label for="chatHistoryLimit">Keep last</label>
                     <select id="chatHistoryLimit" class="form-select form-select-sm">

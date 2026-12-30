@@ -3,7 +3,8 @@
 The scheduler no longer knows what any job does: it looks a
 :class:`TaskTypeSpec` up by ``task_type`` and runs it. These tests cover
 the three seams that keeps honest — per-type config validation, the
-executors for the two types that delegate to a DigitalTwin service, and
+executors (analytics delegates to a DigitalTwin service; cache refresh runs
+in place), and
 the harness envelope that turns whatever happened into a persisted
 status plus a history row.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from contextlib import contextmanager
 import pytest
 
 from back.core.errors import InfrastructureError, ValidationError
@@ -34,14 +36,22 @@ pytestmark = pytest.mark.unit
 
 
 class TestRegistry:
-    def test_the_five_shipped_types_are_registered(self):
+    def test_the_four_shipped_types_are_registered(self):
+        """Build and inference are interactive now, so they are not scheduled."""
         assert set(TASK_TYPES) == {
-            "build",
+            "serve_refresh",
             "cohort",
             "analytics",
-            "reasoning",
             "cache_refresh",
         }
+
+    def test_build_and_inference_are_no_longer_schedulable(self):
+        for retired in ("build", "reasoning"):
+            with pytest.raises(ValidationError):
+                get_task_type(retired)
+
+    def test_serve_refresh_is_the_first_type(self):
+        assert next(iter(TASK_TYPES)) == "serve_refresh"
 
     def test_an_unknown_type_names_the_ones_that_exist(self):
         with pytest.raises(ValidationError) as exc:
@@ -97,61 +107,8 @@ class TestCacheRefreshConfig:
         assert get_task_type("cache_refresh").normalize_config({"unused": True}) == {}
 
 
-class TestReasoningConfig:
-    def _cfg(self, **over):
-        base = {
-            "phases": {"swrl": True},
-            "materialize_graph": True,
-            "materialize_delta": False,
-            "materialize_table": "",
-        }
-        base.update(over)
-        return base
-
-    def test_every_phase_is_filled_in(self):
-        out = get_task_type("reasoning").normalize_config(self._cfg())
-        assert set(out["phases"]) == {
-            "tbox",
-            "swrl",
-            "graph",
-            "decision_tables",
-            "sparql_rules",
-            "aggregate_rules",
-        }
-        assert out["phases"]["swrl"] is True
-        assert out["phases"]["decision_tables"] is False
-
-    def test_no_phase_enabled_is_rejected(self):
-        with pytest.raises(ValidationError) as exc:
-            get_task_type("reasoning").normalize_config(
-                self._cfg(phases={name: False for name in ("tbox", "swrl", "graph")})
-            )
-        assert "phase" in str(exc.value)
-
-    def test_no_materialise_target_is_rejected(self):
-        """A scheduled run has no UI to review results in, so inferring
-        without writing anywhere would silently discard the work."""
-        with pytest.raises(ValidationError) as exc:
-            get_task_type("reasoning").normalize_config(
-                self._cfg(materialize_graph=False, materialize_delta=False)
-            )
-        assert "discard" in str(exc.value)
-
-    def test_a_delta_target_must_be_fully_qualified(self):
-        with pytest.raises(ValidationError):
-            get_task_type("reasoning").normalize_config(
-                self._cfg(materialize_delta=True, materialize_table="just_a_table")
-            )
-
-    def test_a_stale_delta_table_is_dropped_when_the_target_is_off(self):
-        out = get_task_type("reasoning").normalize_config(
-            self._cfg(materialize_delta=False, materialize_table="c.s.t")
-        )
-        assert out["materialize_table"] == ""
-
-
 # ---------------------------------------------------------------------
-# The two delegating executors
+# The executors
 # ---------------------------------------------------------------------
 
 
@@ -195,50 +152,13 @@ class TestAnalyticsExecutor:
 
         with patch(
             "back.core.graph_analysis.analytics_job_status",
-            return_value=(False, "Run Knowledge Graph → Build to materialise it"),
+            return_value=(False, "Run Knowledge Graph → Prepare to expose it"),
         ), patch.object(DigitalTwin, "run_metrics_task") as run_metrics:
             with pytest.raises(ValidationError) as exc:
                 analytics.run(_ctx())
 
         run_metrics.assert_not_called()
-        assert "Build" in str(exc.value)
-
-
-class TestReasoningExecutor:
-    def test_the_config_becomes_inference_options(self):
-        from back.objects.registry.schedule import reasoning
-
-        ctx = _ctx(
-            task_type="reasoning",
-            config={
-                "phases": {"tbox": True, "swrl": True},
-                "materialize_graph": True,
-                "materialize_delta": True,
-                "materialize_table": "cat.sch.inferred",
-            },
-        )
-        with patch.object(DigitalTwin, "run_inference_task") as run_inference:
-            reasoning.run(ctx)
-
-        options = run_inference.call_args[0][4]
-        assert options["tbox"] is True
-        assert options["graph"] is False
-        assert options["append_graph"] is True
-        assert options["materialize"] is True
-        assert options["materialize_table"] == "cat.sch.inferred"
-        assert run_inference.call_args[1]["build_kind"] == "scheduled"
-
-    def test_an_invalid_config_stops_before_the_delegate(self):
-        from back.objects.registry.schedule import reasoning
-
-        ctx = _ctx(
-            task_type="reasoning",
-            config={"phases": {"swrl": True}, "materialize_graph": False},
-        )
-        with patch.object(DigitalTwin, "run_inference_task") as run_inference:
-            with pytest.raises(ValidationError):
-                reasoning.run(ctx)
-        run_inference.assert_not_called()
+        assert "Prepare" in str(exc.value)
 
 
 class TestCacheRefreshExecutor:
@@ -255,7 +175,7 @@ class TestCacheRefreshExecutor:
         )
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value="lakebase",
         ), patch.object(cache_refresh, "get_graphdb", return_value=store) as get_store:
             outcome = cache_refresh.run(ctx)
@@ -278,7 +198,7 @@ class TestCacheRefreshExecutor:
         )
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value="databricks",
         ), patch.object(cache_refresh, "get_graphdb", return_value=store) as get_store:
             cache_refresh.run(ctx)
@@ -292,7 +212,7 @@ class TestCacheRefreshExecutor:
         ctx = _ctx(task_type="cache_refresh", domain=object())
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value=backend,
         ), patch.object(cache_refresh, "get_graphdb") as get_store:
             with pytest.raises(ValidationError):
@@ -311,7 +231,7 @@ class TestCacheRefreshExecutor:
         )
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value="lakebase",
         ), patch.object(cache_refresh, "get_graphdb", return_value=None):
             with pytest.raises(InfrastructureError):
@@ -329,7 +249,7 @@ class TestCacheRefreshExecutor:
         )
         with patch.object(
             cache_refresh.GraphDBFactory,
-            "_resolve_graph_backend",
+            "resolve_read_backend",
             return_value="lakebase",
         ), patch.object(cache_refresh, "get_graphdb", return_value=store):
             with pytest.raises(ValidationError):
@@ -373,7 +293,7 @@ class TestOutcomeFromTask:
         from back.objects.registry.schedule.BuildScheduler import _outcome_from_task
 
         tm = self._tm(TaskStatus.FAILED, error="warehouse unreachable")
-        outcome = _outcome_from_task(tm, "task-1", get_task_type("reasoning"))
+        outcome = _outcome_from_task(tm, "task-1", get_task_type("analytics"))
 
         assert outcome.status == "error"
         assert outcome.message == "warehouse unreachable"
@@ -397,7 +317,9 @@ class TestOutcomeFromTask:
 class _Harness:
     """Drives ``_run_scheduled_task`` with every collaborator stubbed."""
 
-    def __init__(self, monkeypatch, spec_run, *, delegates=False, on_finish=None):
+    def __init__(
+        self, monkeypatch, spec_run, *, delegates=False, on_finish=None, count_key="node_count"
+    ):
         import importlib
 
         sched_mod = importlib.import_module(
@@ -419,7 +341,7 @@ class _Harness:
             run=spec_run,
             delegates_task_lifecycle=delegates,
             on_finish=on_finish,
-            count_key="node_count",
+            count_key=count_key,
         )
         monkeypatch.setattr(sched_mod, "get_task_type", lambda key: spec)
         monkeypatch.setattr(
@@ -444,7 +366,6 @@ class _Harness:
             "",
             settings=SimpleNamespace(),
             registry_cfg={"catalog": "c", "schema": "s"},
-            version="latest",
             config=config or {},
         )
         return self.status_calls[-1] if self.status_calls else None
@@ -534,3 +455,66 @@ class TestHarness:
         _key, outcome, _duration = h.fire()
 
         assert outcome.status == "success"
+
+
+class TestPublishedTarget:
+    def test_every_run_targets_the_published_version(self, monkeypatch):
+        """Whatever a stored row says, the executor sees the published sentinel."""
+        from back.objects.registry.schedule import PUBLISHED_VERSION
+
+        seen = []
+        h = _Harness(
+            monkeypatch,
+            lambda ctx: seen.append(ctx.version) or RunOutcome(status="success"),
+        )
+        h.fire()
+
+        assert seen == [PUBLISHED_VERSION]
+
+
+class TestDelegatedTaskHandoff:
+    """A delegating executor closes the TaskManager task itself; the harness
+    must keep its result instead of re-completing or re-failing it."""
+
+    def _fire(self, monkeypatch, *, fail: bool):
+        from back.core.task_manager import get_task_manager
+
+        tm = get_task_manager()
+        monkeypatch.setattr(tm, "complete_task", MagicMock(wraps=tm.complete_task))
+        monkeypatch.setattr(tm, "fail_task", MagicMock(wraps=tm.fail_task))
+        seen = {}
+
+        def _run(ctx):
+            if fail:
+                ctx.tm.fail_task(ctx.task_id, "job failed")
+            else:
+                ctx.tm.complete_task(
+                    ctx.task_id, result={"node_count": 42}, message="Analytics complete"
+                )
+            seen["task_id"] = ctx.task_id
+            seen["completed_at"] = ctx.tm.get_task(ctx.task_id).completed_at
+
+        h = _Harness(monkeypatch, _run, delegates=True)
+        h.tm = tm
+        _key, outcome, _duration = h.fire()
+        return tm, tm.get_task(seen["task_id"]), seen, outcome
+
+    def test_success_keeps_the_executor_result(self, monkeypatch):
+        tm, task, seen, outcome = self._fire(monkeypatch, fail=False)
+
+        assert (outcome.status, outcome.count) == ("success", 42)
+        assert task.status == TaskStatus.COMPLETED
+        assert task.result == {"node_count": 42}
+        assert task.completed_at == seen["completed_at"]
+        tm.complete_task.assert_called_once()
+        tm.fail_task.assert_not_called()
+
+    def test_failure_keeps_the_executor_error(self, monkeypatch):
+        tm, task, seen, outcome = self._fire(monkeypatch, fail=True)
+
+        assert outcome.status == "error" and "job failed" in outcome.message
+        assert task.status == TaskStatus.FAILED
+        assert task.error == "job failed"
+        assert task.completed_at == seen["completed_at"]
+        tm.fail_task.assert_called_once()
+        tm.complete_task.assert_not_called()

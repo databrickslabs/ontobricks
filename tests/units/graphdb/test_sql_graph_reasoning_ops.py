@@ -1,9 +1,9 @@
-"""SQL shape tests for the SQLGraphReasoningOps mixin (inverse expansion)."""
+"""SQL shape tests for the TraversalMixin SQL reasoning ops (inverse expansion)."""
 
-from back.core.graphdb.SQLGraphReasoningOps import SQLGraphReasoningOps
+from back.core.graphdb.interfaces.TraversalMixin import TraversalMixin
 
 
-class _FakeSQLStore(SQLGraphReasoningOps):
+class _FakeSQLStore(TraversalMixin):
     """Minimal host providing the three methods the mixin relies on."""
 
     def __init__(self, rows=None, error=None):
@@ -56,10 +56,15 @@ def test_inverse_expand_swallows_backend_error():
     assert out == []
 
 
-def test_graph_db_backend_inherits_the_sql_reasoning_ops():
-    # Extract Class guard: every SQL backend still gets the ops by inheritance.
-    from back.core.graphdb.GraphDBBackend import GraphDBBackend
+def test_graph_backend_inherits_the_sql_reasoning_ops():
+    # Every SQL backend gets the ops by inheritance from the mixin.
+    from back.core.graphdb.interfaces.GraphBackend import GraphBackend
 
-    assert issubclass(GraphDBBackend, SQLGraphReasoningOps)
-    for op in ("transitive_closure", "symmetric_expand", "inverse_expand", "shortest_path"):
-        assert getattr(GraphDBBackend, op) is getattr(SQLGraphReasoningOps, op)
+    assert issubclass(GraphBackend, TraversalMixin)
+    for op in (
+        "transitive_closure",
+        "symmetric_expand",
+        "inverse_expand",
+        "shortest_path",
+    ):
+        assert getattr(GraphBackend, op) is getattr(TraversalMixin, op)

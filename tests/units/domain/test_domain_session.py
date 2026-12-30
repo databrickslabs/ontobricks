@@ -29,10 +29,15 @@ class TestGetEmptyDomain:
         data = get_empty_domain()
         assert data["domain"]["info"]["llm_endpoint_kind"] == ""
 
-    def test_default_search_cache_is_on_and_pending(self):
+    def test_default_search_cache_is_off_for_new_domains(self):
         info = get_empty_domain()["domain"]["info"]
-        assert info["graph_cache_enabled"] is True
-        assert info["graph_cache_state"] == "pending_refresh"
+        assert info["graph_cache_enabled"] is False
+        assert info["graph_cache_state"] == "disabled"
+
+    def test_legacy_domain_without_flag_keeps_search_cache_on(self):
+        from back.core.graphdb.search_cache import normalize_graph_cache_enabled
+
+        assert normalize_graph_cache_enabled(None) is True
 
     def test_default_registry(self):
         data = get_empty_domain()
@@ -398,7 +403,7 @@ class TestGenerateDraftIntegration:
                             "classes": [],
                             "properties": [],
                             "constraints": [],
-                            "swrl_rules": [],
+                            "if_then_rules": [],
                             "axioms": [],
                             "expressions": [],
                         },
@@ -471,7 +476,7 @@ class TestExportImport:
                         "classes": [{"name": "Imp"}],
                         "properties": [],
                         "constraints": [],
-                        "swrl_rules": [],
+                        "if_then_rules": [],
                         "axioms": [],
                         "expressions": [],
                     },
@@ -571,12 +576,22 @@ class TestExportImport:
         assert domain_session.info["lakehouse_materialization"] == "view"
 
     def test_new_session_defaults_lakehouse_materialization_to_view(self, domain_session):
-        """The Information picker defaults to Views only for a brand-new domain."""
+        """The Information picker defaults to Virtual Graph (no copy) for a brand-new domain."""
         assert domain_session.info["lakehouse_materialization"] == "view"
 
-    def test_new_session_search_cache_pending_until_rebuild(self, domain_session):
-        assert domain_session.info["graph_cache_enabled"] is True
-        assert domain_session.info["graph_cache_state"] == "pending_refresh"
+    def test_new_session_search_cache_is_off(self, domain_session):
+        assert domain_session.info["graph_cache_enabled"] is False
+        assert domain_session.info["graph_cache_state"] == "disabled"
+
+    def test_enabling_search_cache_on_new_session_requires_refresh(self, domain_session):
+        from back.core.graphdb.search_cache import normalize_graph_cache_state
+
+        state = normalize_graph_cache_state(
+            domain_session.info["graph_cache_state"],
+            enabled=True,
+            default_when_missing="pending_refresh",
+        )
+        assert state == "pending_refresh"
 
     def test_graph_cache_round_trip(self, domain_session):
         domain_session.info["graph_cache_enabled"] = False
@@ -596,7 +611,7 @@ class TestExportImport:
                 "1": {
                     "ontology": {
                         "name": "O", "base_uri": "http://x#", "classes": [],
-                        "properties": [], "constraints": [], "swrl_rules": [],
+                        "properties": [], "constraints": [], "if_then_rules": [],
                         "axioms": [], "expressions": [],
                     },
                     "assignment": {"entities": [], "relationships": []},
@@ -608,15 +623,15 @@ class TestExportImport:
         assert domain_session.info["graph_cache_enabled"] is True
         assert domain_session.info["graph_cache_state"] == "ready"
 
-    def test_lakehouse_materialization_defaults_to_table_on_import(self, domain_session):
-        """A domain exported before the option existed keeps materialising."""
+    def test_lakehouse_materialization_defaults_to_view_on_import(self, domain_session):
+        """A domain exported before the option existed stays virtual."""
         domain_data = {
             "info": {"name": "Legacy", "graph_backend": "databricks"},
             "versions": {
                 "1": {
                     "ontology": {
                         "name": "O", "base_uri": "http://x#", "classes": [],
-                        "properties": [], "constraints": [], "swrl_rules": [],
+                        "properties": [], "constraints": [], "if_then_rules": [],
                         "axioms": [], "expressions": [],
                     },
                     "assignment": {"entities": [], "relationships": []},
@@ -625,7 +640,7 @@ class TestExportImport:
             },
         }
         domain_session.import_from_file(domain_data)
-        assert domain_session.info["lakehouse_materialization"] == "table"
+        assert domain_session.info["lakehouse_materialization"] == "view"
 
     def test_neo4j_connection_defaults_empty_on_import(self, domain_session):
         """A legacy export without neo4j_connection imports as empty (no crash)."""
@@ -635,7 +650,7 @@ class TestExportImport:
                 "1": {
                     "ontology": {
                         "name": "O", "base_uri": "http://x#", "classes": [],
-                        "properties": [], "constraints": [], "swrl_rules": [],
+                        "properties": [], "constraints": [], "if_then_rules": [],
                         "axioms": [], "expressions": [],
                     },
                     "assignment": {"entities": [], "relationships": []},
@@ -660,7 +675,7 @@ class TestExportImport:
                         "classes": [{"name": "Imp"}],
                         "properties": [],
                         "constraints": [],
-                        "swrl_rules": [],
+                        "if_then_rules": [],
                         "axioms": [],
                         "expressions": [],
                     },
@@ -690,7 +705,7 @@ class TestExportImport:
                         "classes": [{"name": "CustomerV1"}],
                         "properties": [],
                         "constraints": [],
-                        "swrl_rules": [],
+                        "if_then_rules": [],
                         "axioms": [],
                         "expressions": [],
                     },
@@ -704,7 +719,7 @@ class TestExportImport:
                         "classes": [{"name": "CustomerV2"}],
                         "properties": [],
                         "constraints": [],
-                        "swrl_rules": [],
+                        "if_then_rules": [],
                         "axioms": [],
                         "expressions": [],
                     },
@@ -731,7 +746,7 @@ class TestLegacyMigration:
                     "properties": [],
                 },
                 "constraints": [{"type": "functional", "property": "p"}],
-                "swrl_rules": [],
+                "if_then_rules": [],
                 "axioms": [],
             },
         )

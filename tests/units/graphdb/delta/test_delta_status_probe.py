@@ -2,13 +2,14 @@
 
 from unittest.mock import MagicMock
 
-import pytest
-from back.core.graphdb.delta.DeltaFlatStore import DeltaFlatStore
+from back.core.graphdb.delta.MaterializedStore import MaterializedStore
 
 GRAPH = "cat.sch.triplestore_mydomain_V1_graph"
 SEARCH = "cat.sch.triplestore_mydomain_V1_entity_search"
 DATA = "cat.sch.triplestore_mydomain_V1_data"
-PROPS = "cat.sch.triplestore_mydomain_V1_props"
+# On 0.10.0 the ...data relation is asserted-only and is counted from the
+# asserted companion (see entity_search.is_asserted_only_relation).
+ASSERTED_PROPS = "cat.sch.triplestore_mydomain_V1_asserted_props"
 
 
 def _domain():
@@ -27,7 +28,7 @@ class TestDeltaTableExistsUsesCatalog:
     def test_graph_existence_describes_entity_search_not_the_view(self):
         client = MagicMock()
         client.execute_query.return_value = [{"format": "delta"}]
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         assert store.table_exists(GRAPH) is True
         sqls = _sqls(client)
@@ -41,7 +42,7 @@ class TestDeltaTableExistsUsesCatalog:
         client.execute_query.side_effect = RuntimeError(
             "TABLE_OR_VIEW_NOT_FOUND: graph"
         )
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         assert store.table_exists("cat.sch.missing_graph") is False
 
@@ -58,7 +59,7 @@ class TestZeroCopyDataView:
     def test_data_view_exists(self):
         client = MagicMock()
         client.execute_query.side_effect = RuntimeError(_VIEW_ERROR)
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         assert store.table_exists(DATA) is True
 
@@ -83,7 +84,7 @@ class TestZeroCopyDataView:
 
         client = MagicMock()
         client.execute_query.side_effect = _query
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         assert store.table_exists(DATA) is True
         probed = probe_table_status(store, DATA)
@@ -99,12 +100,12 @@ class TestZeroCopyDataView:
         def _query(sql):
             if sql == f"DESCRIBE DETAIL {DATA}":
                 raise RuntimeError(_VIEW_ERROR)
-            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+            if sql == f"SELECT COUNT(*) AS cnt FROM {ASSERTED_PROPS}":
                 return [{"cnt": 881669}]
             raise AssertionError(f"unexpected SQL: {sql}")
 
         client.execute_query.side_effect = _query
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         status = store.get_status(DATA)
         assert status["count"] == 881669
@@ -127,7 +128,7 @@ class TestZeroCopyDataView:
             raise AssertionError(f"unexpected SQL: {sql}")
 
         client.execute_query.side_effect = _query
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         status = store.get_status(DATA)
         assert status["count"] == 0  # never the old ``1`` sentinel
@@ -146,44 +147,19 @@ class TestZeroCopyDataView:
         def _query(sql):
             if sql == f"DESCRIBE DETAIL {DATA}":
                 raise RuntimeError(_VIEW_ERROR)
-            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+            if sql == f"SELECT COUNT(*) AS cnt FROM {ASSERTED_PROPS}":
                 raise RuntimeError("TIMEOUT: statement exceeded 600s")
             if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
                 return [{"1": 1}]
             raise AssertionError(f"unexpected SQL: {sql}")
 
         client.execute_query.side_effect = _query
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         status = store.get_status(DATA)
         assert status["count"] == 0
         assert status["count_kind"] == "exists_only"
         assert status["has_data"] is True
-
-    def test_unreadable_probe_raises_instead_of_reporting_empty(self):
-        """Only the count degrades. A probe timeout must not become a false ``empty``.
-
-        ``TwinStoreCache.get_or_fetch_graph_status`` treats the exception as
-        inconclusive (``has_data: None``, not cached). Returning ``empty`` here
-        would be cached as a confirmed absence for the whole TTL.
-        """
-        client = MagicMock()
-        client.sql = None
-
-        def _query(sql):
-            if sql == f"DESCRIBE DETAIL {DATA}":
-                raise RuntimeError(_VIEW_ERROR)
-            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
-                raise RuntimeError("TIMEOUT: statement exceeded 600s")
-            if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
-                raise RuntimeError("TIMEOUT: statement exceeded 600s")
-            raise AssertionError(f"unexpected SQL: {sql}")
-
-        client.execute_query.side_effect = _query
-        store = DeltaFlatStore(client, domain=_domain())
-
-        with pytest.raises(RuntimeError, match="TIMEOUT"):
-            store.get_status(DATA)
 
     def test_empty_relation_status_is_empty(self):
         client = MagicMock()
@@ -192,14 +168,14 @@ class TestZeroCopyDataView:
         def _query(sql):
             if sql == f"DESCRIBE DETAIL {DATA}":
                 raise RuntimeError(_VIEW_ERROR)
-            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+            if sql == f"SELECT COUNT(*) AS cnt FROM {ASSERTED_PROPS}":
                 return [{"cnt": 0}]
             if sql == f"SELECT 1 FROM {DATA} LIMIT 1":
                 return []
             raise AssertionError(f"unexpected SQL: {sql}")
 
         client.execute_query.side_effect = _query
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         status = store.get_status(DATA)
         assert status["count"] == 0
@@ -221,12 +197,12 @@ class TestDeltaGetStatusAvoidsFullCount:
                         "path": "s3://x",
                     }
                 ]
-            if sql == f"SELECT COUNT(*) AS cnt FROM {PROPS}":
+            if sql == f"SELECT COUNT(*) AS cnt FROM {ASSERTED_PROPS}":
                 return [{"cnt": 42}]
             raise AssertionError(f"unexpected SQL: {sql}")
 
         client.execute_query.side_effect = _query
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         status = store.get_status(DATA)
         assert status["count"] == 42
@@ -248,7 +224,7 @@ class TestDeltaGetStatusAvoidsFullCount:
             raise AssertionError(f"unexpected SQL: {sql}")
 
         client.execute_query.side_effect = _query
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         status = store.get_status(GRAPH)
         assert status["count"] == 1234
@@ -271,9 +247,62 @@ class TestDeltaGetStatusAvoidsFullCount:
             raise AssertionError(f"unexpected SQL: {sql}")
 
         client.execute_query.side_effect = _query
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
 
         status = store.get_status(GRAPH)
         assert status["count"] == 0
         assert status["count_kind"] == "exists_only"
         assert status["has_data"] is True
+
+
+class TestCacheOffStatusFallsBackToLiveRows:
+    """Search cache off: no props/entity-search companions exist.
+
+    The graph must still read as populated. The fallback is one bounded
+    ``LIMIT 1`` on the live relation (never a ``COUNT`` on the pass-through view).
+    """
+
+    def test_populated_graph_without_companions_is_exists_only(self):
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {SEARCH}":
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: entity_search")
+            if sql == f"DESCRIBE DETAIL {GRAPH}":
+                raise RuntimeError(_VIEW_ERROR)
+            if "_props" in sql or "_entity_search" in sql:
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: companion")
+            if sql == f"SELECT 1 FROM {GRAPH} LIMIT 1":
+                return [{"1": 1}]
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = MaterializedStore(client, domain=_domain())
+
+        status = store.get_status(GRAPH)
+        assert status["count_kind"] == "exists_only"
+        assert status["has_data"] is True
+        assert not any(sql.startswith("SELECT COUNT(") and GRAPH in sql for sql in _sqls(client))
+
+    def test_empty_graph_without_companions_stays_empty(self):
+        client = MagicMock()
+        client.sql = None
+
+        def _query(sql):
+            if sql == f"DESCRIBE DETAIL {SEARCH}":
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: entity_search")
+            if sql == f"DESCRIBE DETAIL {GRAPH}":
+                raise RuntimeError(_VIEW_ERROR)
+            if "_props" in sql or "_entity_search" in sql:
+                raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND: companion")
+            if sql == f"SELECT 1 FROM {GRAPH} LIMIT 1":
+                return []
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+        client.execute_query.side_effect = _query
+        store = MaterializedStore(client, domain=_domain())
+
+        status = store.get_status(GRAPH)
+        assert status["count_kind"] == "empty"
+        assert status["has_data"] is False

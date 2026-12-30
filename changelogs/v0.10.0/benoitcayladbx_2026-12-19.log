@@ -1,0 +1,333 @@
+================================================================================
+2026-12-19 — Explorer Data Quality Checks Always Run in Background with Right-Pane Progress Bar
+================================================================================
+
+Context:
+Entity-scoped Data Quality (SHACL) checks in the Graph Explorer previously opened
+a modal popup when triggered from the node right-click context menu or via Re-check
+inside the Details modal. The user requested that Data Quality checks always run in
+the background (no popup on right-click) and display a step-by-step progress bar in
+the right detail pane.
+
+Changes:
+1. src/front/static/query/js/query-shacl-facets.js:
+   - Replaced the single global poll timer with a per-entity `_shaclRunning` state
+     map tracking `{ progress, message, timer, promise }` so checks run in the
+     background per entity without interfering with one another.
+   - Added `checkShaclFacetsForNode(entityUri)` (exported on `window`) to select
+     the entity in `SigmaGraph` (opening the right detail pane) and start the check
+     in the background without opening a popup.
+   - Added `_shaclProgressHtml(state)` and `_shaclUpdatePanelProgress(entityUri)`
+     to render and live-update a Bootstrap step-by-step progress bar (`role="progressbar"`,
+     current step message, and percentage) in the right detail pane while a check
+     is running.
+   - Updated `#shaclFacetsRecheck` in the Details modal to hide the modal and trigger
+     `checkShaclFacetsForNode(_shaclCurrentUri)` so re-checks also run in the
+     background.
+   - Updated `[data-shacl-action="check" | "recheck"]` click handling in the right
+     pane to delegate directly to `checkShaclFacets(uri)`, immediately switching the
+     section to the step-by-step progress bar.
+
+2. src/front/static/query/js/query-sigmagraph.js:
+   - Updated the `shacl-facets` node context-menu handler to call
+     `checkShaclFacetsForNode(shUri)` instead of `openShaclFacetsModal(shUri)`.
+
+3. src/front/static/query/css/query-shacl-facets.css:
+   - Added `.shacl-progress-bar` (`height: 0.5rem`) for the compact right-pane
+     progress bar.
+
+4. tests/units/front/test_shacl_facets_ui.py:
+   - Replaced `test_context_menu_item_opens_the_popup` with
+     `test_context_menu_item_runs_in_background_without_popup`.
+   - Added `test_panel_renders_step_by_step_progress_bar_while_running` and
+     `test_modal_recheck_runs_in_background`.
+
+Modified Files:
+- src/front/static/query/js/query-shacl-facets.js
+- src/front/static/query/js/query-sigmagraph.js
+- src/front/static/query/css/query-shacl-facets.css
+- tests/units/front/test_shacl_facets_ui.py
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_shacl_facets_ui.py`:
+  38 passed in 1.17s
+- `uv run --frozen pytest -q -m "not scenario"`:
+  14339 passed, 336 skipped, 10 deselected, 44 warnings in 104.49s (0 failed)
+
+================================================================================
+2026-12-19 — Fix Broken ValidationError Import in _metadata_select.py
+================================================================================
+
+Context:
+Deployed app logs showed `POST /domain/metadata/check-select` crashing with
+`ModuleNotFoundError: No module named 'back.core.exceptions'`.
+
+Changes:
+1. src/back/objects/domain/_metadata_select.py:
+   - Fixed import `from back.core.exceptions import ValidationError` to
+     `from back.core.errors import ValidationError`.
+
+2. tests/units/front/test_loaded_uc_assets_deferred_rights.py:
+   - Added `test_metadata_select_module_imports_cleanly` to import
+     `check_select_permissions` directly and catch broken imports.
+
+Modified Files:
+- src/back/objects/domain/_metadata_select.py
+- tests/units/front/test_loaded_uc_assets_deferred_rights.py
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_loaded_uc_assets_deferred_rights.py`:
+  5 passed in 0.97s
+- `uv run --frozen pytest -q -m "not scenario"`:
+  14344 passed, 336 skipped, 10 deselected, 44 warnings in 103.83s (0 failed)
+
+================================================================================
+2026-12-19 — Fix Invalid <label for="domainVersion"> and Audit All Pages for JS/CSP Errors
+================================================================================
+
+Context:
+Audited all pages on `http://localhost:8000` (with a loaded domain, under a strict
+no-`unsafe-eval` CSP, and statically across all Jinja templates and static JS files)
+for JS errors, CSP `eval` violations, and invalid `<label for="...">` attributes.
+
+Changes:
+1. src/front/templates/partials/domain/_domain_information.html:
+   - Fixed `<label for="domainVersion">` (line 62) to `<label for="domainVersionDisplay">`
+     so it references the actual `<input id="domainVersionDisplay">` element on
+     `/domain/?section=home` (resolving Chrome's "Incorrect use of <label for=FORM_ELEMENT>").
+
+2. tests/units/front/test_label_for_contract.py:
+   - Added a contract test verifying that every static `<label for="...">` across
+     `src/front/templates/**/*.html` resolves to an existing labelable form element.
+
+Modified Files:
+- src/front/templates/partials/domain/_domain_information.html
+- tests/units/front/test_label_for_contract.py
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_label_for_contract.py`:
+  1 passed in 1.29s
+- `uv run --frozen pytest -q -m "not scenario"`:
+  14345 passed, 336 skipped, 10 deselected, 44 warnings in 103.11s (0 failed)
+
+================================================================================
+2026-12-19 — Rename Instantiate Step to Initialize Everywhere
+================================================================================
+
+Context:
+Renamed the user-facing "Instantiate" step to "Initialize" across all UI titles,
+menus, texts, badges, checklists, audit trail labels, online Help Center,
+documentation, README, and frontend contract tests.
+
+Changes:
+1. Frontend menu & templates (`src/front/config/menu_config.json`,
+   `src/front/templates/partials/domain/{_domain_validation,_domain_serve,_domain_review_objects}.html`,
+   `src/front/templates/partials/dtwin/{_query_build,_query_databricks_build,_query_sync,_query_insights,_query_reasoning,_build_more_actions}.html`,
+   `src/front/templates/partials/layout/help_modal.html`):
+   - Renamed "Instantiate" / "Instantiated" / "Re-Instantiate" to "Initialize" /
+     "Initialized" / "Re-Initialize" in navigation menus, page titles, buttons,
+     warnings, tooltips, and online Help Center sections (quick start, workflow,
+     FAQ, troubleshooting, glossary).
+
+2. Frontend JS (`src/front/static/domain/js/{domain-audit,domain-review-checklist,domain-review-objects,domain-review-serve,domain-review,domain-runs,domain-validation}.js`,
+   `src/front/static/global/js/navbar.js`,
+   `src/front/static/query/js/{query-analytics,query-databricks-build,query-sync}.js`):
+   - Updated status badges, readiness checklist labels, audit trail messages,
+     build log titles/filenames, and notifications to use "Initialize" / "Initialized".
+
+3. Documentation (`README.md`, `docs/{README,architecture,backend,examples,getting-started,user-guide}.md`):
+   - Replaced all references to the Instantiate step with Initialize while
+     preserving unrelated Python class instantiation prose in `docs/backend.md`.
+
+4. Frontend contract tests (`tests/units/front/test_{build_automap_cta,domain_audit,help_center_menu_sync,kg_readiness_indicator,lakehouse_materialization_ui,purge_inferences_ui,search_cache_ui}.py`):
+   - Updated assertions to match the new "Initialize" / "Initialized" labels.
+
+5. Release docs (`releases/ReleaseNotes_V0.10.0.md`, `releases/Roadmap_2026-12.md`):
+   - Updated the v0.10.0 release notes and roadmap wording to the Initialize step name.
+   - Python object instantiation prose (`docs/backend.md`, `docs/sphinx/overview/architecture.rst`) and historical design specs/plans were intentionally left unchanged.
+
+Modified Files:
+- 36 files across `src/front/`, `docs/`, `README.md`, and `tests/units/front/`
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_{build_automap_cta,domain_audit,help_center_menu_sync,kg_readiness_indicator,lakehouse_materialization_ui,purge_inferences_ui,search_cache_ui}.py`:
+  111 passed in 1.47s
+- `uv run --frozen pytest -q -m "not scenario"`:
+  14345 passed, 336 skipped, 10 deselected, 44 warnings in 101.88s (0 failed)
+
+================================================================================
+2026-12-19 — Docs and Online Help Review
+================================================================================
+
+Context:
+Reviewed all `docs/*.md`, `README.md`, and the online Help Center
+(`src/front/templates/partials/layout/help_modal.html`) for stale menu names
+(`Prepare`, `Instantiate`, `Graph → Mapping`, `Context → Serve`) and out-of-sync
+feature descriptions.
+
+Changes:
+1. docs/development.md:
+   - Updated section 3.4 (line 1523) to replace the stale reference to
+     `Mapping is a group under Graph ... the Prepare page hosts the Mapping + Status tabs`
+     with the current `Initialize` page (`Context → Setup → Initialize`, tabs
+     Informations, Mapping, Items, Runs, Overrides, R2RML).
+
+Modified Files:
+- docs/development.md
+
+Test Result:
+- `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py tests/units/api/test_help_api.py tests/units/front/test_help_center_jsonld.py tests/units/front/test_help_center_neo4j.py`:
+  64 passed in 2.02s
+
+# 2026-12-19 — Rename "Prepare" to "Instantiate" across UI, icon, live help, and docs
+
+Context: Replaced the user-facing "Prepare" terminology (which was vague next to "Publish") with "Instantiate" to reflect that this Draft step instantiates the ontology over mapped Databricks tables as a live virtual graph so users can explore, test, and refine it before publishing. Replaced the `bi-hammer` icon with `bi-node-plus` wherever "Prepare" was represented.
+
+Changes:
+1. `src/front/config/menu_config.json`: renamed the `sync` sidebar menu item from `Prepare` to `Instantiate`, updated its description, and changed its icon from `bi-hammer` to `bi-node-plus`.
+2. `src/front/templates/partials/dtwin/_query_build.html`, `_query_databricks_build.html`, `_query_sync.html`, `_query_insights.html`, `_query_reasoning.html`, `_build_more_actions.html`: updated page title, subtitle, action buttons, status/warning copy, info aside ("Instantiation only"), and icons (`bi-node-plus`).
+3. `src/front/templates/partials/domain/_domain_validation.html`, `_domain_review_objects.html`, `_domain_serve.html`: updated Context Stage flow labels, accordion title/button, icons (`bi-node-plus`), and explanatory copy from Prepare/prepared to Instantiate/instantiated.
+4. `src/front/templates/partials/layout/help_modal.html`: updated live Help Center steps, workflow accordion, FAQ ("What is the difference between Instantiate and Publish?"), troubleshooting, and glossary entries, plus icon (`bi-node-plus`).
+5. `src/front/static/query/js/query-databricks-build.js`, `query-sync.js`, `query-analytics.js`, `src/front/static/global/js/navbar.js`, `src/front/static/domain/js/domain-validation.js`, `domain-review-checklist.js`, `domain-review.js`, `domain-review-serve.js`, `domain-audit.js`, `domain-review-objects.js`, `domain-runs.js`: updated all user-facing labels, badges (`Instantiated` / `Not instantiated`), readiness checklist items (`Graph instantiated`, `Re-Instantiate`), audit trail labels, tooltips, and "Go to Instantiate" buttons (`bi-node-plus`).
+6. `README.md`, `docs/README.md`, `docs/getting-started.md`, `docs/user-guide.md`, `docs/architecture.md`, `docs/backend.md`, `docs/examples.md`: updated all references from Prepare/prepared to Instantiate/instantiated.
+7. `tests/units/front/test_build_automap_cta.py`, `test_domain_audit.py`, `test_help_center_menu_sync.py`, `test_kg_readiness_indicator.py`, `test_lakehouse_materialization_ui.py`, `test_purge_inferences_ui.py`, `test_search_cache_ui.py`: updated frontend contract assertions to match `Instantiate` and `bi-node-plus`.
+
+Modified files:
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/dtwin/_query_build.html`
+- `src/front/templates/partials/dtwin/_query_databricks_build.html`
+- `src/front/templates/partials/dtwin/_query_sync.html`
+- `src/front/templates/partials/dtwin/_query_insights.html`
+- `src/front/templates/partials/dtwin/_query_reasoning.html`
+- `src/front/templates/partials/dtwin/_build_more_actions.html`
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `src/front/templates/partials/domain/_domain_review_objects.html`
+- `src/front/templates/partials/domain/_domain_serve.html`
+- `src/front/templates/partials/layout/help_modal.html`
+- `src/front/static/query/js/query-databricks-build.js`
+- `src/front/static/query/js/query-sync.js`
+- `src/front/static/query/js/query-analytics.js`
+- `src/front/static/global/js/navbar.js`
+- `src/front/static/domain/js/domain-validation.js`
+- `src/front/static/domain/js/domain-review-checklist.js`
+- `src/front/static/domain/js/domain-review.js`
+- `src/front/static/domain/js/domain-review-serve.js`
+- `src/front/static/domain/js/domain-audit.js`
+- `src/front/static/domain/js/domain-review-objects.js`
+- `src/front/static/domain/js/domain-runs.js`
+- `README.md`
+- `docs/README.md`
+- `docs/getting-started.md`
+- `docs/user-guide.md`
+- `docs/architecture.md`
+- `docs/backend.md`
+- `docs/examples.md`
+- `tests/units/front/test_build_automap_cta.py`
+- `tests/units/front/test_domain_audit.py`
+- `tests/units/front/test_help_center_menu_sync.py`
+- `tests/units/front/test_kg_readiness_indicator.py`
+- `tests/units/front/test_lakehouse_materialization_ui.py`
+- `tests/units/front/test_purge_inferences_ui.py`
+- `tests/units/front/test_search_cache_ui.py`
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14339 passed, 336 skipped, 10 deselected (0 failed).
+
+# 2026-12-19 — Context lifecycle strip: refine Design and Instantiate descriptions
+
+Context: On the Context Validation page (`/domain/?section=validation`), the lifecycle stage strip subtitles did not describe what each stage does. The Instantiate stage subtitle is now "Map your data, Apply rules", and the Design stage subtitle is now "Ontology, DQ, Rules".
+
+Changes:
+1. `src/front/templates/partials/domain/_domain_validation.html`: Instantiate stage description (`review-stage-desc`) changed from "Lakehouse views & tables" to "Map your data, Apply rules".
+2. `src/front/templates/partials/domain/_domain_validation.html`: Design stage description (`review-stage-desc`) changed from "Ontology & mapping" to "Ontology, DQ, Rules".
+
+Modified files:
+- `src/front/templates/partials/domain/_domain_validation.html`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14339 passed, 336 skipped, 10 deselected (0 failed).
+
+# 2026-12-19 — Explorer Data Quality Checks: toast notification for background run
+
+Context: When triggering Data Quality Checks from the Graph Explorer node right-click menu, users had no immediate toast confirmation that the check started in the background or where results would appear.
+
+Changes:
+1. `src/front/static/query/js/query-shacl-facets.js`: added an info toast via `showNotification(...)` in `checkShaclFacetsForNode()` informing the user that Data quality checks are running in the background and results will be displayed in the right pane (Details) of the entity.
+2. `tests/units/front/test_shacl_facets_ui.py`: added `test_check_shacl_facets_for_node_notifies_background_run`.
+
+Modified files:
+- `src/front/static/query/js/query-shacl-facets.js`
+- `tests/units/front/test_shacl_facets_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: pending.
+
+# 2026-12-19 — Explorer Data Quality Checks: auto-focus and expand Details / Data quality section
+
+Context: When triggering Data Quality Checks from the Graph Explorer node right-click menu, the Data quality section in the right pane was collapsed by default, hiding the live progress bar.
+
+Changes:
+1. `src/front/static/query/js/query-shacl-facets.js`: added `_shaclFocusDetailsSection(entityUri)` and called it from `checkShaclFacetsForNode(entityUri)` to activate the `Details` tab (`#sgTabDetails`), expand the `.entity-detail-section` containing the entity's `.shacl-panel`, and scroll it into view.
+2. `tests/units/front/test_shacl_facets_ui.py`: added `test_check_shacl_facets_for_node_focuses_and_expands_data_quality_section`.
+
+Modified files:
+- `src/front/static/query/js/query-shacl-facets.js`
+- `tests/units/front/test_shacl_facets_ui.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14340 passed, 336 skipped, 10 deselected (0 failed).
+
+
+## Release preparation v0.10.0 (runbook)
+
+Context: release runbook run for v0.10.0 after the Instantiate rename, the Explorer Data Quality focus change and the redeploy. Documentation, release notes and roadmap were aligned with the changelogs and GitHub state. No application code changed in this step.
+
+Changes:
+1. `docs/user-guide.md`: the "Entity SHACL facets" paragraph now describes the background run from the Explorer right-click menu (notification, Details pane opened, Data quality section expanded) instead of a popup.
+2. `docs/README.md`: the live Data Quality row of the "What's new in 0.10.0" table mentions the background run and Details pane progress.
+3. `releases/ReleaseNotes_V0.10.0.md`: release window extended to 2026-12-19; test status updated with the measured counts; deploy and scenario status recorded; Prepare wording replaced by Instantiate in the highlights, the December section and the renamed-menus note; Explorer Data Quality focus behaviour added; MLflow Dependabot #360 status added under Security.
+4. `releases/Roadmap_2026-12.md`: header (version and last-updated date); Prepare replaced by Instantiate; gaps and next line reconciled with GitHub (#330 closed, #356 and #363 merged into 0.10.0 via #367 and #363); business-term search row in the feature matrix set to partial.
+5. `make deploy`: UI and MCP apps redeployed; `ontobricks-10x` and `mcp-ontobricks-10x` report RUNNING with ACTIVE compute; `/healthz` returns 200 on both. `/health` is not a route (the Apps SSO redirect returns 302), so `/healthz` is the probe.
+6. Audit without code change: `CONTRIBUTORS.md` already lists every human author of merged PRs and every changelog author; `licenses/` checked against `pyproject.toml` and the CDN assets. Grid.js was referenced by `src/front/static/query/js/query-execute.js` but never loaded; resolved in the Grid.js section below.
+7. Dependabot: only open alert is #360 (mlflow, high). The floor `mlflow>=3.18.0` and the lock at 3.18.1 are already in place on this branch; the alert closes when 0.10.0 reaches `master`.
+
+Modified files:
+- `docs/README.md`
+- `docs/user-guide.md`
+- `releases/ReleaseNotes_V0.10.0.md`
+- `releases/Roadmap_2026-12.md`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 14340 passed, 336 skipped, 10 deselected, 0 failed.
+- Help Center sync tests (`test_help_center_menu_sync.py`, `test_help_center_jsonld.py`, `test_help_center_neo4j.py`): 22 passed.
+- `bash ci/build_docs.sh`: built with 0 warnings.
+- `UV_INDEX_URL=https://pypi.org/simple uv lock --check`: resolved, no proxy URL in `uv.lock`.
+- `make scenario-campaign` on the deployed app: 9 skipped, 0 passed, 0 failed. Blocked: the Databricks CLI refresh token for profile `fevm-ontobricks-int` is invalid, so no live token can be minted. The virtual-entity scenario and the browser suite (`tests/e2e`, 328 tests) are skipped for the same reason.
+
+## Grid.js lazy load for the SPARQL results grid
+
+Context: during the release preparation, Grid.js was found to be referenced by the SPARQL playground but never loaded, so the plain fallback table was always shown. The grid is now loaded on first use from a pinned CDN build.
+
+Changes:
+1. `src/front/static/query/js/query-execute.js`: added `GRIDJS_BASE` (jsDelivr, `gridjs@6.2.0`) and `loadGridJs()`, which loads the Mermaid theme CSS and `gridjs.umd.js` once. `displayResults` shows the plain table immediately, then re-renders with the grid when the script arrives (guarded so a missing `gridjs` global cannot loop).
+2. `tests/units/front/test_sparql_grid_lazy_load.py`: new contract tests for the pinned URL, the one-time loader and the guarded re-render.
+3. `docs/development.md`: Grid.js rows pinned to 6.2.0 on jsDelivr; the update procedure points to `GRIDJS_BASE` for Grid.js.
+4. `licenses/README.md`: Grid.js version set to 6.2.0 (licence file unchanged).
+
+Modified files:
+- `src/front/static/query/js/query-execute.js`
+- `tests/units/front/test_sparql_grid_lazy_load.py`
+- `docs/development.md`
+- `licenses/README.md`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-19.log`
+
+Test results:
+- `node --check src/front/static/query/js/query-execute.js`: syntax OK.
+- `uv run --frozen pytest -q tests/units/front/test_sparql_grid_lazy_load.py tests/units/front/test_sparql_playground_contract.py tests/units/front/test_shacl_facets_ui.py`: 68 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 14343 passed, 336 skipped, 10 deselected, 0 failed.
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed.

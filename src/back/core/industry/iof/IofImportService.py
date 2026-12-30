@@ -322,8 +322,8 @@ class IofImportService:
                     IofImportService._walk_rdf_list(
                         graph,
                         int_list,
-                        lambda node, _cls=cls_name: IofImportService._process_restriction(
-                            graph, _cls, node, known_class_names, _try_add
+                        lambda node: IofImportService._process_restriction(
+                            graph, cls_name, node, known_class_names, _try_add
                         ),
                     )
 
@@ -449,7 +449,7 @@ class IofImportService:
             classes,
             properties,
             constraints,
-            swrl_rules,
+            if_then_rules,
             axioms,
             expressions,
             _groups,
@@ -548,7 +548,7 @@ class IofImportService:
             "classes": classes,
             "properties": properties,
             "constraints": constraints,
-            "swrl_rules": swrl_rules,
+            "if_then_rules": if_then_rules,
             "axioms": axioms,
             "expressions": expressions,
             "stats": stats,

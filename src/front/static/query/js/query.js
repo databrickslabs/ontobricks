@@ -50,6 +50,9 @@ let entityMappings = {};
 // Store ontology classes (for dashboard and other class metadata)
 let ontologyClasses = {};
 let ontologyProperties = {};
+// Instance-IRI prefixes of virtual (reference) entities: they have no triples in this
+// graph, but relationships may still point at them (see virtualEntityForIri).
+let virtualEntityPrefixes = [];
 
 // Ontology icon map (class name/URI -> emoji)
 let taxonomyIcons = {};
@@ -139,11 +142,12 @@ document.addEventListener('DOMContentLoaded', function() {
     const initialSection = urlParams.get('section');
     const initialQueryTab = urlParams.get('tab');
     const focusEntityUri = urlParams.get('focus');
+    const simulationId = urlParams.get('simulation');
     const bridgeDomain = urlParams.get('domain') || urlParams.get('project');
 
     _bindQueryShellActions();
     _bindQueryLanguageTabs();
-    _initQueryPage(initialSection, focusEntityUri, bridgeDomain, initialQueryTab);
+    _initQueryPage(initialSection, focusEntityUri, bridgeDomain, initialQueryTab, simulationId);
 });
 
 function _bindQueryLanguageTabs() {
@@ -200,22 +204,34 @@ function initQueryPlayground(tabName) {
     }
 }
 
-async function _initQueryPage(initialSection, focusEntityUri, bridgeDomain, initialQueryTab) {
+async function _initQueryPage(initialSection, focusEntityUri, bridgeDomain, initialQueryTab, initialSimulationId) {
     if (bridgeDomain) {
         await _switchDomainForBridge(bridgeDomain, focusEntityUri);
         return;
     }
 
     var pendingFocus = focusEntityUri;
+    var pendingSimulation = initialSimulationId;
     var pendingQueryTab = initialQueryTab;
 
     SidebarNav.init({
-        onSectionChange: async function(section, targetSection) {
+        onBeforeSectionChange: async function(section) {
+            if (window.MappingPageHooks
+                && typeof window.MappingPageHooks.onBeforeSectionChange === 'function') {
+                return await window.MappingPageHooks.onBeforeSectionChange(section);
+            }
+            return true;
+        },
+        onSectionChange: async function(section, targetSection, nav) {
             if (section === 'sigmagraph') {
                 if (typeof SigmaGraph !== 'undefined') {
                     setTimeout(function () {
-                        SigmaGraph.init(pendingFocus || undefined);
+                        SigmaGraph.init(pendingFocus || undefined, {
+                            simulationId: pendingSimulation || '',
+                            fromNavClick: !!(nav && nav.isTrusted)
+                        });
                         pendingFocus = null;
+                        pendingSimulation = null;
                     }, 100);
                 }
             }
@@ -233,11 +249,6 @@ async function _initQueryPage(initialSection, focusEntityUri, bridgeDomain, init
             if (section === 'insight') {
                 if (typeof loadInsights === 'function' && !(window._obInsights || {}).loaded) {
                     loadInsights();
-                }
-            }
-            if (section === 'analytics') {
-                if (typeof window.analyticsLoadTypes === 'function') {
-                    window.analyticsLoadTypes();
                 }
             }
         }
@@ -279,17 +290,17 @@ async function _switchDomainForBridge(domainName, focusUri) {
             } else if (typeof fetchCachedInvalidate === 'function') {
                 fetchCachedInvalidate('/navbar/state');
             }
-            console.log('[Bridge] Switched to domain:', domainName);
+            console.log('[Bridge] Switched to context:', domainName);
             var target = '/dtwin/?section=sigmagraph';
             if (focusUri) target += '&focus=' + encodeURIComponent(focusUri);
             window.location.replace(target);
         } else {
             if (typeof hideDomainLoading === 'function') hideDomainLoading();
-            console.warn('[Bridge] Failed to switch domain:', data.message || data);
+            console.warn('[Bridge] Failed to switch context:', data.message || data);
         }
     } catch (err) {
         if (typeof hideDomainLoading === 'function') hideDomainLoading();
-        console.error('[Bridge] Error switching domain:', err);
+        console.error('[Bridge] Error switching context:', err);
     }
 }
 

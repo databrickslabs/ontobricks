@@ -15,7 +15,7 @@ from back.objects.digitaltwin.TwinBackgroundTasks import TwinBackgroundTasks
 from back.objects.digitaltwin.query.TwinMapping import TwinMapping
 from back.objects.digitaltwin.TwinAnalytics import TwinAnalytics
 from back.objects.digitaltwin.TwinResolve import TwinResolve
-from back.objects.session import get_domain  # tests patch DigitalTwin.get_domain
+from back.objects.session import get_domain  # noqa: F401 - public test seam
 
 
 class DigitalTwin:
@@ -252,10 +252,8 @@ class DigitalTwin:
         store,
         t0,
         total,
-        swrl_rules=None,
+        if_then_rules=None,
         ontology=None,
-        decision_tables=None,
-        aggregate_rules=None,
         violation_limit=None,
         parallel=False,
     ):
@@ -269,10 +267,8 @@ class DigitalTwin:
             store,
             t0,
             total,
-            swrl_rules,
+            if_then_rules,
             ontology,
-            decision_tables,
-            aggregate_rules,
             violation_limit,
             parallel=parallel,
         )
@@ -291,45 +287,6 @@ class DigitalTwin:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def run_build_task(
-        tm,
-        task_id: str,
-        domain,
-        settings,
-        domain_snap: DomainSnapshot,
-        host: str,
-        token: str,
-        warehouse_id: str,
-        view_table: str,
-        graph_name: str,
-        r2rml_content: str,
-        base_uri: str,
-        mapping_config,
-        ontology_config,
-        delta_cfg: dict,
-        *,
-        build_kind: str = "session",
-    ) -> None:
-        return TwinBackgroundTasks.run_build_task(
-            tm,
-            task_id,
-            domain,
-            settings,
-            domain_snap,
-            host,
-            token,
-            warehouse_id,
-            view_table,
-            graph_name,
-            r2rml_content,
-            base_uri,
-            mapping_config,
-            ontology_config,
-            delta_cfg,
-            build_kind=build_kind,
-        )
-
-    @staticmethod
     def run_adjacency_refresh_task(
         tm,
         task_id: str,
@@ -343,6 +300,14 @@ class DigitalTwin:
         )
 
     @staticmethod
+    def run_purge_overrides_task(
+        tm, task_id: str, settings, domain_snap: DomainSnapshot
+    ) -> None:
+        return TwinBackgroundTasks.run_purge_overrides_task(
+            tm, task_id, settings, domain_snap
+        )
+
+    @staticmethod
     def run_data_quality_task(
         tm,
         task_id: str,
@@ -352,10 +317,8 @@ class DigitalTwin:
         triplestore_table: str,
         total: int,
         *,
-        swrl_rules=None,
+        if_then_rules=None,
         ontology_dict=None,
-        decision_tables=None,
-        aggregate_rules=None,
         violation_limit=None,
         failure_message: str = "Data quality checks failed",
         use_exception_message_on_failure: bool = False,
@@ -368,10 +331,8 @@ class DigitalTwin:
             shapes,
             triplestore_table,
             total,
-            swrl_rules=swrl_rules,
+            if_then_rules=if_then_rules,
             ontology_dict=ontology_dict,
-            decision_tables=decision_tables,
-            aggregate_rules=aggregate_rules,
             violation_limit=violation_limit,
             failure_message=failure_message,
             use_exception_message_on_failure=use_exception_message_on_failure,
@@ -479,6 +440,26 @@ class DigitalTwin:
         )
 
     @staticmethod
+    def load_detached_domain(
+        domain_name,
+        session_mgr,
+        settings,
+        registry_catalog=None,
+        registry_schema=None,
+        registry_volume=None,
+        domain_version=None,
+    ):
+        return TwinResolve.load_detached_domain(
+            domain_name,
+            session_mgr,
+            settings,
+            registry_catalog,
+            registry_schema,
+            registry_volume,
+            domain_version,
+        )
+
+    @staticmethod
     def uc_from_domain(domain, settings):
         return TwinResolve.uc_from_domain(domain, settings)
 
@@ -536,30 +517,6 @@ class DigitalTwin:
     @staticmethod
     def is_owlrl_available() -> bool:
         return TwinResolve.is_owlrl_available()
-
-    # ------------------------------------------------------------------
-    # Community detection
-    # ------------------------------------------------------------------
-
-    def detect_clusters(
-        self,
-        store: Any,
-        graph_name: str,
-        algorithm: str = "louvain",
-        resolution: float = 1.0,
-        predicate_filter: Optional[List[str]] = None,
-        class_filter: Optional[List[str]] = None,
-        max_triples: int = 500_000,
-    ) -> Dict[str, Any]:
-        return TwinAnalytics(self._domain).detect_clusters(
-            store,
-            graph_name,
-            algorithm=algorithm,
-            resolution=resolution,
-            predicate_filter=predicate_filter,
-            class_filter=class_filter,
-            max_triples=max_triples,
-        )
 
     def compute_graph_metrics(
         self,
@@ -698,7 +655,7 @@ class DigitalTwin:
         store: Any,
         graph_name: str,
     ) -> Dict[str, Any]:
-        """Return ``{instance_count}`` for *class_uri* in the live graph."""
+        """Return ``{instance_count}`` for *class_uri* in the Original Graph."""
         return self._cohort_service().class_stats(class_uri, store, graph_name)
 
     def cohort_edge_count(
@@ -771,6 +728,7 @@ class DigitalTwin:
         match_type: str,
         value: str,
         max_preview: int = 500,
+        ontology_classes: list[dict[str, Any]] | None = None,
     ) -> Dict[str, Any]:
         """Seed-search phase: return a flat entity list for the filter modal."""
         from back.objects.digitaltwin.explorer.GraphFilter import GraphFilter
@@ -783,6 +741,7 @@ class DigitalTwin:
             match_type,
             value,
             max_preview=max_preview,
+            ontology_classes=ontology_classes,
         )
 
     @staticmethod
@@ -796,6 +755,7 @@ class DigitalTwin:
         batch_size: int = 1000,
         max_triples: int = 100_000,
         max_fetch_seconds: float = 120.0,
+        per_type_cap: int = 0,
     ) -> Dict[str, Any]:
         """BFS-expand selected URIs and return the induced subgraph triples."""
         from back.objects.digitaltwin.explorer.GraphFilter import GraphFilter
@@ -810,4 +770,5 @@ class DigitalTwin:
             batch_size=batch_size,
             max_triples=max_triples,
             max_fetch_seconds=max_fetch_seconds,
+            per_type_cap=per_type_cap,
         )

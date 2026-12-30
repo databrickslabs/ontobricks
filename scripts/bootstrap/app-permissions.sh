@@ -172,6 +172,14 @@ fi
 # the bound warehouse (empty DEFAULT_WAREHOUSE_ID → Serverless Starter) can
 # leave the app SP without CAN_USE on the new endpoint. Builds then fail
 # with "not authorized to use this SQL Endpoint" before any DDL runs.
+# When the apps run as the deploy SP (APP_RUN_AS_DEPLOY_SP=true) they never use
+# the app SPs' warehouse or UC access, so those grants are skipped.
+_RUN_AS_DEPLOY_SP="${APP_RUN_AS_DEPLOY_SP:-}"
+if [[ -z "$_RUN_AS_DEPLOY_SP" && -f scripts/deploy.config.sh ]]; then
+    # shellcheck disable=SC1091
+    _RUN_AS_DEPLOY_SP="$(source scripts/deploy.config.sh 2>/dev/null; echo "${APP_RUN_AS_DEPLOY_SP:-}")"
+fi
+
 bound_warehouse_id() {
     local app="$1"
     databricks apps get "$app" -o json 2>/dev/null | python3 -c "
@@ -193,7 +201,14 @@ _WH_ID=""
 if [[ -n "$_WH_APP" ]]; then
     _WH_ID="$(bound_warehouse_id "$_WH_APP")"
 fi
-if [[ -n "$_WH_ID" ]]; then
+# Unbound deploys (BIND_SQL_WAREHOUSE=false) still need the grant — use the configured id.
+if [[ -z "$_WH_ID" && "${BIND_SQL_WAREHOUSE:-true}" == "false" ]]; then
+    _WH_ID="${WAREHOUSE_ID:-}"
+fi
+if [[ "$_RUN_AS_DEPLOY_SP" == "true" ]]; then
+    echo
+    echo "  [warehouse] SKIP — apps run as the deploy service principal (APP_RUN_AS_DEPLOY_SP=true)"
+elif [[ -n "$_WH_ID" ]]; then
     echo
     echo "=== SQL warehouse CAN_USE: ${_WH_ID} (from ${_WH_APP}) ==="
     _WH_SP_COUNT=0
@@ -232,8 +247,9 @@ fi
 # not the env default — ``./app-permissions.sh ontobricks-07x …`` must grant
 # on ``ontobricks-07x-graph-analytics``, not the hard-coded sandbox default.
 _MAIN_APP="${FIRST_APP:-${APP_FOR_CAN_USE:-${APP_NAME}}}"
-_JOB_NAME="${_MAIN_APP}-graph-analytics"
-_JOB_ID="$(databricks jobs list -o json 2>/dev/null | python3 -c "
+# The community-detection and pattern-detection jobs need the same grant.
+for _JOB_NAME in "${_MAIN_APP}-graph-analytics" "${_MAIN_APP}-community-detection" "${_MAIN_APP}-pattern-detection"; do
+    _JOB_ID="$(databricks jobs list -o json 2>/dev/null | python3 -c "
 import sys, json
 name = sys.argv[1]
 try:
@@ -254,31 +270,32 @@ if match:
     print(match[0].get('job_id', ''))
 " "$_JOB_NAME" 2>/dev/null || true)"
 
-if [[ -n "$_JOB_ID" ]]; then
-    echo
-    echo "=== Graph analytics job CAN_MANAGE_RUN: ${_JOB_NAME} (${_JOB_ID}) ==="
-    _JOB_SP_COUNT=0
-    for sp in "${APP_SP_ID:-}" "${MCP_SP_ID:-}"; do
-        [[ -z "$sp" ]] && continue
-        _JOB_SP_COUNT=$((_JOB_SP_COUNT + 1))
-        if databricks permissions update jobs "$_JOB_ID" \
-            --json "{\"access_control_list\":[{\"service_principal_name\":\"${sp}\",\"permission_level\":\"CAN_MANAGE_RUN\"}]}" \
-            >/dev/null 2>&1; then
-            echo "  ✓ CAN_MANAGE_RUN on ${_JOB_NAME} → $sp"
-        else
-            echo "  ✗ job grant failed for $sp — run manually:"
-            echo "    databricks permissions update jobs ${_JOB_ID} \\"
-            echo "      --json '{\"access_control_list\":[{\"service_principal_name\":\"${sp}\",\"permission_level\":\"CAN_MANAGE_RUN\"}]}'"
+    if [[ -n "$_JOB_ID" ]]; then
+        echo
+        echo "=== Analytics job CAN_MANAGE_RUN: ${_JOB_NAME} (${_JOB_ID}) ==="
+        _JOB_SP_COUNT=0
+        for sp in "${APP_SP_ID:-}" "${MCP_SP_ID:-}"; do
+            [[ -z "$sp" ]] && continue
+            _JOB_SP_COUNT=$((_JOB_SP_COUNT + 1))
+            if databricks permissions update jobs "$_JOB_ID" \
+                --json "{\"access_control_list\":[{\"service_principal_name\":\"${sp}\",\"permission_level\":\"CAN_MANAGE_RUN\"}]}" \
+                >/dev/null 2>&1; then
+                echo "  ✓ CAN_MANAGE_RUN on ${_JOB_NAME} → $sp"
+            else
+                echo "  ✗ job grant failed for $sp — run manually:"
+                echo "    databricks permissions update jobs ${_JOB_ID} \\"
+                echo "      --json '{\"access_control_list\":[{\"service_principal_name\":\"${sp}\",\"permission_level\":\"CAN_MANAGE_RUN\"}]}'"
+                FAILED=$((FAILED + 1))
+            fi
+        done
+        if [[ $_JOB_SP_COUNT -eq 0 ]]; then
+            echo "  ✗ no app service principals resolved — cannot grant CAN_MANAGE_RUN on ${_JOB_NAME}"
             FAILED=$((FAILED + 1))
         fi
-    done
-    if [[ $_JOB_SP_COUNT -eq 0 ]]; then
-        echo "  ✗ no app service principals resolved — cannot grant CAN_MANAGE_RUN on ${_JOB_NAME}"
-        FAILED=$((FAILED + 1))
+    else
+        echo "  [analytics job] SKIP — '${_JOB_NAME}' not found (deploy the bundle first)"
     fi
-else
-    echo "  [analytics job] SKIP — '${_JOB_NAME}' not found (deploy the bundle first)"
-fi
+done
 
 # ── UC schema ALL_PRIVILEGES for both SPs ────────────────────────────────────
 # The SP must be able to CREATE OR REPLACE views/tables in the registry schema
@@ -298,7 +315,10 @@ fi
 _UC_CATALOG="${UC_CATALOG:-$_UC_CATALOG}"
 _UC_SCHEMA="${UC_SCHEMA:-$_UC_SCHEMA}"
 
-if [[ -n "$_UC_CATALOG" && -n "$_UC_SCHEMA" ]]; then
+if [[ "$_RUN_AS_DEPLOY_SP" == "true" ]]; then
+    echo
+    echo "  [UC schema] SKIP — apps run as the deploy service principal, which uses its own UC grants"
+elif [[ -n "$_UC_CATALOG" && -n "$_UC_SCHEMA" ]]; then
     echo
     echo "=== UC schema ALL_PRIVILEGES: ${_UC_CATALOG}.${_UC_SCHEMA} ==="
     for sp in "${APP_SP_ID:-}" "${MCP_SP_ID:-}"; do

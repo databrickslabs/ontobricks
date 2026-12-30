@@ -52,11 +52,10 @@ def _doc(with_mapping: bool = True) -> dict:
                     ],
                     "properties": [],
                     "constraints": [],
-                    "swrl_rules": [{"name": "r1", "body": "Customer(?x)"}],
+                    "if_then_rules": [{"name": "r1", "body": "Customer(?x)"}],
                     "axioms": [],
                     "expressions": [],
                     "groups": [],
-                    "decision_tables": [],
                 },
                 "assignment": {"entities": entities, "relationships": []},
                 "design_layout": {
@@ -98,14 +97,49 @@ class TestSplitMerge:
         files, _ = DomainRepoLayout.split_version(doc, "Empty", "1")
         assert DomainRepoLayout.merge_version(files, "1") == doc
 
+    def test_simulations_round_trip(self):
+        doc = _doc()
+        doc["versions"]["2"]["simulations"] = [
+            {
+                "id": "se1",
+                "label": "Jacob",
+                "status": "draft",
+                "spec": {"label": "Jacob", "patches": []},
+                "diff_summary": {},
+                "owner": "a@x",
+                "last_run_at": "",
+            }
+        ]
+        doc["versions"]["2"]["simulation_runs"] = [
+            {
+                "id": 1,
+                "simulation_id": "se1",
+                "status": "success",
+                "message": "+1 / -0",
+                "error": "",
+                "task_id": "t",
+                "started_at": "",
+                "finished_at": "",
+                "duration_s": 1.0,
+                "stats": {"added_count": 1},
+                "owner": "a@x",
+            }
+        ]
+        files, errors = DomainRepoLayout.split_version(doc, "Sales", "2")
+        assert errors == []
+        assert "simulation/scenarios.json" in files
+        assert "simulation/runs.json" in files
+        merged = DomainRepoLayout.merge_version(files, "2")
+        expected = _expected_round_trip(doc)
+        assert merged == expected
+
     def test_one_file_per_concern(self):
         files, _ = DomainRepoLayout.split_version(_doc(), "Sales", "2")
         for rel in (
             "manifest.json",
             "info.json",
             "ontology/ontology.json",
-            "ontology/rules/swrl.json",
-            "ontology/rules/decision_tables.json",
+            "ontology/rules/if_then.json",
             "mapping/assignment.json",
             "layout/design.json",
             "layout/map.json",
@@ -114,7 +148,7 @@ class TestSplitMerge:
             "metadata/tables.json",
         ):
             assert rel in files, rel
-        assert "swrl_rules" not in json.loads(files["ontology/ontology.json"])
+        assert "if_then_rules" not in json.loads(files["ontology/ontology.json"])
 
     def test_secrets_and_volatile_fields_are_stripped(self):
         files, _ = DomainRepoLayout.split_version(_doc(), "Sales", "2")

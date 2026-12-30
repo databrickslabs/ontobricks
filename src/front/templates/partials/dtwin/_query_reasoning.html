@@ -1,17 +1,16 @@
-<!-- Inference Section - OWL + SWRL + Graph + Business Rules inference -->
+<!-- Inference Section - OWL + IF-THEN + Graph + Business Rules inference -->
 <div class="content-section">
     <div class="section-header d-flex justify-content-between align-items-center mb-4">
         <div class="me-auto">
-            <h4 class="mb-1"><i class="bi bi-lightning me-2"></i>Inference{% include "partials/dtwin/_kg_status_indicator.html" %}</h4>
-            <p class="text-muted mb-0 small">OWL 2 RL inference, SWRL rules, graph reasoning, and business rules</p>
+            <h4 class="mb-1"><i class="bi bi-lightning me-2"></i>Business rules{% include "partials/dtwin/_kg_status_indicator.html" %}</h4>
+            <p class="text-muted mb-0 small">OWL 2 RL inference, Simple &amp; Complex rules, and graph reasoning</p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <button class="btn btn-sm btn-outline-primary" onclick="ReasoningModule.runReasoning()" id="runReasoningBtn">
+            <button class="btn btn-sm btn-primary" onclick="ReasoningModule.runReasoning()" id="runReasoningBtn">
                 <i class="bi bi-play-fill me-1"></i> Run
             </button>
-            {% include "partials/dtwin/_purge_inferences_button.html" %}
             <button type="button" class="btn btn-sm btn-outline-primary onto-discuss-btn"
-                    title="Open the Knowledge Graph discussion" onclick="openTwinDiscussion()">
+                    title="Open the Graph discussion" onclick="openTwinDiscussion()">
                 <i class="bi bi-chat-dots"></i>
             </button>
         </div>
@@ -41,6 +40,7 @@
                             aria-controls="pane-inferred" aria-selected="false">
                         <i class="bi bi-plus-circle me-1"></i>Inferred
                         <span class="badge bg-success bg-opacity-75 ms-1 query-reasoning-fs-tiny" id="tabBadgeInferred"></span>
+                        <span class="badge bg-danger bg-opacity-75 ms-1 query-reasoning-fs-tiny" id="tabBadgeRemoved" title="Triples hidden when adding overrides"></span>
                     </button>
                 </li>
             </ul>
@@ -90,138 +90,13 @@
 
                 <!-- Options pane -->
                 <div class="tab-pane fade show active p-3" id="pane-options" role="tabpanel" aria-labelledby="tab-options">
-                    <div class="d-flex justify-content-end gap-2 mb-2">
-                        <a href="#" class="small text-decoration-none" onclick="ReasoningModule.toggleAllOptions(true);return false;">
-                            <i class="bi bi-check-all me-1"></i>Select all
-                        </a>
-                        <span class="text-muted small">|</span>
-                        <a href="#" class="small text-decoration-none" onclick="ReasoningModule.toggleAllOptions(false);return false;">
-                            <i class="bi bi-x-circle me-1"></i>Unselect all
-                        </a>
-                    </div>
-
-                    <div class="row g-2">
-                        <!-- T-Box -->
-                        <div class="col-4">
-                            <label class="reasoning-tile active w-100" for="reasoningTbox" id="tileTbox">
-                                <input class="form-check-input rt-check" type="checkbox" id="reasoningTbox" checked
-                                       onchange="ReasoningModule._syncTile(this)">
-                                <i class="bi bi-diagram-3 rt-icon text-primary"></i>
-                                <span class="rt-title">T-Box (OWL 2 RL)</span>
-                                {% if reasoning_ctx.owlrl_available %}
-                                <span class="badge bg-success bg-opacity-75 rt-badge">owlrl ready</span>
-                                {% else %}
-                                <span class="badge bg-warning text-dark rt-badge">owlrl missing</span>
-                                {% endif %}
-                                <span class="rt-desc">Deductive closure &rarr; Inferred triples</span>
-                            </label>
-                        </div>
-
-                        <!-- SWRL Rules -->
-                        <div class="col-4">
-                            <label class="reasoning-tile active w-100" for="reasoningSwrl" id="tileSwrl">
-                                <input class="form-check-input rt-check" type="checkbox" id="reasoningSwrl" checked
-                                       onchange="ReasoningModule._syncTile(this)">
-                                <i class="bi bi-code-square rt-icon text-indigo"></i>
-                                <span class="rt-title">SWRL Rules</span>
-                                {% if reasoning_ctx.swrl_rules_count > 0 %}
-                                <span class="badge bg-primary bg-opacity-75 rt-badge">{{ reasoning_ctx.swrl_rules_count }} rule{{ 's' if reasoning_ctx.swrl_rules_count != 1 else '' }}</span>
-                                {% else %}
-                                <span class="badge bg-secondary rt-badge">no rules</span>
-                                {% endif %}
-                                <span class="rt-desc">IF-THEN business rules &rarr; Inferred triples</span>
-                                <button type="button" class="dq-rules-toggle d-none" data-r-expand="swrl"
-                                        onclick="event.preventDefault();event.stopPropagation();ReasoningModule._toggleRuleList('swrl')"
-                                        title="Show/hide individual rules">
-                                    <i class="bi bi-chevron-down dq-expand-chevron"></i>
-                                    <span class="dq-rules-count"></span>
-                                </button>
-                            </label>
-                            <div class="dq-rule-list d-none" data-r-rulelist="swrl"></div>
-                        </div>
-
-                        <!-- Graph Inference -->
-                        <div class="col-4">
-                            <label class="reasoning-tile active w-100" for="reasoningGraph" id="tileGraph">
-                                <input class="form-check-input rt-check" type="checkbox" id="reasoningGraph" checked
-                                       onchange="ReasoningModule._syncTile(this)">
-                                <i class="bi bi-share rt-icon text-info"></i>
-                                <span class="rt-title">Graph Inference</span>
-                                <span class="badge bg-info bg-opacity-75 text-dark rt-badge">{{ reasoning_ctx.object_properties_count }} obj prop{{ 's' if reasoning_ctx.object_properties_count != 1 else '' }}</span>
-                                <span class="rt-desc">Transitive / symmetric closure &rarr; Inferred</span>
-                            </label>
-                        </div>
-
-                        <!-- Decision Tables -->
-                        <div class="col-4">
-                            <label class="reasoning-tile active w-100" for="reasoningDecisionTables" id="tileDecisionTables">
-                                <input class="form-check-input rt-check" type="checkbox" id="reasoningDecisionTables" checked
-                                       onchange="ReasoningModule._syncTile(this)">
-                                <i class="bi bi-table rt-icon text-warning"></i>
-                                <span class="rt-title">Decision Tables</span>
-                                {% if reasoning_ctx.decision_tables_count > 0 %}
-                                <span class="badge bg-primary bg-opacity-75 rt-badge">{{ reasoning_ctx.decision_tables_count }} table{{ 's' if reasoning_ctx.decision_tables_count != 1 else '' }}</span>
-                                {% else %}
-                                <span class="badge bg-secondary rt-badge">no tables</span>
-                                {% endif %}
-                                <span class="rt-desc">DMN-style tabular rules &rarr; Inferred triples</span>
-                                <button type="button" class="dq-rules-toggle d-none" data-r-expand="decision_tables"
-                                        onclick="event.preventDefault();event.stopPropagation();ReasoningModule._toggleRuleList('decision_tables')"
-                                        title="Show/hide individual rules">
-                                    <i class="bi bi-chevron-down dq-expand-chevron"></i>
-                                    <span class="dq-rules-count"></span>
-                                </button>
-                            </label>
-                            <div class="dq-rule-list d-none" data-r-rulelist="decision_tables"></div>
-                        </div>
-
-                        <!-- SPARQL CONSTRUCT Rules -->
-                        <div class="col-4">
-                            <label class="reasoning-tile active w-100" for="reasoningSparqlRules" id="tileSparqlRules">
-                                <input class="form-check-input rt-check" type="checkbox" id="reasoningSparqlRules" checked
-                                       onchange="ReasoningModule._syncTile(this)">
-                                <i class="bi bi-braces rt-icon text-danger"></i>
-                                <span class="rt-title">SPARQL CONSTRUCT</span>
-                                {% if reasoning_ctx.sparql_rules_count > 0 %}
-                                <span class="badge bg-primary bg-opacity-75 rt-badge">{{ reasoning_ctx.sparql_rules_count }} rule{{ 's' if reasoning_ctx.sparql_rules_count != 1 else '' }}</span>
-                                {% else %}
-                                <span class="badge bg-secondary rt-badge">no rules</span>
-                                {% endif %}
-                                <span class="rt-desc">CONSTRUCT queries &rarr; Inferred triples</span>
-                                <button type="button" class="dq-rules-toggle d-none" data-r-expand="sparql_rules"
-                                        onclick="event.preventDefault();event.stopPropagation();ReasoningModule._toggleRuleList('sparql_rules')"
-                                        title="Show/hide individual rules">
-                                    <i class="bi bi-chevron-down dq-expand-chevron"></i>
-                                    <span class="dq-rules-count"></span>
-                                </button>
-                            </label>
-                            <div class="dq-rule-list d-none" data-r-rulelist="sparql_rules"></div>
-                        </div>
-
-                        <!-- Aggregate Rules -->
-                        <div class="col-4">
-                            <label class="reasoning-tile active w-100" for="reasoningAggregateRules" id="tileAggregateRules">
-                                <input class="form-check-input rt-check" type="checkbox" id="reasoningAggregateRules" checked
-                                       onchange="ReasoningModule._syncTile(this)">
-                                <i class="bi bi-calculator rt-icon text-purple"></i>
-                                <span class="rt-title">Aggregate Rules</span>
-                                {% if reasoning_ctx.aggregate_rules_count > 0 %}
-                                <span class="badge bg-primary bg-opacity-75 rt-badge">{{ reasoning_ctx.aggregate_rules_count }} rule{{ 's' if reasoning_ctx.aggregate_rules_count != 1 else '' }}</span>
-                                {% else %}
-                                <span class="badge bg-secondary rt-badge">no rules</span>
-                                {% endif %}
-                                <span class="rt-desc">GROUP BY / HAVING stats &rarr; Inferred triples</span>
-                                <button type="button" class="dq-rules-toggle d-none" data-r-expand="aggregate_rules"
-                                        onclick="event.preventDefault();event.stopPropagation();ReasoningModule._toggleRuleList('aggregate_rules')"
-                                        title="Show/hide individual rules">
-                                    <i class="bi bi-chevron-down dq-expand-chevron"></i>
-                                    <span class="dq-rules-count"></span>
-                                </button>
-                            </label>
-                            <div class="dq-rule-list d-none" data-r-rulelist="aggregate_rules"></div>
-                        </div>
-
-                    </div>
+                    <p class="text-muted small mb-2">Phases run top to bottom. Expand a rule phase to pick individual rules.</p>
+                    {% with tree_id="reasoningPhaseTree", tree_ctx=reasoning_ctx,
+                            tree_ids={"tbox": "reasoningTbox", "if_then": "reasoningIfThen",
+                                      "graph": "reasoningGraph", "sparql_rules": "reasoningSparqlRules"},
+                            tree_checked=["tbox", "if_then", "graph", "sparql_rules"], tree_lock_tbox=false %}
+                    {% include "partials/layout/_inference_phase_tree.html" %}
+                    {% endwith %}
                 </div>
 
                 <!-- Execution Report pane -->
@@ -232,9 +107,9 @@
                     </div>
                     <div id="reasoningReportContent" class="d-none">
                         <div id="reasoningStats" class="small text-muted mb-2"></div>
-                        <table class="table table-sm table-borderless mb-0 small">
+                        <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">
                             <thead>
-                                <tr class="text-muted">
+                                <tr>
                                     <th class="reasoning-report-th-phase">Phase</th>
                                     <th class="reasoning-report-th-status">Status</th>
                                     <th class="reasoning-report-th-duration">Duration</th>
@@ -253,14 +128,24 @@
                         </table>
                         <div id="reportTimestamp" class="text-end text-muted mt-1 query-reasoning-fs-caption"></div>
 
-                        <!-- Materialise panel (shown after inference completes with results) -->
+                        <!-- Add overrides panel (shown after inference completes with results) -->
                         <div id="materializePanel" class="card border-dashed mt-3 d-none">
                             <div class="card-body py-2 px-3">
-                                <div class="d-flex align-items-center mb-2">
+                                <div class="d-flex align-items-center mb-1">
                                     <i class="bi bi-database-add me-2 text-warning"></i>
-                                    <span class="fw-semibold small">Materialise inferred triples</span>
+                                    <span class="fw-semibold small">Add overrides</span>
                                 </div>
-                                <div class="form-check mb-2">
+                                <p class="small text-muted mb-2">
+                                    Running reasoning only previews inferred and removed triples — nothing has been written yet.
+                                    <strong>Add overrides</strong> saves these derived triples (additions and removals) into the
+                                    <strong>Playground overrides</strong> layer of this version&rsquo;s initialized graph so you can
+                                    explore and query them immediately here (and optionally exports them to a Delta table).
+                                    Playground overrides are <strong>not</strong> pushed on publication: to apply rules to the
+                                    published graph, select them under <em>Context &rarr; Publication Workflow &rarr; Rules applied on serve</em>.
+                                    You can clear Playground overrides anytime from <em>Initialize &rarr; &vellip; &rarr; Purge overrides</em>.
+                                </p>
+                                <p id="materializeRemovalNote" class="small text-muted mb-2 d-none"></p>
+                                <div class="form-check mb-2" id="materializeDeltaOption">
                                     <input class="form-check-input" type="checkbox" id="materializeDelta"
                                            onchange="ReasoningModule._syncDeltaInput()">
                                     <label class="form-check-label small" for="materializeDelta">
@@ -283,7 +168,7 @@
                                 </div>
                                 <button class="btn btn-sm btn-warning" id="runMaterializeBtn"
                                         onclick="ReasoningModule.runMaterialize()">
-                                    <i class="bi bi-database-add me-1"></i>Materialise
+                                    <i class="bi bi-database-add me-1"></i>Add overrides
                                 </button>
                                 <div id="materializeResultArea" class="mt-2 d-none"></div>
                             </div>
@@ -295,20 +180,65 @@
                 <div class="tab-pane fade p-3" id="pane-inferred" role="tabpanel" aria-labelledby="tab-inferred">
                     <div id="inferredTriplesEmpty" class="text-center text-muted py-3">
                         <i class="bi bi-check-circle fs-4 d-block mb-1"></i>
-                        <small>No inferred triples.</small>
+                        <small>No inferred or removed triples.</small>
                     </div>
                     <div id="inferredTriplesTable" class="d-none">
-                        <table class="table table-sm table-striped table-hover mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Subject</th>
-                                    <th>Predicate</th>
-                                    <th>Object</th>
-                                    <th>Provenance</th>
-                                </tr>
-                            </thead>
-                            <tbody id="inferredTriplesBody"></tbody>
-                        </table>
+                        <div class="ob-filter-bar" role="search" aria-label="Filter inferred triples">
+                            <div class="ob-filter-search">
+                                <i class="bi bi-search" aria-hidden="true"></i>
+                                <input type="search" class="form-control form-control-sm"
+                                       id="inferredTriplesSearch" placeholder="Filter triples"
+                                       aria-label="Filter inferred triples by subject, predicate, object or provenance">
+                            </div>
+
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm ob-filter-btn dropdown-toggle"
+                                        id="inferredTriplesStatusFilter" data-bs-toggle="dropdown"
+                                        aria-expanded="false" data-value="">
+                                    Status<span class="ob-filter-value"></span>
+                                </button>
+                                <ul class="dropdown-menu" aria-labelledby="inferredTriplesStatusFilter">
+                                    <li><button type="button" class="dropdown-item active" data-value="">All</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="inferred">Inferred</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="removed">Removed</button></li>
+                                </ul>
+                            </div>
+
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm ob-filter-btn dropdown-toggle"
+                                        id="inferredTriplesProvenanceFilter" data-bs-toggle="dropdown"
+                                        aria-expanded="false" data-value="">
+                                    Provenance<span class="ob-filter-value"></span>
+                                </button>
+                                <ul class="dropdown-menu" aria-labelledby="inferredTriplesProvenanceFilter">
+                                    <li><button type="button" class="dropdown-item active" data-value="">All</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="if_then">Simple</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="sparql">Complex</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="graph">Graph</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="owlrl">T-Box</button></li>
+                                </ul>
+                            </div>
+
+                            <span class="ob-runs-count ms-auto" id="inferredTriplesCount" aria-live="polite"></span>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle ob-runs-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="subject">Subject<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="predicate">Predicate<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="object">Object<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="provenance">Provenance<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="status">Status<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="inferredTriplesBody"></tbody>
+                            </table>
+                        </div>
+                        <div id="inferredTriplesNoMatch" class="text-center text-muted small py-3 d-none">
+                            No triples match the current filters.
+                        </div>
                         <nav id="inferredPaginationNav" class="d-flex align-items-center justify-content-between mt-2 d-none">
                             <small class="text-muted" id="inferredPageInfo"></small>
                             <ul class="pagination pagination-sm mb-0">

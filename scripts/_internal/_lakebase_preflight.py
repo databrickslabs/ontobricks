@@ -25,6 +25,11 @@ from typing import Any
 # upgrade_0.7_to_0.8.sql scripts.
 EXPECTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("domain_versions", "status"),
+    # v0.10.0 Lakehouse build + Serve-on-Publish state columns.
+    ("domain_versions", "serve_backend"),
+    ("domain_versions", "serve_status"),
+    ("domain_versions", "last_served"),
+    ("domain_versions", "serve_error"),
     ("domains", "review_quorum"),
     # v0.8 per-domain MCP policy (see upgrade_0.7_to_0.8.sql).
     ("domains", "mcp_policy"),
@@ -41,6 +46,12 @@ EXPECTED_TABLES: tuple[str, ...] = (
     "build_runs",
     "graph_analytics",
     "graph_analytics_runs",
+    # Detect run history (0.10.0, see Step 2b of lakebase-perms.sh).
+    "community_runs",
+    "pattern_runs",
+    # Ontology Evolve run state (see Step 2b of lakebase-perms.sh).
+    "evolution_runs",
+    "evolution_results",
     "domain_review_events",
     "domain_comments",
     "domain_tasks",

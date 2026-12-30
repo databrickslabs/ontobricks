@@ -1,0 +1,63 @@
+================================================================================
+## Join Claude content blocks in SQL Wizard via a shared helper (#362 follow-up)
+================================================================================
+
+Context: review of PR #384 (benoitcayladbx, 2026-12-23) found a blocking gap
+in the #362 fix: once the unsupported-parameter retry succeeds, Claude 5.x
+returns `message.content` as a list of blocks (reasoning, text, ...).
+`SQLWizardService.call_llm_endpoint` returned that list unchanged and
+`extract_sql` then called `.strip()` on it (AttributeError). The agent
+engines already join blocks in `extract_message_content`
+(src/agents/engine_base.py), but `back.core` may not import `agents`. The
+review asked to move the block-joining logic to `shared/` so both callers
+use it, with a SQL Wizard test carrying list content.
+
+Changes:
+
+1. src/shared/llm_content.py (new)
+   `join_content_blocks(content)`: a list of blocks is joined by each
+   block's text (plain string items pass through, blocks without a `text`
+   key contribute nothing), a string passes through unchanged, anything
+   else (None included) becomes "". Same semantics the engines already
+   had; lives in `shared/` next to llm_fallback/llm_target so both layers
+   can import it.
+
+2. src/agents/engine_base.py
+   `extract_message_content` delegates its choices branch to
+   `join_content_blocks`; behaviour unchanged (its existing tests pass
+   untouched). The five agent modules importing it are not modified.
+
+3. src/back/core/sqlwizard/SQLWizardService.py
+   The choices branch of `call_llm_endpoint` runs the extracted content
+   through `join_content_blocks`, so a successful Claude 5.x call returns
+   text and `extract_sql` no longer sees a list.
+
+4. tests/units/shared/test_llm_content.py (new)
+   Reasoning+text blocks, ordered text blocks, plain string items, blocks
+   without text, string passthrough, None/empty handling.
+
+5. tests/units/core/test_sql_wizard.py
+   `test_call_llm_endpoint_joins_list_content_after_a_rejected_temperature`:
+   the full Claude 5.x path - temperature 400 retried, then a successful
+   response whose content is a reasoning+text block list - returns
+   "SELECT 1" and `extract_sql` accepts it.
+
+Modified files:
+- src/shared/llm_content.py (new)
+- src/agents/engine_base.py
+- src/back/core/sqlwizard/SQLWizardService.py
+- tests/units/shared/test_llm_content.py (new)
+- tests/units/core/test_sql_wizard.py
+
+Tests (2026-12-23, on origin/0.10.0 at 66c7ae90 merged in):
+- pytest tests/units/shared/ tests/units/agents/test_agent_engine_base.py
+  tests/units/core/test_sql_wizard.py tests/units/architecture/
+  -> 116 passed (includes the size ratchet: the class/method stay under
+  their frozen baselines).
+- New files black/ruff/flake8 (--max-line-length=100
+  --extend-ignore=E203,W503) clean; modified files introduce no new ruff
+  violations (engine_base.py 10 vs baseline 12, SQLWizardService.py 16 vs
+  baseline 17, test_sql_wizard.py 0).
+- Not run: live gateway check against a Claude 5.x endpoint is
+  maintainer-owned (stated in the review comment); the eval-gate waiver
+  still needs an explicit maintainer grant before merge.

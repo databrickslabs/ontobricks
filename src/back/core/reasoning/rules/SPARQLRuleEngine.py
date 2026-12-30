@@ -1,36 +1,48 @@
-"""SPARQL CONSTRUCT rule engine — execute inference rules as SPARQL queries.
+"""SPARQL CONSTRUCT rule engine — execute Complex rules on the triple store.
 
 Each rule is a SPARQL CONSTRUCT query that produces new triples from
-existing graph data.  Cur­rently every supported triple store is SQL-
-based (Delta views, Lakebase Postgres) so the CONSTRUCT is translated
-to a SELECT against the flat ``(subject, predicate, object)`` table.
-A future Cypher / Gremlin backend would add its own translator branch
-here, gated by a capability flag on :class:`GraphDBBackend`.
+existing graph data.  Every supported triple store is SQL-based (Delta
+views, Lakebase Postgres), so :class:`SparqlConstructCompiler` turns the
+CONSTRUCT into a ``SELECT`` on the flat ``(subject, predicate, object)``
+table.  A query outside the supported subset is refused, never run partially.
 """
 
-import re
+import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence
 
-from back.core.helpers import (
-    SQL_DIALECT_SPARK,
-    is_sql_numeric,
-    sql_literal,
-    sql_numeric,
-)
+from back.core.errors import ValidationError
+from back.core.helpers import SQL_DIALECT_SPARK
 from back.core.logging import get_logger
-from back.core.w3c.rdf_utils import uri_local_name
-from back.core.reasoning.constants import (
-    CONSTRUCT_RE,
-    NS_PREFIX_MAP,
-    RDF_TYPE,
-    TRIPLE_PATTERN_RE,
-)
 from back.core.reasoning.results.InferredTriple import InferredTriple
 from back.core.reasoning.results.ReasoningResult import ReasoningResult
 from back.core.reasoning.results.RuleViolation import RuleViolation
+from back.core.reasoning.rules.SparqlConstructCompiler import SparqlConstructCompiler
+from back.core.reasoning.rules.rule_kind import (
+    NOT_A_RULE_MESSAGE,
+    RULE_KIND_CONSTRUCT,
+    RULE_KIND_REMOVAL,
+    sparql_rule_kind,
+)
+from back.core.reasoning.rules.SparqlUpdateCompiler import SparqlUpdateCompiler
+from back.core.w3c.rdf_utils import uri_local_name
 
 logger = get_logger(__name__)
+
+# rdflib's SPARQL parser (pyparsing) keeps shared state in its parse-action
+# wrappers, so compiling two queries at once corrupts the parse. Only the
+# compile step is serialised; the SQL itself still runs concurrently.
+_PARSE_LOCK = threading.Lock()
+
+
+class _RuleRun(NamedTuple):
+    """Outcome of one SPARQL rule: its sub-result, or the error it raised."""
+
+    name: str
+    sub: Optional[ReasoningResult]
+    elapsed: float
+    error: Optional[Exception]
+    removal_sql: Optional[str]
 
 
 class SPARQLRuleEngine:
@@ -65,265 +77,318 @@ class SPARQLRuleEngine:
 
         return uri_map
 
+    _PARALLEL_MAX_WORKERS = 6
+
     def execute_rules(
         self,
         rules: List[Dict],
         store: Any,
         table_name: str,
         ontology: Dict,
-        materialize: bool = False,
     ) -> ReasoningResult:
         """Run all SPARQL rules and collect results."""
         t0 = time.time()
         result = ReasoningResult()
-        self._uri_map = self._build_uri_map(ontology)
+        failed: List[str] = []
+        rule_details: List[Dict[str, Any]] = []
+        # Removal rules run first (sequentially, because each extends removal_sql
+        # for subsequent rules). CONSTRUCT rules all read the same snapshot and
+        # run in parallel when there is more than one.
+        enabled = [
+            r for r in rules if r.get("enabled", True) and (r.get("query") or "").strip()
+        ]
+        removal_rules = [
+            r for r in enabled if sparql_rule_kind(r.get("query")) == RULE_KIND_REMOVAL
+        ]
+        construct_rules = [
+            r for r in enabled if sparql_rule_kind(r.get("query")) != RULE_KIND_REMOVAL
+        ]
 
-        for rule in rules:
-            if not rule.get("enabled", True):
-                continue
-            name = rule.get("name", "unnamed")
-            query_text = rule.get("query", "")
-            if not query_text.strip():
-                continue
-            try:
-                rule_result = self._execute_one(
-                    name,
-                    query_text,
-                    store,
-                    table_name,
-                    ontology,
-                    materialize,
-                )
-                result.merge(rule_result)
-            except Exception as e:
-                logger.error("SPARQL rule '%s' failed: %s", name, e)
-                result.violations.append(
-                    RuleViolation(
-                        rule_name=name,
-                        subject="",
-                        message=f"Execution error: {e}",
-                        check_type="sparql_rule",
-                        rule_type="sparql",
-                    )
-                )
+        removal_sql: List[str] = []
+        for rule in removal_rules:
+            run = self._run_one(rule, store, table_name, ontology, removal_sql, is_removal=True)
+            self._settle(run, result, failed, rule_details)
+            if run.removal_sql is not None:
+                removal_sql.append(run.removal_sql)
+
+        if len(construct_rules) > 1:
+            runs = self._run_constructs_parallel(
+                construct_rules, store, table_name, ontology, tuple(removal_sql)
+            )
+        else:
+            runs = [
+                self._run_one(rule, store, table_name, ontology, removal_sql)
+                for rule in construct_rules
+            ]
+        for run in runs:
+            self._settle(run, result, failed, rule_details)
 
         result.stats = {
             "phase": "sparql_rules",
             "rules_count": len(rules),
             "violations_count": len(result.violations),
             "inferred_count": len(result.inferred_triples),
+            "removed_count": len(result.removed_triples),
+            "errors": len(failed),
+            "error_details": "; ".join(failed)[:2000],
             "duration_seconds": round(time.time() - t0, 3),
+            "rule_details": rule_details,
         }
         return result
 
-    def _execute_one(
+    def _run_one(
         self,
-        name: str,
-        query: str,
+        rule: Dict,
         store: Any,
         table_name: str,
         ontology: Dict,
-        materialize: bool,
-    ) -> ReasoningResult:
-        result = ReasoningResult()
+        removals: Sequence[str],
+        *,
+        is_removal: bool = False,
+    ) -> _RuleRun:
+        """Execute one rule without touching the shared result (safe in a thread)."""
+        name = rule.get("name", "unnamed")
+        t_one = time.time()
+        try:
+            sub = self._execute_one(rule, store, table_name, ontology, removals)
+            removal_sql = (
+                self._removal_sql(rule, store, table_name, ontology) if is_removal else None
+            )
+            return _RuleRun(name, sub, time.time() - t_one, None, removal_sql)
+        except Exception as e:
+            logger.error("SPARQL rule '%s' failed: %s", name, e)
+            return _RuleRun(name, None, time.time() - t_one, e, None)
 
-        sql = self._construct_to_sql(
-            query,
-            store.sql_table_reference(table_name),
-            ontology,
-            dialect=store.sql_flavor() or SQL_DIALECT_SPARK,
+    def _run_constructs_parallel(
+        self,
+        construct_rules: List[Dict],
+        store: Any,
+        table_name: str,
+        ontology: Dict,
+        frozen_removals: tuple[str, ...],
+    ) -> List[_RuleRun]:
+        """Run CONSTRUCT rules concurrently; the results keep the rule order."""
+        import concurrent.futures
+
+        workers = min(len(construct_rules), self._PARALLEL_MAX_WORKERS)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            return list(
+                pool.map(
+                    lambda rule: self._run_one(
+                        rule, store, table_name, ontology, frozen_removals
+                    ),
+                    construct_rules,
+                )
+            )
+
+    @staticmethod
+    def _settle(
+        run: _RuleRun,
+        result: ReasoningResult,
+        failed: List[str],
+        rule_details: List[Dict[str, Any]],
+    ) -> None:
+        """Merge one rule's outcome into the shared result, in the caller's order."""
+        if run.error is None:
+            result.merge(run.sub)
+            rule_details.append(
+                SPARQLRuleEngine._rule_detail(
+                    run.name,
+                    inferred=len(run.sub.inferred_triples),
+                    removed=len(run.sub.removed_triples),
+                    duration_s=run.elapsed,
+                )
+            )
+            return
+        failed.append(f"{run.name}: {run.error}")
+        result.violations.append(
+            RuleViolation(
+                rule_name=run.name,
+                subject="",
+                message=f"Execution error: {run.error}",
+                check_type="sparql_rule",
+                rule_type="sparql",
+            )
+        )
+        rule_details.append(
+            SPARQLRuleEngine._rule_detail(run.name, duration_s=run.elapsed, error=run.error)
         )
 
-        if not sql:
-            logger.warning(
-                "Could not translate SPARQL rule '%s'. Input:\n%s", name, query
-            )
-            return result
+    @staticmethod
+    def _rule_detail(
+        name: str,
+        *,
+        inferred: int = 0,
+        removed: int = 0,
+        duration_s: float = 0.0,
+        error: Any = None,
+    ) -> Dict[str, Any]:
+        """One ``stats["rule_details"]`` entry (same shape for ok and error rules)."""
+        detail: Dict[str, Any] = {
+            "name": name,
+            "type": "sparql",
+            "inferred": inferred,
+            "removed": removed,
+            "duration_s": round(duration_s, 3),
+            "status": "error" if error is not None else "ok",
+        }
+        if error is not None:
+            detail["error"] = str(error)[:300]
+        return detail
 
+    def count_removals(
+        self, rule: Dict, store: Any, table_name: str, ontology: Dict
+    ) -> int:
+        """Count the distinct triples a removal rule matches, without hiding them.
+
+        The count is the preview shown before a run. It does not apply the D2
+        guard (triples with a user add are skipped at write time), so it can
+        slightly over-count those.
+        """
+        sql = self._removal_sql(rule, store, table_name, ontology)
+        rows = store.execute_query(
+            f"SELECT COUNT(*) AS cnt FROM (SELECT DISTINCT s, p, o FROM ({sql}) u) d"
+        ) or []
+        return int(rows[0].get("cnt", 0)) if rows else 0
+
+    @staticmethod
+    def _options(store: Any, ontology: Dict) -> Dict:
+        """Compiler options shared by the CONSTRUCT and removal compilers."""
+        return {
+            "base_uri": ontology.get("base_uri", ""),
+            "uri_map": SPARQLRuleEngine._build_uri_map(ontology),
+            "dialect": store.sql_flavor() or SQL_DIALECT_SPARK,
+        }
+
+    def _removal_sql(self, rule: Dict, store: Any, table_name: str, ontology: Dict) -> str:
+        """SQL selecting the triples a removal rule matches (raises ValidationError)."""
+        compiler = SparqlUpdateCompiler(**self._options(store, ontology))
+        return compiler.compile_removal(rule.get("query", ""), store.sql_table_reference(table_name))
+
+    @staticmethod
+    def _table_after_removals(base: str, removal_sql: List[str]) -> str:
+        """The base table minus the triples the earlier removal rules of this run match.
+
+        A user add row keeps its triple when the removal is written (D2), but
+        this view does not apply D2, so a CONSTRUCT rule of the same run skips
+        such a triple too.
+        """
+        if not removal_sql:
+            return base
+        union = "\nUNION ALL\n".join(removal_sql)
+        return (
+            f"(SELECT t.* FROM {base} t WHERE NOT EXISTS (SELECT 1 FROM ({union}) r "
+            "WHERE r.s = t.subject AND r.p = t.predicate AND r.o = t.object))"
+        )
+
+    def _execute_one(
+        self,
+        rule: Dict,
+        store: Any,
+        table_name: str,
+        ontology: Dict,
+        removal_sql: Sequence[str] = (),
+    ) -> ReasoningResult:
+        """Run one rule; its query form selects the CONSTRUCT or the removal path.
+
+        ``removal_sql`` holds the removal rules that ran before this one in the
+        same run; a CONSTRUCT rule reads the table without their triples.
+        """
+        name = rule.get("name", "unnamed")
+        query = rule.get("query", "")
+        options = self._options(store, ontology)
+        base = store.sql_table_reference(table_name)
+        kind = sparql_rule_kind(query)
+        if kind == RULE_KIND_CONSTRUCT:
+            table = self._table_after_removals(base, list(removal_sql))
+            return self._execute_construct(name, query, store, table, options)
+        if kind == RULE_KIND_REMOVAL:
+            return self._execute_removal(name, query, store, base, options)
+        raise ValidationError(NOT_A_RULE_MESSAGE)
+
+    @staticmethod
+    def _execute_construct(
+        name: str, query: str, store: Any, table_sql: str, options: Dict
+    ) -> ReasoningResult:
+        compiler = SparqlConstructCompiler(**options)
+        with _PARSE_LOCK:
+            sql = compiler.compile(query, table_sql)
         logger.debug("SPARQL rule '%s' translated query:\n%s", name, sql)
 
-        try:
-            raw = store.execute_query(sql)
-            for row in raw:
-                result.inferred_triples.append(
-                    InferredTriple(
-                        subject=row.get("s", ""),
-                        predicate=row.get("p", ""),
-                        object=row.get("o", ""),
-                        provenance=f"sparql:{name}",
-                        rule_name=name,
-                    )
+        result = ReasoningResult()
+        for row in store.execute_query(sql) or []:
+            result.inferred_triples.append(
+                InferredTriple(
+                    subject=row.get("s", ""),
+                    predicate=row.get("p", ""),
+                    object=row.get("o", ""),
+                    provenance=f"sparql:{name}",
+                    rule_name=name,
                 )
-        except Exception as e:
-            logger.error("SPARQL rule query failed for '%s': %s", name, e)
-
+            )
         return result
 
-    def _construct_to_sql(
-        self,
-        query: str,
-        table: str,
-        ontology: Dict,
-        dialect: str = SQL_DIALECT_SPARK,
-    ) -> Optional[str]:
-        """Translate a CONSTRUCT query to a SELECT for the flat triple table.
+    @staticmethod
+    def _execute_removal(
+        name: str, query: str, store: Any, table_sql: str, options: Dict
+    ) -> ReasoningResult:
+        """Collect the stored triples a removal matches; the caller hides them."""
+        compiler = SparqlUpdateCompiler(**options)
+        with _PARSE_LOCK:
+            sql = compiler.compile_removal(query, table_sql)
+        logger.debug("SPARQL removal '%s' translated query:\n%s", name, sql)
 
-        This is a simplified translator that handles basic triple patterns
-        and FILTER expressions.  For full SPARQL support the existing
-        ``translate_sparql_to_spark()`` path can be used instead.
-        """
-        m = CONSTRUCT_RE.search(query)
-        if not m:
-            return None
-
-        construct_part = m.group(1).strip()
-        where_part = m.group(2).strip()
-        base_uri = ontology.get("base_uri", "")
-
-        construct_triples = TRIPLE_PATTERN_RE.findall(construct_part)
-        if not construct_triples:
-            return None
-
-        um = getattr(self, "_uri_map", None)
-        s_expr = self._resolve_term(construct_triples[0][0], base_uri, um)
-        p_expr = self._resolve_term(construct_triples[0][1], base_uri, um)
-        o_expr = self._resolve_term(construct_triples[0][2], base_uri, um)
-
-        where_triples = TRIPLE_PATTERN_RE.findall(where_part)
-        if not where_triples:
-            return None
-
-        var_bindings: Dict[str, str] = {}
-        joins: List[str] = []
-        conditions: List[str] = []
-        alias_idx = 0
-
-        for ws, wp, wo in where_triples:
-            alias = f"w{alias_idx}"
-            alias_idx += 1
-            joins.append(
-                f"{table} {alias}" if alias_idx == 1 else f"JOIN {table} {alias} ON 1=1"
+        result = ReasoningResult()
+        found = set()
+        for row in store.execute_query(sql) or []:
+            s, p, o = row.get("s", ""), row.get("p", ""), row.get("o", "")
+            found.add((s, p, o))
+            result.removed_triples.append(
+                {"subject": s, "predicate": p, "object": o, "provenance": f"sparql:{name}"}
             )
 
-            wp_resolved = self._resolve_term(wp, base_uri, um)
-            if wp_resolved == "a":
-                wp_resolved = RDF_TYPE
-            conditions.append(f"{alias}.predicate = {sql_literal(wp_resolved, dialect)}")
-
-            if ws.startswith("?"):
-                var = ws
-                if var in var_bindings:
-                    conditions.append(f"{alias}.subject = {var_bindings[var]}")
-                else:
-                    var_bindings[var] = f"{alias}.subject"
-            else:
-                subject = sql_literal(self._resolve_term(ws, base_uri, um), dialect)
-                conditions.append(f"{alias}.subject = {subject}")
-
-            if wo.startswith("?"):
-                var = wo
-                if var in var_bindings:
-                    conditions.append(f"{alias}.object = {var_bindings[var]}")
-                else:
-                    var_bindings[var] = f"{alias}.object"
-            else:
-                obj = sql_literal(self._resolve_term(wo, base_uri, um), dialect)
-                conditions.append(f"{alias}.object = {obj}")
-
-        filter_match = re.search(r"FILTER\s*\((.+?)\)", where_part, re.IGNORECASE)
-        if filter_match:
-            filter_expr = filter_match.group(1).strip()
-            sql_filter = self._translate_filter(filter_expr, var_bindings, dialect)
-            if sql_filter:
-                conditions.append(sql_filter)
-
-        s_sql = self._term_sql(s_expr, var_bindings, dialect)
-        p_sql = sql_literal(RDF_TYPE if p_expr == "a" else p_expr, dialect)
-        o_sql = self._term_sql(o_expr, var_bindings, dialect)
-
-        from_clause = joins[0] if joins else table
-        join_clause = "\n".join(joins[1:]) if len(joins) > 1 else ""
-
-        sql = (
-            f"SELECT DISTINCT {s_sql} AS s, {p_sql} AS p, {o_sql} AS o\n"
-            f"FROM {from_clause}\n"
-        )
-        if join_clause:
-            sql += join_clause + "\n"
-        if conditions:
-            sql += f"WHERE {' AND '.join(conditions)}"
-
-        return sql
-
-    @staticmethod
-    def _term_sql(term: str, var_bindings: Dict[str, str], dialect: str) -> str:
-        """SQL for a CONSTRUCT term: its bound column, else a string literal."""
-        if term.startswith("?") and term in var_bindings:
-            return var_bindings[term]
-        return sql_literal(term, dialect)
-
-    @staticmethod
-    def _resolve_term(
-        term: str, base_uri: str, uri_map: Optional[Dict[str, str]] = None
-    ) -> str:
-        if term.startswith("<") and term.endswith(">"):
-            return term[1:-1]
-        if term == "a":
-            return "a"
-        if term.startswith("?"):
-            return term
-        if ":" in term and not term.startswith("http"):
-            prefix, local = term.split(":", 1)
-            if prefix in NS_PREFIX_MAP:
-                return NS_PREFIX_MAP[prefix] + local
-            if uri_map:
-                resolved = uri_map.get(local.lower())
-                if resolved:
-                    return resolved
-            if base_uri:
-                sep = "" if base_uri.endswith("#") or base_uri.endswith("/") else "#"
-                return base_uri + sep + local
-        if uri_map:
-            resolved = uri_map.get(term.lower())
-            if resolved:
-                return resolved
-        if base_uri and not term.startswith("http"):
-            sep = "" if base_uri.endswith("#") or base_uri.endswith("/") else "#"
-            return base_uri + sep + term
-        return term
-
-    @staticmethod
-    def _translate_filter(
-        expr: str, var_bindings: Dict[str, str], dialect: str = SQL_DIALECT_SPARK
-    ) -> Optional[str]:
-        """Translate a simple FILTER expression to SQL."""
-        m = re.match(r"\?\w+\s*([><=!]+)\s*(.+)", expr.strip())
-        if not m:
-            return None
-        var_match = re.match(r"(\?\w+)", expr.strip())
-        if not var_match:
-            return None
-        var = var_match.group(1)
-        ref = var_bindings.get(var)
-        if not ref:
-            return None
-        op = m.group(1)
-        val = m.group(2).strip().strip('"').strip("'")
-        if is_sql_numeric(val):
-            return f"{sql_numeric(ref)} {op} {val}"
-        return f"{ref} {op} {sql_literal(val, dialect)}"
+        # D3: a DELETE DATA triple that is not in the store is reported, not hidden.
+        try:
+            expected = compiler.data_triples(query)
+        except ValidationError:  # not a DELETE DATA: nothing to check
+            expected = []
+        for s, p, o in expected:
+            if (s, p, o) not in found:
+                result.violations.append(
+                    RuleViolation(
+                        rule_name=name,
+                        subject=s,
+                        message=f"triple not found: {s} {p} {o}",
+                        check_type="removal_not_found",
+                        rule_type="sparql",
+                    )
+                )
+        result.stats = {"removed_count": len(result.removed_triples)}
+        return result
 
     @staticmethod
     def validate_rule(rule: Dict) -> List[str]:
-        """Return validation error messages (empty if valid)."""
+        """Return validation error messages (empty if valid).
+
+        A query is valid only if it compiles to SQL, so a rule that saves is a
+        rule that runs.
+        """
         errors: List[str] = []
         if not rule.get("name"):
             errors.append("SPARQL rule must have a name")
         query = rule.get("query", "")
         if not query.strip():
             errors.append("SPARQL rule must have a query")
-        elif not CONSTRUCT_RE.search(query):
-            errors.append(
-                "Query must be a SPARQL CONSTRUCT (CONSTRUCT { ... } WHERE { ... })"
-            )
+            return errors
+        kind = sparql_rule_kind(query)
+        if kind is None:
+            errors.append(NOT_A_RULE_MESSAGE)
+            return errors
+        try:
+            if kind == RULE_KIND_CONSTRUCT:
+                SparqlConstructCompiler().compile(query, "triples")
+            else:
+                SparqlUpdateCompiler().compile_removal(query, "triples")
+        except ValidationError as exc:
+            errors.append(exc.message)
         return errors

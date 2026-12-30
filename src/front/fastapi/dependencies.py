@@ -9,10 +9,20 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 import os
 import random
+import re
 import time as _time
 
+from typing import Optional
+
+from back.core.helpers import (
+    resolve_communities_enabled,
+    resolve_evolution_enabled,
+    resolve_patterns_enabled,
+)
 from back.core.logging import get_logger
+from front.config import filter_menu, get_menu_by_id, get_menu_config
 from shared.config.constants import APP_VERSION
+from shared.config.settings import get_settings
 from shared.fastapi.ui_branding import (
     brand_page_title as _brand_page_title,
     get_request_ui_branding,
@@ -41,7 +51,7 @@ if (
     and _partials_dir not in templates.env.loader.searchpath
 ):
     templates.env.loader.searchpath.append(_partials_dir)
-    for _sub in ("layout", "ontology", "mapping", "dtwin", "domain", "registry"):
+    for _sub in ("layout", "ontology", "mapping", "dtwin", "intelligence", "domain", "registry"):
         _sub_dir = os.path.join(_partials_dir, _sub)
         if os.path.isdir(_sub_dir) and _sub_dir not in templates.env.loader.searchpath:
             templates.env.loader.searchpath.append(_sub_dir)
@@ -94,6 +104,20 @@ def get_user_email(context: dict) -> str:
     if request and hasattr(request.state, "user_email"):
         return request.state.user_email
     return ""
+
+
+@pass_context
+def get_user_display_name(context: dict) -> str:
+    """Return a human display name derived from the current user's email.
+
+    ``first.last@x`` / ``first_last@x`` become ``First Last``; an email
+    without a usable local part falls back to the raw email.
+    """
+    email = get_user_email(context)
+    parts = [p for p in re.split(r"[._\-]+", email.split("@")[0]) if p]
+    if not parts:
+        return email
+    return " ".join(p.capitalize() for p in parts)
 
 
 @pass_context
@@ -152,6 +176,7 @@ def ui_branding_css_vars(context: dict) -> str:
 templates.env.globals["url_for"] = url_for
 templates.env.globals["range"] = range_filter
 templates.env.globals["get_user_email"] = get_user_email
+templates.env.globals["get_user_display_name"] = get_user_display_name
 templates.env.globals["get_user_role"] = get_user_role
 templates.env.globals["get_user_domain_role"] = get_user_domain_role
 templates.env.globals["is_app_mode"] = is_app_mode
@@ -159,11 +184,49 @@ templates.env.globals["ui_branding_for"] = ui_branding_for
 templates.env.globals["brand_page_title"] = brand_page_title
 templates.env.globals["ui_branding_css_vars"] = ui_branding_css_vars
 
-# Menu configuration available in all templates as {{ menu_config }}
-from front.config import get_menu_config, get_menu_by_id
+# Instance-wide features an admin toggles in Settings → Global. Each entry
+# maps the ``feature`` key used in ``menu_config.json`` to its resolver.
+_FEATURE_RESOLVERS = {
+    "evolution": resolve_evolution_enabled,
+    "communities": resolve_communities_enabled,
+    "patterns": resolve_patterns_enabled,
+}
 
+
+def request_feature_enabled(request: Request | None, name: str) -> bool:
+    """Whether feature *name* is on, resolved once per request and memoized."""
+    resolver = _FEATURE_RESOLVERS.get(name)
+    if resolver is None:
+        return False
+    cache = getattr(getattr(request, "state", None), "features", None)
+    if cache is None:
+        cache = {}
+        if request is not None:
+            request.state.features = cache
+    if name not in cache:
+        cache[name] = bool(resolver(get_settings()))
+    return cache[name]
+
+
+@pass_context
+def feature_enabled(context: dict, name: str) -> bool:
+    """Template helper: ``{% if feature_enabled('evolution') %}``."""
+    return request_feature_enabled(context.get("request"), name)
+
+
+@pass_context
+def get_menu(context: dict, menu_id: str) -> Optional[dict]:
+    """A menu entry without the items whose feature is switched off."""
+    request = context.get("request")
+    return filter_menu(
+        get_menu_by_id(menu_id), lambda name: request_feature_enabled(request, name)
+    )
+
+
+# Menu configuration available in all templates as {{ menu_config }}
 templates.env.globals["menu_config"] = get_menu_config()
-templates.env.globals["get_menu"] = get_menu_by_id
+templates.env.globals["get_menu"] = get_menu
+templates.env.globals["feature_enabled"] = feature_enabled
 
 # App version from pyproject.toml (single source of truth) as {{ app_version }}
 from shared.config.constants import MAX_NOTIFICATIONS

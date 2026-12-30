@@ -1,16 +1,26 @@
-"""Reasoning service — orchestrates T-Box, SWRL, Graph, Constraint,
-Decision Table, SPARQL CONSTRUCT, and Aggregate rule phases."""
+"""Reasoning service — orchestrates T-Box, IF-THEN, Graph, Constraint, and
+SPARQL CONSTRUCT rule phases."""
 
 import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from back.core.graphdb.overrides import ORIGIN_REASONING, unique_triples
 from back.core.logging import get_logger
 from back.core.reasoning.results.InferredTriple import InferredTriple
 from back.core.reasoning.results.ReasoningResult import ReasoningResult
+from back.core.reasoning.virtual_guard import (
+    drop_virtual_rows,
+    relationship_names,
+    virtual_prefixes,
+)
 from shared.config.constants import DEFAULT_GRAPH_NAME
 
 logger = get_logger(__name__)
+
+# Below this many inserted rows an OPTIMIZE of the overrides table costs more
+# than the few small files it would compact.
+OVERRIDES_OPTIMIZE_MIN_TRIPLES = 10_000
 
 
 class ReasoningService:
@@ -19,14 +29,15 @@ class ReasoningService:
     Phases (in order):
 
     - **T-Box** — OWL 2 RL closure via owlrl on the ontology graph.
-    - **SWRL** — Rule execution (violation and materialisation) on the
-      triple-store backend (SQL or Cypher).  Supports built-in predicates
-      (comparison, math, string, date) and negated atoms (closed-world).
+    - **IF-THEN** — IF/THEN rules authored in the UI, transpiled to canonical
+      SHACL-AF rules (``sh:TripleRule`` / ``sh:SPARQLRule``) and executed by
+      :class:`ShaclRuleEngine` on the triple-store backend (SQL or Cypher).
+      Supports built-in predicates (comparison, math, string, date) and
+      negated atoms (closed-world).  Provenance and stats are unchanged.
     - **Graph** — Structural reasoning (transitive closure, symmetric
       expansion, etc.).
-    - **Decision Tables** — DMN-style tabular business rules.
-    - **SPARQL Rules** — SPARQL CONSTRUCT inference rules.
-    - **Aggregate Rules** — GROUP BY / HAVING statistical rules.
+    - **SPARQL Rules** — Complex rules: SPARQL CONSTRUCT queries compiled
+      to SQL by :class:`SparqlConstructCompiler` (fail-closed subset).
 
     .. note::
 
@@ -40,9 +51,14 @@ class ReasoningService:
         self,
         domain_session: Any,
         triplestore_backend: Any = None,
+        *,
+        rule_ontology: Optional[Dict] = None,
     ) -> None:
         self._domain = domain_session
         self._store = triplestore_backend
+        # Ontology the rule engines read: the domain's, plus the live attributes
+        # of its virtual entities (see VirtualEntityService.rule_ontology).
+        self._rule_ontology = rule_ontology
 
     # -- Static helpers -------------------------------------------------------
 
@@ -78,8 +94,9 @@ class ReasoningService:
     ) -> None:
         """Execute a single reasoning phase and fold its output into *result*.
 
-        Only inferred triples are collected; violations are intentionally
-        ignored — they belong to the Data Quality pipeline.
+        Inferred triples and the triples removal rules select are collected;
+        violations are intentionally ignored — they belong to the Data Quality
+        pipeline.
 
         Args:
             phase_name: Prefix for stat keys (e.g. ``"tbox"``).
@@ -94,14 +111,21 @@ class ReasoningService:
             phase_result = runner()
             ps = phase_result.stats or {}
             result.inferred_triples.extend(phase_result.inferred_triples)
+            result.removed_triples.extend(phase_result.removed_triples)
             result.stats[f"{phase_name}_duration_seconds"] = round(time.time() - t1, 3)
             result.stats[f"{phase_name}_inferred_count"] = ps.get(
                 "inferred_count",
                 len(phase_result.inferred_triples),
             )
+            if phase_result.removed_triples:
+                result.stats[f"{phase_name}_removed_count"] = len(
+                    phase_result.removed_triples
+                )
             for src_key, dst_key in (extra_stat_keys or {}).items():
                 if src_key in ps:
                     result.stats[dst_key] = ps[src_key]
+            if isinstance(ps.get("rule_details"), list):
+                result.stats.setdefault("rule_details", []).extend(ps["rule_details"])
             if ps.get("skipped"):
                 result.stats[f"{phase_name}_skipped"] = True
                 result.stats[f"{phase_name}_reason"] = ps.get("reason", "")
@@ -120,50 +144,40 @@ class ReasoningService:
         inf_limit = opts.get("inference_limit") or None
 
         # Per-rule name filters (None = run all rules in that phase)
-        swrl_names = opts.get("swrl_rule_names") or None
-        dt_names = opts.get("decision_table_names") or None
+        if_then_names = opts.get("if_then_rule_names") or None
         sparql_names = opts.get("sparql_rule_names") or None
-        agg_names = opts.get("aggregate_rule_names") or None
 
         phases = [
             ("tbox", "tbox", True, lambda: self.run_tbox_reasoning(), True, {}),
             (
-                "swrl",
-                "swrl",
+                "if_then",
+                "if_then",
                 True,
-                lambda rn=swrl_names: self.run_swrl_rules(
+                lambda rn=if_then_names: self.run_if_then_rules(
                     materialize=mat,
                     inference_limit=inf_limit,
                     progress_callback=progress_callback,
                     rule_names=rn,
                 ),
                 True,
-                {"rules_count": "swrl_rules_count"},
+                {
+                    "rules_count": "if_then_rules_count",
+                    "errors": "if_then_errors",
+                    "error_details": "if_then_error_details",
+                },
             ),
             ("graph", "graph", True, lambda: self.run_graph_reasoning(opts), False, {}),
             (
-                "decision_tables",
-                "decision_tables",
-                False,
-                lambda rn=dt_names: self.run_decision_tables(materialize=mat, rule_names=rn),
-                False,
-                {"tables_count": "decision_tables_count"},
-            ),
-            (
                 "sparql_rules",
                 "sparql_rules",
                 False,
-                lambda rn=sparql_names: self.run_sparql_rules(materialize=mat, rule_names=rn),
+                lambda rn=sparql_names: self.run_sparql_rules(rule_names=rn),
                 True,
-                {"rules_count": "sparql_rules_count"},
-            ),
-            (
-                "aggregate_rules",
-                "aggregate_rules",
-                False,
-                lambda rn=agg_names: self.run_aggregate_rules(materialize=mat, rule_names=rn),
-                False,
-                {"rules_count": "aggregate_rules_count"},
+                {
+                    "rules_count": "sparql_rules_count",
+                    "errors": "sparql_rules_errors",
+                    "error_details": "sparql_rules_error_details",
+                },
             ),
         ]
 
@@ -185,6 +199,7 @@ class ReasoningService:
 
         result.stats["total_duration_seconds"] = round(time.time() - t0, 3)
         result.stats["total_inferred"] = len(result.inferred_triples)
+        result.stats["total_removed"] = len(unique_triples(result.removed_triples))
         result.stats["duplicates_removed"] = duplicates_removed
         return result
 
@@ -220,7 +235,7 @@ class ReasoningService:
         reasoner = OWLRLReasoner()
         return reasoner.compute_closure(owl_content)
 
-    def run_swrl_rules(
+    def run_if_then_rules(
         self,
         materialize: bool = False,
         inference_limit: Optional[int] = None,
@@ -228,46 +243,48 @@ class ReasoningService:
         rule_names: Optional[set] = None,
         focus: Optional[Dict[str, Any]] = None,
     ) -> ReasoningResult:
-        """Execute SWRL rules against the triple store.
+        """Execute IF-THEN rules against the triple store.
 
         *focus* (``{"vars": [...], "uri": "..."}``) restricts inference to the
         triples involving a single entity.
         """
-        rules = self._get_swrl_rules()
+        rules = self._get_if_then_rules()
         if rule_names:
             rules = [r for r in rules if r.get("name") in rule_names]
         if not rules:
             return ReasoningResult(
                 stats={
-                    "phase": "swrl",
+                    "phase": "if_then",
                     "skipped": True,
-                    "reason": "No SWRL rules defined in ontology",
+                    "reason": "No IF-THEN rules defined in ontology",
                 }
             )
 
         if self._store is None:
-            logger.warning("No triple-store backend for SWRL execution")
+            logger.warning("No triple-store backend for IF-THEN execution")
             return ReasoningResult(
                 stats={
-                    "phase": "swrl",
+                    "phase": "if_then",
                     "skipped": True,
                     "reason": "No triple-store backend available",
                 }
             )
 
-        from back.core.reasoning.swrl.SWRLEngine import SWRLEngine
+        from back.core.reasoning.shacl_rules.ShaclRuleEngine import ShaclRuleEngine
 
         ontology = self._get_ontology_dict()
-        engine = SWRLEngine(ontology=ontology)
+        engine = ShaclRuleEngine(ontology=ontology)
         table_name = self._get_graph_name()
-        return engine.execute_rules(
-            rules,
-            self._store,
-            table_name,
-            materialize=materialize,
-            inference_limit=inference_limit,
-            progress_callback=progress_callback,
-            focus=focus,
+        return self._guard_result(
+            engine.execute_rules(
+                rules,
+                self._store,
+                table_name,
+                materialize=materialize,
+                inference_limit=inference_limit,
+                progress_callback=progress_callback,
+                focus=focus,
+            )
         )
 
     def run_graph_reasoning(self, options: Optional[Dict] = None) -> ReasoningResult:
@@ -410,46 +427,7 @@ class ReasoningService:
             }
         )
 
-    def run_decision_tables(
-        self, materialize: bool = False, rule_names: Optional[set] = None
-    ) -> ReasoningResult:
-        """Execute decision tables against the triple store."""
-        ontology = self._get_ontology_dict()
-        tables = ontology.get("decision_tables", [])
-        if rule_names:
-            tables = [t for t in tables if t.get("name") in rule_names]
-        if not tables:
-            return ReasoningResult(
-                stats={
-                    "phase": "decision_tables",
-                    "skipped": True,
-                    "reason": "No decision tables defined",
-                }
-            )
-        if self._store is None:
-            return ReasoningResult(
-                stats={
-                    "phase": "decision_tables",
-                    "skipped": True,
-                    "reason": "No triple-store backend available",
-                }
-            )
-
-        from back.core.reasoning.rules.DecisionTableEngine import DecisionTableEngine
-
-        engine = DecisionTableEngine()
-        table_name = self._get_graph_name()
-        return engine.execute_tables(
-            tables,
-            self._store,
-            table_name,
-            ontology,
-            materialize=materialize,
-        )
-
-    def run_sparql_rules(
-        self, materialize: bool = False, rule_names: Optional[set] = None
-    ) -> ReasoningResult:
+    def run_sparql_rules(self, rule_names: Optional[set] = None) -> ReasoningResult:
         """Execute SPARQL CONSTRUCT rules against the triple store."""
         ontology = self._get_ontology_dict()
         rules = ontology.get("sparql_rules", [])
@@ -476,118 +454,94 @@ class ReasoningService:
 
         engine = SPARQLRuleEngine()
         table_name = self._get_graph_name()
-        return engine.execute_rules(
-            rules,
-            self._store,
-            table_name,
-            ontology,
-            materialize=materialize,
-        )
+        return self._guard_result(engine.execute_rules(rules, self._store, table_name, ontology))
 
-    def run_aggregate_rules(
-        self, materialize: bool = False, rule_names: Optional[set] = None
-    ) -> ReasoningResult:
-        """Execute aggregate rules against the triple store."""
+    def _guard_result(self, result: ReasoningResult) -> ReasoningResult:
+        """Drop the derived and removed triples that write a virtual entity.
+
+        A rule may read a virtual entity's attributes but never write its type
+        or attributes (relationships are local, so they are kept); the
+        SQL guard already filters the consequent statements, this covers the rows
+        a rule collects on its way (see ``back.core.reasoning.virtual_guard``).
+        """
         ontology = self._get_ontology_dict()
-        rules = ontology.get("aggregate_rules", [])
-        if rule_names:
-            rules = [r for r in rules if r.get("name") in rule_names]
-        if not rules:
-            return ReasoningResult(
-                stats={
-                    "phase": "aggregate_rules",
-                    "skipped": True,
-                    "reason": "No aggregate rules defined",
-                }
-            )
+        prefixes, links = virtual_prefixes(ontology), relationship_names(ontology)
+        if prefixes:
+            result.inferred_triples = drop_virtual_rows(result.inferred_triples, prefixes, links)
+            result.removed_triples = drop_virtual_rows(result.removed_triples, prefixes, links)
+        return result
+
+    def count_sparql_removal(self, rule: Dict) -> int:
+        """Number of triples *rule* would hide; 0 when no store is available."""
         if self._store is None:
-            return ReasoningResult(
-                stats={
-                    "phase": "aggregate_rules",
-                    "skipped": True,
-                    "reason": "No triple-store backend available",
-                }
-            )
+            return 0
+        from back.core.reasoning.rules.SPARQLRuleEngine import SPARQLRuleEngine
 
-        from back.core.reasoning.rules.AggregateRuleEngine import AggregateRuleEngine
-
-        engine = AggregateRuleEngine()
-        table_name = self._get_graph_name()
-        return engine.execute_rules(
-            rules,
-            self._store,
-            table_name,
-            ontology,
-            materialize=materialize,
+        return SPARQLRuleEngine().count_removals(
+            rule, self._store, self._get_graph_name(), self._get_ontology_dict()
         )
 
-    def shares_inferred_table(self, delta_table: str) -> bool:
-        """True when *delta_table* is the physical table this store writes
-        inferred triples to.
+    def materialize_inferred(self, result: ReasoningResult) -> int:
+        """Apply *result* to the graph; returns the number of triples inserted."""
+        return self.materialize_result(result)[0]
 
-        On a Lakehouse (Delta) backend the graph store's inferred companion IS
-        the ``…_inferred`` table users name as the "write to Delta" target, so
-        running both sinks writes every triple twice. Stores that do not expose
-        ``inferred_table_fqn`` (Lakebase, Neo4j, …) never share a table.
+    def materialize_result(self, result: ReasoningResult) -> Tuple[int, int]:
+        """Insert inferred triples, then hide the triples removal rules selected.
+
+        Inserts run first, so a triple that one rule infers and another removes
+        in the same run ends up hidden. Returns ``(inserted, hidden)``.
         """
-        resolver = getattr(self._store, "inferred_table_fqn", None)
-        if not callable(resolver):
-            return False
-        try:
-            target = resolver(self._get_graph_name())
-        except Exception as exc:  # noqa: BLE001 — falls back to two writes
-            logger.warning(
-                "Cannot resolve the inferred table of the graph store (%s); "
-                "Delta and graph targets are treated as distinct",
-                exc,
-            )
-            return False
-
-        def norm(name: str) -> str:
-            return (name or "").replace("`", "").strip().lower()
-
-        return bool(target) and norm(target) == norm(delta_table)
-
-    def materialize_inferred(
-        self, result: ReasoningResult, *, replace: bool = False
-    ) -> int:
-        """Insert inferred triples into the triplestore.
-
-        With ``replace=True`` the store's inferred companion is emptied first
-        (see ``replace_inferred_companion``), so this single write can stand in
-        for a "write to Delta table" materialise of the same table.
-
-        Returns the number of triples inserted.
-        """
-        if self._store is None or not result.inferred_triples:
-            return 0
+        if self._store is None:
+            return 0, 0
+        from back.core.graphdb.SearchCachePolicy import SearchCachePolicy
 
         table_name = self._get_graph_name()
-        triples = [
+        # Read before writing: a hide marks the cache pending.
+        cache_was_ready = SearchCachePolicy.graph_cache_is_ready(self._domain)
+        count = self._insert_inferred(result, table_name)
+        hidden = self._apply_removals(result, table_name)
+        if count or hidden:
+            changed = self._inferred_rows(result) + unique_triples(result.removed_triples)
+            logger.info(
+                "Updating graph cache after %d inferred and %d hidden triples",
+                count,
+                hidden,
+            )
+            SearchCachePolicy.refresh_graph_cache_for_triples(
+                self._store, table_name, self._domain, changed, was_ready=cache_was_ready
+            )
+        return count, hidden
+
+    @staticmethod
+    def _inferred_rows(result: ReasoningResult) -> List[Dict[str, str]]:
+        return [
             {"subject": t.subject, "predicate": t.predicate, "object": t.object}
             for t in result.inferred_triples
             if t.subject and t.subject != "(batch)"
         ]
+
+    def _insert_inferred(self, result: ReasoningResult, table_name: str) -> int:
+        triples = self._inferred_rows(result)
         if not triples:
             return 0
 
-        if replace:
-            self._store.replace_inferred_companion(table_name)
         count = self._store.insert_triples(table_name, triples)
-        if count > 0:
+        if count >= OVERRIDES_OPTIMIZE_MIN_TRIPLES:
             optimize_fn = getattr(self._store, "optimize_inferred_companion", None)
             if callable(optimize_fn):
                 optimize_fn(table_name)
-            if getattr(self._store, "supports_adjacency", False) is True:
-                from back.core.graphdb.search_cache import rebuild_graph_cache_if_enabled
-
-                logger.info(
-                    "Rebuilding adjacency index after %d inferred triples", count
-                )
-                rebuild_graph_cache_if_enabled(
-                    self._store, table_name, self._domain
-                )
         logger.info("Materialised %d inferred triples into %s", count, table_name)
+        return count
+
+    def _apply_removals(self, result: ReasoningResult, table_name: str) -> int:
+        """Hide the stored triples that removal rules selected (origin ``reasoning``)."""
+        triples = unique_triples(result.removed_triples)
+        if not triples:
+            return 0
+        count = self._store.delete_triples(
+            table_name, triples, origin=ORIGIN_REASONING
+        )
+        logger.info("Removal rules hid %d triples in %s", count, table_name)
         return count
 
     @staticmethod
@@ -608,21 +562,15 @@ class ReasoningService:
         Returns:
             Number of triples inserted.
         """
-        from back.core.graphdb.delta.DeltaFlatStore import DeltaFlatStore
+        from back.core.graphdb.GraphDBFactory import GraphDBFactory
 
-        store = DeltaFlatStore(client)
-        logger.info("Materialise to Delta: ensuring table %s exists", table_name)
-        store.create_table(table_name)
-
-        logger.info("Materialise to Delta: clearing existing rows in %s", table_name)
-        client.execute_statement(f"DELETE FROM {table_name}")
-
+        builder = GraphDBFactory.get_builder(None, engine="delta", client=client)
         logger.info(
-            "Materialise to Delta: inserting %d triples into %s",
+            "Materialise to Delta: writing %d triples into %s",
             len(triples),
             table_name,
         )
-        count = store.insert_triples(table_name, triples)
+        count = builder.materialize_triples(table_name, triples)
         logger.info(
             "Materialise to Delta: done — %d triples written to %s", count, table_name
         )
@@ -637,15 +585,16 @@ class ReasoningService:
         data = getattr(self._domain, "_data", {})
         return data.get("generated", {}).get("owl", "")
 
-    def _get_swrl_rules(self) -> List[Dict]:
-        if hasattr(self._domain, "swrl_rules"):
-            return self._domain.swrl_rules or []
-        ontology = getattr(self._domain, "ontology", None)
-        if isinstance(ontology, dict):
-            return ontology.get("swrl_rules", [])
-        return []
+    def _get_if_then_rules(self) -> List[Dict]:
+        rules = getattr(self._domain, "if_then_rules", None)
+        if rules:
+            return list(rules)
+        ontology = self._get_ontology_dict()
+        return list(ontology.get("if_then_rules") or [])
 
     def _get_ontology_dict(self) -> Dict:
+        if self._rule_ontology is not None:
+            return self._rule_ontology
         ontology = getattr(self._domain, "ontology", None)
         if isinstance(ontology, dict):
             return ontology
@@ -669,7 +618,7 @@ class ReasoningService:
     ) -> str:
         """Normalize a property URI to the data namespace used by R2RML.
 
-        Mirrors the logic in ``SWRLEngine._build_uri_map`` so that
+        Mirrors the logic in ``shacl_rules.rule_uri_map.build_uri_map`` so that
         predicate URIs match those stored in the triple store.
         """
         if not uri and name:

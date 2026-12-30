@@ -137,6 +137,68 @@ def test_depth_zero_filters_payload_by_subject_in():
     assert "1 AS _ob_expanded_count" in sql
 
 
+def test_entity_cap_keeps_closer_hops_first():
+    sql = expand_and_fetch_sql(
+        flavor="spark",
+        adj_out="o",
+        adj_in="i",
+        spo="g",
+        selected_uris=["http://ex/a"],
+        depth=2,
+        max_entities=10,
+        max_triples=100,
+        escape=lambda s: s.replace("'", "''"),
+    )
+    assert "ranked_entities AS (" in sql
+    assert "ORDER BY lvl, entity LIMIT 11" in sql
+    assert "SELECT DISTINCT entity FROM (" not in sql
+
+
+def test_entities_cte_reapplies_the_hop_order():
+    sql = expand_and_fetch_sql(
+        flavor="spark",
+        adj_out="o",
+        adj_in="i",
+        spo="g",
+        selected_uris=["http://ex/a"],
+        depth=2,
+        max_entities=10,
+        max_triples=100,
+        escape=lambda s: s.replace("'", "''"),
+    )
+    assert "entities AS (SELECT entity FROM entity_probe ORDER BY lvl, entity LIMIT 10)" in sql
+
+
+def test_capped_expansion_keeps_seeds_and_nearest_levels_first():
+    """seed -> hub -> 100 leaves; seed and hub sort after the leaves by name."""
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE adj_out (src TEXT, dst TEXT)")
+    conn.execute("CREATE TABLE adj_in (src TEXT, dst TEXT)")
+    conn.execute("CREATE TABLE g (subject TEXT, predicate TEXT, object TEXT)")
+    edges = [("z_seed", "y_hub")] + [(f"leaf{i:03d}", "y_hub") for i in range(100)]
+    for src, dst in edges:
+        conn.execute("INSERT INTO adj_out VALUES (?, ?)", (src, dst))
+        conn.execute("INSERT INTO adj_in VALUES (?, ?)", (src, dst))
+        conn.execute("INSERT INTO g VALUES (?, 'rel', ?)", (src, dst))
+    conn.execute("INSERT INTO g VALUES ('y_hub', 'label', 'Hub')")
+    sql = expand_and_fetch_sql(
+        flavor="postgres",
+        adj_out="adj_out",
+        adj_in="adj_in",
+        spo="g",
+        selected_uris=["z_seed"],
+        depth=2,
+        max_entities=5,
+        max_triples=1000,
+        escape=lambda s: s.replace("'", "''"),
+    )
+    subjects = {row[0] for row in conn.execute(sql)}
+    assert {"z_seed", "y_hub"} <= subjects
+    assert len(subjects) == 5
+
+
 def test_spark_payload_join_broadcasts_entities():
     sql = expand_and_fetch_sql(
         flavor="spark",
@@ -238,75 +300,93 @@ def test_props_page_sql_builds_ordered_page_with_total() -> None:
     assert "O''Brien" in sql
 
 
-def _hub_graph(conn):
-    """seed -> hub -> 100 leaves, as adjacency (src, dst) and spo tables.
+def test_props_page_sql_without_levels_has_no_level_column() -> None:
+    sql = props_page_sql(
+        payload_relation="g_props",
+        uris=["http://ex/a"],
+        limit=2,
+        offset=0,
+        escape=lambda value: value,
+    )
 
-    Seed and hub sort after the leaves, so an unordered cap that happens to
-    return entities by name would drop them.
-    """
-    conn.execute("CREATE TABLE adj_out (src TEXT, dst TEXT)")
-    conn.execute("CREATE TABLE adj_in (src TEXT, dst TEXT)")
-    conn.execute("CREATE TABLE g (subject TEXT, predicate TEXT, object TEXT)")
-    edges = [("z_seed", "y_hub")] + [(f"leaf{i:03d}", "y_hub") for i in range(100)]
-    for src, dst in edges:
-        conn.execute("INSERT INTO adj_out VALUES (?, ?)", (src, dst))
-        conn.execute("INSERT INTO adj_in VALUES (?, ?)", (src, dst))
-        conn.execute("INSERT INTO g VALUES (?, 'rel', ?)", (src, dst))
-    conn.execute("INSERT INTO g VALUES ('y_hub', 'label', 'Hub')")
+    assert "_ob_lvl" not in sql
 
 
-def test_capped_expansion_keeps_seeds_and_nearest_levels_first():
+def test_props_page_sql_orders_by_bfs_level_first() -> None:
+    sql = props_page_sql(
+        payload_relation="g_props",
+        uris=["http://ex/z-seed", "http://ex/a1", "http://ex/a2", "http://ex/b"],
+        limit=10,
+        offset=0,
+        escape=lambda value: value,
+        levels={"http://ex/z-seed": 0, "http://ex/a1": 1, "http://ex/a2": 1, "http://ex/b": 2},
+    )
+
+    assert "WHEN subject IN ('http://ex/z-seed') THEN 0" in sql
+    assert "WHEN subject IN ('http://ex/b') THEN 2" in sql
+    assert "ELSE 1 END AS _ob_lvl" in sql
+    assert "ORDER BY _ob_lvl, subject, predicate, object" in sql
+    assert "ORDER BY page._ob_lvl, page.subject, page.predicate, page.object" in sql
+
+
+def test_props_page_sql_puts_uris_without_level_last() -> None:
+    sql = props_page_sql(
+        payload_relation="g_props",
+        uris=["http://ex/seed", "http://ex/unknown"],
+        limit=10,
+        offset=0,
+        escape=lambda value: value,
+        levels={"http://ex/seed": 0},
+    )
+
+    assert "WHEN subject IN ('http://ex/seed') THEN 0" in sql
+    assert "ELSE 1 END AS _ob_lvl" in sql
+
+
+def _run_page(levels):
     import sqlite3
 
     conn = sqlite3.connect(":memory:")
-    _hub_graph(conn)
-    sql = expand_and_fetch_sql(
-        flavor="postgres",
-        adj_out="adj_out",
-        adj_in="adj_in",
-        spo="g",
-        selected_uris=["z_seed"],
-        depth=2,
-        max_entities=5,
-        max_triples=1000,
-        escape=lambda s: s.replace("'", "''"),
+    conn.execute("CREATE TABLE g (subject TEXT, predicate TEXT, object TEXT)")
+    conn.executemany(
+        "INSERT INTO g VALUES (?, ?, ?)",
+        [("a-neighbour", "p", "1"), ("z-seed", "p", "2"), ("m-alias", "p", "3")],
     )
-    subjects = {row[0] for row in conn.execute(sql)}
-    assert {"z_seed", "y_hub"} <= subjects
-    assert len(subjects) == 5
-
-
-def test_capped_expansion_orders_entities_by_hop():
-    sql = expand_and_fetch_sql(
-        flavor="spark",
-        adj_out="o",
-        adj_in="i",
-        spo="g",
-        selected_uris=["http://ex/a"],
-        depth=2,
-        max_entities=10,
-        max_triples=100,
-        escape=lambda s: s,
+    sql = props_page_sql(
+        payload_relation="g",
+        uris=["a-neighbour", "z-seed", "m-alias"],
+        limit=10,
+        offset=0,
+        escape=lambda value: value.replace("'", "''"),
+        levels=levels,
     )
-    assert "SELECT entity, 0 AS hop FROM level_0" in sql
-    assert "ORDER BY hop, entity LIMIT 11" in sql
+    return [row[0] for row in conn.execute(sql).fetchall()]
 
 
-def test_capped_expansion_does_not_order_by_aggregate_shadowed_by_alias():
-    """Databricks SQL rejects ``MIN(hop) AS hop ... ORDER BY MIN(hop)``.
+def test_props_page_sql_runs_when_every_subject_has_one_level() -> None:
+    assert _run_page({"a-neighbour": 0, "z-seed": 0, "m-alias": 0}) == [
+        "a-neighbour",
+        "m-alias",
+        "z-seed",
+    ]
 
-    The alias shadows the column, so the analyzer resolves the ORDER BY to
-    ``MIN(MIN(hop))`` and fails with MISSING_ATTRIBUTES; Postgres accepts it.
-    """
-    sql = expand_and_fetch_sql(
-        flavor="spark",
-        adj_out="o",
-        adj_in="i",
-        spo="g",
-        selected_uris=["http://ex/a"],
-        depth=1,
-        max_entities=10,
-        max_triples=100,
-        escape=lambda s: s,
+
+def test_props_page_sql_skips_the_level_column_for_one_level() -> None:
+    sql = props_page_sql(
+        payload_relation="g",
+        uris=["http://ex/a", "http://ex/b"],
+        limit=10,
+        offset=0,
+        escape=lambda value: value,
+        levels={"http://ex/a": 0, "http://ex/b": 0},
     )
-    assert "ORDER BY MIN(hop)" not in sql
+
+    assert "_ob_lvl" not in sql
+
+
+def test_props_page_sql_runs_with_empty_levels() -> None:
+    assert _run_page({}) == ["a-neighbour", "m-alias", "z-seed"]
+
+
+def test_props_page_sql_runs_and_puts_seeds_first() -> None:
+    assert _run_page({"z-seed": 0, "a-neighbour": 1}) == ["z-seed", "a-neighbour", "m-alias"]

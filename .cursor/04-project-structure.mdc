@@ -61,13 +61,13 @@ back/core/
 ├── helpers/          <- Cross-cutting utilities (DatabricksHelpers, SQLHelpers, URIHelpers)
 ├── logging/          <- LogManager, setup_logging(), get_logger()
 ├── task_manager/     <- Async in-memory task tracking
-├── graphdb/          <- Triple store / graph DB abstraction (Lakebase Postgres, Delta UC, view)
+├── graphdb/          <- Triple store / graph DB (interfaces/ + cloisonned lakebase/delta/neo4j engines)
 ├── databricks/       <- Typed facades for Databricks API surfaces
 ├── graphql/          <- Strawberry GraphQL schema builder
 ├── w3c/              <- W3C standard parsers/generators (OWL, RDFS, R2RML, SPARQL, SHACL)
 ├── industry/         <- Standard industry ontology importers (CDISC, FIBO, IOF)
-├── graph_analysis/   <- Community detection (NetworkX backend)
-├── reasoning/        <- OWL 2 RL, SWRL, decision tables, SPARQL rules, aggregates
+├── graph_analysis/   <- Graph analysis by type: community/, cohort/, pattern/, metrics/ (+ shared job plumbing)
+├── reasoning/        <- OWL 2 RL, IF-THEN, decision tables, SPARQL rules, aggregates
 └── sqlwizard/        <- LLM-assisted SQL generation
 ```
 

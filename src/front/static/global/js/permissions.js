@@ -12,15 +12,15 @@
  *
  *   2. when the caller has a *viewer* domain role and is not an app
  *      admin, stamps ``body.role-viewer`` so every gate in
- *      ``permissions.css`` (and the OntoViz / mapping / sidebar
+ *      ``permissions.css`` (and the Ontology Studio / mapping / sidebar
  *      stylesheets) collapses write surfaces — buttons, dropdowns,
- *      form fields, OntoViz toolbars — exactly the way they do for an
+ *      form fields, Studio toolbars — exactly the way they do for an
  *      older inactive version. The backend still 403s any write
  *      attempt; this just removes the "click → toast error" round-trip
  *      we used to surface for viewers;
  *
  *   3. installs a single document-level capture-phase ``contextmenu``
- *      blocker on D3/Canvas design surfaces (mapping map, OntoViz
+ *      blocker on D3/Canvas design surfaces (mapping map, Studio
  *      canvas, …) and exposes it as
  *      ``window.OB.installReadOnlyContextMenuBlocker`` so
  *      ``version-check.js`` can reuse it for older-version readers;
@@ -120,7 +120,7 @@
         event.stopPropagation();
         event.stopImmediatePropagation();
         showNotification(
-            'No LLM selected. Select one in Domain → General → AI.',
+            'No LLM selected. Select one in Configuration → AI.',
             'warning'
         );
     }
@@ -170,15 +170,13 @@
 
     /*
      * Selector matching every interactive design surface (mapping map,
-     * ontology map, Business Views OntoViz canvas, …) where right-
-     * click menus would trigger writes. We block ``contextmenu`` on
-     * descendants during the capture phase, which pre-empts the per-
-     * widget D3/Canvas handlers and swallows the browser's default
-     * menu — so we don't need to chase every individual handler.
+     * ontology Studio map, …) where right-click menus would trigger
+     * writes. We block ``contextmenu`` on descendants during the
+     * capture phase, which pre-empts the per-widget D3 handlers and
+     * swallows the browser's default menu.
      */
     const READ_ONLY_DESIGN_SURFACE_SELECTOR =
-        '#mapping-map-container, #ontology-map-container, '
-        + '.ovz-canvas, .ontoviz-container';
+        '#mapping-map-container, #ontology-map-container';
 
     function installReadOnlyContextMenuBlocker() {
         if (window._readOnlyContextMenuBlockerInstalled) return;
@@ -204,7 +202,7 @@
      * Viewer-mode stamping: when a non-admin caller has a viewer role
      * on the loaded domain we want the same UI lockdown that
      * ``read-only-version`` already provides for inactive versions —
-     * disabled write buttons, neutralised form fields, hidden OntoViz
+     * disabled write buttons, neutralised form fields, hidden Studio
      * toolbars, blocked design-surface context menus. The CSS gates
      * use ``:is(.read-only-version, .role-viewer)`` so this is a
      * single class flip rather than a per-button JS sweep.
@@ -218,12 +216,12 @@
      * the current permission scope without opening Settings.
      */
     const ROLE_TOOLTIPS = {
-        admin: 'Admin — full access to all domains, settings, and registry.',
-        builder: 'Builder — full read/write access on this domain '
+        admin: 'Admin — full access to all contexts, settings, and registry.',
+        builder: 'Builder — full read/write access on this context '
             + '(ontology, mappings, twins, dashboards).',
-        editor: 'Editor — can read and edit this domain\'s ontology and '
+        editor: 'Editor — can read and edit this context\'s ontology and '
             + 'mappings.',
-        viewer: 'Viewer — read-only access on this domain. Ask a domain '
+        viewer: 'Viewer — read-only access on this context. Ask a context '
             + 'admin for editor or builder rights to make changes.',
     };
 

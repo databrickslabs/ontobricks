@@ -15,6 +15,8 @@ const CohortModule = {
     objectProperties: [],       // ObjectProperty subset
     lastPreview: null,          // last DetectionResult JSON
     dirty: false,
+    _busyPreview: false,
+    _busyMaterialize: false,
     _counterTimers: {},
     _counterAbort: null,        // AbortController of the in-flight counters request
 
@@ -23,9 +25,8 @@ const CohortModule = {
     async init() {
         await this._loadOntology();
         await this.loadRules();
-        // Honour a deep-link from the run page's "view/edit" button:
-        // ``/ontology/?section=cohorts&rule=<id>`` lands on the design
-        // surface with that rule preloaded into the form.
+        // Deep links: ``/intelligence/?section=cohorts&rule=<id>&tab=design|runs``.
+        // ``rule`` preloads the rule; ``tab`` picks the Design or Runs tab.
         const params = new URLSearchParams(window.location.search || '');
         const ruleParam = params.get('rule');
         if (ruleParam && (this.rules || []).some(r => r.id === ruleParam)) {
@@ -33,11 +34,47 @@ const CohortModule = {
         } else {
             this.newRule(false);
         }
+        this._bindTabs();
+        this._showTab(params.get('tab') === 'runs' ? 'runs' : 'design');
+    },
+
+    // ---- Design / Runs tabs --------------------------------------------
+
+    _bindTabs() {
+        const tabs = { cohortTabDesignBtn: 'design', cohortTabRunsBtn: 'runs' };
+        for (const [id, name] of Object.entries(tabs)) {
+            document.getElementById(id)?.addEventListener(
+                'shown.bs.tab', () => this._syncTabChrome(name),
+            );
+        }
+    },
+
+    _showTab(name) {
+        const tab = name === 'runs' ? 'runs' : 'design';
+        const btn = document.getElementById(
+            tab === 'runs' ? 'cohortTabRunsBtn' : 'cohortTabDesignBtn',
+        );
+        if (btn && typeof bootstrap !== 'undefined' && bootstrap.Tab) {
+            try { bootstrap.Tab.getOrCreateInstance(btn).show(); } catch { /* noop */ }
+        }
+        this._syncTabChrome(tab);
+    },
+
+    /** Swap header actions to the active tab and mirror it in the URL. */
+    _syncTabChrome(tab) {
+        document.querySelectorAll('[data-cohort-actions]').forEach(el => {
+            el.classList.toggle('d-none', el.dataset.cohortActions !== tab);
+        });
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('tab') !== tab) {
+            url.searchParams.set('tab', tab);
+            window.history.replaceState(window.history.state, '', url);
+        }
     },
 
     async _loadOntology() {
         try {
-            const r = await fetch('/ontology/get-loaded-ontology', { credentials: 'include' });
+            const r = await fetch('/ontology/get-loaded-ontology?rules=true', { credentials: 'include' });
             if (r.ok) {
                 const data = await r.json();
                 const ont = data?.ontology || data || {};
@@ -111,13 +148,24 @@ const CohortModule = {
     },
 
     _dataPropsForClass(classUri) {
-        const clsName = this._classNameByUri(classUri || '');
+        const cls = this._classByUri(classUri || '');
+        const clsName = cls ? (cls.name || cls.label || '') : '';
         const dataProps = (this.properties || []).filter(p =>
             !(p.type || p.kind || '').toLowerCase().includes('object')
         );
         if (!clsName) return dataProps;
-        const matched = dataProps.filter(p => (p.domain || '') === clsName);
-        return matched.length ? matched : dataProps;
+        const matched = dataProps.filter(p => {
+            const dom = (p.domain || '').trim();
+            return dom === clsName || dom === (classUri || '');
+        });
+        const seen = new Set(matched.map(p => p.uri || p.iri || p.id || p.name || ''));
+        for (const dp of (cls && Array.isArray(cls.dataProperties) ? cls.dataProperties : [])) {
+            const key = dp.uri || dp.iri || dp.id || dp.name || '';
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            matched.push(dp);
+        }
+        return matched;
     },
 
     _compatibleViaProperties(sourceUri, targetUri) {
@@ -163,9 +211,193 @@ const CohortModule = {
         delete lk.via;
     },
 
+    // ---- Rule consistency checks ---------------------------------------
+
+    _propMatches(prop, uriOrName) {
+        if (!prop || !uriOrName) return false;
+        return (prop.uri || prop.iri || prop.id || '') === uriOrName
+            || (prop.name || '') === uriOrName;
+    },
+
+    _validateRuleConsistency(rule) {
+        const errors = [];
+        const byKey = new Map();
+        const add = (key, message) => {
+            errors.push({ key, message });
+            if (!byKey.has(key)) byKey.set(key, []);
+            byKey.get(key).push(message);
+        };
+        if (!rule) return { ok: false, errors, byKey };
+
+        const classUri = rule.class_uri || '';
+        const rootCls = classUri ? this._classByUri(classUri) : null;
+        if (!classUri) {
+            add('class_uri', 'Select a source entity.');
+        } else if (this.classes.length && !rootCls) {
+            add('class_uri', `Entity "${this._localName(classUri)}" is not in the loaded ontology.`);
+        }
+
+        const links = Array.isArray(rule.links) ? rule.links : [];
+        if (!links.length) {
+            add('links', 'Add at least one link path.');
+        }
+        for (let li = 0; li < links.length; li++) {
+            const lk = links[li] || {};
+            const path = Array.isArray(lk.path) && lk.path.length
+                ? lk.path
+                : [{ via: lk.via || '', target_class: lk.shared_class || '', where: [] }];
+            let prevSourceUri = classUri;
+            for (let hi = 0; hi < path.length; hi++) {
+                const hop = path[hi] || {};
+                const viaKey = `link:${li}:hop:${hi}:via`;
+                const targetKey = `link:${li}:hop:${hi}:target`;
+                const viaProps = this._objectPropsForSource(prevSourceUri);
+                const viaValid = !!hop.via && (!this.objectProperties.length
+                    || viaProps.some(p => this._propMatches(p, hop.via)));
+                if (!hop.via) {
+                    add(viaKey, 'Select a relationship predicate.');
+                } else if (!viaValid) {
+                    const srcLbl = this._classLabelByUri(prevSourceUri) || 'source entity';
+                    add(viaKey, `Relationship "${this._localName(hop.via)}" is not valid from ${srcLbl}.`);
+                }
+
+                const targetClasses = this._compatibleTargetClasses(prevSourceUri, viaValid ? hop.via : '');
+                const targetCls = hop.target_class ? this._classByUri(hop.target_class) : null;
+                if (!hop.target_class) {
+                    add(targetKey, 'Select a target entity.');
+                } else if (this.classes.length && !targetCls) {
+                    add(targetKey, `Entity "${this._localName(hop.target_class)}" is not in the loaded ontology.`);
+                } else if (viaValid && targetClasses.length && !targetClasses.some(
+                    c => (c.uri || c.iri || c.id || '') === hop.target_class
+                )) {
+                    add(targetKey, `"${this._classLabelByUri(hop.target_class)}" is not a valid target for "${this._localName(hop.via)}".`);
+                }
+
+                const where = Array.isArray(hop.where) ? hop.where : [];
+                const targetProps = hop.target_class ? this._dataPropsForClass(hop.target_class) : [];
+                for (let wi = 0; wi < where.length; wi++) {
+                    const w = where[wi] || {};
+                    const propKey = `link:${li}:hop:${hi}:where:${wi}:prop`;
+                    const valKey = `link:${li}:hop:${hi}:where:${wi}:val`;
+                    if (!w.property) {
+                        add(propKey, 'Select an attribute.');
+                    } else if (hop.target_class && !targetProps.some(p => this._propMatches(p, w.property))) {
+                        const tLbl = this._classLabelByUri(hop.target_class) || 'target entity';
+                        add(propKey, `Attribute "${this._localName(w.property)}" is not available on ${tLbl}.`);
+                    }
+                    if (w.type === 'value_equals' && (w.value == null || String(w.value).trim() === '')) {
+                        add(valKey, 'Enter a value.');
+                    } else if (w.type === 'value_in' && (!Array.isArray(w.values) || !w.values.length)) {
+                        add(valKey, 'Enter at least one value.');
+                    } else if (w.type === 'value_range' && (w.min == null || w.min === '') && (w.max == null || w.max === '')) {
+                        add(valKey, 'Enter a min or max value.');
+                    }
+                }
+                prevSourceUri = hop.target_class || '';
+            }
+        }
+
+        const compat = Array.isArray(rule.compatibility) ? rule.compatibility : [];
+        const rootProps = classUri ? this._dataPropsForClass(classUri) : [];
+        for (let ci = 0; ci < compat.length; ci++) {
+            const cc = compat[ci] || {};
+            const propKey = `compat:${ci}:prop`;
+            const valKey = `compat:${ci}:val`;
+            if (!cc.property) {
+                add(propKey, 'Select an attribute.');
+            } else if (classUri && !rootProps.some(p => this._propMatches(p, cc.property))) {
+                const rLbl = this._classLabelByUri(classUri) || 'rule entity';
+                add(propKey, `Attribute "${this._localName(cc.property)}" is not available on ${rLbl}.`);
+            }
+            if (cc.type === 'value_equals' && (cc.value == null || String(cc.value).trim() === '')) {
+                add(valKey, 'Enter a value.');
+            } else if (cc.type === 'value_in' && (!Array.isArray(cc.values) || !cc.values.length)) {
+                add(valKey, 'Enter at least one value.');
+            } else if (cc.type === 'value_range' && (cc.min == null || cc.min === '') && (cc.max == null || cc.max === '')) {
+                add(valKey, 'Enter a min or max value.');
+            }
+        }
+
+        return { ok: errors.length === 0, errors, byKey };
+    },
+
+    _markFieldError(el, messages) {
+        if (!el) return;
+        const parent = el.parentElement;
+        if (parent) {
+            parent.querySelectorAll(':scope > .cohort-field-error').forEach(n => n.remove());
+        }
+        if (!messages || !messages.length) {
+            el.classList.remove('is-invalid', 'cohort-field-invalid');
+            return;
+        }
+        const msg = messages.join(' ');
+        el.classList.add('is-invalid', 'cohort-field-invalid');
+        el.title = msg;
+        if (parent) {
+            const tip = document.createElement('div');
+            tip.className = 'cohort-field-error';
+            tip.innerHTML = `<i class="bi bi-exclamation-circle me-1"></i>${this._esc(msg)}`;
+            el.insertAdjacentElement('afterend', tip);
+        }
+    },
+
+    _applyConsistencyErrors() {
+        const check = this._validateRuleConsistency(this.rule);
+        const byKey = check.byKey;
+        const classSel = document.getElementById('cohortClassUri');
+        if (classSel) {
+            if (this.rule && this.rule.class_uri && !this._classByUri(this.rule.class_uri)) {
+                const existing = Array.from(classSel.options).some(o => o.value === this.rule.class_uri);
+                if (!existing) {
+                    const opt = document.createElement('option');
+                    opt.value = this.rule.class_uri;
+                    opt.textContent = `⚠ ${this._localName(this.rule.class_uri)} (missing)`;
+                    opt.selected = true;
+                    classSel.appendChild(opt);
+                }
+                classSel.value = this.rule.class_uri;
+            }
+            this._markFieldError(classSel, byKey.get('class_uri'));
+        }
+        const linksList = document.getElementById('cohortLinksList');
+        if (linksList) {
+            linksList.querySelectorAll('.cohort-links-consistency-error').forEach(n => n.remove());
+            const linkErrs = byKey.get('links');
+            if (linkErrs && linkErrs.length) {
+                const banner = document.createElement('div');
+                banner.className = 'cohort-field-error cohort-links-consistency-error mt-1';
+                banner.innerHTML = `<i class="bi bi-exclamation-circle me-1"></i>${this._esc(linkErrs.join(' '))}`;
+                linksList.appendChild(banner);
+            }
+            linksList.querySelectorAll('[data-consistency-key]').forEach(el => {
+                this._markFieldError(el, byKey.get(el.dataset.consistencyKey));
+            });
+        }
+        const compatList = document.getElementById('cohortCompatList');
+        if (compatList) {
+            compatList.querySelectorAll('[data-consistency-key]').forEach(el => {
+                this._markFieldError(el, byKey.get(el.dataset.consistencyKey));
+            });
+        }
+        return check;
+    },
+
     // ---- Saved rules list ----------------------------------------------
 
+    _showRulesLoading() {
+        const list = document.getElementById('cohortRulesList');
+        if (!list) return;
+        list.innerHTML = `
+            <div class="text-center py-4 text-muted small" id="cohortRulesLoading">
+                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                Loading rules…
+            </div>
+        `;
+    },
+
     async loadRules() {
+        this._showRulesLoading();
         try {
             const r = await fetch('/dtwin/cohorts/rules', { credentials: 'include' });
             if (!r.ok) throw new Error(await r.text());
@@ -178,20 +410,29 @@ const CohortModule = {
     },
 
     _renderRulesList() {
-        const list = document.getElementById('cohortRulesList');
-        const empty = document.getElementById('cohortRulesEmpty');
-        const counter = document.getElementById('cohortRulesCount');
+        this._fillRulesList(
+            document.getElementById('cohortRulesList'),
+            document.getElementById('cohortRulesEmpty'),
+            document.getElementById('cohortRulesCount'),
+        );
+    },
+
+    _fillRulesList(list, empty, counter) {
         if (counter) counter.textContent = this.rules.length;
         if (!list) return;
         list.innerHTML = '';
         if (!this.rules.length) {
-            if (empty) list.appendChild(empty);
+            if (empty) {
+                list.appendChild(empty.cloneNode(true));
+            } else {
+                list.innerHTML = `
+                    <div class="text-center py-4 text-muted small" id="cohortRulesEmpty">
+                        No rules yet. Click <em>New</em> to create one.
+                    </div>
+                `;
+            }
             return;
         }
-        // Edit link is shown only on the run page (Knowledge Graph → Cohorts):
-        // the design page is itself the editor, so an extra link there would
-        // just reload the same view.
-        const onRunPage = !document.getElementById('cohortRuleLabel');
         for (const r of this.rules) {
             const row = document.createElement('div');
             row.className = 'cohort-rule-item' + (
@@ -201,9 +442,17 @@ const CohortModule = {
             const ucIcon = r.output && r.output.uc_table && r.output.uc_table.table_name
                 ? '<i class="bi bi-database-fill ms-1" title="UC table configured"></i>'
                 : '';
+            const targetRule = (r.id === this.activeRuleId && this.rule) ? this.rule : r;
+            const check = this._validateRuleConsistency(targetRule);
+            const statusIcon = check.ok
+                ? '<i class="bi bi-check-circle-fill text-success cohort-rule-status-icon" title="Consistent with ontology"></i>'
+                : `<i class="bi bi-x-circle-fill text-danger cohort-rule-status-icon" title="${this._esc(check.errors.map(e => e.message).join(' • '))}"></i>`;
             row.innerHTML = `
                 <button type="button" class="cohort-rule-item-main">
-                    <div class="cohort-rule-name">${this._esc(name)}</div>
+                    <div class="cohort-rule-name d-flex align-items-center justify-content-between gap-1">
+                        <span class="text-truncate">${this._esc(name)}</span>
+                        ${statusIcon}
+                    </div>
                     <div class="cohort-rule-meta text-muted small">
                         <span class="badge bg-secondary bg-opacity-25 text-dark">
                             ${this._esc(this._localName(r.class_uri || ''))}
@@ -211,12 +460,6 @@ const CohortModule = {
                         ${ucIcon}
                     </div>
                 </button>
-                ${onRunPage
-                    ? `<a class="cohort-rule-edit" title="View / edit rule definition"
-                          href="/ontology/?section=cohorts&rule=${encodeURIComponent(r.id)}">
-                           <i class="bi bi-pencil-square"></i>
-                       </a>`
-                    : ''}
             `;
             row.querySelector('.cohort-rule-item-main')
                 .addEventListener('click', () => this.loadRule(r.id));
@@ -233,7 +476,6 @@ const CohortModule = {
         this._resetPreviewPane();
         this._hydrateForm();
         this._renderRulesList();
-        this._showBuildTab();
         this._setStatus(`Loaded rule "${r.label || r.id}"`);
     },
 
@@ -264,15 +506,9 @@ const CohortModule = {
     _resetPreviewPane() {
         const body = document.getElementById('cohortPreviewBody');
         if (body) {
-            const onRunPage = !document.getElementById('cohortRuleLabel');
-            body.innerHTML = onRunPage
-                ? `<div class="text-muted small fst-italic py-3">
-                       Pick a rule from the right pane and click
-                       <em>Preview cohorts</em>.
-                   </div>`
-                : `<div class="text-muted small fst-italic py-3">
-                       No preview yet. Run <em>Preview cohorts</em> from the
-                       <strong>Build rule</strong> tab to see results here.
+            body.innerHTML = `<div class="text-muted small fst-italic py-3">
+                       Pick a rule from the left pane and click
+                       <em>Preview</em>.
                    </div>`;
         }
         const explainResult = document.getElementById('cohortExplainResult');
@@ -280,13 +516,13 @@ const CohortModule = {
         const traceResult = document.getElementById('cohortTraceResult');
         if (traceResult) traceResult.innerHTML = '';
         const matBtn = document.getElementById('cohortMaterializeBtn');
-        if (matBtn) matBtn.disabled = true;
+        if (matBtn && !this._busyMaterialize) matBtn.disabled = true;
     },
 
     /**
      * Render a compact read-only summary of the active rule.
      *
-     * Only used on the Knowledge Graph run page (#cohortRuleSummary lives
+     * Only used on the Simulation run page (#cohortRuleSummary lives
      * there). On the design page this is a no-op.
      */
     _renderRuleSummary() {
@@ -368,17 +604,11 @@ const CohortModule = {
 
         this._renderLinks();
         this._renderCompat();
+        this._applyConsistencyErrors();
         this._refreshCounters();
         this._renderRuleSummary();
 
-        const btnMat = document.getElementById('cohortMaterializeBtn');
-        if (btnMat) {
-            const readOnly = window.OB && typeof window.OB.canEditOntology === 'function'
-                && !window.OB.canEditOntology();
-            btnMat.disabled = readOnly || !this.lastPreview;
-        }
-        const btnPrev = document.getElementById('cohortPreviewBtn');
-        if (btnPrev) btnPrev.disabled = !this.rule?.class_uri;
+        this._syncActionButtons();
     },
 
     _hookLabelInput() {
@@ -442,14 +672,16 @@ const CohortModule = {
     markDirty() {
         this.dirty = true;
         this._collectFromForm();
+        this._applyConsistencyErrors();
+        this._renderRulesList();
         this._setStatus('Unsaved changes.', 'warn');
         this._scheduleCounters();
     },
 
     _collectFromForm() {
-        // Only the design page (Ontology > Cohorts) has the build form.
-        // Run page (Knowledge Graph > Cohorts) is read-only — bail without
-        // touching ``this.rule`` so the loaded saved rule isn't corrupted.
+        // Only the Cohorts Design tab has the build form. The Runs tab
+        // is read-only — bail without touching ``this.rule`` so the loaded
+        // saved rule isn't corrupted.
         if (!document.getElementById('cohortRuleLabel')) return;
         if (!this.rule) this.rule = {};
         const r = this.rule;
@@ -776,15 +1008,11 @@ const CohortModule = {
 
     _renderHopRow(linkIdx, hopIdx, hop, sourceUri, isTerminal) {
         const viaProps = this._compatibleViaProperties(sourceUri, hop.target_class);
-        if (hop.via && !viaProps.some(p =>
-            (p.uri || p.iri || p.id || '') === hop.via)) {
-            hop.via = '';
-        }
-        const targetClasses = this._compatibleTargetClasses(sourceUri, hop.via);
-        if (hop.target_class && !targetClasses.some(c =>
-            (c.uri || c.iri || c.id || '') === hop.target_class)) {
-            hop.target_class = '';
-        }
+        const viaMissing = !!hop.via && !viaProps.some(p => this._propMatches(p, hop.via));
+        const targetClasses = this._compatibleTargetClasses(sourceUri, viaMissing ? '' : hop.via);
+        const targetMissing = !!hop.target_class && !targetClasses.some(c =>
+            (c.uri || c.iri || c.id || '') === hop.target_class
+        );
         const viaDisabled = !sourceUri;
         const targetDisabled = !sourceUri || !hop.via;
         const wrap = document.createElement('div');
@@ -794,14 +1022,22 @@ const CohortModule = {
         const targetChipClass = isTerminal
             ? 'cohort-class-chip cohort-class-chip-terminal'
             : 'cohort-class-chip';
+        const viaInvalidOpt = viaMissing
+            ? `<option value="${this._esc(hop.via)}" selected>⚠ ${this._esc(this._localName(hop.via))} (invalid)</option>`
+            : '';
+        const targetInvalidOpt = targetMissing
+            ? `<option value="${this._esc(hop.target_class)}" selected>⚠ ${this._esc(this._localName(hop.target_class))} (invalid)</option>`
+            : '';
         wrap.innerHTML = `
             <div class="cohort-tree-edge">
                 <span class="cohort-tree-edge-prefix">via</span>
                 <select class="form-select form-select-sm cohort-input cohort-hop-via"
+                        data-consistency-key="link:${linkIdx}:hop:${hopIdx}:via"
                         ${viaDisabled ? 'disabled' : ''}>
                     <option value="">${viaDisabled
                         ? 'pick previous entity first'
                         : (viaProps.length ? '— predicate —' : 'no compatible relationship')}</option>
+                    ${viaInvalidOpt}
                     ${viaProps.map(p => {
                         const uri = p.uri || p.iri || p.id || '';
                         const lbl = p.label || p.name || uri;
@@ -816,10 +1052,12 @@ const CohortModule = {
                 </span>
                 <span class="${targetChipClass}">
                     <select class="cohort-input cohort-hop-target cohort-class-chip-select"
+                            data-consistency-key="link:${linkIdx}:hop:${hopIdx}:target"
                             ${targetDisabled ? 'disabled' : ''}>
                         <option value="">${targetDisabled
                             ? 'pick predicate first'
                             : (targetClasses.length ? '— entity —' : 'no compatible target')}</option>
+                        ${targetInvalidOpt}
                         ${targetClasses.map(c => {
                             const uri = c.uri || c.iri || c.id || '';
                             const lbl = c.label || c.name || uri;
@@ -902,21 +1140,30 @@ const CohortModule = {
     _renderHopWhereRow(linkIdx, hopIdx, whereIdx, w, targetClassUri) {
         const row = document.createElement('div');
         row.className = 'cohort-row cohort-hop-where-row';
-        const propOptions = this._dataPropsForClass(targetClassUri).map(p => {
-            const uri = p.uri || p.iri || p.id || '';
+        const targetProps = this._dataPropsForClass(targetClassUri);
+        const propMissing = !!w.property && !targetProps.some(p => this._propMatches(p, w.property));
+        const propInvalidOpt = propMissing
+            ? `<option value="${this._esc(w.property)}" selected>⚠ ${this._esc(this._localName(w.property))} (invalid)</option>`
+            : '';
+        const propOptions = targetProps.map(p => {
+            const uri = p.uri || p.iri || p.id || p.name || '';
             const lbl = p.label || p.name || uri;
             return `<option value="${this._esc(uri)}" ${uri === w.property ? 'selected' : ''}>${this._esc(lbl)}</option>`;
         }).join('');
         const propSelect = `
-            <select class="form-select form-select-sm cohort-input cohort-hop-where-prop">
+            <select class="form-select form-select-sm cohort-input cohort-hop-where-prop"
+                    data-consistency-key="link:${linkIdx}:hop:${hopIdx}:where:${whereIdx}:prop">
                 <option value="">— property —</option>
+                ${propInvalidOpt}
                 ${propOptions}
             </select>
         `;
+        const valKey = `link:${linkIdx}:hop:${hopIdx}:where:${whereIdx}:val`;
         let inner = '';
         if (w.type === 'value_equals') {
             inner = `${propSelect}<span class="cohort-row-label">equal to</span>
                 <input type="text" class="form-control form-control-sm cohort-input cohort-hop-where-value"
+                       data-consistency-key="${valKey}"
                        value="${this._esc(w.value ?? '')}" placeholder="value">
                 <button class="btn btn-sm btn-outline-secondary cohort-hop-where-sample" title="Sample values from graph">
                     <i class="bi bi-arrow-down-square"></i>
@@ -924,10 +1171,12 @@ const CohortModule = {
         } else if (w.type === 'value_in') {
             inner = `${propSelect}<span class="cohort-row-label">in any of</span>
                 <input type="text" class="form-control form-control-sm cohort-input cohort-hop-where-values"
+                       data-consistency-key="${valKey}"
                        value="${this._esc((w.values || []).join(', '))}" placeholder="comma-separated values">`;
         } else if (w.type === 'value_range') {
             inner = `${propSelect}<span class="cohort-row-label">between</span>
                 <input type="number" class="form-control form-control-sm cohort-input cohort-hop-where-min"
+                       data-consistency-key="${valKey}"
                        value="${w.min ?? ''}" placeholder="min">
                 <span class="cohort-row-label">and</span>
                 <input type="number" class="form-control form-control-sm cohort-input cohort-hop-where-max"
@@ -1002,15 +1251,22 @@ const CohortModule = {
             list.innerHTML = '<div class="text-muted small fst-italic">No compatibility constraints — every member of the entity is eligible.</div>';
             return;
         }
+        const rootProps = this._dataPropsForClass(this.rule.class_uri || '');
         for (let i = 0; i < items.length; i++) {
             const cc = items[i];
             const row = document.createElement('div');
             row.className = 'cohort-row';
+            const propMissing = !!cc.property && !rootProps.some(p => this._propMatches(p, cc.property));
+            const propInvalidOpt = propMissing
+                ? `<option value="${this._esc(cc.property)}" selected>⚠ ${this._esc(this._localName(cc.property))} (invalid)</option>`
+                : '';
             const propSelect = `
-                <select class="form-select form-select-sm cohort-input cohort-compat-prop" data-idx="${i}">
+                <select class="form-select form-select-sm cohort-input cohort-compat-prop" data-idx="${i}"
+                        data-consistency-key="compat:${i}:prop">
                     <option value="">— property —</option>
-                    ${this._dataPropsForClass(this.rule.class_uri || '').map(p => {
-                        const uri = p.uri || p.iri || p.id || '';
+                    ${propInvalidOpt}
+                    ${rootProps.map(p => {
+                        const uri = p.uri || p.iri || p.id || p.name || '';
                         const lbl = p.label || p.name || uri;
                         return `<option value="${this._esc(uri)}" ${uri === cc.property ? 'selected' : ''}>${this._esc(lbl)}</option>`;
                     }).join('')}
@@ -1022,19 +1278,22 @@ const CohortModule = {
             } else if (cc.type === 'value_equals') {
                 inner = `${propSelect}<span class="cohort-row-label">equal to</span>
                     <input type="text" class="form-control form-control-sm cohort-input cohort-compat-value"
-                           data-idx="${i}" value="${this._esc(cc.value ?? '')}" placeholder="value">
+                           data-idx="${i}" data-consistency-key="compat:${i}:val"
+                           value="${this._esc(cc.value ?? '')}" placeholder="value">
                     <button class="btn btn-sm btn-outline-secondary cohort-sample" data-idx="${i}" title="Sample values from graph">
                         <i class="bi bi-arrow-down-square"></i>
                     </button>`;
             } else if (cc.type === 'value_in') {
                 inner = `${propSelect}<span class="cohort-row-label">in any of</span>
                     <input type="text" class="form-control form-control-sm cohort-input cohort-compat-values"
-                           data-idx="${i}" value="${this._esc((cc.values || []).join(', '))}"
+                           data-idx="${i}" data-consistency-key="compat:${i}:val"
+                           value="${this._esc((cc.values || []).join(', '))}"
                            placeholder="comma-separated values">`;
             } else if (cc.type === 'value_range') {
                 inner = `${propSelect}<span class="cohort-row-label">between</span>
                     <input type="number" class="form-control form-control-sm cohort-input cohort-compat-min"
-                           data-idx="${i}" value="${cc.min ?? ''}" placeholder="min">
+                           data-idx="${i}" data-consistency-key="compat:${i}:val"
+                           value="${cc.min ?? ''}" placeholder="min">
                     <span class="cohort-row-label">and</span>
                     <input type="number" class="form-control form-control-sm cohort-input cohort-compat-max"
                            data-idx="${i}" value="${cc.max ?? ''}" placeholder="max">`;
@@ -1115,6 +1374,7 @@ const CohortModule = {
     // ---- Preview --------------------------------------------------------
 
     async preview() {
+        if (this._busyPreview || this._busyMaterialize) return;
         this._collectFromForm();
         this._setStatus('Computing preview…');
         // 60s client-side budget: long enough for cold SQL warehouses but
@@ -1123,6 +1383,10 @@ const CohortModule = {
         const PREVIEW_TIMEOUT_MS = 60000;
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), PREVIEW_TIMEOUT_MS);
+        this._busyPreview = true;
+        this._setBusy('cohortPreviewBtn', true, 'Previewing…');
+        const matBtn = document.getElementById('cohortMaterializeBtn');
+        if (matBtn) matBtn.disabled = true;
         try {
             const r = await fetch('/dtwin/cohorts/dry-run', {
                 method: 'POST',
@@ -1140,12 +1404,6 @@ const CohortModule = {
             const data = await r.json();
             this.lastPreview = data;
             this._renderPreview(data);
-            const btnMat = document.getElementById('cohortMaterializeBtn');
-            if (btnMat) {
-                const readOnly = window.OB && typeof window.OB.canEditOntology === 'function'
-                    && !window.OB.canEditOntology();
-                btnMat.disabled = readOnly;
-            }
             this._setStatus(`Preview: ${data.cohorts?.length || 0} cohorts in ${data.stats?.elapsed_ms || 0} ms.`);
         } catch (e) {
             const aborted = e && (e.name === 'AbortError' || ctrl.signal.aborted);
@@ -1156,6 +1414,9 @@ const CohortModule = {
             this._renderPreviewBody(`<div class="text-danger small">${this._esc(msg)}</div>`);
         } finally {
             clearTimeout(timer);
+            this._busyPreview = false;
+            this._setBusy('cohortPreviewBtn', false);
+            this._syncActionButtons();
         }
     },
 
@@ -1304,7 +1565,14 @@ const CohortModule = {
     },
 
     async deleteRule(rule_id) {
-        if (!confirm('Delete this rule?')) return;
+        const confirmed = await showConfirmDialog({
+            title: 'Delete cohort rule',
+            message: 'Delete this rule?',
+            confirmText: 'Delete',
+            confirmClass: 'btn-danger',
+            icon: 'trash',
+        });
+        if (!confirmed) return;
         this._setStatus('');
         try {
             const r = await fetch(`/dtwin/cohorts/rules/${encodeURIComponent(rule_id)}`, {
@@ -1569,12 +1837,10 @@ const CohortModule = {
         }
         bootstrap.Modal.getInstance(document.getElementById('cohortOutputsModal')).hide();
 
-        // Outputs is configured from the Knowledge Graph run page where there is
-        // no Save-rule button — persist the change to the registry directly so
-        // it survives reloads. On the design page (with the Save form) we just
-        // mark dirty; the user persists everything together via Save rule.
-        const onRunPage = !document.getElementById('cohortRuleLabel');
-        if (onRunPage && this.activeRuleId) {
+        // Outputs can be edited from the run section (no Save-rule button
+        // there) — persist immediately when a saved rule is loaded. A draft
+        // on the design form is only marked dirty.
+        if (this.activeRuleId) {
             try {
                 const r = await fetch('/dtwin/cohorts/rules', {
                     method: 'POST',
@@ -1674,11 +1940,17 @@ const CohortModule = {
     },
 
     async materialize() {
+        if (this._busyMaterialize || this._busyPreview) return;
         if (window.OB && typeof window.OB.canEditOntology === 'function'
                 && !window.OB.canEditOntology()) {
             this._notify('Materialise is unavailable — this version is read-only.', 'warning');
             return;
         }
+        this._busyMaterialize = true;
+        this._setBusy('cohortMaterializeNowBtn', true, 'Materialising…');
+        this._setBusy('cohortMaterializeBtn', true, 'Materialising…');
+        const prevBtn = document.getElementById('cohortPreviewBtn');
+        if (prevBtn) prevBtn.disabled = true;
         try {
             const r = await fetch('/dtwin/cohorts/materialize', {
                 method: 'POST',
@@ -1697,6 +1969,13 @@ const CohortModule = {
             bootstrap.Modal.getInstance(document.getElementById('cohortMaterializeModal'))?.hide();
         } catch (e) {
             this._notify('Materialise failed.', 'error');
+        } finally {
+            this._busyMaterialize = false;
+            this._setBusy('cohortMaterializeNowBtn', false);
+            this._setBusy('cohortMaterializeBtn', false);
+            const nowBtn = document.getElementById('cohortMaterializeNowBtn');
+            if (nowBtn) nowBtn.disabled = false;
+            this._syncActionButtons();
         }
     },
 
@@ -1812,15 +2091,15 @@ const CohortModule = {
                     <strong class="small">Path ${idx + 1}</strong>
                     ${summary}
                 </div>
-                <table class="table table-sm cohort-trace-table mb-0 small">
+                <table class="table table-hover align-middle ob-runs-table cohort-trace-table" data-ob-sortable>
                     <thead>
-                        <tr class="text-muted">
+                        <tr>
                             <th>#</th>
-                            <th>hop</th>
-                            <th class="text-end" title="distinct nodes at hop entry">in</th>
-                            <th class="text-end" title="raw outbound (subject, predicate) edges">raw</th>
-                            <th class="text-end" title="rejected by target_class + where">drop</th>
-                            <th class="text-end" title="distinct surviving neighbours">out</th>
+                            <th>Hop</th>
+                            <th class="text-end" title="distinct nodes at hop entry">In</th>
+                            <th class="text-end" title="raw outbound (subject, predicate) edges">Raw</th>
+                            <th class="text-end" title="rejected by target_class + where">Drop</th>
+                            <th class="text-end" title="distinct surviving neighbours">Out</th>
                         </tr>
                     </thead>
                     <tbody>${rows}</tbody>
@@ -1974,12 +2253,6 @@ const CohortModule = {
         });
     },
 
-    _showBuildTab() {
-        const btn = document.getElementById('cohortTabBuildBtn');
-        if (!btn || typeof bootstrap === 'undefined' || !bootstrap.Tab) return;
-        try { bootstrap.Tab.getOrCreateInstance(btn).show(); } catch { /* noop */ }
-    },
-
     // ---- helpers --------------------------------------------------------
 
     /**
@@ -2035,6 +2308,40 @@ const CohortModule = {
         return (s ?? '').toString()
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    },
+
+    _ACTION_IDLE: {
+        cohortPreviewBtn: '<i class="bi bi-eye me-1"></i>Preview',
+        cohortMaterializeBtn: '<i class="bi bi-cloud-upload me-1"></i>Materialise',
+        cohortMaterializeNowBtn: '<i class="bi bi-cloud-upload me-1"></i>Materialise now',
+    },
+
+    _setBusy(id, busy, label) {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        if (busy) {
+            if (btn.dataset.idleHtml == null) btn.dataset.idleHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.setAttribute('aria-busy', 'true');
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>'
+                + this._esc(label || 'Working…');
+            return;
+        }
+        btn.removeAttribute('aria-busy');
+        btn.innerHTML = btn.dataset.idleHtml || this._ACTION_IDLE[id] || btn.innerHTML;
+        delete btn.dataset.idleHtml;
+    },
+
+    _syncActionButtons() {
+        if (this._busyPreview || this._busyMaterialize) return;
+        const btnMat = document.getElementById('cohortMaterializeBtn');
+        if (btnMat) {
+            const readOnly = window.OB && typeof window.OB.canEditOntology === 'function'
+                && !window.OB.canEditOntology();
+            btnMat.disabled = readOnly || !this.lastPreview;
+        }
+        const btnPrev = document.getElementById('cohortPreviewBtn');
+        if (btnPrev) btnPrev.disabled = !this.rule?.class_uri;
     },
 
     _setStatus(msg, kind = 'info') {

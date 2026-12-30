@@ -6,6 +6,7 @@ be resolved must fail loudly, before a Lakeflow run is paid for.  A failed job
 run must propagate rather than silently degrading to a different compute path.
 """
 
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -34,6 +35,12 @@ class _FakeJobMetrics:
 class _RaisingJobMetrics:
     def compute(self, request, *, on_progress=None):
         raise OntoBricksError("job run failed")
+
+
+@contextmanager
+def _scan_in_place(domain, settings, source_table):
+    """Stands in for the snapshot step, which has its own tests in test_job_metrics."""
+    yield source_table
 
 
 def _fake_domain(session=None):
@@ -82,7 +89,7 @@ def test_an_unresolvable_source_fails_before_any_job_is_launched(domain, monkeyp
             )
 
     # The remedy has to be the one action the user can actually take.
-    assert "Build" in str(excinfo.value.detail)
+    assert "Prepare" in str(excinfo.value.detail)
     build.assert_not_called()
 
 
@@ -98,6 +105,9 @@ def test_compute_always_runs_the_job(monkeypatch):
         "back.core.graph_analysis.resolve_analytics_source",
         lambda d, s: ("cat.sch.t_data", ""),
     )
+    monkeypatch.setattr(
+        "back.core.graph_analysis.analytics_snapshot", _scan_in_place
+    )
     DigitalTwin(_fake_domain()).compute_graph_metrics(
         "cat.sch.graph", settings=_fake_settings()
     )
@@ -108,13 +118,13 @@ def test_compute_raises_when_the_source_is_missing(monkeypatch):
     """Hard fail — a thinner KPI set is what this work removed."""
     monkeypatch.setattr(
         "back.core.graph_analysis.resolve_analytics_source",
-        lambda d, s: ("", "Run Knowledge Graph → Build first"),
+        lambda d, s: ("", "Run Knowledge Graph → Prepare first"),
     )
     with pytest.raises(InfrastructureError) as exc:
         DigitalTwin(_fake_domain()).compute_graph_metrics(
             "cat.sch.graph", settings=_fake_settings()
         )
-    assert "Build" in str(exc.value.detail)
+    assert "Prepare" in str(exc.value.detail)
 
 
 def test_failed_job_run_raises_not_degrades(monkeypatch):
@@ -127,6 +137,9 @@ def test_failed_job_run_raises_not_degrades(monkeypatch):
     monkeypatch.setattr(
         "back.core.graph_analysis.resolve_analytics_source",
         lambda d, s: ("cat.sch.t_data", ""),
+    )
+    monkeypatch.setattr(
+        "back.core.graph_analysis.analytics_snapshot", _scan_in_place
     )
     with pytest.raises(OntoBricksError):
         DigitalTwin(_fake_domain()).compute_graph_metrics(
@@ -141,7 +154,7 @@ def test_job_metrics_readback_uses_build_warehouse_client(monkeypatch):
     client = SimpleNamespace(execute_query=lambda sql: [])
     calls = []
     monkeypatch.setattr(
-        "back.core.graphdb.delta.DeltaBase.create_databricks_client",
+        "back.core.graphdb.delta.Base.create_databricks_client",
         lambda domain, settings, *, for_write=False: (
             calls.append((domain, settings, for_write)) or client
         ),

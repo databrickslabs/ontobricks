@@ -1,6 +1,7 @@
 """MCP tool registration for the OntoBricks server.
 
-``register_tools(mcp, session)`` binds all 15 ``@mcp.tool`` handlers to a
+``register_tools(mcp, session)`` binds the domain/graph ``@mcp.tool`` handlers
+(simulation tools live in ``simulation_tools.register_simulation_tools``) to a
 :class:`~server.session.MCPServerSession`. The handlers are thin: they enforce
 the per-domain policy gate, issue the HTTP call through
 :mod:`server.http_client` (late-bound for monkeypatching) and hand the JSON to
@@ -9,7 +10,6 @@ the :mod:`server.formatting` renderers.
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Optional
 
@@ -31,6 +31,8 @@ from server.constants import (
     API_V1_DT_STATS,
     API_V1_DT_STATUS,
     API_V1_DT_TRIPLES_FIND,
+    DESCRIBE_LIMIT_DEFAULT,
+    DESCRIBE_LIMIT_MAX,
     MAX_DEPTH,
 )
 from server.formatting import (
@@ -41,8 +43,9 @@ from server.formatting import (
     _format_node_context_response,
     _format_shacl_facets_response,
     _format_virtual_attributes_response,
+    _virtual_source_label,
 )
-from server.session import MCPServerSession
+from server.session import MCPServerSession, unpublished_message
 from server.uri_helpers import _local_name, _pretty_predicate
 
 logger = logging.getLogger(__name__)
@@ -60,6 +63,8 @@ def _triples_label(status: dict) -> str:
 def _class_inventory_tags(cls: dict) -> list[str]:
     """Build describe_ontology inventory tags for one class."""
     tags: list[str] = []
+    if cls.get("reference"):
+        tags.append(_virtual_source_label(cls))
     n_datasets = len(
         cls.get("datasets") or ([cls["dataset"]] if cls.get("dataset") else [])
     )
@@ -78,6 +83,35 @@ def _class_inventory_tags(cls: dict) -> list[str]:
     return tags
 
 
+def _format_domain_listing(domains: list, current: Optional[str]) -> str:
+    """Text listing of the published domains, with the selected one."""
+    lines: list[str] = [f"Available Domains ({len(domains)})", "=" * 40]
+    for d in domains:
+        name = d.get("name", "")
+        desc = d.get("description", "")
+        tag = "" if d.get("has_graph", True) else "  (ontology-only)"
+        pub = d.get("published_version")
+        tag += f"  (published v{pub})" if pub else ""
+        lines.append(f"  • {name}{tag}")
+        if desc:
+            lines.append(f"    {desc}")
+    lines.append("")
+    if current:
+        lines.append(f"Currently selected: {current}")
+    else:
+        lines.append("No domain selected yet — call select_domain(<name>) next.")
+    return "\n".join(lines)
+
+
+def _find_page_params(depth: int, limit: int, offset: int) -> dict:
+    """Clamp describe_entity traversal and paging arguments for /triples/find."""
+    return {
+        "depth": min(max(depth, 1), 10),
+        "limit": min(max(limit, 1), DESCRIBE_LIMIT_MAX),
+        "offset": max(offset, 0),
+    }
+
+
 def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
     """Register every OntoBricks MCP tool on *mcp*, bound to *session*."""
 
@@ -86,16 +120,17 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
     @mcp.tool()
     @_http.http_errors_as_text("list the domains")
     async def list_domains() -> str:
-        """List all domains (knowledge graphs) available in the registry.
+        """List the published domains (knowledge graphs) in the registry.
 
-        Returns each domain's name and description so you can choose
-        the right one for the user's question.
+        Only contexts with a PUBLISHED version are served: a draft context is
+        not listed. Returns each domain's name and description so you can
+        choose the right one for the user's question.
 
         Always call this first before any other tool.
         """
         logger.info("Tool list_domains called")
         await session.ensure_registry()
-        params = session.registry_params()
+        params = {**session.registry_params(), "published_only": "true"}
         logger.info(
             "list_domains → calling %s%s with override params=%s",
             session.base,
@@ -110,35 +145,11 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             return data.get("message", "Could not retrieve domains.")
 
         domains = data.get("domains", [])
+        session.ingest_domains(domains)
         if not domains:
-            return "No domains found in the registry."
+            return "No published domains found in the registry."
 
-        session.domain_policy.clear()
-        session.domain_has_graph.clear()
-        for d in domains:
-            if d.get("name"):
-                session.domain_policy[d["name"]] = d.get("mcp_policy") or {}
-                session.domain_has_graph[d["name"]] = bool(d.get("has_graph", True))
-
-        lines: list[str] = []
-        lines.append(f"Available Domains ({len(domains)})")
-        lines.append("=" * 40)
-        for d in domains:
-            name = d.get("name", "")
-            desc = d.get("description", "")
-            tag = "" if d.get("has_graph", True) else "  (ontology-only)"
-            lines.append(f"  • {name}{tag}")
-            if desc:
-                lines.append(f"    {desc}")
-        lines.append("")
-
-        current = session.selected_domain_name
-        if current:
-            lines.append(f"Currently selected: {current}")
-        else:
-            lines.append("No domain selected yet — call select_domain(<name>) next.")
-
-        return "\n".join(lines)
+        return _format_domain_listing(domains, session.selected_domain_name)
 
     @mcp.tool()
     @_http.http_errors_as_text("list the domain versions")
@@ -152,6 +163,8 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             domain_name: Exact domain name as returned by ``list_domains``.
         """
         await session.ensure_registry()
+        if not await session.published_version_of(domain_name):
+            return unpublished_message(domain_name)
         params = session.registry_params()
         params["domain_name"] = domain_name
 
@@ -175,7 +188,9 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         for v in versions:
             ver = v.get("version", "")
             tag = " (latest)" if v.get("is_latest") else ""
-            lines.append(f"  • {ver}{tag}")
+            status = v.get("status") or ""
+            status_bit = f" [{status}]" if status else ""
+            lines.append(f"  • {ver}{status_bit}{tag}")
         return "\n".join(lines)
 
     @mcp.tool()
@@ -197,7 +212,9 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
                 "Provide domain_name or call select_domain first "
                 "to set the active domain."
             )
-        params = session.registry_params()
+        if not await session.published_version_of(name):
+            return unpublished_message(name)
+        params = session.pin_version(session.registry_params(), name)
         params["domain_name"] = name
 
         async with session.client() as client:
@@ -257,8 +274,10 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         """
         await session.ensure_registry()
         await session.ensure_domain_policies()
+        if not await session.published_version_of(domain_name):
+            return unpublished_message(domain_name)
 
-        params = session.registry_params()
+        params = session.pin_version(session.registry_params(), domain_name)
         params["domain_name"] = domain_name
 
         async with session.client() as client:
@@ -273,12 +292,16 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             # contract) and only added a wasted round trip.
             session.ontology_labels.clear()
             session.class_actions.clear()
+            session._state().class_actions_loaded = False
             # Fetch class Actions for the selected domain — reuse the same client
             try:
                 cls_data = await _http._get(
                     client,
                     API_V1_DOMAIN_CLASSES,
-                    params={**session.registry_params(), "domain_name": domain_name},
+                    params=session.pin_version(
+                        {**session.registry_params(), "domain_name": domain_name},
+                        domain_name,
+                    ),
                 )
                 session._ingest_class_actions(cls_data.get("classes") or [])
                 logger.info(
@@ -337,12 +360,9 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
     async def describe_ontology(domain_name: Optional[str] = None) -> str:
         """Describe the selected domain's ontology structure.
 
-        Returns a structured summary (classes and their attachments) plus the
-        raw OWL/Turtle document, which carries the full class, attribute and
-        relationship (domain/range) detail. This is the ground truth for the
-        ontology *schema* — it does not touch the graph store, so it works even
-        for an ontology-only domain that has never been built. For such a
-        domain this is the only tool available.
+        Returns a class inventory plus the raw OWL document in JSON-LD
+        (attributes, relationships, domain/range). Schema-only — works for
+        ontology-only domains with no built graph.
 
         Args:
             domain_name: Registry domain name, or omit to use the selected one.
@@ -352,7 +372,9 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             return blocked
         name = session.selected_domain_name
         await session.ensure_registry()
-        params = {**session.registry_params(), "domain_name": name}
+        params = session.pin_version(
+            {**session.registry_params(), "domain_name": name, "format": "json-ld"}, name
+        )
 
         async with session.client() as client:
             owl_data = await _http._get(client, API_V1_DOMAIN_ONTOLOGY, params=params)
@@ -389,7 +411,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             lines.append("")
 
         if owl_content:
-            lines.append("OWL (Turtle)")
+            lines.append("OWL (JSON-LD)")
             lines.append("-" * 50)
             lines.append(owl_content)
         else:
@@ -496,6 +518,8 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         depth: int = MAX_DEPTH,
         cache: Optional[bool] = None,
         domain_name: Optional[str] = None,
+        limit: int = DESCRIBE_LIMIT_DEFAULT,
+        offset: int = 0,
     ) -> str:
         """Search for an entity and return a full-text description.
 
@@ -534,13 +558,15 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
                 the live triple store. Omit to use the domain Search cache
                 setting.
             domain_name: Registry domain name, or omit to use the selected one.
+            limit: Triples per page (default 100, max 500). Matching entities
+                come first, then neighbours by hop.
+            offset: Triples to skip; use the value the previous page suggests.
 
         Returns:
             A full-text description of the matching entities, their
             attributes, and their relationships, organized hop by hop.
-            When the output ends with "Showing X of Y triples", the backend
-            reported ``has_more=true`` for this page; narrow the query and/or
-            keep ``depth=1`` for broad type scans before deepening traversal.
+            When the output says "Showing X of Y triples", call again with
+            the suggested ``offset`` for the next page, or narrow the query.
         """
         blocked = await session.require_domain("describe_entity", domain_name)
         if blocked:
@@ -549,17 +575,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         if not search and not entity_type:
             return "Please provide at least a search term or an entity type."
 
-        params = session.domain_params(
-            {
-                "depth": min(max(depth, 1), 10),
-                # Keep the LLM payload tight: 100 triples is plenty to
-                # describe an entity + its immediate neighbours, and cuts
-                # both backend fetch size and token cost. The backend still
-                # reports ``total`` so the model can page for more.
-                "limit": 100,
-                "offset": 0,
-            }
-        )
+        params = session.domain_params(_find_page_params(depth, limit, offset))
         if search:
             params["search"] = search
         if entity_type:
@@ -697,12 +713,9 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
 
         domain_name = session.selected_domain_name
 
-        body: dict = {"query": query}
-        if variables:
-            try:
-                body["variables"] = json.loads(variables)
-            except json.JSONDecodeError:
-                return "Invalid JSON in 'variables' parameter."
+        body = session.graph_query_body(query, variables)
+        if isinstance(body, str):
+            return body
 
         try:
             async with session.client() as client:
@@ -710,7 +723,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
                     client,
                     _http._graphql_path(domain_name),
                     json=body,
-                    params=session.registry_params(),
+                    params=session.pin_version(session.registry_params(), domain_name),
                 )
         except httpx.HTTPStatusError as exc:
             # A query error is a 400 whose ``errors`` the model needs to fix it.
@@ -839,9 +852,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
                 every virtual attribute group declared on the class is computed.
             domain_name: Registry domain name, or omit to use the selected one.
         """
-        blocked = await session.require_domain(
-            "compute_virtual_attributes", domain_name
-        )
+        blocked = await session.require_domain("compute_virtual_attributes", domain_name)
         if blocked:
             return blocked
         blocked = session.ensure_context_allowed(
@@ -890,6 +901,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         body: dict = {"entity_uri": entity_uri, "action_full_name": action}
         body.update(session.registry_params())
         body["domain_name"] = session.selected_domain_name
+        session.pin_version(body)
 
         async with session.client() as client:
             data = await _http._post(client, API_V1_DT_NODE_ACTION, json=body)
@@ -902,7 +914,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         rule: str,
         domain_name: Optional[str] = None,
     ) -> str:
-        """Trigger a SWRL business rule declared on an entity's class.
+        """Trigger an IF-THEN business rule declared on an entity's class.
 
         Pass ``domain_name`` when the client does not reuse an MCP session.
         Requires the Builder role on that domain. Discover the available rules with
@@ -918,9 +930,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             rule: Name of the business rule.
             domain_name: Registry domain name, or omit to use the selected one.
         """
-        blocked = await session.require_domain(
-            "run_entity_business_rule", domain_name
-        )
+        blocked = await session.require_domain("run_entity_business_rule", domain_name)
         if blocked:
             return blocked
         # Disabling the business_rules element also stops execution, even
@@ -932,6 +942,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         body: dict = {"entity_uri": entity_uri, "rule": rule}
         body.update(session.registry_params())
         body["domain_name"] = session.selected_domain_name
+        session.pin_version(body)
 
         async with session.client() as client:
             data = await _http._post(client, API_V1_DT_NODE_BUSINESS_RULE, json=body)

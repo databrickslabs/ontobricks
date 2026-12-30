@@ -49,6 +49,13 @@
         error:   '<span class="badge bg-danger-subtle  text-danger-emphasis  border border-danger"   style="font-size:0.65rem"><i class="bi bi-x-circle me-1"></i>Error</span>',
         missing: '<span class="badge bg-secondary-subtle text-secondary border border-secondary"     style="font-size:0.65rem"><i class="bi bi-dash-circle me-1"></i>Not created</span>',
     };
+    // Icon + word status for the registry-tables work list (no filled badges).
+    var _LB_STATUS = {
+        ok:      '<span class="ob-run-status is-success"><i class="bi bi-check-circle-fill" aria-hidden="true"></i>OK</span>',
+        warning: '<span class="ob-run-status"><i class="bi bi-exclamation-triangle-fill text-warning" aria-hidden="true"></i>Warning</span>',
+        error:   '<span class="ob-run-status is-failed"><i class="bi bi-x-circle-fill" aria-hidden="true"></i>Error</span>',
+        missing: '<span class="ob-run-status is-pending"><i class="bi bi-dash-circle" aria-hidden="true"></i>Not created</span>',
+    };
 
     function _renderLbChecks(lb) {
         var panel   = document.getElementById('lbChecksPanel');
@@ -146,19 +153,27 @@
                 + ' <i class="bi bi-chevron-down" style="font-size:0.7rem"></i></button>';
 
             html += '<div class="collapse' + (tblErrCount > 0 ? ' show' : '') + '" id="' + collapseId + '">';
-            html += '<table class="table table-sm small mt-2 mb-0">';
-            html += '<thead class="table-light"><tr><th class="ps-2">Table</th><th>Status</th><th>Detail</th></tr></thead><tbody>';
+            html += '<div class="ob-filter-bar mt-2" role="search" aria-label="Filter registry tables">'
+                + '<div class="ob-filter-search">'
+                + '<i class="bi bi-search" aria-hidden="true"></i>'
+                + '<input type="search" class="form-control form-control-sm" id="lbTblSearch"'
+                + ' placeholder="Filter tables" aria-label="Filter registry tables by name, status or detail"'
+                + ' data-ob-filter="#lbTblList" data-ob-count="#lbTblCount" data-ob-noun="table">'
+                + '</div>'
+                + '<span class="ob-runs-count ms-auto" id="lbTblCount" aria-live="polite"></span>'
+                + '</div>';
+            html += '<div class="table-responsive" id="lbTblList">'
+                + '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap" data-ob-sortable>';
+            html += '<thead><tr><th>Table</th><th>Status</th><th>Detail</th></tr></thead><tbody>';
             tables.forEach(function(c) {
-                var badge = _LB_BADGE[c.status] || _LB_BADGE.missing;
-                var rowCls = c.status === 'error' ? 'table-danger' : (c.status === 'warning' ? 'table-warning' : '');
-                html += '<tr class="' + rowCls + '">'
-                    + '<td class="ps-2 font-monospace">' + _esc(c.label.replace('Table: ', '')) + '</td>'
-                    + '<td>' + badge + '</td>'
-                    + '<td class="text-muted" style="font-size:0.7rem;max-width:340px">'
+                html += '<tr>'
+                    + '<td class="font-monospace">' + _esc(c.label.replace('Table: ', '')) + '</td>'
+                    + '<td class="text-nowrap">' + (_LB_STATUS[c.status] || _LB_STATUS.missing) + '</td>'
+                    + '<td class="text-muted">'
                     + (c.detail ? '<code>' + _esc(c.detail) + '</code>' : '') + '</td>'
                     + '</tr>';
             });
-            html += '</tbody></table></div></div>';
+            html += '</tbody></table></div></div></div>';
         }
         return html;
     }
@@ -169,15 +184,11 @@
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Checking…';
 
-        // Reset UC badges
-        ['registrySchemaCheckBadge', 'registryVolumeCheckBadge'].forEach(function(id) {
-            var el = document.getElementById(id);
-            if (el) el.innerHTML = '<span class="spinner-border spinner-border-sm text-secondary" style="width:0.75rem;height:0.75rem"></span>';
-        });
-        ['registrySchemaCheckDetail', 'registryVolumeCheckDetail'].forEach(function(id) {
-            var el = document.getElementById(id);
-            if (el) { el.innerHTML = ''; el.style.display = 'none'; }
-        });
+        // Reset UC badge
+        var schemaBadgeEl = document.getElementById('registrySchemaCheckBadge');
+        if (schemaBadgeEl) schemaBadgeEl.innerHTML = '<span class="spinner-border spinner-border-sm text-secondary" style="width:0.75rem;height:0.75rem"></span>';
+        var schemaDetailEl = document.getElementById('registrySchemaCheckDetail');
+        if (schemaDetailEl) { schemaDetailEl.innerHTML = ''; schemaDetailEl.style.display = 'none'; }
         var lbPanel = document.getElementById('lbChecksPanel');
         if (lbPanel) lbPanel.style.display = 'none';
 
@@ -195,18 +206,11 @@
             var sd = _ucDetailHtml(uc.schema);
             if (sd && schemaDetail) { schemaDetail.innerHTML = sd; schemaDetail.style.display = ''; }
 
-            // UC volume
-            var volumeBadge  = document.getElementById('registryVolumeCheckBadge');
-            var volumeDetail = document.getElementById('registryVolumeCheckDetail');
-            if (volumeBadge) volumeBadge.innerHTML = _ucBadgeHtml(uc.volume);
-            var vd = _ucDetailHtml(uc.volume);
-            if (vd && volumeDetail) { volumeDetail.innerHTML = vd; volumeDetail.style.display = ''; }
-
             // Lakebase
             _renderLbChecks(lb);
 
             // Summary toast
-            var ucOk = uc.schema?.accessible && uc.volume?.accessible;
+            var ucOk = !!uc.schema?.accessible;
             var lbOk = lb && lb.success && lb.checks && !lb.checks.some(function(c){ return c.status === 'error'; });
             var allOk = ucOk && lbOk;
             if (typeof showNotification === 'function') {
@@ -284,6 +288,150 @@
 
     // Expose so registry.js can surface the post-Initialize ``permissions``.
     window._obRenderRegistryGrants = _renderGrantResult;
+
+    // ── Setup prerequisites (read-only) ───────────────────────────────
+    // Two identities: POST /settings/registry/setup/check runs as the signed-in
+    // admin; /settings/diagnostics/readiness runs as the app's service principal.
+    var _SETUP_BADGE = {
+        ok:      '<span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>ok</span>',
+        warning: '<span class="badge bg-warning text-dark"><i class="bi bi-exclamation-triangle me-1"></i>warning</span>',
+        error:   '<span class="badge bg-danger"><i class="bi bi-x-circle me-1"></i>error</span>',
+        skipped: '<span class="badge bg-secondary"><i class="bi bi-dash-circle me-1"></i>skipped</span>'
+    };
+    var _lastSetupDiagnostics = null;
+
+    function _setupCheckItem(c) {
+        return '<li class="list-group-item px-0 d-flex gap-2 align-items-start">'
+            + '<div class="flex-shrink-0">' + (_SETUP_BADGE[c.status] || _SETUP_BADGE.skipped) + '</div>'
+            + '<div class="flex-grow-1 text-break">'
+            +   '<div class="fw-semibold">' + _esc(c.label || c.name) + '</div>'
+            +   (c.detail ? '<div class="text-muted">' + _esc(c.detail) + '</div>' : '')
+            +   (c.fix ? '<div><i class="bi bi-wrench me-1"></i><strong>Fix:</strong> ' + _esc(c.fix) + '</div>' : '')
+            + '</div></li>';
+    }
+
+    function _renderSetupChecks(you, app) {
+        var panel = document.getElementById('registrySetupChecks');
+        if (!panel) return;
+        // Service-principal side: problems first; collapse the passing ones into one line.
+        var appProblems = app.filter(function (c) { return c.status !== 'ok'; });
+        var appOk = app.length - appProblems.length;
+        document.getElementById('registrySetupChecksYou').innerHTML = you.map(_setupCheckItem).join('');
+        document.getElementById('registrySetupChecksApp').innerHTML = appProblems.map(_setupCheckItem).join('')
+            + '<li class="list-group-item px-0 text-muted"><i class="bi bi-check-all me-1"></i>'
+            + appOk + ' other check' + (appOk === 1 ? '' : 's') + ' passed</li>';
+        var errors = you.concat(app).filter(function (c) { return c.status === 'error'; }).length;
+        document.getElementById('registrySetupChecksSummary').textContent = errors
+            ? errors + ' problem' + (errors === 1 ? '' : 's') + ' to fix before setup'
+            : 'Ready to set up';
+        panel.classList.remove('d-none');
+        return errors;
+    }
+
+    async function _runSetupChecks(form) {
+        var body = JSON.stringify({
+            catalog: form.elements.catalog.value.trim(),
+            schema: form.elements.schema.value.trim()
+        });
+        var youResp = fetch('/settings/registry/setup/check', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin', body: body
+        }).then(function (r) { return r.json().then(function (d) { return r.ok ? d.checks : [{
+            name: 'you.check', label: 'Checks as you', status: 'error',
+            detail: d.message || d.error || ('HTTP ' + r.status)
+        }]; }); });
+        var appResp = fetch('/settings/diagnostics/readiness', { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) { return d.checks || []; });
+        var results = await Promise.all([youResp, appResp]);
+        _lastSetupDiagnostics = {
+            collected_at: new Date().toISOString(),
+            page: window.location.pathname,
+            as_admin: results[0],
+            as_service_principal: results[1]
+        };
+        return _renderSetupChecks(results[0], results[1]);
+    }
+
+    document.getElementById('btnRegistrySetupCheck')?.addEventListener('click', async function () {
+        var form = document.getElementById('registrySetupForm');
+        if (!form.checkValidity()) { form.reportValidity(); return; }
+        var btn = this;
+        var label = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Checking…';
+        try {
+            var errors = await _runSetupChecks(form);
+            showNotification(errors ? 'Some prerequisites are missing — see the fixes below.' : 'All prerequisites are in place.',
+                errors ? 'warning' : 'success');
+        } catch (e) {
+            showNotification('Check failed: ' + e.message, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = label;
+        }
+    });
+
+    document.getElementById('btnCopySetupDiagnostics')?.addEventListener('click', async function () {
+        if (!_lastSetupDiagnostics) return;
+        try {
+            await navigator.clipboard.writeText(JSON.stringify(_lastSetupDiagnostics, null, 2));
+            showNotification('Diagnostics copied to the clipboard.', 'success');
+        } catch (e) {
+            showNotification('Could not copy: ' + e.message, 'error');
+        }
+    });
+
+    // ── First-run setup (no registry location yet, e.g. Marketplace) ──
+    // POST /settings/registry/setup creates the schema and grants the app's
+    // service principal as the signed-in admin, then runs Initialize.
+    document.getElementById('registrySetupForm')?.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var form = this;
+        if (!form.checkValidity()) {
+            form.reportValidity();
+            return;
+        }
+        var btn = document.getElementById('btnRegistrySetup');
+        var label = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Setting up…';
+        try {
+            var resp = await fetch('/settings/registry/setup', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({
+                    catalog: form.elements.catalog.value.trim(),
+                    schema: form.elements.schema.value.trim()
+                })
+            });
+            var data = await resp.json();
+            if (!resp.ok || data.success === false) {
+                showNotification('Registry setup failed: ' + (data.message || data.error || ('HTTP ' + resp.status)), 'error');
+                // Show which prerequisite is missing, without making the admin ask.
+                try { await _runSetupChecks(form); } catch (_) { /* the notification already reported the failure */ }
+                return;
+            }
+            var setup = data.setup || {};
+            _renderGrantResult({
+                granted: (setup.granted || []).concat((data.permissions || {}).granted || []),
+                warnings: (setup.warnings || []).concat((data.permissions || {}).warnings || [])
+            });
+            showNotification(
+                (setup.warnings || []).length
+                    ? 'Registry set up, with warnings — review Permission Grants below.'
+                    : 'Registry set up and initialized.',
+                (setup.warnings || []).length ? 'warning' : 'success'
+            );
+            if (typeof window.reloadRegistryConfig === 'function') window.reloadRegistryConfig();
+        } catch (e) {
+            showNotification('Registry setup failed: ' + e.message, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = label;
+        }
+    });
 
     document.getElementById('btnRepairRegistryPerms')?.addEventListener('click', async function () {
         var btn = this;

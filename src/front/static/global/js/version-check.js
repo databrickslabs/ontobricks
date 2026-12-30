@@ -10,7 +10,7 @@
 //   1. annotate the navbar role pill (rendered by ``permissions.js``)
 //      with a "read-only" note via ``window.OB.annotateRoleNavBadge``,
 //   2. add ``read-only-version`` to <body> — every design-editing gate
-//      in permissions.css (form fields, write buttons, OntoViz
+//      in permissions.css (form fields, write buttons, Studio
 //      controls, …) keys off ``:is(.read-only-version, .role-viewer)``,
 //      so we no longer need a per-button JS sweep,
 //   3. install the shared capture-phase contextmenu blocker for
@@ -21,7 +21,7 @@
 // the lifecycle status — they remain usable on PUBLISHED / IN-REVIEW
 // versions, still guarded by the builder role.
 //
-// Domain-role gating (viewer vs editor vs builder) is also done
+// Context-role gating (viewer vs editor vs builder) is also done
 // declaratively now — viewers get ``body.role-viewer`` from
 // ``permissions.js`` synchronously at parse time, no round-trip
 // required.
@@ -76,10 +76,18 @@ async function checkVersionStatus() {
             window.isActiveVersion = editable;
             renderVersionStatusBadges(window.versionStatus);
 
+            // A published version reads from its serve backend only; the
+            // Graph sections that compute on the prepared graph (Data
+            // Quality, Business rules) key off this class.
+            const published = window.versionStatus === 'PUBLISHED';
+            window.OB = window.OB || {};
+            window.OB.versionPublished = published;
+            document.body.classList.toggle('version-published', published);
+
             document.body.classList.toggle('read-only-version', !editable);
             if (!editable) {
                 // ``read-only-version`` is the generic gate every selector
-                // in permissions.css / ontoviz.css keys off, disabling all
+                // in permissions.css / the Studio stylesheets key off, disabling all
                 // design-editing surfaces with no duplication.
                 document.body.classList.add('read-only-version');
                 if (window.OB && typeof window.OB.annotateRoleNavBadge === 'function') {

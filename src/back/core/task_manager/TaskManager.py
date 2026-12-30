@@ -5,6 +5,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from back.core.databricks.request_identity import get_request_identity
 from back.core.logging import get_logger
 from back.core.task_manager.Task import Task, TaskLogEntry, TaskStep
 from back.core.task_manager.TaskStatus import TaskStatus
@@ -79,7 +80,13 @@ class TaskManager:
                         description=step_def.get("description", ""),
                     )
                 )
-        task = Task(id=task_id, name=name, task_type=task_type, steps=task_steps)
+        task = Task(
+            id=task_id,
+            name=name,
+            task_type=task_type,
+            steps=task_steps,
+            owner=get_request_identity().email,
+        )
         self._tasks[task_id] = task
         self._cleanup_old_tasks()
         logger.info("Created task %s: %s", task_id, name)
@@ -182,6 +189,37 @@ class TaskManager:
             )
         step_progress = int((task.current_step / len(task.steps)) * 100)
         task.progress = max(task.progress, step_progress)
+        return True
+
+    def begin_step(self, task_id: str, name: str) -> bool:
+        """Make the step called *name* the running one (idempotent).
+
+        For workflows whose phases are optional or backend-specific: unlike
+        :meth:`advance_step`, the caller names the phase it enters. The running
+        step before it is completed and the ones that never started are marked
+        skipped. Unknown names and steps already behind are ignored; the task
+        message is left to :meth:`update_progress`.
+        """
+        task = self._tasks.get(task_id)
+        if not task or not task.steps:
+            return False
+        idx = next((i for i, s in enumerate(task.steps) if s.name == name), -1)
+        if idx < 0 or idx < task.current_step:
+            return False
+        now = _now_iso()
+        for step in task.steps[task.current_step : idx]:
+            if step.status == "running":
+                step.status = "completed"
+            elif step.status == "pending":
+                step.status = "skipped"
+                step.started_at = now
+            step.completed_at = now
+        step = task.steps[idx]
+        if step.status != "running":
+            step.status = "running"
+            step.started_at = now
+        task.current_step = idx
+        task.progress = max(task.progress, int(idx / len(task.steps) * 100))
         return True
 
     def complete_current_step(self, task_id: str, message: str = None) -> bool:

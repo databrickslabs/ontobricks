@@ -1,4 +1,4 @@
-"""UI contracts for Domain → General → Backend Search cache."""
+"""UI contracts for Domain → Serve Search cache."""
 
 from pathlib import Path
 
@@ -7,7 +7,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_information.html"
+INFO_HTML = REPO_ROOT / "src/front/templates/partials/domain/_domain_serve.html"
 INFO_JS = REPO_ROOT / "src/front/static/domain/js/domain-information.js"
 NAVBAR_JS = REPO_ROOT / "src/front/static/global/js/navbar.js"
 DOMAIN_JS = REPO_ROOT / "src/front/static/domain/js/domain.js"
@@ -77,27 +77,64 @@ class TestWiring:
         assert FIELD in _read(DOMAIN_JS)
 
 
-class TestVirtualLakehouseDefault:
-    """Lakehouse + Views only (no copy): cache off by default, warn on enable."""
+class TestCacheIsAServeConcern:
+    """The cache is built at Serve: no virtual-Lakehouse special case any more."""
 
-    def test_virtual_lakehouse_helper(self):
+    def test_the_virtual_lakehouse_special_case_is_gone(self):
         js = _read(INFO_JS)
-        assert "function isVirtualLakehouse()" in js
-        assert "backend === 'databricks'" in js
-        assert "materialization !== 'table'" in js
+        assert "isVirtualLakehouse" not in js
+        assert "applyVirtualLakehouseCacheDefault" not in js
+        assert "not automatic" not in js
 
-    def test_cache_defaults_off_when_entering_virtual_lakehouse(self):
+    def test_the_status_line_says_when_the_cache_is_built(self):
         js = _read(INFO_JS)
-        assert "function applyVirtualLakehouseCacheDefault()" in js
-        assert "graphBackendEl.addEventListener('change', applyVirtualLakehouseCacheDefault);" in js
-        init = js[js.index("const materializationElInit"):]
-        assert "applyVirtualLakehouseCacheDefault()" in init.split("const cacheElInit")[0]
+        assert "built at the next publish or Refresh serve" in js
 
-    def test_enabling_cache_warns_about_manual_refresh(self):
-        js = _read(INFO_JS)
-        listener = js[js.index("cacheElInit.addEventListener('change'"):]
-        listener = listener.split("refreshSearchCacheStatusLine();\n            });")[0]
-        assert "isVirtualLakehouse()" in listener
-        assert "showConfirmDialog" in listener
-        assert "not automatic" in listener
-        assert "cacheElInit.checked = false" in listener
+    def test_the_help_text_ties_the_cache_to_serve(self):
+        html = _read(INFO_HTML)
+        block = html[html.index(f'id="{SECTION_ID}"') :][:2600]
+        assert "<strong>Refresh serve</strong>" in block
+
+
+class TestGraphPages:
+    BUILD_HTML = REPO_ROOT / "src/front/templates/partials/dtwin/_query_build.html"
+    INSIGHTS_HTML = REPO_ROOT / "src/front/templates/partials/dtwin/_query_insights.html"
+    SYNC_JS = REPO_ROOT / "src/front/static/query/js/query-sync.js"
+    SYNC_CSS = REPO_ROOT / "src/front/static/query/css/query-sync.css"
+    INFO_HTML = INFO_HTML
+
+    def test_build_header_uses_prepare_icon(self):
+        html = _read(self.BUILD_HTML)
+        assert '<h4 class="mb-1"><i class="bi bi-node-plus me-2"></i>Initialize</h4>' in html
+        assert 'id="buildBackendIcon"' not in html
+        assert "build-backend-logo" not in html
+        info = _read(self.INFO_HTML)
+        assert "ob-icon-postgresql" in info
+        assert "ob-icon-lakehouse" in info
+        assert "ob-icon-neo4j" in info
+        js = _read(self.SYNC_JS)
+        assert "buildBackendIcon" not in js
+        assert "_setBackendBrandIcon" in js
+        css = _read(self.SYNC_CSS)
+        assert ".build-backend-logo" not in css
+
+    def test_overview_lists_cache_companions_and_intelligence(self):
+        html = _read(self.INSIGHTS_HTML)
+        assert 'id="insightsCacheRow"' in html
+        assert 'id="insightsMaterializedRow"' in html
+        assert "Graph cache" in html
+        assert "Materialized from Intelligence" in html
+        js = _read(self.SYNC_JS)
+        assert "_renderInsightsCache" in js
+        assert "Adjacency out" in js
+        assert "Adjacency in" in js
+        assert "Properties" in js
+        assert "Inferred triples" in js
+        assert "Communities" in js
+
+    def test_overview_hides_graph_cache_when_not_published(self):
+        html = _read(self.INSIGHTS_HTML)
+        assert 'id="insightsCacheBlock" class="mb-3{% if not version_published %} d-none{% endif %}"' in html
+        js = _read(self.SYNC_JS)
+        assert "window.OB && window.OB.versionPublished" in js
+        assert "block.classList.add('d-none')" in js

@@ -1,16 +1,10 @@
 # OntoBricks — Product Roadmap
 
-> **Version:** 0.9.4 shipping → 0.10.0 closing → 0.11.0 next → 0.12.0 and beyond<br>
-> **Last updated:** 2026-12-01<br>
+> **Version:** 0.10.0 (this release) → next line<br>
+> **Last updated:** 2026-12-30<br>
 > **Status:** Living vision — direction of travel, not a delivery contract<br>
-> **Scheduling policy:** themes and sequencing are directional. Milestone dates
-> quoted below are the targets set on the GitHub milestones; they are not
-> delivery commitments.<br>
-> **Source of truth for execution:** GitHub Project
-> [OntoBricks](https://github.com/orgs/databrickslabs/projects/28) and the
-> repository milestones (v0.9.4, v0.10.0, v0.11.0, v0.12.0). This file is the
-> customer-facing synthesis of that board. Earlier editions were built from the
-> Asana board *OntoBricks-Product*; its items have been migrated to GitHub issues.
+> **Scheduling policy:** themes and sequencing are directional. This document
+> contains no delivery-date commitments.
 
 > **Disclaimer:** This roadmap represents the current product direction and
 > planned investments as of the date above. It is provided for informational
@@ -20,273 +14,398 @@
 > specific functionality. Actual releases may differ materially from what is
 > described here.
 
-> **Supersedes** `releases/Roadmap_2026-11.md` (November 2026 living document).
-
 ---
 
 ## Executive Summary
 
-OntoBricks is a Databricks-native semantic engineering platform. Teams design
-OWL ontologies, map Unity Catalog data, build interchangeable Lakehouse /
-Lakebase / Neo4j knowledge graphs, apply rules and reasoning, and publish
-governed graph capabilities through REST, GraphQL, Graph Chat, and MCP.
+OntoBricks is a Databricks-native semantic engineering platform, now branded
+**Context Forge**. Teams design OWL ontologies, map Unity Catalog data, build
+interchangeable Lakehouse / Lakebase / Neo4j graphs, apply rules and reasoning,
+simulate what-if changes, and publish governed graph capabilities through REST,
+GraphQL, Graph Chat, and MCP.
 
-December is a **release month**. Two releases are in flight, and the 0.11.0
-line opens behind them:
+**v0.10.0 is the current release.** It delivered the Intelligence
+workspace (Analytics, Communities, Cohorts, Patterns, what-if Scenarios),
+SHACL-AF business rules, the Initialize and Publish & Serve redesign, virtual
+entities, JSON-LD interoperability, the Marketplace packaging, and the
+experimental Ontology Evaluate assistant. See
+`releases/ReleaseNotes_V0.10.0.md`.
 
-1. **v0.9.4 — shipping** (milestone target 2026-12-04). A patch on 0.9.3 that
-   makes OWL-axiom and business-rule reasoning actually reach the graph, bounds
-   the cohort designer on large graphs, makes Graph Chat honour its Depth
-   setting, and fixes the views-only status count. See
-   `releases/ReleaseNotes_V0.9.4.md`.
-2. **v0.10.0 — closing** (milestone target 2026-12-18). The Intelligence /
-   What-if Simulation, Mapping Studio, Business Rules and GraphDB-capability
-   line. Every item on the board for this milestone is done; two pull requests
-   (Ontology Evolve and UI internationalisation) are still open against it.
-3. **v0.11.0 — next** (milestone target 2027-01-29). 22 open items, one in
-   progress (Marketplace deployment). The themes are decision-grade analytics,
-   authoring reuse, document-driven knowledge, and platform control.
-4. **v0.12.0 — toward GA** (milestone target 2027-02-18). Ecosystem connectors,
-   Ontos exchange, governance, scale and federation.
+The next line is about closing the gaps in finding, modelling, and governing
+knowledge: attribute-value search in the Explorer, deeper ontology modelling
+(enumerations, controlled vocabularies, standard vocabularies), mapping
+diagnostics that propose repairs, and the governance and integration surfaces
+needed for enterprise rollout.
 
----
-
-## December at a glance
-
-| Milestone | Target (GitHub) | Open | Closed | State |
-| --- | --- | --- | --- | --- |
-| **v0.9.4** | 2026-12-04 | 5 | 4 | Four open issues are labelled *Solved* and close with the release; [#248](https://github.com/databrickslabs/ontobricks/issues/248) stays open for SQL pushdown and async builds |
-| **v0.10.0** | 2026-12-18 | 2 | 6 | Board items done; two open pull requests (below) |
-| **v0.11.0** | 2027-01-29 | 22 | 0 | 1 in progress, 18 to do on the board, 3 newer follow-ups |
-| **v0.12.0** | 2027-02-18 | 11 | 3 | Exploration and design items; 3 closed |
-
-**Board snapshot (GitHub Project, 37 items):** 29 to do, 1 in progress,
-7 done. The in-progress item is **Marketplace integration/deployment**.
+1. **Find what the business means** — attribute-value search and a single
+   free-text box, on top of the class-name and synonym search now delivered.
+2. **Model with standards and reuse** — enumerations, controlled vocabularies,
+   foundational vocabularies, and reusable terms across contexts.
+3. **Repair, not just report** — mapping diagnostics that explain and propose fixes.
+4. **Govern and integrate** — admin model allow-list, durable overrides, storage
+   isolation, Genie Pages write-back, and external connectors.
+5. **Toward GA** — stable REST API, identity, and Marketplace distribution.
 
 ---
 
-## Available now — v0.9.4
+## Market Context
 
-A patch release on v0.9.3. No registry schema migration and no breaking MCP
-tool names.
+### Why the semantic layer matters
 
-| Theme | What it delivers |
-| --- | --- |
-| **OWL axioms drive reasoning** | A self `propertyChain` marks a property transitive; `owl:inverseOf` expands to the missing reverse triples (Delta and Lakebase; Neo4j logs a no-op) — [#237](https://github.com/databrickslabs/ontobricks/issues/237) |
-| **Rule outputs fully materialised** | SWRL / Decision Table / Aggregate triples with literal objects are no longer dropped; Aggregate rules type their *Result entity* — [#236](https://github.com/databrickslabs/ontobricks/issues/236), [#247](https://github.com/databrickslabs/ontobricks/pull/247) |
-| **No double write on Lakehouse** | *Write to Delta* plus *Append to graph* on the same `…_inferred` target now runs one replace-write — [#246](https://github.com/databrickslabs/ontobricks/pull/246) |
-| **Cohort designer bounded** | Live counters, trace path and sample values no longer load the whole graph above 100,000 triples — [#249](https://github.com/databrickslabs/ontobricks/pull/249); SQL pushdown and async builds remain in [#248](https://github.com/databrickslabs/ontobricks/issues/248) |
-| **Graph Chat Depth is a hard limit** | Truncated results are flagged instead of presented as complete — [#252](https://github.com/databrickslabs/ontobricks/issues/252) |
-| **Views-only triple count** | The Build page reports the real count instead of `Triples: 1`, and says *count not available* when it cannot know — [#250](https://github.com/databrickslabs/ontobricks/issues/250) |
-| **Search cache default** | Off by default for Lakehouse *Views only*, with a warning when enabled |
-| **MCP legacy connection switch** | `MCP_LEGACY_CONNECTION` restores pre-0.9.2 `x-forwarded-*` forwarding for deployments that depend on it |
-
-Still open from [#250](https://github.com/databrickslabs/ontobricks/issues/250):
-Explorer search matches entity **labels and IDs only**. Searching by the value
-of a mapped attribute is a separate enhancement (see *Backlog* below).
+- **AI grounding** — agents need governed entities, relationships, actions,
+  and live attributes rather than unstructured prompt stuffing.
+- **Data-product semantics** — Unity Catalog governs physical assets;
+  ontologies add business meaning, constraints, inheritance, and cross-domain
+  relationships.
+- **Open standards** — OWL, RDFS, SKOS, SHACL, SWRL, R2RML, JSON-LD, SPARQL,
+  REST, GraphQL, and MCP reduce proprietary lock-in.
+- **Graph choice without redesign** — the same ontology and mapping model can
+  target Lakehouse, Lakebase, or Neo4j, or publish as ontology-only.
+- **Databricks-native operations** — source data remains governed in Unity
+  Catalog while OntoBricks provides design, build, reasoning, exploration,
+  simulation, and AI publication in one Databricks App.
 
 ---
 
-## Closing — v0.10.0
+## How to read this document
 
-Product-complete on the board; the operator release is the 2026-12-18 target.
-
-| Theme | What it delivers |
-| --- | --- |
-| **Intelligence menu** | Configuration / Discovery / Simulation, with Analytics under Intelligence |
-| **What-if Simulation** | Copy-on-write sandboxes, hypothetical facts (including a natural-language agent), inference against a sandbox, public Simulation API |
-| **Pattern & community detection** | Databricks jobs with UC snapshots and an Intelligence UI |
-| **Mapping Studio consolidation** | Mapping under Graph/Build; Auto-Map and Diagnostics as modals |
-| **Knowledge Pages + Genie/Domains** | Genie Pages and Databricks Domains as Generate context |
-| **Business Rules overhaul** | Simple / Complex rules, SPARQL-CONSTRUCT→SQL, import/export, rule assistant |
-| **Ontology Sanity Checks** | Advisory schema lint with propose-then-apply autofix for orphans |
-| **GraphDB capability interfaces** | Delta / Lakebase / Neo4j behind shared capability interfaces |
-| **Entity import** | *Link to source* reference classes and automatic bridges ([#283](https://github.com/databrickslabs/ontobricks/issues/283)) |
-| **Fixes** | Simulation Explorer no longer resurrects a removed triple ([#215](https://github.com/databrickslabs/ontobricks/issues/215)); UC three-level names in mapping SQL ([#214](https://github.com/databrickslabs/ontobricks/issues/214)) |
-
-### Still open on the v0.10.0 milestone
-
-Both are pull requests under review, not committed deliverables.
-
-- **Ontology Evolve** — [#244](https://github.com/databrickslabs/ontobricks/pull/244)
-  (design in [#243](https://github.com/databrickslabs/ontobricks/issues/243)),
-  contributed by @Praneeth16. For a question a version cannot answer, show what
-  is missing, propose a typed fix, and test it before saving.
-- **English / Korean UI internationalisation** —
-  [#196](https://github.com/databrickslabs/ontobricks/pull/196), contributed by
-  @SimyungYang. A client-side i18n layer with a Korean dictionary; changes were
-  requested and the branch needs a rebase before it can land.
+- **Available now** — shipped in v0.10.0 (including the v0.9.x line).
+- **Next** — the intended next product line: attribute-value discovery, modelling
+  depth, mapping repair, and governance and integration.
+- **Toward GA** — identity, a stable API, Marketplace distribution, and
+  additional graph stores.
+- **Exploring** — capabilities under evaluation. They inform the vision; they
+  are not assigned to a release.
 
 ---
 
-## Next — v0.11.0
+## Available now — v0.10.0
 
-22 open items, grouped by theme. Ordering is thematic, not a delivery schedule.
+### Intelligence and simulation
 
-### Intelligence and build economics
+- **Intelligence workspace** — Analytics (PageRank, betweenness, degree,
+  closeness, clustering), Communities, Cohorts, Patterns with Coverage KPIs,
+  and run history under Settings → Runs.
+- **What-if Scenarios (sandboxes)** — hypothetical facts, a natural-language
+  fact proposer, Live vs Sandbox comparison, a Business insights agent, and a
+  public Simulation API (`/api/v1/simulations`). Delivered in
+  [#293](https://github.com/databrickslabs/ontobricks/issues/293) and
+  [#292](https://github.com/databrickslabs/ontobricks/issues/292).
+- **Community detection and patterns at scale** — Databricks jobs for large
+  graphs ([#300](https://github.com/databrickslabs/ontobricks/issues/300),
+  [#297](https://github.com/databrickslabs/ontobricks/issues/297)).
 
-- **Relationship Prediction** ([#265](https://github.com/databrickslabs/ontobricks/issues/265)) —
-  type-aware structural link prediction as an Intelligence Discovery capability;
-  Databricks job plus UC snapshot; no automatic write-back of edges.
-- **Incremental Triple Materialization** ([#255](https://github.com/databrickslabs/ontobricks/issues/255)) —
-  builds whose cost tracks what changed (full → incremental → microbatch).
+### Modelling and rules
 
-### Authoring quality and reuse
+- **Ontology Studio** — groups with exclusive membership, Business Views, the
+  single Add Entity modal (create or reuse across contexts), the floating AI
+  Assistant, and Sanity Checks with a propose-then-apply Auto-fix
+  ([#302](https://github.com/databrickslabs/ontobricks/issues/302),
+  [#283](https://github.com/databrickslabs/ontobricks/issues/283)).
+- **Business rules on SHACL-AF** — Simple (IF-THEN) and Complex (SPARQL
+  `CONSTRUCT` / `DELETE`) rules, delivered in
+  [#291](https://github.com/databrickslabs/ontobricks/issues/291).
+- **Virtual entities and reference classes** — copy or virtual import, bridges
+  derived automatically, inherited attributes in Mapping
+  ([#283](https://github.com/databrickslabs/ontobricks/issues/283)).
+- **Experimental Ontology Evaluate** — question coverage, proposed fixes,
+  holdout validation, and acceptance as a DRAFT version (behind an admin toggle;
+  [#244](https://github.com/databrickslabs/ontobricks/pull/244),
+  [#326](https://github.com/databrickslabs/ontobricks/pull/326)).
 
-- **Ontology Sanity Checks autofix engine** ([#258](https://github.com/databrickslabs/ontobricks/issues/258)) —
-  interactive preview, selective apply, audit and undo.
-- **Arrows.app schema import tab** ([#257](https://github.com/databrickslabs/ontobricks/issues/257)).
-- **First-class Enumeration attribute type** ([#261](https://github.com/databrickslabs/ontobricks/issues/261)).
-- **Reuse existing terms instead of redefining them** — the
-  [#126](https://github.com/databrickslabs/ontobricks/issues/126) umbrella, now split into
-  a Studio term picker ([#285](https://github.com/databrickslabs/ontobricks/issues/285)),
-  one property across several domain/range pairs with locked reused IRIs
-  ([#286](https://github.com/databrickslabs/ontobricks/issues/286)), and bundled SKOS /
-  DCTERMS / PROV-O import modules ([#287](https://github.com/databrickslabs/ontobricks/issues/287)).
-- **Integration ontologies** ([#42](https://github.com/databrickslabs/ontobricks/issues/42)) —
-  honour `owl:imports`; waiting for reporter input.
-- **Virtual attributes in rules** ([#260](https://github.com/databrickslabs/ontobricks/issues/260)) and
-  **promoting a virtual attribute to a build-computed data property**
-  ([#266](https://github.com/databrickslabs/ontobricks/issues/266)).
-- **Plain-language authoring and document-based generation for Business Rules
-  and Data Quality** ([#251](https://github.com/databrickslabs/ontobricks/issues/251)).
+### Mapping, graph, and publication
 
-### Knowledge from documents and Genie
+- **Mapping consolidation and Initialize** — Mapping lives under Initialize;
+  metric-view Auto-Map and FQN rewriting ([#296](https://github.com/databrickslabs/ontobricks/issues/296),
+  [#295](https://github.com/databrickslabs/ontobricks/issues/295)).
+- **Graph backend cloisonnement** — capability interfaces per engine family
+  (Delta, Lakebase, Neo4j) ([#298](https://github.com/databrickslabs/ontobricks/issues/298)).
+- **Overrides layer and Publish & Serve** — overrides replace the inferred
+  layer; one PUBLISHED version per context; Lakehouse build and serve
+  ([#306](https://github.com/databrickslabs/ontobricks/issues/306)).
+- **JSON-LD interoperability** — OWL import and export, SPARQL
+  `CONSTRUCT`/`DESCRIBE`, and the MCP `describe_ontology` tool
+  ([#303](https://github.com/databrickslabs/ontobricks/issues/303)).
+- **Genie Pages** — browse and feed Unity Catalog Knowledge Pages into Generate
+  ([#299](https://github.com/databrickslabs/ontobricks/issues/299)).
+- **Live Data Quality** — VIEW-sourced bulk snapshot with a live activity log
+  ([#294](https://github.com/databrickslabs/ontobricks/issues/294)).
 
-- **Unstructured Document Ingestion** ([#281](https://github.com/databrickslabs/ontobricks/issues/281)) —
-  extract entities, attribute values and relationships from documents already in
-  the Knowledge Store, following the domain's existing ontology.
-- **Genie Pages write-back** ([#282](https://github.com/databrickslabs/ontobricks/issues/282)) —
-  create and update Genie Pages from the ontology design, the "write" half of
-  the Genie exchange that 0.10.0 started on the read side.
+### Experience, deployment, and governance
 
-### Collaboration and UX
+- **Context Forge** — the user-facing "Domain" is now "Context"
+  ([#301](https://github.com/databrickslabs/ontobricks/issues/301)); Home as the
+  Registry with a Context ecosystem canvas
+  ([#304](https://github.com/databrickslabs/ontobricks/issues/304),
+  [#305](https://github.com/databrickslabs/ontobricks/issues/305)).
+- **Marketplace packaging** — fixed `marketplace/app.yaml` install with
+  first-run registry setup
+  ([#235](https://github.com/databrickslabs/ontobricks/pull/235),
+  [#284](https://github.com/databrickslabs/ontobricks/pull/284)).
+- **Opt-in enterprise deploy options** — private PyPI, service principals, and
+  an unbound warehouse ([#345](https://github.com/databrickslabs/ontobricks/pull/345)).
+- **Clone a context**, example context `example_customer`, and Lakebase
+  Autoscaling fixes.
+- **Dependency and security floors** across the MCP server and the main app.
 
-- **Share a Graph Chat conversation with other users of the domain**
-  ([#219](https://github.com/databrickslabs/ontobricks/issues/219)).
-- **Unsaved-changes guard across all workspaces**
+### Delivered (recent, on the board)
+
+- [#332](https://github.com/databrickslabs/ontobricks/issues/332) Find by class name and label, and synonyms from [#334](https://github.com/databrickslabs/ontobricks/issues/334) (phase 1, [#389](https://github.com/databrickslabs/ontobricks/pull/389))
+- [#331](https://github.com/databrickslabs/ontobricks/issues/331) Explorer neighbours grouped by type with a per-type cap ([#369](https://github.com/databrickslabs/ontobricks/pull/369))
+- [#285](https://github.com/databrickslabs/ontobricks/issues/285) Studio term picker ([#380](https://github.com/databrickslabs/ontobricks/pull/380))
+- [#143](https://github.com/databrickslabs/ontobricks/issues/143) Bulk **Exclude unmapped**, and [#142](https://github.com/databrickslabs/ontobricks/issues/142) labels in the Manual mapping tree
+- [#362](https://github.com/databrickslabs/ontobricks/issues/362) Claude 5.x endpoints ([#384](https://github.com/databrickslabs/ontobricks/pull/384))
+- [#173](https://github.com/databrickslabs/ontobricks/issues/173) Ontology Generate on wide schemas ([#355](https://github.com/databrickslabs/ontobricks/pull/355), [#363](https://github.com/databrickslabs/ontobricks/pull/363))
+- [#309](https://github.com/databrickslabs/ontobricks/issues/309) Graph Chat `max_tokens`
+- [#307](https://github.com/databrickslabs/ontobricks/issues/307) Single Add Data Assets dialog
+- [#308](https://github.com/databrickslabs/ontobricks/issues/308) Graph Build Objects tab
+- [#310](https://github.com/databrickslabs/ontobricks/issues/310) Ontology Evolve scope split, cleanup, and eval gating
+- [#319](https://github.com/databrickslabs/ontobricks/issues/319) Global-config read safety
+- [#356](https://github.com/databrickslabs/ontobricks/issues/356) Durable overrides preserved before Delta writes agent and action outcomes ([#367](https://github.com/databrickslabs/ontobricks/pull/367))
+- [#359](https://github.com/databrickslabs/ontobricks/issues/359) GraphQL validation errors, and [#357](https://github.com/databrickslabs/ontobricks/issues/357) MCP `describe_entity` paging
+- [#258](https://github.com/databrickslabs/ontobricks/issues/258) Sanity Checks Auto-fix is in v0.10.0; the issue is still open on the board and should be closed with this release
+
+---
+
+## Gaps we are closing
+
+These are the honest limits of v0.10.0. They are the spine of the next line.
+
+- Knowledge Graph search matches class names, labels and synonyms, but not
+  attribute values ([#333](https://github.com/databrickslabs/ontobricks/issues/333)), and there is no
+  single free-text box yet ([#334](https://github.com/databrickslabs/ontobricks/issues/334)).
+- Enumeration is not a first-class attribute type
+  ([#261](https://github.com/databrickslabs/ontobricks/issues/261)).
+- Mapping Diagnostics lists errors without repairs
+  ([#212](https://github.com/databrickslabs/ontobricks/issues/212),
+  [#213](https://github.com/databrickslabs/ontobricks/issues/213)).
+- Administrators cannot yet restrict which Gateway models OntoBricks may use
+  ([#254](https://github.com/databrickslabs/ontobricks/issues/254)).
+- Unsaved changes are only guarded in Studio
   ([#259](https://github.com/databrickslabs/ontobricks/issues/259)).
-
-### Platform control and distribution
-
-- **Marketplace integration/deployment** ([#256](https://github.com/databrickslabs/ontobricks/issues/256)) —
-  **in progress**; a publish workflow for the marketplace branch is in draft
-  ([#284](https://github.com/databrickslabs/ontobricks/pull/284)).
-- **Admin-selectable LLMs in Settings** ([#254](https://github.com/databrickslabs/ontobricks/issues/254)).
-- **Domain storage isolation** design spike and schema scoping
-  ([#262](https://github.com/databrickslabs/ontobricks/issues/262)).
-- **External API & MCP** — dashboards, actions and datasets endpoints
-  ([#264](https://github.com/databrickslabs/ontobricks/issues/264)).
-- **Industry standards import**, first batch QUDT and PROV-O
-  ([#263](https://github.com/databrickslabs/ontobricks/issues/263)).
+- Fine-grained API credentials, durable audit events, and per-domain Unity
+  Catalog RBAC are not yet available.
+- Databricks Ontos, Genie Pages, and Databricks Domains are not yet
+  bidirectional ontology sources and targets.
+- Amazon Neptune and Azure Cosmos DB connectors are not implemented.
+- Internationalisation is in review ([#196](https://github.com/databrickslabs/ontobricks/pull/196)).
 
 ---
 
-## Toward GA — v0.12.0 and later
+## Next — the line after 0.10.0
 
-11 open items on the milestone, all exploration or design-first.
+### Find what the business means
 
-- **Ontos integration** ([#268](https://github.com/databrickslabs/ontobricks/issues/268)) —
-  bidirectional exchange once the external API, auth and conflict model are
-  validated.
-- **Ecosystem connectors** ([#267](https://github.com/databrickslabs/ontobricks/issues/267)) —
-  graph-store connectors on the existing factory.
-- **Governance & access control** ([#271](https://github.com/databrickslabs/ontobricks/issues/271)) and
-  **External surface expansion** ([#277](https://github.com/databrickslabs/ontobricks/issues/277)).
-- **Scale, deploy & federation** ([#270](https://github.com/databrickslabs/ontobricks/issues/270)) and
-  **Domain storage isolation** delivery ([#274](https://github.com/databrickslabs/ontobricks/issues/274)).
-- **Ontology & knowledge-graph modeling** ([#273](https://github.com/databrickslabs/ontobricks/issues/273)),
-  **Virtual attributes in Business Rules / Conditions**
-  ([#272](https://github.com/databrickslabs/ontobricks/issues/272), overlaps
-  [#260](https://github.com/databrickslabs/ontobricks/issues/260)).
-- **Collibra integration — metadata import** ([#275](https://github.com/databrickslabs/ontobricks/issues/275)).
-- **Platform UX & localization** ([#278](https://github.com/databrickslabs/ontobricks/issues/278)) and
-  **Industry standards evaluation** ([#279](https://github.com/databrickslabs/ontobricks/issues/279)).
+Attribute-value search ([#333](https://github.com/databrickslabs/ontobricks/issues/333)) and a
+single free-text box ([#334](https://github.com/databrickslabs/ontobricks/issues/334)). In
+Explorer, collapse an ontology group into one super-node
+([#388](https://github.com/databrickslabs/ontobricks/issues/388)).
 
-Closed on this milestone: deferred workflow items from v0.6.0
-([#269](https://github.com/databrickslabs/ontobricks/issues/269)), the Arrows.app
-tracking entry ([#276](https://github.com/databrickslabs/ontobricks/issues/276), with
-[#257](https://github.com/databrickslabs/ontobricks/issues/257) staying open on 0.11.0), and the
-semantica inspiration note ([#280](https://github.com/databrickslabs/ontobricks/issues/280),
-not planned).
+### Model with standards and reuse
+
+- Enumerations as a first-class attribute type, and controlled vocabularies
+  (SKOS ConceptScheme) as reusable sources
+  ([#261](https://github.com/databrickslabs/ontobricks/issues/261),
+  [#364](https://github.com/databrickslabs/ontobricks/issues/364)).
+- Foundational vocabularies (SKOS, DCTERMS, PROV-O) and a first batch of
+  industry standards (QUDT, PROV-O)
+  ([#287](https://github.com/databrickslabs/ontobricks/issues/287),
+  [#263](https://github.com/databrickslabs/ontobricks/issues/263),
+  [#279](https://github.com/databrickslabs/ontobricks/issues/279)). The foundational
+  vocabularies are in review ([#381](https://github.com/databrickslabs/ontobricks/pull/381)).
+- One property across several domain/range pairs, with reused IRIs locked
+  against rename ([#286](https://github.com/databrickslabs/ontobricks/issues/286)).
+- Multi-level domain hierarchy ([#329](https://github.com/databrickslabs/ontobricks/issues/329)).
+- Promotion of a virtual attribute to a build-computed data property, so
+  rules, conditions and simulations can read it
+  ([#266](https://github.com/databrickslabs/ontobricks/issues/266)).
+- Plain-language authoring and document-based generation for rules and Data
+  Quality ([#251](https://github.com/databrickslabs/ontobricks/issues/251)).
+
+### Repair, not just report
+
+- Mapping Diagnostics that propose and explain repairs, and a jump from a
+  diagnostic to the errored concept in Studio
+  ([#213](https://github.com/databrickslabs/ontobricks/issues/213),
+  [#212](https://github.com/databrickslabs/ontobricks/issues/212)).
+- Ontology Evolve follow-ups: ontology and mapping split, holdout validation,
+  eval gates, and Genie Pages scope
+  ([#365](https://github.com/databrickslabs/ontobricks/issues/365)). The closed-loop
+  engine PRs [#340](https://github.com/databrickslabs/ontobricks/pull/340) to
+  [#343](https://github.com/databrickslabs/ontobricks/pull/343) are waiting for
+  the author.
+
+### Agents and large schemas
+
+- Ontology Generate on wide schemas (100+ tables): the Stage-1 paging
+  ([#355](https://github.com/databrickslabs/ontobricks/pull/355)) and the
+  source-grounded attributes ([#363](https://github.com/databrickslabs/ontobricks/pull/363),
+  tracked by [#173](https://github.com/databrickslabs/ontobricks/issues/173)) are in v0.10.0.
+- Admin-only LLM allow-list ([#254](https://github.com/databrickslabs/ontobricks/issues/254)).
+
+### Platform, governance, and integration
+
+- Unsaved-change guard across all workspaces
+  ([#259](https://github.com/databrickslabs/ontobricks/issues/259)).
+- Governance and access control ([#271](https://github.com/databrickslabs/ontobricks/issues/271)),
+  domain storage isolation ([#274](https://github.com/databrickslabs/ontobricks/issues/274),
+  design spike [#262](https://github.com/databrickslabs/ontobricks/issues/262)),
+  and scale, deploy, and federation ([#270](https://github.com/databrickslabs/ontobricks/issues/270)).
+- Incremental triple materialisation
+  ([#255](https://github.com/databrickslabs/ontobricks/issues/255)) and incremental
+  Lakeflow sync of the served pivot
+  ([#339](https://github.com/databrickslabs/ontobricks/pull/339), draft).
+- Genie Pages write-back from the ontology design
+  ([#282](https://github.com/databrickslabs/ontobricks/issues/282)), bulk catalog
+  remapping for promotion ([#231](https://github.com/databrickslabs/ontobricks/issues/231)),
+  and sharing a Graph Chat conversation ([#219](https://github.com/databrickslabs/ontobricks/issues/219)).
+- Platform UX and localisation ([#278](https://github.com/databrickslabs/ontobricks/issues/278),
+  [#196](https://github.com/databrickslabs/ontobricks/pull/196),
+  [#335](https://github.com/databrickslabs/ontobricks/issues/335)).
 
 ---
 
-## Backlog — requested, not scheduled
+## Toward GA
 
-Requests with no milestone yet. They inform direction; none is committed.
+These investments follow the authoring and platform-exchange work. They
+define how OntoBricks is consumed as an enterprise product.
 
-- **Search entities by attribute value in Explorer** — follow-up from
-  [#250](https://github.com/databrickslabs/ontobricks/issues/250): today search covers
-  labels and IDs only. To be opened as its own enhancement.
-- **Bulk catalog remapping for domain promotion across workspaces**
-  ([#231](https://github.com/databrickslabs/ontobricks/issues/231)).
-- **Mapping Diagnostics** that propose and explain repairs
-  ([#213](https://github.com/databrickslabs/ontobricks/issues/213)) and jump to the
-  errored concept in Studio ([#212](https://github.com/databrickslabs/ontobricks/issues/212)).
-- **Mass-exclude unmapped entities** ([#143](https://github.com/databrickslabs/ontobricks/issues/143)).
-- **rdfs labels instead of IRIs on the manual mapping page**
-  ([#142](https://github.com/databrickslabs/ontobricks/issues/142), waiting for input).
+### Identity and a stable contract
+
+- Stable REST API v1 with SemVer and a documented deprecation policy, and an
+  external surface that adds dashboards, actions, and datasets
+  ([#264](https://github.com/databrickslabs/ontobricks/issues/264),
+  [#277](https://github.com/databrickslabs/ontobricks/issues/277)).
+- SSO/SCIM provisioning for enterprise identity lifecycle.
+
+Draft and agentic write operations should not ship before authentication,
+authorization, idempotency, and deprecation rules are defined.
+
+### Distribution
+
+- Databricks Marketplace listing, review, and one-click installation. The
+  packaging is in v0.10.0; the listing and integration are tracked in
+  [#256](https://github.com/databrickslabs/ontobricks/issues/256).
+- OntoBricks Hub for community ontologies and mapping templates.
+
+### Additional graph stores and ecosystem connectors
+
+- Amazon Neptune and Azure Cosmos DB connectors, plus the wider ecosystem
+  connector work ([#267](https://github.com/databrickslabs/ontobricks/issues/267)).
+- Ontos integration ([#268](https://github.com/databrickslabs/ontobricks/issues/268))
+  once the external API is validated.
+- Collibra metadata import ([#275](https://github.com/databrickslabs/ontobricks/issues/275)).
 
 ---
 
-## What changed since November
+## Exploring
 
-- **This edition is built from the GitHub Project** and its milestones, which now
-  carry target dates; earlier editions used the Asana board.
-- **0.9.4 is the shipping patch** (it replaces 0.9.3 as the current line).
-- **0.10.0** gained entity import *Link to source* (#283) and closed its last
-  board items; Ontology Evolve and UI i18n are open pull requests against it.
-- **0.11.0 grew** with document ingestion (#281), Genie Pages write-back (#282),
-  plain-language rule authoring (#251), and the term-reuse follow-ups
-  (#285 – #287).
-- **Marketplace deployment is the first 0.11.0 item in progress.**
-- **Closed:** the deferred-workflow (#269) and Arrows.app tracking (#276)
-  entries as completed, and the semantica inspiration note (#280) as not
-  planned.
+Capabilities we are evaluating. They shape the longer vision; they are not
+scheduled.
+
+- **Trust and provenance** — a change plan and impact report before publishing
+  ([#370](https://github.com/databrickslabs/ontobricks/issues/370)), PROV-O provenance
+  ([#374](https://github.com/databrickslabs/ontobricks/issues/374)), graph time travel
+  ([#375](https://github.com/databrickslabs/ontobricks/issues/375)), and cross-source conflict
+  detection ([#376](https://github.com/databrickslabs/ontobricks/issues/376)).
+- **Grounded agents** — verified analytical Q&A
+  ([#372](https://github.com/databrickslabs/ontobricks/issues/372)), data-verified ontology and
+  mapping generation ([#373](https://github.com/databrickslabs/ontobricks/issues/373)), ontology
+  module retrieval ([#378](https://github.com/databrickslabs/ontobricks/issues/378)), and
+  published agent skills ([#379](https://github.com/databrickslabs/ontobricks/issues/379)).
+- **Semantic model interchange** with Apache Ossie YAML
+  ([#377](https://github.com/databrickslabs/ontobricks/issues/377)).
+- **Relationship prediction** as an Intelligence capability
+  ([#265](https://github.com/databrickslabs/ontobricks/issues/265)).
+- **Unstructured document ingestion** that extracts structured facts into the
+  graph ([#281](https://github.com/databrickslabs/ontobricks/issues/281)).
+- **Selecting existing ontologies** instead of redefining them
+  ([#126](https://github.com/databrickslabs/ontobricks/issues/126)), and
+  integration ontologies ([#42](https://github.com/databrickslabs/ontobricks/issues/42)).
+- **Industry catalogs** — evaluate candidate ontology catalogs (QUDT, BFO/CCO,
+  CIM, Brick, RealEstateCore, Allotrope, AAS, GS1, OMOP, DCAT-AP, PROV-O) with a
+  go/no-go checklist per standard.
+- **Arrows.app schema import** ([#257](https://github.com/databrickslabs/ontobricks/issues/257)).
+- **Multi-language UI** scope ([#335](https://github.com/databrickslabs/ontobricks/issues/335)).
 
 ---
 
 ## How the pieces depend on each other
 
-1. **0.10.0 Intelligence / Simulation → 0.11.0 Relationship Prediction** —
-   Discovery jobs reuse the same job and Intelligence shell.
-2. **Sanity Checks (0.10.0) → Autofix engine (0.11.0)** — advisory lints stay
-   stable before one-click repair.
-3. **Term reuse (#126 / #285 / #286 / #287)** — the picker, the multi-pair
-   property model and the bundled vocabularies depend on each other and on how
-   reused IRIs are locked against rename.
-4. **Knowledge Store (0.9.0) → Document ingestion (#281)** — extraction reuses
-   the parsed document corpus that Generate and Auto-Map already read.
-5. **Genie read (0.10.0) → Genie write-back (#282) → Ontos (0.12.0)** — one asset
-   and conflict model across platform ontology surfaces.
-6. **Storage isolation design (0.11.0) → federation / Marketplace GA** — durable
-   per-domain schemas before cross-workspace access.
-7. **Incremental materialization → realtime** — realtime stays behind a working
-   incremental / microbatch path.
+1. **Attribute-value search → single search box.** Both rely on the same
+   entity search index and entity identity.
+2. **Enumerations and controlled vocabularies → entity-first mapping.** Shared
+   value sets feed both modelling and mapping diagnostics.
+3. **Stable identity and RBAC → federation.** Cross-workspace access requires
+   durable domain identity, authorization, and audit semantics.
+4. **Stable graph-store contract → Neptune and Cosmos.** Connectors preserve the
+   same capabilities and declare gaps explicitly.
+5. **External API write design → API keys and stable v1.** Draft and agentic
+   operations wait on authentication, authorization, idempotency, and
+   deprecation rules.
+6. **Genie, Domain, and Ontos boundaries.** Overlapping platform ontology
+   surfaces need one asset and conflict model before bidirectional write.
+
+---
+
+## Feature Matrix
+
+| Capability | v0.9.0 | v0.10.0 | Direction |
+| --- | --- | --- | --- |
+| Intelligence workspace (Analytics, Communities, Patterns) | Partial | Delivered | Operate and scale |
+| What-if Scenarios and Simulation API | — | Delivered | Extend fact sources |
+| SHACL-AF business rules (Simple and Complex) | Partial | Delivered | Virtual attributes in rules |
+| Virtual entities and bridges | — | Delivered | Stabilise |
+| Ontology Evaluate (experimental) | — | Experimental | Promote after eval gates |
+| Publish & Serve and one PUBLISHED version | Partial | Delivered | Refresh automation |
+| Business-term Knowledge Graph search | Not available | Partial (class name, label and synonyms) | **Next**: attribute values and one search box |
+| Enumeration attribute type | Not available | Not available | **Next** |
+| Mapping Diagnostics with repairs | Not available | Not available | **Next** |
+| Admin LLM allow-list | Partial | Partial | **Next** |
+| Genie / Databricks Domain exchange | Partial | Partial | Write-back next |
+| Ontos integration | Not available | Not available | After API validation |
+| Fine-grained API / RBAC / audit | Partial | Partial | Toward GA |
+| Marketplace one-click | Packaging closed | Packaging delivered | Toward GA |
+| Stable REST API v1 policy | Partial | Partial | Toward GA |
+
+---
+
+## Graph Engine Comparison
+
+| Capability | Lakehouse | Lakebase | Neo4j | No Backend |
+| --- | --- | --- | --- | --- |
+| Storage | Delta table or live UC view | Postgres graph tables | Native property graph | None |
+| Source governance | Full Unity Catalog | UC source + managed Postgres | UC source + external graph | Ontology in registry |
+| Graph query | SQL/SPARQL translation, GraphQL | SQL/SPARQL subset, GraphQL | Cypher adapter, GraphQL | Not available |
+| Reasoning materialisation | Generated Delta companion | Generated Postgres companion | Backend-dependent; purge unsupported | Not available |
+| Graph Analytics | UC snapshot/job | UC snapshot/job | UC snapshot/job | Not available |
+| Best fit | Governed/live Lakehouse data | Databricks-native graph persistence | Existing graph-database estates | Semantic contracts and MCP ontology |
 
 ---
 
 ## Open product questions
 
-These decisions still shape the vision. They are not a backlog.
+These are the decisions that still shape the vision. They are not a backlog.
 
-1. **Term reuse model** — several entries sharing one IRI, multi-valued domain
-   and range, or empty domain/range on reused terms (#286).
-2. **Incremental vs full rebuild defaults** — when the product picks
-   incremental automatically, and how operators force a full rebuild.
-3. **Predicted relationships write-back** — snapshot-only versus optional graph
-   mutation with audit.
-4. **LLM availability policy** — global allow-list, per-feature compatibility,
-   and fallback behaviour (#254).
-5. **Document extraction boundaries** — which facts may be written to the graph
-   automatically and which need review (#281).
-6. **UI language ownership** — which languages ship by default and who maintains
-   the dictionaries (#196).
-7. **Domain storage naming and migration** — fixed generated schema names versus
-   operator selection for existing multi-domain installs.
-8. **External write authentication** — scoped API keys versus a narrower
-   Databricks-authenticated contract first.
+1. **Business-term search scope** — which attribute values to index, and how the user's business vocabulary is captured
+   ([#333](https://github.com/databrickslabs/ontobricks/issues/333)).
+2. **Enumerations versus controlled vocabularies** — one attribute type with two
+   sources, or two distinct concepts ([#261](https://github.com/databrickslabs/ontobricks/issues/261),
+   [#364](https://github.com/databrickslabs/ontobricks/issues/364)).
+3. **Genie / Domain / Ontos boundaries** — one asset and conflict model across
+   platform ontology surfaces.
+4. **Domain storage naming and migration** — fixed generated schema names versus
+   operator selection, plus safe adoption for existing multi-domain installations.
+5. **External write authentication** — whether DRAFT and agentic APIs wait for
+   scoped API keys or use a narrower Databricks-authenticated contract first.
+6. **Virtual attributes in rules** — live evaluation versus explicit
+   materialisation, with deterministic audit and performance limits
+   ([#266](https://github.com/databrickslabs/ontobricks/issues/266)).
+7. **LLM availability policy** — global allow-list, feature-specific
+   compatibility matrix, and fallback behaviour
+   ([#254](https://github.com/databrickslabs/ontobricks/issues/254)).
+8. **Internationalisation** — target languages, source-key extraction,
+   translation review, and release validation.
 
 ---
 
@@ -295,14 +414,14 @@ These decisions still shape the vision. They are not a backlog.
 The most useful input is a concrete use case, not a feature request in the
 abstract.
 
-- **Attribute-value search** — which mapped attributes you search by, and the
-  match modes you expect (contains, starts with, exact).
-- **Term reuse and vocabularies** — which standard vocabularies you reuse and
-  where the current model forces you to redefine terms.
-- **Document ingestion** — document types, volume, and the review step you need
-  before a fact enters the graph.
-- **Incremental builds** — domain size, change rate, and acceptable staleness.
-- **Enterprise governance** — API credentials, RBAC, audit retention, and
+- **Business-term search** — the questions your users ask and the terms they use.
+- **Modelling with standards** — the standard or vocabulary you need, and its
+  licence and canonical source.
+- **Genie Pages, Databricks Domains, or Ontos** — the desired direction of
+  exchange and conflict behaviour.
+- **New graph stores** — the required query, reasoning, and governance
+  capabilities versus Lakehouse / Lakebase / Neo4j.
+- **Enterprise governance** — API credential, RBAC, audit retention, and
   cross-workspace requirements.
 
 Describe the domain, expected outcome, security boundary, scale, and how you

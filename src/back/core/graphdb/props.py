@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Mapping, Optional
 
 from back.core.graphdb.constants import RDF_TYPE
 from back.core.logging import get_logger
@@ -47,7 +47,8 @@ def reset_missing_props_cache() -> None:
 
 def is_missing_props_error(exc: Exception, props_table: str) -> bool:
     """Whether *exc* reports that the attempted property table is missing."""
-    message = str(exc).lower()
+    # Databricks quotes each name part: `cat`.`schema`.`table_props`.
+    message = str(exc).lower().replace("`", "")
     return props_table.lower() in message and any(
         marker in message
         for marker in (
@@ -83,16 +84,53 @@ def execute_expand_with_props_fallback(
         return execute_query(fallback_sql) or []
 
 
-def props_select(spo: str) -> str:
-    """Return all outgoing triples whose subject is a typed instance."""
+def props_select(spo: str, subjects: str = "") -> str:
+    """Return all outgoing triples whose subject is a typed instance.
+
+    *subjects* (a SQL relation or list of URIs) limits the rows to those subjects.
+    """
+    only = f" AND subject IN {subjects}" if subjects else ""
+    scoped = f" WHERE t.subject IN {subjects}" if subjects else ""
     return (
         f"SELECT t.subject, t.predicate, t.object "
         f"FROM {spo} t "
         f"INNER JOIN ("
         f"SELECT DISTINCT subject FROM {spo} "
-        f"WHERE predicate = '{RDF_TYPE}'"
-        f") typed ON typed.subject = t.subject"
+        f"WHERE predicate = '{RDF_TYPE}'{only}"
+        f") typed ON typed.subject = t.subject{scoped}"
     )
+
+
+def _level_case_sql(
+    uris: list[str],
+    levels: Mapping[str, int],
+    escape: Callable[[str], str],
+) -> str:
+    """Return a CASE expression mapping each subject to its BFS level.
+
+    URIs without a level sort after the deepest known level. The largest
+    bucket becomes the ELSE branch so the longest URI list is not repeated.
+    Returns "" when every URI has the same level: there is nothing to order
+    by, and CASE needs at least one WHEN.
+    """
+    unknown = max(levels.values(), default=-1) + 1
+    buckets: dict[int, list[str]] = {}
+    for uri in uris:
+        buckets.setdefault(int(levels.get(uri, unknown)), []).append(uri)
+    default = max(buckets, key=lambda level: (len(buckets[level]), level))
+    whens = "".join(
+        f"WHEN subject IN ({_literals(members, escape)}) THEN {level} "
+        for level, members in sorted(buckets.items())
+        if level != default
+    )
+    if not whens:
+        return ""
+    return f"CASE {whens}ELSE {default} END AS _ob_lvl"
+
+
+def _literals(uris: list[str], escape: Callable[[str], str]) -> str:
+    """Return *uris* as a comma-separated list of quoted SQL literals."""
+    return ", ".join(f"'{escape(uri)}'" for uri in uris)
 
 
 def props_page_sql(
@@ -102,28 +140,39 @@ def props_page_sql(
     limit: int,
     offset: int,
     escape: Callable[[str], str],
+    levels: Optional[Mapping[str, int]] = None,
 ) -> str:
-    """Return deterministic page SQL with exact count metadata."""
+    """Return deterministic page SQL with exact count metadata.
+
+    With *levels* (subject URI -> BFS level) the page is ordered by level
+    first, so the matching entities (level 0) come before their neighbours.
+    """
     if not uris:
         raise ValueError("At least one URI is required")
-    subject_literals = ", ".join(
-        f"'{escape(uri)}'" for uri in dict.fromkeys(uris)
-    )
+    distinct_uris = list(dict.fromkeys(uris))
     page_limit = int(limit)
     page_offset = int(offset)
+    level_column = level_select = ""
+    order = "subject, predicate, object"
+    level_case = _level_case_sql(distinct_uris, levels, escape) if levels is not None else ""
+    if level_case:
+        level_column = f", {level_case}"
+        level_select = ", _ob_lvl"
+        order = f"_ob_lvl, {order}"
+    outer_order = ", ".join(f"page.{column}" for column in order.split(", "))
     return (
         "WITH base AS ("
-        " SELECT DISTINCT subject, predicate, object "
+        f" SELECT DISTINCT subject, predicate, object{level_column} "
         f"FROM {payload_relation} "
-        f"WHERE subject IN ({subject_literals})"
+        f"WHERE subject IN ({_literals(distinct_uris, escape)})"
         "), stats AS ("
         " SELECT COUNT(*) AS _ob_total FROM base"
         "), page AS ("
-        " SELECT subject, predicate, object FROM base "
-        "ORDER BY subject, predicate, object "
+        f" SELECT subject, predicate, object{level_select} FROM base "
+        f"ORDER BY {order} "
         f"LIMIT {page_limit} OFFSET {page_offset}"
         ") "
         "SELECT page.subject, page.predicate, page.object, stats._ob_total "
         "FROM stats LEFT JOIN page ON TRUE "
-        "ORDER BY page.subject, page.predicate, page.object"
+        f"ORDER BY {outer_order}"
     )

@@ -1,10 +1,10 @@
-"""Tests for DeltaFlatStore inferred companion routing."""
+"""Tests for MaterializedStore inferred companion routing."""
 
 import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
-from back.core.graphdb.delta.DeltaFlatStore import DeltaFlatStore
+from back.core.graphdb.delta.MaterializedStore import MaterializedStore
 from back.core.graphdb.props import (
     known_missing_props,
     remember_missing_props,
@@ -38,11 +38,11 @@ def _executed_statements(client):
     return statements
 
 
-class TestDeltaFlatStoreInferredRouting:
-    def test_insert_triples_targets_inferred_companion(self):
+class TestDeltaMaterializedStoreInferredRouting:
+    def test_insert_triples_targets_overrides_companion(self):
         client = MagicMock()
         domain = _domain()
-        store = DeltaFlatStore(client, domain=domain)
+        store = MaterializedStore(client, domain=domain)
         triples = [
             {
                 "subject": "http://ex/s",
@@ -54,35 +54,51 @@ class TestDeltaFlatStoreInferredRouting:
             store, "_execute_insert_triples", return_value=1
         ) as mock_insert:
             with patch(
-                "back.core.graphdb.delta.materialize.ensure_inferred_table"
-            ) as mock_ensure_inf:
+                "back.core.graphdb.delta.materialize.ensure_overrides_table",
+                return_value=False,
+            ) as mock_ensure_ovr:
                 with patch(
                     "back.core.graphdb.delta.materialize.ensure_graph_view"
                 ) as mock_ensure_view:
-                    count = store.insert_triples("MyDomain_V1", triples)
+                    with patch(
+                        "back.core.graphdb.delta.materialize.ensure_asserted_view"
+                    ) as mock_ensure_asserted:
+                        count = store.insert_triples("MyDomain_V1", triples)
         assert count == 1
-        mock_ensure_inf.assert_called_once_with(
-            client, "cat.sch.triplestore_mydomain_V1_inferred"
+        mock_ensure_ovr.assert_called_once_with(
+            client, "cat.sch.triplestore_mydomain_V1_overrides"
         )
         mock_ensure_view.assert_called_once_with(
             client,
             "cat.sch.triplestore_mydomain_V1_graph",
             "cat.sch.triplestore_mydomain_V1_data",
-            "cat.sch.triplestore_mydomain_V1_inferred",
+            "cat.sch.triplestore_mydomain_V1_overrides",
+            "cat.sch.triplestore_mydomain_V1_virtual",
+        )
+        mock_ensure_asserted.assert_called_once_with(
+            client,
+            "cat.sch.triplestore_mydomain_V1_asserted",
+            "cat.sch.triplestore_mydomain_V1_data",
+            "cat.sch.triplestore_mydomain_V1_overrides",
+            "cat.sch.triplestore_mydomain_V1_virtual",
         )
         mock_insert.assert_called_once_with(
-            "cat.sch.triplestore_mydomain_V1_inferred", triples, 2000, None
+            "cat.sch.triplestore_mydomain_V1_overrides",
+            triples,
+            2000,
+            None,
+            "reasoning",
         )
 
     def test_synced_table_name_strips_graph_suffix(self):
-        store = DeltaFlatStore(MagicMock())
+        store = MaterializedStore(MagicMock())
         fqn = "cat.sch.triplestore_mydomain_V1_graph"
         assert store.synced_table_name(fqn) == "cat.sch.triplestore_mydomain_V1_data"
 
     def test_sql_relation_resolves_logical_graph_name(self):
         client = MagicMock()
         domain = _domain()
-        store = DeltaFlatStore(client, domain=domain)
+        store = MaterializedStore(client, domain=domain)
         with patch.object(store, "table_exists", return_value=True):
             ref = store.sql_table_reference("MyDomain_V1")
         assert ref == "cat.sch.triplestore_mydomain_V1_graph"
@@ -90,30 +106,30 @@ class TestDeltaFlatStoreInferredRouting:
     def test_sql_relation_falls_back_to_data_when_graph_view_missing(self):
         client = MagicMock()
         domain = _domain()
-        store = DeltaFlatStore(client, domain=domain)
+        store = MaterializedStore(client, domain=domain)
         with patch.object(store, "table_exists", return_value=False):
             ref = store.sql_table_reference("MyDomain_V1")
         assert ref == "cat.sch.triplestore_mydomain_V1_data"
 
     def test_sql_relation_passes_through_fqn(self):
-        store = DeltaFlatStore(MagicMock(), domain=_domain())
+        store = MaterializedStore(MagicMock(), domain=_domain())
         fqn = "cat.sch.triplestore_mydomain_V1_data"
         assert store.sql_table_reference(fqn) == fqn
 
-    def test_optimize_inferred_companion_targets_inferred_fqn(self):
+    def test_optimize_inferred_companion_targets_overrides_fqn(self):
         client = MagicMock()
         domain = _domain()
-        store = DeltaFlatStore(client, domain=domain)
+        store = MaterializedStore(client, domain=domain)
         with patch("back.core.graphdb.delta.materialize.optimize_table") as mock_opt:
             store.optimize_inferred_companion("MyDomain_V1")
         mock_opt.assert_called_once_with(
-            client, "cat.sch.triplestore_mydomain_V1_inferred"
+            client, "cat.sch.triplestore_mydomain_V1_overrides"
         )
 
     def test_rebuild_adjacency_builds_all_graph_index_companions(self):
         client = MagicMock()
         domain = _domain()
-        store = DeltaFlatStore(client, domain=domain)
+        store = MaterializedStore(client, domain=domain)
         props = store.props_table_id("MyDomain_V1")
         remember_missing_props(props)
 
@@ -151,7 +167,7 @@ class TestDeltaFlatStoreInferredRouting:
             for sql in statements
         )
         assert any(
-            "FROM cat.sch.triplestore_mydomain_V1_data" in sql
+            "FROM cat.sch.triplestore_mydomain_V1_asserted" in sql
             and "_entity_search_asserted" in sql
             for sql in statements
         )
@@ -164,13 +180,13 @@ class TestDeltaFlatStoreInferredRouting:
     def test_rebuild_adjacency_keeps_going_when_optimize_fails(self):
         client = MagicMock()
         domain = _domain()
-        store = DeltaFlatStore(client, domain=domain)
+        store = MaterializedStore(client, domain=domain)
 
         with patch(
             "back.core.graphdb.delta.materialize.optimize_table",
             side_effect=RuntimeError("optimize failed"),
         ), patch(
-            "back.core.graphdb.delta.DeltaFlatStore.logger.warning"
+            "back.core.graphdb.delta.MaterializedStore.logger.warning"
         ) as mock_warning:
             store.rebuild_adjacency("MyDomain_V1")
 
@@ -179,12 +195,12 @@ class TestDeltaFlatStoreInferredRouting:
         assert any("_adj_in USING DELTA" in sql for sql in statements)
         assert any("_entity_search USING DELTA" in sql for sql in statements)
         assert any("_props USING DELTA" in sql for sql in statements)
-        assert mock_warning.call_count == 5
+        assert mock_warning.call_count == 8
 
     def test_rebuild_adjacency_still_fails_when_ctas_fails(self):
         client = MagicMock()
         domain = _domain()
-        store = DeltaFlatStore(client, domain=domain)
+        store = MaterializedStore(client, domain=domain)
         client.execute_statement.side_effect = RuntimeError("ctas failed")
 
         with pytest.raises(RuntimeError, match="ctas failed"):
@@ -192,7 +208,7 @@ class TestDeltaFlatStoreInferredRouting:
 
     def test_rebuild_adjacency_table_runs_ctas_and_optimize_for_direction(self):
         client = MagicMock()
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
         relation = "cat.sch.graph"
         adj_out = "cat.sch.triplestore_mydomain_V1_adj_out"
 
@@ -223,7 +239,7 @@ class TestDeltaFlatStoreInferredRouting:
 
     def test_rebuild_props_forgets_missing_cache_only_after_success(self):
         client = MagicMock()
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
         props = store.props_table_id("MyDomain_V1")
         remember_missing_props(props)
 
@@ -234,7 +250,7 @@ class TestDeltaFlatStoreInferredRouting:
 
     def test_rebuild_props_forgets_missing_cache_when_optimize_fails(self):
         client = MagicMock()
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
         props = store.props_table_id("MyDomain_V1")
         remember_missing_props(props)
 
@@ -250,7 +266,7 @@ class TestDeltaFlatStoreInferredRouting:
     def test_rebuild_props_keeps_missing_cache_when_ctas_fails(self):
         client = MagicMock()
         client.execute_statement.side_effect = RuntimeError("ctas failed")
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
         props = store.props_table_id("MyDomain_V1")
         remember_missing_props(props)
 
@@ -260,8 +276,8 @@ class TestDeltaFlatStoreInferredRouting:
         assert known_missing_props(props) is True
 
     def test_rebuild_adjacency_runs_all_companion_jobs_concurrently(self):
-        store = DeltaFlatStore(MagicMock(), domain=_domain())
-        barrier = threading.Barrier(5, timeout=2)
+        store = MaterializedStore(MagicMock(), domain=_domain())
+        barrier = threading.Barrier(8, timeout=2)
         calls = []
 
         def wait_for_peers(*args):
@@ -273,10 +289,10 @@ class TestDeltaFlatStoreInferredRouting:
              patch.object(store, "_rebuild_props_table", side_effect=wait_for_peers):
             store.rebuild_adjacency("MyDomain_V1")
 
-        assert len(calls) == 5
+        assert len(calls) == 8
 
     def test_parallel_rebuild_propagates_companion_failure(self):
-        store = DeltaFlatStore(MagicMock(), domain=_domain())
+        store = MaterializedStore(MagicMock(), domain=_domain())
 
         with patch.object(
             store, "_rebuild_props_table", side_effect=RuntimeError("props failed")
@@ -290,7 +306,7 @@ class TestDeltaFlatStoreInferredRouting:
 
     def test_try_optimize_calls_optimize_table(self):
         client = MagicMock()
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
         fqn = "cat.sch.some_table"
 
         with patch(
@@ -301,13 +317,13 @@ class TestDeltaFlatStoreInferredRouting:
         mock_opt.assert_called_once_with(client, fqn)
 
     def test_try_optimize_logs_kind_on_failure_and_does_not_raise(self):
-        store = DeltaFlatStore(MagicMock(), domain=_domain())
+        store = MaterializedStore(MagicMock(), domain=_domain())
 
         with patch(
             "back.core.graphdb.delta.materialize.optimize_table",
             side_effect=RuntimeError("boom"),
         ), patch(
-            "back.core.graphdb.delta.DeltaFlatStore.logger.warning"
+            "back.core.graphdb.delta.MaterializedStore.logger.warning"
         ) as mock_warn:
             store._try_optimize("cat.sch.tbl", "entity-search table")
 
@@ -330,7 +346,7 @@ class TestDeltaFlatStoreInferredRouting:
         self, method, kind
     ):
         client = MagicMock()
-        store = DeltaFlatStore(client, domain=_domain())
+        store = MaterializedStore(client, domain=_domain())
         recorded: list[str] = []
 
         def _capture(fqn, k):
@@ -357,7 +373,7 @@ class TestDeltaSingleStatementExpansion:
 
     @staticmethod
     def _store(rows=None):
-        store = DeltaFlatStore(MagicMock())
+        store = MaterializedStore(MagicMock())
         store.execute_query = MagicMock(return_value=rows or [])
         store.table_exists = MagicMock(return_value=False)
         return store
@@ -457,24 +473,24 @@ class TestDeltaSingleStatementExpansion:
         assert result["capped"] is True
 
     def test_when_adj_ready_expansion_uses_adj_tables_for_hops(self):
-        store = DeltaFlatStore(MagicMock(), domain=_domain())
+        store = MaterializedStore(MagicMock(), domain=_domain())
         store.execute_query = MagicMock(return_value=[])
         store.table_exists = MagicMock(return_value=True)
 
         store.expand_and_fetch_subgraph(
-            "cat.sch.triplestore_mydomain_V1_data", ["http://ex/a"], 2, 50, 100
+            "cat.sch.triplestore_mydomain_V1_graph", ["http://ex/a"], 2, 50, 100
         )
 
         sql = store.execute_query.call_args.args[0]
         assert "FROM cat.sch.triplestore_mydomain_V1_adj_out t" in sql
         assert "FROM cat.sch.triplestore_mydomain_V1_adj_in t" in sql
         assert "FROM cat.sch.triplestore_mydomain_V1_props triples" in sql
-        assert "FROM cat.sch.triplestore_mydomain_V1_data triples" not in sql
+        assert "FROM cat.sch.triplestore_mydomain_V1_graph triples" not in sql
         assert "t.subject = frontier.entity" not in sql
         assert "t.object = frontier.entity" not in sql
 
     def test_when_props_is_missing_expansion_retries_with_spo(self):
-        store = DeltaFlatStore(MagicMock(), domain=_domain())
+        store = MaterializedStore(MagicMock(), domain=_domain())
         store.table_exists = MagicMock(return_value=True)
         store.execute_query = MagicMock(
             side_effect=[
@@ -487,7 +503,7 @@ class TestDeltaSingleStatementExpansion:
         )
 
         store.expand_and_fetch_subgraph(
-            "cat.sch.triplestore_mydomain_V1_data", ["http://ex/a"], 1, 50, 100
+            "cat.sch.triplestore_mydomain_V1_graph", ["http://ex/a"], 1, 50, 100
         )
 
         assert store.execute_query.call_count == 2
@@ -495,10 +511,10 @@ class TestDeltaSingleStatementExpansion:
             call.args[0] for call in store.execute_query.call_args_list
         ]
         assert "FROM cat.sch.triplestore_mydomain_V1_props triples" in first_sql
-        assert "FROM cat.sch.triplestore_mydomain_V1_data triples" in fallback_sql
+        assert "FROM cat.sch.triplestore_mydomain_V1_graph triples" in fallback_sql
 
     def test_when_props_is_known_missing_expansion_skips_props_sql(self):
-        store = DeltaFlatStore(MagicMock(), domain=_domain())
+        store = MaterializedStore(MagicMock(), domain=_domain())
         store.table_exists = MagicMock(return_value=True)
         store.execute_query = MagicMock(
             side_effect=[
@@ -513,7 +529,7 @@ class TestDeltaSingleStatementExpansion:
 
         for _ in range(2):
             store.expand_and_fetch_subgraph(
-                "cat.sch.triplestore_mydomain_V1_data",
+                "cat.sch.triplestore_mydomain_V1_graph",
                 ["http://ex/a"],
                 1,
                 50,
@@ -527,12 +543,12 @@ class TestDeltaSingleStatementExpansion:
             not in second_expand_sql
         )
         assert (
-            "FROM cat.sch.triplestore_mydomain_V1_data triples"
+            "FROM cat.sch.triplestore_mydomain_V1_graph triples"
             in second_expand_sql
         )
 
     def test_unrelated_props_query_failure_propagates(self):
-        store = DeltaFlatStore(MagicMock(), domain=_domain())
+        store = MaterializedStore(MagicMock(), domain=_domain())
         store.table_exists = MagicMock(return_value=True)
         store.execute_query = MagicMock(side_effect=RuntimeError("permission denied"))
 
@@ -546,9 +562,7 @@ class TestDeltaSingleStatementExpansion:
             )
 
 
-class _InlineSql:
-    uses_inline_statements = True
-
+class _Client:
     def __init__(self):
         self.statements = []
 
@@ -556,22 +570,14 @@ class _InlineSql:
         self.statements.append(sql)
         return True
 
-
-class _AppsClient:
-    def __init__(self):
-        self.sql = _InlineSql()
-
-    def execute_statement(self, sql):
-        return self.sql.execute_statement(sql)
-
     def get_sql_connection_params(self):
-        raise AssertionError("Apps inserts must not open a Thrift session")
+        raise AssertionError("inserts must reuse the client's connections")
 
 
-class TestDeltaFlatStoreAppsInsert:
-    def test_insert_uses_statement_execution_not_thrift(self):
-        client = _AppsClient()
-        store = DeltaFlatStore(client)
+class TestDeltaMaterializedStoreInsert:
+    def test_insert_runs_on_the_client_connections(self):
+        client = _Client()
+        store = MaterializedStore(client)
         triples = [
             {
                 "subject": "http://ex/s",
@@ -581,5 +587,4 @@ class TestDeltaFlatStoreAppsInsert:
         ]
         count = store._execute_insert_triples("cat.sch.g_inferred", triples, 2000, None)
         assert count == 1
-        assert client.sql.statements
-        assert "INSERT INTO cat.sch.g_inferred" in client.sql.statements[0]
+        assert "INSERT INTO cat.sch.g_inferred" in client.statements[0]

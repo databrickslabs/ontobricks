@@ -173,11 +173,17 @@ async function buildGraph(results, columns) {
                 // Only create an entity node if the object appears as a subject in the data
                 const objectHasTriples = allSubjects.has(object);
                 
-                if (!isLiteralPredicate && objectHasTriples) {
+                // A virtual entity (mapped in another context) has no triples here, yet
+                // relationships to it must stay visible: give it a typed stub node.
+                const virtualTarget = isObjectUri ? virtualEntityForIri(object) : null;
+                
+                if (!isLiteralPredicate && (objectHasTriples || virtualTarget)) {
                     entities.set(object, {
                         id: object,
                         label: null,
-                        type: null,
+                        type: virtualTarget ? virtualTarget.name : null,
+                        typeUri: virtualTarget ? virtualTarget.uri : undefined,
+                        virtual: !!virtualTarget,
                         instanceId: isObjectUri ? extractInstanceId(object) : object,
                         hasRealLabel: false,
                         attributes: {}
@@ -290,8 +296,9 @@ async function buildGraph(results, columns) {
         // try to find another entity with the same ID but different class (e.g., .../Manager/M001)
         // and copy attributes from it. This handles subclass relationships (Manager extends Person).
         entities.forEach((entity, uri) => {
-            // Skip entities that already have attributes
-            if (entity.hasRealLabel || Object.keys(entity.attributes).length > 0) {
+            // Skip entities that already have attributes, and virtual stubs: a same-id entity
+            // of another class must not lend them its attributes.
+            if (entity.virtual || entity.hasRealLabel || Object.keys(entity.attributes).length > 0) {
                 return;
             }
             
@@ -769,6 +776,14 @@ async function buildGraph(results, columns) {
         
         // Also store the full type URI for filtering
         entity.typeUri = entity.typeUri || null;
+
+        // A virtual entity carries a type and a label under its source IRI, so its
+        // node has triples and is not a stub: flag it anyway (owning context, Retrieve).
+        const virtualOwner = virtualEntityForIri(entity.id);
+        if (virtualOwner) {
+            entity.virtual = true;
+            entity.typeUri = entity.typeUri || virtualOwner.uri;
+        }
         
         // Set default label from URI if not set
         if (!entity.label) {
@@ -871,7 +886,10 @@ async function buildGraph(results, columns) {
     
     // Filter entities:
     // - If entity types selected: keep entities of those types OR involved in selected relationships
+    // - When the subgraph has edges, drop subjects with no remaining link
+    //   (capped hop-2 payloads otherwise paint unlinked Interaction nodes)
     // - Always filter out empty/invalid entities
+    const hasEdges = filteredRelationships.length > 0;
     const filteredEntities = Array.from(entities.values()).filter(entity => {
         // If Visual Search filters are active with entity types, apply type filter
         if (hasSearchFilters && selectedEntityTypes.length > 0) {
@@ -883,6 +901,13 @@ async function buildGraph(results, columns) {
                 return false;
             }
         }
+
+        if (relationshipEntityIds.has(entity.id)) return true;
+
+        if (hasEdges) {
+            console.log('Filtering out unlinked entity:', entity.id);
+            return false;
+        }
         
         // Keep if it has a real label
         if (entity.hasRealLabel && entity.label) return true;
@@ -892,9 +917,6 @@ async function buildGraph(results, columns) {
             k.toLowerCase() !== 'type' && k.toLowerCase() !== 'label'
         ).length;
         if (attrCount > 0) return true;
-        
-        // Keep if it's involved in relationships
-        if (relationshipEntityIds.has(entity.id)) return true;
         
         // Keep if it has a type (it's a real instance)
         if (entity.type) return true;
@@ -967,6 +989,12 @@ async function buildGraph(results, columns) {
     renderD3Graph(true);  // Hide while rendering since loading message is shown
 }
 
+
+/** The virtual (reference) entity whose instance IRIs *iri* belongs to, or null. */
+function virtualEntityForIri(iri) {
+    if (!iri || typeof virtualEntityPrefixes === 'undefined') return null;
+    return virtualEntityPrefixes.find(v => iri.startsWith(v.prefix)) || null;
+}
 
 function extractEntityLabel(uri) {
     if (!uri) return '';

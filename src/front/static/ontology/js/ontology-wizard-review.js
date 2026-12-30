@@ -264,6 +264,35 @@
             );
         }).join('');
 
+        // Review-step attribute selector (issue #173 c): per-entity source
+        // columns the user can drop before any LLM call. Only rendered for
+        // column-grounded candidates; unchecked columns are sent to the
+        // server as excluded_source_columns and never reach the model.
+        const sourceColumns = candidate.source_columns || [];
+        const excludedCols = candidate.excluded_source_columns || [];
+        const sourceColumnRows = sourceColumns.map(function (c) {
+            const colName = c.column || '';
+            const isExcluded = excludedCols.indexOf(colName) !== -1;
+            return (
+                '<div class="wizard-source-column-row form-check">' +
+                '<input type="checkbox" class="form-check-input wizard-source-column-toggle" ' +
+                'data-entity-id="' + id + '" data-column="' + escAttr(colName) + '" ' +
+                (isExcluded ? '' : 'checked') + ' aria-label="Map ' + escAttr(colName) + '">' +
+                '<label class="form-check-label small">' + escHtml(colName) +
+                (c.type ? ' <span class="text-muted">(' + escHtml(c.type) + ')</span>' : '') +
+                '</label></div>'
+            );
+        }).join('');
+        const activeCount = sourceColumns.length - excludedCols.length;
+        const sourceColumnsBlock = sourceColumns.length ? (
+            '<details class="wizard-source-columns-details mt-1">' +
+            '<summary class="small text-muted">Source columns (' + activeCount +
+            '/' + sourceColumns.length + ' mapped)</summary>' +
+            '<div class="wizard-source-columns-list mt-1" data-entity-id="' + id + '">' +
+            sourceColumnRows +
+            '</div></details>'
+        ) : '';
+
         return (
             '<div class="wizard-entity-row wizard-candidate-row' +
             (included ? '' : ' wizard-candidate-excluded') + '" data-entity-id="' + id + '">' +
@@ -293,6 +322,7 @@
             '<i class="bi bi-plus-lg me-1"></i>Add evidence</button>' +
             '</div>' +
             '</details>' +
+            sourceColumnsBlock +
             '<span class="badge text-bg-light border mt-1">' + escHtml(candidate.origin || 'detected') + '</span>' +
             '</div>' +
             '<button type="button" class="btn btn-sm btn-outline-danger wizard-candidate-remove" ' +
@@ -461,6 +491,12 @@
         ) {
             const list = target.closest('.wizard-evidence-list');
             if (list) commitEvidence(list.dataset.entityId, list);
+            return;
+        }
+
+        if (target.classList.contains('wizard-source-column-toggle')) {
+            const list = target.closest('.wizard-source-columns-list');
+            if (list) commitSourceColumns(list.dataset.entityId, list);
         }
     }
 
@@ -521,6 +557,22 @@
             return { source: source ? source.value : '', excerpt: excerpt ? excerpt.value : '' };
         });
         postDraftUpdate({ op: 'update', entity_id: entityId, updates: { evidence: evidence } });
+    }
+
+    /** Review-step attribute selector (issue #173 c): persist the unchecked
+     * source columns as excluded_source_columns so they are dropped before
+     * any attribute LLM call. Ground truth (source_columns) stays intact. */
+    function commitSourceColumns(entityId, listEl) {
+        const boxes = listEl.querySelectorAll('.wizard-source-column-toggle');
+        const excluded = [];
+        Array.from(boxes).forEach(function (box) {
+            if (!box.checked) excluded.push(box.dataset.column);
+        });
+        postDraftUpdate({
+            op: 'update',
+            entity_id: entityId,
+            updates: { excluded_source_columns: excluded },
+        });
     }
 
     function onContinueClicked() {

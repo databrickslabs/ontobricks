@@ -7,11 +7,11 @@ This is the **workflow** guide. Deep dives live next to it:
 | Need | Document |
 |------|----------|
 | Dependencies, full test campaign, permissions / SDK | [development.md](development.md) |
-| Code map, layering, logging, error hierarchy | [development.md — Code map](development.md#code-map) |
+| Code map, layering, logging, error hierarchy | [code_organization.md](code_organization.md) |
 | Long-form coding rules and Fowler catalog | [src/.coding_rules.md](../src/.coding_rules.md) |
-| Reviewer pass (numbered gates) | [PR_REVIEW_CHECKLIST.md](../.github/PR_REVIEW_CHECKLIST.md) |
-| Deploy / Databricks Apps | [deployment.md](deployment.md), [Deployment checklist](deployment.md#deployment-checklist) |
-| First-run operator setup | [getting-started.md](getting-started.md) |
+| Reviewer pass (numbered gates) | [PR_REVIEW_CHECKLIST.md](PR_REVIEW_CHECKLIST.md) |
+| Deploy / [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/) | [deployment.md](deployment.md), [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md) |
+| First-run operator setup | [get-started.md](get-started.md) |
 | Changelog format | [changelogs/README.md](../changelogs/README.md) |
 
 GitHub also looks at the repo-root [CONTRIBUTING.md](../CONTRIBUTING.md), which points here.
@@ -97,7 +97,7 @@ cd ontobricks
 git remote add upstream https://github.com/databrickslabs/ontobricks.git
 ```
 
-Do not commit on `main`. One concern per branch; delete the branch after merge.
+Do not commit on `master` or on a version branch directly. One concern per branch; delete the branch after merge.
 
 ---
 
@@ -111,7 +111,7 @@ uv sync --frozen --extra lakebase
 make install
 ```
 
-Always pass **`--frozen`**. A bare `uv run` / `uv sync` re-resolves against the internal PyPI proxy, rewrites `uv.lock` artifact URLs, and **breaks the next Databricks Apps deploy**. After any `uv` command, `git status` must show `uv.lock` clean unless you intentionally re-locked. See [development.md](development.md) and `.cursor/09-package-management.mdc`.
+Always pass **`--frozen`**. A bare `uv run` / `uv sync` re-resolves against the internal PyPI proxy, rewrites `uv.lock` artifact URLs, and **breaks the next [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/) deploy**. After any `uv` command, `git status` must show `uv.lock` clean unless you intentionally re-locked. See [development.md](development.md) and `.cursor/09-package-management.mdc`.
 
 ### Environment
 
@@ -121,7 +121,7 @@ cp .env.example .env
 
 If the workspace blocks PAT generation, leave `DATABRICKS_TOKEN` empty and use CLI auth (`databricks auth login`). The app reads `~/.databrickscfg`; set `DATABRICKS_CONFIG_PROFILE` for a non-default profile.
 
-Operator-facing Databricks, Lakebase, warehouse, and volume setup is in [getting-started.md](getting-started.md).
+Operator-facing Databricks, [Lakebase](https://docs.databricks.com/aws/en/oltp/), warehouse, and volume setup is in [get-started.md](get-started.md).
 
 ### Run locally
 
@@ -140,7 +140,7 @@ Entry point: `run.py` → `create_app` in `src/shared/fastapi/main.py`.
 
 ## 5. Day-to-day loop
 
-1. Branch from up-to-date `main` (`feat/…`, `fix/…`, …).
+1. Pick the target version branch first (§13), then branch from its up-to-date tip (`feat/…`, `fix/…`, …).
 2. Implement in the right layer (routes → domain → core).
 3. Add or update tests next to the behaviour.
 4. Run the **routine suite**: `uv run --frozen pytest -q -m "not scenario"`.
@@ -178,7 +178,7 @@ src/
 | LLM agent | `src/agents/<name>/` + SPEC + eval dataset |
 | Shared pure helper | `back/core/helpers/` |
 
-`service.py` files are legacy. Prefer routes → domain class. New subpackages: follow the checklist in [development.md — Code map](development.md#code-map) (and the `adding-subpackage` skill).
+`service.py` files are legacy. Prefer routes → domain class. New subpackages: follow the checklist in [code_organization.md](code_organization.md) §11.3 (and the `adding-subpackage` skill).
 
 ---
 
@@ -218,7 +218,7 @@ Details: `.cursor/11-frontend-design.mdc`.
 
 - No inline CSS or JavaScript in templates. Assets under `src/front/static/<area>/{js,css}/`.
 - HTML routes return `TemplateResponse` only — no business logic, no JSON.
-- Design tokens: `--db-*` in `main.css` for the app shell; `--ovz-*` only inside OntoViz. Do not hard-code colours that have a token.
+- Design tokens: `--db-*` in `main.css` for the app shell. Do not hard-code colours that have a token.
 - Never `alert()` / `confirm()` / `prompt()`. Use `showConfirmDialog` / `showDeleteConfirm` / `showNotification` in `front/static/global/js/utils.js`.
 - Cache busting: `?v={{ asset_version }}` on `<script>` and `<link>`. CSRF: state-changing requests send `X-CSRF-Token`; tests set `CSRF_DISABLED=1`.
 
@@ -269,7 +269,7 @@ Mutating live e2e: `ONTOBRICKS_LIVE_ALLOW_MUTATING=1` — the int workspace is s
 
 ## 10. AI / agent features
 
-Any change under `src/agents/**`, a new MLflow-traced LLM call, or an MCP tool wrapping an agent follows `.cursor/12-ai-feature-lifecycle.mdc`.
+Any change under `src/agents/**`, a new [MLflow](https://docs.databricks.com/aws/en/mlflow/)-traced LLM call, or an MCP tool wrapping an agent follows `.cursor/12-ai-feature-lifecycle.mdc`.
 
 **Required in the PR**
 
@@ -277,7 +277,7 @@ Any change under `src/agents/**`, a new MLflow-traced LLM call, or an MCP tool w
 2. Linked **MLflow eval run URI** in the PR body.
 3. Passing eval (judge ≥ baseline + delta) **or** an explicit reviewer waiver.
 
-SPEC.md and PLAN.md live under gitignored `.planning/` (local author drafts). No new agent without a local SPEC and a committed eval dataset. No prompt/tool tweak without an eval delta. Trace every Foundation Model API path (`@trace_agent` / `@trace_llm` / `@trace_tool` in `src/agents/tracing.py`). Judge model must not be the same endpoint as the agent.
+SPEC.md and PLAN.md live under gitignored `.planning/` (local author drafts). No new agent without a local SPEC and a committed eval dataset. No prompt/tool tweak without an eval delta. Trace every [Foundation Model API](https://docs.databricks.com/aws/en/machine-learning/foundation-model-apis/) path (`@trace_agent` / `@trace_llm` / `@trace_tool` in `src/agents/tracing.py`). Judge model must not be the same endpoint as the agent.
 
 ---
 
@@ -358,26 +358,37 @@ docs: add contributor guide under docs/
 <type>/<scope>-<short-description>
 ```
 
-Lowercase, hyphens, no spaces. Short-lived. Special: `release/<version>`, `hotfix/<description>`.
+Lowercase, hyphens, no spaces. Short-lived. Special: `hotfix/<description>`.
+
+### Target branches
+
+Every PR targets a **version branch** named with the bare version (`x.yy.zz`, no prefix, e.g. `0.10.0`), never `master`. The reference is the version on `master` in `pyproject.toml`, written `x.yy.zz`:
+
+| Change | PR target | Example (`master` at `0.12.4`) |
+|--------|-----------|--------------------------------|
+| Fix | next patch branch `x.yy.(zz+1)` | `0.12.5` |
+| New feature | next minor branch `x.(yy+1).0` | `0.13.0` |
+
+Your working branch (`feat/…`, `fix/…`) is cut from the target version branch, and the PR's base is that same version branch.
 
 | Intent | Branch |
 |--------|--------|
 | SHACL on import | `feat/ontology-shacl-validation` |
 | R2RML nested props | `fix/mapping-r2rml-nested-props` |
 | This guide | `docs/contributor-guide` |
-| v0.8.1 prep | `release/0.8.1` |
+| Version branch for 0.8.1 | `0.8.1` |
 
 ---
 
 ## 14. Pull requests
 
-Template: [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md). Reviewer list: [PR_REVIEW_CHECKLIST.md](../.github/PR_REVIEW_CHECKLIST.md). CODEOWNERS: `@databrickslabs/ontobricks-maintain`.
+Template: [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md). Reviewer list: [PR_REVIEW_CHECKLIST.md](PR_REVIEW_CHECKLIST.md). CODEOWNERS: `@databrickslabs/ontobricks-maintain`.
 
 ### Before you open
 
 ```bash
 git fetch upstream
-git rebase upstream/main
+git rebase upstream/<target-version-branch>   # e.g. upstream/0.13.0
 uv run --frozen pytest -q -m "not scenario"
 ```
 
@@ -385,20 +396,21 @@ Confirm `uv.lock` is untouched.
 
 ### PR bar
 
+- **Base branch**: the target version branch from §13 (fix → `x.yy.(zz+1)`, feature → `x.(yy+1).0`). Do not open PRs against `master`.
 - **Title**: Conventional Commit (`feat(ontology): add OWL import from URL`).
 - **Body**: what / why / how to test; screenshots for UI; local plan path (`.planning/<slug>/PLAN.md`, gitignored) when used.
 - **Size**: one concern. Split large features.
 - **Author checklist** (from the template): tests for behaviour changes, changelog, agents SPEC/eval if applicable, no `gsd-*` references.
 - **Reviews**: at least one approval; address comments. Reviewers cite checklist numbers (`#3: missing OntoBricksError subclass`).
 
-After merge: delete the branch; pull `main`.
+After merge: delete the branch; pull the target version branch.
 
 ---
 
 ## 15. Documentation
 
-- User-facing behaviour → [user-guide.md](user-guide.md) ([feature inventory](user-guide.md#feature-inventory)), examples.
-- Structure / APIs → [architecture.md](architecture.md), [api.md](api.md), [development.md — Code map](development.md#code-map).
+- User-facing behaviour → [user-guide.md](user-guide.md), [features.md](features.md), examples.
+- Structure / APIs → [architecture.md](architecture.md), [api.md](api.md), [code_organization.md](code_organization.md).
 - New or dropped Python deps / CDN libs → table in [development.md](development.md).
 - Public Python symbols added/removed/renamed → Sphinx under `docs/sphinx/` (gitignored sources; build with `scripts/build_docs.sh`). New subpackages need a matching `.rst` and toctree entry.
 - Docstrings: Google or NumPy style, **English**.
@@ -413,12 +425,13 @@ Help Center in the app serves the `/docs` markdown set. Keep this file accurate;
 
 Typical release flow:
 
-1. `release/<version>` from up-to-date `main`.
+1. Work on the version branch `<version>` (e.g. `0.13.0`, see §13), cut from up-to-date `master`.
 2. Bump `pyproject.toml`.
 3. Release notes from `changelogs/vX.X.X/` using `releases/ReleaseNotes_V0.2.0.md` as template → `releases/ReleaseNotes_Vx.x.x.md`.
-4. Tag `vX.X.X`, GitHub Release, then deploy (`make deploy` / DAB — [deployment.md](deployment.md)).
+4. Pre-tag verification for **Ontology → Evolve** (when `src/back/objects/ontology/evolution/` or `src/agents/agent_ontology_evolution/` changed since the last tag): run the live gold check against a Lakebase + Delta workspace (`uv run --frozen python tests/eval/evolution_live.py --tier S --variant base --target orders_by_supplier --checks customers_in_nation orders_by_customer` and `--target orders_by_part`, both must exit `0` with `decision: PASS`), and re-run `tests/eval/run_agent_ontology_evolution.py --live --split holdout --repeats 3` if prompts or tools changed.
+5. Tag `vX.X.X`, GitHub Release, then deploy (`make deploy` / DAB — [deployment.md](deployment.md)).
 
-Operators on 0.8.x → 0.9: [update_to_0.9.0.md](../update_to_0.9.0.md). Patch notes: [Release notes V0.9.1](../releases/ReleaseNotes_V0.9.1.md).
+Operators on 0.9.x → 0.10: [update_to_0.10.0.md](../update_to_0.10.0.md).
 
 ---
 
@@ -448,6 +461,6 @@ Contributions are licensed under the project [Databricks License](../LICENSE.txt
 
 - Bugs and features: GitHub Issues (search first).
 - Design / “how should this work”: GitHub Discussions if enabled, otherwise an issue.
-- In-repo architecture questions: [development.md — Code map](development.md#code-map) and [architecture.md](architecture.md).
+- In-repo architecture questions: [code_organization.md](code_organization.md) and [architecture.md](architecture.md).
 
 Thank you for contributing to OntoBricks.

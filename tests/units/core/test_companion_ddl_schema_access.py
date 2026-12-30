@@ -56,7 +56,8 @@ class TestEnsureSchemaWritable:
 def test_companion_is_not_created_when_schema_is_not_writable() -> None:
     cur = MagicMock()
     # pgcrypto digest() resolves, then the schema access check fails.
-    cur.fetchone.side_effect = [(1,), None]
+    # digest() resolves, the companion is absent, then the schema access check fails.
+    cur.fetchone.side_effect = [(1,), None, None]
 
     with pytest.raises(InfrastructureError):
         ensure_companion(cur, "graph_schema", "domain_v1__app")

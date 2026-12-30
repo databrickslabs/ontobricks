@@ -23,8 +23,18 @@ Submodules
   — ontology/mapping change audit mixin.
 - :mod:`back.objects.registry.store.lakebase.BuildRuns`
   — Knowledge Graph build-run trace mixin.
+- :mod:`back.objects.registry.store.lakebase.DetectRuns`
+  — community and pattern detection run history mixin.
+- :mod:`back.objects.registry.store.lakebase.Simulations`
+  — what-if simulation definitions and run trace mixin.
+- :mod:`back.objects.registry.store.lakebase.EvolutionRuns`
+  — Ontology Evolve run state and per-question results mixin.
+  Bases: :mod:`~.EvolutionAccept` (accept, review gate) and
+  :mod:`~.EvolutionSchema` (DDL, row mapping).
 - :mod:`back.objects.registry.store.lakebase.Catalog`
   — domain folders, versions, and permissions mixin.
+- :mod:`back.objects.registry.store.lakebase.VersionPublish`
+  — atomic exclusive publish (one PUBLISHED version per context) mixin.
 - :mod:`back.objects.registry.store.lakebase.Schedules`
   — scheduled tasks and history mixin.
 - :mod:`back.objects.registry.store.lakebase.Bootstrap`
@@ -48,11 +58,17 @@ from .BuildRuns import BuildRuns
 from .Catalog import Catalog
 from .ChangeEvents import ChangeEvents
 from .Collab import Collab
+from .DetectRuns import DetectRuns
 from .Documents import Documents
 from .EditLocks import EditLocks
+from .EvolutionAccept import EvolutionAccept
+from .EvolutionRuns import EvolutionRuns
+from .EvolutionSchema import EvolutionSchema
 from .GlobalConfig import GlobalConfig
 from .ReviewEvents import ReviewEvents
 from .Schedules import Schedules
+from .Simulations import Simulations
+from .VersionPublish import VersionPublish
 from .store import LakebaseRegistryStore
 
 __all__ = [
@@ -62,10 +78,16 @@ __all__ = [
     "Catalog",
     "ChangeEvents",
     "Collab",
+    "DetectRuns",
     "Documents",
     "EditLocks",
+    "EvolutionAccept",
+    "EvolutionRuns",
+    "EvolutionSchema",
     "GlobalConfig",
     "ReviewEvents",
     "Schedules",
+    "Simulations",
+    "VersionPublish",
     "LakebaseRegistryStore",
 ]

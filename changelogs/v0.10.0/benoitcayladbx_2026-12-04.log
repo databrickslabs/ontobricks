@@ -1,0 +1,466 @@
+## New contexts start with the Search cache off
+
+### Context
+The Search cache (adjacency, entity-search and property companions) was on by default
+for every new context, and stayed in `pending_refresh` until the first rebuild. It is
+now off by default for new contexts, so they read the live triple relation until the
+operator opts in from Context -> Configuration -> Backend. Existing contexts and
+imports are not changed: a stored context without the flag still resolves to on.
+
+### Changes
+1. src/back/objects/session/DomainSession.py
+   - `get_empty_domain()`: `graph_cache_enabled` is `False` and `graph_cache_state` is
+     `disabled` for new contexts. `normalize_graph_cache_enabled` keeps its `True`
+     fallback so legacy stored contexts keep the cache on. Turning the switch on
+     resolves the state to `pending_refresh` (Build or Refresh cache required).
+2. src/front/templates/partials/domain/_domain_information.html
+   - Search cache hint: off by default for new contexts (Virtual Graph note kept).
+3. tests/units/domain/test_domain_session.py
+   - New-context default is off/disabled; enabling it resolves to `pending_refresh`;
+     a legacy context without the flag stays on.
+4. docs/user-guide.md
+   - Backend table and feature list: Search cache is off by default for new contexts.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log (new)
+- src/back/objects/session/DomainSession.py
+- src/front/templates/partials/domain/_domain_information.html
+- tests/units/domain/test_domain_session.py
+- docs/user-guide.md
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13397 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Browser check not run.
+
+## Mapping Diagnostics: "nothing mapped" state instead of green zeros
+
+### Context
+On Graph -> Build with the mapping not ready (no entity or relationship mapped yet),
+the Diagnostics popup showed four zero KPI tiles, green zero badges and the lines
+"No entity mapping issues." / "No relationship mapping issues." / "No source table
+permission issues.". Read next to the red "Mapping: Not ready" badge, that looked
+like a clean result. The backend returns `summary.total == 0` with empty lists in
+that state and the popup had no case for it.
+
+### Changes
+1. src/front/templates/partials/mapping/_mapping_diagnostics_modal.html
+   - New `#diagNothingMapped` block: "Nothing is mapped yet", an Auto-Map button and an
+     Open Mapping link.
+2. src/front/static/mapping/js/mapping-diagnostics.js
+   - `_isNothingMapped(data)` / `_showNothingMapped()`: when no entity, relationship or
+     source table was checked, show the new block instead of the KPI tiles and the
+     per-section "No ... issues" lines. The Auto-Map button is hidden for users who
+     cannot edit. It closes the popup first and opens the Auto-Map dialog once the
+     popup is fully hidden, so the two modals never stack.
+3. tests/units/front/test_mapping_diagnostics_modal.py
+   - Contract tests for the empty state and the hand-over to the Auto-Map dialog.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/front/templates/partials/mapping/_mapping_diagnostics_modal.html
+- src/front/static/mapping/js/mapping-diagnostics.js
+- tests/units/front/test_mapping_diagnostics_modal.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13399 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Headless Chromium on a live session with an empty mapping: empty state shown, KPI tiles
+  and results hidden, hand-over opens the Auto-Map dialog with a single backdrop.
+
+## One-click Auto-Map from the Build page
+
+### Context
+On Graph / Build, clicking Auto-Map (or the inline "Auto-Map" link, or the button of the
+Diagnostics empty state) only opened the Batch Auto-Map dialog, which still needed a
+second click on Start. It looked like nothing happened. The expected behaviour is one
+click: the run starts by itself and the trigger is disabled with a spinner until it ends.
+
+### Changes
+1. src/front/static/mapping/js/mapping-autoassign.js
+   - New `AutoAssignModule.runFromPage()`: loads the same inputs as the dialog (ontology,
+     mapping config, metadata quality), then submits the async task through `start()`.
+     No dialog. If a run is already going it opens the dialog to show its progress.
+   - New `_setPageTriggersBusy`, `_applyPageTriggerState`, `syncPageTriggers` and
+     `_finishPageRun`: every `[data-automap-run]` trigger is disabled with a spinner
+     while the run is submitted and running, then restored; Build readiness is reloaded
+     when the run ends (completed, failed, cancelled or polling error).
+   - `start()` now returns `true` when a task was submitted and `false` otherwise.
+2. src/front/static/query/js/query-databricks-build.js
+   - Auto-Map button and inline alert link call `runFromPage()` and carry
+     `data-automap-run`; the busy state is re-applied after the readiness card re-renders.
+3. src/front/templates/partials/dtwin/_query_sync.html
+   - Same change for the non-Lakehouse Build view.
+4. src/front/static/mapping/js/mapping-diagnostics.js
+   - The "Nothing is mapped yet" Auto-Map button now runs `runFromPage()` after the
+     popup is closed.
+5. tests/units/front/test_build_automap_one_click.py (new), test_build_automap_cta.py,
+   test_mapping_automap_modal.py, test_mapping_diagnostics_modal.py
+   - Contract tests for the one-click flow and the updated triggers.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/front/static/mapping/js/mapping-autoassign.js
+- src/front/static/mapping/js/mapping-diagnostics.js
+- src/front/static/query/js/query-databricks-build.js
+- src/front/templates/partials/dtwin/_query_sync.html
+- tests/units/front/test_build_automap_one_click.py
+- tests/units/front/test_build_automap_cta.py
+- tests/units/front/test_mapping_automap_modal.py
+- tests/units/front/test_mapping_diagnostics_modal.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13405 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Headless Chromium on a live session (start/task endpoints stubbed): one click on Build
+  Auto-Map -> no dialog, button and inline link disabled with spinner during submit and
+  run, restored at completion, readiness reloaded, no page errors.
+
+## Explorer and Build read "Graph not built" when the search cache is off
+
+### Context
+With the search cache disabled on a Lakehouse (Virtual Graph, no copy) context, Graph
+Explorer showed "Knowledge Graph not ready" and Build reported the triples as missing,
+although the graph returned data (Explorer preview and expansion worked). The status
+probe counted rows only from the props companion, and the entity-search fallback also
+needs a companion. Both are absent with the cache off, so the status came back
+`count_kind=empty` and `has_data=false`.
+
+### Changes
+1. src/back/core/graphdb/delta/ReadStore.py
+   - `get_status`: when no companion is available, fall back to a bounded
+     `SELECT 1 ... LIMIT 1` on the probe, then on the live relation. Reports
+     `count_kind=exists_only` (no count is invented). Never a `COUNT(*)` on the view.
+   - `_companion_has_rows` renamed to `_has_rows` (generic LIMIT 1 probe).
+2. src/back/objects/digitaltwin/cache/TwinStoreCache.py
+   - `fetch_graph_triplestore_status`: `has_data` also accepts the status `has_data`
+     flag, so an `exists_only` graph is no longer reported as empty.
+3. tests/units/graphdb/delta/test_delta_status_probe.py
+   - Cache-off status: populated graph -> `exists_only`/`has_data=True`; empty -> `empty`.
+4. tests/units/dtwin/test_graph_status_probe_failure.py
+   - Cache-off rows without a count still read as built.
+
+### Trade-off
+With the cache off, each status refresh runs one `LIMIT 1` on the mapping view (source
+SQL), and the UI shows "Triples: count not available" instead of an exact number.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/back/core/graphdb/delta/ReadStore.py
+- src/back/objects/digitaltwin/cache/TwinStoreCache.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+- tests/units/dtwin/test_graph_status_probe_failure.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13408 passed, 335 skipped, 8 deselected, 2 xfailed.
+- Live check (cache off): `/dtwin/sync/status?refresh=true` -> `has_data: true`; headless
+  Chromium: Graph Explorer shows "Graph ready · Lakehouse" with the search panel, no gate.
+
+## Entity detail header shows the full IRI
+
+### Context
+In Graph Explorer, the entity detail header showed the IRI cut in the middle
+(`https://ontology.databric...e/Customer/CUST0000102`): `truncateUri` kept the first 25 and
+last 22 characters, which hid the namespace and made IRIs hard to read or copy. The header
+`<small>` already wraps (`word-break: break-all`), so the full IRI fits without truncation.
+The same report ("Anna Martin" returning one customer) is not a bug: the example data
+generator makes every customer name unique, so one match is the expected result.
+
+### Changes
+1. src/front/static/query/js/query-entity-details.js
+   - Header renders `escapeHtml(entity.id)` instead of `truncateUri(entity.id)`.
+   - Removed the now-unused `truncateUri` helper.
+2. src/front/static/query/js/query-sigmagraph.js
+   - Explorer node-details header renders the full IRI; removed the `truncUri` shim.
+3. tests/units/front/test_entity_detail_full_iri.py
+   - Contract tests: no `truncateUri`, full IRI in both headers, header keeps wrapping.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/front/static/query/js/query-entity-details.js
+- src/front/static/query/js/query-sigmagraph.js
+- tests/units/front/test_entity_detail_full_iri.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13411 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Virtual import: a converted local class takes the source class IRI
+
+### Context
+Importing an entity in Virtual mode when a same-named local class exists converted that class
+into a reference class but left its IRI untouched (e.g. Finance `Customer` stayed
+`https://databricks-ontology.com/Cust360Auto#Customer` after linking to `masterontology`).
+The spec had kept the local IRI on purpose; it is now amended so both contexts name the class
+alike. Instance IRIs were already minted under the source base; the built graph only follows
+after a rebuild.
+
+### Changes
+1. src/back/objects/ontology/EntityImport.py
+   - `_link_classes` returns `(linked, uri_renames)`; a converted class adopts the source IRI
+     through the new `_adopt_source_uri` (kept when the source IRI is not absolute, equal, or
+     already owned by another local class).
+   - New `_replace_uris` / `_apply_uri_renames`: every whole-value reference to the old IRI is
+     rewritten in the ontology (constraints, SHACL shapes, cohort and other rules, ...), the
+     mappings (`ontology_class`, `source_class`, `target_class`) and the design layout.
+     `importedFrom` is never rewritten.
+   - `import_entities` returns `uri_renames` and records it in the `entities_imported` change.
+2. src/front/static/ontology/js/ontology-entity-import.js
+   - Info notification when classes took the source IRI, asking to rebuild the graph.
+3. tests/units/ontology/test_entity_import.py
+   - New `TestLinkReplacesClassUri` (IRI adopted, references rewritten, provenance kept,
+     collision guard, idempotent re-import, Unlink keeps the source IRI, change-log meta);
+     updated the existing link snapshot test.
+4. tests/units/ontology/test_virtual_entity_ontology_checks.py
+   - Four edit/delete/catalog guard tests now address the converted class by the source IRI.
+5. tests/units/front/test_entity_import_ui.py
+   - Contract: the import reports replaced IRIs.
+6. docs/user-guide.md, docs/advanced_features.md, docs/architecture.md,
+   docs/superpowers/specs/2026-11-30-entity-import-link-to-source-design.md
+   - Document the new behavior and `uri_renames`.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/advanced_features.md
+- docs/architecture.md
+- docs/superpowers/specs/2026-11-30-entity-import-link-to-source-design.md
+- docs/user-guide.md
+- src/back/objects/ontology/EntityImport.py
+- src/front/static/ontology/js/ontology-entity-import.js
+- tests/units/front/test_entity_import_ui.py
+- tests/units/ontology/test_entity_import.py
+- tests/units/ontology/test_virtual_entity_ontology_checks.py
+
+### Notes
+- Existing contexts converted before this change keep their old IRI; importing the entity again
+  in Virtual mode applies the new behavior. No automatic migration.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13419 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+---
+
+## Align context IRIs on the Base URI (clone fix + Studio repair action)
+
+### Context
+Studio showed wrong IRIs in cloned contexts: the Finance context (cloned from cust360auto)
+kept `https://ontobricks.com/ontology#Payment` instead of `https://ontology.databricks.com/Finance#Payment`.
+Cloning only rewrote IRIs under the source Base URI prefix, and changing the Base URI in
+Configuration never rewrote stored IRIs.
+
+### Changes
+1. src/back/objects/ontology/IriAlignment.py (new)
+   - `plan()` computes `{old: new}` for the context's own classes/relationships minted in an
+     OntoBricks namespace (legacy defaults, previous base) and moves them to `{base}{LocalName}`.
+     External vocabularies, virtual/copied entities, imported-source namespaces and collisions are skipped.
+   - `align()` (session, with `dry_run`), `apply_renames()` (ontology + mappings + layout) and
+     `align_version_doc()` (clone).
+2. src/back/core/w3c/rdf_utils.py
+   - `replace_exact_uris` (moved from EntityImport, shared by import and alignment).
+3. src/back/objects/ontology/EntityImport.py
+   - Uses the shared helpers; behavior unchanged.
+4. src/back/objects/registry/DomainCloner.py
+   - Clone re-homes IRIs under the new Base URI; response gains `iris_aligned`.
+5. src/api/routers/internal/ontology.py, src/back/objects/ontology/Ontology.py,
+   src/back/objects/ontology/__init__.py
+   - `POST /ontology/align-iris` (`dry_run` supported) and `Ontology.align_iris`.
+6. src/front/templates/partials/ontology/_ontology_information.html,
+   src/front/static/ontology/js/ontology-information.js
+   - "Align IRIs on Base URI" button (General tab): preview, confirm, apply.
+7. tests: tests/units/ontology/test_iri_alignment.py, tests/units/api/test_align_iris_endpoint.py,
+   tests/units/front/test_align_iris_ui.py (new); tests/units/registry/test_domain_cloner.py (updated)
+8. docs/user-guide.md
+   - Documents the clone behavior and the repair action.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/user-guide.md
+- src/api/routers/internal/ontology.py
+- src/back/core/w3c/rdf_utils.py
+- src/back/objects/ontology/EntityImport.py
+- src/back/objects/ontology/IriAlignment.py
+- src/back/objects/ontology/Ontology.py
+- src/back/objects/ontology/__init__.py
+- src/back/objects/registry/DomainCloner.py
+- src/front/static/ontology/js/ontology-information.js
+- src/front/templates/partials/ontology/_ontology_information.html
+- tests/units/api/test_align_iris_endpoint.py
+- tests/units/front/test_align_iris_ui.py
+- tests/units/ontology/test_iri_alignment.py
+- tests/units/registry/test_domain_cloner.py
+
+### Notes
+- Virtual entities take back the IRI of their source class (`importedFrom.uri`) when aligning,
+  unless another class already owns it (follow-up: they were left on the cloned context's IRI).
+- After aligning, rebuild the graph so instance IRIs are regenerated.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13442 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+---
+
+## Virtual entities are minted in the source namespace at build time
+
+### Context
+After linking Customer and Contract from MasterOntology, Explorer still showed
+`https://ontology.databricks.com/Finance/Customer/CUST0000102` with no contract. The R2RML
+generator skips virtual (reference) classes, but the build-time config augmentation
+(`TwinMapping.augment_mappings_from_config`) re-created them from the stored (inactive) mapping under
+the local Base URI, so the node had the wrong IRI and none of the relationship edges, which are
+minted on the MasterOntology IRI.
+
+### Changes
+1. src/back/objects/digitaltwin/query/TwinMapping.py
+   - Entity augmentation: a virtual entity gets only `rdf:type` and `rdfs:label`, minted under
+     `importedFrom.instance_base + segment`; skipped when it has no query or an unusable snapshot.
+   - Relationship augmentation: endpoints on a virtual entity use the source namespace.
+2. src/back/core/w3c/r2rml/InstanceIdentity.py, src/back/core/w3c/r2rml/R2RMLGenerator.py
+   - `InstanceIdentity.reference_prefixes()` / `reference_prefix()` give the source instance prefix of
+     each virtual class; the generator uses them instead of its own snapshot helper.
+3. tests/units/dtwin/test_twin_mapping.py, tests/units/mapping/test_instance_identity.py
+   - `TestAugmentReferenceEntities` (5 tests) and `TestReferencePrefixes` (3 tests).
+4. docs/user-guide.md, docs/superpowers/specs/2026-11-30-entity-import-link-to-source-design.md
+   - The build now emits a type and a label for virtual entities (spec follow-up done).
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/superpowers/specs/2026-11-30-entity-import-link-to-source-design.md
+- docs/user-guide.md
+- src/back/core/w3c/r2rml/InstanceIdentity.py
+- src/back/core/w3c/r2rml/R2RMLGenerator.py
+- src/back/objects/digitaltwin/query/TwinMapping.py
+- tests/units/dtwin/test_twin_mapping.py
+- tests/units/mapping/test_instance_identity.py
+
+### Notes
+- Replayed on the Finance session: no `Finance/Customer` or `Finance/Contract` IRI is left in the
+  generated SQL; Customer and Contract are typed and labelled under `MasterOntology/...`.
+- Rebuild the graph to apply it. Attributes of a virtual entity stay in the source context.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13450 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+---
+
+## Explorer: typed virtual entities keep their owning context and the Retrieve button
+
+### Context
+Since the build emits a type and a label for a virtual entity, its node has triples in the graph and
+is no longer a stub. The Explorer only flagged stub nodes as virtual, so the Entity Info showed the
+loaded context (Finance) instead of the owning one (masterontology) and the Attributes section had
+no "Retrieve from <context>" button, although the IRI was right.
+
+### Changes
+1. src/front/static/query/js/query-d3graph.js
+   - Finalize pass: any entity whose IRI is under a virtual entity's source prefix is flagged
+     `virtual` and gets the class URI, whether or not it has triples.
+2. tests/units/front/test_graph_virtual_entity_nodes.py
+   - Contract test for the new flag.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/front/static/query/js/query-d3graph.js
+- tests/units/front/test_graph_virtual_entity_nodes.py
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13451 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+---
+
+## Virtual import links under the IRI the source class should have
+
+### Context
+Importing Agent from MasterOntology as Virtual into ContactCenter kept the IRI
+`https://databricks-ontology.com/ContactCenter#Agent`: MasterOntology's own Agent class still
+carried that clone leftover (Person has the same issue with a Cust360Auto IRI), and the import
+adopted the source IRI as is.
+
+### Changes
+1. src/back/objects/ontology/EntityImport.py
+   - `_source_iri_fixes()` plans the source's own stale IRIs with `IriAlignment.plan` and the link
+     uses the corrected IRI (`{source base}{LocalName}`) for both a converted local class and a new
+     virtual class; `importedFrom.uri` records it. Source IRIs in external namespaces are kept.
+2. tests/units/ontology/test_entity_import.py
+   - `TestLinkToSourceWithStaleSourceIri` (4 tests).
+3. docs/user-guide.md
+   - Virtual import mode mentions the corrected IRI.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/user-guide.md
+- src/back/objects/ontology/EntityImport.py
+- tests/units/ontology/test_entity_import.py
+
+### Notes
+- Replayed on the real MasterOntology: linking Agent into ContactCenter gives
+  `https://ontology.databricks.com/MasterOntology#Agent`.
+- Already-linked entities are fixed by importing them again in Virtual mode.
+- MasterOntology itself can be repaired with Align IRIs on Base URI (Ontology > General).
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13455 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Build says "Mapping not ready" although every mapping is green on a context with a virtual entity
+
+### Context
+ContactCenter linked Agent from MasterOntology (virtual). Agent kept its old local entity mapping
+(inactive), whose attribute mappings no longer cover every data property of the linked class.
+`Mapping.compute_mapping_gaps` counted those as "not assigned" attributes, so the Build readiness
+card showed "Not ready" while the Mapping graph was green (virtual entities are green).
+
+### Changes
+1. src/back/objects/mapping/Mapping.py
+   - `compute_mapping_gaps` no longer reports unmapped attributes for reference (virtual) classes,
+     even when a leftover local mapping exists.
+2. tests/units/mapping/test_virtual_entity_mapping_checks.py
+   - Removed the strict `xfail` on `test_leftover_local_mapping_does_not_report_attributes_of_a_virtual_entity`
+     (known gap, now fixed).
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- src/back/objects/mapping/Mapping.py
+- tests/units/mapping/test_virtual_entity_mapping_checks.py
+
+### Notes
+- Verified on the real ContactCenter session: `mapping_valid` goes from False
+  (`2 attribute(s) not assigned`: Agent First Name / Last Name) to True.
+
+### Tests
+- `uv run --frozen pytest -q -m "not scenario"` -> 13456 passed, 335 skipped, 8 deselected, 1 xfailed (size budget re-checked after trimming the change).
+
+## Context ecosystem: backend badge on each context
+
+### Context
+The Home "Context ecosystem" canvas showed each context without its graph backend, while the
+Contexts table shows it. The user asked for a small backend icon on the top-left of each context.
+
+### Changes
+1. src/back/objects/registry/store/lakebase/Catalog.py
+   - `list_latest_ontologies` also reads `domain_versions.info` and returns `graph_backend`
+     (normalized, default `lakebase`) on each row.
+2. src/back/objects/registry/store/base.py
+   - Docstring of `list_latest_ontologies` lists the new `graph_backend` key.
+3. src/back/objects/registry/RegistryService.py
+   - `_domain_links_entry` carries `graph_backend` into each bridges entry.
+4. src/front/static/registry/js/registry-bridges-model.js
+   - `addDomain` keeps `graphBackend` per context (empty for a context named only by a link).
+5. src/front/static/registry/js/registry.js
+   - `BACKEND_BADGES` maps `lakebase`/`databricks`/`neo4j` to the existing brand logos and `none`
+     to a slash. Each registry context gets a badge on the top-left edge of its bubble
+     (`-r * SQRT1_2`), with a `Backend: <label>` tooltip. Missing contexts get no badge.
+6. docs/user-guide.md
+   - Context ecosystem section describes the backend badge.
+
+### Modified files
+- changelogs/v0.10.0/benoitcayladbx_2026-12-04.log
+- docs/user-guide.md
+- src/back/objects/registry/RegistryService.py
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/front/static/registry/js/registry-bridges-model.js
+- src/front/static/registry/js/registry.js
+- tests/units/registry/test_lakebase_catalog.py
+- tests/units/registry/test_registry.py
+- tests/units/ui/test_home_context_ecosystem.py
+
+### Notes
+- Visual check of the badge placement is still to be done in the running app (not verified in a browser).
+
+### Tests
+- `uv run --frozen pytest -q tests/units/registry tests/units/ui/test_home_context_ecosystem.py` -> 928 passed; full suite 13461 passed, 335 skipped, 8 deselected, 1 xfailed.

@@ -19,7 +19,6 @@ from shared.config.constants import HTTP_USER_AGENT
 from shared.config.settings import Settings
 from back.core.databricks import DatabricksClient, is_databricks_app
 from back.core.databricks.constants import PERMISSIONS_APPS_PATH
-from back.core.graphdb.neo4j.Neo4jConnection import is_neo4j_password_from_secret
 from back.core.databricks.lakebase.grants import resolve_mcp_app_name
 from back.core.helpers import (
     DEFAULT_LOGO_PATH,
@@ -61,6 +60,19 @@ from back.objects.session import (
 )
 
 logger = get_logger(__name__)
+
+
+def is_neo4j_password_from_secret() -> bool:
+    """True when the Neo4j password is set in the environment.
+
+    Module-level wrapper (``_ss.is_neo4j_password_from_secret()``) delegating to
+    the Neo4j provisioner so Settings code never imports ``neo4j.*`` directly.
+    """
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+    return GraphDBFactory.get_provisioner(
+        None, engine="neo4j"
+    ).is_password_from_secret()
 
 
 class SettingsService:
@@ -374,12 +386,10 @@ class SettingsService:
 
 
     @staticmethod
-    def list_registry_bridges_result(
-        session_mgr: SessionManager, settings: Settings
-    ) -> Dict[str, Any]:
+    def list_registry_bridges_result(*args, **kwargs) -> Dict[str, Any]:
         from back.objects.domain.settings.RegistryDomainSettings import RegistryDomainSettings
 
-        return RegistryDomainSettings.list_registry_bridges_result(session_mgr, settings)
+        return RegistryDomainSettings.list_registry_bridges_result(*args, **kwargs)
 
 
     @staticmethod
@@ -473,20 +483,14 @@ class SettingsService:
 
     @staticmethod
     def save_ui_branding_result(
-        app_title: str,
-        primary_color: str,
-        aurora_color: str,
-        logo_content: Optional[bytes],
-        logo_mime: Optional[str],
-        reset_logo: bool,
-        email: str,
-        user_token: str,
-        session_mgr: SessionManager,
-        settings: Settings,
+        app_title: str, primary_color: str, aurora_color: str, logo_content: Optional[bytes],
+        logo_mime: Optional[str], reset_logo: bool, email: str, user_token: str,
+        session_mgr: SessionManager, settings: Settings,
+        button_primary_color: str = "", button_secondary_color: str = "",
     ) -> Dict[str, Any]:
         from back.objects.domain.settings.WorkspaceUiSettings import WorkspaceUiSettings
 
-        return WorkspaceUiSettings.save_ui_branding_result(app_title, primary_color, aurora_color, logo_content, logo_mime, reset_logo, email, user_token, session_mgr, settings)
+        return WorkspaceUiSettings.save_ui_branding_result(app_title, primary_color, aurora_color, logo_content, logo_mime, reset_logo, email, user_token, session_mgr, settings, button_primary_color, button_secondary_color)
 
 
     @staticmethod
@@ -841,7 +845,7 @@ class SettingsService:
         *,
         connection_name: str = "",
     ):
-        """Build a :class:`Neo4jConnection` from a named Settings profile."""
+        """Build a :class:`Connection` from a named Settings profile."""
         from back.objects.domain.settings.graphengine.GraphEngineSettings import GraphEngineSettings
 
         return GraphEngineSettings._neo4j_connection_from_config(session_mgr, settings, connection_name=connection_name)

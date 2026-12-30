@@ -1,5 +1,10 @@
-psycopg, psycopg-pool and psycopg-binary — GNU Lesser General Public License v3.0 (LGPL-3.0-only).
-Source: https://github.com/psycopg/psycopg/blob/master/LICENSE.txt
+Psycopg 3
+https://www.psycopg.org/psycopg3/
+https://github.com/psycopg/psycopg
+
+GNU Lesser General Public License, Version 3.0 (LGPL-3.0)
+
+Copyright (C) 2001-2025 Daniele Varrazzo and The Psycopg Team
 
                    GNU LESSER GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007

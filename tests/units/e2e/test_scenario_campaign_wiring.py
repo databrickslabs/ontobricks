@@ -185,3 +185,20 @@ class TestLiveRouteReappliesBearer:
         assert "_LIVE_BEARER_TTL_S" in src
         assert "_resolve_live_bearer" in src
         assert "force_refresh=" in src
+
+    def test_the_first_live_bearer_is_a_fresh_token(self, monkeypatch):
+        """A nearly expired CLI-cached token would die in the middle of a scenario."""
+        from tests.e2e import conftest as e2e
+
+        forced = []
+
+        def _mint(profile=None, *, force_refresh=False):
+            forced.append(force_refresh)
+            return "token"
+
+        monkeypatch.setenv("ONTOBRICKS_LIVE_BASE", "https://x.aws.databricksapps.com")
+        monkeypatch.setattr(e2e, "_live_bearer_state", {"token": None, "mono": 0.0})
+        monkeypatch.setattr(e2e.DatabricksAuth, "mint_token", staticmethod(_mint))
+
+        assert e2e._resolve_live_bearer() == "token"
+        assert forced == [True]

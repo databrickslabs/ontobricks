@@ -33,8 +33,6 @@ _COMPLEX_TYPES = {"ARRAY", "MAP", "STRUCT", "VARIANT"}
 class StatementExecutionWarehouse:
     """Execute queries through SEA without external CloudFetch links."""
 
-    uses_inline_statements = True
-
     def __init__(self, auth: DatabricksAuth) -> None:
         self._auth = auth
 

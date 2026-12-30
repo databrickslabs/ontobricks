@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import os
 import re
 import threading
@@ -121,7 +122,11 @@ class DatabricksHelpers:
             if _inflight_blocking > _peak_inflight_blocking:
                 _peak_inflight_blocking = _inflight_blocking
         try:
-            return await loop.run_in_executor(_BLOCKING_POOL, call)
+            # Run inside a copy of the caller's context (like asyncio.to_thread)
+            # so request-scoped ContextVars — notably the on-behalf-of
+            # RequestIdentity — stay visible in the worker thread.
+            ctx = contextvars.copy_context()
+            return await loop.run_in_executor(_BLOCKING_POOL, ctx.run, call)
         finally:
             with _inflight_lock:
                 _inflight_blocking -= 1
@@ -396,6 +401,83 @@ class DatabricksHelpers:
         return env_default if configured is None else bool(configured)
 
     @staticmethod
+    def resolve_evolution_enabled(settings) -> bool:
+        """Return whether an admin turned Ontology → Evolve on (default ``False``).
+
+        The toggle lives in **Settings › Global** and is instance-wide, so it is
+        read through the app registry context rather than the loaded domain.
+        Anything that prevents the lookup (no registry configured yet, store
+        unreachable) means "off": the feature is opt-in and must never appear
+        because a read failed.
+        """
+        from back.objects.session import global_config_service
+
+        try:
+            host, token, registry_cfg = DatabricksHelpers.resolve_app_registry_context(
+                settings
+            )
+            if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
+                return False
+            return bool(
+                global_config_service.get_evolution_enabled(host, token, registry_cfg)
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort, fail closed
+            logger.debug("Could not resolve the Evolve toggle, treating as off: %s", exc)
+            return False
+
+    @staticmethod
+    def resolve_communities_enabled(settings) -> bool:
+        """Return whether Intelligence → Communities is on (default ``True``).
+
+        Same instance-wide lookup as :meth:`resolve_evolution_enabled`, but the
+        feature ships **on**: no registry configured yet, an unreachable store
+        or an unset toggle all mean "on". Only an explicit admin "off" in
+        **Settings › Global › Experimental features** hides it.
+        """
+        from back.objects.session import global_config_service
+
+        try:
+            host, token, registry_cfg = DatabricksHelpers.resolve_app_registry_context(
+                settings
+            )
+            if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
+                return True
+            return bool(
+                global_config_service.get_communities_enabled(host, token, registry_cfg)
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort, fail open
+            logger.debug(
+                "Could not resolve the Communities toggle, treating as on: %s", exc
+            )
+            return True
+
+    @staticmethod
+    def resolve_patterns_enabled(settings) -> bool:
+        """Return whether Intelligence → Patterns is on (default ``True``).
+
+        Same instance-wide lookup as :meth:`resolve_communities_enabled`: the
+        feature ships **on**, so no registry configured yet, an unreachable
+        store or an unset toggle all mean "on". Only an explicit admin "off" in
+        **Settings › Global › Experimental features** hides it.
+        """
+        from back.objects.session import global_config_service
+
+        try:
+            host, token, registry_cfg = DatabricksHelpers.resolve_app_registry_context(
+                settings
+            )
+            if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
+                return True
+            return bool(
+                global_config_service.get_patterns_enabled(host, token, registry_cfg)
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort, fail open
+            logger.debug(
+                "Could not resolve the Patterns toggle, treating as on: %s", exc
+            )
+            return True
+
+    @staticmethod
     def resolve_analytics_job_name(settings) -> str:
         """Return the graph-analytics job name, or ``""`` if none can be formed.
 
@@ -415,6 +497,53 @@ class DatabricksHelpers:
             return explicit
         app_name = (getattr(settings, "ontobricks_app_name", "") or "").strip()
         return f"{app_name}-graph-analytics" if app_name else ""
+
+    @staticmethod
+    def resolve_community_job_name(settings) -> str:
+        """Return the community-detection job name, or ``""`` if none can be formed.
+
+        ``ONTOBRICKS_COMMUNITY_JOB_NAME`` wins when set. Otherwise:
+
+        1. ``<app>-community-detection`` from the app name (Apps runtime), or
+        2. the analytics job name with its ``-graph-analytics`` suffix swapped
+           for ``-community-detection`` — so a local ``.env`` that only pins
+           ``ONTOBRICKS_ANALYTICS_JOB_NAME`` (the usual local-dev setup) also
+           resolves the sister job without a second variable.
+        """
+        explicit = (getattr(settings, "community_job_name", "") or "").strip()
+        if explicit:
+            return explicit
+        app_name = (getattr(settings, "ontobricks_app_name", "") or "").strip()
+        if app_name:
+            return f"{app_name}-community-detection"
+        analytics = DatabricksHelpers.resolve_analytics_job_name(settings)
+        suffix = "-graph-analytics"
+        if analytics.endswith(suffix):
+            return f"{analytics[: -len(suffix)]}-community-detection"
+        return ""
+
+    @staticmethod
+    def resolve_pattern_job_name(settings) -> str:
+        """Return the pattern-detection job name, or ``""`` if none can be formed.
+
+        ``ONTOBRICKS_PATTERN_JOB_NAME`` wins when set. Otherwise:
+
+        1. ``<app>-pattern-detection`` from the app name (Apps runtime), or
+        2. the analytics job name with its ``-graph-analytics`` suffix swapped
+           for ``-pattern-detection`` — so a local ``.env`` that only pins
+           ``ONTOBRICKS_ANALYTICS_JOB_NAME`` also resolves the sister job.
+        """
+        explicit = (getattr(settings, "pattern_job_name", "") or "").strip()
+        if explicit:
+            return explicit
+        app_name = (getattr(settings, "ontobricks_app_name", "") or "").strip()
+        if app_name:
+            return f"{app_name}-pattern-detection"
+        analytics = DatabricksHelpers.resolve_analytics_job_name(settings)
+        suffix = "-graph-analytics"
+        if analytics.endswith(suffix):
+            return f"{analytics[: -len(suffix)]}-pattern-detection"
+        return ""
 
     @staticmethod
     def get_databricks_client(domain, settings):
@@ -503,6 +632,7 @@ class DatabricksHelpers:
             token=identity.user_token,
             warehouse_id=warehouse_id,
             use_cloud_fetch=use_cloud_fetch,
+            on_behalf_of=True,
         )
 
     @staticmethod
@@ -613,7 +743,7 @@ class DatabricksHelpers:
         endpoint = str(info.get("llm_endpoint") or "").strip()
         if not endpoint:
             raise ValidationError(
-                "No LLM selected. Select one in Domain → General → AI."
+                "No LLM selected. Select one in Configuration → AI."
             )
         host, token = DatabricksHelpers.get_databricks_host_and_token(domain, settings)
         if not host or not token:

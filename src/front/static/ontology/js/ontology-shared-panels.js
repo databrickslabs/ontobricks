@@ -44,10 +44,10 @@ function _renderAssignmentLink(containerId, type, name) {
             );
         }
         if (hasAssignment) {
-            const params = new URLSearchParams({ section: 'design', select: name, type: type });
+            const params = new URLSearchParams({ section: 'sync', tab: 'visual', select: name, type: type });
             container.innerHTML = `
                 <div class="mb-2 small">
-                    <a href="/mapping/?${params.toString()}" title="View mapping for ${escapeHtml(name)}">
+                    <a href="/dtwin/?${params.toString()}" title="View mapping for ${escapeHtml(name)}">
                         <i class="bi bi-link-45deg"></i> View Mapping
                     </a>
                 </div>`;
@@ -67,6 +67,8 @@ let sharedPanelEditIndex = -1;
 let sharedPanelOriginalName = null;
 let sharedPanelOwnAttributes = [];
 let sharedPanelInheritedAttributes = [];
+// Attribute names of virtual ancestors, read from their source (see _prefetchVirtualAncestors).
+let sharedPanelVirtualAncestorAttrs = new Map();
 let sharedPanelViewOnly = false;
 let sharedPanelOnSaveCallback = null;
 let sharedPanelCurrentSection = null;
@@ -74,6 +76,141 @@ let sharedPanelElement = null;  // Reference to the current panel DOM element fo
 let sharedPanelDashboardUrl = null;  // Dashboard URL for the entity
 let sharedPanelDashboardParams = {};  // Dashboard parameter mappings { paramName: attributeName }
 let sharedPanelBridges = [];  // Cross-domain entity bridges
+let sharedPanelReference = null;  // importedFrom of a class linked to another context (derived bridge)
+let sharedRelReuse = null;  // Existing relationship picked in the Add Relationship term picker, bound in place
+
+async function _populateVirtualVersionSelect(body, cls) {
+    const select = body?.querySelector('#virtualEntityVersionSelect');
+    if (!select) return;
+    const domain = select.dataset.domain;
+    const currentVersion = select.dataset.currentVersion || '';
+    if (!domain) return;
+    try {
+        const resp = await fetch(`/ontology/entity-import/domains/${encodeURIComponent(domain)}/versions`, {
+            credentials: 'same-origin',
+        });
+        const data = await resp.json();
+        if (!data.success || !Array.isArray(data.versions) || !data.versions.length) return;
+        select.innerHTML = data.versions.map(v => {
+            const ver = String(typeof v === 'object' ? (v.version || '') : v);
+            const status = typeof v === 'object' && v.status ? ` (${v.status})` : '';
+            const sel = ver === currentVersion ? ' selected' : '';
+            return `<option value="${escapeHtml(ver)}"${sel}>v${escapeHtml(ver)}${escapeHtml(status)}</option>`;
+        }).join('');
+    } catch (err) {
+        console.warn('[SharedPanel] Could not load source context versions:', err);
+    }
+}
+
+async function repinVirtualEntityVersion(selectEl) {
+    if (!selectEl) return;
+    const entityName = selectEl.dataset.entity;
+    const domain = selectEl.dataset.domain;
+    const prevVersion = selectEl.dataset.currentVersion || '';
+    const nextVersion = selectEl.value;
+    if (!entityName || !nextVersion || nextVersion === prevVersion) return;
+
+    selectEl.disabled = true;
+    try {
+        const resp = await fetch('/ontology/entity-import/repin', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entity: entityName, version: nextVersion }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            throw new Error(data.message || data.detail || 'Could not change target version');
+        }
+        const idx = (OntologyState.config.classes || []).findIndex(c => c.name === entityName);
+        if (idx >= 0 && data.importedFrom) {
+            OntologyState.config.classes[idx].importedFrom = data.importedFrom;
+        }
+        if (typeof showNotification === 'function') {
+            showNotification(`Retargeted "${entityName}" to ${domain} v${nextVersion}`, 'success');
+        }
+        if (idx >= 0) {
+            await openEntityPanelForView(idx);
+        }
+    } catch (err) {
+        selectEl.value = prevVersion;
+        selectEl.disabled = false;
+        if (typeof showNotification === 'function') {
+            showNotification('Error: ' + err.message, 'error');
+        }
+    }
+}
+window.repinVirtualEntityVersion = repinVirtualEntityVersion;
+
+// "<context> v<version>": the source version a virtual entity is pinned to.
+function _virtualOrigin(cls) {
+    const origin = cls.importedFrom || {};
+    const domain = origin.domain || 'another context';
+    return origin.version ? `${domain} v${origin.version}` : domain;
+}
+
+function _virtualOriginHtml(cls) {
+    const origin = cls.importedFrom || {};
+    const label = escapeHtml(_virtualOrigin(cls));
+    if (!origin.domain) return `<strong>${label}</strong>`;
+    const domainAttr = escapeHtml(origin.domain);
+    const versionAttr = escapeHtml(origin.version ? String(origin.version) : '');
+    return `<a href="#" class="alert-link text-decoration-underline" data-domain="${domainAttr}" data-version="${versionAttr}" onclick="openVirtualEntitySource(this.dataset.domain, this.dataset.version); return false;" title="Open ${label} in Ontology Studio"><strong>${label}</strong></a>`;
+}
+
+async function openVirtualEntitySource(domainName, version) {
+    if (!domainName) return;
+    const label = version ? `${domainName} v${version}` : domainName;
+    const confirmed = typeof showConfirmDialog === 'function'
+        ? await showConfirmDialog({
+            title: 'Open Source Context',
+            messageHtml: `Load <strong>${escapeHtml(label)}</strong> in Ontology Studio? Any unsaved changes to the current context will be lost.`,
+            confirmText: 'Open',
+            confirmClass: 'btn-primary',
+            icon: 'box-arrow-up-right',
+        })
+        : true;
+    if (!confirmed) return;
+
+    try {
+        if (typeof showDomainLoading === 'function') {
+            showDomainLoading(`Loading ${domainName}…`);
+        }
+        if (typeof showNotification === 'function') {
+            showNotification(`Loading ${label}…`, 'info', 5000);
+        }
+        const payload = version ? { domain: domainName, version } : { domain: domainName };
+        const resp = await fetch('/domain/load-from-uc', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (data.success) {
+            if (typeof showNotification === 'function') {
+                showNotification(data.message || `Loaded ${label}`, 'success');
+            }
+            if (typeof fetchCachedInvalidate === 'function') {
+                fetchCachedInvalidate('/navbar/state');
+            }
+            if (typeof rememberLoadedDomainOrClear === 'function') {
+                rememberLoadedDomainOrClear(data);
+            }
+            window.location.href = '/ontology/';
+        } else {
+            if (typeof hideDomainLoading === 'function') hideDomainLoading();
+            if (typeof showNotification === 'function') {
+                showNotification('Error: ' + (data.message || 'Failed to load context'), 'error');
+            }
+        }
+    } catch (e) {
+        if (typeof hideDomainLoading === 'function') hideDomainLoading();
+        if (typeof showNotification === 'function') {
+            showNotification('Error loading context: ' + e.message, 'error');
+        }
+    }
+}
 // Linked Unity Catalog datasets (tables, views, metric views). Each entry is
 // { catalog, schema, asset, type, fullName, key_column, description }.
 // ``type`` is TABLE | VIEW | METRIC_VIEW.
@@ -85,7 +222,7 @@ let sharedPanelDatasets = [];
 let sharedPanelActions = [];
 // Databricks Jobs bound as class actions: { kind: 'job', job_id, job_name, fullName, description }.
 let sharedPanelJobs = [];
-// SWRL business rules referenced by name: [{ name }]. Only rules whose class
+// IF-THEN business rules referenced by name: [{ name }]. Only rules whose class
 // atoms cite this entity (or one of its parents) can be attached; they are
 // triggered on a single entity from the Knowledge Graph and over MCP.
 let sharedPanelBusinessRules = [];
@@ -111,11 +248,11 @@ let panelStartWidth = 420;
  */
 function getOrCreateDetailPanel() {
     // Find the active section that supports detail panel
-    let activeSection = document.querySelector('#map-section.active, #entities-section.active, #relationships-section.active');
+    let activeSection = document.querySelector('#map-section.active, #semantic-section.active');
     
     // Fallback: check for visible sections by computed style
     if (!activeSection) {
-        const sections = ['map-section', 'entities-section', 'relationships-section'];
+        const sections = ['map-section', 'semantic-section'];
         for (const id of sections) {
             const section = document.getElementById(id);
             if (section) {
@@ -141,12 +278,16 @@ function getOrCreateDetailPanel() {
     // The panel is a sibling of the content pane, not a child of it, so the
     // Designer hosts it on the wrapper rather than on the canvas itself.
     const containerMap = {
-        'map-section': 'ontology-map-wrapper',
-        'entities-section': 'ontology-entities-container',
-        'relationships-section': 'ontology-relationships-container'
+        'map-section': 'ontology-map-wrapper'
     };
+    let containerId = containerMap[activeSection.id] || null;
+    if (activeSection.id === 'semantic-section') {
+        const relPane = document.getElementById('semantic-pane-relationships');
+        containerId = (relPane && relPane.classList.contains('active'))
+            ? 'ontology-relationships-container'
+            : 'ontology-entities-container';
+    }
     
-    const containerId = containerMap[activeSection.id];
     if (containerId) {
         const container = document.getElementById(containerId);
         if (container) {
@@ -154,6 +295,7 @@ function getOrCreateDetailPanel() {
             console.log('[SharedPanel] Using', containerId, 'as panel container');
         }
     }
+    sharedPanelCurrentSection = panelContainer;
     
     // Check if panel already exists in this container
     let panel = panelContainer.querySelector('.shared-detail-panel');
@@ -187,7 +329,10 @@ function createDetailPanel(panelContainer) {
 
     panelDiv.innerHTML = `
         <div class="panel-header">
-            <h6 id="sharedPanelTitle"><span id="sharedPanelItemName">Select Item</span></h6>
+            <div class="panel-header-identity">
+                <h6 id="sharedPanelTitle"><span id="sharedPanelItemName">Ontology Overview</span></h6>
+                <div id="sharedPanelUri" class="panel-header-uri" hidden></div>
+            </div>
         </div>
         <div class="panel-body" id="sharedPanelBody"></div>
     `;
@@ -221,7 +366,263 @@ function ensureDetailPanels() {
 }
 
 /**
- * Reset a panel to its "nothing selected" state.
+ * Set the side-panel title and optional URI subtitle under it.
+ * @param {Element} panel
+ * @param {string} titleHtml - Trusted HTML for ``#sharedPanelTitle``
+ * @param {string} [uri]
+ */
+function setSharedPanelHeader(panel, titleHtml, uri) {
+    if (!panel) return;
+    const heading = panel.querySelector('#sharedPanelTitle');
+    if (heading) heading.innerHTML = titleHtml;
+    const uriEl = panel.querySelector('#sharedPanelUri');
+    if (!uriEl) return;
+    const value = (uri || '').trim();
+    if (value) {
+        uriEl.textContent = value;
+        uriEl.hidden = false;
+    } else {
+        uriEl.textContent = '';
+        uriEl.hidden = true;
+    }
+}
+
+// Cache for incoming cross-context usages (other contexts referencing entities
+// of the currently loaded ontology). Cleared on page reload.
+let _ontologyIncomingUsagesPromise = null;
+
+function _fetchOntologyIncomingUsages() {
+    if (_ontologyIncomingUsagesPromise) return _ontologyIncomingUsagesPromise;
+    _ontologyIncomingUsagesPromise = (async () => {
+        try {
+            const [vsRes, bridgesRes] = await Promise.all([
+                fetch('/domain/version-status', { credentials: 'same-origin' }),
+                fetch('/settings/registry/bridges', { credentials: 'same-origin' }),
+            ]);
+            const vsData = await vsRes.json();
+            const bridgesData = await bridgesRes.json();
+            const currentDomain = (vsData.success && (vsData.domain_folder || vsData.project_folder)) || '';
+            if (!currentDomain || !bridgesData.success || !Array.isArray(bridgesData.domains)) {
+                return { currentDomain, usages: [] };
+            }
+            const currentKey = currentDomain.toLowerCase();
+            const usages = [];
+            for (const dom of bridgesData.domains) {
+                if (!dom?.name || dom.name.toLowerCase() === currentKey) continue;
+                for (const vl of (dom.virtual_links || [])) {
+                    if ((vl.source_domain || '').toLowerCase() === currentKey) {
+                        usages.push({
+                            entity: vl.source_class_name || vl.class || '',
+                            emoji: vl.emoji || '📦',
+                            consumerDomain: dom.name,
+                            consumerVersion: dom.version || '',
+                            kind: 'virtual',
+                        });
+                    }
+                }
+                for (const b of (dom.bridges || [])) {
+                    if ((b.target_domain || '').toLowerCase() === currentKey) {
+                        usages.push({
+                            entity: b.target_class_name || '',
+                            emoji: b.source_emoji || '📦',
+                            consumerDomain: dom.name,
+                            consumerVersion: dom.version || '',
+                            kind: 'bridge',
+                        });
+                    }
+                }
+            }
+            return { currentDomain, usages };
+        } catch (err) {
+            console.warn('[SharedPanel] Could not load cross-context usages:', err);
+            return { currentDomain: '', usages: [] };
+        }
+    })();
+    return _ontologyIncomingUsagesPromise;
+}
+
+function _contextLinkHtml(domainName, version) {
+    const label = version ? `${domainName} v${version}` : domainName;
+    if (!domainName) return `<strong>${escapeHtml(label)}</strong>`;
+    const domainAttr = escapeHtml(domainName);
+    const versionAttr = escapeHtml(version ? String(version) : '');
+    return `<a href="#" class="text-decoration-underline fw-semibold" data-domain="${domainAttr}" data-version="${versionAttr}" onclick="openVirtualEntitySource(this.dataset.domain, this.dataset.version); return false;" title="Open ${escapeHtml(label)} in Ontology Studio">${escapeHtml(label)}</a>`;
+}
+
+function _fetchContextPlaygroundReady() {
+    const loader = (typeof fetchCached === 'function')
+        ? fetchCached('/navbar/state', 15000)
+        : fetch('/navbar/state', { credentials: 'same-origin' }).then(r => r.json());
+    return Promise.resolve(loader)
+        .then(data => {
+            const info = (data && data.domain && data.domain.info) || (data && data.info);
+            return Boolean(info && info.is_prepared && info.graph_backend !== 'none');
+        })
+        .catch(() => false);
+}
+
+function _renderOntologyOverviewBody(body) {
+    const cfg = (typeof OntologyState !== 'undefined' && OntologyState.config) ? OntologyState.config : {};
+    const classes = Array.isArray(cfg.classes) ? cfg.classes : [];
+    const properties = Array.isArray(cfg.properties) ? cfg.properties : [];
+    const virtualClasses = classes.filter(c => c && c.reference);
+    const localCount = classes.length - virtualClasses.length;
+
+    const virtualListHtml = virtualClasses.length
+        ? `<div class="list-group list-group-flush border rounded-2">${virtualClasses.map(cls => {
+            const origin = cls.importedFrom || {};
+            const originLink = origin.domain
+                ? _contextLinkHtml(origin.domain, origin.version)
+                : `<span class="text-muted">${escapeHtml(_virtualOrigin(cls))}</span>`;
+            return `
+                <div class="list-group-item py-2 px-2 d-flex align-items-center justify-content-between gap-2 small">
+                    <span class="text-truncate" title="${escapeHtml(cls.name || '')}">
+                        <span class="me-1">${escapeHtml(cls.emoji || '📦')}</span>
+                        <span class="fw-medium">${escapeHtml(cls.label || cls.name || '')}</span>
+                    </span>
+                    <span class="text-nowrap">${originLink}</span>
+                </div>`;
+        }).join('')}</div>`
+        : `<p class="text-muted small mb-0">No virtual entities referenced from other contexts.</p>`;
+
+    body.innerHTML = `
+        <div class="ontology-overview-panel">
+            <div class="d-flex gap-2 mb-3">
+                <div class="flex-fill border rounded-2 p-2 text-center bg-body-tertiary">
+                    <div class="fw-semibold">${localCount}</div>
+                    <div class="text-muted" style="font-size: 0.72rem;">Entities</div>
+                </div>
+                <div class="flex-fill border rounded-2 p-2 text-center bg-body-tertiary">
+                    <div class="fw-semibold">${virtualClasses.length}</div>
+                    <div class="text-muted" style="font-size: 0.72rem;">Virtual</div>
+                </div>
+                <div class="flex-fill border rounded-2 p-2 text-center bg-body-tertiary">
+                    <div class="fw-semibold">${properties.length}</div>
+                    <div class="text-muted" style="font-size: 0.72rem;">Relations</div>
+                </div>
+            </div>
+
+            <section class="mb-3 d-none" data-role="playground-shortcuts">
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <span class="small fw-semibold"><i class="bi bi-radar me-1 text-primary"></i>Playground</span>
+                </div>
+                <div class="d-flex gap-2">
+                    <a href="/dtwin/?section=sigmagraph" class="btn btn-sm btn-outline-primary flex-fill" title="Open Graph Explorer">
+                        <i class="bi bi-compass me-1"></i>Explorer
+                    </a>
+                    <a href="/dtwin/?section=graphql" class="btn btn-sm btn-outline-primary flex-fill" title="Open GraphQL / SPARQL Query">
+                        <i class="bi bi-braces-asterisk me-1"></i>Query
+                    </a>
+                    <a href="/dtwin/?section=chat" class="btn btn-sm btn-outline-primary flex-fill" title="Open Knowledge Graph Chat">
+                        <i class="bi bi-chat-dots me-1"></i>Chat
+                    </a>
+                </div>
+            </section>
+
+            <section class="mb-3">
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <span class="small fw-semibold"><i class="bi bi-box-arrow-in-right me-1 text-success"></i>Dependencies (Virtual entities)</span>
+                    <span class="badge text-bg-light border">${virtualClasses.length}</span>
+                </div>
+                ${virtualListHtml}
+            </section>
+
+            <section class="mb-3">
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <span class="small fw-semibold"><i class="bi bi-box-arrow-up-right me-1 text-primary"></i>Used by other contexts</span>
+                    <span class="badge text-bg-light border" data-role="incoming-count">…</span>
+                </div>
+                <div data-role="incoming-list">
+                    <span class="small text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Checking cross-context usages…</span>
+                </div>
+            </section>
+
+            <p class="text-muted small mb-0 pt-2 border-top">
+                <i class="bi bi-cursor me-1"></i>Click an entity or relationship on the canvas to inspect or edit it.
+            </p>
+        </div>
+    `;
+
+    _fetchContextPlaygroundReady().then(ready => {
+        const shortcutsEl = body.querySelector('[data-role="playground-shortcuts"]');
+        if (shortcutsEl) shortcutsEl.classList.toggle('d-none', !ready);
+    });
+
+    _fetchOntologyIncomingUsages().then(({ usages }) => {
+        const listEl = body.querySelector('[data-role="incoming-list"]');
+        const countEl = body.querySelector('[data-role="incoming-count"]');
+        if (!listEl) return;
+        if (countEl) countEl.textContent = String(usages.length);
+        if (!usages.length) {
+            listEl.innerHTML = '<p class="text-muted small mb-0">No other context references entities from this ontology.</p>';
+            return;
+        }
+        listEl.innerHTML = `<div class="list-group list-group-flush border rounded-2">${usages.map(u => {
+            const kindBadge = u.kind === 'bridge'
+                ? ' <span class="badge text-bg-light border fw-normal">bridge</span>'
+                : '';
+            return `
+                <div class="list-group-item py-2 px-2 d-flex align-items-center justify-content-between gap-2 small">
+                    <span class="text-truncate" title="${escapeHtml(u.entity)}">
+                        <span class="me-1">${escapeHtml(u.emoji)}</span>
+                        <span class="fw-medium">${escapeHtml(u.entity)}</span>${kindBadge}
+                    </span>
+                    <span class="text-nowrap">${_contextLinkHtml(u.consumerDomain, u.consumerVersion)}</span>
+                </div>`;
+        }).join('')}</div>`;
+    });
+}
+
+function refreshEmptyOntologyPanels() {
+    document.querySelectorAll('.shared-detail-panel.is-empty').forEach(panel => {
+        renderPanelPlaceholder(panel);
+    });
+}
+
+/**
+ * Block deletion when any entity in *entityNames* is referenced by another
+ * context (virtual entity or bridge). Shows an English information dialog
+ * listing the referencing contexts and returns ``false``; returns ``true``
+ * when deletion is allowed.
+ */
+async function guardEntityDeletionForCrossContextUsages(entityNames) {
+    const names = (Array.isArray(entityNames) ? entityNames : [entityNames]).filter(Boolean);
+    if (!names.length) return true;
+    const namesLower = new Set(names.map(n => String(n).toLowerCase()));
+    const { usages } = await _fetchOntologyIncomingUsages();
+    const blocking = (usages || []).filter(u => namesLower.has(String(u.entity || '').toLowerCase()));
+    if (!blocking.length) return true;
+
+    const rowsHtml = blocking.map(u => {
+        const ctx = u.consumerVersion ? `${u.consumerDomain} v${u.consumerVersion}` : u.consumerDomain;
+        const kindLabel = u.kind === 'bridge' ? 'bridge' : 'virtual entity';
+        return `<li class="mb-1"><strong>${escapeHtml(u.entity)}</strong> &mdash; used as ${kindLabel} in <strong>${escapeHtml(ctx)}</strong></li>`;
+    }).join('');
+
+    const isSingle = names.length === 1;
+    const msg = isSingle
+        ? `The entity <strong>${escapeHtml(names[0])}</strong> cannot be deleted because it is referenced in another context. Unlink or remove the reference in the other context first.`
+        : `The selected entities cannot be deleted because one or more of them are referenced in another context. Unlink or remove those references first.`;
+
+    if (typeof showConfirmDialog === 'function') {
+        await showConfirmDialog({
+            title: 'Cannot Delete Entity',
+            messageHtml: msg,
+            detailHtml: `<ul class="mb-0 ps-3 small">${rowsHtml}</ul>`,
+            confirmText: 'OK',
+            confirmClass: 'btn-primary',
+            icon: 'info-circle',
+            hideCancel: true,
+        });
+    } else if (typeof showNotification === 'function') {
+        showNotification('Cannot delete entity: it is referenced in another context.', 'warning');
+    }
+    return false;
+}
+window.guardEntityDeletionForCrossContextUsages = guardEntityDeletionForCrossContextUsages;
+
+/**
+ * Reset a panel to its "nothing selected" state (Ontology Overview).
  */
 function renderPanelPlaceholder(panel) {
     const target = panel || sharedPanelElement;
@@ -229,19 +630,13 @@ function renderPanelPlaceholder(panel) {
 
     target.classList.add('is-empty');
 
-    const heading = target.querySelector('#sharedPanelTitle');
-    if (heading) {
-        heading.innerHTML = '<span id="sharedPanelItemName">Select Item</span>';
-    }
+    const cfg = (typeof OntologyState !== 'undefined' && OntologyState.config) ? OntologyState.config : {};
+    const title = cfg.name || 'Ontology Overview';
+    setSharedPanelHeader(target, `<span id="sharedPanelItemName">${escapeHtml(title)}</span>`, cfg.base_uri || '');
 
     const body = target.querySelector('#sharedPanelBody');
     if (body) {
-        body.innerHTML = `
-            <div class="panel-placeholder">
-                <i class="bi bi-cursor"></i>
-                <p class="small mb-0">Click on an entity or<br>relationship to view details</p>
-            </div>
-        `;
+        _renderOntologyOverviewBody(body);
     }
 }
 
@@ -520,11 +915,29 @@ function closeSharedPanel() {
     sharedPanelDashboardUrl = null;
     sharedPanelDashboardParams = {};
     sharedPanelBridges = [];
+    sharedPanelReference = null;
     sharedPanelDatasets = [];
     sharedPanelActions = [];
     sharedPanelJobs = [];
     sharedPanelBusinessRules = [];
     sharedPanelDirty = false;
+}
+
+/**
+ * Read the source attributes of every virtual class up the parent chain of
+ * *parentName* (the source view is not stored locally), so the inherited list
+ * shows them. Results live for the open panel only.
+ */
+async function _prefetchVirtualAncestors(parentName, visited = new Set()) {
+    if (!parentName || visited.has(parentName)) return;
+    visited.add(parentName);
+    const entity = OntologyState.config.classes.find(c => c.name === parentName);
+    if (!entity) return;
+    if (entity.reference && !sharedPanelVirtualAncestorAttrs.has(parentName)) {
+        const view = await _withSourceView(entity);
+        sharedPanelVirtualAncestorAttrs.set(parentName, view.dataProperties || []);
+    }
+    await _prefetchVirtualAncestors(entity.parent, visited);
 }
 
 /**
@@ -537,7 +950,11 @@ function getSharedInheritedProperties(parentName, visited = new Set()) {
     const parentEntity = OntologyState.config.classes.find(c => c.name === parentName);
     if (!parentEntity) return [];
     
-    const parentProps = (parentEntity.dataProperties || []).map(p => ({
+    // A virtual ancestor's attributes are its source's, prefetched for this panel.
+    const ownAttrs = parentEntity.reference && sharedPanelVirtualAncestorAttrs.has(parentName)
+        ? sharedPanelVirtualAncestorAttrs.get(parentName)
+        : (parentEntity.dataProperties || []);
+    const parentProps = ownAttrs.map(p => ({
         name: p.name || p.localName || p,
         inheritedFrom: parentName
     }));
@@ -579,6 +996,7 @@ async function openEntityPanel(options = {}) {
     sharedPanelDashboardUrl = null;  // Reset dashboard for new entity
     sharedPanelDashboardParams = {};  // Reset dashboard parameter mappings
     sharedPanelBridges = [];  // Reset bridges for new entity
+    sharedPanelReference = null;
     sharedPanelDatasets = [];  // Reset datasets for new entity
     sharedPanelActions = [];  // Reset UC function actions for new entity
     sharedPanelJobs = [];
@@ -593,8 +1011,17 @@ async function openEntityPanel(options = {}) {
         return;
     }
     
-    panel.querySelector('#sharedPanelTitle').innerHTML = '<i class="bi bi-plus-circle"></i> <span id="sharedPanelItemName">Add Entity</span>';
+    setSharedPanelHeader(
+        panel,
+        '<i class="bi bi-plus-circle"></i> <span id="sharedPanelItemName">Add Entity</span>',
+        ''
+    );
     await renderEntityForm(panel, null);
+    // A name already checked by Add Entity is prefilled, before dirty tracking starts.
+    if (options.name) {
+        const nameInput = panel.querySelector('#sharedEntityName');
+        if (nameInput) nameInput.value = options.name;
+    }
     attachDirtyTracking();
 }
 
@@ -615,6 +1042,8 @@ async function openEntityPanelForEdit(idx, options = {}) {
         console.log('[SharedPanel] Class not found at index:', idx);
         return;
     }
+    // A virtual entity belongs to another context: every field stays frozen.
+    if (cls.reference) return openEntityPanelForView(idx, options);
     
     sharedPanelEditType = 'entity';
     sharedPanelEditIndex = idx;
@@ -624,6 +1053,7 @@ async function openEntityPanelForEdit(idx, options = {}) {
     sharedPanelDashboardUrl = cls.dashboard || null;  // Load existing dashboard URL
     sharedPanelDashboardParams = cls.dashboardParams || {};  // Load existing parameter mappings
     sharedPanelBridges = cls.bridges ? JSON.parse(JSON.stringify(cls.bridges)) : [];
+    sharedPanelReference = cls.reference ? (cls.importedFrom || {}) : null;
     sharedPanelDatasets = _normalizeClassDatasets(cls);
     const splitActions = _splitClassActions(cls.actions);
     sharedPanelActions = splitActions.uc;
@@ -633,6 +1063,8 @@ async function openEntityPanelForEdit(idx, options = {}) {
 
     console.log('[SharedPanel] Edit - Loaded class:', cls.name, 'dataProperties:', (cls.dataProperties || []).length);
     
+    sharedPanelVirtualAncestorAttrs = new Map();
+    await _prefetchVirtualAncestors(cls.parent);
     sharedPanelInheritedAttributes = getSharedInheritedProperties(cls.parent);
     const inheritedNames = new Set(sharedPanelInheritedAttributes.map(a => a.name));
     sharedPanelOwnAttributes = (cls.dataProperties || [])
@@ -651,23 +1083,54 @@ async function openEntityPanelForEdit(idx, options = {}) {
     }
     
     const emoji = cls.emoji || OntologyState.defaultClassEmoji || '📦';
-    panel.querySelector('#sharedPanelTitle').innerHTML = `${emoji} <span id="sharedPanelItemName">${cls.name}</span>`;
+    setSharedPanelHeader(
+        panel,
+        `${emoji} <span id="sharedPanelItemName">${escapeHtml(cls.name)}</span>`,
+        cls.uri || ''
+    );
     await renderEntityForm(panel, cls);
     attachDirtyTracking();
 }
 
+/**
+ * Virtual entity: overlay the source context's content (Model, Behaviour, Links,
+ * attributes) read from the source at display time. Nothing is stored here; on
+ * failure the local copy is shown with a notice.
+ */
+async function _withSourceView(local) {
+    try {
+        const resp = await fetch(`/ontology/entity-import/source-entity?name=${encodeURIComponent(local.name)}`, { credentials: 'same-origin' });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok || body.success === false) {
+            throw new Error([body.message, body.detail].filter(Boolean).join(': ') || `Request failed (${resp.status})`);
+        }
+        const view = { ...local };
+        Object.entries(body.entity || {}).forEach(([field, value]) => {
+            if (value == null) delete view[field];
+            else view[field] = value;
+        });
+        return { ...view, _sourceConstraints: body.constraints || [], _sourceVersion: body.version || '' };
+    } catch (err) {
+        console.warn('[SharedPanel] Source view unavailable:', err);
+        return { ...local, _sourceError: err.message };
+    }
+}
+
 async function openEntityPanelForView(idx, options = {}) {
     await checkDirtyBeforeSwitch();
-    const cls = OntologyState.config.classes[idx];
-    if (!cls) return;
+    const local = OntologyState.config.classes[idx];
+    if (!local) return;
+    const cls = local.reference ? await _withSourceView(local) : local;
     
     sharedPanelEditType = 'entity';
     sharedPanelEditIndex = idx;
+    sharedPanelOriginalName = cls.name;  // Unlink on a frozen virtual entity needs it
     sharedPanelViewOnly = true;
     sharedPanelOnSaveCallback = null;
     sharedPanelDashboardUrl = cls.dashboard || null;  // Load existing dashboard URL
     sharedPanelDashboardParams = cls.dashboardParams || {};  // Load existing parameter mappings
     sharedPanelBridges = cls.bridges ? JSON.parse(JSON.stringify(cls.bridges)) : [];
+    sharedPanelReference = cls.reference ? (cls.importedFrom || {}) : null;
     sharedPanelDatasets = _normalizeClassDatasets(cls);
     const splitActions = _splitClassActions(cls.actions);
     sharedPanelActions = splitActions.uc;
@@ -675,6 +1138,8 @@ async function openEntityPanelForView(idx, options = {}) {
     sharedPanelBusinessRules = cls.business_rules ? JSON.parse(JSON.stringify(cls.business_rules)) : [];
     sharedPanelVirtualAttributes = cls.virtualAttributes ? JSON.parse(JSON.stringify(cls.virtualAttributes)) : [];
 
+    sharedPanelVirtualAncestorAttrs = new Map();
+    await _prefetchVirtualAncestors(cls.parent);
     sharedPanelInheritedAttributes = getSharedInheritedProperties(cls.parent);
     const inheritedNames = new Set(sharedPanelInheritedAttributes.map(a => a.name));
     sharedPanelOwnAttributes = (cls.dataProperties || [])
@@ -690,8 +1155,22 @@ async function openEntityPanelForView(idx, options = {}) {
     if (!panel) return;
     
     const emoji = cls.emoji || OntologyState.defaultClassEmoji || '📦';
-    panel.querySelector('#sharedPanelTitle').innerHTML = `<i class="bi bi-eye"></i> ${emoji} <span id="sharedPanelItemName">${cls.name}</span>`;
+    setSharedPanelHeader(
+        panel,
+        `<i class="bi bi-eye"></i> ${emoji} <span id="sharedPanelItemName">${escapeHtml(cls.name)}</span>`,
+        cls.uri || ''
+    );
     await renderEntityForm(panel, cls, true);
+}
+
+/** Disjoint and equivalent class names a constraint list declares for *className*. */
+function _constraintValues(constraints, className) {
+    const values = { disjointWith: [], equivalentTo: [] };
+    constraints.filter(c => c.className === className).forEach(c => {
+        if (c.type === 'disjointWith') values.disjointWith = c.disjointClasses || [];
+        if (c.type === 'equivalentTo') values.equivalentTo = c.equivalentClasses || [];
+    });
+    return values;
 }
 
 async function renderEntityForm(panel, cls, viewOnly = false) {
@@ -701,6 +1180,10 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
         .filter(c => !cls || c.name !== cls.name)
         .map(c => `<option value="${escapeHtml(c.name)}" ${cls && cls.parent === c.name ? 'selected' : ''}>${escapeHtml(c.emoji || '📦')} ${escapeHtml(c.name)}</option>`)
         .join('');
+    // A source parent this context does not hold is still shown (read-only).
+    const sourceParentOption = viewOnly && cls?.parent && !OntologyState.config.classes.some(c => c.name === cls.parent)
+        ? `<option value="${escapeHtml(cls.parent)}" selected>${escapeHtml(cls.parent)}</option>`
+        : '';
     
     // Options for disjoint/equivalent (exclude current class)
     const otherClassOptions = OntologyState.config.classes
@@ -711,25 +1194,31 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     const emoji = cls?.emoji || OntologyState.defaultClassEmoji || '📦';
     const disabled = viewOnly ? 'disabled' : '';
     
-    // Load constraints from server (the ONLY source of truth for constraints)
+    // Load constraints from server (the ONLY source of truth for constraints).
+    // A virtual entity shows the constraints its source context declares.
     let disjointWith = [];
     let equivalentTo = [];
     
-    if (cls?.name) {
+    if (cls?.reference) {
+        ({ disjointWith, equivalentTo } = _constraintValues(cls._sourceConstraints || [], cls.name));
+    } else if (cls?.name) {
         try {
             const response = await fetch('/ontology/constraints/list', { credentials: 'same-origin' });
             const data = await response.json();
             if (data.success && data.constraints) {
-                const classConstraints = data.constraints.filter(c => c.className === cls.name);
-                classConstraints.forEach(c => {
-                    if (c.type === 'disjointWith') disjointWith = c.disjointClasses || [];
-                    if (c.type === 'equivalentTo') equivalentTo = c.equivalentClasses || [];
-                });
+                ({ disjointWith, equivalentTo } = _constraintValues(data.constraints, cls.name));
             }
         } catch (error) {
             console.error('[SharedPanel] Error loading entity constraints:', error);
         }
     }
+    // Names declared by a source context that this context does not hold.
+    const sourceOnly = viewOnly
+        ? [...new Set([...disjointWith, ...equivalentTo])]
+            .filter(n => !OntologyState.config.classes.some(c => c.name === n))
+        : [];
+    const sourceOnlyOptions = sourceOnly
+        .map(n => `<option value="${escapeHtml(n)}" selected>${escapeHtml(n)}</option>`).join('');
 
     let groupOptions = '<option value="">-- None --</option>';
     let currentGroup = '';
@@ -750,7 +1239,27 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     }
     
     const _eTab = ENTITY_PANEL_TABS.includes(_entityPanelActiveTab) ? _entityPanelActiveTab : 'details';
+    const _canRetargetVirtual = Boolean(cls?.reference && (cls.importedFrom || {}).domain && _canEditOntologyPanel());
+    const _virtualVersionControl = _canRetargetVirtual
+        ? `<div class="d-flex align-items-center gap-2 mt-2 pt-2 border-top border-success-subtle">
+                <label for="virtualEntityVersionSelect" class="small text-nowrap mb-0">Target version:</label>
+                <select id="virtualEntityVersionSelect" class="form-select form-select-sm py-0" style="width: auto; min-width: 90px;"
+                    data-entity="${escapeHtml(cls.name || '')}"
+                    data-domain="${escapeHtml(cls.importedFrom.domain)}"
+                    data-current-version="${escapeHtml(String(cls.importedFrom.version || ''))}"
+                    onchange="repinVirtualEntityVersion(this)">
+                    <option value="${escapeHtml(String(cls.importedFrom.version || ''))}">v${escapeHtml(String(cls.importedFrom.version || ''))}</option>
+                </select>
+           </div>`
+        : '';
+    const virtualNotice = cls?.reference
+        ? `<div class="alert alert-success small py-2 mb-2"><i class="bi bi-box-arrow-up-right me-1"></i>Virtual entity: it belongs to ${_virtualOriginHtml(cls)} and cannot be edited here. Unlink it (Model tab, Bridges section) to edit it locally.${_virtualVersionControl}</div>`
+          + (cls._sourceError
+              ? `<div class="alert alert-warning small py-2 mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Could not read the source context (${escapeHtml(cls._sourceError)}). Showing the local copy.</div>`
+              : '')
+        : '';
     body.innerHTML = `
+        ${virtualNotice}
         <div id="sharedEntityAssignmentLink"></div>
         <form id="sharedEntityForm">
             ${renderFormTabsNav([
@@ -763,7 +1272,7 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
 
             <div class="form-tab-pane ${_eTab === 'details' ? 'active' : ''}" data-form-tab-content="details">
                 <div class="mb-3">
-                    <label for="sharedEntityName" class="form-label">Icon and name <span class="text-danger">*</span></label>
+                    <label for="sharedEntityName" class="form-label">Icon and ID <span class="text-danger">*</span></label>
                     <div class="panel-identity-row">
                         <div class="input-group input-group-sm panel-identity-icon">
                             <input type="text" class="form-control" id="sharedEntityIcon" value="${escapeHtml(emoji)}" ${disabled} maxlength="2" aria-label="Icon">
@@ -775,7 +1284,7 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
                 </div>
                 <div class="mb-3">
                     <label for="sharedEntityLabel" class="form-label">Label</label>
-                    <input type="text" class="form-control form-control-sm" id="sharedEntityLabel" value="${escapeHtml(cls?.label || cls?.name || '')}" ${disabled} placeholder="Defaults to name if empty">
+                    <input type="text" class="form-control form-control-sm" id="sharedEntityLabel" value="${escapeHtml(cls?.label || cls?.name || '')}" ${disabled} placeholder="Defaults to ID if empty">
                 </div>
                 <div class="mb-3">
                     <label for="sharedEntityDescription" class="form-label">Description</label>
@@ -789,6 +1298,9 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
                         onchange="onSharedEntityGroupChange(this.dataset.entity, this.value, this.dataset.prevGroup)">
                         ${groupOptions}
                     </select>
+                    <div class="form-text" id="sharedEntityGroupExclusiveHint">
+                        An entity can belong to only one group.
+                    </div>
                 </div>
             </div>
 
@@ -817,6 +1329,7 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
                         subtitle: 'The parent’s attributes and relationships apply here too.' })}
                     <select class="form-select form-select-sm" id="sharedEntityParent" ${disabled} onchange="onSharedEntityParentChange()">
                         <option value="">-- None --</option>
+                        ${sourceParentOption}
                         ${parentOptions}
                     </select>
                     <div id="sharedEntityInheritedRelations" class="panel-inherited"></div>
@@ -824,20 +1337,20 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
                 <section class="panel-section">
                     ${panelSectionHeader({ targetId: 'sharedEntityEquivalentTo', icon: 'bi-arrows-angle-expand', title: 'Equivalent to',
                         subtitle: 'Entities with exactly the same instances.' })}
-                    <select id="sharedEntityEquivalentTo" class="d-none" multiple aria-hidden="true" tabindex="-1">${otherClassOptions}</select>
+                    <select id="sharedEntityEquivalentTo" class="d-none" multiple aria-hidden="true" tabindex="-1">${otherClassOptions}${sourceOnlyOptions}</select>
                     <div id="sharedEntityEquivalentToChips" class="panel-axiom-chips"></div>
                     ${!viewOnly ? `<select class="form-select form-select-sm panel-axiom-add" id="sharedEntityEquivalentToAdd" aria-label="Add an equivalent entity" onchange="addSharedAxiomChip('sharedEntityEquivalentTo', this)"></select>` : ''}
                 </section>
                 <section class="panel-section">
                     ${panelSectionHeader({ targetId: 'sharedEntityDisjointWith', icon: 'bi-x-circle', title: 'Disjoint with',
                         subtitle: 'No instance can belong to both.' })}
-                    <select id="sharedEntityDisjointWith" class="d-none" multiple aria-hidden="true" tabindex="-1">${otherClassOptions}</select>
+                    <select id="sharedEntityDisjointWith" class="d-none" multiple aria-hidden="true" tabindex="-1">${otherClassOptions}${sourceOnlyOptions}</select>
                     <div id="sharedEntityDisjointWithChips" class="panel-axiom-chips"></div>
                     ${!viewOnly ? `<select class="form-select form-select-sm panel-axiom-add" id="sharedEntityDisjointWithAdd" aria-label="Add a disjoint entity" onchange="addSharedAxiomChip('sharedEntityDisjointWith', this)"></select>` : ''}
                 </section>
                 <section class="panel-section">
                     ${panelSectionHeader({ targetId: 'sharedEntityBridges', icon: 'bi-signpost-2', title: 'Bridges',
-                        subtitle: 'Links to entities in other domains.', onAdd: 'openBridgeSelectorModal()', viewOnly })}
+                        subtitle: 'Links to entities in other contexts.', onAdd: 'openBridgeSelectorModal()', viewOnly })}
                     <div id="sharedEntityBridges" class="panel-section-body"><div id="sharedEntityBridgesContent"></div></div>
                 </section>
             </div>
@@ -854,14 +1367,14 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
                 <section class="panel-section">
                     ${panelSectionHeader({ targetId: 'sharedEntityJobs', icon: 'bi-play-circle', title: 'Jobs', chip: 'background',
                         subtitle: 'Start a Databricks Job for this entity.',
-                        help: 'The job must declare an entity_id parameter. Spark runs as the job’s run-as identity; on Lakehouse domains the trigger is on behalf of the signed-in user.',
+                        help: 'The job must declare an entity_id parameter. Spark runs as the job’s run-as identity; on Lakehouse contexts the trigger is on behalf of the signed-in user.',
                         onAdd: 'openJobSelectorModal()', viewOnly })}
                     <div id="sharedEntityJobs" class="panel-section-body"><div id="sharedEntityJobsContent"></div></div>
                 </section>
                 <section class="panel-section">
-                    ${panelSectionHeader({ targetId: 'sharedEntityBusinessRules', icon: 'bi-diagram-3', title: 'Inference rules (SWRL)', chip: 'graphWrite',
+                    ${panelSectionHeader({ targetId: 'sharedEntityBusinessRules', icon: 'bi-diagram-3', title: 'Inference rules (IF-THEN)', chip: 'graphWrite',
                         subtitle: 'Infer new facts for this entity.',
-                        help: 'SWRL rules from Ontology → Business Rules, triggered on a single entity. The inferred triples are written to the graph.',
+                        help: 'IF-THEN rules from Ontology → Business Rules, triggered on a single entity. The inferred triples are written to the graph.',
                         onAdd: 'openBusinessRuleSelectorModal()', viewOnly })}
                     <div id="sharedEntityBusinessRules" class="panel-section-body"><div id="sharedEntityBusinessRulesContent"></div></div>
                 </section>
@@ -898,6 +1411,9 @@ async function renderEntityForm(panel, cls, viewOnly = false) {
     renderSharedEntityActions(viewOnly);
     renderSharedEntityJobs(viewOnly);
     renderSharedEntityBusinessRules(viewOnly);
+    if (_canRetargetVirtual) {
+        _populateVirtualVersionSelect(body, cls);
+    }
     renderSharedEntityBridges(viewOnly);
     if (!viewOnly) {
         var _btnEl = panelGetById('sharedEntityEmojiBtn');
@@ -977,7 +1493,7 @@ function renderSharedEntityAttributes(viewOnly = false) {
     const ownHtml = own.map((attr, idx) => `
         <div class="panel-attr-row">
             <i class="bi bi-tag panel-item-icon" aria-hidden="true"></i>
-            <input type="text" class="form-control form-control-sm panel-inline-field" value="${escapeHtml(attr.name || '')}" ${viewOnly ? 'disabled' : ''} placeholder="Attribute name" aria-label="Attribute name" onchange="updateSharedEntityAttribute(${idx}, this.value)">
+            <input type="text" class="form-control form-control-sm panel-inline-field" value="${escapeHtml(attr.name || '')}" ${viewOnly ? 'disabled' : ''} placeholder="Attribute ID" aria-label="Attribute ID" onchange="updateSharedEntityAttribute(${idx}, this.value)">
             ${!viewOnly ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeSharedEntityAttribute(${idx})" title="Remove attribute" aria-label="Remove attribute"><i class="bi bi-x"></i></button>` : ''}
         </div>`).join('');
     container.innerHTML = `<div class="panel-list">${inheritedHtml}${ownHtml}</div>`;
@@ -1074,8 +1590,9 @@ function renderSharedInheritedRelations(cls) {
     `;
 }
 
-function onSharedEntityParentChange() {
+async function onSharedEntityParentChange() {
     const parentName = panelGetById('sharedEntityParent')?.value;
+    await _prefetchVirtualAncestors(parentName);
     sharedPanelInheritedAttributes = getSharedInheritedProperties(parentName);
     renderSharedEntityAttributes(false);
     const cls = OntologyState.config.classes[sharedPanelEditIndex];
@@ -1112,12 +1629,48 @@ function onSharedEntityGroupChange(entityName, newGroup, previousGroup) {
             }
             const sel = panelGetById('sharedEntityGroup');
             if (sel) sel.dataset.prevGroup = newGroup;
+            if (typeof window.refreshStudioGroups === 'function') {
+                window.refreshStudioGroups();
+            }
         })
         .catch(err => {
             console.error('[SharedPanel] Group update failed:', err);
             showNotification('Could not update group membership', 'error');
         });
 }
+
+/**
+ * Rebuild the General-tab Group <select> after create/edit/delete from Studio.
+ * @param {Array<{name: string, label?: string, icon?: string}>} [groups]
+ */
+async function refreshSharedEntityGroupOptions(groups) {
+    const sel = panelGetById('sharedEntityGroup');
+    if (!sel) return;
+    let list = groups;
+    if (!list) {
+        try {
+            const gRes = await fetch('/ontology/groups/list', { credentials: 'same-origin' });
+            const gData = await gRes.json();
+            list = (gData.success && gData.groups) ? gData.groups : [];
+        } catch (e) {
+            console.warn('[SharedPanel] Could not refresh groups:', e);
+            return;
+        }
+    }
+    const current = sel.value || '';
+    let html = '<option value="">-- None --</option>';
+    list.forEach(g => {
+        const icon = g.icon || '📁';
+        const selAttr = g.name === current ? 'selected' : '';
+        html += `<option value="${escapeHtml(g.name)}" ${selAttr}>${escapeHtml(icon)} ${escapeHtml(g.label || g.name)}</option>`;
+    });
+    sel.innerHTML = html;
+    if (current && ![...sel.options].some(o => o.value === current)) {
+        sel.value = '';
+        sel.dataset.prevGroup = '';
+    }
+}
+window.refreshSharedEntityGroupOptions = refreshSharedEntityGroupOptions;
 
 // Emoji picker functions removed — now uses global EmojiPicker.create() (emoji-picker.js)
 
@@ -1460,7 +2013,7 @@ async function loadDatasetDescriptionFromDataSource(index) {
         const data = await resp.json();
         if (_datasetKey(sharedPanelDatasets[index]) !== datasetKey) return;
         if (!data.success || !data.has_metadata || !data.metadata?.tables?.length) {
-            showNotification('No Data Assets loaded for this domain', 'info', 3000);
+            showNotification('No Data Assets loaded for this context', 'info', 3000);
             return;
         }
         const match = data.metadata.tables.find(table => {
@@ -2169,17 +2722,17 @@ function closeActionSelectorModal() {
 }
 
 // =====================================================
-// BUSINESS RULES (SWRL rules referenced by the entity)
+// BUSINESS RULES (IF-THEN rules referenced by the entity)
 // =====================================================
-// Mirrors OntologyRules.swrl_rule_classes / rules_for_class on the backend.
+// Mirrors OntologyRules.if_then_rule_classes / rules_for_class on the backend.
 
-const _SWRL_CLASS_ATOM_RE = /(?:(\w+):)?([A-Za-z_]\w*)\s*\(([^)]*)\)/g;
+const _IF_THEN_CLASS_ATOM_RE = /(?:(\w+):)?([A-Za-z_]\w*)\s*\(([^)]*)\)/g;
 let _businessRuleCandidates = [];
 
-function swrlRuleClassNames(rule) {
+function ifThenRuleClassNames(rule) {
     const names = new Set();
     ['antecedent', 'consequent'].forEach(part => {
-        for (const m of String((rule && rule[part]) || '').matchAll(_SWRL_CLASS_ATOM_RE)) {
+        for (const m of String((rule && rule[part]) || '').matchAll(_IF_THEN_CLASS_ATOM_RE)) {
             if (m[1]) continue;
             const args = m[3].split(',').map(a => a.trim()).filter(Boolean);
             if (args.length === 1) names.add(m[2].toLowerCase());
@@ -2195,7 +2748,7 @@ function rulesUsingClass(rules, classes, className, parentName) {
     const wanted = new Set(lineage.filter(Boolean).map(n => n.toLowerCase()));
     return (rules || []).filter(r => {
         if (!r || !r.name) return false;
-        for (const n of swrlRuleClassNames(r)) if (wanted.has(n)) return true;
+        for (const n of ifThenRuleClassNames(r)) if (wanted.has(n)) return true;
         return false;
     });
 }
@@ -2236,13 +2789,13 @@ async function openBusinessRuleSelectorModal() {
             <div class="modal-dialog modal-lg modal-dialog-centered">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title"><i class="bi bi-diagram-3 me-2"></i>Select inference rules (SWRL)</h5>
+                        <h5 class="modal-title"><i class="bi bi-diagram-3 me-2"></i>Select inference rules (IF-THEN)</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">
                         <div class="alert alert-info py-2 px-3 small">
                             <i class="bi bi-info-circle me-1"></i>
-                            Only SWRL rules that reference <strong>${escapeHtml(className)}</strong> or one of its parents are listed.
+                            Only IF-THEN rules that reference <strong>${escapeHtml(className)}</strong> or one of its parents are listed.
                         </div>
                         <div class="d-flex gap-2 mb-2">
                             <input type="text" class="form-control form-control-sm" id="businessRuleSearch" placeholder="Search rules..." oninput="_renderBusinessRuleCandidates()">
@@ -2265,11 +2818,11 @@ async function openBusinessRuleSelectorModal() {
 
     let rules = [];
     try {
-        const r = await fetch('/ontology/swrl/list', { credentials: 'same-origin' });
+        const r = await fetch('/ontology/if-then/list', { credentials: 'same-origin' });
         const d = await r.json();
         rules = d.rules || [];
     } catch (e) {
-        console.error('[SharedPanel] Could not load SWRL rules:', e);
+        console.error('[SharedPanel] Could not load IF-THEN rules:', e);
     }
     const attached = new Set(sharedPanelBusinessRules.map(b => b.name));
     _businessRuleCandidates = rulesUsingClass(rules, OntologyState.config.classes || [], className, parentName)
@@ -2281,7 +2834,7 @@ function _renderBusinessRuleCandidates() {
     const list = document.getElementById('businessRuleList');
     if (!list) return;
     if (!_businessRuleCandidates.length) {
-        list.innerHTML = '<div class="text-muted p-3 text-center">No SWRL rule references this entity or its parents.</div>';
+        list.innerHTML = '<div class="text-muted p-3 text-center">No IF-THEN rule references this entity or its parents.</div>';
         return;
     }
     const q = (document.getElementById('businessRuleSearch')?.value || '').toLowerCase();
@@ -2407,7 +2960,7 @@ async function removeSharedEntityVirtualAttribute(index) {
     const count = (group.attributes || []).length;
     const confirmed = await showConfirmDialog({
         title: 'Remove virtual attributes',
-        message: `Remove <strong>${escapeHtml(group.function || group.fullName)}</strong> and its ${count} virtual attribute${count === 1 ? '' : 's'}?`,
+        messageHtml: `Remove <strong>${escapeHtml(group.function || group.fullName)}</strong> and its ${count} virtual attribute${count === 1 ? '' : 's'}?`,
         confirmText: 'Remove',
         confirmClass: 'btn-danger',
         icon: 'trash'
@@ -2685,9 +3238,12 @@ function renderSharedEntityBridges(viewOnly = false) {
     const container = panelGetById('sharedEntityBridgesContent');
     if (!container) return;
 
-    _updatePanelSection('sharedEntityBridges', { count: sharedPanelBridges.length });
-    if (sharedPanelBridges.length > 0) {
-        container.innerHTML = sharedPanelBridges.map((bridge, idx) => {
+    const derivedShown = !!sharedPanelReference && !_manualBridgeCoversReference(sharedPanelReference);
+    const derived = derivedShown ? _referenceBridgeRow(sharedPanelReference) : '';
+    const total = sharedPanelBridges.length + (derivedShown ? 1 : 0);
+    _updatePanelSection('sharedEntityBridges', { count: total });
+    if (total > 0) {
+        container.innerHTML = derived + sharedPanelBridges.map((bridge, idx) => {
             const domain = bridge.target_domain || bridge.target_project || '';
             return panelItemRow({
                 icon: 'bi-signpost-2', title: bridge.target_class_name || '',
@@ -2696,8 +3252,65 @@ function renderSharedEntityBridges(viewOnly = false) {
             });
         }).join('');
     } else {
-        container.innerHTML = panelEmptyState('No bridges to other domains yet.', 'Add a bridge', 'openBridgeSelectorModal()', viewOnly);
+        container.innerHTML = panelEmptyState('No bridges to other contexts yet.', 'Add a bridge', 'openBridgeSelectorModal()', viewOnly);
     }
+}
+
+/**
+ * True when a manual bridge already targets the reference's (context, class).
+ * Mirrors NodeContextService.reference_bridge: the manual bridge wins and the
+ * derived "Mapped in" row is not shown.
+ */
+function _manualBridgeCoversReference(ref) {
+    const name = sharedPanelOriginalName;
+    const classUri = ref.uri || '';
+    return sharedPanelBridges.some(b => {
+        const target = b.target_domain || b.target_project || '';
+        return target === (ref.domain || '') &&
+            (b.target_class_uri === classUri || b.target_class_name === name);
+    });
+}
+
+/**
+ * Read-only bridge derived from a class linked to another context.
+ * It is never stored; Unlink turns the class back into a local one.
+ */
+function _referenceBridgeRow(ref) {
+    // The panel is frozen for a virtual entity; Unlink is the one way out.
+    const unlink = !_canEditOntologyPanel() ? '' : `<button type="button" class="btn btn-sm btn-outline-secondary mt-1" onclick="unlinkSharedEntityReference()"><i class="bi bi-link-45deg me-1"></i>Unlink</button>`;
+    return panelItemRow({
+        icon: 'bi-link-45deg', title: sharedPanelOriginalName || '',
+        badge: '<span class="badge text-bg-secondary ms-1">auto</span>',
+        meta: `Mapped in ${ref.domain || 'another context'}`,
+        viewOnly: true, body: unlink,
+    });
+}
+
+/**
+ * Turn the open class back into a local one (keeps its provenance)
+ */
+async function unlinkSharedEntityReference() {
+    const name = sharedPanelOriginalName;
+    try {
+        const resp = await fetch('/ontology/entity-import/unlink', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entity: name }),
+        });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok || body.success === false) {
+            throw new Error(body.message || `Request failed (${resp.status})`);
+        }
+    } catch (err) {
+        showNotification(`Unlink failed: ${err.message}`, 'danger');
+        return;
+    }
+    sharedPanelReference = null;
+    await loadOntologyFromSession();
+    initOntologyMap();
+    editClassByName(name);  // now local: reopen the panel as editable
+    showNotification(`${name} is now local to this context`, 'success', 3000);
 }
 
 /**
@@ -2724,7 +3337,7 @@ async function openBridgeSelectorModal() {
                 <div class="modal-content">
                     <div class="modal-header">
                         <h5 class="modal-title">
-                            <i class="bi bi-signpost-2 me-2"></i>Add Bridge to Another Domain
+                            <i class="bi bi-signpost-2 me-2"></i>Add Bridge to Another Context
                         </h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
@@ -2787,7 +3400,7 @@ async function openBridgeSelectorModal() {
         const list = document.getElementById('bridgeDomainList');
         const bridgeRows = data.domains || data.projects || [];
         if (!data.success || !bridgeRows.length) {
-            list.innerHTML = '<div class="text-muted p-3 text-center">No other domains found in the registry</div>';
+            list.innerHTML = '<div class="text-muted p-3 text-center">No other contexts found in the registry</div>';
             return;
         }
 
@@ -2803,7 +3416,7 @@ async function openBridgeSelectorModal() {
             </button>
         `).join('');
     } catch (err) {
-        console.error('[Bridges] Error loading domains:', err);
+        console.error('[Bridges] Error loading contexts:', err);
         document.getElementById('bridgeSelectorLoading').innerHTML =
             '<div class="text-danger"><i class="bi bi-exclamation-triangle"></i> Failed to load domains</div>';
     }
@@ -3337,12 +3950,12 @@ async function saveSharedEntity(options = {}) {
     const disjointWith = disjointWithSelect ? Array.from(disjointWithSelect.selectedOptions).map(opt => opt.value) : [];
     const equivalentTo = equivalentToSelect ? Array.from(equivalentToSelect.selectedOptions).map(opt => opt.value) : [];
     
-    if (!name) { showNotification('Please enter an entity name', 'warning'); return; }
+    if (!name) { showNotification('Please enter an entity ID', 'warning'); return; }
 
     // Same stale-index guard as saveSharedRelationship: skip when only non-name fields changed.
     const duplicateEntity = (name !== sharedPanelOriginalName || sharedPanelEditIndex < 0)
         && (OntologyState.config.classes || []).some((c, i) => c.name === name && i !== sharedPanelEditIndex);
-    if (duplicateEntity) { showNotification(`An entity named "${name}" already exists`, 'warning'); return; }
+    if (duplicateEntity) { showNotification(`An entity with ID "${name}" already exists`, 'warning'); return; }
     
     const validAttributes = sharedPanelOwnAttributes.filter(a => a.name?.trim()).map(a => ({ name: a.name.trim(), localName: a.name.trim() }));
     
@@ -3377,7 +3990,7 @@ async function saveSharedEntity(options = {}) {
     const parentChanged = !isNew && (existingEntity?.parent || undefined) !== classData.parent;
     
     if (sharedPanelEditIndex >= 0) {
-        // Preserve server-assigned URI so the backend prune doesn't orphan mappings.
+        // Keep the current URI: the backend identifies the item by it and re-derives it from the new name on rename (see applyStoredUris).
         if (existingEntity.uri) classData.uri = existingEntity.uri;
         OntologyState.config.classes[sharedPanelEditIndex] = classData;
         if (oldName !== name) {
@@ -3511,7 +4124,11 @@ async function openRelationshipPanel(options = {}) {
         return;
     }
     
-    panel.querySelector('#sharedPanelTitle').innerHTML = '<i class="bi bi-plus-circle"></i> <span id="sharedPanelItemName">Add Relationship</span>';
+    setSharedPanelHeader(
+        panel,
+        '<i class="bi bi-plus-circle"></i> <span id="sharedPanelItemName">Add Relationship</span>',
+        ''
+    );
     await renderRelationshipForm(panel, null);
     attachDirtyTracking();
 }
@@ -3548,7 +4165,11 @@ async function openRelationshipPanelForEdit(idx, options = {}) {
         return;
     }
     
-    panel.querySelector('#sharedPanelTitle').innerHTML = `<span id="sharedPanelItemName">${prop.name}</span>`;
+    setSharedPanelHeader(
+        panel,
+        `<span id="sharedPanelItemName">${escapeHtml(prop.name)}</span>`,
+        prop.uri || ''
+    );
     await renderRelationshipForm(panel, prop);
     attachDirtyTracking();
 }
@@ -3571,7 +4192,11 @@ async function openRelationshipPanelForView(idx, options = {}) {
     const panel = sharedPanelCurrentSection?.querySelector('.shared-detail-panel');
     if (!panel) return;
     
-    panel.querySelector('#sharedPanelTitle').innerHTML = `<i class="bi bi-eye"></i> <span id="sharedPanelItemName">${prop.name}</span>`;
+    setSharedPanelHeader(
+        panel,
+        `<i class="bi bi-eye"></i> <span id="sharedPanelItemName">${escapeHtml(prop.name)}</span>`,
+        prop.uri || ''
+    );
     await renderRelationshipForm(panel, prop, true);
 }
 
@@ -3634,6 +4259,7 @@ function refreshSharedRelDirectionLabels() {
 }
 
 async function renderRelationshipForm(panel, prop, viewOnly = false) {
+    sharedRelReuse = null;
     const body = panel.querySelector('#sharedPanelBody');
     const classOptions = OntologyState.config.classes.map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.emoji || '📦')} ${escapeHtml(c.name)}</option>`).join('');
     const disabled = viewOnly ? 'disabled' : '';
@@ -3677,16 +4303,24 @@ async function renderRelationshipForm(panel, prop, viewOnly = false) {
             ], _rTab)}
 
             <div class="form-tab-pane ${_rTab === 'details' ? 'active' : ''}" data-form-tab-content="details">
+                ${!prop && !viewOnly ? `<div class="mb-3">
+                    <label for="sharedRelTerm" class="form-label">Reuse an existing relationship <span class="text-muted small">(optional)</span></label>
+                    <div>
+                        <input type="search" class="form-control form-control-sm" id="sharedRelTerm" autocomplete="off"
+                               placeholder="Search by label, local name, IRI or prefix">
+                    </div>
+                    <div class="alert d-none mt-2 mb-0 small" id="sharedRelTermInfo" role="status"></div>
+                </div>` : ''}
                 <div class="mb-3">
-                    <label for="sharedRelName" class="form-label">Name <span class="text-danger">*</span></label>
+                    <label for="sharedRelName" class="form-label">ID <span class="text-danger">*</span></label>
                     <input type="text" class="form-control form-control-sm" id="sharedRelName" value="${escapeHtml(prop?.name || '')}" ${disabled} required>
                 </div>
                 <div class="mb-3">
                     <label for="sharedRelLabel" class="form-label">Label</label>
-                    <input type="text" class="form-control form-control-sm" id="sharedRelLabel" value="${escapeHtml(prop?.label || prop?.name || '')}" ${disabled} placeholder="Defaults to name if empty">
+                    <input type="text" class="form-control form-control-sm" id="sharedRelLabel" value="${escapeHtml(prop?.label || prop?.name || '')}" ${disabled} placeholder="Defaults to ID if empty">
                 </div>
                 <div class="mb-3">
-                    <label for="sharedRelDomain" class="form-label">Source (Domain) <span class="text-danger">*</span></label>
+                    <label for="sharedRelDomain" class="form-label">Source <span class="text-danger">*</span></label>
                     <select class="form-select form-select-sm" id="sharedRelDomain" ${disabled} required>
                         <option value="">-- Select --</option>${classOptions}
                     </select>
@@ -3780,6 +4414,7 @@ async function renderRelationshipForm(panel, prop, viewOnly = false) {
         ['sharedRelDomain', 'sharedRelRange', 'sharedRelName'].forEach(id => {
             panelGetById(id)?.addEventListener('input', refreshSharedRelDirectionLabels);
         });
+        _attachSharedRelTermPicker();
     }
     
     // Add event listener to sync Functional checkbox with Max cardinality
@@ -3805,6 +4440,73 @@ async function renderRelationshipForm(panel, prop, viewOnly = false) {
     }
 }
 
+// ----- Add Relationship: reuse an existing relationship (OntologyTermPicker) -----
+
+function _attachSharedRelTermPicker() {
+    const input = panelGetById('sharedRelTerm');
+    if (!input || !window.OntologyTermPicker) return;
+    const picker = OntologyTermPicker.attach(input, { kinds: ['relationship'], onSelect: _onSharedRelTermSelected });
+    panelGetById('sharedRelTermInfo')?.addEventListener('click', (e) => {
+        if (!e.target.closest('[data-term-clear]')) return;
+        _clearSharedRelReuse();
+        picker.clear();
+    });
+}
+
+function _showSharedRelTermInfo(tone, html) {
+    const info = panelGetById('sharedRelTermInfo');
+    if (!info) return;
+    info.classList.remove('d-none', 'alert-info', 'alert-warning');
+    info.classList.add(tone);
+    info.innerHTML = `${html}<button type="button" class="btn btn-sm btn-link p-0 ms-2 align-baseline" data-term-clear>Clear</button>`;
+}
+
+function _clearSharedRelReuse() {
+    const wasReusing = Boolean(sharedRelReuse);
+    sharedRelReuse = null;
+    sharedPanelEditIndex = -1;
+    sharedPanelOriginalName = null;
+    const nameInput = panelGetById('sharedRelName');
+    if (nameInput) nameInput.readOnly = false;
+    // Empty the fields the reuse filled, so the reused ID is not saved as a new one.
+    if (wasReusing) {
+        ['sharedRelName', 'sharedRelLabel', 'sharedRelDescription'].forEach(id => {
+            const field = panelGetById(id);
+            if (field) field.value = '';
+        });
+    }
+    const info = panelGetById('sharedRelTermInfo');
+    if (info) { info.classList.add('d-none'); info.innerHTML = ''; }
+}
+
+// A relationship bound to a full source/target pair is not offered for reuse:
+// binding it to a second pair is issue #286. Otherwise the panel edits that
+// relationship in place (same name, same IRI) and the user sets the missing sides.
+function _onSharedRelTermSelected(entry) {
+    _clearSharedRelReuse();
+    const prop = entry.item;
+    const label = `<strong>${escapeHtml(entry.label)}</strong>`;
+    const iri = `<code class="d-block text-break mt-1">${escapeHtml(entry.iri)}</code>`;
+    if (prop.domain && prop.range) {
+        _showSharedRelTermInfo('alert-warning',
+            `${label} already links ${escapeHtml(prop.domain)} to ${escapeHtml(prop.range)}. `
+            + `Reusing one relationship between several pairs of entities is not supported yet.${iri}`);
+        return;
+    }
+    sharedRelReuse = prop;
+    sharedPanelEditIndex = OntologyState.config.properties.indexOf(prop);
+    sharedPanelOriginalName = prop.name;
+    const nameInput = panelGetById('sharedRelName');
+    nameInput.value = prop.name;
+    nameInput.readOnly = true;
+    panelGetById('sharedRelLabel').value = prop.label || prop.name;
+    panelGetById('sharedRelDescription').value = prop.comment || prop.description || '';
+    if (prop.domain) panelGetById('sharedRelDomain').value = prop.domain;
+    if (prop.range) panelGetById('sharedRelRange').value = prop.range;
+    refreshSharedRelDirectionLabels();
+    _showSharedRelTermInfo('alert-info', `Reuses ${label} with its IRI. Choose its source and target below.${iri}`);
+}
+
 async function saveSharedRelationship(options = {}) {
     const name = panelGetById('sharedRelName')?.value.trim();
     const labelRaw = panelGetById('sharedRelLabel')?.value.trim();
@@ -3822,17 +4524,26 @@ async function saveSharedRelationship(options = {}) {
     const isSymmetric = panelGetById('sharedRelSymmetric')?.checked || false;
     const isTransitive = panelGetById('sharedRelTransitive')?.checked || false;
     
-    if (!name) { showNotification('Please enter a relationship name', 'warning'); return; }
+    if (!name) { showNotification('Please enter a relationship ID', 'warning'); return; }
 
     // When the name is unchanged (direction/domain/range edit) the entry cannot be a
     // duplicate of itself — skip the index-based check, which can be stale when
     // syncDesignToOntology has reordered the properties array since the panel opened.
     const duplicateRel = (name !== sharedPanelOriginalName || sharedPanelEditIndex < 0)
         && (OntologyState.config.properties || []).some((p, i) => p.name === name && i !== sharedPanelEditIndex);
-    if (duplicateRel) { showNotification(`A relationship named "${name}" already exists`, 'warning'); return; }
+    if (duplicateRel) { showNotification(`A relationship with ID "${name}" already exists`, 'warning'); return; }
 
     if (!domain) { showNotification('Please select a source entity', 'warning'); return; }
     if (!range) { showNotification('Please select a target entity', 'warning'); return; }
+
+    if (sharedRelReuse) {
+        if (OntologyTermPicker.relationshipReuse(sharedRelReuse, domain, range) !== 'bind') {
+            showNotification(`"${name}" already links other entities; reusing one relationship between several pairs is not supported yet`, 'warning');
+            return;
+        }
+        sharedPanelEditIndex = OntologyState.config.properties.indexOf(sharedRelReuse);
+        if (sharedPanelEditIndex < 0) { showNotification('This relationship is no longer in the ontology', 'warning'); return; }
+    }
     
     // Build constraints object for server-side storage ONLY
     const constraints = {};
@@ -3866,10 +4577,13 @@ async function saveSharedRelationship(options = {}) {
         && (existingProperty.domain !== domain || existingProperty.range !== range);
     
     if (sharedPanelEditIndex >= 0) {
-        // Preserve server-assigned URI so the backend prune doesn't orphan mappings.
+        // Keep the current URI: the backend identifies the item by it and re-derives it from the new name on rename (see applyStoredUris).
         if (existingProperty.uri) propertyData.uri = existingProperty.uri;
-        OntologyState.config.properties[sharedPanelEditIndex] = propertyData;
-        showNotification('Relationship updated', 'success', 2000);
+        // A reused relationship keeps every field it already had (provenance included).
+        OntologyState.config.properties[sharedPanelEditIndex] = sharedRelReuse
+            ? Object.assign({}, existingProperty, propertyData)
+            : propertyData;
+        showNotification(sharedRelReuse ? 'Relationship reused' : 'Relationship updated', 'success', 2000);
     } else {
         OntologyState.config.properties.push(propertyData);
         showNotification('Relationship added', 'success', 2000);
@@ -4041,6 +4755,9 @@ window.flushSharedPanelOnUnload = flushSharedPanelOnUnload;
 
 document.addEventListener('DOMContentLoaded', () => {
     ensureDetailPanels();
+    if (typeof window.waitForOntologyLoaded === 'function') {
+        window.waitForOntologyLoaded().then(() => refreshEmptyOntologyPanels());
+    }
 });
 
 // =====================================================
@@ -4165,7 +4882,7 @@ async function openMetadataAttributePicker() {
         const data = await response.json();
         
         if (!data.success || !data.has_metadata || !data.metadata?.tables?.length) {
-            tableList.innerHTML = '<div class="text-muted small p-2"><i class="bi bi-exclamation-circle me-1"></i>No data assets loaded. Load data assets in Domain settings first.</div>';
+            tableList.innerHTML = '<div class="text-muted small p-2"><i class="bi bi-exclamation-circle me-1"></i>No data assets loaded. Load data assets in Context settings first.</div>';
             return;
         }
         

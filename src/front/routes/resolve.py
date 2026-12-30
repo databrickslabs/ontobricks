@@ -36,7 +36,10 @@ async def resolve_entity_query(
     request: Request,
     uri: str = Query(None, description="Full ontology entity URI"),
     domain: Optional[str] = Query(
-        None, description="Target domain name for cross-domain bridges"
+        None, description="Target context name for cross-context bridges"
+    ),
+    version: Optional[str] = Query(
+        None, description="Version of the target context to open (with domain)"
     ),
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
@@ -47,7 +50,7 @@ async def resolve_entity_query(
     if not domain:
         domain = request.query_params.get("project")
     domain_op = Domain(get_domain(session_mgr), settings)
-    url = await domain_op.resolve_entity_uri_redirect(uri, domain)
+    url = await domain_op.resolve_entity_uri_redirect(uri, domain, version)
     return RedirectResponse(url=url, status_code=302)
 
 
@@ -56,7 +59,10 @@ async def resolve_entity_path(
     request: Request,
     uri: str,
     domain: Optional[str] = Query(
-        None, description="Target domain name for cross-domain bridges"
+        None, description="Target context name for cross-context bridges"
+    ),
+    version: Optional[str] = Query(
+        None, description="Version of the target context to open (with domain)"
     ),
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
@@ -68,5 +74,5 @@ async def resolve_entity_path(
     if not domain:
         domain = request.query_params.get("project")
     domain_op = Domain(get_domain(session_mgr), settings)
-    url = await domain_op.resolve_entity_uri_redirect(normalized, domain)
+    url = await domain_op.resolve_entity_uri_redirect(normalized, domain, version)
     return RedirectResponse(url=url, status_code=302)

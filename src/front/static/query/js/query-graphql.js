@@ -115,7 +115,7 @@ const GraphQLPlayground = (() => {
             _hideAll();
             const msg = _el('graphqlErrorMsg');
             if (msg) msg.textContent =
-                'Could not resolve the domain name. Make sure a domain is loaded.';
+                'Could not resolve the context name. Make sure a context is loaded.';
             _show('graphqlError');
             return;
         }
@@ -198,6 +198,9 @@ const GraphQLPlayground = (() => {
         function depthFetcher(graphQLParams, fetcherOpts) {
             var depth = parseInt((_el('graphqlDepthSelect') || {}).value || _depthDefault, 10);
             var body = Object.assign({}, graphQLParams, { depth: depth });
+            if (typeof KgGraphSource !== 'undefined') {
+                body = KgGraphSource.applyToBody(body);
+            }
             return fetch(endpointUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

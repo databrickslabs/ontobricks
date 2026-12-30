@@ -1,0 +1,216 @@
+================================================================================
+## Cover Claude 5.x in the unsupported-parameter fallback (#362)
+================================================================================
+
+Context: Ontology -> Generate -> Detect Entities fails when the domain LLM
+endpoint is system.ai.claude-opus-5-5 (or claude-sonnet-5-5). The AI Gateway
+rejects two optional request fields, one 400 at a time: `temperature` ("Model
+eu.anthropic.claude-opus-5-5 does not support the temperature parameter.") and
+structured output ("Structured output is not supported for this model because
+its translation requires forced tool use, which newer Anthropic models
+reject."). The strip-and-retry in `call_serving_endpoint` missed both cases:
+`_looks_unsupported` matched only "does not support the <param> parameter" or
+"unsupported" + the parameter name, and the gateway's structured-output body
+names neither, so the 400 surfaced as an InfrastructureError. The retry also
+ran once, so a request carrying both parameters still failed on the second
+400 after the first was handled. `SQLWizardService.call_llm_endpoint` had no
+fallback at all and sent a hardcoded temperature. benoitcayladbx confirmed all
+three root causes on the issue and proposed the fix plan this follows.
+
+Changes:
+
+1. src/shared/llm_fallback.py (new)
+   The fallback both callers need, in `shared/` because `agents/engine_base.py`
+   and `back/core/sqlwizard/SQLWizardService.py` already share
+   `shared.llm_target` and a `back.core` module may not import `agents`.
+   `DROPPABLE_LLM_PARAMS` maps each optional parameter to extra phrasings that
+   identify it without naming it (`response_format` -> "structured output"), so
+   the gateway's wording is recognised. `looks_unsupported_param` still only
+   matches a body that names the parameter it complains about, so one 400 never
+   strips a field the endpoint is happy with. `post_llm_request` takes the
+   caller's own transport, so each layer keeps its retry and logging, and
+   retries once per droppable parameter (at most
+   `len(DROPPABLE_LLM_PARAMS) + 1` attempts) because an endpoint names one
+   rejection per 400; it re-raises as soon as a 400 names nothing droppable and
+   never retries a non-400. Bans stay cached per endpoint, so a later call omits
+   the field up front instead of re-discovering the 400. `log_context` keeps the
+   caller's trace name in the warning.
+
+2. src/agents/engine_base.py
+   `call_serving_endpoint` delegates to `post_llm_request` and passes
+   `trace_name` as the log context. The module-level `_UNSUPPORTED_PARAMS`
+   cache, `_unsupported_params` and `_looks_unsupported` move to the shared
+   module; the inline single-retry except-block goes away, so the function is
+   34 lines shorter and no longer needs the `requests` import. Behaviour for
+   endpoints that accept both parameters is unchanged: the ban cache is applied
+   before the first POST exactly as before, so the request log still reports the
+   payload that is actually sent.
+
+3. src/back/core/sqlwizard/SQLWizardService.py
+   `call_llm_endpoint` posts through `post_llm_request` with its existing
+   `requests.post` call and timing/status/body-preview logs moved into a
+   module-level `_post_sqlwizard` helper (bound with `functools.partial`).
+   The extraction keeps the architecture size ratchet green: the class and
+   `call_llm_endpoint` are frozen over-budget offenders that may only shrink,
+   and nesting the transport inside the method grew both past their baseline.
+   SQL Wizard now survives a `temperature` rejection instead of raising
+   InfrastructureError.
+
+4. tests/units/agents/test_agent_engine_base.py
+   The three cases the issue asked for: the structured-output 400 phrasing is
+   stripped and retried; sequential `temperature` then `response_format` 400s on
+   a single call are each stripped (3 attempts); a 400 that names nothing
+   droppable raises immediately with no retry.
+
+5. tests/units/shared/test_llm_fallback.py (new)
+   Recognition and non-recognition of both gateway phrasings, that a rejection
+   only names the parameter it complains about, ban caching per endpoint, an
+   unknown endpoint left alone, pass-through when the request is accepted, and
+   that the loop stops once every droppable parameter is gone.
+
+6. tests/units/core/test_sql_wizard.py
+   `test_call_llm_endpoint_drops_a_rejected_temperature`: SQL Wizard retries
+   without `temperature` after the gateway 400 and still returns the SQL.
+
+Modified files:
+- src/shared/llm_fallback.py (new)
+- src/agents/engine_base.py
+- src/back/core/sqlwizard/SQLWizardService.py
+- tests/units/shared/test_llm_fallback.py (new)
+- tests/units/agents/test_agent_engine_base.py
+- tests/units/core/test_sql_wizard.py
+
+Tests (re-verified 2026-12-23 on the final tree):
+- pytest tests/units/shared/test_llm_fallback.py tests/units/shared/test_llm_target.py
+  tests/units/agents/test_agent_engine_base.py -> 49 passed
+- pytest tests/units/core/test_sql_wizard.py tests/units/api/test_llm_endpoints.py
+  -> 51 passed
+- Red/green: reverting src/agents/engine_base.py alone fails 2 of the 3 new
+  engine_base cases (the non-droppable guard already passed on the baseline, as
+  it should); reverting SQLWizardService.py alone fails the new SQL Wizard case
+  with the reported InfrastructureError.
+- Lint: the two new files are black, ruff and flake8
+  (--max-line-length=100 --extend-ignore=E203,W503) clean. Modified files
+  introduce no new violations: ruff counts engine_base.py 12 -> 10,
+  SQLWizardService.py 17 -> 16, both test files unchanged; flake8 baseline
+  counts unchanged (SQLWizardService.py keeps its 9 pre-existing E501).
+- Full suite on the merged tree (origin/0.10.0 at 861df418):
+  PYTHONUTF8=1 pytest -q -m "not scenario" -> 14350 passed, 12 failed,
+  337 skipped, 10 deselected (16m30s). All 12 failures reproduce on an
+  untouched checkout of the base (verified by stashing this change and
+  re-running them): Windows symlink privilege (WinError 1314), the
+  executable-bit check, bash/curl path resolution in lakebase-perms script
+  tests, Windows path separators in the deploy-bundle contract, the deploy
+  rename guard (5), and a float-precision assertion in a dtwin eval stub
+  (0.9999999999999999 != 1.0). None touch the LLM transport.
+- Not run: no live Foundation Model endpoint or workspace, so the gateway 400s
+  are reproduced with mocks only. The eval gate does not apply - eval-gate.yml
+  detects agents by ^src/agents/agent_[a-z_]+/ and this change touches
+  src/agents/engine_base.py, adds no MLflow-traced LLM call and no prompt or
+  tool change.
+
+================================================================================
+## Bulk "Exclude unmapped" for classes and the properties that hang off them (#143)
+================================================================================
+
+Context: Build requires every active (not excluded) class, object property and
+included attribute to be mapped, and excluding a term is the supported way to
+leave it out of R2RML and the graph. After importing a large ontology such as
+BFO or CCO, Auto-Map leaves dozens or hundreds of classes unmapped, and the only
+route to a buildable domain was excluding them one at a time. Mapping Studio's
+existing Auto-Exclude does not cover this: it drops orphans and inheritance-only
+nodes, so a connected class that Auto-Map never mapped stays active and still
+blocks Build. `POST /mapping/exclude` already accepts a list of URIs, so the
+backend was bulk-capable and the gap was the click. benoitcayladbx scoped the
+action on the issue: every class without a mapping SQL, plus the object
+properties whose domain or range is in that set, confirm with a count first,
+reversible via Include excluded, and no change to Build.
+
+Changes:
+
+1. src/front/static/global/js/mapping-core.js
+   New `computeUnmappedExcludeTargets(classes, objectProperties, entityMappings)`,
+   the single pure selection rule both surfaces call so they cannot drift. A
+   class is a target when it has a URI, is not excluded, is not a virtual
+   (reference) class, and has no mapping entry carrying a `sql_query` - the same
+   "without a mapping SQL" test the Manual tree already renders, so a stub entry
+   left behind by Unmap still counts as unmapped. Object properties are selected
+   when their domain or range names one of those classes, matching on both
+   `name` and `localName` the way `_stampExcludedFlags` and the Manual tree do.
+   Properties already excluded, or hanging off an already-excluded class, are
+   left out so the count confirmed is the count that actually changes.
+   New `markExcludedLocally(entityUris, relationshipUris)` records a bulk
+   exclusion in `MappingState.config` and re-derives the ontology flags through
+   `_stampExcludedFlags`, so the next render is correct without a reload.
+
+2. src/front/static/mapping/js/mapping-design.js
+   New `excludeUnmappedAll()` for the Studio toolbar: it computes the targets,
+   reports "nothing to exclude" when there are none, otherwise confirms with the
+   class and property counts via `showConfirmDialog` before applying. The POST
+   and local-state stamping block that `autoExcludeAll` already had moves into a
+   shared `applyBulkExclude(entityUris, relationshipUris, doneLabel, failLabel)`
+   that both actions use, which also replaces its two hand-rolled stamping loops
+   with `markExcludedLocally`. `autoExcludeAll` keeps its previous behaviour and
+   messages; only its tail is delegated.
+
+3. src/front/static/mapping/js/mapping-manual.js
+   The `❌ Not Mapped` root node gains an **Exclude unmapped** button, rendered
+   only for that node and only when there is something to exclude. `buildTree`
+   stashes the targets it computed from the same filtered lists it renders, and
+   the new `excludeUnmapped` method confirms the count, posts both item types to
+   the existing bulk endpoint, stamps local state and refreshes the tree.
+
+4. src/front/templates/partials/mapping/_mapping_visual.html
+   `mappingExcludeUnmapped` button on the Studio toolbar between Auto-Exclude and
+   Include excluded.
+
+5. tests/units/front/test_mapping_exclude_unmapped.py (new)
+   Runs `computeUnmappedExcludeTargets` under node: classes without a mapping
+   SQL are selected, an empty `sql_query` still counts as unmapped, the cascade
+   picks up properties on either side of an unmapped class, a *mapped* property
+   onto an unmapped class is cascaded too, a property between two mapped classes
+   is left alone, already-excluded items are not counted again, virtual classes
+   are skipped, `localName` matches as well as `name`, a second pass finds
+   nothing (idempotent), and empty inputs are safe. Text contracts cover both
+   surfaces: the Studio button and its confirm-before-apply ordering, the bulk
+   helper's two posts to `/mapping/exclude` with the right `item_type`, and the
+   Manual pane's button placement, confirm ordering and reuse of the shared rule.
+
+6. docs/user-guide.md
+   New **Exclude Unmapped Entities** bullet under Data Mapping, next to the
+   existing attribute-level auto-exclude, stating how it differs from
+   Auto-Exclude and that Build behaviour is unchanged.
+
+Edge cases, both confirmed by benoitcayladbx on the issue (2026-12-22,
+https://github.com/databrickslabs/ontobricks/issues/143#issuecomment-7945761251):
+- A mapped object property whose domain or range is an unmapped class is inside
+  "plus object properties whose domain or range is in that set", so it is
+  excluded too - an active edge with an excluded endpoint would still fail
+  Build. Include excluded reverses it.
+- An unmapped object property whose domain and range are both mapped is not in
+  that set, so it stays active: both endpoints are mapped, so the user should
+  still map or explicitly exclude that edge.
+
+Modified files:
+- src/front/static/global/js/mapping-core.js
+- src/front/static/mapping/js/mapping-design.js
+- src/front/static/mapping/js/mapping-manual.js
+- src/front/templates/partials/mapping/_mapping_visual.html
+- tests/units/front/test_mapping_exclude_unmapped.py (new)
+- docs/user-guide.md
+
+Tests:
+- pytest tests/units/front/test_mapping_exclude_unmapped.py -> 17 passed
+- PYTHONUTF8=1 pytest tests/units/front -> 3097 passed, 1 skipped (re-run
+  2026-12-23 after merging origin/0.10.0). Without PYTHONUTF8=1 two unrelated
+  tests fail on Windows' default cp1252 codec reading UTF-8 fixtures
+  (test_entity_business_rules_ui.py::test_if_then_view_hides_if_then_syntax,
+  test_notification_escaping_contract.py); both reproduce on an untouched
+  checkout of 0.10.0 and pass under UTF-8 mode. Neither touches mapping.
+- node --check on all three modified JS files -> clean.
+- No backend change, so no Python lint surface beyond the new test file:
+  black --check and flake8 (--max-line-length=100 --extend-ignore=E203,W503)
+  both clean on it.
+- Not run: no Databricks workspace, so this was not clicked through against a
+  live BFO/CCO import. The behaviour is covered by the node-run selection rule
+  and the text contracts only.

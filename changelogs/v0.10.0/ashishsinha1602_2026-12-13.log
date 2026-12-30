@@ -1,0 +1,86 @@
+## Generate (#173 part b): review follow-ups - built-in grouper only, shared metadata tools unchanged, TableGrouper class
+
+Context: Follow-ups on PR #355 (issue #173 part b), after the maintainer's
+comments on the issue and the triage review on the PR. Covers commit
+b43e363f and the review-fix commit after it. No behaviour change for the
+other agents; Stage-1 detection works as described in
+ashishsinha1602_2026-12-12.log.
+
+Changes:
+1. Commit b43e363f - drop the optional grouper, keep shared metadata tools unchanged
+   - Removed the optional third-party grouper (`schemagate_grouping.py`),
+     its `pyproject.toml` extra and its tests; `pyproject.toml` and
+     `uv.lock` are back to the base. The built-in grouper is the only one.
+   - src/agents/tools/metadata.py: the OWL generator's bounded metadata
+     tools moved into `BOUNDED_METADATA_TOOL_DEFINITIONS/HANDLERS`
+     (outline `get_metadata`, `get_table_columns`,
+     `tool_get_table_detail_bounded`). The shared `tool_get_metadata`,
+     `tool_get_table_detail` and `METADATA_TOOL_*` used by the other agents
+     are unchanged, and a test pins this.
+   - src/agents/agent_owl_generator/staged.py: group budgets are the public
+     defaults `DETECT_GROUP_MAX_TABLES = 15` and
+     `DETECT_GROUP_MAX_COLUMNS = 300`, overridable per run with
+     `options["detect_group_max_tables"]` /
+     `options["detect_group_max_columns"]` (<= 0 or invalid falls back to
+     the default).
+2. Review fixes (PR #355 triage review)
+   - src/agents/agent_owl_generator/TableGrouper.py (renamed from
+     `table_grouping.py`): class-first. `TableGrouper.group(tables, *,
+     max_tables, max_columns)` is the only grouping interface;
+     `TableGrouper.column_weight` stays public because the detection
+     planner uses it to decide whether one pass fits. The former
+     module-level helpers are private static/class methods; the grouping
+     algorithm is unchanged.
+   - `is_valid_partition` removed: it was used only by the tests, and
+     `_assert_partition` in the test module already checks the same
+     invariants.
+   - src/agents/agent_owl_generator/staged.py: calls `TableGrouper.group`.
+   - src/agents/tools/documents.py: the catch-all `except Exception` in
+     `tool_read_document` and in `_ready_document_text` is kept and now
+     carries a comment saying why: an agent tool must return an error
+     result to the model, never raise, because a bad filename, a
+     registry-store error or a driver error would otherwise abort the
+     whole generation run. It is still logged.
+   - tests/units/agents/test_table_grouper.py (renamed from
+     `test_table_grouping.py`): uses `TableGrouper`; the test that only
+     exercised `is_valid_partition` is removed.
+   - docs/architecture.md, tests/eval/README.md: references updated.
+   - Lint: the two lines this PR made longer than 100 characters
+     (`_HEADING_RE` in documents.py, the sources tuple in
+     `staged.py`) are split; `TableGrouper.py` and its test are
+     black-formatted. No behaviour change.
+
+Modified files:
+- changelogs/v0.10.0/ashishsinha1602_2026-12-13.log (new)
+- changelogs/v0.10.0/ashishsinha1602_2026-12-12.log (b43e363f)
+- docs/architecture.md
+- pyproject.toml (b43e363f, back to base)
+- uv.lock (b43e363f, back to base)
+- src/agents/agent_owl_generator/schemagate_grouping.py (b43e363f, removed)
+- src/agents/agent_owl_generator/TableGrouper.py (renamed from table_grouping.py)
+- src/agents/agent_owl_generator/staged.py
+- src/agents/agent_owl_generator/tools.py (b43e363f)
+- src/agents/tools/documents.py
+- src/agents/tools/metadata.py (b43e363f)
+- tests/eval/README.md
+- tests/units/agents/test_metadata_outline_tools.py (b43e363f)
+- tests/units/agents/test_owl_generator_detection_at_scale.py (b43e363f)
+- tests/units/agents/test_table_grouper.py (renamed from test_table_grouping.py)
+
+Tests (all offline, no LLM endpoint calls; Windows, Python 3.13, PYTHONUTF8=1):
+- `pytest tests/units/architecture tests/units/agents
+  tests/units/ontology/test_generate_workflow.py
+  tests/eval/test_large_schema_stress.py
+  tests/eval/test_staged_dataset_metadata_shape.py` -> 683 passed.
+- `python tests/eval/large_schema_stress.py --fake` -> all 5 shapes PASS
+  (doc_only_large, many_tables_100x18, wide_table_164 / 360 / 450),
+  0 silent truncations.
+- `python tests/eval/run_agent_owl_generator.py` (offline) -> staged
+  contract aggregate 1.000 (threshold 0.95); document rows 1.000
+  (threshold 0.90).
+- `black --check` clean on TableGrouper.py, its test and documents.py;
+  `flake8 --max-line-length=100` finds nothing new versus the base
+  (the 2 remaining findings in documents.py are base lines).
+- No dependency changes (`pyproject.toml` and `uv.lock` match the base).
+- Not run: live Foundation Model stress run / MLflow eval URI (needs a
+  Databricks serving endpoint).

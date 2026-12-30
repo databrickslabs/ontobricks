@@ -10,7 +10,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from rdflib import Graph
-from rdflib.namespace import RDF
+from rdflib.namespace import RDF, XSD
 
 from back.core.logging import get_logger
 from back.core.w3c.shacl.constants import PARAM_CATEGORY_HINTS, SEVERITY_REVERSE, SH
@@ -37,6 +37,14 @@ class SHACLParser:
         from back.core.helpers import extract_local_name
 
         return extract_local_name(uri)
+
+    @staticmethod
+    def _datatype_name(uri) -> str:
+        """Shorten an XSD IRI to the ``xsd:`` form that ``SHACLService`` checks."""
+        name = str(uri)
+        if name.startswith(str(XSD)):
+            return "xsd:" + name.removeprefix(str(XSD))
+        return name
 
     def parse(self, turtle_content: str, format: str = "turtle") -> List[Dict]:
         """Parse SHACL Turtle and return a list of shape dicts."""
@@ -173,7 +181,7 @@ class SHACLParser:
             (SH.maxLength, "sh:maxLength", int),
             (SH["class"], "sh:class", str),
             (SH.node, "sh:node", str),
-            (SH.datatype, "sh:datatype", str),
+            (SH.datatype, "sh:datatype", self._datatype_name),
         ]
 
         for pred, key, conv in param_predicates:

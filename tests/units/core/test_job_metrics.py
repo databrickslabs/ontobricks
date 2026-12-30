@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 import pytest
 
 from back.core.errors import InfrastructureError, ValidationError
-from back.core.graph_analysis.JobMetrics import (
+from back.core.graph_analysis.metrics.JobMetrics import (
     APPROXIMATE_METRICS,
     UNAVAILABLE_METRICS,
     JobMetrics,
@@ -23,7 +23,6 @@ from back.core.graph_analysis.JobMetrics import (
     distributions_query,
     interpolate_quantile,
     metric_series_query,
-    sample_metric_series,
     resolve_analytics_source,
     summary_query,
     top_nodes_query,
@@ -83,7 +82,7 @@ def test_missing_source_points_at_the_build(monkeypatch):
     )
     table, reason = resolve_analytics_source(object(), object())
     assert table == ""
-    assert "Build" in reason
+    assert "Prepare" in reason
 
 
 def test_quoted_identifiers_are_accepted(monkeypatch):
@@ -117,9 +116,17 @@ def _view_only_domain():
     )
 
 
+_SERVED_AS_TABLE = {
+    "graph_backend": "databricks",
+    "lakehouse_materialization": "table",
+    "status": "PUBLISHED",
+    "serve_status": "online",
+}
+
+
 def test_a_materialized_domain_is_scanned_in_place():
-    """Nothing to prepare, and nothing to clean up, when ..._data is a table."""
-    domain = SimpleNamespace(info={"graph_backend": "databricks"})
+    """Nothing to prepare, and nothing to clean up, when ..._data is a served table."""
+    domain = SimpleNamespace(info=dict(_SERVED_AS_TABLE))
     with analytics_snapshot(domain, None, "cat.sch.t_data") as table:
         assert table == "cat.sch.t_data"
 
@@ -127,10 +134,12 @@ def test_a_materialized_domain_is_scanned_in_place():
 def test_a_view_only_domain_gets_a_disposable_snapshot(monkeypatch):
     """The job scans its source repeatedly, which a view would re-derive each time."""
     statements: List[str] = []
-    client = SimpleNamespace(execute_statement=statements.append)
+    client = SimpleNamespace(
+        execute_statement=statements.append, execute_query=lambda sql: []
+    )
     builder_calls = []
     monkeypatch.setattr(
-        "back.core.graphdb.delta.DeltaBase.create_databricks_client",
+        "back.core.graphdb.delta.Base.create_databricks_client",
         lambda domain, settings=None, *, for_write=False: (
             builder_calls.append(for_write) or client
         ),
@@ -148,12 +157,70 @@ def test_a_view_only_domain_gets_a_disposable_snapshot(monkeypatch):
     )
 
 
+def _overridden_client(statements: List[str], queries: List[str]):
+    """A warehouse whose ``…_overrides`` table holds a user row."""
+
+    def execute_query(sql: str):
+        queries.append(sql)
+        return [{"ok": 1}]
+
+    return SimpleNamespace(
+        execute_statement=statements.append, execute_query=execute_query
+    )
+
+
+def test_user_overrides_make_the_job_score_the_asserted_graph(monkeypatch):
+    """A materialized ``…_data`` table ignores edits, so the asserted VIEW is snapshotted."""
+    statements: List[str] = []
+    queries: List[str] = []
+    client = _overridden_client(statements, queries)
+    monkeypatch.setattr(
+        "back.core.graphdb.delta.Base.create_databricks_client",
+        lambda domain, settings=None, *, for_write=False: client,
+    )
+    domain = SimpleNamespace(
+        info={"name": "Dom", "graph_backend": "databricks"},
+        current_version=3,
+        delta={"catalog": "cat", "schema": "sch"},
+    )
+
+    with analytics_snapshot(domain, None, "cat.sch.t_data") as table:
+        assert table == "cat.sch.triplestore_dom_V3_analytics"
+        assert "FROM cat.sch.triplestore_dom_V3_asserted" in statements[0]
+
+    assert "origin IN ('user')" in queries[0]
+    assert statements[-1].startswith("DROP TABLE IF EXISTS")
+
+
+def test_a_materialized_domain_without_user_overrides_is_scanned_in_place(monkeypatch):
+    statements: List[str] = []
+    client = SimpleNamespace(
+        execute_statement=statements.append, execute_query=lambda sql: []
+    )
+    monkeypatch.setattr(
+        "back.core.graphdb.delta.Base.create_databricks_client",
+        lambda domain, settings=None, *, for_write=False: client,
+    )
+    domain = SimpleNamespace(
+        info={"name": "Dom", **_SERVED_AS_TABLE},
+        current_version=3,
+        delta={"catalog": "cat", "schema": "sch"},
+    )
+
+    with analytics_snapshot(domain, None, "cat.sch.t_data") as table:
+        assert table == "cat.sch.t_data"
+
+    assert statements == []
+
+
 def test_the_snapshot_is_dropped_even_when_the_run_fails(monkeypatch):
     """A failed run must not leave storage behind for the next one to pay for."""
     statements: List[str] = []
-    client = SimpleNamespace(execute_statement=statements.append)
+    client = SimpleNamespace(
+        execute_statement=statements.append, execute_query=lambda sql: []
+    )
     monkeypatch.setattr(
-        "back.core.graphdb.delta.DeltaBase.create_databricks_client",
+        "back.core.graphdb.delta.Base.create_databricks_client",
         lambda domain, settings=None, *, for_write=False: client,
     )
 
@@ -167,13 +234,61 @@ def test_the_snapshot_is_dropped_even_when_the_run_fails(monkeypatch):
 def test_a_view_only_domain_without_a_warehouse_says_so(monkeypatch):
     """Silently scanning the view instead would make the run cost unbounded."""
     monkeypatch.setattr(
-        "back.core.graphdb.delta.DeltaBase.create_databricks_client",
+        "back.core.graphdb.delta.Base.create_databricks_client",
         lambda domain, settings=None, *, for_write=False: None,
     )
 
     with pytest.raises(InfrastructureError, match="temporary Delta snapshot"):
         with analytics_snapshot(_view_only_domain(), None, "cat.sch.t_data"):
             pass
+
+
+def test_a_domain_with_virtual_entities_snapshots_the_asserted_view(monkeypatch):
+    """Virtual entities live in ..._virtual, which is unioned into ..._asserted."""
+    statements: list[str] = []
+    client = SimpleNamespace(
+        execute_statement=lambda sql: statements.append(sql),
+        execute_query=lambda sql: {"data": [[0]]},
+    )
+    monkeypatch.setattr(
+        "back.core.graphdb.delta.Base.create_databricks_client",
+        lambda domain, settings=None, *, for_write=False: client,
+    )
+    domain = SimpleNamespace(
+        info={"name": "Dom", **_SERVED_AS_TABLE},
+        current_version=3,
+        delta={"catalog": "cat", "schema": "sch"},
+        ontology={
+            "classes": [
+                {"name": "Customer", "uri": "http://ex/Customer", "reference": True}
+            ]
+        },
+    )
+
+    with analytics_snapshot(domain, None, "cat.sch.t_data") as table:
+        assert table == "cat.sch.triplestore_dom_V3_analytics"
+        assert "FROM cat.sch.triplestore_dom_V3_asserted" in statements[0]
+
+    assert statements[-1].startswith("DROP TABLE IF EXISTS")
+
+
+def test_excluded_virtual_entities_do_not_trigger_asserted_snapshot():
+    """An excluded reference class is not active and should not force a snapshot."""
+    domain = SimpleNamespace(
+        info={"name": "Dom", **_SERVED_AS_TABLE},
+        ontology={
+            "classes": [
+                {
+                    "name": "Customer",
+                    "uri": "http://ex/Customer",
+                    "reference": True,
+                    "excluded": True,
+                }
+            ]
+        },
+    )
+    with analytics_snapshot(domain, None, "cat.sch.t_data") as table:
+        assert table == "cat.sch.t_data"
 
 
 # ---------------------------------------------------------------------------
@@ -281,7 +396,6 @@ class TestReadBackSql:
         sql = metric_series_query("cat.sch.metrics", "pagerank")
         assert "pagerank AS score" in sql
         assert "ORDER BY pagerank DESC, node_uri ASC" in sql
-        assert "COUNT(*) OVER() AS total_count" not in sql
         assert "LIMIT " not in sql
         assert "OFFSET " not in sql
 
@@ -296,54 +410,33 @@ class TestReadBackSql:
         with pytest.raises(ValidationError, match="Unsupported graph metric"):
             metric_series_query("cat.sch.metrics", "drop table metrics")
 
-    def test_metric_series_returns_all_rows_through_threshold(self):
-        rows = [
-            {"node_uri": f"urn:{i}", "label": f"N{i}", "score": float(10 - i)}
-            for i in range(8)
+    def test_metric_series_returns_every_node_at_or_below_bucket_count(self):
+        rows = self._db().query(metric_series_query("metrics", "pagerank", buckets=10))
+        assert [r["node_rank"] for r in rows] == [1, 2, 3, 4, 5]
+        assert [r["node_uri"] for r in rows] == [f"{NS}{c}" for c in "ABCDE"]
+        assert {r["total_count"] for r in rows} == {5}
+
+    def test_metric_series_is_bounded_by_buckets_on_large_graphs(self):
+        nodes = [
+            {"node_uri": f"urn:{i:04d}", "pagerank": float(1000 - i)}
+            for i in range(1000)
         ]
-        sampled_rows, ranks, sampled = sample_metric_series(
-            rows, threshold=10, sample_size=4
+        rows = _OutputDB(nodes).query(
+            metric_series_query("metrics", "pagerank", buckets=50)
         )
-        assert sampled is False
-        assert sampled_rows == rows
-        assert ranks == [1, 2, 3, 4, 5, 6, 7, 8]
-
-    def test_metric_series_lttb_samples_exact_size_and_preserves_edges(self):
-        rows = [
-            {
-                "node_uri": f"urn:{i}",
-                "label": f"N{i}",
-                "score": float(((i * 17) % 97) / 97.0),
-            }
-            for i in range(6001)
-        ]
-        sampled_rows, ranks, sampled = sample_metric_series(rows)
-        assert sampled is True
-        assert len(sampled_rows) == 2000
-        assert len(ranks) == 2000
-        assert ranks[0] == 1
-        assert ranks[-1] == 6001
-        assert sampled_rows[0]["node_uri"] == "urn:0"
-        assert sampled_rows[-1]["node_uri"] == "urn:6000"
+        ranks = [r["node_rank"] for r in rows]
+        assert len(rows) <= 100
         assert ranks == sorted(ranks)
+        assert ranks[0] == 1 and ranks[-1] == 1000
+        assert rows[0]["node_uri"] == "urn:0000"
+        assert rows[-1]["node_uri"] == "urn:0999"
+        assert {r["total_count"] for r in rows} == {1000}
+        scores = [r["score"] for r in rows]
+        assert scores == sorted(scores, reverse=True)
 
-    def test_metric_series_lttb_is_deterministic_for_same_input(self):
-        rows = [
-            {
-                "node_uri": f"urn:{i}",
-                "label": f"N{i}",
-                "score": float((i % 37) / 37.0),
-            }
-            for i in range(7000)
-        ]
-        first_rows, first_ranks, first_sampled = sample_metric_series(rows)
-        second_rows, second_ranks, second_sampled = sample_metric_series(rows)
-        assert first_sampled is True
-        assert second_sampled is True
-        assert first_ranks == second_ranks
-        assert [r["node_uri"] for r in first_rows] == [
-            r["node_uri"] for r in second_rows
-        ]
+    def test_metric_series_bucket_arithmetic_is_widened_before_multiplying(self):
+        sql = metric_series_query("cat.sch.metrics", "degree", buckets=1000)
+        assert "AS BIGINT) * 1000" in sql
 
     def test_type_profiles_query_reads_the_rollup_table(self):
         db = _OutputDB(_sample_rows())

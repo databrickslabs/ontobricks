@@ -30,6 +30,7 @@ from agents.engine_base import (
     accumulate_usage,
 )
 from agents.tracing import trace_agent
+from agents.llm_utils import llm_failure_message
 
 logger = get_logger(__name__)
 
@@ -92,6 +93,10 @@ WORKFLOW
 
 SQL RULES FOR ENTITIES (CRITICAL)
 • Always use full table names from get_metadata (catalog.schema.table).
+• Quote each Unity Catalog segment separately, never wrap the full \
+catalog.schema.table in one pair of backticks: FROM `catalog.schema.table` \
+is illegal Spark SQL. Write FROM catalog.schema.table or \
+FROM `catalog`.`schema`.`table`.
 • The FIRST column MUST be aliased AS ID (the entity identifier).
 • The SECOND column MUST be aliased AS Label (human-readable name).
 • If the entity has attributes (non-empty "attributes" list), add one column per \
@@ -135,6 +140,21 @@ SQL RULES FOR RELATIONSHIPS (CRITICAL)
 • Do NOT add LIMIT or ORDER BY.
 • Apply the same always-backtick-quote rule as for entity SQL.
 
+VIRTUAL ENTITIES (RELATIONSHIPS TO ENTITIES MAPPED IN ANOTHER CONTEXT)
+• get_ontology may return "virtual_entities": classes whose instances live in \
+another context (source_context). They have NO table here and are NEVER passed \
+to submit_entity_mapping.
+• A relationship whose domain or range is a virtual entity MUST still be mapped. \
+Only the OTHER (local) end has a table: select its identifier AS source_id / \
+target_id exactly like any relationship, and for the VIRTUAL end select the \
+column of that same table that holds the virtual entity's identifier \
+(usually a foreign key such as customer_id) as-is, with no join and no \
+transformation. Do not look for a table named after the virtual entity.
+• Respect the relationship's direction: when the virtual entity is the domain \
+the virtual identifier is source_id; when it is the range it is target_id.
+• Add WHERE <virtual id column> IS NOT NULL. If no column of the local table \
+can hold the virtual entity's identifier, do not guess: skip that relationship.
+
 ATTRIBUTE MAPPING
 • In submit_entity_mapping, provide attribute_mappings: a JSON object mapping each \
 ontology attribute name to the corresponding SQL column name.
@@ -158,7 +178,11 @@ use get_metadata for schema introspection instead.
 # =====================================================
 
 
-def _build_user_prompt(entities: List[dict], relationships: List[dict]) -> str:
+def _build_user_prompt(
+    entities: List[dict],
+    relationships: List[dict],
+    virtual_entities: Optional[List[dict]] = None,
+) -> str:
     parts = []
     parts.append(
         f"Please map {len(entities)} entities and {len(relationships)} relationships "
@@ -171,6 +195,11 @@ def _build_user_prompt(entities: List[dict], relationships: List[dict]) -> str:
     if relationships:
         names = ", ".join(r.get("name", "?") for r in relationships)
         parts.append(f"Relationships to map: {names}")
+    if virtual_entities:
+        names = ", ".join(v.get("name", "?") for v in virtual_entities)
+        parts.append(
+            f"Virtual entities (no table here, see VIRTUAL ENTITIES rules): {names}"
+        )
     prompt = "\n".join(parts)
     logger.debug("_build_user_prompt (%d chars):\n%s", len(prompt), prompt)
     return prompt
@@ -194,6 +223,7 @@ def run_agent(
     documents: Optional[list] = None,
     on_step: Optional[Callable[[str, int], None]] = None,
     max_iterations: Optional[int] = None,
+    on_mapping: Optional[Callable[[str, dict], None]] = None,
 ) -> AgentResult:
     """Run the auto-mapping agent.
 
@@ -217,10 +247,6 @@ def run_agent(
         len(relationships),
         iteration_limit,
     )
-    logger.debug(
-        "run_agent: metadata tables=%d", len((metadata or {}).get("tables", []))
-    )
-
     ctx = ToolContext(
         host=host.rstrip("/"),
         token=token,
@@ -230,12 +256,13 @@ def run_agent(
         entity_mappings=list(entity_mappings or []),
         relationships=list(relationship_mappings or []),
         documents=list(documents or []),
+        on_mapping=on_mapping,
     )
 
     result = AgentResult(success=False)
 
     # Build conversation
-    user_prompt = _build_user_prompt(entities, relationships)
+    user_prompt = _build_user_prompt(entities, relationships, ontology.get("virtual_entities"))
     messages: List[dict] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_prompt},
@@ -322,7 +349,7 @@ def run_agent(
                 notify("Endpoint does not support tools – aborting.")
                 result.error = "LLM endpoint does not support function calling"
                 return result
-            result.error = f"LLM request failed: {exc}"
+            result.error = llm_failure_message(exc)
             logger.error(
                 "Agent: LLM request failed at iteration %d: %s", iteration + 1, exc
             )
@@ -332,7 +359,7 @@ def run_agent(
             logger.error("Agent: timeout at iteration %d", iteration + 1)
             return result
         except requests.exceptions.RequestException as exc:
-            result.error = f"LLM request failed: {exc}"
+            result.error = llm_failure_message(exc)
             logger.error(
                 "Agent: request exception at iteration %d: %s", iteration + 1, exc
             )

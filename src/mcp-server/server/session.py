@@ -12,8 +12,10 @@ HTTP calls go through :mod:`server.http_client` resolved via the module object
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -26,6 +28,7 @@ from server.constants import (
     API_V1_DOMAINS,
     API_V1_DT_REGISTRY,
     GRAPH_TOOLS,
+    PUBLISHED_BLOCKED_TOOLS,
     REGISTRY_TOOLS,
     _USER_AGENT,
 )
@@ -38,6 +41,19 @@ logger = logging.getLogger(__name__)
 # grow the per-session store without bound. Oldest sessions are evicted first;
 # a returning client simply re-selects its domain.
 _MAX_TRACKED_SESSIONS = 512
+
+# How long the published-context listing is trusted before it is re-read. A
+# publish or unpublish takes effect on the MCP surface within this window.
+_DOMAINS_TTL_SECONDS = 30.0
+_now = time.monotonic  # module-level clock, so tests can advance it
+
+
+def unpublished_message(name: Optional[str]) -> str:
+    """Refusal for a context that has no PUBLISHED version."""
+    return (
+        f"Context '{name}' has no published version. The MCP server serves "
+        "published contexts only: publish a version of it first."
+    )
 
 
 class _DomainState:
@@ -54,6 +70,8 @@ class _DomainState:
         "ontology_labels",
         "class_actions",
         "class_actions_loaded",
+        "simulation_id",
+        "include_inferred",
     )
 
     def __init__(self) -> None:
@@ -61,6 +79,8 @@ class _DomainState:
         self.ontology_labels: dict[str, str] = {}  # uri/name (lower) → label
         self.class_actions: dict[str, dict] = {}   # class URI → {dataset, …}
         self.class_actions_loaded: bool = False
+        self.simulation_id: str = ""
+        self.include_inferred: bool = True
 
 
 class MCPServerSession:
@@ -91,6 +111,10 @@ class MCPServerSession:
         # keeps the full surface; a False value hides every ``GRAPH_TOOLS``
         # entry for that domain.
         self.domain_has_graph: dict[str, bool] = {}
+        # Per-domain PUBLISHED version, the only version the MCP surface reads.
+        # A context absent from this map is not served. Same provenance.
+        self.domain_published: dict[str, str] = {}
+        self._domains_loaded_at: float = float("-inf")
         self.registry: dict = {
             "catalog": "",
             "schema": "",
@@ -155,7 +179,27 @@ class MCPServerSession:
 
     @selected_domain_name.setter
     def selected_domain_name(self, value: Optional[str]) -> None:
-        self._state().selected_domain_name = value
+        st = self._state()
+        if st.selected_domain_name != value:
+            st.simulation_id = ""
+            st.include_inferred = True
+        st.selected_domain_name = value
+
+    @property
+    def simulation_id(self) -> str:
+        return self._state().simulation_id
+
+    @simulation_id.setter
+    def simulation_id(self, value: str) -> None:
+        self._state().simulation_id = str(value or "").strip()
+
+    @property
+    def include_inferred(self) -> bool:
+        return self._state().include_inferred
+
+    @include_inferred.setter
+    def include_inferred(self, value: bool) -> None:
+        self._state().include_inferred = bool(value)
 
     @property
     def ontology_labels(self) -> dict[str, str]:
@@ -215,6 +259,17 @@ class MCPServerSession:
             params["registry_volume"] = self.registry["volume"]
         return params
 
+    def pin_version(self, params: dict, name: Optional[str] = None) -> dict:
+        """Pin *params* (query or JSON body) to the PUBLISHED version of *name*.
+
+        *name* defaults to the selected domain. Every MCP read goes through
+        this, so the backend never falls back to the latest draft.
+        """
+        version = self.domain_published.get(name or self.selected_domain_name or "")
+        if version:
+            params["domain_version"] = version
+        return params
+
     def domain_params(self, extra: dict | None = None) -> dict:
         """Build query params, injecting domain registry name and registry when set."""
         params = self.registry_params()
@@ -222,7 +277,27 @@ class MCPServerSession:
             params.update(extra)
         if self.selected_domain_name:
             params["domain_name"] = self.selected_domain_name
+            self.pin_version(params)
+        if self.simulation_id:
+            params["simulation_id"] = self.simulation_id
+        if not self.include_inferred:
+            params["include_inferred"] = "false"
         return params
+
+    def graph_query_body(self, query: str, variables: str | None = None):
+        """GraphQL POST body, including the current sandbox overlay when set."""
+        body: dict = {"query": query}
+        if not self.include_inferred:
+            body["include_inferred"] = False
+        if self.simulation_id:
+            body["simulation_id"] = self.simulation_id
+        if not variables:
+            return body
+        try:
+            body["variables"] = json.loads(variables)
+        except json.JSONDecodeError:
+            return "Invalid JSON in 'variables' parameter."
+        return body
 
     def label_or_local(self, uri: str) -> str:
         """Return the ontology label for a URI, falling back to its local name."""
@@ -230,6 +305,48 @@ class MCPServerSession:
         return self.ontology_labels.get(
             uri, self.ontology_labels.get(key, _local_name(uri))
         )
+
+    def ingest_domains(self, domains: list) -> None:
+        """Replace the server-wide domain facts from a published-context listing."""
+        self.domain_policy.clear()
+        self.domain_has_graph.clear()
+        self.domain_published.clear()
+        for d in domains:
+            name = d.get("name")
+            if not name:
+                continue
+            self.domain_policy[name] = d.get("mcp_policy") or {}
+            self.domain_has_graph[name] = bool(d.get("has_graph", True))
+            if d.get("published_version"):
+                self.domain_published[name] = str(d["published_version"])
+        self._domains_loaded_at = _now()
+
+    def _domains_stale(self) -> bool:
+        return _now() - self._domains_loaded_at > _DOMAINS_TTL_SECONDS
+
+    async def refresh_domains(self) -> None:
+        """Re-read the PUBLISHED contexts from the registry (server-wide).
+
+        Fails closed: when the registry cannot be read, no context is served
+        until the next successful read.
+        """
+        try:
+            await self.ensure_registry()
+            async with self.client() as client:
+                data = await _http._get(
+                    client,
+                    API_V1_DOMAINS,
+                    params={**self.registry_params(), "published_only": "true"},
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("could not load the published contexts: %s", exc)
+            self.domain_published.clear()
+            return
+        if not data.get("success"):
+            logger.warning("could not load the published contexts: %s", data.get("message"))
+            self.domain_published.clear()
+            return
+        self.ingest_domains(data.get("domains", []) or [])
 
     async def ensure_domain_policies(self) -> dict[str, dict]:
         """Populate the policy cache if a tool ran before ``list_domains``.
@@ -239,21 +356,22 @@ class MCPServerSession:
         tool set. Failures are swallowed: an empty policy means "everything
         exposed", which is the safe pre-policy behaviour.
         """
-        if self.domain_policy:
+        if self.domain_policy and not self._domains_stale():
             return self.domain_policy
-        try:
-            await self.ensure_registry()
-            async with self.client() as client:
-                data = await _http._get(
-                    client, API_V1_DOMAINS, params=self.registry_params()
-                )
-            for d in data.get("domains", []) or []:
-                if d.get("name"):
-                    self.domain_policy[d["name"]] = d.get("mcp_policy") or {}
-                    self.domain_has_graph[d["name"]] = bool(d.get("has_graph", True))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("could not preload domain MCP policies: %s", exc)
+        await self.refresh_domains()
         return self.domain_policy
+
+    async def published_version_of(self, name: Optional[str]) -> Optional[str]:
+        """The PUBLISHED version the MCP surface reads for *name*, or None.
+
+        None means the context is not served (no published version, or unknown).
+        The listing is re-read once it is older than ``_DOMAINS_TTL_SECONDS``.
+        """
+        if not name:
+            return None
+        if self._domains_stale():
+            await self.refresh_domains()
+        return self.domain_published.get(name)
 
     def active_policy(self) -> dict:
         """Policy of the currently selected domain (empty when none)."""
@@ -280,11 +398,14 @@ class MCPServerSession:
         return set(GRAPH_TOOLS) if not self.has_graph(name) else set()
 
     def hidden_for(self, name: Optional[str]) -> set[str]:
-        """Full hidden set for *name*: policy-disabled tools + graph tools when
-        the domain is ontology-only."""
-        return self.disabled_tools(
+        """Full hidden set for *name*: policy-disabled tools, graph tools when
+        the domain is ontology-only, and the prepared-graph tools when published."""
+        hidden = self.disabled_tools(
             self.domain_policy.get(name, {})
         ) | self.graph_hidden_for(name)
+        if name in self.domain_published:
+            hidden |= PUBLISHED_BLOCKED_TOOLS
+        return hidden
 
     def resolve_domain_name(self, domain_name: Optional[str] = None) -> Optional[str]:
         """Pick the domain for this call without requiring a sticky MCP session.
@@ -338,6 +459,8 @@ class MCPServerSession:
                 "shacl_shape_count": (
                     (cls.get("shacl_shape_count") or 0) if shacl_on else 0
                 ),
+                "reference": bool(cls.get("reference")),
+                "importedFrom": cls.get("importedFrom") or None,
             }
         self._state().class_actions_loaded = True
 
@@ -351,10 +474,13 @@ class MCPServerSession:
                 cls_data = await _http._get(
                     client,
                     API_V1_DOMAIN_CLASSES,
-                    params={
-                        **self.registry_params(),
-                        "domain_name": st.selected_domain_name,
-                    },
+                    params=self.pin_version(
+                        {
+                            **self.registry_params(),
+                            "domain_name": st.selected_domain_name,
+                        },
+                        st.selected_domain_name,
+                    ),
                 )
             self._ingest_class_actions(cls_data.get("classes") or [])
         except Exception as exc:
@@ -380,6 +506,12 @@ class MCPServerSession:
                 f"'{name}' — it is published with an ontology only (no graph). "
                 "Use describe_ontology to read its structure."
             )
+        if tool_name in PUBLISHED_BLOCKED_TOOLS and name in self.domain_published:
+            return (
+                f"The tool '{tool_name}' is not available for domain "
+                f"'{name}' — it is published, and data quality and business rules "
+                "run on the prepared graph, which a published context does not expose."
+            )
         return None
 
     async def require_domain(
@@ -401,9 +533,9 @@ class MCPServerSession:
                 "No domain selected. Pass domain_name, call list_domains "
                 "then select_domain, or set MCP_DEFAULT_DOMAIN."
             )
+        if not await self.published_version_of(name):
+            return unpublished_message(name)
         self._bind_domain(name)
-        if not self.domain_policy:
-            await self.ensure_domain_policies()
         blocked = self.ensure_tool_allowed(tool_name)
         if blocked:
             return blocked

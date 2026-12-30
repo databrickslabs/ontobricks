@@ -23,6 +23,8 @@ import json
 
 import pytest
 
+pytestmark = pytest.mark.needs_domain
+
 
 _OWL = """
 @prefix owl:  <http://www.w3.org/2002/07/owl#> .
@@ -68,7 +70,7 @@ def studio(page, live_server):
     )
     assert resp.status == 200
 
-    page.goto(f"{live_server}/ontology")
+    page.goto(f"{live_server}/ontology?section=map")
     page.wait_for_load_state("domcontentloaded")
     page.wait_for_function("typeof SidebarNav !== 'undefined'")
     page.evaluate("SidebarNav.switchTo('map')")
@@ -249,7 +251,7 @@ def test_escape_in_studio_without_modal_still_clears_selection(studio):
 def test_escape_outside_studio_keeps_selection(studio):
     _marquee_around_all(studio, "Control")
     assert _selected(studio) == _ALL
-    studio.evaluate("SidebarNav.switchTo('entities')")
+    studio.evaluate("SidebarNav.switchTo('semantic')")
     studio.wait_for_timeout(300)
     studio.keyboard.press("Escape")
     studio.wait_for_timeout(150)

@@ -77,23 +77,24 @@ class ScheduleSettings:
         """Create or update a schedule of any task type.
 
         Per-type options arrive in ``config`` and are validated by the
-        task type itself, so this method never branches on the type.
+        task type itself, so this method never branches on the type. Every
+        schedule targets the context's PUBLISHED version; there is no
+        version to choose.
         """
         try:
-            task_type = (data.get("task_type") or "build").strip()
+            task_type = (data.get("task_type") or "serve_refresh").strip()
             domain_name = (
                 data.get("domain_name") or data.get("project_name") or ""
             ).strip()
             target_key = (data.get("target_key") or "").strip()
             interval_minutes = int(data.get("interval_minutes", 60))
             enabled = bool(data.get("enabled", True))
-            version = (data.get("version") or "latest").strip()
             config = data.get("config")
             if not isinstance(config, dict):
                 config = {}
 
             if not domain_name:
-                raise ValidationError("Domain name is required")
+                raise ValidationError("Context name is required")
 
             _, host, token, registry_cfg = SettingsService._resolve_context(
                 session_mgr, settings
@@ -110,7 +111,6 @@ class ScheduleSettings:
                 interval_minutes,
                 target_key=target_key,
                 enabled=enabled,
-                version=version,
                 config=config,
             )
             if not ok:
@@ -196,20 +196,32 @@ class ScheduleSettings:
     ) -> Dict[str, Any]:
         """One page of registry-wide run history for the admin Runs page.
 
-        *kind* is ``"build"`` or ``"analytics"``. ``folder=None`` spans every
-        domain. The two kinds share every step but the registry method, so
-        they share one body rather than two near-copies.
+        *kind* is ``"build"``, ``"analytics"``, ``"simulation"``,
+        ``"community"`` or ``"pattern"``. ``folder=None`` spans every domain.
+        The kinds share every step but the registry method, so they share one
+        body rather than near-copies.
         """
+        if kind not in ("build", "analytics", "simulation", "community", "pattern"):
+            raise ValidationError(f"Unknown run kind: {kind}")
         try:
             domain = _ss.get_domain(session_mgr)
             svc = _ss.RegistryService.from_context(domain, settings)
             if not svc.cfg.is_configured:
                 raise ValidationError("Registry not configured")
-            reader = (
-                svc.load_all_build_runs
-                if kind == "build"
-                else svc.load_all_graph_analytics_runs
-            )
+            # Simulation history is store-backed (same tables Simulation uses
+            # via ``RegistryService.store``); build/analytics already wrap the
+            # store on the service. Avoid growing RegistryService for a third
+            # near-identical page reader.
+            if kind == "build":
+                reader = svc.load_all_build_runs
+            elif kind == "analytics":
+                reader = svc.load_all_graph_analytics_runs
+            elif kind == "community":
+                reader = svc.store.load_all_community_runs
+            elif kind == "pattern":
+                reader = svc.store.load_all_pattern_runs
+            else:
+                reader = svc.store.load_all_simulation_runs
             runs, total = reader(folder=folder, limit=limit, offset=offset)
             return {
                 "success": True,
@@ -358,9 +370,8 @@ class ScheduleSettings:
     ) -> Dict[str, Any]:
         """Return ``[{id, label}]`` for the saved cohort rules of *domain_name*.
 
-        Reads the latest version of the domain headlessly (no session
-        switch) so the schedule modal can list rules for any domain
-        in the registry.
+        Reads the PUBLISHED version of the domain headlessly (no session
+        switch): only published rules can be materialised on a schedule.
         """
         try:
             _, host, token, _registry_cfg = SettingsService._resolve_context(
@@ -371,10 +382,10 @@ class ScheduleSettings:
             if not svc.cfg.is_configured:
                 raise ValidationError("Registry not configured")
 
-            ok, data, version, err = svc.load_latest_domain_data(domain_name)
+            ok, data, version, err = svc.load_published_domain_data(domain_name)
             if not ok:
                 raise NotFoundError(
-                    err or f"Domain '{domain_name}' not found in registry"
+                    err or f"Context '{domain_name}' not found in registry"
                 )
 
             doc = data if isinstance(data, dict) else {}

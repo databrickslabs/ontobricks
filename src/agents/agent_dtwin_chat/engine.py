@@ -27,8 +27,10 @@ from agents.engine_base import (
     accumulate_usage,
     call_serving_endpoint,
     dispatch_tool,
+    normalize_reply_content,
 )
 from agents.tracing import trace_agent
+from agents.llm_utils import llm_failure_message
 
 logger = get_logger(__name__)
 
@@ -37,36 +39,6 @@ LLM_TIMEOUT = 120
 DEFAULT_MAX_TOKENS = DTWIN_CHAT_MAX_TOKENS
 
 _TRACE_NAME = "dtwin_chat"
-_UNREADABLE_REPLY = "I couldn't display that answer. Please try again."
-
-
-def _extract_reply_text(content: object) -> list[str]:
-    """Recursively extract user-visible text from model content blocks."""
-    if isinstance(content, str):
-        return [content] if content.strip() else []
-    if isinstance(content, list):
-        parts: list[str] = []
-        for item in content:
-            parts.extend(_extract_reply_text(item))
-        return parts
-    if isinstance(content, dict):
-        block_type = content.get("type")
-        if block_type and block_type not in ("text", "output_text"):
-            return []
-        for key in ("text", "content", "value"):
-            if key in content:
-                return _extract_reply_text(content[key])
-    return []
-
-
-def normalize_reply_content(content: object) -> str:
-    """Return readable Markdown for a model response content payload."""
-    if isinstance(content, str) and content.strip():
-        return content
-    parts = [part.strip() for part in _extract_reply_text(content) if part.strip()]
-    return "\n\n".join(parts) if parts else _UNREADABLE_REPLY
-
-
 @dataclass
 class AgentResult:
     """Outcome of a single Graph Chat turn."""
@@ -195,6 +167,112 @@ LINKS TO THE KNOWLEDGE GRAPH (VERY IMPORTANT)
 """
 
 
+def _append_history(messages: List[dict], conversation_history: Optional[List[dict]]) -> None:
+    """Replay prior user/assistant turns onto *messages*."""
+    if not conversation_history:
+        return
+    for msg in conversation_history:
+        if not isinstance(msg, dict):
+            continue
+        role = msg.get("role")
+        content = msg.get("content", "")
+        if role in ("user", "assistant") and isinstance(content, str):
+            messages.append({"role": role, "content": content})
+
+
+def _dispatch_tool_calls(
+    tool_calls: list,
+    *,
+    iteration: int,
+    messages: List[dict],
+    result: AgentResult,
+    ctx: ToolContext,
+    on_event: Optional[Callable[["AgentStep"], None]],
+) -> None:
+    """Run one LLM tool-call batch and append the results to *messages*."""
+    for tc in tool_calls:
+        func = tc.get("function", {})
+        tool_name = func.get("name", "")
+        tool_id = tc.get("id", "")
+        raw_args = func.get("arguments", "{}")
+
+        try:
+            arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+        except json.JSONDecodeError:
+            arguments = {}
+
+        logger.info(
+            "dtwin_chat: iteration %d -- tool_call '%s'",
+            iteration + 1,
+            tool_name,
+        )
+
+        call_step = AgentStep(
+            step_type="tool_call",
+            content=json.dumps(arguments, default=str),
+            tool_name=tool_name,
+        )
+        result.steps.append(call_step)
+        if on_event:
+            on_event(call_step)
+
+        tool_t0 = time.time()
+        tool_result = dispatch_tool(
+            TOOL_HANDLERS,
+            ctx,
+            tool_name,
+            arguments,
+            trace_name=_TRACE_NAME,
+        )
+        tool_elapsed = int((time.time() - tool_t0) * 1000)
+
+        # Full result, not truncated: the Graph Chat UI shows the
+        # complete thinking trace (the LLM already gets the full payload).
+        result_step = AgentStep(
+            step_type="tool_result",
+            content=tool_result,
+            tool_name=tool_name,
+            duration_ms=tool_elapsed,
+        )
+        result.steps.append(result_step)
+        if on_event:
+            on_event(result_step)
+
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": tool_id,
+                "content": tool_result,
+            }
+        )
+
+
+def _tool_context(
+    host: str,
+    token: str,
+    base_url: str,
+    session_cookies: dict,
+    session_headers: Optional[dict],
+    registry_params: dict,
+    domain_name: str,
+) -> ToolContext:
+    """Build the loopback ToolContext for one Graph Chat turn."""
+    params = dict(registry_params or {})
+    include_inferred = params.pop("include_inferred", True)
+    simulation_id = str(params.pop("simulation_id", "") or "").strip()
+    return ToolContext(
+        host=host.rstrip("/") if host else "",
+        token=token or "",
+        dtwin_base_url=base_url,
+        dtwin_session_cookies=session_cookies or {},
+        dtwin_session_headers=session_headers or {},
+        dtwin_registry_params=params,
+        dtwin_domain_name=domain_name or "",
+        dtwin_include_inferred=bool(include_inferred),
+        dtwin_simulation_id=simulation_id,
+    )
+
+
 def _configure_depth(ctx: ToolContext, describe_depth: int) -> str:
     """Enforce the user's Depth on the tools and return the system prompt.
 
@@ -223,7 +301,7 @@ def run_agent(
     session_headers: Optional[dict] = None,
     on_step: Optional[Callable[[str], None]] = None,
     on_event: Optional[Callable[["AgentStep"], None]] = None,
-    describe_depth: int = 1,
+    describe_depth: int = 1, endpoint_kind: str = "",
     max_tokens: int = DEFAULT_MAX_TOKENS,
 ) -> AgentResult:
     """Run one turn of the Graph Chat agent.
@@ -257,14 +335,14 @@ def run_agent(
         base_url,
     )
 
-    ctx = ToolContext(
-        host=host.rstrip("/") if host else "",
-        token=token or "",
-        dtwin_base_url=base_url,
-        dtwin_session_cookies=session_cookies or {},
-        dtwin_session_headers=session_headers or {},
-        dtwin_registry_params=registry_params or {},
-        dtwin_domain_name=domain_name or "",
+    ctx = _tool_context(
+        host,
+        token,
+        base_url,
+        session_cookies or {},
+        session_headers,
+        registry_params or {},
+        domain_name or "",
     )
 
     result = AgentResult(success=False)
@@ -272,15 +350,7 @@ def run_agent(
     system_prompt = _configure_depth(ctx, describe_depth)
 
     messages = [{"role": "system", "content": system_prompt}]
-    if conversation_history:
-        for msg in conversation_history:
-            if not isinstance(msg, dict):
-                continue
-            role = msg.get("role")
-            content = msg.get("content", "")
-            if role in ("user", "assistant") and isinstance(content, str):
-                messages.append({"role": role, "content": content})
-
+    _append_history(messages, conversation_history)
     messages.append({"role": "user", "content": user_message})
 
     for iteration in range(MAX_ITERATIONS):
@@ -301,10 +371,10 @@ def run_agent(
                 max_tokens=max_tokens,
                 temperature=0.1,
                 timeout=LLM_TIMEOUT,
-                trace_name=_TRACE_NAME,
+                trace_name=_TRACE_NAME, endpoint_kind=endpoint_kind,
             )
         except Exception as exc:
-            error_msg = f"LLM request failed: {exc}"
+            error_msg = llm_failure_message(exc)
             logger.error(
                 "dtwin_chat: %s at iteration %d", error_msg, iteration + 1
             )
@@ -328,64 +398,14 @@ def run_agent(
 
         if tool_calls:
             messages.append(message)
-
-            for tc in tool_calls:
-                func = tc.get("function", {})
-                tool_name = func.get("name", "")
-                tool_id = tc.get("id", "")
-                raw_args = func.get("arguments", "{}")
-
-                try:
-                    arguments = (
-                        json.loads(raw_args)
-                        if isinstance(raw_args, str)
-                        else raw_args
-                    )
-                except json.JSONDecodeError:
-                    arguments = {}
-
-                logger.info(
-                    "dtwin_chat: iteration %d -- tool_call '%s'",
-                    iteration + 1,
-                    tool_name,
-                )
-
-                call_step = AgentStep(
-                    step_type="tool_call",
-                    content=json.dumps(arguments, default=str),
-                    tool_name=tool_name,
-                )
-                result.steps.append(call_step)
-                if on_event:
-                    on_event(call_step)
-
-                tool_t0 = time.time()
-                tool_result = dispatch_tool(
-                    TOOL_HANDLERS,
-                    ctx,
-                    tool_name,
-                    arguments,
-                    trace_name=_TRACE_NAME,
-                )
-                tool_elapsed = int((time.time() - tool_t0) * 1000)
-
-                result_step = AgentStep(
-                    step_type="tool_result",
-                    content=tool_result[:500],
-                    tool_name=tool_name,
-                    duration_ms=tool_elapsed,
-                )
-                result.steps.append(result_step)
-                if on_event:
-                    on_event(result_step)
-
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tool_id,
-                        "content": tool_result,
-                    }
-                )
+            _dispatch_tool_calls(
+                tool_calls,
+                iteration=iteration,
+                messages=messages,
+                result=result,
+                ctx=ctx,
+                on_event=on_event,
+            )
         else:
             content = normalize_reply_content(content)
             result.success = True

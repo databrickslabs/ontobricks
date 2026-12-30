@@ -23,6 +23,62 @@ def _dt():
     return DigitalTwin
 
 
+def _reference_mapping(
+    prefix: str, id_column: str, label_column: str, sql_query: str
+) -> Dict[str, Any]:
+    """Type-and-label mapping of a virtual entity, minted in its source namespace."""
+    label = {"type": "column", "column": label_column}
+    return {
+        "table": None,
+        "id_column": id_column,
+        "label_column": label_column,
+        "uri_template": f"{prefix}{{{id_column}}}",
+        "sql_query": sql_query,
+        "predicates": (
+            {"http://www.w3.org/2000/01/rdf-schema#label": label}
+            if label_column
+            else {}
+        ),
+    }
+
+
+def _entity_lookup(
+    data_source_mappings: list,
+    base_uri: str,
+    segment_map: Dict[str, str],
+    refs: Dict[str, str],
+) -> Dict[str, Dict[str, str]]:
+    """Entity URI base and ID column, keyed by every way a relationship may name the class."""
+    entity_lookup: Dict[str, Dict[str, str]] = {}
+    for dsm in data_source_mappings:
+        class_uri = dsm.get("ontology_class", "")
+        class_label = dsm.get("ontology_class_label", "")
+        id_column = dsm.get("id_column", "")
+
+        full_uri = (
+            class_uri if class_uri.startswith("http") else f"{base_uri}{class_uri}"
+        )
+
+        sanitized_label = TwinMapping._uri_segment(class_label, class_uri, segment_map)
+        entity_info = {
+            "uri_base": InstanceIdentity.reference_prefix(refs, class_uri, class_label)
+            or f"{base_uri}{sanitized_label}/",
+            "id_column": id_column,
+        }
+
+        entity_lookup[class_label] = entity_info
+        entity_lookup[class_label.lower()] = entity_info
+        entity_lookup[sanitized_label] = entity_info
+        entity_lookup[class_uri] = entity_info
+        entity_lookup[full_uri] = entity_info
+
+        local_name = extract_local_name(class_uri)
+        if local_name:
+            entity_lookup[local_name] = entity_info
+
+    return entity_lookup
+
+
 class TwinMapping:
     """Pure mapping transforms plus the SPARQL → Spark SQL execution pipeline."""
 
@@ -294,6 +350,7 @@ class TwinMapping:
         )
         excluded_class_uris = {m.get("ontology_class") for m in all_dsm if m.get("excluded")}
         segment_map = InstanceIdentity.segment_map(ontology_config)
+        refs = InstanceIdentity.reference_prefixes(ontology_config)
 
         data_source_mappings = mapping_config.get(
             "entities", mapping_config.get("data_source_mappings", [])
@@ -316,6 +373,16 @@ class TwinMapping:
             full_class_uri = (
                 class_uri if class_uri.startswith("http") else f"{base_uri}{class_uri}"
             )
+
+            prefix = InstanceIdentity.reference_prefix(refs, class_uri, class_label)
+            if prefix is not None:
+                # Virtual entity: mapped in its source context, so only a type
+                # and a label are emitted, under the source IRI.
+                if prefix and full_class_uri not in entity_mappings:
+                    entity_mappings[full_class_uri] = _reference_mapping(
+                        prefix, id_column, label_column, sql_query
+                    )
+                continue
 
             sanitized_label = TwinMapping._uri_segment(class_label, class_uri, segment_map)
 
@@ -368,8 +435,14 @@ class TwinMapping:
                     "column": column_name,
                 }
 
-        # Final pass: remove ALL predicate columns (including R2RML-sourced)
-        # that reference raw columns not visible through the CTE aliases.
+        TwinMapping._drop_unavailable_columns(entity_mappings)
+
+        return entity_mappings
+
+    @staticmethod
+    def _drop_unavailable_columns(entity_mappings: Dict[str, Any]) -> None:
+        """Remove ALL predicate columns (including R2RML-sourced) that reference raw columns
+        not visible through the CTE aliases."""
         for class_uri, mapping in entity_mappings.items():
             src_sql = (mapping.get("sql_query") or "").strip()
             avail = TwinMapping._extract_select_columns(src_sql)
@@ -413,8 +486,6 @@ class TwinMapping:
                 source,
             )
 
-        return entity_mappings
-
     @staticmethod
     def augment_relationships_from_config(
         relationship_mappings, mapping_config, base_uri, ontology_config=None
@@ -441,6 +512,7 @@ class TwinMapping:
         )
         excluded_entity_uris = {m.get("ontology_class") for m in all_dsm if m.get("excluded")}
         segment_map = InstanceIdentity.segment_map(ontology_config)
+        refs = InstanceIdentity.reference_prefixes(ontology_config)
         excluded_class_names = set()
         for c in ontology_config.get("classes", []):
             if c.get("uri") in excluded_entity_uris:
@@ -465,31 +537,9 @@ class TwinMapping:
             "entities", mapping_config.get("data_source_mappings", [])
         )
 
-        entity_lookup = {}
-        for dsm in data_source_mappings:
-            class_uri = dsm.get("ontology_class", "")
-            class_label = dsm.get("ontology_class_label", "")
-            id_column = dsm.get("id_column", "")
-
-            full_uri = (
-                class_uri if class_uri.startswith("http") else f"{base_uri}{class_uri}"
-            )
-
-            sanitized_label = TwinMapping._uri_segment(class_label, class_uri, segment_map)
-            entity_info = {
-                "uri_base": f"{base_uri}{sanitized_label}/",
-                "id_column": id_column,
-            }
-
-            entity_lookup[class_label] = entity_info
-            entity_lookup[class_label.lower()] = entity_info
-            entity_lookup[sanitized_label] = entity_info
-            entity_lookup[class_uri] = entity_info
-            entity_lookup[full_uri] = entity_info
-
-            local_name = extract_local_name(class_uri)
-            if local_name:
-                entity_lookup[local_name] = entity_info
+        entity_lookup = _entity_lookup(
+            data_source_mappings, base_uri, segment_map, refs
+        )
 
         ontology_property_lookup = {}
         ontology_classes = ontology_config.get("classes", [])
@@ -594,7 +644,8 @@ class TwinMapping:
                 or (entity_lookup.get(source_local) if source_local else None)
                 or (entity_lookup.get(source_local.lower()) if source_local else None)
                 or {
-                    "uri_base": f"{base_uri}{TwinMapping._uri_segment(source_label, source_class, segment_map)}/",
+                    "uri_base": InstanceIdentity.reference_prefix(refs, source_class, source_label)
+                    or f"{base_uri}{TwinMapping._uri_segment(source_label, source_class, segment_map)}/",
                     "id_column": source_column,
                 }
             )
@@ -610,7 +661,8 @@ class TwinMapping:
                 or (entity_lookup.get(target_local) if target_local else None)
                 or (entity_lookup.get(target_local.lower()) if target_local else None)
                 or {
-                    "uri_base": f"{base_uri}{TwinMapping._uri_segment(target_label, target_class, segment_map)}/",
+                    "uri_base": InstanceIdentity.reference_prefix(refs, target_class, target_label)
+                    or f"{base_uri}{TwinMapping._uri_segment(target_label, target_class, segment_map)}/",
                     "id_column": target_column,
                 }
             )

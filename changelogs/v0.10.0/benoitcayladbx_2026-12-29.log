@@ -1,0 +1,155 @@
+## Fix false IF-THEN violations and the stale graph in scenario 3
+
+Context: The v0.10.0 campaign reported 62 failed data-quality checks out of 119.
+Scenario 3 had reused a V2 graph built on 2026-11-16 with an ontology generated
+on 2026-12-28, because deleting a context keeps its Delta tables. Separately,
+IF-THEN rules counted entities that matched only part of the IF side: all 310
+violations reported on that graph were false.
+
+Changes:
+
+1. src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py
+   `build_violation_sql` inner-joins every antecedent atom. A subject whose
+   property chain stops part-way is out of scope, which matches
+   `build_antecedent_count_sql`, the denominator of the pass rate.
+2. tests/units/ontology/test_if_then_engine.py
+   Added a regression test that runs the generated SQL on SQLite with complete,
+   violating, incomplete and untyped chains.
+3. tests/e2e/scenarios/test_scenario_03_rules_analysis.py
+   Scenario 3 always builds the V2 graph instead of reusing existing data.
+4. docs/architecture.md
+   Stated that an incomplete antecedent chain is not a violation.
+5. releases/ReleaseNotes_V0.10.0.md
+   Added the fix and refreshed the unit test count.
+
+Modified files:
+- src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py
+- tests/units/ontology/test_if_then_engine.py
+- tests/e2e/scenarios/test_scenario_03_rules_analysis.py
+- docs/architecture.md
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` → 14670 passed, 336 skipped,
+10 deselected, 0 failed in 110.76s.
+
+## Validate the IF-THEN fix on the deployed app
+
+Context: Commit bfebe551 was deployed with `make deploy`. ontobricks-10x and
+mcp-ontobricks-10x were RUNNING and `/healthz` returned 200.
+
+Changes:
+
+1. releases/ReleaseNotes_V0.10.0.md
+   Added the scenario 3 rerun and its data-quality result to the test status.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-29.log
+
+Tests (deployed app): scenario 3 → 1 passed in 478.57s. Data-quality checks went
+from 57 passed / 62 failed to 95 passed / 24 failed out of 119:
+- 17 attributes have no source column (10 on Agent, 7 inherited by Call).
+- 6 attributes have empty values in the source tables.
+- 1 IF-THEN rule fails because the example claims reference contracts held by
+  other customers.
+
+================================================================================
+## Clear subClassOf parents of deleted entities (fix DC-E01 dangling parents)
+================================================================================
+
+Context:
+Deleting an entity left its children's `parent` / `parent_uri` pointing to the
+removed class. The OWL generator still wrote `rdfs:subClassOf` to that missing
+class, and Sanity Checks reported DC-E01 "Broken parent" on every child. The
+backend did not clean parents on delete or on save, unlike entity groups
+(`_sync_groups_with_classes`). Renaming a parent also left children pointing to
+the old name. Frontend delete paths (map, entity list) were inconsistent: the
+map cleared children's parent, the entity list did not. Fixed on the backend so
+every UI path (all of them go through `/ontology/save` or `/class/delete`) is covered.
+
+Changes:
+1. `src/back/objects/ontology/Editor.py`
+   - `save_ontology_config_from_editor`: calls the new `_sync_parents_with_classes`
+     right after URI renames are resolved.
+   - New `_sync_parents_with_classes`: clears the parent of children whose parent
+     was deleted in this save (renames are excluded from "deleted" by URI), and
+     follows renamed parents by name and URI. Parents that were already dangling
+     before the save are left untouched so Sanity Checks keeps reporting them.
+   - New `_clear_parents_of` (static): clears `parent` and `parent_uri` of classes
+     pointing to a removed class.
+   - `delete_class_by_uri`: clears children's parent after removal.
+2. `tests/units/ontology/test_parent_sync_on_class_edits.py` (new)
+   - 5 tests: parent deleted on save clears children; deleting a sibling leaves
+     the others untouched; renaming a parent is followed by its children;
+     pre-existing dangling parent is kept and still reported; `delete_class_by_uri`
+     clears children's parent.
+   - Verified: the 3 cleanup tests fail on the previous `Editor.py` and pass with
+     the fix; the 2 guard tests pass on both.
+
+Note:
+Existing dangling parents in saved sessions are not repaired automatically. Use
+Sanity Checks → DC-E01 → Auto-fix (`clear_parent`), or re-create the missing entity.
+
+Modified files:
+- src/back/objects/ontology/Editor.py
+- tests/units/ontology/test_parent_sync_on_class_edits.py (new)
+- changelogs/v0.10.0/benoitcayladbx_2026-12-29.log (new)
+
+Test result:
+`uv run --frozen pytest -q -m "not scenario"` → 14676 passed, 336 skipped,
+10 deselected, 0 failed (116.95 s).
+
+================================================================================
+## Help Center — Add "What's new in 0.10" page under Welcome
+================================================================================
+
+Context:
+Added a dedicated "What's new in 0.10" section in the in-app Help Center modal
+right under Welcome summarizing all new features and changes introduced in
+v0.10.0 (from `releases/ReleaseNotes_V0.10.0.md`), and removed a duplicate
+pipeline arrow in the Welcome section.
+
+Changes:
+1. `src/front/templates/partials/layout/help_modal.html`
+   - Added `What's new in 0.10` sidebar navigation link (`data-help-section="whats-new"`)
+     directly below `Welcome`.
+   - Added `#help-whats-new` section covering Intelligence & What-if Simulation,
+     Business Rules & Reasoning (SHACL-AF), Ontology / Studio / Virtual Entities,
+     Initialize / Mapping / Build & Publish, Explorer / Search / Data Quality,
+     Home / Navigation / Chrome, and Interoperability / MCP / Operations.
+   - Removed duplicate arrow element in the Welcome pipeline diagram.
+
+Modified files:
+- src/front/templates/partials/layout/help_modal.html
+- changelogs/v0.10.0/benoitcayladbx_2026-12-29.log
+
+Test result:
+`uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py tests/units/front/test_help_center_jsonld.py tests/units/front/test_help_center_neo4j.py tests/units/api/test_help_api.py` → passed.
+
+## Use a fresh token at the start of live test runs
+
+Context: In the 0.10.0 re-validation, scenario 1 reported "Auto-Map produced no
+entity SQL" although the Auto-Map task had completed on the app, and 7 browser
+tests failed in the same window. The first token came from the CLI cache and
+expired during the run; only later tokens were force-refreshed.
+
+Changes:
+
+1. tests/e2e/conftest.py
+   `_resolve_live_bearer` force-refreshes the first token as well.
+2. tests/units/e2e/test_scenario_campaign_wiring.py
+   Added a regression test for the first token.
+
+Modified files:
+- tests/e2e/conftest.py
+- tests/units/e2e/test_scenario_campaign_wiring.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-29.log
+
+Tests (app deployed from 338a70e1):
+- `tests/live_integration` → 17 passed
+- `make scenario-campaign` → 9 passed, 0 failed in 1520.63s, after the fix
+- `tests/e2e -m "not scenario"` → 299 passed, 12 skipped, 7 failed on the
+  expired token. The three affected files were rerun after the fix: 31 passed,
+  2 skipped.
+- Local server: 11 live-skipped tests and the full lifecycle journey passed.

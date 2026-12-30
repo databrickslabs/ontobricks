@@ -1,0 +1,65 @@
+## Merge 0.10.0 (PRs #344, #345) into the Publish & Serve branch (2026-12-09)
+
+### Context
+`feat/lakehouse-build-serve-on-publish` was merged with `origin/0.10.0`, which now
+carries PR #344 (scheduled Lakehouse builds through the Delta builder, scheduler
+handoff guard) and PR #345 (deploy enterprise options). Both PRs touched areas this
+branch already reworked, so three conflicts had to be resolved.
+
+### Changes
+1. `src/back/objects/registry/schedule/build.py`: kept this branch's version. The
+   Publish & Serve rewrite already runs every scheduled build through the Delta
+   pipeline with qualified tables, so the generic bare-table path that PR #344
+   fixed no longer exists here. The `_is_lakehouse_domain` / `_run_lakehouse_build`
+   dispatch from `0.10.0` is therefore not carried over.
+2. `src/back/objects/registry/schedule/BuildScheduler.py`: auto-merged. The
+   `_task_already_finished` guard from PR #344 is kept, so a run that already
+   closed its task is not re-completed.
+3. `tests/units/registry/test_scheduler_tasks.py`: the four PR #344 tests that
+   targeted `build._run_lakehouse_build` were rewritten against `build.run`
+   (Delta pipeline call with qualified tables, failure skips the metadata stamp,
+   builder result and error kept by the harness). A `_delta_pipeline` helper stubs
+   the entry point; `_Harness` accepts a `count_key`.
+4. `changelogs/v0.10.0/benoitcayladbx_2026-12-07.log`: both sides kept (this
+   branch's sections followed by the `0.10.0` section).
+5. Pulled in the remaining `0.10.0` changes (deploy scripts, bundle/app templates,
+   docs, MCP server entrypoint, unit tests for deploy and PyPI helpers).
+
+### Modified files
+- `src/back/objects/registry/schedule/build.py` (kept branch version)
+- `src/back/objects/registry/schedule/BuildScheduler.py` (auto-merged)
+- `tests/units/registry/test_scheduler_tasks.py`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-07.log`
+- `changelogs/v0.10.0/benoitcayladbx_2026-12-09.log` (this entry)
+- Plus the files brought in by the `0.10.0` merge (see `git show --stat`)
+
+### Tests
+`uv run --frozen pytest -q -m "not scenario"`: 13872 passed, 338 skipped,
+1 xfailed, 0 failed.
+
+---
+
+# E2E Scenarios: Align Live Campaign with Lakehouse Build and Serve-on-Publish
+
+## Context
+Under `feat/lakehouse-build-serve-on-publish`, building a DRAFT version populates the Lakehouse triple-store snapshot, while serving to Lakebase/Neo4j runs asynchronously on Publish. Three live scenario tests needed updates to match this lifecycle.
+
+## Changes
+1. `tests/e2e/scenarios/test_scenario_02_collab_lifecycle.py`: after `POST /review/{folder}/{version}/publish`, poll `serve_task_id` via `poll_task()` until completion before asserting `status == "PUBLISHED"`.
+2. `tests/e2e/scenarios/test_scenario_03_rules_analysis.py`: `_graph_built()` accepts the Lakehouse snapshot (`_analytics_snapshot_built()`) on DRAFT versions in addition to the served engine graph (`_engine_graph_built()`).
+3. `tests/e2e/scenarios/test_scenario_validation.py`: the V2 (DRAFT) knowledge-graph check falls back to `/dtwin/databricks-build/info` (`triplestore_status.has_data`) when the serving engine is not yet populated.
+
+## Modified Files
+- `tests/e2e/scenarios/test_scenario_02_collab_lifecycle.py`
+- `tests/e2e/scenarios/test_scenario_03_rules_analysis.py`
+- `tests/e2e/scenarios/test_scenario_validation.py`
+
+## Test Result
+Live campaign against `http://localhost:8000` (`make scenario-campaign`, then the validation scenario re-run after fixes):
+- `test_scenario_00_purge.py`: PASSED
+- `test_scenario_01_generate_live.py`: PASSED (11 classes, 18 relations, 54,285 triples)
+- `test_scenario_02_collab_lifecycle.py`: PASSED (comments, tasks, submit, reopen, approve, async Serve publish, V2 branch)
+- `test_scenario_03_rules_analysis.py`: PASSED after the fix (96 SHACL shapes, 6 business rules, DQ run, reasoning 348 inferred / 287 materialized, graph analysis, audit)
+- `test_scenario_04_metadata_integrity.py`: PASSED
+- `test_scenario_05_zero_copy_entity_features.py`: PASSED
+- `test_scenario_validation.py`: PASSED (13 passed, 0 failed, 2 info)

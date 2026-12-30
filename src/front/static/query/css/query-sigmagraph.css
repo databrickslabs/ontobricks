@@ -15,7 +15,7 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    padding: 0 0.5rem;
+    padding: var(--ob-page-padding);
 }
 
 #sigmagraph-section > .visualization-layout {
@@ -173,8 +173,9 @@
     font-size: 0.78rem;
 }
 
-.sg-seed-quick-filter {
-    width: 200px;
+.sg-sim-select {
+    min-width: 14rem;
+    max-width: 22rem;
 }
 
 .sg-seed-table-check-col {
@@ -208,9 +209,13 @@
     min-height: 0;
 }
 
-/* The shared compact tab rail owns all visual states. */
+/* The shared compact tab rail owns all visual states.
+   Inset with horizontal padding so the first tab (Details) has breathing
+   room from the panel edge, aligning with the p-3 body content below. */
+#sigmagraph-section .sg-panel-tabs,
 .sg-panel-tabs {
     flex-shrink: 0;
+    padding: 0 1rem;
 }
 
 .sg-tab-content {
@@ -358,23 +363,6 @@
 .sg-seed-table-wrap {
     max-height: 55vh;
     overflow-y: auto;
-}
-
-.sg-seed-table {
-    font-size: 0.82rem;
-}
-
-.sg-seed-table th {
-    position: sticky;
-    top: 0;
-    background: #ffffff;
-    z-index: 1;
-    border-bottom: 2px solid #dee2e6;
-}
-
-.sg-seed-table td {
-    vertical-align: middle;
-    padding: 0.3rem 0.5rem;
 }
 
 .sg-type-badge {
@@ -667,4 +655,16 @@
         max-width: none;
         min-height: 320px;
     }
+}
+
+/* A published version reads from its serve backend only: the data-quality
+   rings (SHACL checks run on the prepared graph) are not offered. */
+body.version-published .form-check:has(#sgShowQualityRings) {
+    display: none;
+}
+
+/* A published version always reads its overridden serve graph: the Graph
+   source picker (original graph, sandboxes) is not offered. */
+body.version-published .kg-graph-source-wrap {
+    display: none !important;
 }

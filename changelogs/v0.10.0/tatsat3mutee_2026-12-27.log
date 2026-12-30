@@ -1,0 +1,67 @@
+## Make the term picker tests pass on Windows checkouts
+
+Context: Six tests in `test_term_picker_ui.py` failed on Windows when Git
+checks files out with CRLF line endings (`core.autocrlf=true`). The `extract`
+helper finds the end of a JavaScript function by searching for `\n}\n`. In a
+CRLF file that text is never found, so the function was cut to almost nothing
+and node raised `ReferenceError`. CI runs on Linux and did not show it.
+
+Changes:
+
+1. tests/units/front/test_term_picker_ui.py
+   `extract` converts CRLF to LF before it searches the source. New
+   `test_extract_reads_crlf_sources` runs it on a temporary CRLF file, so Linux
+   CI covers this case too.
+
+Modified files:
+- tests/units/front/test_term_picker_ui.py
+
+Tests:
+- uv run --frozen pytest -q tests/units/front/test_term_picker_ui.py
+  → CRLF checkout: 24 passed, 6 failed before; 31 passed after
+  → LF checkout: 30 passed before, 31 passed after
+  → Without the `extract` change, the new test fails on both checkouts.
+- uv run --frozen pytest -q -m "not scenario" on Windows, run in parts
+  before the new test was added
+  → 14599 passed, 337 skipped, 11 failed. The same 11 tests fail without this
+  change; none are in this file.
+  `test_routes.py::TestHealthRoutes::test_readiness_route_returns_checks` was
+  left out because it hangs on this machine, also without this change.
+
+================================================================================
+## Show labels in the Manual mapping tree (#142)
+================================================================================
+
+Context: ontologies such as CCO and BFO use opaque IRI local names
+(`ont00000003`). The Manual mapping tree showed only those names, for entities,
+relationships and the domain -> range text, although `rdfs:label` was already
+loaded.
+
+Changes:
+
+1. src/front/static/mapping/js/mapping-manual.js
+   Rows show the label first, then the local name in muted text. The name is
+   shown once when there is no label or both are equal. The tooltip is the full
+   IRI. The muted name comes from the IRI, because importers may respell it or
+   store the label in `name`. Domain and range use the class labels and fall
+   back to the local name. They match on the full IRI when one is known and
+   current, so same-named classes in two namespaces stay apart.
+   Rows are sorted by the text shown first. Labels, names and IRIs are escaped.
+   Mapping keys (`data-uri`, `data-name`) are unchanged.
+2. tests/units/front/test_mapping_manual_labels.py
+   New node-run tests for entity and relationship rows, with and without
+   labels, plus reversed direction, sorting, escaping, unchanged keys, RDFS
+   imports, respelled names and endpoints in more than one namespace.
+
+Modified files:
+- src/front/static/mapping/js/mapping-manual.js
+- tests/units/front/test_mapping_manual_labels.py
+
+Tests:
+- uv run --frozen pytest -q tests/units/front/test_mapping_manual_labels.py
+  → 16 passed
+- uv run --frozen pytest -q tests/units/front, on Windows, run in parts
+  → 3150 passed, 1 skipped, 6 failed. The 6 failures are the CRLF ones in
+  test_term_picker_ui.py that #386 fixes.
+- Checked in a browser with the real script and stylesheet and sample data, not
+  against a live Databricks workspace.

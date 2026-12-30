@@ -153,6 +153,14 @@ def _node_dataset_lines(local_id: str, datasets: list) -> list[str]:
     return lines
 
 
+def _virtual_source_label(cls: dict) -> str:
+    """``virtual → <domain> v<version>`` for a reference (virtual) class."""
+    origin = cls.get("importedFrom") or {}
+    domain = origin.get("domain") or "another context"
+    version = origin.get("version")
+    return f"virtual → {domain}" + (f" v{version}" if version else "")
+
+
 def _format_class_context_block(
     local_id: str, cls_actions: dict, context_policy: Optional[dict] = None
 ) -> str:
@@ -163,10 +171,18 @@ def _format_class_context_block(
     business_rules = cls_actions.get("business_rules") or []
     virtual = cls_actions.get("virtualAttributes") or []
     shacl_count = cls_actions.get("shacl_shape_count") or 0
-    if not (datasets or bridges or actions or business_rules or virtual or shacl_count):
+    is_virtual = bool(cls_actions.get("reference"))
+    if not (
+        is_virtual or datasets or bridges or actions or business_rules or virtual or shacl_count
+    ):
         return ""
 
     lines: list[str] = [f"  [Context — class: {cls_actions.get('name', '')}]"]
+    if is_virtual:
+        lines.append(
+            f"  {_virtual_source_label(cls_actions)} — defined in its source "
+            "context, read-only here"
+        )
     lines.extend(_class_dataset_lines(local_id, datasets, context_policy))
 
     if bridges:
@@ -351,8 +367,8 @@ def _format_node_context_response(
 def _node_business_rule_lines(
     business_rules: list, context_policy: Optional[dict]
 ) -> list[str]:
-    """Render a node's SWRL business rules and point at their execution."""
-    lines = ["Business rules (SWRL):"]
+    """Render a node's IF-THEN business rules and point at their execution."""
+    lines = ["Business rules (IF-THEN):"]
     for br in business_rules:
         lines.append(f"  → {br.get('name', '')}")
         desc = (br.get("description") or "").strip()
@@ -682,6 +698,19 @@ def _merge_uri_aliases(by_subject: dict[str, list[dict]]) -> dict[str, list[dict
     return merged
 
 
+def _split_seed_subjects(
+    by_subject: dict[str, list[dict]], seed_count: int
+) -> tuple[list[str], list[str]]:
+    """Split a first page's subjects into likely matches and neighbours, in page order."""
+    seed_uris = [
+        uri
+        for uri, subj_triples in by_subject.items()
+        if any(not _is_uri(t["object"]) and t["predicate"] != RDF_TYPE for t in subj_triples)
+    ][:seed_count] or list(by_subject)[:seed_count]
+    seeds = set(seed_uris)
+    return seed_uris, [uri for uri in by_subject if uri not in seeds]
+
+
 def _format_find_response(
     data: dict,
     label_or_local: "Callable[[str], str] | None" = None,
@@ -700,6 +729,8 @@ def _format_find_response(
     depth = data.get("depth", 1)
     total = data.get("total", len(triples))
     has_more = bool(data.get("has_more", False))
+    offset = int(data.get("offset") or 0)
+    next_offset = offset + len(triples)
 
     by_subject: dict[str, list[dict]] = {}
     for t in triples:
@@ -707,21 +738,15 @@ def _format_find_response(
 
     by_subject = _merge_uri_aliases(by_subject)
 
-    seed_uris: set[str] = set()
-    related_uris: set[str] = set()
-    for uri, subj_triples in by_subject.items():
-        has_attributes = any(
-            not _is_uri(t["object"]) and t["predicate"] != RDF_TYPE
-            for t in subj_triples
-        )
-        if has_attributes and len(seed_uris) < seed_count:
-            seed_uris.add(uri)
-        else:
-            related_uris.add(uri)
-
-    if not seed_uris:
-        seed_uris = set(list(by_subject.keys())[:seed_count])
-        related_uris = set(by_subject.keys()) - seed_uris
+    if offset > 0:
+        # The store orders matches first, so a later page holds neighbours
+        # (or the tail of a large match set): do not label any as matches.
+        seed_uris: list[str] = []
+        related_uris = list(by_subject)
+        related_heading = f"── Continued: triples {offset + 1}–{next_offset} of {total} ──"
+    else:
+        seed_uris, related_uris = _split_seed_subjects(by_subject, seed_count)
+        related_heading = "── Related Entities (neighbors) ──"
 
     unique_entities = len(by_subject)
     parts: list[str] = []
@@ -730,7 +755,8 @@ def _format_find_response(
         f"({total} triples across {unique_entities} entities, depth={depth})\n"
     )
 
-    parts.append("── Matching Entities ──")
+    if seed_uris:
+        parts.append("── Matching Entities ──")
     for uri in seed_uris:
         block = _format_entity_block(uri, by_subject.get(uri, []), label_or_local)
         parts.append(block)
@@ -749,7 +775,7 @@ def _format_find_response(
         parts.append("")
 
     if related_uris:
-        parts.append("── Related Entities (neighbors) ──")
+        parts.append(related_heading)
         for uri in related_uris:
             parts.append(_format_entity_block(uri, by_subject.get(uri, []), label_or_local))
             parts.append("")
@@ -757,7 +783,7 @@ def _format_find_response(
     if has_more:
         parts.append(
             f"(Showing {len(triples)} of {total} triples — "
-            f"increase limit or use pagination for more)"
+            f"call describe_entity again with offset={next_offset} for more)"
         )
 
     return "\n".join(parts)

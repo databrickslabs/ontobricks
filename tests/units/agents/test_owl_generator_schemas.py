@@ -17,7 +17,6 @@ import pytest
 from back.objects.ontology.generate.GenerateDraft import (
     GenerateEntity,
     ORIGIN_DETECTED,
-    ORIGIN_MANUAL,
     TYPE_CLASS,
 )
 from agents.agent_owl_generator import schemas
@@ -176,7 +175,9 @@ class TestDetectionResponseFormat:
     def test_schema_requires_candidate_entities_array(self):
         schema = schemas.DETECTION_RESPONSE_FORMAT["json_schema"]["schema"]
         assert schema["type"] == "object"
-        assert schema["required"] == ["candidate_entities"]
+        # has_more: paged detection finalization (#173).
+        assert schema["required"] == ["candidate_entities", "has_more"]
+        assert schema["properties"]["has_more"] == {"type": "boolean"}
         assert schema["additionalProperties"] is False
         items = schema["properties"]["candidate_entities"]["items"]
         assert items["type"] == "object"
@@ -184,7 +185,8 @@ class TestDetectionResponseFormat:
     def test_item_schema_matches_the_parser_contract(self):
         # The exact fields `parse_detection_payload` reads: canonical_label,
         # description, type_hint (class-only for Stage 1), evidence
-        # (source/excerpt), alternate_labels.
+        # (source/excerpt), alternate_labels — plus the optional source
+        # grounding hints (issue #173 c): source_tables / column_prefixes.
         items = schemas.DETECTION_RESPONSE_FORMAT["json_schema"]["schema"][
             "properties"
         ]["candidate_entities"]["items"]
@@ -194,10 +196,25 @@ class TestDetectionResponseFormat:
             "type_hint",
             "evidence",
             "alternate_labels",
+            "source_tables",
+            "column_prefixes",
         }
-        assert set(items["required"]) == set(items["properties"])
+        # The five core fields stay required; the source hints are optional
+        # (a document-only candidate has no source table).
+        assert set(items["required"]) == {
+            "canonical_label",
+            "description",
+            "type_hint",
+            "evidence",
+            "alternate_labels",
+        }
         assert items["additionalProperties"] is False
         assert items["properties"]["type_hint"]["enum"] == [TYPE_CLASS]
+        for hint in ("source_tables", "column_prefixes"):
+            assert items["properties"][hint] == {
+                "type": "array",
+                "items": {"type": "string"},
+            }
 
         evidence_item = items["properties"]["evidence"]["items"]
         assert set(evidence_item["properties"]) == {"source", "excerpt"}
@@ -505,9 +522,40 @@ class TestFieldLevelDoubleEncodingTolerance:
         result = schemas.parse_attributes_payload(payload)
         assert result["attributes"][0]["label"] == "orderDate"
 
+    def test_attributes_field_double_encoded_page_object_is_unwrapped(self):
+        # Live residual shape (Claude under response_format): the list field
+        # holds a JSON *string* of the whole page object, not a bare array.
+        # This is exactly the ``output must contain a 'attributes' list``
+        # failure seen on Ontology Generate complete.
+        page = {
+            "attributes": [
+                {"label": "orderDate", "domain": "cand-6", "datatype": "xsd:date"}
+            ],
+            "has_more": True,
+        }
+        payload = json.dumps({"attributes": json.dumps(page)})
+        result = schemas.parse_attributes_payload(payload)
+        assert result["attributes"][0]["label"] == "orderDate"
+        assert result["has_more"] is True
+
     def test_relations_field_double_encoded_string_is_unwrapped(self):
         inner = [{"label": "placesOrder", "domain": "cls-Customer-a1", "range": "cand-6"}]
         payload = json.dumps({"relations": json.dumps(inner)})
+        result = schemas.parse_relations_payload(payload)
+        assert result["relations"][0]["label"] == "placesOrder"
+
+    def test_relations_field_double_encoded_page_object_is_unwrapped(self):
+        page = {
+            "relations": [
+                {
+                    "label": "placesOrder",
+                    "domain": "cls-Customer-a1",
+                    "range": "cand-6",
+                }
+            ],
+            "has_more": False,
+        }
+        payload = json.dumps({"relations": json.dumps(page)})
         result = schemas.parse_relations_payload(payload)
         assert result["relations"][0]["label"] == "placesOrder"
 
@@ -516,6 +564,127 @@ class TestFieldLevelDoubleEncodingTolerance:
         payload = json.dumps({"axioms": json.dumps(inner)})
         result = schemas.parse_axioms_payload(payload)
         assert result["axioms"][0]["kind"] == "subClassOf"
+
+    def test_axioms_field_double_encoded_page_object_is_unwrapped(self):
+        page = {
+            "axioms": [
+                {
+                    "kind": "subClassOf",
+                    "subject": "cand-6",
+                    "object": "cls-Customer-a1",
+                }
+            ],
+            "has_more": False,
+        }
+        payload = json.dumps({"axioms": json.dumps(page)})
+        result = schemas.parse_axioms_payload(payload)
+        assert result["axioms"][0]["kind"] == "subClassOf"
+
+    def test_axioms_grouped_by_kind_dict_is_flattened(self):
+        # Live residual shape on the axioms substage (prompt lists three
+        # kinds): the ``axioms`` field arrives as a dict whose values are
+        # lists grouped by kind, not a single list. This is the
+        # ``output must contain a 'axioms' list`` failure seen on Ontology
+        # Generate complete.
+        grouped = {
+            "subClassOf": [
+                {"kind": "subClassOf", "subject": "cand-6", "object": "cls-Customer-a1"}
+            ],
+            "disjointWith": [
+                {"kind": "disjointWith", "subject": "cand-6", "object": "cand-7"}
+            ],
+        }
+        payload = json.dumps({"axioms": grouped})
+        result = schemas.parse_axioms_payload(payload)
+        kinds = {a["kind"] for a in result["axioms"]}
+        assert kinds == {"subClassOf", "disjointWith"}
+
+    def test_axioms_grouped_by_kind_dict_promotes_has_more(self):
+        grouped = {
+            "subClassOf": [
+                {"kind": "subClassOf", "subject": "cand-6", "object": "cls-Customer-a1"}
+            ],
+            "has_more": True,
+        }
+        payload = json.dumps({"axioms": grouped})
+        result = schemas.parse_axioms_payload(payload)
+        assert result["axioms"][0]["kind"] == "subClassOf"
+        assert result["has_more"] is True
+
+    def test_axioms_grouped_by_kind_as_json_string_is_flattened(self):
+        # Same grouped-by-kind shape but the field is a JSON-encoded
+        # string (the double-encoding quirk on top of the grouping).
+        grouped = {
+            "subClassOf": [
+                {"kind": "subClassOf", "subject": "cand-6", "object": "cls-Customer-a1"}
+            ],
+            "disjointWith": [
+                {"kind": "disjointWith", "subject": "cand-6", "object": "cand-7"}
+            ],
+        }
+        payload = json.dumps({"axioms": json.dumps(grouped)})
+        result = schemas.parse_axioms_payload(payload)
+        kinds = {a["kind"] for a in result["axioms"]}
+        assert kinds == {"subClassOf", "disjointWith"}
+
+    def test_relations_grouped_by_kind_dict_is_flattened(self):
+        grouped = {
+            "objectProperties": [
+                {"label": "placesOrder", "domain": "cls-Customer-a1", "range": "cand-6"}
+            ],
+            "dataProperties": [
+                {"label": "hasName", "domain": "cls-Customer-a1", "range": "cand-6"}
+            ],
+        }
+        payload = json.dumps({"relations": grouped})
+        result = schemas.parse_relations_payload(payload)
+        labels = {r["label"] for r in result["relations"]}
+        assert labels == {"placesOrder", "hasName"}
+
+    def test_attributes_grouped_by_kind_dict_is_flattened(self):
+        grouped = {
+            "dates": [
+                {"label": "orderDate", "domain": "cand-6", "datatype": "xsd:date"}
+            ],
+            "strings": [
+                {"label": "name", "domain": "cand-6", "datatype": "xsd:string"}
+            ],
+        }
+        payload = json.dumps({"attributes": grouped})
+        result = schemas.parse_attributes_payload(payload)
+        labels = {a["label"] for a in result["attributes"]}
+        assert labels == {"orderDate", "name"}
+
+    def test_axioms_plain_dict_page_rewrap_is_unwrapped(self):
+        # Page-object re-wrap arriving as a real (non-string) dict.
+        page = {
+            "axioms": [
+                {"kind": "subClassOf", "subject": "cand-6", "object": "cls-Customer-a1"}
+            ],
+            "has_more": False,
+        }
+        payload = json.dumps({"axioms": page})
+        result = schemas.parse_axioms_payload(payload)
+        assert result["axioms"][0]["kind"] == "subClassOf"
+
+    def test_axioms_non_grouped_dict_is_still_rejected(self):
+        # A dict whose values are NOT all lists (e.g. a single axiom object
+        # passed as the field value) is not silently reinterpreted — the
+        # diagnostic log fires and the caller rejects it.
+        single = {"kind": "subClassOf", "subject": "cand-6", "object": "cls-Customer-a1"}
+        payload = json.dumps({"axioms": single})
+        with pytest.raises(schemas.SchemaValidationError):
+            schemas.parse_axioms_payload(payload)
+
+    def test_axioms_missing_or_null_coerces_to_empty_list(self):
+        assert schemas.parse_axioms_payload(json.dumps({"has_more": False})) == {
+            "axioms": [],
+            "has_more": False,
+        }
+        assert schemas.parse_axioms_payload(json.dumps({"axioms": None, "has_more": False})) == {
+            "axioms": [],
+            "has_more": False,
+        }
 
     def test_detection_candidate_entities_field_double_encoded_string_is_unwrapped(self):
         inner = [{"canonical_label": "Carrier"}]
@@ -596,6 +765,87 @@ class TestAttributesResponseFormat:
         assert set(item["required"]) == {"label", "domain", "datatype", "evidence"}
 
 
+class TestCompletionHasMoreFlag:
+    """Paged Stage-3 completion (issue #173): every page must carry
+    ``has_more`` so the orchestrator can stop without implying a boundary.
+    """
+
+    @pytest.mark.parametrize(
+        "builder",
+        [
+            schemas.build_relations_response_format,
+            schemas.build_attributes_response_format,
+            schemas.build_axioms_response_format,
+        ],
+    )
+    def test_response_format_requires_boolean_has_more(self, builder):
+        schema = builder({"cand-6"})["json_schema"]["schema"]
+        assert schema["properties"]["has_more"] == {"type": "boolean"}
+        assert "has_more" in schema["required"]
+
+    def test_parse_attributes_reads_native_bool(self):
+        payload = json.dumps(
+            {
+                "attributes": [
+                    {"label": "x", "domain": "cand-6", "datatype": "xsd:string"}
+                ],
+                "has_more": True,
+            }
+        )
+        assert schemas.parse_attributes_payload(payload)["has_more"] is True
+
+    def test_parse_attributes_coerces_stringified_bool(self):
+        # Endpoints under response_format occasionally stringify booleans
+        # the same way they double-encode lists.
+        payload = json.dumps(
+            {
+                "attributes": [
+                    {"label": "x", "domain": "cand-6", "datatype": "xsd:string"}
+                ],
+                "has_more": "true",
+            }
+        )
+        assert schemas.parse_attributes_payload(payload)["has_more"] is True
+        payload_false = json.dumps(
+            {
+                "attributes": [
+                    {"label": "x", "domain": "cand-6", "datatype": "xsd:string"}
+                ],
+                "has_more": "FALSE",
+            }
+        )
+        assert schemas.parse_attributes_payload(payload_false)["has_more"] is False
+
+    def test_parse_missing_has_more_is_single_page(self):
+        payload = json.dumps(
+            {
+                "relations": [
+                    {
+                        "label": "handles",
+                        "domain": "cand-6",
+                        "range": "cls-Customer-a1",
+                    }
+                ]
+            }
+        )
+        assert schemas.parse_relations_payload(payload)["has_more"] is False
+
+    def test_parse_axioms_returns_has_more(self):
+        payload = json.dumps(
+            {
+                "axioms": [
+                    {
+                        "kind": "subClassOf",
+                        "subject": "cand-6",
+                        "object": "cls-Customer-a1",
+                    }
+                ],
+                "has_more": False,
+            }
+        )
+        assert schemas.parse_axioms_payload(payload)["has_more"] is False
+
+
 class TestAxiomsResponseFormat:
     def test_subject_and_object_are_enum_constrained_to_closed_ids(self):
         rf = schemas.build_axioms_response_format({"cls-Customer-a1", "cand-6"})
@@ -613,3 +863,102 @@ class TestAxiomsResponseFormat:
             "disjointWith",
             "equivalentClass",
         }
+
+
+class TestTrailingHasMoreQuirk:
+    def test_double_encoded_candidate_entities_with_swallowed_has_more_decodes(self):
+        inner = (
+            '[{"canonical_label": "Customer", "description": "Buyer", '
+            '"type_hint": "class", "evidence": [], "alternate_labels": [], '
+            '"source_tables": ["main.s.t"], "column_prefixes": ["customer"]}],\n'
+            '"has_more": false}'
+        )
+        payload = json.dumps({"candidate_entities": inner, "has_more": False})
+        page = schemas.parse_detection_page(payload)
+        assert [c.canonical_label for c in page["candidate_entities"]] == ["Customer"]
+        assert page["has_more"] is False
+
+    def test_double_encoded_candidate_entities_with_arbitrary_trailing_data_rejected(self):
+        inner = '[{"canonical_label": "Customer"}] some trailing prose'
+        payload = json.dumps({"candidate_entities": inner, "has_more": False})
+        with pytest.raises(schemas.SchemaValidationError):
+            schemas.parse_detection_page(payload)
+
+
+class TestSwallowedSiblingRecovery:
+    """Issue #173 live wide_table_360: the FM bridge double-encodes a list field
+    and swallows ANY trailing sibling key (not only has_more). The page object
+    is reconstructed and the siblings promoted; arbitrary prose is rejected."""
+
+    def test_grounded_attributes_swallowing_skipped_columns_decodes(self):
+        inner = (
+            '[{"label": "name", "datatype": "xsd:string", '
+            '"source_column": "customer_name", "evidence": null}], '
+            '"skipped_columns": [{"column": "customer_id", "reason": "key"}]}'
+        )
+        page = schemas.parse_grounded_attributes_payload(json.dumps({"attributes": inner}))
+        assert [a["label"] for a in page["attributes"]] == ["name"]
+        assert [s["column"] for s in page["skipped_columns"]] == ["customer_id"]
+
+    def test_grounded_attributes_swallowing_skipped_columns_without_closing_brace(self):
+        inner = (
+            '[{"label": "name", "datatype": "xsd:string", '
+            '"source_column": "customer_name", "evidence": null}], '
+            '"skipped_columns": [{"column": "customer_id", "reason": "key"}]'
+        )
+        page = schemas.parse_grounded_attributes_payload(json.dumps({"attributes": inner}))
+        assert [a["label"] for a in page["attributes"]] == ["name"]
+        assert [s["column"] for s in page["skipped_columns"]] == ["customer_id"]
+
+    def test_legacy_attributes_swallowing_has_more_promotes_the_flag(self):
+        inner = (
+            '[{"label": "name", "domain": "cand-1", "datatype": "xsd:string", '
+            '"evidence": null}], "has_more": true}'
+        )
+        page = schemas.parse_attributes_payload(json.dumps({"attributes": inner}))
+        assert [a["label"] for a in page["attributes"]] == ["name"]
+        assert page["has_more"] is True  # promoted, not lost
+
+    def test_relations_swallowing_has_more_promotes_the_flag(self):
+        inner = (
+            '[{"label": "places", "domain": "A", "range": "B", "evidence": null}], '
+            '"has_more": true}'
+        )
+        page = schemas.parse_relations_payload(json.dumps({"relations": inner}))
+        assert [r["label"] for r in page["relations"]] == ["places"]
+        assert page["has_more"] is True
+
+    def test_attributes_swallowing_arbitrary_prose_is_rejected(self):
+        inner = (
+            '[{"label": "name", "domain": "cand-1", "datatype": "xsd:string"}] '
+            "trailing prose"
+        )
+        with pytest.raises(schemas.SchemaValidationError):
+            schemas.parse_attributes_payload(json.dumps({"attributes": inner}))
+
+    def test_bare_double_encoded_array_still_decodes(self):
+        attrs = [
+            {"label": "name", "domain": "cand-1", "datatype": "xsd:string", "evidence": None}
+        ]
+        payload = json.dumps({"attributes": json.dumps(attrs), "has_more": False})
+        page = schemas.parse_attributes_payload(payload)
+        assert [a["label"] for a in page["attributes"]] == ["name"]
+        assert page["has_more"] is False
+
+    def test_existing_page_key_wins_over_swallowed_sibling(self):
+        inner = (
+            '[{"label": "name", "domain": "cand-1", "datatype": "xsd:string", '
+            '"evidence": null}], "has_more": true}'
+        )
+        page = schemas.parse_attributes_payload(
+            json.dumps({"attributes": inner, "has_more": False})
+        )
+        assert page["has_more"] is False  # existing page key is never overwritten
+
+    def test_object_valued_sibling_without_page_brace_is_recovered(self):
+        inner = (
+            '[{"label": "name", "domain": "cand-1", "datatype": "xsd:string", '
+            '"evidence": null}], "meta": {"x": 1}'
+        )
+        page = schemas.parse_attributes_payload(json.dumps({"attributes": inner}))
+        assert [a["label"] for a in page["attributes"]] == ["name"]

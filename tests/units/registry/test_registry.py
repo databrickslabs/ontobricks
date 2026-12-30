@@ -521,69 +521,213 @@ class TestListDomains:
         store.list_domain_folders.assert_called_once()
 
 
-class TestListAllBridges:
-    """``list_all_bridges`` enumerates domains via the store, not
-    by listing the UC Volume's ``domains/`` folder.
-    """
+def _latest_ontologies(classes_by_domain):
+    """``store.list_latest_ontologies`` rows for ``{domain: classes}``."""
+    return [
+        {"name": name, "ontology": {"base_uri": f"http://x/{name}", "classes": classes}}
+        for name, classes in classes_by_domain.items()
+    ]
 
-    def test_uses_store_list_domain_folders(self):
+
+class TestListAllBridges:
+    """``list_all_bridges`` reads every latest ontology in one store call: no
+    per-domain version listing, document read, or UC Volume listing."""
+
+    def test_reads_all_domains_in_one_store_call(self):
         uc = _make_uc()
         uc.list_directory.side_effect = AssertionError(
             "list_all_bridges must not enumerate domains via _uc"
         )
         store = MagicMock()
-        store.list_domain_folders.return_value = (True, ["proj_a", "proj_b"], "")
+        bridge = {
+            "target_domain": "other",
+            "target_class_name": "T",
+            "target_class_uri": "http://x/other#T",
+            "label": "rel",
+        }
+        store.list_latest_ontologies.return_value = (True, _latest_ontologies({
+            "proj_a": [{"name": "C", "uri": "http://x/proj_a#C", "bridges": [bridge]}],
+            "proj_b": [{"name": "C", "uri": "http://x/proj_b#C", "bridges": [bridge]}],
+        }), "")
         svc = _make_svc(uc=uc, store=store)
 
-        svc.load_latest_domain_data = lambda name: (
-            True,
-            {
-                "info": {"description": ""},
-                "versions": {
-                    "1": {
-                        "ontology": {
-                            "base_uri": f"http://x/{name}",
-                            "classes": [
-                                {
-                                    "name": "C",
-                                    "uri": f"http://x/{name}#C",
-                                    "emoji": "📦",
-                                    "bridges": [
-                                        {
-                                            "target_domain": "other",
-                                            "target_class_name": "T",
-                                            "target_class_uri": "http://x/other#T",
-                                            "label": "rel",
-                                        }
-                                    ],
-                                }
-                            ],
-                        }
-                    }
-                },
-            },
-            "1",
-            "",
-        )
-
         ok, result, _ = svc.list_all_bridges()
+
         assert ok is True
         assert [d["name"] for d in result] == ["proj_a", "proj_b"]
+        assert [d["base_uri"] for d in result] == ["http://x/proj_a", "http://x/proj_b"]
         assert all(d["bridges"] for d in result)
+        store.list_latest_ontologies.assert_called_once_with(folders=None)
+        store.list_versions.assert_not_called()
+        store.read_version.assert_not_called()
+
+    def test_domains_filter_is_forwarded_to_the_store(self):
+        store = MagicMock()
+        store.list_latest_ontologies.return_value = (True, [], "")
+
+        _make_svc(store=store).list_all_bridges(["proj_a"])
+
+        store.list_latest_ontologies.assert_called_once_with(folders=["proj_a"])
+
+    def test_store_failure_is_reported(self):
+        store = MagicMock()
+        store.list_latest_ontologies.return_value = (False, [], "down")
+
+        assert _make_svc(store=store).list_all_bridges() == (False, [], "down")
 
     def test_skips_hidden_folder_names(self):
         store = MagicMock()
-        store.list_domain_folders.return_value = (True, [".system", "real"], "")
-        svc = _make_svc(store=store)
-        svc.load_latest_domain_data = lambda name: (
-            True,
-            {"versions": {"1": {"ontology": {"base_uri": "u", "classes": []}}}},
-            "1",
-            "",
+        store.list_latest_ontologies.return_value = (
+            True, _latest_ontologies({".system": [], "real": []}), ""
         )
-        ok, result, _ = svc.list_all_bridges()
+        ok, result, _ = _make_svc(store=store).list_all_bridges()
         assert ok is True
         assert [d["name"] for d in result] == ["real"]
+
+
+class TestListAllBridgesGraphBackend:
+    """Each context reports its graph backend, for the ecosystem badge."""
+
+    @staticmethod
+    def _rows(rows):
+        store = MagicMock()
+        store.list_latest_ontologies.return_value = (True, rows, "")
+        return _make_svc(store=store).list_all_bridges()[1]
+
+    def test_backend_is_carried_per_context(self):
+        result = self._rows([
+            {"name": "a", "graph_backend": "neo4j", "ontology": {"base_uri": "", "classes": []}},
+            {"name": "b", "graph_backend": "none", "ontology": {"base_uri": "", "classes": []}},
+        ])
+        assert [(d["name"], d["graph_backend"]) for d in result] == [("a", "neo4j"), ("b", "none")]
+
+    def test_missing_or_unknown_backend_defaults_to_lakebase(self):
+        result = self._rows([
+            {"name": "a", "ontology": {"base_uri": "", "classes": []}},
+            {"name": "b", "graph_backend": "bogus", "ontology": {"base_uri": "", "classes": []}},
+        ])
+        assert [d["graph_backend"] for d in result] == ["lakebase", "lakebase"]
+
+
+class TestListAllBridgesVirtualLinks:
+    """Each context also reports its virtual (reference) classes: the links to
+    the context that owns the entity, for the Home "Context ecosystem" canvas."""
+
+    @staticmethod
+    def _svc(classes_by_domain):
+        store = MagicMock()
+        store.list_latest_ontologies.return_value = (
+            True, _latest_ontologies(classes_by_domain), ""
+        )
+        return _make_svc(store=store)
+
+    def test_reference_class_becomes_a_virtual_link_to_its_source_context(self):
+        svc = self._svc({
+            "sales": [{"name": "Client", "uri": "http://x/sales#Client"}],
+            "billing": [{
+                "name": "Client", "uri": "http://x/billing#Client", "emoji": "🧑",
+                "reference": True,
+                "importedFrom": {"domain": "sales", "uri": "http://x/sales#Client"},
+            }],
+        })
+        ok, result, _ = svc.list_all_bridges()
+        assert ok is True
+        by_name = {d["name"]: d for d in result}
+        assert by_name["billing"]["virtual_links"] == [{
+            "class": "Client",
+            "class_uri": "http://x/billing#Client",
+            "emoji": "🧑",
+            "source_domain": "sales",
+            "source_version": "",
+            "source_class_name": "Client",
+            "source_class_uri": "http://x/sales#Client",
+        }]
+
+    def test_every_context_reports_a_virtual_links_list(self):
+        svc = self._svc({"sales": [{"name": "Client", "uri": "http://x/sales#Client"}]})
+        _, result, _ = svc.list_all_bridges()
+        assert result[0]["virtual_links"] == []
+
+    def test_sorted_order_and_unreadable_ontology_is_skipped(self):
+        names = [f"ctx{i:02d}" for i in range(12)]
+        classes = {n: [] for n in reversed(names)}
+        classes["ctx03"] = [None]
+        classes[".hidden"] = []
+        ok, result, _ = self._svc(classes).list_all_bridges()
+        assert ok is True
+        assert [d["name"] for d in result] == [n for n in names if n != "ctx03"]
+
+    def test_unlinked_class_and_reference_without_source_are_not_links(self):
+        svc = self._svc({"billing": [
+            # Unlinked: provenance kept, reference flag cleared.
+            {"name": "Client", "uri": "u1", "importedFrom": {"domain": "sales", "uri": "x"}},
+            # Reference with no source context recorded.
+            {"name": "Order", "uri": "u2", "reference": True, "importedFrom": {}},
+            {"name": "Invoice", "uri": "u3", "reference": True},
+        ]})
+        _, result, _ = svc.list_all_bridges()
+        assert result[0]["virtual_links"] == []
+
+    def test_bridges_are_unchanged_next_to_virtual_links(self):
+        svc = self._svc({"billing": [{
+            "name": "Client", "uri": "u", "reference": True,
+            "importedFrom": {"domain": "sales", "uri": "x"},
+            "bridges": [{"target_domain": "crm", "target_class_name": "Contact",
+                         "target_class_uri": "c", "label": "same person"}],
+        }]})
+        _, result, _ = svc.list_all_bridges()
+        assert [b["target_domain"] for b in result[0]["bridges"]] == ["crm"]
+        assert [v["source_domain"] for v in result[0]["virtual_links"]] == ["sales"]
+
+    def test_published_only_keeps_links_only_between_published_contexts(self):
+        store = MagicMock()
+        store.list_latest_ontologies.return_value = (True, [
+            {
+                "name": "sales",
+                "status": "PUBLISHED",
+                "ontology": {"base_uri": "http://sales#", "classes": [
+                    {
+                        "name": "Order", "uri": "u1",
+                        "bridges": [
+                            {"target_domain": "billing", "target_class_name": "Invoice", "target_class_uri": "u2", "label": "billed"},
+                            {"target_domain": "sandbox", "target_class_name": "Draft", "target_class_uri": "u3", "label": "draft"},
+                        ],
+                    },
+                    {
+                        "name": "Client", "uri": "u4", "reference": True,
+                        "importedFrom": {"domain": "billing", "uri": "u5"},
+                    },
+                    {
+                        "name": "Tmp", "uri": "u6", "reference": True,
+                        "importedFrom": {"domain": "sandbox", "uri": "u7"},
+                    },
+                ]},
+            },
+            {
+                "name": "billing",
+                "status": "PUBLISHED",
+                "ontology": {"base_uri": "http://billing#", "classes": []},
+            },
+            {
+                "name": "sandbox",
+                "status": "DRAFT",
+                "ontology": {"base_uri": "http://sandbox#", "classes": [
+                    {
+                        "name": "Draft", "uri": "u3", "reference": True,
+                        "importedFrom": {"domain": "sales", "uri": "u1"},
+                        "bridges": [{"target_domain": "sales", "target_class_name": "Order", "target_class_uri": "u1", "label": "from draft"}],
+                    },
+                ]},
+            },
+        ], "")
+        ok, result, _ = _make_svc(store=store).list_all_bridges(published_only=True)
+        assert ok is True
+        by_name = {d["name"]: d for d in result}
+        assert set(by_name) == {"sales", "billing", "sandbox"}
+        assert [b["target_domain"] for b in by_name["sales"]["bridges"]] == ["billing"]
+        assert [v["source_domain"] for v in by_name["sales"]["virtual_links"]] == ["billing"]
+        assert by_name["sandbox"]["bridges"] == []
+        assert by_name["sandbox"]["virtual_links"] == []
 
 
 class TestDeleteDomain:
@@ -627,7 +771,7 @@ class TestVersionDelegation:
         ok, result, _ = svc.read_version("proj", "2")
         assert ok is True
         assert result == data
-        store.read_version.assert_called_once_with("proj", "2")
+        store.read_version.assert_called_once_with("proj", "2", include_simulations=True)
 
     def test_write_version_parses_json_string(self):
         store = MagicMock()

@@ -25,17 +25,13 @@ import hashlib
 import json
 import re
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Dict, Any, List, Optional, Set, Tuple
+from typing import Dict, Any, List, Optional, Set, Tuple
 
 from back.core.logging import get_logger
 from back.core.mcp_tools import coerce_mcp_policy
-from shared.config.constants import (
-    DEFAULT_BASE_URI,
-    DEFAULT_GRAPH_NAME,
-)
-
-if TYPE_CHECKING:
-    from back.objects.ontology.generate.GenerateDraftStore import GenerateDraftStore
+from back.core.graphdb.serve_state import SERVE_STATE_KEYS
+from back.objects.domain.payload import migrate_legacy_if_then_key
+from shared.config.constants import DEFAULT_BASE_URI
 
 logger = get_logger(__name__)
 
@@ -94,16 +90,20 @@ def get_empty_domain() -> Dict[str, Any]:
                 # Named Neo4j connection from Settings → Neo4j (required when
                 # graph_backend == "neo4j"). Value is the connection ``name``.
                 "neo4j_connection": "",
-                # How the Lakehouse backend builds ``…_data``: table | view.
-                # Only honoured when graph_backend == "databricks".
-                # New domains default to view; missing values on import still
-                # normalise to table so legacy Lakehouse domains keep a copy.
+                # Legacy mirror of the Lakehouse *serve* materialization
+                # (view | table). Prepare is always virtual; the source of
+                # truth is ``serve_config.overrides.materialization``.
                 "lakehouse_materialization": "view",
-                # Search companions (adj / entity-search / props). On until
-                # the operator turns the Backend switch off. New domains stay
-                # pending_refresh until the first successful rebuild.
-                "graph_cache_enabled": True,
-                "graph_cache_state": "pending_refresh",
+                # Search companions (adj / entity-search / props). New domains
+                # start with the cache OFF (live reads); the operator opts in
+                # with the Backend switch, which then requires a Build or
+                # Refresh cache (pending_refresh). Stored domains that predate
+                # the flag still resolve to ON via normalize_graph_cache_enabled.
+                "graph_cache_enabled": False,
+                "graph_cache_state": "disabled",
+                # UC Knowledge Pages curated for later Ontology Generate.
+                # Snapshots only (no body); empty means no page sources.
+                "knowledge_pages": [],
             },
             "triplestore": {
                 "stats": {},
@@ -125,10 +125,8 @@ def get_empty_domain() -> Dict[str, Any]:
             "properties": [],
             "constraints": [],
             "shacl_shapes": [],
-            "swrl_rules": [],
-            "decision_tables": [],
+            "if_then_rules": [],
             "sparql_rules": [],
-            "aggregate_rules": [],
             "cohort_rules": [],
             "axioms": [],
             "expressions": [],
@@ -158,6 +156,111 @@ def get_empty_domain() -> Dict[str, Any]:
     }
 
 
+def _export_domain_info(domain: Dict[str, Any]) -> Dict[str, Any]:
+    """Build the ``domain.info`` block of an export payload (version excluded)."""
+    from back.core.databricks.knowledge_pages import normalize_knowledge_pages
+    from back.core.graphdb.GraphDBFactory import normalize_graph_backend
+    from back.core.graphdb.serve_config import (
+        normalize_domain_backend_info,
+        serve_materialization,
+    )
+    from back.core.graphdb.search_cache import (
+        GRAPH_CACHE_STATE_READY,
+        normalize_graph_cache_enabled,
+        normalize_graph_cache_state,
+    )
+
+    info = domain["info"]
+    backend_info = normalize_domain_backend_info(info)
+    return {
+        "name": info.get("name", "NewDomain"),
+        "description": info.get("description", ""),
+        "author": info.get("author", ""),
+        "llm_endpoint": info.get("llm_endpoint", ""),
+        "llm_endpoint_kind": info.get("llm_endpoint_kind", ""),
+        "mcp_enabled": info.get("mcp_enabled", False),
+        "status": info.get("status", "DRAFT"),
+        "review_quorum": max(1, int(info.get("review_quorum") or 1)),
+        "mcp_policy": coerce_mcp_policy(info.get("mcp_policy")),
+        "graph_backend": normalize_graph_backend(info.get("graph_backend")),
+        "neo4j_connection": str(info.get("neo4j_connection", "") or "").strip(),
+        "lakehouse_materialization": (
+            serve_materialization(backend_info["serve_config"])
+            if backend_info["serve_config"]["backend"] == "lakehouse"
+            else "view"
+        ),
+        "build_mode": backend_info["build_mode"],
+        "serve_config": backend_info["serve_config"],
+        "graph_cache_enabled": normalize_graph_cache_enabled(
+            info.get("graph_cache_enabled")
+        ),
+        "graph_cache_state": normalize_graph_cache_state(
+            info.get("graph_cache_state"),
+            enabled=normalize_graph_cache_enabled(info.get("graph_cache_enabled")),
+            default_when_missing=GRAPH_CACHE_STATE_READY,
+        ),
+        "knowledge_pages": normalize_knowledge_pages(info.get("knowledge_pages")),
+        "last_update": domain.get("last_update", ""),
+        "last_build": domain.get("last_build", ""),
+    }
+
+
+def _import_domain_info(domain: Dict[str, Any], info: Dict[str, Any]) -> None:
+    """Apply an imported ``info`` block onto ``domain`` (every field normalised)."""
+    from back.core.databricks.knowledge_pages import normalize_knowledge_pages
+    from back.core.graphdb.GraphDBFactory import (
+        normalize_graph_backend,
+        normalize_lakehouse_materialization,
+    )
+    from back.core.graphdb.search_cache import (
+        GRAPH_CACHE_STATE_READY,
+        normalize_graph_cache_enabled,
+        normalize_graph_cache_state,
+    )
+
+    target = domain["info"]
+    target["name"] = info.get("name", "NewDomain")
+    target["description"] = info.get("description", "")
+    target["author"] = info.get("author", "")
+    target["llm_endpoint"] = info.get("llm_endpoint", "")
+    target["llm_endpoint_kind"] = info.get("llm_endpoint_kind", "")
+    target["mcp_enabled"] = info.get("mcp_enabled", False)
+    target["status"] = info.get("status", "DRAFT")
+    target["review_quorum"] = max(1, int(info.get("review_quorum") or 1))
+    target["mcp_policy"] = coerce_mcp_policy(info.get("mcp_policy"))
+    target["graph_backend"] = normalize_graph_backend(info.get("graph_backend"))
+    target["neo4j_connection"] = str(info.get("neo4j_connection", "") or "").strip()
+    target["lakehouse_materialization"] = normalize_lakehouse_materialization(
+        info.get("lakehouse_materialization")
+    )
+    # Explicit ``build_mode`` / ``serve_config`` win over the legacy keys; an
+    # older document without them is derived on read (see the normalizer).
+    for key in ("build_mode", "serve_config"):
+        if info.get(key) is not None:
+            target[key] = info[key]
+    # Operational serve state is registry-owned (read-only on import).
+    for key in SERVE_STATE_KEYS:
+        if key in info:
+            target[key] = info[key]
+    target["graph_cache_enabled"] = normalize_graph_cache_enabled(
+        info.get("graph_cache_enabled"),
+        default=True,
+    )
+    target["graph_cache_state"] = normalize_graph_cache_state(
+        info.get("graph_cache_state"),
+        enabled=target["graph_cache_enabled"],
+        default_when_missing=GRAPH_CACHE_STATE_READY,
+    )
+    target["knowledge_pages"] = normalize_knowledge_pages(info.get("knowledge_pages"))
+    # Drop legacy domain DB override if present on import.
+    target.pop("neo4j_database", None)
+    domain["last_update"] = info.get("last_update", "")
+    domain["last_build"] = info.get("last_build", "")
+    ts = domain.setdefault("triplestore", get_empty_domain()["domain"]["triplestore"].copy())
+    ts.pop("backend", None)
+    ts.pop("delta", None)
+
+
 class DomainSession:
     """
     Unified domain session manager.
@@ -170,7 +273,7 @@ class DomainSession:
         classes = domain.ontology.classes
 
         # Set values
-        domain.info.name = "My Domain"
+        domain.info.name = "My Context"
         domain.ontology.classes.append(new_class)
 
         # Save changes
@@ -211,6 +314,7 @@ class DomainSession:
         self._fill_default_domain_subkeys(data, empty)
         self._fill_default_top_level_keys(data, empty)
         self._migrate_triplestore_node(data, empty)
+        self._migrate_legacy_if_then_key(data)
         self._migrate_legacy_ontology_root_keys(data)
         self._split_mixed_axioms(data)
         self._migrate_mapping_to_assignment(data)
@@ -342,15 +446,26 @@ class DomainSession:
         info.pop("triplestore_table", None)
 
     @staticmethod
+    def _migrate_legacy_if_then_key(data: Dict) -> None:
+        """Rename the pre-rename rules key at root, ontology and version level."""
+        versions = data.get("versions")
+        for doc in [data, *(versions.values() if isinstance(versions, dict) else [])]:
+            if not isinstance(doc, dict):
+                continue
+            migrate_legacy_if_then_key(doc)
+            if isinstance(doc.get("ontology"), dict):
+                migrate_legacy_if_then_key(doc["ontology"])
+
+    @staticmethod
     def _migrate_legacy_ontology_root_keys(data: Dict) -> None:
-        """Move root-level ``constraints``/``swrl_rules``/``axioms`` into ``ontology``."""
+        """Move root-level ``constraints``/``if_then_rules``/``axioms`` into ``ontology``."""
         if "constraints" in data and data["constraints"]:
             data["ontology"]["constraints"] = data["constraints"]
-        if "swrl_rules" in data and data["swrl_rules"]:
-            data["ontology"]["swrl_rules"] = data["swrl_rules"]
+        if "if_then_rules" in data and data["if_then_rules"]:
+            data["ontology"]["if_then_rules"] = data["if_then_rules"]
         if "axioms" in data and data["axioms"]:
             data["ontology"]["axioms"] = data["axioms"]
-        for k in ("constraints", "swrl_rules", "axioms"):
+        for k in ("constraints", "if_then_rules", "axioms"):
             data.pop(k, None)
 
     @staticmethod
@@ -668,7 +783,7 @@ class DomainSession:
         gen["r2rml"] = ""
         # Clear R2RML output in mapping (legacy location)
         if "assignment" in self._data:
-            self._data["assignment"]["r2rml_output"] = ""
+            self._data["assignment"].pop("r2rml_output", None)
 
     def get_session_status(self) -> Dict[str, Any]:
         """Return a summary dict of session state for navbar indicators."""
@@ -697,7 +812,7 @@ class DomainSession:
                 "classes": [],
                 "properties": [],
                 "constraints": [],
-                "swrl_rules": [],
+                "if_then_rules": [],
                 "axioms": [],
                 "expressions": [],
                 "groups": [],
@@ -870,16 +985,6 @@ class DomainSession:
         self._data["domain"]["ontology_changed"] = value
 
     @property
-    def precision_score(self) -> Optional[int]:
-        """Last computed ontology precision score (0–100), or None if not yet analyzed."""
-        val = self._data["domain"].get("precision_score")
-        return int(val) if val is not None else None
-
-    @precision_score.setter
-    def precision_score(self, value: Optional[int]) -> None:
-        self._data["domain"]["precision_score"] = value
-
-    @property
     def assignment_changed(self) -> bool:
         """Whether the mapping has been modified since the last project save."""
         return self._data["domain"].get("assignment_changed", False)
@@ -960,21 +1065,13 @@ class DomainSession:
             )
 
     @property
-    def swrl_rules(self) -> List[Dict]:
-        """Get SWRL rules."""
-        return self._data["ontology"].get("swrl_rules", [])
+    def if_then_rules(self) -> List[Dict]:
+        """Get IF-THEN rules."""
+        return self._data["ontology"].get("if_then_rules", [])
 
-    @swrl_rules.setter
-    def swrl_rules(self, value: List[Dict]):
-        self._data["ontology"]["swrl_rules"] = value
-
-    @property
-    def decision_tables(self) -> List[Dict]:
-        return self._data["ontology"].get("decision_tables", [])
-
-    @decision_tables.setter
-    def decision_tables(self, value: List[Dict]):
-        self._data["ontology"]["decision_tables"] = value
+    @if_then_rules.setter
+    def if_then_rules(self, value: List[Dict]):
+        self._data["ontology"]["if_then_rules"] = value
 
     @property
     def sparql_rules(self) -> List[Dict]:
@@ -983,14 +1080,6 @@ class DomainSession:
     @sparql_rules.setter
     def sparql_rules(self, value: List[Dict]):
         self._data["ontology"]["sparql_rules"] = value
-
-    @property
-    def aggregate_rules(self) -> List[Dict]:
-        return self._data["ontology"].get("aggregate_rules", [])
-
-    @aggregate_rules.setter
-    def aggregate_rules(self, value: List[Dict]):
-        self._data["ontology"]["aggregate_rules"] = value
 
     @property
     def cohort_rules(self) -> List[Dict]:
@@ -1163,10 +1252,8 @@ class DomainSession:
     def set_r2rml(self, content: str):
         """Set R2RML output (runtime-only, not persisted)."""
         self.generated["r2rml"] = content
-        # Also set in mapping data for backwards compatibility
-        if "assignment" not in self._data:
-            self._data["assignment"] = {}
-        self._data["assignment"]["r2rml_output"] = content
+        if "assignment" in self._data:
+            self._data["assignment"].pop("r2rml_output", None)
 
     def is_ontology_valid(self) -> bool:
         """Check if ontology has required data."""
@@ -1193,7 +1280,7 @@ class DomainSession:
                 owl_content = Ontology.generate_owl(
                     self.ontology,
                     self.constraints,
-                    self.swrl_rules,
+                    self.if_then_rules,
                     self.axioms,
                     self.expressions,
                     self.groups,
@@ -1241,59 +1328,14 @@ class DomainSession:
             }
 
         Excludes: Databricks/registry settings and preferences; generated R2RML, OWL,
-        and SQL (rebuilt from source). Constraints, SWRL rules, and axioms live only
+        and SQL (rebuilt from source). Constraints, IF-THEN rules, and axioms live only
         under ``ontology``, not at the project root.
         """
         # Get current version from domain node
         version = self._data["domain"].get("current_version", "1")
 
         # Export info from project.info (without version - version is at versions level)
-        from back.core.graphdb.GraphDBFactory import (
-            normalize_graph_backend,
-            normalize_lakehouse_materialization,
-        )
-        from back.core.graphdb.search_cache import (
-            GRAPH_CACHE_STATE_READY,
-            normalize_graph_cache_enabled,
-            normalize_graph_cache_state,
-        )
-
-        info_export = {
-            "name": self._data["domain"]["info"].get("name", "NewDomain"),
-            "description": self._data["domain"]["info"].get("description", ""),
-            "author": self._data["domain"]["info"].get("author", ""),
-            "llm_endpoint": self._data["domain"]["info"].get("llm_endpoint", ""),
-            "llm_endpoint_kind": self._data["domain"]["info"].get("llm_endpoint_kind", ""),
-            "mcp_enabled": self._data["domain"]["info"].get("mcp_enabled", False),
-            "status": self._data["domain"]["info"].get("status", "DRAFT"),
-            "review_quorum": max(
-                1, int(self._data["domain"]["info"].get("review_quorum") or 1)
-            ),
-            "mcp_policy": coerce_mcp_policy(
-                self._data["domain"]["info"].get("mcp_policy")
-            ),
-            "graph_backend": normalize_graph_backend(
-                self._data["domain"]["info"].get("graph_backend")
-            ),
-            "neo4j_connection": str(
-                self._data["domain"]["info"].get("neo4j_connection", "") or ""
-            ).strip(),
-            "lakehouse_materialization": normalize_lakehouse_materialization(
-                self._data["domain"]["info"].get("lakehouse_materialization")
-            ),
-            "graph_cache_enabled": normalize_graph_cache_enabled(
-                self._data["domain"]["info"].get("graph_cache_enabled")
-            ),
-            "graph_cache_state": normalize_graph_cache_state(
-                self._data["domain"]["info"].get("graph_cache_state"),
-                enabled=normalize_graph_cache_enabled(
-                    self._data["domain"]["info"].get("graph_cache_enabled")
-                ),
-                default_when_missing=GRAPH_CACHE_STATE_READY,
-            ),
-            "last_update": self._data["domain"].get("last_update", ""),
-            "last_build": self._data["domain"].get("last_build", ""),
-        }
+        info_export = _export_domain_info(self._data["domain"])
 
         ontology_export = {
             "name": self._data["ontology"].get("name", ""),
@@ -1308,10 +1350,8 @@ class DomainSession:
             "properties": self._data["ontology"].get("properties", []),
             "constraints": self._data["ontology"].get("constraints", []),
             "shacl_shapes": self._data["ontology"].get("shacl_shapes", []),
-            "swrl_rules": self._data["ontology"].get("swrl_rules", []),
-            "decision_tables": self._data["ontology"].get("decision_tables", []),
+            "if_then_rules": self._data["ontology"].get("if_then_rules", []),
             "sparql_rules": self._data["ontology"].get("sparql_rules", []),
-            "aggregate_rules": self._data["ontology"].get("aggregate_rules", []),
             "cohort_rules": self._data["ontology"].get("cohort_rules", []),
             "axioms": self._data["ontology"].get("axioms", []),
             "expressions": self._data["ontology"].get("expressions", []),
@@ -1344,33 +1384,12 @@ class DomainSession:
 
         return export
 
-    def import_from_file(self, data: Dict[str, Any], version: str = None):
-        """Import domain data from loaded file.
+    def _reset_content_sections(self, empty: Dict[str, Any]) -> None:
+        """Reset all content sections to empty defaults.
 
-        Args:
-            data: Domain data dictionary
-            version: Optional specific version to load (for versioned format)
-
-        Supports multiple formats:
-        1. New versioned format: { info: {...}, versions: { "1": { ontology, mapping, design_layout } } }
-        2. Legacy flat format: { info: {...}, ontology: {...}, mapping: {...}, ... }
-        3. Very old format: constraints/swrl_rules/axioms at top level
-
-        Note:
-        - Databricks connection settings are NOT imported (credentials stay local).
-        - R2RML output is NOT imported (it's regenerated from mappings).
-        - Root-level constraints/swrl_rules/axioms are migrated to ontology.
+        Switching between domains must never leak groups, layout, mappings or
+        other characteristics from the previously loaded domain.
         """
-        if isinstance(data, dict):
-            wrapped = data.get("domain") or data.get("project")
-            if isinstance(wrapped, dict) and "info" in wrapped and "info" not in data:
-                data = wrapped
-
-        empty = get_empty_domain()
-
-        # Reset all content sections to empty defaults so that switching
-        # between domains never leaks groups, layout, mappings, or other
-        # characteristics from the previously loaded domain.
         self._data["ontology"] = copy.deepcopy(empty["ontology"])
         self._data["assignment"] = copy.deepcopy(empty["assignment"])
         self._data["design_layout"] = copy.deepcopy(empty["design_layout"])
@@ -1388,67 +1407,68 @@ class DomainSession:
         # version leakage.
         self._data["generate_draft"] = None
 
+    def _apply_version_payload(
+        self, version_data: Dict[str, Any], empty: Dict[str, Any]
+    ) -> None:
+        """Apply ontology, assignment, layout and metadata from a version document."""
+        if "ontology" in version_data:
+            merged_ont = {**empty["ontology"], **version_data["ontology"]}
+            # Migrate old single-list format that has no expressions key
+            if "expressions" not in version_data.get("ontology", {}):
+                ax, ex = _split_axioms_expressions(merged_ont.get("axioms", []))
+                merged_ont["axioms"] = ax
+                merged_ont["expressions"] = ex
+            self._data["ontology"] = merged_ont
+
+        if "assignment" in version_data or "mapping" in version_data:
+            # Import mapping without r2rml_output (R2RML is regenerated on demand)
+            ad = version_data.get("assignment") or version_data.get("mapping", {})
+            self._data["assignment"] = {
+                "entities": ad.get(
+                    "entities", ad.get("data_source_mappings", [])
+                ),
+                "relationships": ad.get(
+                    "relationships", ad.get("relationship_mappings", [])
+                ),
+            }
+
+        if "design_layout" in version_data:
+            self._data["design_layout"] = version_data["design_layout"]
+
+        if "metadata" in version_data:
+            self._data["domain"]["metadata"] = version_data["metadata"]
+        else:
+            self._data["domain"]["metadata"] = {}
+
+    def import_from_file(self, data: Dict[str, Any], version: str = None):
+        """Import domain data from loaded file.
+
+        Args:
+            data: Domain data dictionary
+            version: Optional specific version to load (for versioned format)
+
+        Supports multiple formats:
+        1. New versioned format: { info: {...}, versions: { "1": { ontology, mapping, design_layout } } }
+        2. Legacy flat format: { info: {...}, ontology: {...}, mapping: {...}, ... }
+        3. Very old format: constraints/if_then_rules/axioms at top level
+
+        Note:
+        - Databricks connection settings are NOT imported (credentials stay local).
+        - R2RML output is NOT imported (it's regenerated from mappings).
+        - Root-level constraints/if_then_rules/axioms are migrated to ontology.
+        """
+        if isinstance(data, dict):
+            wrapped = data.get("domain") or data.get("project")
+            if isinstance(wrapped, dict) and "info" in wrapped and "info" not in data:
+                data = wrapped
+
+        self._migrate_legacy_if_then_key(data)
+        empty = get_empty_domain()
+        self._reset_content_sections(empty)
+
         # Import info into domain.info
         if "info" in data:
-            from back.core.graphdb.GraphDBFactory import (
-                normalize_graph_backend,
-                normalize_lakehouse_materialization,
-            )
-            from back.core.graphdb.search_cache import (
-                GRAPH_CACHE_STATE_READY,
-                normalize_graph_cache_enabled,
-                normalize_graph_cache_state,
-            )
-
-            info = data["info"]
-            self._data["domain"]["info"]["name"] = info.get("name", "NewDomain")
-            self._data["domain"]["info"]["description"] = info.get("description", "")
-            self._data["domain"]["info"]["author"] = info.get("author", "")
-            self._data["domain"]["info"]["llm_endpoint"] = info.get("llm_endpoint", "")
-            self._data["domain"]["info"]["llm_endpoint_kind"] = info.get(
-                "llm_endpoint_kind", ""
-            )
-            self._data["domain"]["info"]["mcp_enabled"] = info.get("mcp_enabled", False)
-            self._data["domain"]["info"]["status"] = info.get("status", "DRAFT")
-            self._data["domain"]["info"]["review_quorum"] = max(
-                1, int(info.get("review_quorum") or 1)
-            )
-            self._data["domain"]["info"]["mcp_policy"] = coerce_mcp_policy(
-                info.get("mcp_policy")
-            )
-            self._data["domain"]["info"]["graph_backend"] = normalize_graph_backend(
-                info.get("graph_backend")
-            )
-            self._data["domain"]["info"]["neo4j_connection"] = str(
-                info.get("neo4j_connection", "") or ""
-            ).strip()
-            self._data["domain"]["info"]["lakehouse_materialization"] = (
-                normalize_lakehouse_materialization(
-                    info.get("lakehouse_materialization")
-                )
-            )
-            self._data["domain"]["info"]["graph_cache_enabled"] = (
-                normalize_graph_cache_enabled(
-                    info.get("graph_cache_enabled"),
-                    default=True,
-                )
-            )
-            self._data["domain"]["info"]["graph_cache_state"] = (
-                normalize_graph_cache_state(
-                    info.get("graph_cache_state"),
-                    enabled=self._data["domain"]["info"]["graph_cache_enabled"],
-                    default_when_missing=GRAPH_CACHE_STATE_READY,
-                )
-            )
-            # Drop legacy domain DB override if present on import.
-            self._data["domain"]["info"].pop("neo4j_database", None)
-            self._data["domain"]["last_update"] = info.get("last_update", "")
-            self._data["domain"]["last_build"] = info.get("last_build", "")
-            ts = self._data["domain"].setdefault(
-                "triplestore", get_empty_domain()["domain"]["triplestore"].copy()
-            )
-            ts.pop("backend", None)
-            ts.pop("delta", None)
+            _import_domain_info(self._data["domain"], data["info"])
 
         # Check for new versioned format
         if "versions" in data:
@@ -1460,85 +1480,23 @@ class DomainSession:
                     versions, requested=version
                 )
                 self.current_version = selected_version
-
-                if "ontology" in version_data:
-                    merged_ont = {**empty["ontology"], **version_data["ontology"]}
-                    # Migrate old single-list format that has no expressions key
-                    if "expressions" not in version_data.get("ontology", {}):
-                        ax, ex = _split_axioms_expressions(merged_ont.get("axioms", []))
-                        merged_ont["axioms"] = ax
-                        merged_ont["expressions"] = ex
-                    self._data["ontology"] = merged_ont
-
-                if "assignment" in version_data or "mapping" in version_data:
-                    # Import mapping but strip out r2rml_output (it's regenerated)
-                    ad = version_data.get("assignment") or version_data.get(
-                        "mapping", {}
-                    )
-                    self._data["assignment"] = {
-                        "entities": ad.get(
-                            "entities", ad.get("data_source_mappings", [])
-                        ),
-                        "relationships": ad.get(
-                            "relationships", ad.get("relationship_mappings", [])
-                        ),
-                        "r2rml_output": "",  # Always empty - R2RML is regenerated
-                    }
-
-                if "design_layout" in version_data:
-                    self._data["design_layout"] = version_data["design_layout"]
-
-                # Import metadata (Unity Catalog metadata)
-                if "metadata" in version_data:
-                    self._data["domain"]["metadata"] = version_data["metadata"]
-                else:
-                    self._data["domain"]["metadata"] = {}
+                self._apply_version_payload(version_data, empty)
         else:
-            # Legacy flat format
-            # Handle version from info (old format had version in info)
+            # Legacy flat format (old format had version in info)
             if "info" in data and "version" in data["info"]:
                 self._data["domain"]["current_version"] = data["info"]["version"]
 
-            if "ontology" in data:
-                merged_ont = {**empty["ontology"], **data["ontology"]}
-                if "expressions" not in data.get("ontology", {}):
-                    ax, ex = _split_axioms_expressions(merged_ont.get("axioms", []))
-                    merged_ont["axioms"] = ax
-                    merged_ont["expressions"] = ex
-                self._data["ontology"] = merged_ont
+            self._apply_version_payload(data, empty)
 
-            # Handle very old files where constraints/swrl_rules/axioms are at top level
+            # Handle very old files where constraints/if_then_rules/axioms are at top level
             if "constraints" in data and "constraints" not in data.get("ontology", {}):
                 self._data["ontology"]["constraints"] = data["constraints"]
-
-            if "swrl_rules" in data and "swrl_rules" not in data.get("ontology", {}):
-                self._data["ontology"]["swrl_rules"] = data["swrl_rules"]
-
+            if "if_then_rules" in data and "if_then_rules" not in data.get("ontology", {}):
+                self._data["ontology"]["if_then_rules"] = data["if_then_rules"]
             if "axioms" in data and "axioms" not in data.get("ontology", {}):
-                all_ax = data["axioms"]
-                ax, ex = _split_axioms_expressions(all_ax)
+                ax, ex = _split_axioms_expressions(data["axioms"])
                 self._data["ontology"]["axioms"] = ax
                 self._data["ontology"]["expressions"] = ex
-
-            if "assignment" in data or "mapping" in data:
-                # Import mapping but strip out r2rml_output (it's regenerated)
-                ad = data.get("assignment") or data.get("mapping", {})
-                self._data["assignment"] = {
-                    "entities": ad.get("entities", ad.get("data_source_mappings", [])),
-                    "relationships": ad.get(
-                        "relationships", ad.get("relationship_mappings", [])
-                    ),
-                    "r2rml_output": "",  # Always empty - R2RML is regenerated
-                }
-
-            if "design_layout" in data:
-                self._data["design_layout"] = data["design_layout"]
-
-            # Import metadata (Unity Catalog metadata) from legacy format
-            if "metadata" in data:
-                self._data["domain"]["metadata"] = data["metadata"]
-            else:
-                self._data["domain"]["metadata"] = {}
 
         # Strip any persisted delta from legacy files — it is now derived
         self._data["domain"]["triplestore"].pop("delta", None)

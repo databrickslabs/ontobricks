@@ -1,0 +1,78 @@
+## Evolve (#310 Track 2): security docs for arm builds and registry schema grants
+
+Context: Addresses issue #310 §4.1 (document that Ontology Evolve arm builds run
+as the app service principal and temporarily copy mapped source data into the
+registry UC schema until cleanup, plus guidance on reviewing catalog/schema
+grants) and cross-references §4.2 (Genie Pages OAuth scope limitation in
+Databricks Apps).
+
+Changes:
+1. docs/deployment.md
+   - Documented Ontology Evolve's full identity split under OBO data-plane
+     identity (caller OBO for probes, gold lookups, pre-evaluate / first-accept
+     source checks, and source-version reads; app SP for Build-warehouse arm
+     builds/drops and Delta-query-warehouse arm `_graph` queries) and fail-
+     closed Genie Pages behaviour when `knowledge`/`domains` scopes are absent.
+   - Added §3.2.1 ("Registry schema grant review when
+     `ONTOBRICKS_EVOLUTION_ENABLED=true`"): explains the no-cap full mapped
+     copy footprint, row-filter/column-mask SP evaluation, the schema/catalog
+     `SELECT` trade-off vs per-relation `SELECT` for OBO Delta graph readers,
+     `SHOW GRANTS ON CATALOG` + `SHOW GRANTS ON SCHEMA` + `SHOW TABLES … LIKE
+     '*__evo*'` audit commands, `manifest.relations_left` vs `CLEANUP_FAILED`
+     behaviour, Lakebase run-evidence persistence, and Builder-or-higher route
+     gating.
+2. docs/architecture.md
+   - Added "Ontology → Evolve Data Governance & Temporary Graphs" under
+     Security Considerations with cross-link to `deployment.md` §3.2.1.
+3. docs/user-guide.md
+   - Updated Evolve Known limitations ("Builds run as the app" and temporary
+     graph cleanup / `CLEANUP_FAILED` vs `manifest.relations_left`) and the
+     Security section, linking to `deployment.md` §3.2.1.
+
+Modified files:
+- changelogs/v0.10.0/Praneeth16_2026-12-03.log (new)
+- docs/architecture.md
+- docs/deployment.md
+- docs/user-guide.md
+
+Tests:
+- Docs-only change: `git diff --check` clean; `tests/units/api/test_help_api.py`
+  -> 42 passed; anchor `#321--registry-schema-grant-review-when-ontology-evolve-is-enabled`
+  verified against GitHub heading rules and `src/front/static/global/js/help-docs.js`.
+
+## Evolve: follow-up polish for #326 and #327 review comments
+
+Context: Addressed the non-blocking review comments from Benoit Cayla on
+merged PRs #326 and #327, rebased onto `0.10.0` (`17c8cfe6`).
+
+Changes:
+1. tests/eval/evolution_agent_live.py, tests/units/ontology/evolution/test_eval_runner.py
+   - Added `World.refresh_auth()` and called it both between repeats and before
+     `proposal_records()` inside each repeat in `run()` so long evals do not
+     hit expired OAuth tokens mid-run; tested both real `World.refresh_auth()`
+     updates (`llm` and `client`) and repeat/phase invocation.
+2. tests/eval/evolution_live.py
+   - Documented `EvaluationService._questions` target-first ordering in
+     `scenario_passed()`, failed if an explicit `result["target"]` ID is
+     missing from `questions`, and kept the `questions[0]` fallback only when
+     `target` is omitted; tested all three paths.
+3. docs/deployment.md, docs/architecture.md, docs/user-guide.md
+   - Deduplicated Evolve security details so `docs/deployment.md` §3.2.1 is the
+     single source of truth (spelling out `CandidateBuilder._OWNED_LEAF` and
+     naming explicit `MANAGE` on the object or schema when ownership differs),
+     aligned all links to
+     `#321--registry-schema-grant-review-when-ontology-evolve-is-enabled`, and
+     aligned `sweep_exhausted` wording in `docs/user-guide.md`.
+
+Modified files:
+- changelogs/v0.10.0/Praneeth16_2026-12-03.log
+- docs/architecture.md
+- docs/deployment.md
+- docs/user-guide.md
+- tests/eval/evolution_agent_live.py
+- tests/eval/evolution_live.py
+- tests/units/ontology/evolution/test_eval_runner.py
+
+Tests:
+- black --check, flake8, ruff check --select F821, git diff --check -> passed
+- pytest -q -m "not scenario" -> 13297 passed, 335 skipped, 2 xfailed, 0 failed

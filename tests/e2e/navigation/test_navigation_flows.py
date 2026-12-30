@@ -20,14 +20,16 @@ class TestNavigation:
         page.wait_for_load_state("domcontentloaded")
         assert "OntoBricks" in page.title()
 
+    @pytest.mark.needs_domain
     @pytest.mark.parametrize(
         "path,title_fragment",
         [
             ("/settings", "Settings"),
             ("/ontology", "Ontology"),
-            ("/mapping", "Mapping"),
-            ("/domain", "Domain"),
-            ("/dtwin/", "Knowledge Graph"),
+            # Legacy /mapping redirects into Playground → Management → Prepare.
+            ("/mapping", "Playground"),
+            ("/domain", "Configuration"),
+            ("/dtwin/", "Playground"),
             ("/about", "About"),
         ],
     )
@@ -46,10 +48,10 @@ class TestNavigation:
             or page.url == f"{live_server}/"
         )
 
-    def test_settings_link_in_navbar(self, page, live_server):
-        page.goto(live_server)
-        page.wait_for_load_state("domcontentloaded")
-        page.click('a.nav-link[href="/settings"]')
+    def test_settings_page_loads(self, page, live_server):
+        # Settings is reached via the User dropdown (admin-only), not a
+        # top-navbar gear. Direct navigation still works for the route contract.
+        page.goto(f"{live_server}/settings")
         page.wait_for_load_state("domcontentloaded")
         assert "Settings" in page.title()
 
@@ -62,22 +64,23 @@ class TestHomePage:
         assert hero.is_visible()
         assert "OntoBricks" in hero.text_content()
 
-    def test_all_domains_gateway_visible(self, page, live_server):
+    def test_registry_tabs_visible(self, page, live_server):
         # The KPI band moved to Domain → General and the Settings / About
-        # quick links were removed; the Home page leads with My Tasks + the
-        # All Domains gateway grid.
+        # quick links were removed; Home is the Registry (Contexts · My tasks
+        # tiles, Bridges canvas below).
         page.goto(live_server)
         page.wait_for_load_state("domcontentloaded")
-        assert page.locator("#domainGateway").count() >= 1
+        assert page.locator("#homeTabs").is_visible()
         assert page.locator("a.quick-link-sm").count() == 0
 
     def test_new_domain_cta_present(self, page, live_server):
-        # Replaces the old 3× `.workflow-card` strip and `#classCount` KPI
-        # band — Home is now the All Domains gateway + New Domain CTA.
+        # Create lives in the Contexts modal opened from the Home launch tile.
         page.goto(live_server)
         page.wait_for_load_state("domcontentloaded")
-        assert page.locator("#domainGateway").is_visible()
-        assert page.get_by_role("button", name="New Domain").is_visible()
+        page.locator("#home-tab-domains").click()
+        btn = page.locator("#btnHomeNewDomain")
+        btn.wait_for(state="visible")
+        assert btn.is_visible()
 
 
 class TestAboutPage:

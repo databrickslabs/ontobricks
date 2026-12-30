@@ -55,6 +55,7 @@ from agents.tools.sql import (
     SQL_TOOL_HANDLERS,
 )
 from agents.tracing import trace_agent
+from agents.llm_utils import llm_failure_message
 
 logger = get_logger(__name__)
 
@@ -235,6 +236,10 @@ expr> AS target_id`` (Trap 1 + Trap 3).
 table, no join. Cross-source: a UNION ALL of per-source SELECTs (each source \
 that holds both cores), or a JOIN on the shared canonical key.
 • No LIMIT, no ORDER BY. Always full table names (catalog.schema.table).
+• Quote each Unity Catalog segment separately, never wrap the full \
+catalog.schema.table in one pair of backticks: FROM `catalog.schema.table` \
+is illegal Spark SQL. Write FROM catalog.schema.table or \
+FROM `catalog`.`schema`.`table`.
 
 WORKFLOW
 1. Read BOTH entity SQLs. Extract each entity's id EXPRESSION (the \
@@ -617,7 +622,7 @@ def run_relationship_generator(
                     "RelationshipGenerator: endpoint refused tools — cannot produce a mapping"
                 )
                 return result
-            result.error = f"LLM request failed: {exc}"
+            result.error = llm_failure_message(exc)
             result.iterations = current_iteration
             result.usage = total_usage
             logger.error(
@@ -635,7 +640,7 @@ def run_relationship_generator(
             )
             return result
         except requests.exceptions.RequestException as exc:
-            result.error = f"LLM request failed: {exc}"
+            result.error = llm_failure_message(exc)
             result.iterations = current_iteration
             result.usage = total_usage
             logger.error(

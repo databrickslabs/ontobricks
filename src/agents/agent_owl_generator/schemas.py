@@ -110,6 +110,19 @@ DETECTION_RESPONSE_FORMAT: Dict[str, Any] = {
                                 "type": "array",
                                 "items": {"type": "string"},
                             },
+                            # Source-grounded attributes (issue #173 c): the
+                            # model names the candidate's source table(s) and
+                            # optional column-name prefixes; the PLATFORM
+                            # resolves the actual columns from the selected
+                            # metadata (bounded output — never a column list).
+                            "source_tables": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                            "column_prefixes": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
                         },
                         "required": [
                             "canonical_label",
@@ -120,9 +133,12 @@ DETECTION_RESPONSE_FORMAT: Dict[str, Any] = {
                         ],
                         "additionalProperties": False,
                     },
-                }
+                },
+                # Paged detection finalization (issue #173), same contract
+                # as the Stage-3 completion pages.
+                "has_more": {"type": "boolean"},
             },
-            "required": ["candidate_entities"],
+            "required": ["candidate_entities", "has_more"],
             "additionalProperties": False,
         },
     },
@@ -140,18 +156,36 @@ def _strip_fences(text: str) -> str:
 # (`databricks-claude-sonnet-5`, and the user's own
 # `benoit_cayla.ontobricks-todrop.monclaudesonnetamoi`) intermittently
 # return a JSON-schema-constrained value ENCODED AS A STRING rather than the
-# raw JSON value the schema demands — e.g. a list-typed field comes back as
-# `"[{...}]"` instead of `[{...}]`, or the entire payload comes back as a
-# JSON string holding the real object as its value (`content =
-# "{\"attributes\": [...]}"`). This is an endpoint/transport quirk, not a
-# free-text/prose answer, so the tolerance below is narrow and
-# deterministic: exactly ONE extra `json.loads` is attempted on a `str`
-# value, and its result is used ONLY if it is already the expected type.
-# No loop, no regex/prose extraction — anything else (not a `str` to begin
-# with, a second decode that raises, or a second decode that still isn't
-# `expected`) falls through unchanged and is rejected by the caller's own
-# existing type check, exactly as before this fix.
+# raw JSON value the schema demands. Observed shapes:
+#   * whole payload is a JSON string of the object
+#     (`content = "{\"attributes\": [...]}"`);
+#   * a list-typed field is a JSON string of the bare array
+#     (`{"attributes": "[{...}]"}`);
+#   * a list-typed field is a JSON string of the *whole page object*
+#     (`{"attributes": "{\"attributes\": [...], \"has_more\": false}"}`)
+#     — this last shape used to raise ``output must contain a 'attributes'
+#     list`` because only the bare-array unwrap was accepted.
+#   * a list-typed field arrives as a plain or JSON-encoded **dict** whose
+#     values are lists grouped by kind
+#     (`{"axioms": "{\"subClassOf\": [...], \"disjointWith\": [...]}"}``
+#     or the same as a real dict) — observed on the axioms substage,
+#     whose prompt enumerates three axiom kinds; this used to raise
+#     ``output must contain a 'axioms' list`` because only `str` values
+#     were unwrapped, never a plain dict.
+# This is an endpoint/transport quirk, not a free-text/prose answer, so the
+# tolerance below is narrow and deterministic: exactly ONE extra
+# `json.loads` is attempted on a `str` value, and its result is used ONLY
+# if it is already the expected type (or, for list fields, a dict that
+# carries that same key as a list, or a dict whose values are all lists —
+# the grouped-by-kind shape). A plain dict value is coerced the same way.
+# No loop, no regex/prose extraction — anything else falls through
+# unchanged and is rejected by the caller's existing type check.
 # ---------------------------------------------------------------------------
+
+
+_TRAILING_HAS_MORE_RE = re.compile(
+    r'^,\s*"has_more"\s*:\s*(true|false)\s*\}?$'
+)
 
 
 def _unwrap_double_encoded(value: Any, *, expected: type) -> Any:
@@ -160,13 +194,24 @@ def _unwrap_double_encoded(value: Any, *, expected: type) -> Any:
     Returns *value* unchanged unless it is a ``str`` that decodes (via a
     single ``json.loads``) into an instance of *expected* — in which case
     the decoded value is returned instead. Never attempts a second decode.
+
+    Also tolerates the Databricks FM Claude ``json_schema`` quirk where a
+    stringified array field swallows the trailing ``,"has_more": false}``
+    sibling key; any other trailing content is still rejected.
     """
     if not isinstance(value, str):
         return value
     try:
         decoded = json.loads(value)
     except (ValueError, TypeError):
-        return value
+        stripped = value.lstrip()
+        try:
+            decoded, end = json.JSONDecoder().raw_decode(stripped)
+        except (ValueError, TypeError):
+            return value
+        tail = stripped[end:].strip()
+        if not _TRAILING_HAS_MORE_RE.match(tail):
+            return value
     return decoded if isinstance(decoded, expected) else value
 
 
@@ -216,6 +261,13 @@ def _coerce_alt_labels(raw: Any) -> List[str]:
     return []
 
 
+def _coerce_str_list(raw: Any) -> List[str]:
+    """Non-empty strings from a model-emitted list field (source hints)."""
+    if isinstance(raw, list):
+        return [str(a).strip() for a in raw if a is not None and str(a).strip()]
+    return []
+
+
 def parse_detection_payload(
     text: str,
     *,
@@ -230,6 +282,30 @@ def parse_detection_payload(
     normalized canonical/alternate label (synonyms are as authoritative as
     the canonical label for dedup). Synonyms stay on the candidate as
     ``alternate_labels`` and are never emitted as separate candidate entities.
+    """
+    return parse_detection_page(
+        text, existing_anchors=existing_anchors, max_candidates=max_candidates
+    )["candidate_entities"]
+
+
+def parse_detection_page(
+    text: str,
+    *,
+    existing_anchors: Sequence[GenerateEntity] = (),
+    max_candidates: int | None = None,
+) -> Dict[str, Any]:
+    """Parse one detection page: ``{"candidate_entities": [...], "has_more": bool}``.
+
+    Same dedup and defaulting as :func:`parse_detection_payload`. Paged
+    detection (issue #173) passes the candidates of earlier pages and earlier
+    table groups in ``existing_anchors`` so they dedupe like anchors. A
+    missing ``has_more`` means a single page.
+
+    Also returns ``source_hints`` (``{entity_id: {"tables": [...],
+    "prefixes": [...]}}``) from each candidate's optional ``source_tables`` /
+    ``column_prefixes`` (issue #173 c): the platform resolves these against
+    the selected metadata into ``GenerateEntity.source_columns`` — the model
+    never emits a column list, so detection output stays bounded.
     """
     data = parse_json_object(text)
     raw = data.get("candidate_entities")
@@ -249,6 +325,7 @@ def parse_detection_payload(
         seen_labels |= anchor.normalized_labels()
 
     candidates: List[GenerateEntity] = []
+    source_hints: Dict[str, Dict[str, List[str]]] = {}
     for item in raw:
         if not isinstance(item, dict):
             raise SchemaValidationError(
@@ -285,9 +362,17 @@ def parse_detection_payload(
             continue
         seen_labels |= labels
         candidates.append(entity)
+        tables = _coerce_str_list(item.get("source_tables"))
+        prefixes = _coerce_str_list(item.get("column_prefixes"))
+        if tables:
+            source_hints[entity.id] = {"tables": tables, "prefixes": prefixes}
         if max_candidates and len(candidates) >= max_candidates:
             break
-    return candidates
+    return {
+        "candidate_entities": candidates,
+        "has_more": _coerce_has_more(data.get("has_more")),
+        "source_hints": source_hints,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -331,6 +416,19 @@ def _closed_id_enum(closed_ids: Iterable[str]) -> Dict[str, Any]:
     return {"type": "string", "enum": sorted({str(i) for i in closed_ids})}
 
 
+def _has_more_property() -> Dict[str, Any]:
+    """The pagination flag every completion page must carry.
+
+    Paged completion (issue #173): a substage's full answer can exceed the
+    endpoint's ~8k-token output budget (a 360-column table's attributes, a
+    40-entity draft's relations). The model therefore emits one bounded page
+    at a time and sets ``has_more`` when items remain; ``staged.py`` keeps
+    asking for the next page until it is false. The field is REQUIRED on an
+    honoured strict schema so the page boundary is explicit, never implied.
+    """
+    return {"type": "boolean"}
+
+
 def build_relations_response_format(closed_ids: Iterable[str]) -> Dict[str, Any]:
     """Strict ``json_schema`` for Stage-3 relations: ``domain``/``range`` are
     each constrained to the exact closed entity id set — see module note
@@ -357,9 +455,10 @@ def build_relations_response_format(closed_ids: Iterable[str]) -> Dict[str, Any]
                             "required": ["label", "domain", "range", "evidence"],
                             "additionalProperties": False,
                         },
-                    }
+                    },
+                    "has_more": _has_more_property(),
                 },
-                "required": ["relations"],
+                "required": ["relations", "has_more"],
                 "additionalProperties": False,
             },
         },
@@ -392,9 +491,10 @@ def build_attributes_response_format(closed_ids: Iterable[str]) -> Dict[str, Any
                             "required": ["label", "domain", "datatype", "evidence"],
                             "additionalProperties": False,
                         },
-                    }
+                    },
+                    "has_more": _has_more_property(),
                 },
-                "required": ["attributes"],
+                "required": ["attributes", "has_more"],
                 "additionalProperties": False,
             },
         },
@@ -427,9 +527,10 @@ def build_axioms_response_format(closed_ids: Iterable[str]) -> Dict[str, Any]:
                             "required": ["kind", "subject", "object"],
                             "additionalProperties": False,
                         },
-                    }
+                    },
+                    "has_more": _has_more_property(),
                 },
-                "required": ["axioms"],
+                "required": ["axioms", "has_more"],
                 "additionalProperties": False,
             },
         },
@@ -441,15 +542,117 @@ def build_axioms_response_format(closed_ids: Iterable[str]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _dict_to_list(obj: Dict[str, Any], key: str, data: Dict[str, Any]) -> Any:
+    """Coerce a dict field value into a list, or return it unchanged.
+
+    Two recognised shapes (the same transport quirk that double-encodes list
+    fields, now arriving as a *plain* dict instead of a JSON string):
+
+    * **page-object re-wrap** — ``{"<key>": [...], "has_more": false}``: the
+      real list sits under the same key; the pagination flag is promoted to
+      the page when only the inner object carried it.
+    * **grouped-by-kind** — ``{"subClassOf": [...], "disjointWith": [...]}``
+      (observed on the axioms substage, whose prompt lists three kinds):
+      every non-``has_more`` value is a list of items, so they are flattened
+      into one list in iteration order.
+
+    Anything else is returned unchanged so the caller rejects it (a dict
+    that is neither shape is not silently reinterpreted).
+    """
+    inner = obj.get(key)
+    if isinstance(inner, list):
+        if "has_more" in obj and "has_more" not in data:
+            data["has_more"] = obj["has_more"]
+        return inner
+    non_flag = {k: v for k, v in obj.items() if k != "has_more"}
+    if non_flag:
+        groups = {k: v for k, v in non_flag.items() if isinstance(v, list)}
+        if groups and len(groups) == len(non_flag):
+            if "has_more" in obj and "has_more" not in data:
+                data["has_more"] = obj["has_more"]
+            return [item for lst in groups.values() for item in lst]
+    return obj
+
+
+def _recover_swallowed_page(
+    raw: str, key: str, data: Dict[str, Any]
+) -> Optional[List[Dict[str, Any]]]:
+    """Recover a stringified array that swallowed its trailing sibling keys.
+
+    Databricks FM Claude's ``json_schema`` bridge sometimes double-encodes a
+    list field AND folds the following sibling keys into the same string, e.g.
+    ``'[...], "skipped_columns": [...]}'`` or ``'[...], "has_more": false}'``
+    (issue #173 live ``wide_table_360``). The string is the page object minus
+    its opening ``{"<key>":`` — so wrapping it back recovers both the array and
+    its siblings, which are promoted into *data* (never overwriting an existing
+    key). Only attempted for a stringified array; content that does not form a
+    valid page object is left for the caller to reject (reject-only preserved).
+    """
+    stripped = _strip_fences(raw).strip()
+    if not stripped.startswith("["):
+        return None
+    # The swallowed fragment may already carry the page's closing brace, or
+    # end with an object-valued sibling's own brace — try the fragment as-is
+    # first, then with one trailing brace removed; the first valid page wins.
+    candidates = [stripped]
+    if stripped.endswith("}"):
+        candidates.append(stripped[:-1])
+    for body in candidates:
+        try:
+            obj = json.loads("{" + json.dumps(key) + ":" + body + "}")
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(obj, dict) or not isinstance(obj.get(key), list):
+            continue
+        for sibling, value in obj.items():
+            if sibling != key and sibling not in data:
+                data[sibling] = value
+        return obj[key]
+    return None
+
+
 def _require_list(data: Dict[str, Any], key: str) -> List[Dict[str, Any]]:
     raw = data.get(key)
     if isinstance(raw, str):
-        # Field-level double-encoding quirk (see module note above): the
-        # list-typed field came back as a JSON string holding the real
-        # array as its value. One extra decode; accepted only if it
-        # yields a list.
-        raw = _unwrap_double_encoded(raw, expected=list)
+        # Field-level double-encoding quirk (see module note above). Shapes
+        # after ONE extra json.loads of the field string:
+        #   (a) a bare array — ``{"attributes": "[{...}]"}``
+        #   (b) the whole page object re-wrapped — ``{"attributes":
+        #       "{\"attributes\": [...], \"has_more\": false}"}``
+        #   (c) a grouped-by-kind object — ``{"axioms":
+        #       "{\"subClassOf\": [...], \"disjointWith\": [...]}"}``
+        #   (d) a stringified array that swallowed its trailing sibling keys —
+        #       ``{"attributes": "[...], \"skipped_columns\": [...]}"}``
+        #       (issue #173 live wide_table_360).
+        # (a)/(d) are recovered by reconstructing the page object, which also
+        # promotes any swallowed sibling (has_more / skipped_columns) back into
+        # the page; (b)/(c) arrive as a dict string and go through _dict_to_list.
+        # Recovery subsumes the bare-array case, so no separate list fallback
+        # is needed here (the has_more-tail regex in _unwrap_double_encoded is
+        # still used by parse_detection_page).
+        recovered = _recover_swallowed_page(raw, key, data)
+        if recovered is not None:
+            raw = recovered
+        else:
+            as_obj = _unwrap_double_encoded(raw, expected=dict)
+            if isinstance(as_obj, dict):
+                raw = _dict_to_list(as_obj, key, data)
+    if isinstance(raw, dict):
+        # Plain (non-string) dict value: the same page-object re-wrap or
+        # grouped-by-kind shapes arriving as a real dict rather than a
+        # JSON-encoded string. Coerce or leave unchanged (then reject).
+        raw = _dict_to_list(raw, key, data)
     if not isinstance(raw, list):
+        # Diagnostic: the live failure ``output must contain a 'axioms'
+        # list`` is transport-level, so log the observed shape to make the
+        # next residual quirk self-diagnosing from the server log instead
+        # of a bare reject message.
+        logger.info(
+            "completion field %r rejected: top-level keys=%s value_type=%s",
+            key,
+            list(data.keys()),
+            type(data.get(key)).__name__,
+        )
         raise SchemaValidationError(f"output must contain a '{key}' list")
     for item in raw:
         if not isinstance(item, dict):
@@ -464,6 +667,21 @@ def _require_fields(item: Dict[str, Any], fields: Sequence[str], kind: str) -> N
             raise SchemaValidationError(f"{kind} is missing required '{field_name}'")
 
 
+def _coerce_has_more(raw: Any) -> bool:
+    """Read the ``has_more`` pagination flag (paged completion, issue #173).
+
+    Tolerant by design: a missing field means "no more pages" (single-page
+    back-compat), and a stray ``"true"``/``"false"`` string is coerced —
+    endpoints under ``response_format`` occasionally stringify bools the same
+    way they double-encode lists (see ``_unwrap_double_encoded``).
+    """
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        return raw.strip().casefold() == "true"
+    return False
+
+
 def drop_inverse_relations(
     relations: List[Dict[str, Any]],
     existing: Sequence[Dict[str, Any]] = (),
@@ -475,7 +693,7 @@ def drop_inverse_relations(
 def parse_relations_payload(
     text: str, existing: Sequence[Dict[str, Any]] = ()
 ) -> Dict[str, Any]:
-    """Parse a Stage-3 relations answer: ``{"relations": [{label, domain, range}]}``.
+    """Parse a Stage-3 relations page: ``{"relations": [...], "has_more": bool}``.
 
     Paraphrases, inverses, and restatements of ``existing`` relations are
     dropped; distinct predicates on the same entity pair are kept.
@@ -484,16 +702,108 @@ def parse_relations_payload(
     relations = _require_list(data, "relations")
     for rel in relations:
         _require_fields(rel, ("label", "domain", "range"), "relation")
-    return {"relations": drop_inverse_relations(relations, existing)}
+    return {
+        "relations": drop_inverse_relations(relations, existing),
+        "has_more": _coerce_has_more(data.get("has_more")),
+    }
 
 
 def parse_attributes_payload(text: str) -> Dict[str, Any]:
-    """Parse a Stage-3 attributes answer: ``{"attributes": [{label, domain, datatype}]}``."""
+    """Parse a Stage-3 attributes page: ``{"attributes": [...], "has_more": bool}``."""
     data = parse_json_object(text)
     attributes = _require_list(data, "attributes")
     for attr in attributes:
         _require_fields(attr, ("label", "domain", "datatype"), "attribute")
-    return {"attributes": attributes}
+    return {
+        "attributes": attributes,
+        "has_more": _coerce_has_more(data.get("has_more")),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage 3 — source-grounded attributes (issue #173 c)
+# ---------------------------------------------------------------------------
+#
+# One chunk of an entity's platform-resolved source columns is mapped to
+# datatype attributes in a single bounded call. The model emits, per column,
+# either an attribute (``source_column`` names the column it maps) or an
+# explicit skip. There is no ``has_more`` and no ``domain``: the platform
+# drives the column chunks and injects the entity id, then checks that every
+# chunk column is covered or explicitly skipped and that no attribute lacks
+# a source — completeness is platform-owned, never trusted to a model flag.
+
+
+def build_grounded_attributes_response_format() -> Dict[str, Any]:
+    """Strict ``json_schema`` for one source-grounded attribute chunk.
+
+    Mirrors :func:`parse_grounded_attributes_payload`'s field contract:
+    attributes carry ``label``/``datatype``/``source_column`` (+ nullable
+    ``evidence``); ``skipped_columns`` carry ``column``/``reason``. ``domain``
+    is absent by design — the orchestrator injects the chunk's entity id.
+    """
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "grounded_attributes_output",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "attributes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "label": {"type": "string"},
+                                "datatype": {"type": "string"},
+                                "source_column": {"type": "string"},
+                                "evidence": {"type": ["string", "null"]},
+                            },
+                            "required": [
+                                "label",
+                                "datatype",
+                                "source_column",
+                                "evidence",
+                            ],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "skipped_columns": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "column": {"type": "string"},
+                                "reason": {"type": "string"},
+                            },
+                            "required": ["column", "reason"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["attributes", "skipped_columns"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def parse_grounded_attributes_payload(text: str) -> Dict[str, Any]:
+    """Parse one source-grounded attribute chunk answer.
+
+    Returns ``{"attributes": [...], "skipped_columns": [...]}``. Each
+    attribute must name its ``source_column``; each skip must name its
+    ``column``. Coverage against the chunk's actual columns is checked by
+    the orchestrator (reject-only), not here.
+    """
+    data = parse_json_object(text)
+    attributes = _require_list(data, "attributes")
+    for attr in attributes:
+        _require_fields(attr, ("label", "datatype", "source_column"), "attribute")
+    skipped = _require_list(data, "skipped_columns")
+    for skip in skipped:
+        _require_fields(skip, ("column",), "skipped column")
+    return {"attributes": attributes, "skipped_columns": skipped}
 
 
 def drop_multi_parent_subclass_axioms(
@@ -542,11 +852,15 @@ def parse_axioms_payload(
     dropped so Generate never proposes multiple inheritance.
     """
     data = parse_json_object(text)
-    axioms = _require_list(data, "axioms")
+    if data.get("axioms") is None:
+        axioms: List[Dict[str, Any]] = []
+    else:
+        axioms = _require_list(data, "axioms")
     for axiom in axioms:
         _require_fields(axiom, ("kind", "subject", "object"), "axiom")
     return {
-        "axioms": drop_multi_parent_subclass_axioms(axioms, existing_parents)
+        "axioms": drop_multi_parent_subclass_axioms(axioms, existing_parents),
+        "has_more": _coerce_has_more(data.get("has_more")),
     }
 
 

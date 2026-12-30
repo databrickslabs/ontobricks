@@ -84,6 +84,33 @@
     filter: drop-shadow(0 0 8px rgba(25, 135, 84, 0.6));
 }
 
+/* Virtual entity node - green like a mapped one, marked with the reference glyph */
+.mapping-map-node.virtual .mapping-map-node-hitarea {
+    fill: rgba(25, 135, 84, 0.15);
+    stroke: #198754;
+    stroke-width: 3px;
+}
+
+.mapping-map-node.virtual .mapping-map-node-icon {
+    filter: drop-shadow(0 0 8px rgba(25, 135, 84, 0.6));
+}
+
+.mapping-map-node-virtual-bg {
+    fill: #ffffff;
+    stroke: #198754;
+    stroke-width: 1.5px;
+    pointer-events: none;
+}
+
+.mapping-map-node-virtual-icon {
+    font-size: 12px;
+    font-weight: 700;
+    fill: #198754;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+}
+
 /* Partial entity node - orange (attributes missing) */
 .mapping-map-node.partial .mapping-map-node-hitarea {
     fill: rgba(255, 165, 0, 0.15);
@@ -106,6 +133,17 @@
 
 .mapping-map-node.unmapped .mapping-map-node-icon {
     filter: drop-shadow(0 0 6px rgba(220, 53, 69, 0.5));
+}
+
+/* Pulse on nodes / relationship handles a running Auto-Map just mapped */
+.mapping-map-node.live-mapped .mapping-map-node-hitarea,
+.mapping-map-link-hitarea.live-mapped {
+    animation: mapping-live-mapped 0.8s ease-in-out 3;
+}
+
+@keyframes mapping-live-mapped {
+    0%, 100% { stroke-width: 3px; }
+    50%      { stroke-width: 9px; }
 }
 
 /* Excluded entity node - grey */
@@ -306,7 +344,7 @@
     bottom: 15px;
     left: 15px;
     background: rgba(255,255,255,0.95);
-    border-radius: 8px;
+    border-radius: var(--db-radius-control);
     padding: 10px 14px;
     font-size: 11px;
     color: #495057;
@@ -333,6 +371,10 @@
 }
 
 .mapping-map-legend-line.mapped {
+    background: #198754;
+}
+
+.mapping-map-legend-line.virtual {
     background: #198754;
 }
 
@@ -386,7 +428,7 @@
 .mapping-map-context-menu {
     position: absolute;
     background: white;
-    border-radius: 8px;
+    border-radius: var(--db-radius-card);
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
     border: 1px solid #e9ecef;
     min-width: 180px;
@@ -469,4 +511,89 @@
 
 .mapping-map-context-item.mapping-map-context-warning:hover {
     background: #f1f5f9;
+}
+
+/* Prepare → Visual | List tabs — top pane grows so the shared bottom panel
+   sticks to the page/shell bottom (same for Visual and List). */
+#sync-section > .content-section > .card > .ob-tabs-wrap {
+    min-height: 0;
+}
+#mappingStudioMainPane {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+#buildPageTabContent {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+#buildPageTabContent > .tab-pane.active {
+    display: flex !important;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+}
+#buildPaneVisual > .d-flex,
+#buildPaneList > #mappingStudioListRoot {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+}
+
+/* Clean tabbed-card embedding: remove nested inner card borders/radii so
+   the embedded tab content fills the outer card seamlessly without round corners inside the tab. */
+#sync-section .mapping-designer-container.ob-split-shell--column {
+    gap: 0;
+}
+#sync-section #mappingStudioMainPane {
+    border: none;
+    border-radius: 0;
+}
+#sync-section .mapping-right-panel {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    border-top: 1px solid var(--db-border);
+}
+#sync-section .ob-split-shell--column > .detail-panel-resize-handle {
+    margin-top: -1px;
+    margin-bottom: -1px;
+    height: 2px;
+}
+
+/* Mapping actions (Unmap all, Auto-Map, Import, Export, discussion) shown on Visual / List only;
+   MappingStudioTabs toggles `d-none` — display must stay out of the utility's way. */
+.mapping-actions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* Phones: the Prepare page flows naturally (mapping.css releases the section height), so the
+   tab panes must not be sized against a fixed-height shell or their content collapses. */
+@media (max-width: 767.98px) {
+    #sync-section #mappingStudioMainPane,
+    #buildPageTabContent {
+        flex: none;
+        overflow: visible;
+    }
+    #buildPageTabContent > .tab-pane.active {
+        flex: none;
+        height: auto !important;
+        overflow: visible !important;
+    }
+    #buildPaneVisual > .d-flex,
+    #buildPaneList > #mappingStudioListRoot {
+        flex: none;
+    }
+    #buildPaneVisual #mapping-map-container {
+        min-height: 60vh;
+    }
 }

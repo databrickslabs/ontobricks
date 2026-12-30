@@ -9,9 +9,14 @@ from fastapi import APIRouter, Header
 from pydantic import AliasChoices, BaseModel, Field
 from typing import Any, Literal, Optional
 
-from back.core.errors import ValidationError, NotFoundError
+from back.core.databricks import is_databricks_app
+from back.core.databricks.request_identity import get_request_identity
+from back.core.errors import AuthorizationError, ValidationError, NotFoundError
+from back.core.helpers import get_databricks_host_and_token
 from shared.config.constants import APP_VERSION
+from shared.config.settings import get_settings
 from back.objects.domain import resolve_domain_slice
+from back.objects.registry import ROLE_ADMIN, ROLE_APP_USER, permission_service
 from api import service
 
 router = APIRouter()
@@ -27,11 +32,18 @@ class CredentialsModel(BaseModel):
 
     databricks_host: Optional[str] = Field(
         None,
-        description="Databricks workspace URL (e.g., https://my-workspace.cloud.databricks.com)",
+        description=(
+            "Databricks workspace URL (e.g., https://my-workspace.cloud.databricks.com). "
+            "Local development only: ignored when OntoBricks runs as a Databricks App."
+        ),
         examples=["https://my-workspace.cloud.databricks.com"],
     )
     databricks_token: Optional[str] = Field(
-        None, description="Personal Access Token or OAuth token for authentication"
+        None,
+        description=(
+            "Token for local development only. Ignored when OntoBricks runs as a "
+            "Databricks App, which always uses its own service principal."
+        ),
     )
 
     model_config = {
@@ -77,7 +89,7 @@ class DomainPathModel(CredentialsModel):
 
     domain_path: str = Field(
         ...,
-        description="Full path to the domain JSON file in Unity Catalog volume",
+        description="Full path to the context JSON file in Unity Catalog volume",
         validation_alias=AliasChoices("domain_path", "project_path"),
         examples=["/Volumes/main/ontobricks/domains/my_domain.json"],
     )
@@ -98,6 +110,15 @@ class QueryModel(DomainPathModel):
         "local",
         description="Query execution engine: 'local' (RDFLib) or 'spark' (Databricks SQL)",
         examples=["local", "spark"],
+    )
+    output_format: str = Field(
+        "rows",
+        description=(
+            "Result encoding: 'rows' (default tabular binding list) or "
+            "'json-ld' (CONSTRUCT/DESCRIBE only). Note: limit truncates "
+            "triples, not complete subgraphs."
+        ),
+        examples=["rows", "json-ld"],
     )
 
 
@@ -140,7 +161,7 @@ class DomainFileInfoResponse(BaseModel):
     author: str = ""
     graph_backend: Literal["none", "lakebase", "databricks", "neo4j"] = Field(
         default="lakebase",
-        description="Normalized backend; 'none' denotes an ontology-only domain.",
+        description="Normalized backend; 'none' denotes an ontology-only context.",
     )
     statistics: DomainStatisticsResponse
 
@@ -158,12 +179,54 @@ class DomainInfoSuccessResponse(BaseModel):
 # ===========================================
 
 
+def _app_credentials() -> tuple[Optional[str], Optional[str]]:
+    """Return the service principal's host/token, for a caller with access to the app.
+
+    Raises:
+        AuthorizationError: the forwarded identity is missing or has no access
+            to this Databricks App (``ROLE_NONE``).
+    """
+    identity = get_request_identity()
+    settings = get_settings()
+    host, token = get_databricks_host_and_token(None, settings)
+    role = (
+        permission_service.get_user_role(
+            identity.email,
+            host,
+            token,
+            {},
+            settings.ontobricks_app_name,
+            user_token=identity.user_token,
+        )
+        if identity.email
+        else ""
+    )
+    if role not in (ROLE_ADMIN, ROLE_APP_USER):
+        raise AuthorizationError(
+            "This endpoint runs with the app's service principal and requires "
+            "a signed-in user with access to the OntoBricks app."
+        )
+    return host, token
+
+
 def get_credentials(
     request_data: Optional[CredentialsModel],
     x_databricks_host: Optional[str] = None,
     x_databricks_token: Optional[str] = None,
 ) -> tuple[Optional[str], Optional[str]]:
-    """Extract Databricks credentials from headers or request body."""
+    """Resolve the Databricks credentials a /api/v1 route runs with.
+
+    In Databricks Apps mode caller-supplied host/token (headers or body) are
+    ignored and the app's service principal is used: the app never accepts a
+    personal access token (Marketplace SOP). Because the service principal can
+    read more than the caller, it is only handed to a signed-in user who has
+    access to the app (the ``/api/`` prefix skips the role middleware, so the
+    check is made here). In local development the ``X-Databricks-*`` headers
+    win over the ``databricks_*`` body fields.
+    """
+    if is_databricks_app():
+        return _app_credentials()
+
     host = x_databricks_host
     token = x_databricks_token
 
@@ -204,14 +267,16 @@ async def api_health():
 # ===========================================
 
 
-@router.post("/domains/list", response_model=SuccessResponse, summary="List Domains")
+@router.post("/domains/list", response_model=SuccessResponse, summary="List Contexts")
 async def list_domains(
     data: UCLocationModel,
     x_databricks_host: Optional[str] = Header(
         None, alias="X-Databricks-Host", description="Databricks workspace URL"
     ),
     x_databricks_token: Optional[str] = Header(
-        None, alias="X-Databricks-Token", description="Authentication token"
+        None,
+        alias="X-Databricks-Token",
+        description="Token for local development only; ignored in Databricks Apps mode",
     ),
 ):
     """
@@ -219,7 +284,9 @@ async def list_domains(
 
     Returns a list of `.json` domain files found in the specified volume location.
 
-    **Authentication** can be provided via:
+    **Authentication:** as a Databricks App, OntoBricks always uses its own
+    service principal and ignores any credentials below. For local development
+    they can be provided via:
     - HTTP Headers: `X-Databricks-Host`, `X-Databricks-Token`
     - Request body: `databricks_host`, `databricks_token`
 
@@ -239,7 +306,7 @@ async def list_domains(
 
     return SuccessResponse(
         data={"domains": domains, "count": len(domains)},
-        message=f"Found {len(domains)} domains",
+        message=f"Found {len(domains)} contexts",
     )
 
 
@@ -327,7 +394,7 @@ async def get_r2rml(
     r2rml_content = sl["assignment"].get("r2rml_output", "")
 
     if not r2rml_content:
-        raise NotFoundError("No R2RML mapping found in domain. Generate R2RML first.")
+        raise NotFoundError("No R2RML mapping found in context. Generate R2RML first.")
 
     return SuccessResponse(data={"r2rml": r2rml_content, "format": "turtle"})
 
@@ -344,7 +411,9 @@ async def execute_query(
         None, alias="X-Databricks-Host", description="Databricks workspace URL"
     ),
     x_databricks_token: Optional[str] = Header(
-        None, alias="X-Databricks-Token", description="Authentication token"
+        None,
+        alias="X-Databricks-Token",
+        description="Token for local development only; ignored in Databricks Apps mode",
     ),
 ):
     """
@@ -380,17 +449,23 @@ async def execute_query(
 
     domain_data = service.load_domain_from_uc(data.domain_path, host, token)
     result = service.execute_sparql_query(
-        domain_data, data.query, data.limit, data.engine
+        domain_data,
+        data.query,
+        data.limit,
+        data.engine,
+        output_format=data.output_format,
     )
 
-    return SuccessResponse(
-        data={
-            "results": result.get("results", []),
-            "columns": result.get("columns", []),
-            "count": result.get("count", 0),
-            "engine": result.get("engine", data.engine),
-        }
-    )
+    payload = {
+        "results": result.get("results", []),
+        "columns": result.get("columns", []),
+        "count": result.get("count", 0),
+        "engine": result.get("engine", data.engine),
+    }
+    if "jsonld" in result:
+        payload["jsonld"] = result["jsonld"]
+        payload["format"] = result.get("format", "json-ld")
+    return SuccessResponse(data=payload)
 
 
 @router.post("/query/validate", response_model=SuccessResponse)

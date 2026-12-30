@@ -12,7 +12,6 @@ from back.core.databricks import DatabricksClient
 from back.core.helpers import (
     get_data_plane_client,
     get_databricks_client,
-    get_databricks_credentials,
     require_domain_llm,
     resolve_warehouse_id,
     run_blocking,
@@ -72,18 +71,30 @@ async def save_mapping(
 
 @router.post("/reset")
 async def reset_mapping_endpoint(
+    keep_exclusions: bool = False,
     session_mgr: SessionManager = Depends(get_session_manager),
 ):
-    """Reset mapping configuration."""
+    """Reset mapping configuration.
+
+    Query:
+        keep_exclusions: when ``true`` the user's exclusions (hidden entities and
+            relationships, excluded attributes) survive; only the mappings are
+            deleted. Defaults to ``false`` (wipe everything).
+    """
     domain = get_domain(session_mgr)
-    Mapping(domain).reset_mapping()
+    Mapping(domain).reset_mapping(keep_exclusions=keep_exclusions)
     return {"success": True, "message": "Mapping reset"}
 
 
 @router.post("/clear")
-async def clear_mapping(session_mgr: SessionManager = Depends(get_session_manager)):
+async def clear_mapping(
+    keep_exclusions: bool = False,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
     """Clear all mapping data from session (delegates to reset)."""
-    return await reset_mapping_endpoint(session_mgr)
+    return await reset_mapping_endpoint(
+        keep_exclusions=keep_exclusions, session_mgr=session_mgr
+    )
 
 
 # ===========================================
@@ -212,7 +223,6 @@ async def test_sql_query(
     if not sql_query:
         raise ValidationError("No SQL query provided")
 
-    warehouse_id = "?"
     try:
         domain = get_domain(session_mgr)
         # OBO: previewing source data runs as the caller so Unity Catalog
@@ -222,7 +232,6 @@ async def test_sql_query(
             raise ValidationError("Databricks not configured")
         if not client.warehouse_id:
             raise ValidationError("No SQL warehouse configured")
-        warehouse_id = client.warehouse_id
 
         result = await run_blocking(
             Mapping.test_sql_query, client, sql_query, limit=int(limit)
@@ -235,7 +244,7 @@ async def test_sql_query(
         sql_preview = sql_query.replace("\n", " ").strip()[:500]
         logger.warning(
             "test_sql_query failed (warehouse=%s, sql=%r): %s",
-            warehouse_id,
+            warehouse_id if "warehouse_id" in locals() else "?",
             sql_preview,
             e,
             exc_info=True,
@@ -380,7 +389,52 @@ async def run_diagnostics(
     """
     domain = get_domain(session_mgr)
     client = get_databricks_client(domain, settings)
-    return await run_blocking(Mapping(domain).run_diagnostics, client=client)
+    stale = await _reference_snapshot_rows(domain, settings)
+    diagnostics = await run_blocking(Mapping(domain).run_diagnostics, client=client)
+    return _append_snapshot_rows(diagnostics, stale)
+
+
+_SUMMARY_KEY_BY_STATUS = {"ok": "ok", "warning": "warnings", "error": "errors"}
+
+
+def _append_snapshot_rows(diagnostics: dict, rows: list) -> dict:
+    """Append stale virtual-entity rows to the entity list and keep the summary in step.
+
+    The rows are not entity mappings, so they only extend ``entities`` and the
+    summary counters; the per-mapping probes have already run.
+    """
+    summary = diagnostics["summary"]
+    for row in rows:
+        diagnostics["entities"].append(row)
+        summary["total"] += 1
+        summary[_SUMMARY_KEY_BY_STATUS[row["status"]]] += 1
+    return diagnostics
+
+
+async def _reference_snapshot_rows(domain, settings):
+    """Stale-snapshot diagnostics for the virtual entities of *domain*.
+
+    Loads the ontology of each pinned source version the virtual entities
+    point at, once per pin, then compares the frozen snapshots.
+    """
+    from back.objects.ontology.EntityImport import EntityImport
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+
+    pins = {
+        EntityImport.pin_of(c)
+        for c in (domain.ontology or {}).get("classes") or []
+        if c.get("reference")
+    } - {None}
+    if not pins:
+        return []
+    svc = RegistryService.from_context(domain, settings)
+    sources: dict = {}
+    for name, version in sorted(pins):
+        ok, ontology, _msg = await run_blocking(load_pinned_ontology, svc, name, version)
+        if ok:
+            sources[(name, version)] = ontology
+    return EntityImport.snapshot_warnings(domain.ontology, sources)
 
 
 @router.get("/schema-drift")
@@ -652,10 +706,10 @@ async def start_auto_assign(
             data.get("schema_context") or {}
         )
     except ValidationError as exc:
+        # Surface the actionable reason (e.g. no UC metadata loaded) — do not
+        # wrap it in a vague "schema context could not be resolved" message.
         logger.warning("Auto-assign: %s", exc.message)
-        raise ValidationError(
-            "Schema context could not be resolved", detail=exc.message
-        ) from exc
+        raise
     logger.info(
         "Auto-assign: schema_context — %d table(s)",
         len(schema_context.get("tables", [])),
@@ -769,12 +823,7 @@ async def single_auto_assign(
     if not warehouse_id:
         raise ValidationError("No SQL warehouse configured")
 
-    try:
-        schema_context = Mapping(domain).resolve_auto_assign_schema_context(None)
-    except ValidationError as exc:
-        raise ValidationError(
-            "Schema context could not be resolved", detail=exc.message
-        ) from exc
+    schema_context = Mapping(domain).resolve_auto_assign_schema_context(None)
 
     client = DatabricksClient(host=host, token=token, warehouse_id=warehouse_id)
 

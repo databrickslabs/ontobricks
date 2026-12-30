@@ -1,11 +1,11 @@
 <!-- JS: /static/domain/js/domain-audit.js -->
-<!-- Domain Audit Trail Section -->
+<!-- Context Audit Trail Section -->
 <div class="content-section">
     <div class="section-header d-flex justify-content-between align-items-center mb-4">
         <div>
             <h4 class="mb-1"><i class="bi bi-journal-text me-2"></i>Audit trail</h4>
             <p class="text-muted mb-0 small">
-                Ontology and mapping edits recorded for this domain, newest first.
+                Ontology and mapping edits recorded for this context, newest first.
             </p>
         </div>
         <div class="d-flex align-items-center gap-2">
@@ -23,7 +23,7 @@
     <div class="alert alert-info d-flex align-items-start gap-2 py-2 px-3 small mb-3" role="note">
         <i class="bi bi-info-circle-fill mt-1"></i>
         <div>
-            Edits appear here after you <strong>Save the domain to the registry</strong>.
+            Edits appear here after you <strong>Save the context to the registry</strong>.
             Each row names the asset; edits show the previous value and the new value.
         </div>
     </div>
@@ -56,11 +56,11 @@
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="audit-tab-build"
-                            data-bs-toggle="tab" data-bs-target="#audit-pane-build"
+                    <button class="nav-link" id="audit-tab-publication"
+                            data-bs-toggle="tab" data-bs-target="#audit-pane-publication"
                             type="button" role="tab"
-                            aria-controls="audit-pane-build" aria-selected="false">
-                        <i class="bi bi-hdd-stack me-1"></i>Builds
+                            aria-controls="audit-pane-publication" aria-selected="false">
+                        <i class="bi bi-broadcast me-1"></i>Publication
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
@@ -90,9 +90,9 @@
                      role="tabpanel" aria-labelledby="audit-tab-review">
                     <div id="auditReviewBody"></div>
                 </div>
-                <div class="tab-pane fade" id="audit-pane-build"
-                     role="tabpanel" aria-labelledby="audit-tab-build">
-                    <div id="auditBuildBody"></div>
+                <div class="tab-pane fade" id="audit-pane-publication"
+                     role="tabpanel" aria-labelledby="audit-tab-publication">
+                    <div id="auditPublicationBody"></div>
                 </div>
                 <div class="tab-pane fade" id="audit-pane-github"
                      role="tabpanel" aria-labelledby="audit-tab-github">

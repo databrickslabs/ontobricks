@@ -32,7 +32,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import requests
 
@@ -49,11 +49,14 @@ from back.objects.ontology.generate.GenerateDraft import (
 )
 from agents.agent_owl_generator import prompts
 from agents.agent_owl_generator import schemas
+from agents.agent_owl_generator.TableGrouper import TableGrouper
 from agents.agent_owl_generator.tools import (
     TOOL_DEFINITIONS,
     TOOL_HANDLERS,
     ToolContext,
 )
+from agents.tools.documents import BOUNDED_DOCUMENT_TOOL_DEFINITIONS
+from agents.tools.metadata import BOUNDED_METADATA_TOOL_DEFINITIONS
 from agents.engine_base import (
     AgentStep,
     accumulate_usage,
@@ -76,12 +79,42 @@ _TEMPERATURE = 0.0  # deterministic for eval (SPEC §2)
 # more tools; keep it bounded. The schema-enforced FINALIZATION call that
 # follows is always exactly one additional call — never part of this budget.
 _MAX_GATHERING_ITERATIONS = 8
-# Stage-3 completion is a single structured call; the only reason to loop is a
-# token-truncated answer (re-emit concisely), never a validation rewrite.
-_MAX_COMPLETION_ATTEMPTS = 2
+# Stage-3 completion is a paged structured exchange. A truncated PAGE gets at
+# most this many "smaller page" retries (a truncated page's partial JSON is
+# unusable); the counter resets on every accepted page. This is never a
+# validation rewrite loop.
+_MAX_PAGE_TRUNCATION_RETRIES = 1
+# Paged completion (issue #173): each page is a bounded slice of the substage
+# answer flagged with ``has_more``. The page budget bounds total completion
+# output (~16 × the per-call output cap) so a model that never stops paging
+# fails clearly instead of looping forever. Overridable via
+# options["max_completion_pages"]; <= 0 falls back to the default.
+_MAX_COMPLETION_PAGES = 16
+# A ``has_more`` page contributing zero NEW items is tolerated — then the
+# substage fails (review on #173: silently treating it as done would drop
+# the items the model still claims to have). The continuation already
+# lists every emitted key, so a repeat after it is a malfunction.
+_MAX_DUPLICATE_PAGES = 2
 # Candidate over-generation guard (mirrors the class cap). Overridable via
 # options["max_classes"]; <= 0 disables.
 _DEFAULT_MAX_CANDIDATES = 40
+# Detection at scale (issue #173). A selection larger than one group runs one
+# detection pass per group of related tables, so each pass reads a bounded
+# slice of the schema (the maintainer workaround was 8-15 related tables).
+# Defaults; overridable per run via options["detect_group_max_tables"] and
+# options["detect_group_max_columns"] (<= 0 falls back to the default).
+DETECT_GROUP_MAX_TABLES = 15
+DETECT_GROUP_MAX_COLUMNS = 300
+# Tool-result characters one pass may gather before it must finalize
+# (~30k tokens): bounds the finalization input whatever the model reads.
+_MAX_GATHERED_CHARS = 120_000
+# Detection finalization pages per pass (40 candidates fit in ~1-2 pages).
+_MAX_DETECTION_PAGES = 4
+# Source-grounded attributes (issue #173 c): columns per attribute call. Each
+# call maps one entity's column slice, so input AND output stay bounded no
+# matter how wide the table is. Overridable via
+# options["attribute_column_chunk_size"]; <= 0 falls back to the default.
+_ATTRIBUTE_COLUMN_CHUNK = 40
 
 
 # =====================================================
@@ -99,6 +132,19 @@ class DetectionResult:
     usage: Dict[str, int] = field(default_factory=dict)
     error: str = ""
     rejected: bool = False
+    # Orchestrator-authored, user-safe failure reason (truncated or
+    # over-budget detection pages: "selection too large: reduce to …").
+    # ``error`` is stripped in production, as for CompletionResult.
+    user_message: str = ""
+    # Per-candidate source hints (issue #173 c): ``{entity_id: {"tables":
+    # [...], "prefixes": [...]}}`` from the detection answer, resolved into
+    # ``GenerateEntity.source_columns`` against the selected metadata before
+    # the result is returned.
+    source_hints: Dict[str, Dict[str, List[str]]] = field(default_factory=dict)
+    # Columns of the referenced source tables that matched no detected
+    # entity's prefixes (issue #173 c review): surfaced so nothing is silently
+    # dropped. ``{"table", "column"}`` per unassigned column.
+    unassigned_source_columns: List[Dict[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -119,6 +165,11 @@ class CompletionResult:
     error: str = ""
     rejected: bool = False
     rejection_reason: str = ""
+    # Orchestrator-authored, user-safe failure reason (paging truncation,
+    # stall, page budget — never raw model/HTTP text). ``error`` is only
+    # kept as stripped-in-production detail, so without this the user saw
+    # a bare "inference failed" (review on #173).
+    user_message: str = ""
 
 
 # =====================================================
@@ -135,6 +186,20 @@ def _new_usage() -> Dict[str, int]:
     return {"prompt_tokens": 0, "completion_tokens": 0}
 
 
+def _select_tables(
+    metadata: Optional[dict], selected_tables: Optional[Sequence[str]]
+) -> dict:
+    """Restrict *metadata* to the selected tables (all tables when the
+    selection matches none)."""
+    md = metadata or {}
+    if selected_tables and md.get("tables"):
+        wanted = set(selected_tables)
+        filtered = [t for t in md["tables"] if (t.get("full_name") or t.get("name")) in wanted]
+        if filtered:
+            md = {**md, "tables": filtered}
+    return md
+
+
 def _build_context(
     *,
     host: str,
@@ -147,15 +212,7 @@ def _build_context(
     warehouse_id: Optional[str],
     selected_tables: Optional[Sequence[str]],
 ) -> ToolContext:
-    md = metadata or {}
-    if selected_tables and md.get("tables"):
-        filtered = [
-            t
-            for t in md["tables"]
-            if (t.get("full_name") or t.get("name")) in set(selected_tables)
-        ]
-        if filtered:
-            md = {**md, "tables": filtered}
+    md = _select_tables(metadata, selected_tables)
     return ToolContext(
         host=host.rstrip("/"),
         token=token,
@@ -193,6 +250,346 @@ def _dispatch_detection_tool(
 # =====================================================
 
 
+@dataclass
+class _DetectionPass:
+    """One bounded detection exchange: a table group and/or documents."""
+
+    tables: List[dict]
+    docs: List[str]
+    tools: List[dict]
+    index: int = 1
+    count: int = 1
+
+
+def _group_budgets(options: Optional[dict] = None) -> Tuple[int, int]:
+    """``(max_tables, max_columns)`` per detection group: the module
+    defaults unless ``options`` sets a positive override."""
+    options = options or {}
+
+    def pick(key: str, default: int) -> int:
+        try:
+            value = int(options.get(key) or 0)
+        except (TypeError, ValueError):
+            value = 0
+        return value if value > 0 else default
+
+    return (
+        pick("detect_group_max_tables", DETECT_GROUP_MAX_TABLES),
+        pick("detect_group_max_columns", DETECT_GROUP_MAX_COLUMNS),
+    )
+
+
+def _fits_one_pass(tables: Sequence[dict], max_tables: int, max_columns: int) -> bool:
+    columns = sum(TableGrouper.column_weight(t) for t in tables)
+    return len(tables) <= max_tables and (len(tables) <= 1 or columns <= max_columns)
+
+
+def _plan_detection_passes(
+    tables: Sequence[dict],
+    selected_docs: Optional[Sequence[str]],
+    options: Optional[dict] = None,
+) -> List[_DetectionPass]:
+    """Split the selection into bounded detection passes (issue #173).
+
+    A selection that fits one group keeps today's single pass with the full
+    tool set. A larger one runs one pass per group of related tables
+    (``TableGrouper.group``; metadata tools only), plus one
+    documents pass (document tools only) when documents are selected — so no
+    pass reads more than one group's schema or re-reads the documents.
+    Group budgets come from :func:`_group_budgets`."""
+    max_tables, max_columns = _group_budgets(options)
+    selected_docs = list(selected_docs or [])
+    if _fits_one_pass(tables, max_tables, max_columns):
+        return [_DetectionPass(list(tables), list(selected_docs), TOOL_DEFINITIONS)]
+    groups = TableGrouper.group(
+        tables,
+        max_tables=max_tables,
+        max_columns=max_columns,
+    )
+    passes = [
+        _DetectionPass(group, [], BOUNDED_METADATA_TOOL_DEFINITIONS) for group in groups
+    ]
+    if selected_docs:
+        passes.append(
+            _DetectionPass([], list(selected_docs), BOUNDED_DOCUMENT_TOOL_DEFINITIONS)
+        )
+    for i, detection_pass in enumerate(passes, start=1):
+        detection_pass.index, detection_pass.count = i, len(passes)
+    return passes
+
+
+def _selection_too_large_message(detection_pass: _DetectionPass) -> str:
+    """User-safe, actionable failure text for a detection pass whose answer
+    does not fit (issue #173) — halving the sources is the concrete ask."""
+    targets = []
+    sources = (
+        (len(detection_pass.tables), "table"),
+        (len(detection_pass.docs), "document"),
+    )
+    for count, noun in sources:
+        if count:
+            half = max(1, count // 2)
+            targets.append(f"{half} {noun}{'' if half == 1 else 's'}")
+    target = " / ".join(targets) or "fewer sources"
+    return (
+        "Entity detection output was truncated: selection too large. Reduce it "
+        f"to {target} (or shorten the guidelines and attached documents), run "
+        "Generate again, and append the rest in a later run."
+    )
+
+
+def _detection_paging_error(detection_pass: _DetectionPass, *, dup_streak: int, pages: int) -> str:
+    """Stall / page-budget failure for paged detection, or ``""`` to go on."""
+    if dup_streak >= _MAX_DUPLICATE_PAGES:
+        return (
+            f"Entity detection stalled: {_MAX_DUPLICATE_PAGES} consecutive pages "
+            "contributed no new candidates while 'has_more' stayed true; reduce "
+            "the selection or retry."
+        )
+    if pages >= _MAX_DETECTION_PAGES:
+        return (
+            f"Entity detection did not finish within {_MAX_DETECTION_PAGES} pages. "
+            + _selection_too_large_message(detection_pass)
+        )
+    return ""
+
+
+def _set_detection_page_request(messages: List[dict], base: List[dict], tail: str) -> None:
+    """Make the next finalization request ``base + continuation``.
+
+    The gathered tool context in ``base`` is the detection input, so it is
+    kept; the continuation REPLACES the previous one (constant-size history,
+    as in Stage-3 paging) and is merged into a trailing user turn instead of
+    adding a second consecutive one."""
+    messages[:] = base
+    last = messages[-1]
+    if last.get("role") == "user":
+        messages[-1] = {**last, "content": f"{last.get('content') or ''}\n\n{tail}"}
+    else:
+        messages.append({"role": "user", "content": tail})
+
+
+def _run_detection_tool_call(
+    ctx: ToolContext, tool_call: dict, messages: List[dict], steps: List[AgentStep]
+) -> int:
+    """Dispatch one gathering tool call; returns the result size in chars."""
+    func = tool_call.get("function", {})
+    tool_name = func.get("name", "")
+    try:
+        arguments = json.loads(func.get("arguments", "{}") or "{}")
+    except json.JSONDecodeError:
+        arguments = {}
+    steps.append(
+        AgentStep(step_type="tool_call", content=json.dumps(arguments), tool_name=tool_name)
+    )
+    t0 = time.time()
+    tool_result = _dispatch_detection_tool(
+        ctx, tool_name, arguments, trace_name="owl_generator.detect"
+    )
+    steps.append(
+        AgentStep(
+            step_type="tool_result",
+            content=tool_result[:500],
+            tool_name=tool_name,
+            duration_ms=int((time.time() - t0) * 1000),
+        )
+    )
+    messages.append(
+        {"role": "tool", "tool_call_id": tool_call.get("id", ""), "content": tool_result}
+    )
+    return len(tool_result)
+
+
+def _gather_detection_context(
+    messages: List[dict],
+    ctx: ToolContext,
+    tools: List[dict],
+    llm: Callable[..., Dict[str, Any]],
+    usage: Dict[str, int],
+    steps: List[AgentStep],
+    on_step: Optional[Callable[[str], None]],
+) -> str:
+    """Phase 1 — bounded tool GATHERING; returns a request error or ``""``.
+
+    ``tools=`` is always set here, never ``response_format`` (the endpoint
+    rejects the combination — see ``shared.llm_target.build_llm_request``).
+    A turn with no tool calls ends gathering; its content is discarded,
+    never parsed. Gathering also ends once the tool results reach
+    ``_MAX_GATHERED_CHARS`` so the finalization input stays bounded."""
+    gathered = 0
+    for _iteration in range(_MAX_GATHERING_ITERATIONS):
+        try:
+            resp = llm(messages, tools=tools)
+        except requests.exceptions.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if status in (400, 422):
+                # Endpoint rejects `tools` outright — skip straight to the
+                # schema-enforced finalization (no unstructured fallback).
+                _notify(
+                    on_step,
+                    "Endpoint does not support tools — proceeding to "
+                    "schema-enforced detection…",
+                )
+                return ""
+            return str(exc)
+        except requests.exceptions.RequestException as exc:
+            return str(exc)
+
+        accumulate_usage(usage, resp.get("usage", {}))
+        message = resp.get("choices", [{}])[0].get("message", {})
+        tool_calls = message.get("tool_calls", [])
+        if not tool_calls:
+            return ""
+        messages.append(message)
+        for tool_call in tool_calls:
+            gathered += _run_detection_tool_call(ctx, tool_call, messages, steps)
+        if gathered >= _MAX_GATHERED_CHARS:
+            _notify(on_step, "Detection context budget reached — finalizing…")
+            return ""
+    return ""
+
+
+def _finalize_detection(
+    messages: List[dict],
+    detection_pass: _DetectionPass,
+    llm: Callable[..., Dict[str, Any]],
+    *,
+    dedupe_against: Sequence[GenerateEntity],
+    max_candidates: Optional[int],
+    usage: Dict[str, int],
+    steps: List[AgentStep],
+    on_step: Optional[Callable[[str], None]],
+) -> DetectionResult:
+    """Phase 2 — schema-enforced FINALIZATION, paged with ``has_more``.
+
+    ``tools=None`` always; ``response_format=`` the strict detection schema.
+    Each page is parsed reject-only and deduped against the anchors, earlier
+    passes and earlier pages. A length-truncated page fails with an
+    actionable "selection too large" message and is never retried; a
+    malformed page is rejected, never re-prompted."""
+    base = list(messages)
+    found: List[GenerateEntity] = []
+    source_hints: Dict[str, Dict[str, List[str]]] = {}
+    pages = dup_streak = 0
+    while True:
+        try:
+            resp = llm(
+                list(messages), tools=None, response_format=schemas.DETECTION_RESPONSE_FORMAT
+            )
+        except requests.exceptions.RequestException as exc:
+            return DetectionResult(success=False, steps=steps, usage=usage, error=str(exc))
+        accumulate_usage(usage, resp.get("usage", {}))
+        finish_reason = resp.get("choices", [{}])[0].get("finish_reason", "?")
+        content = extract_message_content(resp)
+        steps.append(AgentStep(step_type="output", content=content[:200]))
+
+        if finish_reason == "length":
+            message = _selection_too_large_message(detection_pass)
+            return DetectionResult(
+                success=False,
+                steps=steps,
+                usage=usage,
+                error=f"Detection output was truncated and could not be completed. {message}",
+                user_message=message,
+            )
+        try:
+            page = schemas.parse_detection_page(
+                content,
+                existing_anchors=[*dedupe_against, *found],
+                max_candidates=max_candidates - len(found) if max_candidates else None,
+            )
+        except schemas.SchemaValidationError as exc:
+            return DetectionResult(
+                success=False, steps=steps, usage=usage, error=str(exc), rejected=True
+            )
+        found.extend(page["candidate_entities"])
+        source_hints.update(page.get("source_hints") or {})
+        if not page["has_more"]:
+            break
+        if max_candidates and len(found) >= max_candidates:
+            _notify(on_step, f"Candidate cap ({max_candidates}) reached — detection stops here.")
+            break
+        pages += 1
+        dup_streak = 0 if page["candidate_entities"] else dup_streak + 1
+        error = _detection_paging_error(detection_pass, dup_streak=dup_streak, pages=pages)
+        if error:
+            return DetectionResult(
+                success=False, steps=steps, usage=usage, error=error, user_message=error
+            )
+        _notify(on_step, f"Finalizing detected entities… ({len(found)} so far)")
+        _set_detection_page_request(
+            messages,
+            base,
+            prompts.build_continuation_user_prompt(
+                "candidate_entities", [c.canonical_label for c in found]
+            ),
+        )
+    return DetectionResult(
+        success=True,
+        candidate_entities=found,
+        steps=steps,
+        usage=usage,
+        source_hints=source_hints,
+    )
+
+
+def _collect_detection_passes(
+    *,
+    passes: Sequence[_DetectionPass],
+    llm: Callable[..., Dict[str, Any]],
+    host: str,
+    token: str,
+    registry: Optional[dict],
+    md: dict,
+    domain_name: Optional[str],
+    domain_folder: Optional[str],
+    domain_version: Optional[str],
+    warehouse_id: Optional[str],
+    guidelines: str,
+    existing_anchors: Sequence[GenerateEntity],
+    selected_tables: List[str],
+    max_candidates: Optional[int],
+    on_step: Optional[Callable[[str], None]],
+) -> DetectionResult:
+    """Run every planned detection pass and merge the candidates."""
+    run = DetectionResult(success=True, usage=_new_usage())
+    _notify(on_step, "Detecting candidate entities…")
+    for detection_pass in passes:
+        remaining = max_candidates - len(run.candidate_entities) if max_candidates else None
+        if not _announce_detection_pass(detection_pass, remaining, max_candidates, on_step):
+            break
+        ctx = _build_context(
+            host=host,
+            token=token,
+            registry=registry,
+            metadata={**md, "tables": detection_pass.tables},
+            domain_name=domain_name,
+            domain_folder=domain_folder,
+            domain_version=domain_version,
+            warehouse_id=warehouse_id,
+            selected_tables=None,
+        )
+        outcome = _run_detection_pass(
+            detection_pass,
+            ctx,
+            llm,
+            guidelines=guidelines,
+            existing_anchors=existing_anchors,
+            selected_tables=selected_tables,
+            found=run.candidate_entities,
+            max_candidates=remaining,
+            budget_hint=max_candidates,
+            usage=run.usage,
+            steps=run.steps,
+            on_step=on_step,
+        )
+        if not outcome.success:
+            return outcome
+        run.candidate_entities.extend(outcome.candidate_entities)
+        run.source_hints.update(outcome.source_hints)
+    return run
+
+
 @trace_agent(name="owl_generator.detect", stage="detect")
 def detect_entities(
     *,
@@ -223,222 +620,267 @@ def detect_entities(
 
     **Two-phase transport architecture (live-reliability fix)**: a
     prompt-only "JSON only" instruction cannot force a compliant model to
-    skip a visible reasoning preamble — live reproduction showed a real
-    endpoint still narrating prose ahead of the JSON on most calls despite a
-    strengthened prompt. The endpoint contract this fixes rejects combining
-    ``tools`` and ``response_format`` in one request, so detection is split
-    into:
+    skip a visible reasoning preamble, and the endpoint contract rejects
+    combining ``tools`` and ``response_format`` in one request. Each
+    detection pass is therefore a bounded tool-GATHERING phase
+    (:func:`_gather_detection_context`, ``tools=`` only, content discarded)
+    followed by a schema-enforced FINALIZATION (:func:`_finalize_detection`,
+    ``response_format=`` only) — the only content ever parsed. Validation is
+    reject-only: a malformed answer fails, it is never re-prompted.
 
-    1. A bounded tool-GATHERING phase (``tools=`` the metadata/document
-       tools, never ``response_format``). Any turn with no tool calls ends
-       gathering — its (unstructured, unenforced) content is discarded, NOT
-       parsed as the answer. If the endpoint rejects ``tools`` outright
-       (400/422), gathering is skipped entirely.
-    2. Exactly ONE schema-enforced FINALIZATION call (``tools=None``,
-       ``response_format=schemas.DETECTION_RESPONSE_FORMAT``) from the
-       accumulated tool-call/result context. This is the only call whose
-       content is ever parsed into ``candidate_entities``.
-
-    This is **not** a schema-repair loop: there is exactly one finalization
-    call, and the existing reject-only validation (:mod:`schemas`) still
-    runs unconditionally on its answer afterwards — a malformed or
-    length-truncated finalization answer fails clearly and is never
-    re-prompted or retried within this call.
+    **Detection at scale (issue #173)**: tool results are bounded, the
+    finalization is paged with ``has_more`` (a truncated page fails with a
+    "selection too large" message, never a retry), and a large selection runs
+    one pass per group of related tables plus one documents pass, merged and
+    deduped, capped at ``options["max_classes"]`` (default 40).
     """
     options = options or {}
     max_candidates = int(options.get("max_classes", _DEFAULT_MAX_CANDIDATES))
     max_candidates = max_candidates if max_candidates > 0 else None
 
-    ctx = _build_context(
+    def llm(messages: List[dict], **kwargs: Any) -> Dict[str, Any]:
+        return call_serving_endpoint(
+            host,
+            token,
+            endpoint_name,
+            messages,
+            max_tokens=_GEN_MAX_TOKENS,
+            temperature=_TEMPERATURE,
+            timeout=LLM_TIMEOUT,
+            trace_name="owl_generator.detect",
+            **kwargs,
+        )
+
+    md = _select_tables(metadata, selected_tables)
+    passes = _plan_detection_passes(md.get("tables") or [], selected_docs, options)
+    run = _collect_detection_passes(
+        passes=passes,
+        llm=llm,
         host=host,
         token=token,
         registry=registry,
-        metadata=metadata,
+        md=md,
         domain_name=domain_name,
         domain_folder=domain_folder,
         domain_version=domain_version,
         warehouse_id=warehouse_id,
-        selected_tables=selected_tables,
+        guidelines=guidelines,
+        existing_anchors=existing_anchors,
+        selected_tables=selected_tables or [],
+        max_candidates=max_candidates,
+        on_step=on_step,
+    )
+    if not run.success:
+        return run
+
+    run.candidate_entities, run.unassigned_source_columns = _resolve_source_columns(
+        run.candidate_entities, run.source_hints, md
+    )
+    _notify(on_step, f"Detected {len(run.candidate_entities)} candidate ent(y/ies).")
+    if run.unassigned_source_columns:
+        _notify_unassigned_columns(run.unassigned_source_columns, on_step)
+    return run
+
+
+def _notify_unassigned_columns(
+    unassigned: List[Dict[str, str]], on_step: Optional[Callable[[str], None]]
+) -> None:
+    """Surface columns that matched no detected entity (issue #173 c review):
+    a user-visible warning plus a server log, so nothing is silently dropped.
+    The full list stays on ``DetectionResult.unassigned_source_columns``."""
+    count = len(unassigned)
+    examples = ", ".join(
+        f"{c['table']}.{c['column']}" for c in unassigned[:5]
+    ) + (" …" if count > 5 else "")
+    logger.warning(
+        "detect_entities: %d source column(s) matched no detected entity: %s",
+        count,
+        examples,
+    )
+    _notify(
+        on_step,
+        f"{count} source column(s) matched no detected entity and were not "
+        f"mapped: {examples}. Add an entity for them or re-run detection if "
+        "they should be modelled.",
     )
 
+
+def _announce_detection_pass(
+    detection_pass: _DetectionPass,
+    remaining: Optional[int],
+    max_candidates: Optional[int],
+    on_step: Optional[Callable[[str], None]],
+) -> bool:
+    """Report the pass about to run; return ``False`` once the cap is reached."""
+    if remaining is not None and remaining <= 0:
+        skipped = detection_pass.count - detection_pass.index + 1
+        logger.warning("detect_entities: candidate cap reached, %d pass(es) skipped", skipped)
+        _notify(
+            on_step,
+            f"Candidate cap ({max_candidates}) reached; {skipped} remaining detection "
+            "pass(es) were not run — generate them in a later run and append.",
+        )
+        return False
+    if detection_pass.count > 1:
+        _notify(
+            on_step,
+            f"Detecting candidate entities… (pass {detection_pass.index} of "
+            f"{detection_pass.count})",
+        )
+    return True
+
+
+def _run_detection_pass(
+    detection_pass: _DetectionPass,
+    ctx: ToolContext,
+    llm: Callable[..., Dict[str, Any]],
+    *,
+    guidelines: str,
+    existing_anchors: Sequence[GenerateEntity],
+    selected_tables: Sequence[str],
+    found: Sequence[GenerateEntity],
+    max_candidates: Optional[int],
+    budget_hint: Optional[int],
+    usage: Dict[str, int],
+    steps: List[AgentStep],
+    on_step: Optional[Callable[[str], None]],
+) -> DetectionResult:
+    """Gather + finalize one detection pass over its own bounded sources."""
+    multi = detection_pass.count > 1
+    table_names = (
+        [t.get("full_name") or t.get("name") for t in detection_pass.tables]
+        if multi
+        else list(selected_tables)
+    )
+    budget = -(-budget_hint // detection_pass.count) if multi and budget_hint else None
     messages: List[dict] = [
         {
             "role": "system",
-            "content": prompts.build_detection_system_prompt(
-                existing_anchors=existing_anchors
-            ),
+            "content": prompts.build_detection_system_prompt(existing_anchors=existing_anchors),
         },
         {
             "role": "user",
             "content": prompts.build_detection_user_prompt(
                 guidelines=guidelines,
-                selected_tables=selected_tables or [],
-                selected_docs=selected_docs or [],
+                selected_tables=table_names,
+                selected_docs=detection_pass.docs,
+                pass_index=detection_pass.index,
+                pass_count=detection_pass.count,
+                already_detected=[c.canonical_label for c in found],
+                candidate_budget=max(5, budget) if budget else None,
             ),
         },
     ]
-
-    usage = _new_usage()
-    steps: List[AgentStep] = []
-
-    _notify(on_step, "Detecting candidate entities…")
-
-    # -----------------------------------------------------------------
-    # Phase 1 — bounded tool-GATHERING. `tools=` is always set here, never
-    # `response_format` (the endpoint rejects the combination — see
-    # `shared.llm_target.build_llm_request`). A turn with no tool calls
-    # ends gathering; its content is discarded, never parsed.
-    # -----------------------------------------------------------------
-    for _iteration in range(_MAX_GATHERING_ITERATIONS):
-        try:
-            resp = call_serving_endpoint(
-                host,
-                token,
-                endpoint_name,
-                messages,
-                tools=TOOL_DEFINITIONS,
-                max_tokens=_GEN_MAX_TOKENS,
-                temperature=_TEMPERATURE,
-                timeout=LLM_TIMEOUT,
-                trace_name="owl_generator.detect",
-            )
-        except requests.exceptions.HTTPError as exc:
-            status = exc.response.status_code if exc.response is not None else None
-            if status in (400, 422):
-                # Endpoint rejects `tools` outright — skip straight to the
-                # single schema-enforced finalization call below (no
-                # unstructured single-shot fallback attempt in between).
-                _notify(
-                    on_step,
-                    "Endpoint does not support tools — proceeding to "
-                    "schema-enforced detection…",
-                )
-                break
-            return DetectionResult(
-                success=False, steps=steps, usage=usage, error=str(exc)
-            )
-        except requests.exceptions.RequestException as exc:
-            return DetectionResult(
-                success=False, steps=steps, usage=usage, error=str(exc)
-            )
-
-        accumulate_usage(usage, resp.get("usage", {}))
-        choice = resp.get("choices", [{}])[0]
-        message = choice.get("message", {})
-        tool_calls = message.get("tool_calls", [])
-
-        if not tool_calls:
-            # Gathering is done. This turn's content (if any) is
-            # unstructured and unenforced — it is NEVER parsed as the
-            # answer, and is not even kept in the conversation sent to the
-            # finalization call below.
-            break
-
-        messages.append(message)
-        for tc in tool_calls:
-            func = tc.get("function", {})
-            tool_name = func.get("name", "")
-            try:
-                arguments = json.loads(func.get("arguments", "{}") or "{}")
-            except json.JSONDecodeError:
-                arguments = {}
-            steps.append(
-                AgentStep(
-                    step_type="tool_call",
-                    content=json.dumps(arguments),
-                    tool_name=tool_name,
-                )
-            )
-            t0 = time.time()
-            tool_result = _dispatch_detection_tool(
-                ctx,
-                tool_name,
-                arguments,
-                trace_name="owl_generator.detect",
-            )
-            steps.append(
-                AgentStep(
-                    step_type="tool_result",
-                    content=tool_result[:500],
-                    tool_name=tool_name,
-                    duration_ms=int((time.time() - t0) * 1000),
-                )
-            )
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tc.get("id", ""),
-                    "content": tool_result,
-                }
-            )
-        # Gathering continues for another iteration (budget permitting).
-
-    # -----------------------------------------------------------------
-    # Phase 2 — exactly ONE schema-enforced FINALIZATION call. `tools=None`
-    # always; `response_format=` the strict detection schema so the
-    # transport itself constrains the answer shape (not just the prompt).
-    # Reject-only: a malformed or truncated answer fails here, with no
-    # second finalization attempt.
-    # -----------------------------------------------------------------
-    _notify(on_step, "Finalizing detected entities…")
-    try:
-        resp = call_serving_endpoint(
-            host,
-            token,
-            endpoint_name,
-            messages,
-            tools=None,
-            response_format=schemas.DETECTION_RESPONSE_FORMAT,
-            max_tokens=_GEN_MAX_TOKENS,
-            temperature=_TEMPERATURE,
-            timeout=LLM_TIMEOUT,
-            trace_name="owl_generator.detect",
-        )
-    except requests.exceptions.HTTPError as exc:
-        return DetectionResult(success=False, steps=steps, usage=usage, error=str(exc))
-    except requests.exceptions.RequestException as exc:
-        return DetectionResult(success=False, steps=steps, usage=usage, error=str(exc))
-
-    accumulate_usage(usage, resp.get("usage", {}))
-    choice = resp.get("choices", [{}])[0]
-    finish_reason = choice.get("finish_reason", "?")
-    content = extract_message_content(resp)
-    steps.append(AgentStep(step_type="output", content=content[:200]))
-
-    # Truncation guard: a length-capped finalization answer is incomplete
-    # JSON. Fail clearly — never re-prompt for a concise re-emission (that
-    # would be a rewrite loop on a schema-enforced call).
-    if finish_reason == "length":
-        return DetectionResult(
-            success=False,
-            steps=steps,
-            usage=usage,
-            error="Detection output was truncated and could not be completed.",
-        )
-
-    try:
-        candidates = schemas.parse_detection_payload(
-            content,
-            existing_anchors=existing_anchors,
-            max_candidates=max_candidates,
-        )
-    except schemas.SchemaValidationError as exc:
-        # Reject-only: report the malformed answer; do not re-prompt.
-        return DetectionResult(
-            success=False,
-            steps=steps,
-            usage=usage,
-            error=str(exc),
-            rejected=True,
-        )
-
-    _notify(on_step, f"Detected {len(candidates)} candidate ent(y/ies).")
-    return DetectionResult(
-        success=True,
-        candidate_entities=candidates,
-        steps=steps,
-        usage=usage,
+    error = _gather_detection_context(
+        messages, ctx, detection_pass.tools, llm, usage, steps, on_step
     )
+    if error:
+        return DetectionResult(success=False, steps=steps, usage=usage, error=error)
+    _notify(on_step, "Finalizing detected entities…")
+    return _finalize_detection(
+        messages,
+        detection_pass,
+        llm,
+        dedupe_against=[*existing_anchors, *found],
+        max_candidates=max_candidates,
+        usage=usage,
+        steps=steps,
+        on_step=on_step,
+    )
+
+
+# =====================================================
+# Stage 1 — source-column resolution (issue #173 c)
+# =====================================================
+
+# Comments are clipped to the same bound the detection tools use, so a
+# resolved source column carries exactly what the model saw.
+_SOURCE_COMMENT_CHARS = 200
+
+
+def _resolve_source_columns(
+    candidates: List[GenerateEntity],
+    source_hints: Dict[str, Dict[str, List[str]]],
+    metadata: dict,
+) -> Tuple[List[GenerateEntity], List[Dict[str, str]]]:
+    """Attach platform-resolved ``source_columns`` to each candidate.
+
+    The detection answer names only tables and optional column-name prefixes
+    (bounded output); the actual columns come from the selected metadata, so
+    they are ground truth the model never invents. A candidate with no hint
+    (document-only, or a model that omitted ``source_tables``) keeps empty
+    ``source_columns`` and falls back to description-inferred attributes.
+
+    Returns ``(resolved_candidates, unassigned_columns)``. ``unassigned_columns``
+    (``{table, column}``) lists columns of the referenced source tables that
+    matched no detected entity's prefixes — surfaced so nothing is silently
+    dropped (issue #173 c review: the platform owns completeness).
+    """
+    tables_by_name: Dict[str, dict] = {}
+    for table in metadata.get("tables") or []:
+        for key in (table.get("full_name"), table.get("name")):
+            if key:
+                tables_by_name[key] = table
+
+    # The grounded universe: every column of every table a candidate named.
+    universe: set = set()
+    for hint in source_hints.values():
+        for table_name in hint.get("tables") or []:
+            table = tables_by_name.get(table_name)
+            if table is None:
+                continue
+            full_name = table.get("full_name") or table.get("name")
+            for column in table.get("columns") or []:
+                if column.get("name"):
+                    universe.add((full_name, column["name"]))
+
+    resolved: List[GenerateEntity] = []
+    assigned: set = set()
+    for candidate in candidates:
+        hint = source_hints.get(candidate.id)
+        if not hint:
+            resolved.append(candidate)
+            continue
+        prefixes = [p.casefold() for p in hint.get("prefixes") or [] if p]
+        columns: List[Dict[str, str]] = []
+        seen: set = set()
+        for table_name in hint.get("tables") or []:
+            table = tables_by_name.get(table_name)
+            if table is None:
+                logger.warning(
+                    "detect_entities: source table %r not in selected metadata",
+                    table_name,
+                )
+                continue
+            full_name = table.get("full_name") or table.get("name")
+            for column in table.get("columns") or []:
+                name = column.get("name")
+                if not name or name in seen:
+                    continue
+                if prefixes and not any(
+                    name.casefold().startswith(p) for p in prefixes
+                ):
+                    continue
+                seen.add(name)
+                assigned.add((full_name, name))
+                columns.append(
+                    {
+                        "table": full_name,
+                        "column": name,
+                        "type": str(column.get("type") or ""),
+                        "comment": str(column.get("comment") or "")[
+                            :_SOURCE_COMMENT_CHARS
+                        ],
+                    }
+                )
+        resolved.append(
+            candidate.with_updates(source_columns=columns) if columns else candidate
+        )
+    unassigned = [
+        {"table": table, "column": column}
+        for table, column in sorted(universe - assigned)
+    ]
+    return resolved, unassigned
 
 
 # =====================================================
@@ -477,6 +919,74 @@ def _ordering_error(draft: GenerateDraft, substage: str) -> str:
     return ""
 
 
+def _accept_completion_page(
+    content: str,
+    *,
+    substage: str,
+    draft: GenerateDraft,
+    items_key: str,
+    key_fn: Callable[[Dict[str, Any]], Any],
+    parse_fn: Callable[[str], Dict[str, Any]],
+    refs_fn: Callable[[Dict[str, Any]], set],
+    items: List[Dict[str, Any]],
+    seen: set,
+) -> tuple[bool, str]:
+    """Parse, closure-check, and merge one completion page.
+
+    Returns ``(has_more, error)`` — a non-empty ``error`` is a reject-only
+    validation failure (malformed JSON or an out-of-closure entity id),
+    never a rewrite prompt. Otherwise the page's NEW items (by ``key_fn``)
+    are appended to ``items`` and recorded in ``seen``.
+    """
+    try:
+        page_result = parse_fn(content)
+    except schemas.SchemaValidationError as exc:
+        return False, str(exc)
+
+    page_items = page_result.get(items_key) or []
+
+    # Entity-closure check on every page (reject-only). A reference outside
+    # the locked anchors ∪ included candidates — including an excluded
+    # candidate id — is rejected outright; the output is never checkpointed,
+    # merged, or re-sent to the LLM for a rewrite.
+    try:
+        draft.validate_references(
+            refs_fn({items_key: page_items}), context=substage
+        )
+    except DraftValidationError as exc:
+        return False, str(exc)
+
+    new_items = [it for it in page_items if key_fn(it) not in seen]
+    for it in new_items:
+        seen.add(key_fn(it))
+    items.extend(new_items)
+    return bool(page_result.get("has_more")), ""
+
+
+def _call_completion_page(
+    host: str,
+    token: str,
+    endpoint_name: str,
+    messages: List[dict],
+    response_format: Optional[Dict[str, Any]],
+    trace_name: str,
+) -> Dict[str, Any]:
+    """One paged-completion LLM call — ``tools=None`` always (completion
+    never reads documents/metadata)."""
+    return call_serving_endpoint(
+        host,
+        token,
+        endpoint_name,
+        messages,
+        tools=None,
+        response_format=response_format,
+        max_tokens=_GEN_MAX_TOKENS,
+        temperature=_TEMPERATURE,
+        timeout=LLM_TIMEOUT,
+        trace_name=trace_name,
+    )
+
+
 def _run_completion(
     *,
     substage: str,
@@ -486,22 +996,23 @@ def _run_completion(
     draft: GenerateDraft,
     system_prompt: str,
     user_prompt: str,
+    items_key: str,
+    key_fn: Callable[[Dict[str, Any]], Any],
+    label_fn: Callable[[Dict[str, Any]], str],
     parse_fn: Callable[[str], Dict[str, Any]],
     refs_fn: Callable[[Dict[str, Any]], set],
     response_format: Optional[Dict[str, Any]],
     on_step: Optional[Callable[[str], None]],
+    finalize_fn: Optional[Callable[[List[Dict[str, Any]]], List[Dict[str, Any]]]] = None,
+    options: Optional[Dict[str, Any]] = None,
 ) -> CompletionResult:
-    """Run one Stage-3 completion substage's single structured LLM call.
+    """Run one Stage-3 completion substage as a paged structured call.
 
-    ``response_format`` (live-bug fix) is the substage's enum-constrained
-    ``json_schema`` (see ``_completion_response_format``/``schemas.py``'s
-    ``build_relations_response_format``/etc.) — passed with ``tools=None``
-    always, so a bracketed/invented id is structurally impossible on an
-    endpoint that honours it. When ``None`` (empty closed set, or the
-    endpoint rejects the parameter and ``call_serving_endpoint`` strips it
-    after one retry), the strengthened bare-id prompt is the fallback
-    safety net, and the ``validate_references`` closure check below still
-    runs unconditionally either way — reject-only, never trust the wire.
+    Each response is ONE bounded page carrying ``has_more`` (issue #173),
+    merged/deduped by ``key_fn``; continuations carry a compact emitted-key
+    list — raw page JSON is never re-injected (16 x ~8k tokens of history
+    would die on the input cap too). ``options["max_completion_pages"]``
+    bounds the total. Reject-only: ``validate_references`` on every page.
     """
     # Strict ordering gate — fail fast, before any LLM call.
     ordering_reason = _ordering_error(draft, substage)
@@ -514,6 +1025,11 @@ def _run_completion(
             rejection_reason=ordering_reason,
         )
 
+    options = options or {}
+    max_pages = int(options.get("max_completion_pages") or 0)
+    if max_pages <= 0:
+        max_pages = _MAX_COMPLETION_PAGES
+
     messages: List[dict] = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
@@ -521,81 +1037,193 @@ def _run_completion(
     usage = _new_usage()
     steps: List[AgentStep] = []
     trace_name = f"owl_generator.{substage}"
+    items: List[Dict[str, Any]] = []
+    seen: set = set()
 
     _notify(on_step, f"Inferring {substage}…")
 
-    for attempt in range(_MAX_COMPLETION_ATTEMPTS):
-        try:
-            resp = call_serving_endpoint(
-                host,
-                token,
-                endpoint_name,
-                messages,
-                tools=None,  # completion never reads documents/metadata
-                response_format=response_format,
-                max_tokens=_GEN_MAX_TOKENS,
-                temperature=_TEMPERATURE,
-                timeout=LLM_TIMEOUT,
-                trace_name=trace_name,
-            )
-        except requests.exceptions.RequestException as exc:
-            return CompletionResult(
-                success=False, substage=substage, steps=steps, usage=usage,
-                error=str(exc),
-            )
-
-        accumulate_usage(usage, resp.get("usage", {}))
-        choice = resp.get("choices", [{}])[0]
-        finish_reason = choice.get("finish_reason", "?")
-        content = extract_message_content(resp)
-        steps.append(AgentStep(step_type="output", content=content[:200]))
+    page = page_trunc_retries = dup_streak = 0
+    while True:
+        content, finish_reason, req_err = _completion_call(
+            host, token, endpoint_name, messages, response_format,
+            trace_name, usage, steps,
+        )
+        if req_err is not None:
+            return _completion_failure(substage, steps, usage, req_err)
 
         if finish_reason == "length":
-            if attempt < _MAX_COMPLETION_ATTEMPTS - 1:
-                messages.append({"role": "assistant", "content": content})
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            "Your previous JSON was cut off by the output limit. "
-                            "Re-emit the COMPLETE JSON concisely. JSON only."
-                        ),
-                    }
-                )
+            # A page that ignored the bounded-page contract gets ONE retry
+            # asking for a smaller page — then the substage fails clearly.
+            if page_trunc_retries < _MAX_PAGE_TRUNCATION_RETRIES:
+                page_trunc_retries += 1
+                _request_page(messages, user_prompt, substage, items, label_fn, retry=True)
                 continue
-            return CompletionResult(
-                success=False, substage=substage, steps=steps, usage=usage,
-                error=f"{substage} output was truncated and could not be completed.",
+            return _completion_failure(
+                substage, steps, usage,
+                f"{substage} output page was truncated and could not be "
+                "completed; reduce the entity set or retry."
+                + _gathered_note(items, items_key, page), safe=True,
             )
-
-        try:
-            result = parse_fn(content)
-        except schemas.SchemaValidationError as exc:
-            return CompletionResult(
-                success=False, substage=substage, steps=steps, usage=usage,
-                error=str(exc), rejected=True, rejection_reason=str(exc),
-            )
-
-        # Entity-closure check (reject-only). A reference outside the locked
-        # anchors ∪ included candidates — including an excluded candidate id —
-        # is rejected outright; the output is never checkpointed, merged, or
-        # re-sent to the LLM for a rewrite.
-        try:
-            draft.validate_references(refs_fn(result), context=substage)
-        except DraftValidationError as exc:
-            return CompletionResult(
-                success=False, substage=substage, steps=steps, usage=usage,
-                error=str(exc), rejected=True, rejection_reason=str(exc),
-            )
-
-        return CompletionResult(
-            success=True, substage=substage, result=result, steps=steps, usage=usage
+        page_trunc_retries = 0
+        count_before = len(items)
+        has_more, error = _accept_completion_page(
+            content,
+            substage=substage,
+            draft=draft,
+            items_key=items_key,
+            key_fn=key_fn,
+            parse_fn=parse_fn,
+            refs_fn=refs_fn,
+            items=items,
+            seen=seen,
         )
+        if error:
+            return _completion_failure(
+                substage, steps, usage,
+                error + _gathered_note(items, items_key, page), rejected=True,
+            )
 
+        if not has_more:
+            break
+        page += 1
+        dup_streak = 0 if len(items) > count_before else dup_streak + 1
+        cont_err = _continuation_error(
+            substage, dup_streak=dup_streak, page=page, max_pages=max_pages
+        )
+        if cont_err:
+            return _completion_failure(
+                substage, steps, usage,
+                cont_err + _gathered_note(items, items_key, page), safe=True,
+            )
+        _notify(on_step, f"Inferring {substage}… ({len(items)} items so far)")
+        _request_page(messages, user_prompt, substage, items, label_fn)
+
+    merged = finalize_fn(items) if finalize_fn else items
+    return CompletionResult(
+        success=True,
+        substage=substage,
+        result={items_key: merged},
+        steps=steps,
+        usage=usage,
+    )
+
+
+def _completion_failure(
+    substage: str,
+    steps: List[AgentStep],
+    usage: Dict[str, int],
+    error: str,
+    *,
+    rejected: bool = False,
+    safe: bool = False,
+) -> CompletionResult:
+    """``safe`` marks orchestrator-authored text that may be shown to the
+    user verbatim (``user_message``); raw HTTP/model errors never are."""
     return CompletionResult(
         success=False, substage=substage, steps=steps, usage=usage,
-        error=f"{substage} reached its attempt budget without a final answer.",
+        error=error, rejected=rejected,
+        rejection_reason=error if rejected else "",
+        user_message=error if safe else "",
     )
+
+
+def _gathered_note(
+    items: List[Dict[str, Any]], items_key: str, pages: int
+) -> str:
+    """How much paid work a mid-substage failure throws away (review on
+    #173: pages are intentionally not checkpointed — say so in the error
+    instead of losing up to ``_MAX_COMPLETION_PAGES`` LLM calls invisibly).
+    """
+    if not items:
+        return ""
+    return (
+        f" ({len(items)} {items_key} gathered over {pages} accepted page(s) "
+        "are not checkpointed — the whole substage must be re-run.)"
+    )
+
+
+def _completion_call(
+    host: str,
+    token: str,
+    endpoint_name: str,
+    messages: List[dict],
+    response_format: Optional[Dict[str, Any]],
+    trace_name: str,
+    usage: Dict[str, int],
+    steps: List[AgentStep],
+) -> Tuple[Optional[str], str, Optional[str]]:
+    """One paged-completion call: ``(content, finish_reason, request_error)``
+    — bookkeeping (usage accumulation, step record, HTTP failure) lives here
+    so the loop body stays a page-state machine."""
+    try:
+        resp = _call_completion_page(
+            host, token, endpoint_name, messages, response_format, trace_name
+        )
+    except requests.exceptions.RequestException as exc:
+        return None, "", str(exc)
+    accumulate_usage(usage, resp.get("usage", {}))
+    choice = resp.get("choices", [{}])[0]
+    content = extract_message_content(resp)
+    steps.append(AgentStep(step_type="output", content=content[:200]))
+    return content, str(choice.get("finish_reason", "?")), None
+
+
+def _continuation_error(
+    substage: str, *, dup_streak: int, page: int, max_pages: int
+) -> str:
+    """End-of-loop failure reason, or ``""`` to keep paging.
+
+    A ``has_more`` page contributing zero NEW items is tolerated —
+    consecutive duplicates despite the emitted-key list mean a stalled
+    model (review on #173: silently stopping would drop items the model
+    still claims to have)."""
+    if dup_streak >= _MAX_DUPLICATE_PAGES:
+        return (
+            f"{substage} stalled: {_MAX_DUPLICATE_PAGES} consecutive pages "
+            "contributed no new items while 'has_more' stayed true; reduce "
+            "the entity set or retry."
+        )
+    if page >= max_pages:
+        return (
+            f"{substage} did not finish within the {max_pages}-page "
+            "completion budget; reduce the entity set or retry."
+        )
+    return ""
+
+
+def _request_page(
+    messages: List[dict],
+    user_prompt: str,
+    substage: str,
+    items: List[Dict[str, Any]],
+    label_fn: Callable[[Dict[str, Any]], str],
+    *,
+    retry: bool = False,
+) -> None:
+    """Queue the next page request — a smaller-page retry after truncation
+    (``retry=True``) or the next-page continuation — listing the keys
+    emitted so far."""
+    build = (
+        prompts.build_truncated_page_retry_prompt
+        if retry
+        else prompts.build_continuation_user_prompt
+    )
+    keys = [label_fn(it) for it in items]
+    _set_page_request(messages, user_prompt, build(substage, keys))
+
+
+def _set_page_request(messages: List[dict], user_prompt: str, tail: str) -> None:
+    """Make the next request ``[system, user_prompt + tail]``.
+
+    Every page is a stateless single-turn request: the continuation /
+    smaller-page instruction (with the emitted-key list) REPLACES the
+    previous one instead of being appended. History therefore stays at one
+    key list — never raw page JSON, never one key list per page — and roles
+    stay strictly system/user (no consecutive user turns, which some
+    gateway-served models reject). Review on #173.
+    """
+    del messages[1:]
+    messages.append({"role": "user", "content": f"{user_prompt}\n\n{tail}"})
 
 
 @trace_agent(name="owl_generator.relations", stage="relations")
@@ -624,11 +1252,22 @@ def infer_relations(
         draft=draft,
         system_prompt=prompts.build_relations_system_prompt(),
         user_prompt=prompts.build_relations_user_prompt(draft, existing),
+        items_key="relations",
+        key_fn=lambda rel: (
+            str(rel.get("label") or "").casefold(),
+            str(rel.get("domain") or ""),
+            str(rel.get("range") or ""),
+        ),
+        label_fn=lambda rel: (
+            f"{rel.get('domain')} --{rel.get('label')}--> {rel.get('range')}"
+        ),
         parse_fn=lambda text: schemas.parse_relations_payload(text, existing),
         refs_fn=schemas.relations_referenced_ids,
         response_format=_completion_response_format(
             schemas.build_relations_response_format, draft
         ),
+        finalize_fn=lambda items: schemas.drop_inverse_relations(items, existing),
+        options=options,
         on_step=on_step,
     )
 
@@ -645,21 +1284,344 @@ def infer_attributes(
     draft_revision: Optional[int] = None,
     on_step: Optional[Callable[[str], None]] = None,
 ) -> CompletionResult:
-    """Stage 3b: infer datatype attributes (requires relations done)."""
-    return _run_completion(
+    """Stage 3b: infer datatype attributes (requires relations done).
+
+    **Source-grounded (issue #173 c).** Entities carrying platform-resolved
+    ``source_columns`` are mapped per entity in bounded column chunks
+    (:func:`_run_grounded_attributes`): the model maps each real column to an
+    attribute or explicitly skips it, and the platform checks full coverage —
+    a 450-column table never overflows one completion and no attribute is
+    invented from a description. Entities without source columns (locked
+    anchors, document-only/manual candidates) keep the paged description-
+    inferred path (issue #173 a), restricted to their own ids.
+    """
+    ordering_reason = _ordering_error(draft, SUBSTAGE_ATTRIBUTES)
+    if ordering_reason:
+        return CompletionResult(
+            success=False,
+            substage=SUBSTAGE_ATTRIBUTES,
+            error=ordering_reason,
+            rejected=True,
+            rejection_reason=ordering_reason,
+        )
+
+    closed = [
+        e
+        for e in (*draft.existing_anchors, *draft.candidate_entities)
+        if e.included
+    ]
+    grounded = [e for e in closed if e.source_columns]
+    ungrounded = [e for e in closed if not e.source_columns]
+
+    parts: List[CompletionResult] = []
+    if grounded:
+        grounded_result = _run_grounded_attributes(
+            host=host,
+            token=token,
+            endpoint_name=endpoint_name,
+            draft=draft,
+            entities=grounded,
+            options=options,
+            on_step=on_step,
+        )
+        if not grounded_result.success:
+            return grounded_result
+        parts.append(grounded_result)
+    if ungrounded:
+        ungrounded_ids = [e.id for e in ungrounded]
+        legacy = _run_completion(
+            substage=SUBSTAGE_ATTRIBUTES,
+            host=host,
+            token=token,
+            endpoint_name=endpoint_name,
+            draft=draft,
+            system_prompt=prompts.build_attributes_system_prompt(),
+            user_prompt=prompts.build_attributes_user_prompt(draft, ungrounded),
+            items_key="attributes",
+            key_fn=lambda attr: (
+                str(attr.get("label") or "").casefold(),
+                str(attr.get("domain") or ""),
+            ),
+            label_fn=lambda attr: f"{attr.get('domain')}.{attr.get('label')}",
+            parse_fn=schemas.parse_attributes_payload,
+            refs_fn=schemas.attributes_referenced_ids,
+            response_format=schemas.build_attributes_response_format(ungrounded_ids),
+            options=options,
+            on_step=on_step,
+        )
+        if not legacy.success:
+            return legacy
+        parts.append(legacy)
+
+    return _combine_attribute_results(draft, parts, grounded)
+
+
+def _combine_attribute_results(
+    draft: GenerateDraft,
+    parts: Sequence[CompletionResult],
+    grounded: Sequence[GenerateEntity],
+) -> CompletionResult:
+    """Merge grounded and description-inferred attribute pages.
+
+    Every attribute on a column-grounded entity must map one of its real
+    source columns. The per-chunk check already guarantees this for the
+    grounded path; this re-check also catches a stray description-inferred
+    attribute the legacy pass might emit for a grounded entity.
+    """
+    attributes: List[Dict[str, Any]] = []
+    seen: set = set()
+    steps: List[AgentStep] = []
+    usage = _new_usage()
+    coverage: Dict[str, Any] = {}
+    for part in parts:
+        for attr in part.result.get("attributes", []):
+            key = (
+                str(attr.get("label") or "").casefold(),
+                str(attr.get("domain") or ""),
+            )
+            if key not in seen:
+                seen.add(key)
+                attributes.append(attr)
+        steps.extend(part.steps)
+        accumulate_usage(usage, part.usage)
+        if part.result.get("coverage"):
+            coverage = part.result["coverage"]
+
+    try:
+        draft.validate_references(
+            schemas.attributes_referenced_ids({"attributes": attributes}),
+            context=SUBSTAGE_ATTRIBUTES,
+        )
+    except DraftValidationError as exc:
+        return _completion_failure(
+            SUBSTAGE_ATTRIBUTES, steps, usage, str(exc), rejected=True
+        )
+
+    grounded_names = {e.id: e.active_source_column_names() for e in grounded}
+    for attr in attributes:
+        domain = str(attr.get("domain") or "")
+        if domain in grounded_names:
+            source = str(attr.get("source_column") or "")
+            if source not in grounded_names[domain]:
+                return _completion_failure(
+                    SUBSTAGE_ATTRIBUTES, steps, usage,
+                    f"attributes: attribute {attr.get('label')!r} on grounded "
+                    f"entity {domain!r} does not map one of its source columns",
+                    rejected=True,
+                )
+
+    result: Dict[str, Any] = {"attributes": attributes}
+    if coverage:
+        result["coverage"] = coverage
+    return CompletionResult(
+        success=True,
         substage=SUBSTAGE_ATTRIBUTES,
-        host=host,
-        token=token,
-        endpoint_name=endpoint_name,
-        draft=draft,
-        system_prompt=prompts.build_attributes_system_prompt(),
-        user_prompt=prompts.build_attributes_user_prompt(draft),
-        parse_fn=schemas.parse_attributes_payload,
-        refs_fn=schemas.attributes_referenced_ids,
-        response_format=_completion_response_format(
-            schemas.build_attributes_response_format, draft
-        ),
-        on_step=on_step,
+        result=result,
+        steps=steps,
+        usage=usage,
+    )
+
+
+def _grounded_coverage_error(
+    chunk: Sequence[Dict[str, str]], page: Dict[str, Any]
+) -> str:
+    """Reject-only coverage check for one source-grounded attribute chunk.
+
+    Every column in the slice must be either an attribute's ``source_column``
+    or an explicitly skipped ``column`` — never both, never neither, and no
+    reference to a column outside the slice. This is the platform-owned
+    completeness guarantee that replaces trusting a model ``has_more`` flag
+    (issue #173 c). Returns a non-empty reason on violation, else ``""``.
+    """
+    chunk_names = {str(c.get("column") or "") for c in chunk}
+    attr_cols = {str(a.get("source_column") or "") for a in page["attributes"]}
+    skip_cols = {str(s.get("column") or "") for s in page["skipped_columns"]}
+    unknown = sorted((attr_cols | skip_cols) - chunk_names)
+    if unknown:
+        return (
+            "attributes: references column(s) outside the entity's source "
+            "slice: " + ", ".join(unknown)
+        )
+    both = sorted(attr_cols & skip_cols)
+    if both:
+        return (
+            "attributes: column(s) both mapped and skipped: " + ", ".join(both)
+        )
+    missing = sorted(chunk_names - attr_cols - skip_cols)
+    if missing:
+        shown = ", ".join(missing[:10]) + (" …" if len(missing) > 10 else "")
+        return (
+            f"attributes: {len(missing)} source column(s) were neither mapped "
+            f"to an attribute nor explicitly skipped: {shown}. Every source "
+            "column must be covered or skipped."
+        )
+    return ""
+
+
+def _fetch_grounded_attribute_page(
+    *,
+    host: str,
+    token: str,
+    endpoint_name: str,
+    messages: List[dict],
+    response_format: Dict[str, Any],
+    trace_name: str,
+    usage: Dict[str, int],
+    steps: List[AgentStep],
+    user_prompt: str,
+    accepted_labels: Sequence[str],
+    chunk: Sequence[Dict[str, str]],
+) -> Tuple[Optional[CompletionResult], Optional[Dict[str, Any]]]:
+    """One grounded-attribute chunk, with a single truncation retry.
+
+    Returns ``(failure, None)`` or ``(None, page)``.
+    """
+    trunc_retries = 0
+    while True:
+        content, finish_reason, req_err = _completion_call(
+            host, token, endpoint_name, messages, response_format,
+            trace_name, usage, steps,
+        )
+        if req_err is not None:
+            return _completion_failure(SUBSTAGE_ATTRIBUTES, steps, usage, req_err), None
+        if finish_reason == "length":
+            if trunc_retries < _MAX_PAGE_TRUNCATION_RETRIES:
+                trunc_retries += 1
+                messages[-1]["content"] = (
+                    user_prompt
+                    + "\n\n"
+                    + prompts.build_truncated_page_retry_prompt(
+                        SUBSTAGE_ATTRIBUTES, accepted_labels
+                    )
+                )
+                continue
+            return (
+                _completion_failure(
+                    SUBSTAGE_ATTRIBUTES, steps, usage,
+                    "attributes output was truncated and could not be "
+                    "completed; reduce the column chunk size or retry.",
+                    safe=True,
+                ),
+                None,
+            )
+        try:
+            page = schemas.parse_grounded_attributes_payload(content)
+        except schemas.SchemaValidationError as exc:
+            return (
+                _completion_failure(
+                    SUBSTAGE_ATTRIBUTES, steps, usage, str(exc), rejected=True
+                ),
+                None,
+            )
+        coverage_error = _grounded_coverage_error(chunk, page)
+        if coverage_error:
+            return (
+                _completion_failure(
+                    SUBSTAGE_ATTRIBUTES, steps, usage, coverage_error, rejected=True
+                ),
+                None,
+            )
+        return None, page
+
+
+def _run_grounded_attributes(
+    *,
+    host: str,
+    token: str,
+    endpoint_name: str,
+    draft: GenerateDraft,
+    entities: Sequence[GenerateEntity],
+    options: Optional[dict],
+    on_step: Optional[Callable[[str], None]],
+) -> CompletionResult:
+    """Map each grounded entity's source columns to attributes, in chunks.
+
+    One bounded LLM call per column chunk; the platform injects the entity id
+    as ``domain`` and enforces full column coverage per chunk. A truncated
+    chunk gets the same single smaller-page retry as paged completion, then
+    fails with a user-safe message. Reject-only throughout.
+    """
+    options = options or {}
+    try:
+        chunk_size = int(options.get("attribute_column_chunk_size") or 0)
+    except (TypeError, ValueError):
+        chunk_size = 0
+    if chunk_size <= 0:
+        chunk_size = _ATTRIBUTE_COLUMN_CHUNK
+
+    system_prompt = prompts.build_grounded_attributes_system_prompt()
+    response_format = schemas.build_grounded_attributes_response_format()
+    usage = _new_usage()
+    steps: List[AgentStep] = []
+    attributes: List[Dict[str, Any]] = []
+    seen: set = set()
+    total = covered = skipped = 0
+    trace_name = "owl_generator.attributes"
+
+    _notify(on_step, "Inferring attributes from source columns…")
+    for entity in entities:
+        # Review-step exclusions (issue #173 c) are dropped before any LLM
+        # call and count as explicitly skipped; only active columns are sent.
+        columns = entity.active_source_columns()
+        excluded_count = len(entity.source_columns) - len(columns)
+        total += excluded_count
+        skipped += excluded_count
+        accepted_labels: List[str] = []
+        n_chunks = -(-len(columns) // chunk_size)
+        for chunk_index, start in enumerate(range(0, len(columns), chunk_size), start=1):
+            chunk = columns[start : start + chunk_size]
+            user_prompt = prompts.build_grounded_attributes_user_prompt(
+                entity, chunk, accepted_labels
+            )
+            messages: List[dict] = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ]
+            _notify(
+                on_step,
+                f"Inferring attributes… {entity.canonical_label} "
+                f"(chunk {chunk_index}/{n_chunks})",
+            )
+            failure, page = _fetch_grounded_attribute_page(
+                host=host,
+                token=token,
+                endpoint_name=endpoint_name,
+                messages=messages,
+                response_format=response_format,
+                trace_name=trace_name,
+                usage=usage,
+                steps=steps,
+                user_prompt=user_prompt,
+                accepted_labels=accepted_labels,
+                chunk=chunk,
+            )
+            if failure is not None:
+                return failure
+            for attr in page["attributes"]:
+                attr = {**attr, "domain": entity.id}
+                key = (str(attr.get("label") or "").casefold(), entity.id)
+                if key not in seen:
+                    seen.add(key)
+                    attributes.append(attr)
+                    accepted_labels.append(str(attr.get("label") or ""))
+            total += len(chunk)
+            covered += len({a["source_column"] for a in page["attributes"]})
+            skipped += len({s["column"] for s in page["skipped_columns"]})
+
+    return CompletionResult(
+        success=True,
+        substage=SUBSTAGE_ATTRIBUTES,
+        result={
+            "attributes": attributes,
+            "coverage": {
+                "grounded_entities": len(entities),
+                "source_columns_total": total,
+                "covered": covered,
+                "skipped": skipped,
+            },
+        },
+        steps=steps,
+        usage=usage,
     )
 
 
@@ -684,6 +1646,15 @@ def infer_axioms(
         draft=draft,
         system_prompt=prompts.build_axioms_system_prompt(),
         user_prompt=prompts.build_axioms_user_prompt(draft),
+        items_key="axioms",
+        key_fn=lambda ax: (
+            str(ax.get("kind") or ""),
+            str(ax.get("subject") or ""),
+            str(ax.get("object") or ""),
+        ),
+        label_fn=lambda ax: (
+            f"{ax.get('subject')} --{ax.get('kind')}--> {ax.get('object')}"
+        ),
         parse_fn=lambda text: schemas.parse_axioms_payload(
             text, existing_parents=draft.existing_parents()
         ),
@@ -691,5 +1662,9 @@ def infer_axioms(
         response_format=_completion_response_format(
             schemas.build_axioms_response_format, draft
         ),
+        finalize_fn=lambda items: schemas.drop_multi_parent_subclass_axioms(
+            items, draft.existing_parents()
+        ),
+        options=options,
         on_step=on_step,
     )

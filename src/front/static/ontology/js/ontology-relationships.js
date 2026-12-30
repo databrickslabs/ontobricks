@@ -7,7 +7,26 @@
 // =====================================================
 
 /**
- * Update properties list
+ * Resolve the context name for a relationship (local context or virtual source context).
+ */
+function getRelationshipContextName(prop, classMap) {
+    const localContext = (typeof getSemanticLocalContextName === 'function')
+        ? getSemanticLocalContextName()
+        : ((OntologyState.config && (OntologyState.config.domainName || OntologyState.config.name)) || 'Current Context');
+    if (prop && prop.importedFrom && prop.importedFrom.domain) {
+        return prop.importedFrom.domain;
+    }
+    if (prop && prop.domain && classMap && classMap.has(prop.domain)) {
+        const cls = classMap.get(prop.domain);
+        if (cls && cls.importedFrom && cls.importedFrom.domain) {
+            return cls.importedFrom.domain;
+        }
+    }
+    return localContext;
+}
+
+/**
+ * Update properties list grouped by context (1st level)
  * Only shows ObjectProperties (relationships), not DatatypeProperties (attributes)
  */
 function updatePropertiesList() {
@@ -45,63 +64,120 @@ function updatePropertiesList() {
     const canEdit = (window.OB && typeof window.OB.canEditOntology === 'function')
         ? window.OB.canEditOntology()
         : window.isActiveVersion !== false;
-    
-    let html = '<ul class="relationship-list">';
-    
-    properties.forEach((prop) => {
-        // Find the original index in allProperties for actions
-        const idx = allProperties.findIndex(p => p.name === prop.name);
-        let directionBadge = '';
-        if (prop.domain && prop.range) {
-            const dir = prop.direction || 'forward';
-            if (dir === 'reverse') {
-                directionBadge = `<span class="badge bg-secondary badge-sm ms-2" title="Reverse direction">←</span>`;
-            } else {
-                directionBadge = `<span class="badge bg-secondary badge-sm ms-2" title="Forward direction">→</span>`;
+
+    const localContext = (typeof getSemanticLocalContextName === 'function')
+        ? getSemanticLocalContextName()
+        : ((OntologyState.config && (OntologyState.config.domainName || OntologyState.config.name)) || 'Current Context');
+    const classMap = new Map();
+    (OntologyState.config.classes || []).forEach(c => {
+        if (c && c.name) classMap.set(c.name, c);
+    });
+
+    const groups = new Map();
+    properties.forEach(prop => {
+        const ctx = getRelationshipContextName(prop, classMap);
+        if (!groups.has(ctx)) groups.set(ctx, []);
+        groups.get(ctx).push(prop);
+    });
+
+    const sortedContexts = Array.from(groups.keys()).sort((a, b) => {
+        if (a === localContext && b !== localContext) return -1;
+        if (b === localContext && a !== localContext) return 1;
+        return a.localeCompare(b);
+    });
+
+    const esc = (typeof escapeHtml === 'function')
+        ? escapeHtml
+        : (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    let html = '<ul class="relationship-list root-level">';
+
+    sortedContexts.forEach(ctx => {
+        const ctxProps = groups.get(ctx).slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        const isExternal = ctx !== localContext;
+        const ctxIcon = isExternal
+            ? '<i class="bi bi-box-arrow-up-right text-success me-1"></i>'
+            : '<i class="bi bi-folder2-open text-primary me-1"></i>';
+
+        let itemsHtml = '<ul class="relationship-list">';
+        ctxProps.forEach((prop) => {
+            // Find the original index in allProperties for actions
+            const idx = allProperties.findIndex(p => p.name === prop.name);
+            let directionBadge = '';
+            if (prop.domain && prop.range) {
+                const dir = prop.direction || 'forward';
+                if (dir === 'reverse') {
+                    directionBadge = `<span class="badge bg-secondary badge-sm ms-2" title="Reverse direction">←</span>`;
+                } else {
+                    directionBadge = `<span class="badge bg-secondary badge-sm ms-2" title="Forward direction">→</span>`;
+                }
             }
-        }
-        
-        let connectionDisplay = '';
-        if (prop.domain && prop.range) {
-            const dir = prop.direction || 'forward';
-            if (dir === 'reverse') {
-                connectionDisplay = `<small class="text-muted ms-2">(${prop.range} → ${prop.domain})</small>`;
-            } else {
-                connectionDisplay = `<small class="text-muted ms-2">(${prop.domain} → ${prop.range})</small>`;
+            
+            let connectionDisplay = '';
+            if (prop.domain && prop.range) {
+                const dir = prop.direction || 'forward';
+                if (dir === 'reverse') {
+                    connectionDisplay = `<small class="text-muted ms-2">(${prop.range} → ${prop.domain})</small>`;
+                } else {
+                    connectionDisplay = `<small class="text-muted ms-2">(${prop.domain} → ${prop.range})</small>`;
+                }
             }
-        }
-        
-        const toggleBtn = canEdit ? 
-            `<button type="button" class="btn btn-sm btn-link text-secondary p-0 ms-2 tree-action-btn" 
-                     onclick="event.stopPropagation(); togglePropertyDirection(${idx})" title="Toggle Direction">
-                <i class="bi bi-arrow-left-right"></i>
-            </button>` : '';
-        
-        const deleteBtn = canEdit ? 
-            `<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1 tree-action-btn" 
-                     onclick="event.stopPropagation(); removePropertyByName('${prop.name}')" title="Delete ${prop.name}">
-                <i class="bi bi-trash"></i>
-            </button>` : '';
-        
+            
+            const toggleBtn = canEdit ? 
+                `<button type="button" class="btn btn-sm btn-link text-secondary p-0 ms-2 tree-action-btn" 
+                         onclick="event.stopPropagation(); togglePropertyDirection(${idx})" title="Toggle Direction">
+                    <i class="bi bi-arrow-left-right"></i>
+                </button>` : '';
+            
+            const deleteBtn = canEdit ? 
+                `<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1 tree-action-btn" 
+                         onclick="event.stopPropagation(); removePropertyByName('${prop.name}')" title="Delete ${prop.name}">
+                    <i class="bi bi-trash"></i>
+                </button>` : '';
+            
+            itemsHtml += `
+                <li class="tree-node" data-property-name="${prop.name}">
+                    <div class="tree-node-content">
+                        <span class="tree-spacer"></span>
+                        <span class="tree-node-label" onclick="editPropertyByName('${prop.name}')" title="Click to edit">
+                            <i class="bi bi-arrow-left-right text-primary"></i>
+                            <strong>${prop.name}</strong>
+                            ${directionBadge}
+                            ${connectionDisplay}
+                        </span>
+                        ${toggleBtn}
+                        ${deleteBtn}
+                    </div>
+                </li>
+            `;
+        });
+        itemsHtml += '</ul>';
+
         html += `
-            <li class="tree-node" data-property-name="${prop.name}">
+            <li class="tree-node has-children semantic-context-group" data-context-name="${esc(ctx)}">
                 <div class="tree-node-content">
-                    <span class="tree-spacer"></span>
-                    <span class="tree-node-label" onclick="editPropertyByName('${prop.name}')" title="Click to edit">
-                        <i class="bi bi-arrow-left-right text-primary"></i>
-                        <strong>${prop.name}</strong>
-                        ${directionBadge}
-                        ${connectionDisplay}
+                    <button type="button" class="tree-toggle" data-expanded="true" title="Expand/Collapse">
+                        <i class="bi bi-dash-square"></i>
+                    </button>
+                    <span class="tree-node-label fw-semibold" onclick="toggleTreeNode(this.previousElementSibling)">
+                        ${ctxIcon}${esc(ctx)}
+                        <span class="badge bg-secondary badge-sm ms-1">${ctxProps.length}</span>
                     </span>
-                    ${toggleBtn}
-                    ${deleteBtn}
                 </div>
+                <div class="tree-children">${itemsHtml}</div>
             </li>
         `;
     });
     
     html += '</ul>';
     list.innerHTML = html;
+
+    list.querySelectorAll('.tree-toggle').forEach(btn => {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            if (typeof toggleTreeNode === 'function') toggleTreeNode(this);
+        });
+    });
 }
 
 /**

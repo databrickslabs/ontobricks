@@ -9,23 +9,38 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
+from back.core.errors import ValidationError
 from back.core.logging import get_logger
 from back.objects.digitaltwin.models import DomainSnapshot
 
 logger = get_logger(__name__)
 
 
+def _reasoning_service(domain: Any, store: Any, settings: Any):
+    """ReasoningService over *domain*, whose rules also read its virtual entities' attributes."""
+    from back.core.reasoning import ReasoningService
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+    rule_ontology = VirtualEntityService.rule_ontology(domain, settings)
+    return ReasoningService(domain, store, rule_ontology=rule_ontology)
+
+
+def _error_text(exc: Exception) -> str:
+    """Task failure text: the error message plus its detail, when any."""
+    detail = getattr(exc, "detail", None)
+    return f"{exc}: {detail}" if detail and str(detail) not in str(exc) else str(exc)
+
+
+def _analytics():
+    from back.objects.digitaltwin.TwinAnalytics import TwinAnalytics
+
+    return TwinAnalytics
+
+
 def _dt():
     from back.objects.digitaltwin.DigitalTwin import DigitalTwin
 
     return DigitalTwin
-
-
-def _utc_now_naive_iso() -> str:
-    """Naive UTC ISO timestamp (same shape as the former ``datetime.utcnow()``)."""
-    import datetime as dt
-
-    return dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat()
 
 
 class TwinBackgroundTasks:
@@ -54,56 +69,6 @@ class TwinBackgroundTasks:
                 f"{failed} failed, {warnings} warnings"
             ),
         )
-
-    @staticmethod
-    def run_build_task(
-        tm,
-        task_id: str,
-        domain,
-        settings,
-        domain_snap: DomainSnapshot,
-        host: str,
-        token: str,
-        warehouse_id: str,
-        view_table: str,
-        graph_name: str,
-        r2rml_content: str,
-        base_uri: str,
-        mapping_config,
-        ontology_config,
-        delta_cfg: dict,
-        *,
-        build_kind: str = "session",
-    ) -> None:
-        """Execute Knowledge Graph build/sync in a worker thread.
-
-        ``build_kind``:
-          * ``"session"`` — UI/internal build (diagnostics, progress callbacks,
-            session cache, volume archive, phase timings).
-          * ``"api"`` — external REST build (matches legacy ``digitaltwin.dt_build``).
-
-        Implementation lives in :class:`_BuildPipeline`.
-        """
-        from back.objects.digitaltwin.build._build_pipeline import _BuildPipeline
-
-        _BuildPipeline(
-            tm,
-            task_id,
-            domain,
-            settings,
-            domain_snap,
-            host,
-            token,
-            warehouse_id,
-            view_table,
-            graph_name,
-            r2rml_content,
-            base_uri,
-            mapping_config,
-            ontology_config,
-            delta_cfg,
-            build_kind=build_kind,
-        ).run()
 
     @staticmethod
     def run_adjacency_refresh_task(
@@ -183,6 +148,39 @@ class TwinBackgroundTasks:
             tm.fail_task(task_id, f"Adjacency refresh failed: {exc}")
 
     @staticmethod
+    def run_purge_overrides_task(
+        tm, task_id: str, settings, domain_snap: DomainSnapshot
+    ) -> None:
+        """Delete the derived overrides of the graph; mapped and user triples stay."""
+        from back.core.graphdb import get_graphdb
+        from back.core.helpers import effective_graph_name
+
+        try:
+            tm.start_task(task_id, "Starting overrides purge...")
+            tm.update_progress(task_id, 20, "Opening graph backend")
+            # The read warehouse may be Lakehouse/RT, which rejects DML and DDL.
+            store = get_graphdb(domain_snap, settings, for_write=True)
+            if not store:
+                tm.fail_task(task_id, "Purge failed: graph backend is not configured.")
+                return
+            graph_name = effective_graph_name(domain_snap)
+            tm.update_progress(task_id, 50, f"Purging derived overrides of {graph_name}")
+            purged = store.purge_materialized_triples(graph_name)
+            tm.complete_task(
+                task_id,
+                result={"graph_name": graph_name, "purged_count": purged},
+                message=f"Purged {purged} derived overrides",
+            )
+        except NotImplementedError as exc:
+            tm.fail_task(
+                task_id,
+                f"The active graph backend cannot safely purge overrides: {exc}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Overrides purge task failed: %s", exc)
+            tm.fail_task(task_id, f"Purge failed: {_error_text(exc)}")
+
+    @staticmethod
     def run_data_quality_task(
         tm,
         task_id: str,
@@ -192,15 +190,13 @@ class TwinBackgroundTasks:
         triplestore_table: str,
         total: int,
         *,
-        swrl_rules=None,
+        if_then_rules=None,
         ontology_dict=None,
-        decision_tables=None,
-        aggregate_rules=None,
         violation_limit=None,
         failure_message: str = "Data quality checks failed",
         use_exception_message_on_failure: bool = False,
     ) -> None:
-        """Run SHACL / SWRL / DT / aggregate checks inside a worker thread.
+        """Run SHACL / IF-THEN checks inside a worker thread.
 
         Every check is compiled to SQL and executed against the triple-store
         VIEW on the SQL warehouse, or against a run-scoped snapshot of it.
@@ -240,10 +236,8 @@ class TwinBackgroundTasks:
                     store,
                     t0,
                     total,
-                    swrl_rules=swrl_rules,
+                    if_then_rules=if_then_rules,
                     ontology=ontology_dict,
-                    decision_tables=decision_tables,
-                    aggregate_rules=aggregate_rules,
                     violation_limit=violation_limit,
                     parallel=snap.parallel,
                 )
@@ -438,98 +432,141 @@ class TwinBackgroundTasks:
             tm.fail_task(task_id, str(exc))
 
     @staticmethod
-    def _append_inferred_to_graph(
-        tm,
-        task_id: str,
-        label: str,
-        settings,
-        domain_snap: DomainSnapshot,
-        result,
-        result_dict: Dict[str, Any],
-        delta_table: str,
-    ) -> bool:
-        """Append inferred triples to the graph store.
+    def _delta_target(
+        options: Dict[str, Any], domain_snap, settings, result_dict: Dict[str, Any]
+    ) -> str:
+        """The usable "write to Delta" table, or ``""`` when there is none.
 
-        When *delta_table* (the "write to Delta" target, ``""`` if none) is the
-        graph store's own inferred table, the append is a replace-write that also
-        stands in for the Delta write; returns ``True`` in that case so the
-        caller skips the separate Delta materialise.
+        Delta writing off, or not a ``catalog.schema.table`` name, means no target. Writing to Delta
+        clears the target first, so one of the domain's own tables is refused:
+        the run still completes and reports ``materialize_error``.
         """
-        from back.core.graphdb import get_graphdb
-        from back.core.reasoning import ReasoningService
-        from back.core.reasoning.results.ReasoningResult import ReasoningResult as _RR
-
-        tm.update_progress(task_id, 92, "Appending inferred triples to graph...")
-        try:
-            graph_store = get_graphdb(domain_snap, settings, for_write=True)
-            if graph_store is None:
-                logger.warning(
-                    "%s %s: cannot append to graph — store unavailable", label, task_id
-                )
-                result_dict["append_graph_error"] = "Graph store not available"
-                return False
-            graph_svc = ReasoningService(domain_snap, graph_store)
-            shares_table = bool(
-                delta_table and graph_svc.shares_inferred_table(delta_table) is True
-            )
-            append_count = graph_svc.materialize_inferred(
-                _RR(inferred_triples=result.inferred_triples), replace=shares_table
-            )
-            result_dict["append_graph_count"] = append_count
-            if shares_table:
-                result_dict["materialize_count"] = append_count
-                result_dict["materialize_table"] = delta_table
-            logger.info(
-                "%s %s: appended %d triples to graph", label, task_id, append_count
-            )
-            return shares_table
-        except Exception as ag_err:
-            logger.exception(
-                "%s %s: append to graph failed: %s", label, task_id, ag_err
-            )
-            result_dict["append_graph_error"] = str(ag_err)
-            return False
-
-    @staticmethod
-    def _materialize_inferred_to_delta(
-        tm,
-        task_id: str,
-        label: str,
-        settings,
-        domain_snap: DomainSnapshot,
-        result,
-        result_dict: Dict[str, Any],
-        mat_table: str,
-    ) -> None:
-        """Replace the Delta table *mat_table* with the inferred triples."""
-        from back.core.helpers import get_databricks_client
-        from back.core.reasoning import ReasoningService
         from back.objects.digitaltwin.build.TwinInferredMaterialize import (
             TwinInferredMaterialize,
         )
 
-        tm.update_progress(task_id, 95, f"Materialising to {mat_table}...")
-        triples = TwinInferredMaterialize.from_inferred(result.inferred_triples)
-        if not triples:
-            return
+        table = (options.get("materialize_table") or "").strip()
+        if not options.get("materialize") or len(table.split(".")) != 3:
+            return ""
         try:
-            client = get_databricks_client(domain_snap, settings)
-            if client is None:
-                logger.warning(
-                    "%s %s: cannot materialise — no credentials", label, task_id
-                )
-                return
-            count = ReasoningService.materialize_to_delta(client, mat_table, triples)
-            result_dict["materialize_count"] = count
-            result_dict["materialize_table"] = mat_table
-            logger.info(
-                "%s %s: materialised %d triples to %s", label, task_id, count, mat_table
+            TwinInferredMaterialize.check_delta_target(domain_snap, settings, table)
+        except ValidationError as exc:
+            logger.warning("Delta target refused: %s", exc)
+            result_dict["materialize_error"] = str(exc)
+            return ""
+        return table
+
+    @staticmethod
+    def run_community_task(
+        tm,
+        task_id: str,
+        domain,
+        settings,
+        graph_name: str,
+        *,
+        class_filter: Optional[List[str]] = None,
+        predicate_filter: Optional[List[str]] = None,
+    ) -> None:
+        """Run community detection on the Databricks job in a worker thread.
+
+        The partition stays in the job's output tables; the client reads it
+        through ``/dtwin/clusters/latest`` once the task completes.
+        """
+        import time as _time
+
+        from back.objects.digitaltwin.DetectRunHistory import DetectRunHistory
+
+        class_filter_list = list(class_filter or [])
+        t0 = _time.time()
+        try:
+            tm.start_task(task_id, "Detecting communities...")
+            tm.update_progress(task_id, 20, "Starting the Databricks community detection job")
+            stats = _analytics()(domain).detect_clusters(
+                graph_name,
+                class_filter=class_filter,
+                predicate_filter=predicate_filter,
+                settings=settings,
+                on_progress=lambda pct, msg: tm.update_progress(task_id, pct, msg),
             )
-        except Exception as mat_err:
-            logger.exception(
-                "%s %s: materialisation failed: %s", label, task_id, mat_err
+            clusters = int(stats.get("cluster_count", 0) or 0)
+            nodes = int(stats.get("node_count", 0) or 0)
+            elapsed_ms = stats.get("elapsed_ms")
+            DetectRunHistory.record_community(
+                domain, settings, task_id=task_id, class_filter=class_filter_list,
+                started=t0, stats=stats,
             )
-            result_dict["materialize_error"] = str(mat_err)
+            tm.complete_task(
+                task_id,
+                result={
+                    "cluster_count": clusters,
+                    "node_count": nodes,
+                    "converged": bool(stats.get("converged", True)),
+                    "run_page_url": stats.get("run_page_url", ""),
+                    "elapsed_ms": elapsed_ms,
+                },
+                message=(
+                    f"{clusters:,} communities over {nodes:,} nodes "
+                    f"(computed on Databricks"
+                    + (f" in {int(elapsed_ms)} ms" if elapsed_ms is not None else "")
+                    + ")"
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Community detection task failed: %s", exc)
+            DetectRunHistory.record_community(
+                domain, settings, task_id=task_id, class_filter=class_filter_list,
+                started=t0, error=_error_text(exc),
+            )
+            tm.fail_task(task_id, _error_text(exc))
+
+    @staticmethod
+    def run_community_materialize_task(
+        tm,
+        task_id: str,
+        domain,
+        settings,
+        store,
+        graph_name: str,
+    ) -> None:
+        """Write the last detection run into the graph in a worker thread."""
+        try:
+            tm.start_task(task_id, "Materializing communities...")
+            tm.update_progress(task_id, 10, "Clearing the previous partition")
+            result = _analytics()(domain).materialize_clusters(
+                store,
+                graph_name,
+                settings=settings,
+                on_progress=lambda pct, msg: tm.update_progress(task_id, pct, msg),
+            )
+            tm.complete_task(
+                task_id,
+                result=result,
+                message=(
+                    f"Materialized {result.get('cluster_count', 0):,} clusters "
+                    f"({result.get('inserted', 0):,} triples)"
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Community materialization task failed: %s", exc)
+            tm.fail_task(task_id, _error_text(exc))
+
+    @staticmethod
+    def _inference_message(
+        result: Any, result_dict: Dict[str, Any], removed_count: int, is_api: bool
+    ) -> str:
+        """Task completion message: counts, then the write-backs that ran."""
+        msg = f"Inference complete: {len(result.inferred_triples)} inferred"
+        if removed_count:
+            msg += f", {removed_count} to hide"
+        if is_api:
+            msg += f", {len(result.violations)} violations"
+        for extra_key, extra_label in (
+            ("append_graph_count", "appended to graph"),
+            ("materialize_count", "written to Delta"),
+        ):
+            if extra_key in result_dict:
+                msg += f", {result_dict[extra_key]} {extra_label}"
+        return msg
 
     @staticmethod
     def run_inference_task(
@@ -542,6 +579,9 @@ class TwinBackgroundTasks:
         build_kind: str = "session",
     ) -> None:
         """Run ReasoningService phases; ``options`` drive append/materialize."""
+        import datetime as _dt_mod
+
+        from back.core.helpers import get_databricks_client, is_uri
         from back.core.reasoning import ReasoningService
         from back.core.graphdb import get_graphdb
 
@@ -570,36 +610,35 @@ class TwinBackgroundTasks:
                 type(store).__name__ if store else "None",
             )
 
-            svc = ReasoningService(domain_snap, store)
+            svc = _reasoning_service(domain_snap, store, settings)
             tm.update_progress(task_id, 30, "Running inference phases")
 
             logger.info(
-                "%s task %s: running phases (tbox=%s, swrl=%s, graph=%s, "
-                "constraints=%s, decision_tables=%s, sparql_rules=%s, "
-                "aggregate_rules=%s)",
+                "%s task %s: running phases (tbox=%s, if_then=%s, graph=%s, "
+                "constraints=%s, sparql_rules=%s)",
                 label,
                 task_id,
                 options.get("tbox"),
-                options.get("swrl"),
+                options.get("if_then"),
                 options.get("graph"),
                 options.get("constraints"),
-                options.get("decision_tables"),
                 options.get("sparql_rules"),
-                options.get("aggregate_rules"),
             )
 
-            def _swrl_progress(idx: int, total: int, rule_name: str) -> None:
+            def _if_then_progress(idx: int, total: int, rule_name: str) -> None:
                 pct = 30 + int((idx / max(total, 1)) * 50)
                 tm.update_progress(
-                    task_id, pct, f"SWRL {idx + 1}/{total}: {rule_name}"
+                    task_id, pct, f"IF-THEN {idx + 1}/{total}: {rule_name}"
                 )
 
-            result = svc.run_full_reasoning(options, progress_callback=_swrl_progress)
+            result = svc.run_full_reasoning(options, progress_callback=_if_then_progress)
+            removed_count = result.stats.get("total_removed", 0)
             logger.info(
-                "%s task %s: phases done — %d inferred, %d violations",
+                "%s task %s: phases done — %d inferred, %d to hide, %d violations",
                 label,
                 task_id,
                 len(result.inferred_triples),
+                removed_count,
                 len(result.violations),
             )
 
@@ -608,48 +647,88 @@ class TwinBackgroundTasks:
             result_dict = result.to_dict()
             if not is_api:
                 result_dict.pop("violations", None)
-            result_dict["last_run"] = _utc_now_naive_iso()
+            result_dict["last_run"] = _dt_mod.datetime.utcnow().isoformat()
             result_dict["inferred_count"] = len(result.inferred_triples)
             if is_api:
                 result_dict["violations_count"] = len(result.violations)
 
-            mat_table = (options.get("materialize_table") or "").strip()
-            materialize_delta = bool(
-                options.get("materialize")
-                and mat_table
-                and len(mat_table.split(".")) == 3
-            )
-            # On a Lakehouse backend the graph store's inferred table IS the
-            # Delta target: one replace-write through the graph path replaces
-            # the append + DELETE/INSERT pair (which wiped other companion rows).
-            collapsed_delta = False
-            if options.get("append_graph") and result.inferred_triples:
-                collapsed_delta = TwinBackgroundTasks._append_inferred_to_graph(
-                    tm,
-                    task_id,
-                    label,
-                    settings,
-                    domain_snap,
-                    result,
-                    result_dict,
-                    mat_table if materialize_delta else "",
-                )
-            if materialize_delta and not collapsed_delta:
-                TwinBackgroundTasks._materialize_inferred_to_delta(
-                    tm, task_id, label, settings, domain_snap, result,
-                    result_dict, mat_table,
-                )
-
-            msg = f"Inference complete: {len(result.inferred_triples)} inferred"
-            if is_api:
-                msg += f", {len(result.violations)} violations"
-            for extra_key, extra_label in (
-                ("append_graph_count", "appended to graph"),
-                ("materialize_count", "written to Delta"),
+            if options.get("append_graph") and (
+                result.inferred_triples or result.removed_triples
             ):
-                if extra_key in result_dict:
-                    msg += f", {result_dict[extra_key]} {extra_label}"
+                tm.update_progress(
+                    task_id, 92, "Appending inferred triples to graph..."
+                )
+                try:
+                    graph_store = get_graphdb(domain_snap, settings, for_write=True)
+                    if graph_store is None:
+                        logger.warning(
+                            "%s %s: cannot append to graph — store unavailable",
+                            label,
+                            task_id,
+                        )
+                        result_dict["append_graph_error"] = "Graph store not available"
+                    else:
+                        append_count = ReasoningService(
+                            domain_snap, graph_store
+                        ).materialize_inferred(result)
+                        result_dict["append_graph_count"] = append_count
+                        logger.info(
+                            "%s %s: appended %d triples to graph",
+                            label,
+                            task_id,
+                            append_count,
+                        )
+                except Exception as ag_err:
+                    logger.exception(
+                        "%s %s: append to graph failed: %s", label, task_id, ag_err
+                    )
+                    result_dict["append_graph_error"] = str(ag_err)
 
+            mat_table = TwinBackgroundTasks._delta_target(
+                options, domain_snap, settings, result_dict
+            )
+            if options.get("materialize") and mat_table:
+                tm.update_progress(task_id, 95, f"Materialising to {mat_table}...")
+
+                triples = [
+                    {"subject": t.subject, "predicate": t.predicate, "object": t.object}
+                    for t in result.inferred_triples
+                    if is_uri(t.subject) and is_uri(t.predicate) and is_uri(t.object)
+                ]
+                if triples:
+                    try:
+                        client = get_databricks_client(domain_snap, settings)
+                        if client is None:
+                            logger.warning(
+                                "%s %s: cannot materialise — no credentials",
+                                label,
+                                task_id,
+                            )
+                        else:
+                            count = ReasoningService.materialize_to_delta(
+                                client, mat_table, triples
+                            )
+                            result_dict["materialize_count"] = count
+                            result_dict["materialize_table"] = mat_table
+                            logger.info(
+                                "%s %s: materialised %d triples to %s",
+                                label,
+                                task_id,
+                                count,
+                                mat_table,
+                            )
+                    except Exception as mat_err:
+                        logger.exception(
+                            "%s %s: materialisation failed: %s",
+                            label,
+                            task_id,
+                            mat_err,
+                        )
+                        result_dict["materialize_error"] = str(mat_err)
+
+            msg = TwinBackgroundTasks._inference_message(
+                result, result_dict, removed_count, is_api
+            )
             tm.complete_task(task_id, result=result_dict, message=msg)
             logger.info("%s task %s: completed", label, task_id)
         except Exception as e:

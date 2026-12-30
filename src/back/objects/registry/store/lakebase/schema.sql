@@ -82,6 +82,14 @@ CREATE TABLE IF NOT EXISTS domain_versions (
                     CHECK (status IN ('DRAFT', 'IN-REVIEW', 'PUBLISHED')),
     last_update     text NOT NULL DEFAULT '',
     last_build      text NOT NULL DEFAULT '',
+    -- Operational serving state (independent of the governance ``status``):
+    -- only written by targeted updates from the Serve pipeline.
+    serve_backend   text NOT NULL DEFAULT '',
+    serve_status    text NOT NULL DEFAULT 'not_served'
+                    CHECK (serve_status IN
+                           ('not_served', 'serving', 'online', 'failed')),
+    last_served     text NOT NULL DEFAULT '',
+    serve_error     text NOT NULL DEFAULT '',
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
     UNIQUE (domain_id, version)
@@ -207,6 +215,106 @@ CREATE INDEX IF NOT EXISTS idx_build_runs_domain_version
     ON build_runs(domain_id, version, started_at DESC);
 
 -- ----------------------------------------------------------------
+-- Simulations — named what-if sandboxes per (domain_id, version).
+-- ``spec`` holds scope / patches / phases; ``diff`` the capped
+-- added/removed triples of the last run. The sandbox triples live in
+-- the graph schema (``<graph>__sim_<id>``), never here.
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS simulations (
+    domain_id           uuid NOT NULL
+                        REFERENCES domains(id) ON DELETE CASCADE,
+    version             text NOT NULL,
+    id                  text NOT NULL,
+    label               text NOT NULL DEFAULT '',
+    status              text NOT NULL DEFAULT 'draft',  -- draft|running|ready|failed
+    spec                jsonb NOT NULL DEFAULT '{}'::jsonb,
+    diff_summary        jsonb NOT NULL DEFAULT '{}'::jsonb,
+    diff                jsonb NOT NULL DEFAULT '{}'::jsonb,
+    owner               text NOT NULL DEFAULT '',
+    task_id             text NOT NULL DEFAULT '',
+    error               text NOT NULL DEFAULT '',
+    created_at          timestamptz NOT NULL DEFAULT now(),
+    updated_at          timestamptz NOT NULL DEFAULT now(),
+    last_run_at         timestamptz,
+    PRIMARY KEY (domain_id, version, id)
+);
+
+CREATE TABLE IF NOT EXISTS simulation_runs (
+    id                  bigserial PRIMARY KEY,
+    domain_id           uuid NOT NULL
+                        REFERENCES domains(id) ON DELETE CASCADE,
+    version             text NOT NULL,
+    simulation_id       text NOT NULL,
+    status              text NOT NULL,                    -- success|error
+    message             text NOT NULL DEFAULT '',
+    error               text NOT NULL DEFAULT '',
+    task_id             text NOT NULL DEFAULT '',
+    started_at          timestamptz NOT NULL DEFAULT now(),
+    finished_at         timestamptz,
+    duration_s          double precision NOT NULL DEFAULT 0,
+    stats               jsonb NOT NULL DEFAULT '{}'::jsonb,
+    owner               text NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_simulation_runs_domain_version
+    ON simulation_runs(domain_id, version, started_at DESC);
+
+-- ----------------------------------------------------------------
+-- Ontology Evolve runs — one mutable row per run (intent, coverage,
+-- proposal, candidate content, evaluation) guarded by ``revision`` for
+-- compare-and-swap updates, plus an append-only per-question result log.
+-- Candidates live here, not in domain_versions, until a builder accepts
+-- one; an accepted run records the DRAFT version it created.
+-- Keep in sync with EvolutionRuns.evolution_ddl and lakebase-perms.sh
+-- Step 2b; test_ddl_is_identical_in_all_three_places fails on drift.
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS evolution_runs (
+    domain_id        uuid NOT NULL
+                     REFERENCES domains(id) ON DELETE CASCADE,
+    id               text NOT NULL,
+    parent_version   text NOT NULL,
+    status           text NOT NULL DEFAULT 'CREATED',
+    stage            text NOT NULL DEFAULT '',
+    revision         integer NOT NULL DEFAULT 1,
+    idempotency_key  text NOT NULL,
+    owner            text NOT NULL DEFAULT '',
+    task_id          text NOT NULL DEFAULT '',
+    cancel_requested boolean NOT NULL DEFAULT false,
+    manifest         jsonb NOT NULL DEFAULT '{}'::jsonb,
+    intent           jsonb NOT NULL DEFAULT '{}'::jsonb,
+    coverage         jsonb NOT NULL DEFAULT '{}'::jsonb,
+    proposal         jsonb NOT NULL DEFAULT '{}'::jsonb,
+    candidate        jsonb NOT NULL DEFAULT '{}'::jsonb,
+    evaluation       jsonb NOT NULL DEFAULT '{}'::jsonb,
+    accepted_version text NOT NULL DEFAULT '',
+    error_code       text NOT NULL DEFAULT '',
+    error            text NOT NULL DEFAULT '',
+    heartbeat_at     timestamptz,
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    updated_at       timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (domain_id, id),
+    UNIQUE (domain_id, idempotency_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_evolution_runs_domain_parent
+    ON evolution_runs(domain_id, parent_version, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS evolution_results (
+    id           bigserial PRIMARY KEY,
+    domain_id    uuid NOT NULL
+                 REFERENCES domains(id) ON DELETE CASCADE,
+    run_id       text NOT NULL,
+    question_id  text NOT NULL,
+    arm          text NOT NULL,
+    status       text NOT NULL,
+    observed     jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_evolution_results_run
+    ON evolution_results(domain_id, run_id, created_at);
+
+-- ----------------------------------------------------------------
 -- Graph analytics cache — the LAST computed knowledge-graph metrics
 -- result per (domain_id, version). Unlike build_runs this is a cache,
 -- not a trace: a single row per tuple, replaced on every successful
@@ -263,6 +371,58 @@ CREATE INDEX IF NOT EXISTS idx_graph_analytics_runs_domain_version
     ON graph_analytics_runs(domain_id, version, computed_at DESC);
 
 -- ----------------------------------------------------------------
+-- Community detection run history (append-only). One row per Detect
+-- task that finished, completed or failed; same shape and cap as
+-- ``graph_analytics_runs``. Backs Settings → Automation → Runs.
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS community_runs (
+    id                  bigserial PRIMARY KEY,
+    domain_id           uuid NOT NULL
+                        REFERENCES domains(id) ON DELETE CASCADE,
+    version             text NOT NULL,
+    status              text NOT NULL DEFAULT 'completed',  -- completed|failed
+    class_filter        jsonb NOT NULL DEFAULT '[]'::jsonb,
+    node_count          bigint NOT NULL DEFAULT 0,
+    cluster_count       integer NOT NULL DEFAULT 0,
+    converged           boolean NOT NULL DEFAULT true,
+    duration_ms         bigint NOT NULL DEFAULT 0,
+    task_id             text NOT NULL DEFAULT '',
+    error               text NOT NULL DEFAULT '',
+    run_page_url        text NOT NULL DEFAULT '',
+    computed_at         timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_community_runs_domain_version
+    ON community_runs(domain_id, version, computed_at DESC);
+
+-- ----------------------------------------------------------------
+-- Pattern detection run history (append-only). One row per Detect
+-- task that finished, completed or failed; same shape and cap as
+-- ``graph_analytics_runs``. Backs Settings → Automation → Runs.
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS pattern_runs (
+    id                  bigserial PRIMARY KEY,
+    domain_id           uuid NOT NULL
+                        REFERENCES domains(id) ON DELETE CASCADE,
+    version             text NOT NULL,
+    status              text NOT NULL DEFAULT 'completed',  -- completed|failed
+    anchor_type         text NOT NULL DEFAULT '',
+    hop_count           integer NOT NULL DEFAULT 0,
+    min_support         integer NOT NULL DEFAULT 0,
+    detail_level        text NOT NULL DEFAULT '',
+    anchor_count        bigint NOT NULL DEFAULT 0,
+    pattern_count       integer NOT NULL DEFAULT 0,
+    duration_ms         bigint NOT NULL DEFAULT 0,
+    task_id             text NOT NULL DEFAULT '',
+    error               text NOT NULL DEFAULT '',
+    run_page_url        text NOT NULL DEFAULT '',
+    computed_at         timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pattern_runs_domain_version
+    ON pattern_runs(domain_id, version, computed_at DESC);
+
+-- ----------------------------------------------------------------
 -- Domain-version review / validation audit log (append-only).
 -- One immutable row per workflow decision or lifecycle change:
 -- submit-for-review, business-user sign-off (approve), request
@@ -315,7 +475,7 @@ CREATE TABLE IF NOT EXISTS domain_change_events (
     source          text NOT NULL DEFAULT 'user'
                     CHECK (source IN ('user', 'agent')),
     action          text NOT NULL,             -- e.g. class_added, mapping_entity_updated
-    entity_type     text NOT NULL DEFAULT '',  -- class | property | shacl | swrl | ...
+    entity_type     text NOT NULL DEFAULT '',  -- class | property | shacl | if_then | ...
     entity_ref      text NOT NULL DEFAULT '',  -- uri or name of the affected entity
     summary         text NOT NULL DEFAULT '',
     meta            jsonb NOT NULL DEFAULT '{}'::jsonb,

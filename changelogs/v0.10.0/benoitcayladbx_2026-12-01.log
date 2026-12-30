@@ -1,0 +1,374 @@
+
+## fix(#250): views-only Lakehouse status reports the real triple count
+
+Context: port of the 0.9.4 fix for GitHub issue #250 to the 0.10.0 line. After a
+views-only Lakehouse build the Build page showed "Triples: 1" although the build
+had written 881,669 triples. `ReadStore.get_status` only counted the `…_props`
+companion when the probed name ended in `_graph`; for the `…_data` relation it
+skipped the count and returned the `SELECT 1 … LIMIT 1` existence marker, which
+the UI displayed as a count. On 0.10.0 the `…_data` relation is asserted-only, so
+`props_table_id` routes it to `…_asserted_props`; that routing is kept.
+
+Changes:
+1. src/back/core/graphdb/delta/ReadStore.py — `get_status` always counts the
+   props companion (via `OverviewStats.triple_count`, no probe gate) and returns
+   `count_kind` (`exact` / `exists_only` / `empty`) plus `has_data`; the `1`
+   sentinel is removed (`_companion_has_row_count` -> `_companion_has_rows`).
+   Shared by ViewStore and MaterializedStore.
+2. src/back/core/graphdb/delta/health.py — `probe_table_status` propagates
+   `count_kind` and `has_data`.
+3. src/api/routers/digitaltwin.py — `StatusResponse` gains `count_kind`;
+   `/dtwin/status` uses the store's `has_data`.
+4. src/front/static/query/js/query-databricks-build.js — status card and header
+   badge show "count not available — refresh the search cache" for `exists_only`;
+   removed the incorrect "this count is a live query" hint.
+5. src/mcp-server/server/tools.py — `_triples_label` helper; MCP status text says
+   "count not available" for `exists_only` instead of "0 triples".
+6. tests/units/graphdb/delta/test_delta_status_probe.py — replaced the `count == 1`
+   assertions with regression tests (exact, exists_only, empty, table mode). The
+   views-only `…_data` tests expect the `…_asserted_props` companion.
+
+Modified files:
+- src/back/core/graphdb/delta/ReadStore.py
+- src/back/core/graphdb/delta/health.py
+- src/api/routers/digitaltwin.py
+- src/front/static/query/js/query-databricks-build.js
+- src/mcp-server/server/tools.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 12635 passed, 335 skipped, 8 deselected.
+
+## fix(#250): status triple count must never raise (guard from PR #288)
+
+Context: port of the 0.9.4 follow-up. With the props count now read for every
+relation name (`…_data` included), a timeout, permission error or I/O failure on
+`COUNT(*)` of the props companion could escape `ReadStore.get_status`. PR #288
+(gem3match-dev) carried the right guard; it is folded into the `count_kind`
+design here.
+
+Changes:
+1. src/back/core/graphdb/delta/ReadStore.py — module `logger`; new
+   `_triple_count_or_none` wraps the props count, logs a warning and returns
+   `None` on any exception; `get_status` degrades to `exists_only` / `empty`
+   instead of raising.
+2. tests/units/graphdb/delta/test_delta_status_probe.py — regression test for a
+   `COUNT(*)` timeout on the views-only `…_data` relation (counted from
+   `…_asserted_props`). Verified it fails when the guard is removed.
+
+Credit: guard and test scenario by Long Chengjiao (gem3match-dev), PR #288.
+
+Modified files:
+- src/back/core/graphdb/delta/ReadStore.py
+- tests/units/graphdb/delta/test_delta_status_probe.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 12636 passed, 335 skipped, 8 deselected.
+
+## docs: 0.10.0 release notes for the #250 status fix
+
+Context: the #250 status fix and its timeout guard (PR #288) are on 0.10.0. The
+release notes had no bug-fix entry for it and a stale test count (11091 passed).
+
+Changes:
+1. releases/ReleaseNotes_V0.10.0.md — "Bug Fixes (selected)" gains an entry for
+   the views-only triple count and the never-raising count lookup (#250; PR #288
+   by @gem3match-dev).
+2. releases/ReleaseNotes_V0.10.0.md — test status updated to 12636 passed,
+   335 skipped, 8 deselected.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Tests: docs-only change; last run on this branch `uv run --frozen pytest -q -m "not scenario"`
+-> 12636 passed, 335 skipped, 8 deselected.
+
+## docs: user guide, API and MCP docs for the #250 status fix
+
+Context: the same audit on the 0.10.0 line. The Views-only ("Virtual Graph (no
+copy)") triple count was documented as "a live query against your source
+tables", and the status endpoint's `count_kind` was undocumented. The Search
+cache default change is not on this branch, so it is not documented here.
+
+Changes:
+1. docs/user-guide.md — corrected the triple-count row and added a "Where the
+   triple count comes from" paragraph (`_asserted_props` for the mapped `…_data`
+   relation, `_props` for the full graph).
+2. docs/api.md — `count_kind` on the status endpoint (descriptions and example).
+3. docs/mcp.md — `select_domain` data line reads "count not available".
+4. releases/ReleaseNotes_V0.10.0.md — Documentation section lists the coverage.
+
+Modified files:
+- docs/user-guide.md
+- docs/api.md
+- docs/mcp.md
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Tests: see the result line appended below.
+
+Test result: 12636 passed, 335 skipped, 8 deselected (uv run --frozen pytest -q -m "not scenario").
+
+## test: more coverage for virtual (reference) entities — ontology, mapping, graph
+
+Context: virtual entities ("Link to source", issue #283) had focused suites per
+helper, but few tests on the corners: re-linking, hierarchy-scope snapshots, the
+change log, edit/delete guards, design checks, OWL export, relationship-end IRIs
+in the generated R2RML, gap reporting, and the graph lookups that must agree on
+one entity IRI. Tests only; no production code changed. Two known gaps found
+while writing them are pinned with strict `xfail` (they flip to an error once
+fixed, so the marker gets removed).
+
+Changes:
+1. tests/units/ontology/test_virtual_entity_ontology_checks.py (new, 23 tests) —
+   link edge cases (dedup, two converted classes, label/description kept, parent
+   kept when virtual, hierarchy root segment, re-link refreshes the snapshot,
+   link/unlink/relink round trip); change log and unlink side effects; edit and
+   delete guards (payload cannot unlink, unlinked class editable, leftover
+   mapping dropped on delete); `DesignChecks` with virtual endpoints; OWL export
+   without provenance leak; snapshot drift rows.
+2. tests/units/mapping/test_virtual_entity_mapping_checks.py (new, 18 tests) —
+   R2RML relationship ends (virtual source, reverse direction, two sources,
+   hierarchy scope, property-derived ends, excluded, stability, entity maps only
+   for local classes); `compute_mapping_gaps`; relationship mapping to a virtual
+   entity; unlinked class mappable again; relationship diagnostics.
+3. tests/units/dtwin/test_virtual_entity_graph_checks.py (new, 30 tests) —
+   `match_ontology_class` on virtual IRIs; one IRI shared by the R2RML template,
+   the derived bridge and `for_instance_iri` (class and hierarchy scope);
+   `for_instance_iri` boundaries; `literal_attributes`; `fetch_attributes`
+   guards (excluded, unsafe table, no backend, unreadable source, second source,
+   hierarchy IRI); `extract_domain_links`; derived bridge edge cases.
+
+Known gaps pinned with strict xfail (no production change here):
+- NodeContextService.match_ontology_class: under the hierarchy IRI scope the
+  node of a virtual subclass (source segment = root class) matches no class, so
+  it gets no derived bridge. (tests/units/dtwin/test_virtual_entity_graph_checks.py)
+- Mapping.compute_mapping_gaps: a leftover inactive local mapping on a linked
+  class makes the virtual entity's attributes count as unmapped.
+  (tests/units/mapping/test_virtual_entity_mapping_checks.py)
+
+Modified files:
+- tests/units/ontology/test_virtual_entity_ontology_checks.py
+- tests/units/mapping/test_virtual_entity_mapping_checks.py
+- tests/units/dtwin/test_virtual_entity_graph_checks.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12705 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").
+
+## perf: Home context ecosystem loads in one registry query
+
+Context: the Home "Context ecosystem" canvas (`GET /settings/registry/bridges`)
+took ~4.6 s on a registry of 18 domains. For every domain it listed the
+versions, then read the full latest version document — ontology plus mapping
+(`assignment`), design layout, metadata, and the scenario specs and up to 500
+simulation runs — only to keep `base_uri` and the class list. Measured against
+the dev Lakebase: ~150 ms per version listing and ~550 ms per document read
+(~330 ms of it the simulation attach), 6.2 MB read where 1.5 MB is ontology.
+Now one `DISTINCT ON` query returns the latest version's `base_uri` and
+`classes` for every domain: ~230-310 ms warm (~1 s on a cold pool), same output
+as the per-domain path on all 18 domains.
+
+Changes:
+1. src/back/objects/registry/store/base.py — new abstract
+   `RegistryStore.list_latest_ontologies()` returning
+   `{name, ontology: {base_uri, classes}}` per domain with a version.
+2. src/back/objects/registry/store/lakebase/Catalog.py — Lakebase
+   implementation: one statement, latest version by numeric order, `base_uri`
+   falls back to `domains.base_uri` like `read_version` does; no heavy columns,
+   no simulation tables.
+3. src/back/objects/registry/RegistryService.py — `list_all_bridges` uses the
+   single store call (sorted, hidden folders skipped, an unreadable ontology
+   skips that domain only); the thread-pool fan-out over
+   `load_latest_domain_data` and the `ThreadPoolExecutor` import are removed.
+4. tests/units/registry/test_lakebase_catalog.py — SQL shape (one round trip,
+   numeric latest, base_uri fallback, no heavy columns) and error path.
+5. tests/units/registry/test_registry.py — `list_all_bridges` tests drive the
+   store call; assert no per-domain `list_versions` / `read_version`; store
+   failure reported.
+6. tests/units/registry/test_registry_store.py — in-memory store implements
+   `list_latest_ontologies`.
+
+Modified files:
+- src/back/objects/registry/store/base.py
+- src/back/objects/registry/store/lakebase/Catalog.py
+- src/back/objects/registry/RegistryService.py
+- tests/units/registry/test_lakebase_catalog.py
+- tests/units/registry/test_registry.py
+- tests/units/registry/test_registry_store.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12708 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").
+
+## feat(home): expand the Context ecosystem canvas to a fullscreen window
+
+Context: the Home "Context ecosystem" canvas could only be resized in height.
+It now opens full screen like the simple rule editor (Bootstrap
+`modal-fullscreen`, compact header with zoom in / zoom out / fit to view and a
+close button). The live canvas (legend + graph) is moved into the window and
+back, so there is one D3 drawing; the existing ResizeObserver re-lays it out
+for each size. Browser-checked (desktop 1440x900 and mobile 390x844): canvas
+fills the window, zoom buttons change the scale, the version picker opens above
+the window with keyboard focus, Escape closes the picker then the window, the
+canvas returns at its previous height, no console errors.
+
+Changes:
+1. src/front/templates/partials/registry/_registry_bridges.html — refresh and a
+   new expand button (`#btnExpandBridges`, hidden until a graph is drawn) in one
+   icon-only `btn-group-sm`; new `#bridgesFullscreenModal` after the section
+   (outside `#homeBridges`, so the Home height rule does not apply).
+2. src/front/static/registry/js/registry.js — `show.bs.modal` moves
+   `#bridgesGraphContainer` into `#bridgesFullscreenBody` (inline handle height
+   cleared), `hidden.bs.modal` puts it back and restores the height; zoom
+   buttons drive the current D3 zoom (`bridgesZoomCtl`), Fit re-runs the
+   initial fit (extracted to `fit`); `_syncBridgesExpand` shows the button only
+   in Graph view with contexts drawn; the version picker is appended to the
+   open modal (keeps Bootstrap's focus trap from stealing focus); opening a
+   version closes the window first.
+3. src/front/static/registry/css/registry.css — fullscreen body is a flex
+   column so the canvas fills it; the height handle is hidden there.
+4. src/front/templates/partials/layout/help_modal.html, docs/development.md —
+   mention the expand button.
+5. tests/units/ui/test_home_context_ecosystem.py — 6 contracts: expand button
+   (modal target, title/aria-label, grouped with refresh, hidden by default),
+   window markup mirroring the rule editor, move-in/move-back wiring and zoom,
+   expand visibility sync, popup inside the window, fullscreen CSS.
+
+Modified files:
+- src/front/templates/partials/registry/_registry_bridges.html
+- src/front/static/registry/js/registry.js
+- src/front/static/registry/css/registry.css
+- src/front/templates/partials/layout/help_modal.html
+- docs/development.md
+- tests/units/ui/test_home_context_ecosystem.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12714 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").
+
+## feat(home): canvas tools (zoom in/out, fit, expand) at the top right of the ecosystem canvas
+
+Context: the expand button was in the section header and the zoom buttons only
+existed inside the fullscreen window. The tools now sit over the top right
+corner of the canvas itself — zoom in, zoom out, fit to view, expand — and
+work the same inline and in the fullscreen window. Browser-checked (desktop and
+mobile): tools 8 px from the top right corner, zoom/fit change and restore the
+scale inline and in the window, expand hidden inside the window, no console
+errors.
+
+Changes:
+1. src/front/templates/partials/registry/_registry_bridges.html — expand button
+   leaves the header (refresh stays); new `.bridges-canvas-wrap` around the
+   drawing with `#bridgesCanvasTools` (zoom in, zoom out, fit, expand) as a
+   sibling of `#bridgesGraph` (the drawing is cleared on every render); the
+   fullscreen window header keeps only the title and close button.
+2. src/front/static/registry/js/registry.js — zoom/fit click handler on
+   `#bridgesCanvasTools`; the expand-visibility sync (`_syncBridgesExpand`) is
+   removed: the canvas container is already hidden outside Graph view.
+3. src/front/static/registry/css/registry.css — positioned wrapper, absolute top
+   right tools with opaque buttons, expand and height handle hidden in the
+   fullscreen window.
+4. src/front/templates/partials/layout/help_modal.html — help text mentions the
+   canvas buttons.
+5. tests/units/ui/test_home_context_ecosystem.py — contracts rewritten for the
+   in-canvas tools (placement, wrapper, window header without zoom buttons,
+   shared zoom wiring, no visibility sync).
+
+Modified files:
+- src/front/templates/partials/registry/_registry_bridges.html
+- src/front/static/registry/js/registry.js
+- src/front/static/registry/css/registry.css
+- src/front/templates/partials/layout/help_modal.html
+- tests/units/ui/test_home_context_ecosystem.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12715 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").
+
+==========================================================================
+Virtual entities show the source content read-only in Studio
+==========================================================================
+
+Context: in Ontology -> Studio a virtual entity showed no attributes, and its
+Model, Behaviour and Links tabs were empty, even disabled. Linking copied only
+part of the source class (domain-bound fields are dropped on purpose) and never
+stored the source constraints. Decision: nothing is copied at link time. The
+panel now reads the source class from its context's latest version when it
+opens, and shows every part of it disabled: attributes, virtual attributes,
+Model (parent, description, disjoint/equivalent constraints), Behaviour
+(functions, jobs, rules, dataset, dashboard) and Links (bridges). This context's
+runtime (Explorer, inference, MCP) is unchanged. If the source cannot be read,
+the local copy is shown with a warning.
+
+Changes:
+1. src/back/objects/ontology/EntityImport.py — `_MIRRORED_FIELDS` and
+   `EntityImport.source_view(source, reference)`: matches the source class by
+   IRI then name, returns every mirrored field (None when absent) and the
+   constraints the source declares on that class; NotFoundError when the source
+   class is gone.
+2. src/api/routers/internal/ontology.py — new read-only
+   `GET /ontology/entity-import/source-entity?name=` (400 for a local entity,
+   404 for an unknown one); loads the source with `_load_source_ontology`.
+3. src/front/static/ontology/js/ontology-shared-panels.js —
+   `_withSourceView` overlays the source view on a virtual class in
+   `openEntityPanelForView`; `_constraintValues` reads the constraints (source
+   for virtual, `/ontology/constraints/list` for local); source-only parent and
+   constraint names are added as options so they stay visible; a warning notice
+   when the source cannot be read.
+4. docs/user-guide.md — Virtual entities: what Studio shows and why nothing is
+   stored.
+5. src/front/templates/partials/layout/help_modal.html — Feature Guide card on
+   virtual entities.
+6. tests/units/api/test_virtual_entity_source_view_endpoint.py (new) — endpoint
+   success, local entity refused, unknown entity not found.
+7. tests/units/ontology/test_virtual_entity_ontology_checks.py — `TestSourceView`
+   (Model, Behaviour, Links and attributes returned; constraints limited to the
+   class; missing fields None; name fallback; source gone; local copy not read).
+8. tests/units/front/test_virtual_entity_source_view_ui.py (new) — source
+   contracts for the view overlay, constraints, source-only options and parent.
+
+Not changed: the link-time attribute copy from earlier in the session was
+reverted (no code left behind). Inherited attributes of a source parent are not
+shown (the panel resolves inheritance from this context's parent only).
+
+Modified files:
+- src/back/objects/ontology/EntityImport.py
+- src/api/routers/internal/ontology.py
+- src/front/static/ontology/js/ontology-shared-panels.js
+- src/front/templates/partials/layout/help_modal.html
+- docs/user-guide.md
+- tests/units/api/test_virtual_entity_source_view_endpoint.py
+- tests/units/ontology/test_virtual_entity_ontology_checks.py
+- tests/units/front/test_virtual_entity_source_view_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12731 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").
+
+==========================================================================
+Inherited attributes from a virtual entity
+==========================================================================
+
+Context: an entity whose parent is a virtual entity did not list the parent's
+source attributes in Studio: the inherited list read the parent's local
+`dataProperties`, which are empty for a virtual class. Inherited relationships
+already worked (they walk the local parent chain).
+
+Changes:
+1. src/front/static/ontology/js/ontology-shared-panels.js —
+   `sharedPanelVirtualAncestorAttrs` (per-panel map); `_prefetchVirtualAncestors`
+   reads the source view of each virtual class up the parent chain (via
+   `_withSourceView`, one fetch per class); `getSharedInheritedProperties` uses
+   the source attributes for a virtual ancestor; `openEntityPanelForEdit`,
+   `openEntityPanelForView` prefetch before computing the inherited list;
+   `onSharedEntityParentChange` is async and prefetches the new parent.
+2. tests/units/front/test_virtual_entity_source_view_ui.py — contracts for the
+   prefetch wiring, and a Node run of the real functions: a child of a virtual
+   parent inherits the source attribute, the virtual ancestor is fetched once,
+   local parents are never fetched.
+3. docs/user-guide.md — Virtual entities: inherited attributes and relationships.
+
+Modified files:
+- src/front/static/ontology/js/ontology-shared-panels.js
+- tests/units/front/test_virtual_entity_source_view_ui.py
+- docs/user-guide.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-01.log
+
+Test result: 12736 passed, 335 skipped, 8 deselected, 2 xfailed (uv run --frozen pytest -q -m "not scenario").

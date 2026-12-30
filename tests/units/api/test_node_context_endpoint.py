@@ -207,6 +207,10 @@ class TestNodeContextEndpoint:
             "api.routers.digitaltwin.DigitalTwin.resolve_domain",
             side_effect=_resolve_side_effect,
         ), patch(
+            # Bridge targets are read detached (never switch the session's context).
+            "api.routers.digitaltwin.DigitalTwin.load_detached_domain",
+            return_value=mock_target_dom,
+        ), patch(
             "back.objects.digitaltwin.node.NodeContextService.get_graphdb",
             return_value=mock_target_store,
         ), patch(
@@ -384,6 +388,10 @@ class TestNodeContextEndpoint:
         with patch(
             "api.routers.digitaltwin.DigitalTwin.resolve_domain",
             side_effect=_resolve_side_effect,
+        ), patch(
+            # Bridge targets are read detached (never switch the session's context).
+            "api.routers.digitaltwin.DigitalTwin.load_detached_domain",
+            return_value=mock_target_dom,
         ), patch(
             "back.objects.digitaltwin.node.NodeContextService.get_graphdb",
             return_value=mock_target_store,

@@ -1,0 +1,64 @@
+# Package OntoBricks for Databricks Marketplace.
+#
+# Marketplace installs an app from a subfolder of a tagged commit. This job
+# assembles the app folder (scripts/marketplace/assemble.py), commits it to the
+# `marketplace` branch, and tags it `marketplace-v<version>`. A Marketplace
+# listing points at that tag and the `ontobricks/` subfolder.
+#
+# - A published GitHub release packages its tag automatically.
+# - A manual run packages any ref (e.g. a release branch for a test listing,
+#   labelled v0.10.0-rc1). It is a dry run unless `push` is ticked.
+#
+# Existing marketplace tags are never moved (listings pin them). All logic is
+# in scripts/marketplace/publish.py, which maintainers can also run locally.
+
+name: Marketplace publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to package (tag, branch or commit)"
+        required: true
+      version:
+        description: "Label for the marketplace tag: v1.2.3, or v1.2.3-rc1 for a test listing"
+        required: true
+      push:
+        description: "Push the branch and tag (unticked = dry run)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketplace-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Package for Marketplace
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      REF: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
+      VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.version }}
+      PUSH: ${{ github.event_name == 'release' || inputs.push }}
+    steps:
+      - name: Check out the ref to package
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REF }}
+          fetch-depth: 0
+
+      - name: Package (and push)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          args=(--version "$VERSION")
+          if [ "$PUSH" = "true" ]; then args+=(--push); fi
+          python3 scripts/marketplace/publish.py "${args[@]}"

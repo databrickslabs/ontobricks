@@ -9,17 +9,18 @@ one-line delegators so ``Ontology.parse_owl`` / ``Ontology.add_class`` stay.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from back.core.w3c.shacl.constants import QUALITY_CATEGORIES
 from shared.config.constants import DEFAULT_BASE_URI
 from back.objects.ontology.ClassModel import ClassModel
 from back.objects.ontology.Editor import Editor
 from back.objects.ontology.EntityImport import EntityImport
 from back.objects.ontology.Groups import Groups
 from back.objects.ontology.Import import IndustryKind, Import
+from back.objects.ontology.IriAlignment import IriAlignment
 from back.objects.ontology.Owl import Owl
 from back.objects.ontology.Rules import Rules
+from back.core.w3c.shacl.constants import QUALITY_CATEGORIES  # noqa: F401
 
 if TYPE_CHECKING:
     from agents.agent_auto_icon_assign.engine import (
@@ -28,7 +29,6 @@ if TYPE_CHECKING:
     from agents.agent_business_rules_generator.engine import (
         AgentResult as BusinessRulesAgentResult,
     )
-    from back.core.w3c.owl import ConflictReport
     from back.objects.session.DomainSession import DomainSession
 
 
@@ -53,8 +53,8 @@ class Ontology:
         """Run ``agent_business_rules_generator`` for this project (blocking).
 
         Feeds the live ontology design (classes/attributes + relationships) and
-        the domain's uploaded documents to the agent, which proposes SWRL,
-        decision-table, SPARQL, and aggregate rules for the user to review.
+        the domain's uploaded documents to the agent, which proposes Simple
+        (IF-THEN) and Complex (SPARQL CONSTRUCT) rules for the user to review.
 
         Typical use: call from a background thread; poll task status from HTTP.
         """
@@ -325,6 +325,14 @@ class Ontology:
         }
         ontology_config = Ontology.ensure_uris(ontology_config)
 
+        class_renames, property_renames = ClassModel.rewrite_renamed_uris(
+            old_classes,
+            ontology_config["classes"],
+            old_props,
+            ontology_config["properties"],
+        )
+        Editor(self._domain).remap_mapping_uris(class_renames, property_renames)
+
         if prune_orphan_mappings:
             new_class_uris = {
                 c.get("uri") for c in ontology_config["classes"] if c.get("uri")
@@ -359,36 +367,24 @@ class Ontology:
         }
 
     @staticmethod
-    def validate_swrl_rule(rule: Dict[str, Any]) -> List[str]:
-        return Rules.validate_swrl_rule(rule)
+    def validate_if_then_rule(rule: Dict[str, Any]) -> List[str]:
+        return Rules.validate_if_then_rule(rule)
 
-    _SWRL_ATOM_RE = Rules._SWRL_ATOM_RE
+    _IF_THEN_ATOM_RE = Rules._IF_THEN_ATOM_RE
 
-    _SWRL_BUILTIN_PREFIXES = Rules._SWRL_BUILTIN_PREFIXES
+    _IF_THEN_BUILTIN_PREFIXES = Rules._IF_THEN_BUILTIN_PREFIXES
 
     @staticmethod
-    def swrl_reference_errors(
+    def if_then_reference_errors(
         rule: Dict[str, Any],
         class_names: Set[str],
         property_names: Set[str],
     ) -> List[str]:
-        return Rules.swrl_reference_errors(rule, class_names, property_names)
+        return Rules.if_then_reference_errors(rule, class_names, property_names)
 
     @staticmethod
     def _ref_local_name(term: str):
         return Rules._ref_local_name(term)
-
-    @staticmethod
-    def decision_table_reference_errors(
-        rule: Dict[str, Any], class_names: Set[str], property_names: Set[str]
-    ) -> List[str]:
-        return Rules.decision_table_reference_errors(rule, class_names, property_names)
-
-    @staticmethod
-    def aggregate_reference_errors(
-        rule: Dict[str, Any], class_names: Set[str], property_names: Set[str]
-    ) -> List[str]:
-        return Rules.aggregate_reference_errors(rule, class_names, property_names)
 
     @staticmethod
     def sparql_reference_errors(
@@ -404,6 +400,19 @@ class Ontology:
         property_names: Set[str],
     ) -> List[str]:
         return Rules.rule_reference_errors(key, rule, class_names, property_names)
+
+    @staticmethod
+    def virtual_class_names(classes) -> Set[str]:
+        return Rules.virtual_class_names(classes)
+
+    @staticmethod
+    def virtual_write_errors(
+        key: str,
+        rule: Dict[str, Any],
+        virtual_classes: Set[str],
+        relationships: Iterable[str] = (),
+    ) -> List[str]:
+        return Rules.virtual_write_errors(key, rule, virtual_classes, relationships)
 
     @staticmethod
     def merge_icon_suggestions(
@@ -456,12 +465,21 @@ class Ontology:
     def generate_owl(
         data,
         constraints=None,
-        swrl_rules=None,
+        if_then_rules=None,
         axioms=None,
         expressions=None,
         groups=None,
+        output_format: str = "turtle",
     ):
-        return Owl.generate_owl(data, constraints, swrl_rules, axioms, expressions, groups)
+        return Owl.generate_owl(
+            data,
+            constraints,
+            if_then_rules,
+            axioms,
+            expressions,
+            groups,
+            output_format=output_format,
+        )
 
     @staticmethod
     def parse_owl(content, extract_advanced=True):
@@ -487,8 +505,18 @@ class Ontology:
         *,
         source_domain: str,
         source_version: str,
+        links: List[str] = (),
     ) -> Dict[str, Any]:
-        return EntityImport(self._domain).import_entities(source, names, renames, source_domain=source_domain, source_version=source_version)
+        return EntityImport(self._domain).import_entities(
+            source, names, renames,
+            source_domain=source_domain, source_version=source_version, links=links,
+        )
+
+    def align_iris(self, *, dry_run: bool = False) -> Dict[str, Any]:
+        return IriAlignment(self._domain).align(dry_run=dry_run)
+
+    def unlink_entity_reference(self, name: str) -> Dict[str, Any]:
+        return EntityImport(self._domain).unlink_reference(name)
 
     def apply_parsed_owl_to_domain(
         self,
@@ -496,14 +524,14 @@ class Ontology:
         classes: list,
         properties: list,
         constraints: list,
-        swrl_rules: list,
+        if_then_rules: list,
         axioms: list,
         expressions: list = None,
         *,
         groups: list = None,
         name_fallback_to_domain: bool = True,
     ) -> str:
-        return Import(self._domain).apply_parsed_owl_to_domain(ontology_info, classes, properties, constraints, swrl_rules, axioms, expressions, groups=groups, name_fallback_to_domain=name_fallback_to_domain)
+        return Import(self._domain).apply_parsed_owl_to_domain(ontology_info, classes, properties, constraints, if_then_rules, axioms, expressions, groups=groups, name_fallback_to_domain=name_fallback_to_domain)
 
     def build_import_owl_success_payload(
         self,
@@ -519,23 +547,23 @@ class Ontology:
         classes: list,
         properties: list,
         constraints: list,
-        swrl_rules: list,
+        if_then_rules: list,
         axioms: list,
         expressions: list = None,
         resolved_name: str = "",
     ) -> Dict[str, Any]:
-        return Import(self._domain).build_parse_owl_success_payload(ontology_info, classes, properties, constraints, swrl_rules, axioms, expressions, resolved_name)
+        return Import(self._domain).build_parse_owl_success_payload(ontology_info, classes, properties, constraints, if_then_rules, axioms, expressions, resolved_name)
 
     def build_load_owl_file_success_payload(
         self,
         classes: list,
         properties: list,
         constraints: list,
-        swrl_rules: list,
+        if_then_rules: list,
         axioms: list,
         expressions: list = None,
     ) -> Dict[str, Any]:
-        return Import(self._domain).build_load_owl_file_success_payload(classes, properties, constraints, swrl_rules, axioms, expressions)
+        return Import(self._domain).build_load_owl_file_success_payload(classes, properties, constraints, if_then_rules, axioms, expressions)
 
     @staticmethod
     def _turtle_to_camel(words: list, is_pascal: bool) -> str:

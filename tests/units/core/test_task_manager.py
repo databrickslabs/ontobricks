@@ -154,6 +154,38 @@ class TestTaskLifecycle:
         assert task.current_step == 1
         assert task.progress == 50
 
+    def test_begin_step_completes_the_running_step_and_skips_unstarted_ones(self, mgr):
+        steps = [{"name": n, "description": n} for n in ("a", "b", "c", "d")]
+        task = mgr.create_task("T", "t", steps=steps)
+        mgr.start_task(task.id)
+        assert mgr.begin_step(task.id, "c")
+        assert [s.status for s in task.steps] == [
+            "completed",
+            "skipped",
+            "running",
+            "pending",
+        ]
+        assert task.current_step == 2
+        assert task.progress == 50
+
+    def test_begin_step_is_idempotent_and_never_goes_back(self, mgr):
+        steps = [{"name": n, "description": n} for n in ("a", "b")]
+        task = mgr.create_task("T", "t", steps=steps)
+        mgr.start_task(task.id)
+        mgr.begin_step(task.id, "b")
+        started = task.steps[1].started_at
+        assert mgr.begin_step(task.id, "b")
+        assert task.steps[1].started_at == started
+        assert mgr.begin_step(task.id, "a") is False
+        assert task.current_step == 1
+
+    def test_begin_step_ignores_unknown_names(self, mgr):
+        task = mgr.create_task("T", "t", steps=[{"name": "a", "description": "a"}])
+        mgr.start_task(task.id)
+        assert mgr.begin_step(task.id, "zzz") is False
+        assert task.steps[0].status == "running"
+        assert mgr.begin_step("nope", "a") is False
+
     def test_advance_step_no_steps(self, mgr):
         task = mgr.create_task("T", "t")
         assert mgr.advance_step(task.id) is False

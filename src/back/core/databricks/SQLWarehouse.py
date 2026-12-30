@@ -173,7 +173,7 @@ class SQLWarehouse:
         """
         reconnect = {**params, "use_kernel": True}
         reconnect.pop("credentials_provider", None)
-        if self._auth.is_app_mode and self._auth.client_id and self._auth.client_secret:
+        if self._auth.uses_app_credentials:
             reconnect["oauth_client_id"] = self._auth.client_id
             reconnect["oauth_client_secret"] = self._auth.client_secret
         return reconnect
@@ -297,7 +297,7 @@ class SQLWarehouse:
         by a session ``STATEMENT_TIMEOUT`` so the warehouse cancels a runaway
         statement server-side. The bound is reset before the (pooled)
         connection is returned so it never leaks to the next borrower. Used by
-        the graph read path (:class:`DeltaFlatStore`); left unset for the
+        the graph read path (:class:`ReadStore`); left unset for the
         build pipeline and full-graph dumps which may legitimately run longer.
         """
         self._require_warehouse()

@@ -8,12 +8,17 @@ from back.objects.ontology.JsonViews import (
 )
 from back.objects.ontology.Ontology import IndustryKind, Ontology, QUALITY_CATEGORIES
 from back.objects.ontology.ClassModel import ClassModel
+from back.objects.ontology.DesignChecks import DesignChecks
+from back.objects.ontology.DesignAutofix import DesignAutofix
 from back.objects.ontology.Editor import Editor
 from back.objects.ontology.Groups import Groups
 from back.objects.ontology.Import import Import
 from back.objects.ontology.EntityImport import EntityImport
+from back.objects.ontology.ImportResult import ImportResult
+from back.objects.ontology.IriAlignment import IriAlignment
 from back.objects.ontology.Owl import Owl
 from back.objects.ontology.Rules import Rules
+from back.objects.ontology.ReferenceClass import ReferenceClass
 from back.objects.ontology.generate.GenerateDraft import (
     GenerateDraft,
     GenerateEntity,
@@ -29,10 +34,15 @@ __all__ = [
     "IndustryKind",
     "Ontology",
     "ClassModel",
+    "DesignChecks",
+    "DesignAutofix",
     "Editor",
     "Groups",
     "Import",
     "EntityImport",
+    "ReferenceClass",
+    "ImportResult",
+    "IriAlignment",
     "JsonViews",
     "Owl",
     "Rules",

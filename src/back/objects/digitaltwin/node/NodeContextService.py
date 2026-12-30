@@ -24,6 +24,7 @@ from back.core.helpers import (
 from back.core.logging import get_logger
 from back.core.mcp_tools import MCP_CONTEXT_MODE_DEFAULT, coerce_mcp_policy
 from back.objects.digitaltwin.DigitalTwin import DigitalTwin
+from back.objects.digitaltwin.node.NodeBridgeRegistry import NodeBridgeRegistry
 from back.objects.digitaltwin.node.NodeBusinessRuleService import (
     BUSINESS_RULES_FEATURE,
     NodeBusinessRuleService,
@@ -143,21 +144,16 @@ class NodeContextService:
                 return cls
 
         for cls in classes:
+            imp = cls.get("importedFrom") if isinstance(cls.get("importedFrom"), dict) else {}
+            seg, base = (imp.get("segment") or "").strip(), (imp.get("instance_base") or "").rstrip("/")
+            if seg and base and entity_uri.startswith(f"{base}/{seg}/"):
+                return cls
             tokens = {
-                t
-                for t in (
-                    extract_local_name(cls.get("uri") or ""),
-                    (cls.get("name") or "").strip(),
-                )
+                t for t in (extract_local_name(cls.get("uri") or ""), (cls.get("name") or "").strip(), "" if base else seg)
                 if t
             }
-            for token in tokens:
-                if (
-                    f"/{token}/" in entity_uri
-                    or f"#{token}/" in entity_uri
-                    or f"#{token}_" in entity_uri
-                ):
-                    return cls
+            if any(f"/{t}/" in entity_uri or f"#{t}/" in entity_uri or f"#{t}_" in entity_uri for t in tokens):
+                return cls
         return None
 
     @staticmethod
@@ -198,7 +194,9 @@ class NodeContextService:
         return entries
 
     @staticmethod
-    def class_bridge_entries(cls: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def class_bridge_entries(
+        cls: Dict[str, Any], inherited: Optional[List[Dict[str, Any]]] = None
+    ) -> List[Dict[str, Any]]:
         """Return the class's bridges with ``target_domain`` normalized.
 
         Ontology authoring historically used ``target_project``; downstream
@@ -210,6 +208,10 @@ class NodeContextService:
         Description enrichment / MCP-visibility filtering are opt-in via
         :meth:`enrich_bridge_targets` — the raw shape here stays authoring-
         friendly (UI callers keep seeing every bridge).
+
+        *inherited* are the bridges of the source context's entity (see
+        :meth:`NodeBridgeRegistry.inherited`); they never duplicate an
+        authored or derived bridge to the same target.
         """
         entries: List[Dict[str, Any]] = []
         for b in cls.get("bridges") or []:
@@ -223,7 +225,60 @@ class NodeContextService:
                     "label": b.get("label", ""),
                 }
             )
-        return entries
+        derived = NodeContextService.reference_bridge(cls)
+        if derived:
+            entries.append(derived)
+        return NodeBridgeRegistry.merge(entries, inherited)
+
+    @staticmethod
+    def reference_bridge(cls: Dict[str, Any], local_id: str = "") -> Optional[Dict[str, Any]]:
+        """Bridge from a reference class to the context that maps it (derived, never stored).
+
+        ``instance_iri`` is the entity's exact IRI in the source graph, so the
+        traversal seeds on equality instead of a substring match. A manual
+        bridge to the same (domain, class) wins and suppresses the derived one.
+        """
+        if not cls.get("reference"):
+            return None
+        snapshot = cls.get("importedFrom") or {}
+        domain_name = snapshot.get("domain") or ""
+        if not domain_name:
+            return None
+        class_uri = snapshot.get("uri") or ""
+        name = cls.get("name", "")
+        for b in cls.get("bridges") or []:
+            if not isinstance(b, dict):
+                continue
+            target = b.get("target_domain") or b.get("target_project") or ""
+            same_class = b.get("target_class_uri") == class_uri or b.get("target_class_name") == name
+            if target == domain_name and same_class:
+                return None
+        instance_base = snapshot.get("instance_base") or ""
+        segment = snapshot.get("segment") or ""
+        bridge: Dict[str, Any] = {
+            "target_domain": domain_name,
+            "target_class_name": name,
+            "target_class_uri": class_uri,
+            "label": f"Mapped in {domain_name}",
+            "auto": True,
+            "instance_iri": "",
+        }
+        if local_id and instance_base and segment:
+            bridge["instance_iri"] = f"{instance_base}{segment}/{local_id}"
+        return bridge
+
+    @staticmethod
+    def bridges_for_entity(
+        cls: Dict[str, Any],
+        local_id: str,
+        inherited: Optional[List[Dict[str, Any]]] = None,
+    ) -> List[Any]:
+        """Manual bridges of *cls*, its derived reference bridge and the inherited ones."""
+        bridges = list(cls.get("bridges") or [])
+        derived = NodeContextService.reference_bridge(cls, local_id)
+        if derived:
+            bridges.append(derived)
+        return NodeBridgeRegistry.merge(bridges, inherited)
 
     @staticmethod
     def enrich_bridge_targets(
@@ -303,21 +358,11 @@ class NodeContextService:
         (e.g. request-scoped caching) without affecting the enricher contract.
         """
         try:
-            from back.objects.registry import RegistryCfg, RegistryService
-            from back.objects.session import get_domain
-
-            if session_mgr is None:
-                return None
-            base_cfg = RegistryCfg.from_session(session_mgr, settings)
-            cfg = RegistryCfg(
-                catalog=registry_catalog or base_cfg.catalog,
-                schema=registry_schema or base_cfg.schema,
-                volume=registry_volume or base_cfg.volume,
-                lakebase_schema=base_cfg.lakebase_schema,
-                lakebase_database=base_cfg.lakebase_database,
+            svc = NodeBridgeRegistry.registry_service(
+                session_mgr, settings, registry_catalog, registry_schema, registry_volume
             )
-            domain = get_domain(session_mgr)
-            svc = RegistryService(cfg, DigitalTwin.uc_from_domain(domain, settings))
+            if svc is None:
+                return None
             ok, items, _ = svc.list_mcp_domains()
             if not ok:
                 return None
@@ -327,6 +372,39 @@ class NodeContextService:
                 "enrich_bridge_targets: registry lookup failed — %s", exc
             )
             return None
+
+    @staticmethod
+    def _entity_bridges(
+        cls: Dict[str, Any],
+        local_id: str,
+        dname: str,
+        context_policy: Optional[Dict[str, str]],
+        **registry: Any,
+    ) -> List[Any]:
+        """Bridges of *cls* for the node context, inherited ones included.
+
+        Inherited bridges need a registry read, skipped when the context
+        policy withholds bridges anyway.
+        """
+        inherited = (
+            {}
+            if NodeContextService.context_feature_disabled(context_policy, "bridges")
+            else NodeBridgeRegistry.for_classes([cls], dname, **registry)
+        )
+        return NodeContextService.bridges_for_entity(cls, local_id, inherited.get(cls.get("name", "")))
+
+    @staticmethod
+    def _unmatched_payload(
+        entity_uri: str, local_id: str, dname: str, class_count: int
+    ) -> Dict[str, Any]:
+        """Success payload for an entity whose class is not in the ontology."""
+        logger.info(
+            "nodes/context: no class match for entity=%s domain=%s classes=%d",
+            local_id,
+            dname,
+            class_count,
+        )
+        return {"success": True, "entity_uri": entity_uri, "entity_local_id": local_id}
 
     @staticmethod
     async def resolve_context(
@@ -371,22 +449,21 @@ class NodeContextService:
         matched_cls = NodeContextService.match_ontology_class(entity_uri, raw_classes)
 
         if matched_cls is None:
-            logger.info(
-                "nodes/context: no class match for entity=%s domain=%s classes=%d",
-                local_id,
-                dname,
-                len(raw_classes),
+            return NodeContextService._unmatched_payload(
+                entity_uri, local_id, dname, len(raw_classes)
             )
-            return {
-                "success": True,
-                "entity_uri": entity_uri,
-                "entity_local_id": local_id,
-            }
 
         disabled = NodeContextService.context_feature_disabled
         class_name = matched_cls.get("name", "")
         raw_datasets = ClassModel.normalize_datasets(matched_cls)
-        raw_bridges = matched_cls.get("bridges") or []
+        raw_bridges = NodeContextService._entity_bridges(
+            matched_cls, local_id, dname, context_policy,
+            session_mgr=session_mgr,
+            settings=settings,
+            registry_catalog=registry_catalog,
+            registry_schema=registry_schema,
+            registry_volume=registry_volume,
+        )
         actions_out = (
             []
             if disabled(context_policy, "actions")
@@ -396,7 +473,7 @@ class NodeContextService:
             []
             if disabled(context_policy, BUSINESS_RULES_FEATURE)
             else NodeBusinessRuleService.class_entries(
-                matched_cls, NodeBusinessRuleService.domain_swrl_rules(domain)
+                matched_cls, NodeBusinessRuleService.domain_if_then_rules(domain)
             )
         )
 
@@ -491,7 +568,7 @@ class NodeContextService:
             context_policy, VIRTUAL_ATTRIBUTES_FEATURE
         ):
             raise ValidationError(
-                "Virtual attributes are disabled for this domain by its MCP policy"
+                "Virtual attributes are disabled for this context by its MCP policy"
             )
 
         local_id = DigitalTwin.extract_local_id(entity_uri)
@@ -539,7 +616,7 @@ class NodeContextService:
         """
         if NodeContextService.context_feature_disabled(context_policy, "actions"):
             raise ValidationError(
-                "Actions are disabled for this domain by its MCP policy"
+                "Actions are disabled for this context by its MCP policy"
             )
 
         local_id = DigitalTwin.extract_local_id(entity_uri)
@@ -612,7 +689,7 @@ class NodeContextService:
             context_policy, BUSINESS_RULES_FEATURE
         ):
             raise ValidationError(
-                "Business rules are disabled for this domain by its MCP policy"
+                "Business rules are disabled for this context by its MCP policy"
             )
         matched_cls = NodeContextService.match_ontology_class(
             entity_uri, domain.get_classes() or []
@@ -624,7 +701,7 @@ class NodeContextService:
             (
                 e
                 for e in NodeBusinessRuleService.class_entries(
-                    matched_cls, NodeBusinessRuleService.domain_swrl_rules(domain)
+                    matched_cls, NodeBusinessRuleService.domain_if_then_rules(domain)
                 )
                 if e["name"] == requested
             ),
@@ -645,12 +722,16 @@ class NodeContextService:
         entity_uri: str,
         rule_name: str,
         context_policy: Optional[Dict[str, str]] = None,
+        simulation_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Trigger a class-declared SWRL business rule on *entity_uri*.
+        """Trigger a class-declared IF-THEN business rule on *entity_uri*.
 
         A domain that disabled the ``business_rules`` context element refuses
         every execution, independently of whether the
         ``run_entity_business_rule`` MCP tool is still exposed.
+
+        When *simulation_id* is set, inference reads and writes that
+        simulation's sandbox (the Original Graph is left untouched).
         """
         resolved = NodeContextService.resolve_business_rule(
             domain,
@@ -664,6 +745,7 @@ class NodeContextService:
             entity_uri=entity_uri,
             matched_cls=resolved["matched_cls"],
             rule_name=resolved["rule"]["name"],
+            simulation_id=simulation_id,
         )
 
     # ------------------------------------------------------------------
@@ -671,6 +753,28 @@ class NodeContextService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _bridge_seed_where(
+        bridge: Dict[str, Any], target_table: str, target_class_name: str, local_id: str
+    ) -> str:
+        """WHERE clause picking the target-context seed entity of one bridge.
+
+        A derived reference bridge seeds on its exact source IRI. A manual
+        bridge matches the class's typed subjects whose IRI contains the id.
+        """
+        if bridge.get("auto") and bridge.get("instance_iri"):
+            return f" WHERE subject = '{sql_escape(bridge['instance_iri'])}'"
+        esc_type = sql_escape(target_class_name).lower()
+        esc_id = sql_escape(local_id).lower()
+        return (
+            f" WHERE subject IN ("
+            f"SELECT subject FROM {target_table} "
+            f"WHERE predicate = '{_RDF_TYPE}' "
+            f"AND (LOWER(object) LIKE '%#{esc_type}' "
+            f"OR LOWER(object) LIKE '%/{esc_type}'))"
+            f" AND (LOWER(subject) LIKE '%/{esc_id}%' "
+            f"OR LOWER(subject) LIKE '%#{esc_id}%')"
+        )
+
     @staticmethod
     async def _resolve_bridges(
         *,
@@ -713,14 +817,14 @@ class NodeContextService:
 
             if follow_bridges and target_domain and target_class_name:
                 try:
-                    target_dom = DigitalTwin.resolve_domain(
+                    # Detached: following a bridge must not switch the loaded context.
+                    target_dom = DigitalTwin.load_detached_domain(
                         target_domain,
                         session_mgr,
                         settings,
                         registry_catalog,
                         registry_schema,
                         registry_volume,
-                        read_only=True,
                     )
                     target_store = get_graphdb(target_dom, settings)
                     if target_store:
@@ -735,16 +839,8 @@ class NodeContextService:
                                     target_class_name,
                                 )
                                 continue
-                            esc_type = sql_escape(target_class_name).lower()
-                            esc_id = sql_escape(local_id).lower()
-                            seed_where = (
-                                f" WHERE subject IN ("
-                                f"SELECT subject FROM {target_table} "
-                                f"WHERE predicate = '{_RDF_TYPE}' "
-                                f"AND (LOWER(object) LIKE '%#{esc_type}' "
-                                f"OR LOWER(object) LIKE '%/{esc_type}'))"
-                                f" AND (LOWER(subject) LIKE '%/{esc_id}%' "
-                                f"OR LOWER(subject) LIKE '%#{esc_id}%')"
+                            seed_where = NodeContextService._bridge_seed_where(
+                                b, target_table, target_class_name, local_id
                             )
                             rows_bridge = target_store.bfs_traversal(
                                 target_table,

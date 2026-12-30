@@ -25,10 +25,11 @@ TEMPLATE = REPO_ROOT / "app.yaml.template"
 
 #: Template env var → the ``Settings`` field it must agree with.
 ANALYTICS_VARS = {
-    "ONTOBRICKS_ANALYTICS_MAX_TRIPLES": "analytics_max_triples",
     "ONTOBRICKS_ANALYTICS_TOP_N": "analytics_top_n",
     "ONTOBRICKS_ANALYTICS_JOB_ENABLED": "analytics_job_enabled",
     "ONTOBRICKS_ANALYTICS_JOB_NAME": "analytics_job_name",
+    "ONTOBRICKS_COMMUNITY_JOB_NAME": "community_job_name",
+    "ONTOBRICKS_PATTERN_JOB_NAME": "pattern_job_name",
     "ONTOBRICKS_ANALYTICS_JOB_PAGERANK_ITERATIONS": "analytics_job_pagerank_iterations",
     "ONTOBRICKS_ANALYTICS_JOB_PIVOTS": "analytics_job_pivots",
 }
@@ -36,7 +37,6 @@ ANALYTICS_VARS = {
 DTWIN_CHAT_VARS = {
     "ONTOBRICKS_DTWIN_CHAT_MAX_TOKENS": "dtwin_chat_max_tokens",
 }
-
 
 def _pyproject() -> dict:
     with open(REPO_ROOT / "pyproject.toml", "rb") as fh:
@@ -124,6 +124,13 @@ class TestJobToggleIsOptIn:
         # Empty means "derive <app>-graph-analytics", which is what matches the
         # bundle. A hard-coded name here would break every renamed deploy.
         assert env_map["ONTOBRICKS_ANALYTICS_JOB_NAME"] == ""
+
+
+class TestEvolutionIsNotAnEnvVariable:
+    def test_evolve_is_an_admin_toggle_not_a_deployment_variable(self, env_map):
+        # Ontology → Evolve is switched on in Settings → Global (off by default),
+        # so a deployment descriptor must not carry a second, competing switch.
+        assert "ONTOBRICKS_EVOLUTION_ENABLED" not in env_map
 
 
 class TestStartCommandExtras:

@@ -38,6 +38,23 @@ class GraphFind:
         return expanded
 
     @staticmethod
+    def alias_levels(levels: Dict[str, int], uris: Set[str]) -> Dict[str, int]:
+        """Give each alias in *uris* the lowest BFS level of an original with its local id.
+
+        Aliases that match no original are left out; stores sort them last.
+        """
+        by_local: Dict[str, int] = {}
+        for uri, level in levels.items():
+            local = GraphFind.local_id(uri)
+            by_local[local] = min(by_local.get(local, level), level)
+        out = dict(levels)
+        for uri in uris - levels.keys():
+            level = by_local.get(GraphFind.local_id(uri))
+            if level is not None:
+                out[uri] = level
+        return out
+
+    @staticmethod
     def build_find_seed_where(
         table: str,
         *,
@@ -112,14 +129,18 @@ class GraphFind:
                 "has_more": False,
             }
 
-        all_entities = {r["entity"] for r in bfs_rows}
+        levels: Dict[str, int] = {}
+        for row in bfs_rows:
+            level = int(row.get("min_lvl", 0))
+            levels[row["entity"]] = min(levels.get(row["entity"], level), level)
         seed_count = sum(1 for r in bfs_rows if int(r.get("min_lvl", 0)) == 0)
-        all_entities = GraphFind.expand_uri_aliases(store, table, all_entities)
+        all_entities = GraphFind.expand_uri_aliases(store, table, set(levels))
         page_result = store.get_triples_page_for_subjects(
             table,
             list(all_entities),
             limit=limit,
             offset=offset,
+            levels=GraphFind.alias_levels(levels, all_entities),
         )
         page = page_result.get("rows", [])
         total = int(page_result.get("total", 0))

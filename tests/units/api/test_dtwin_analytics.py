@@ -45,7 +45,7 @@ def test_preflight_requires_a_non_empty_data_table(monkeypatch):
 
     ok, reason = preflight.analytics_job_status(object(), object())
     assert ok is False
-    assert "Build" in reason
+    assert "Prepare" in reason
 
 
 def test_data_table_probe_uses_delta_sql_client_builder(monkeypatch):
@@ -62,7 +62,7 @@ def test_data_table_probe_uses_delta_sql_client_builder(monkeypatch):
     builder_calls = []
 
     monkeypatch.setattr(
-        "back.core.graphdb.delta.DeltaBase.create_databricks_client",
+        "back.core.graphdb.delta.Base.create_databricks_client",
         lambda domain, settings, *, for_write=False: (
             builder_calls.append((domain, settings, for_write)) or client
         ),

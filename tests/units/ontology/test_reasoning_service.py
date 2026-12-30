@@ -1,7 +1,7 @@
 """Tests for the ReasoningService orchestration layer.
 
-Complements test_reasoning.py (models + OWLRL) and test_swrl_engine.py
-(SWRL translators + engine) by covering the service-level orchestration,
+Complements test_reasoning.py (models + OWLRL) and test_if_then_engine.py
+(IF-THEN translators + engine) by covering the service-level orchestration,
 phase skipping, graph reasoning, constraint checks, and helper functions.
 """
 
@@ -13,7 +13,10 @@ from unittest.mock import MagicMock, PropertyMock, patch
 from back.core.reasoning.results.InferredTriple import InferredTriple
 from back.core.reasoning.results.ReasoningResult import ReasoningResult
 from back.core.reasoning.results.RuleViolation import RuleViolation
-from back.core.reasoning.ReasoningService import ReasoningService
+from back.core.reasoning.ReasoningService import (
+    OVERRIDES_OPTIMIZE_MIN_TRIPLES,
+    ReasoningService,
+)
 
 _local_name = ReasoningService._local_name
 _namespace_parts = ReasoningService._namespace_parts
@@ -30,7 +33,7 @@ requires_owlrl = pytest.mark.skipif(not _has_owlrl, reason="owlrl not installed"
 def _domain_session(
     ontology=None,
     owl_content="",
-    swrl_rules=None,
+    if_then_rules=None,
     info=None,
 ):
     """Build a lightweight mock DomainSession."""
@@ -50,11 +53,11 @@ def _domain_session(
             },
         ],
         "constraints": [],
-        "swrl_rules": swrl_rules or [],
+        "if_then_rules": if_then_rules or [],
         "shacl_shapes": [],
     }
     domain.generated_owl = owl_content
-    domain.swrl_rules = swrl_rules or []
+    domain.if_then_rules = if_then_rules or []
     domain.info = info or {"name": "test_graph"}
     return domain
 
@@ -340,25 +343,41 @@ class TestAxiomDerivedReasoning:
 class TestRunFullReasoning:
     def test_all_phases_disabled(self):
         svc = ReasoningService(_domain_session())
-        result = svc.run_full_reasoning({"tbox": False, "swrl": False, "graph": False})
+        result = svc.run_full_reasoning({"tbox": False, "if_then": False, "graph": False})
         assert result.stats.get("tbox_skipped") is True
-        assert result.stats.get("swrl_skipped") is True
+        assert result.stats.get("if_then_skipped") is True
         assert result.stats.get("graph_skipped") is True
         assert "total_duration_seconds" in result.stats
 
     def test_tbox_skipped_when_no_owl(self):
         svc = ReasoningService(_domain_session(owl_content=""))
-        result = svc.run_full_reasoning({"swrl": False, "graph": False})
+        result = svc.run_full_reasoning({"if_then": False, "graph": False})
         assert result.stats.get("tbox_skipped") is True
 
-    def test_swrl_skipped_when_no_rules(self):
-        svc = ReasoningService(_domain_session(swrl_rules=[]))
+    def test_if_then_skipped_when_no_rules(self):
+        svc = ReasoningService(_domain_session(if_then_rules=[]))
         result = svc.run_full_reasoning({"tbox": False, "graph": False})
-        assert result.stats.get("swrl_skipped") is True
+        assert result.stats.get("if_then_skipped") is True
+
+    def test_if_then_uses_ontology_rules_when_attr_empty(self):
+        domain = _domain_session(if_then_rules=[])
+        domain.if_then_rules = []
+        domain.ontology["if_then_rules"] = [
+            {
+                "name": "keep",
+                "antecedent": "Customer(?x) \u2227 hasOrder(?x, ?y)",
+                "consequent": "hasOrder(?x, ?y)",
+            }
+        ]
+        store = MagicMock()
+        store.execute_query.return_value = []
+        result = ReasoningService(domain, store).run_if_then_rules()
+        assert result.stats.get("skipped") is not True
+        assert result.stats.get("rules_count") == 1
 
     def test_graph_skipped_when_no_store(self):
         svc = ReasoningService(_domain_session(), triplestore_backend=None)
-        result = svc.run_full_reasoning({"tbox": False, "swrl": False})
+        result = svc.run_full_reasoning({"tbox": False, "if_then": False})
         assert result.stats.get("graph_skipped") is True
 
     @requires_owlrl
@@ -371,7 +390,7 @@ class TestRunFullReasoning:
             "ex:B a owl:Class ; rdfs:subClassOf ex:A .\n"
         )
         svc = ReasoningService(_domain_session(owl_content=owl))
-        result = svc.run_full_reasoning({"swrl": False, "graph": False})
+        result = svc.run_full_reasoning({"if_then": False, "graph": False})
         assert "tbox_duration_seconds" in result.stats
         assert result.stats.get("tbox_skipped") is not True
 
@@ -379,7 +398,7 @@ class TestRunFullReasoning:
         domain = _domain_session()
         domain.generated_owl = "invalid turtle!!!"
         svc = ReasoningService(domain)
-        result = svc.run_full_reasoning({"swrl": False, "graph": False})
+        result = svc.run_full_reasoning({"if_then": False, "graph": False})
         has_error = result.stats.get("tbox_error") or result.stats.get("tbox_skipped")
         assert has_error
 
@@ -411,22 +430,22 @@ class TestRunTboxReasoning:
 
 
 # ===========================================================================
-# run_swrl_rules
+# run_if_then_rules
 # ===========================================================================
 
 
-class TestRunSwrlRules:
+class TestRunIfThenRules:
     def test_no_rules(self):
-        svc = ReasoningService(_domain_session(swrl_rules=[]))
-        result = svc.run_swrl_rules()
+        svc = ReasoningService(_domain_session(if_then_rules=[]))
+        result = svc.run_if_then_rules()
         assert result.stats.get("skipped") is True
 
     def test_no_store(self):
         rules = [{"name": "r1", "antecedent": "A(?x)", "consequent": "B(?x)"}]
         svc = ReasoningService(
-            _domain_session(swrl_rules=rules), triplestore_backend=None
+            _domain_session(if_then_rules=rules), triplestore_backend=None
         )
-        result = svc.run_swrl_rules()
+        result = svc.run_if_then_rules()
         assert result.stats.get("skipped") is True
 
     def test_with_rules_and_store(self):
@@ -440,11 +459,11 @@ class TestRunSwrlRules:
         store = MagicMock()
         store.execute_query.return_value = [{"s": "http://test.org/data/c1"}]
         svc = ReasoningService(
-            _domain_session(swrl_rules=rules),
+            _domain_session(if_then_rules=rules),
             triplestore_backend=store,
         )
-        result = svc.run_swrl_rules()
-        assert result.stats["phase"] == "swrl"
+        result = svc.run_if_then_rules()
+        assert result.stats["phase"] == "if_then"
 
 
 # ===========================================================================
@@ -480,7 +499,7 @@ class TestRunGraphReasoning:
                 },
             ],
             "constraints": [],
-            "swrl_rules": [],
+            "if_then_rules": [],
             "shacl_shapes": [],
         }
         svc = ReasoningService(
@@ -514,7 +533,7 @@ class TestRunGraphReasoning:
                 },
             ],
             "constraints": [],
-            "swrl_rules": [],
+            "if_then_rules": [],
             "shacl_shapes": [],
         }
         svc = ReasoningService(
@@ -651,7 +670,7 @@ class TestRunGraphReasoning:
                 },
             ],
             "constraints": [],
-            "swrl_rules": [],
+            "if_then_rules": [],
             "shacl_shapes": [],
         }
         svc = ReasoningService(
@@ -687,7 +706,7 @@ class TestRunConstraintChecks:
                     "cardinalityValue": 1,
                 }
             ],
-            "swrl_rules": [],
+            "if_then_rules": [],
             "shacl_shapes": [],
         }
         svc = ReasoningService(
@@ -711,7 +730,7 @@ class TestRunConstraintChecks:
                     "cardinalityValue": 1,
                 }
             ],
-            "swrl_rules": [],
+            "if_then_rules": [],
             "shacl_shapes": [],
         }
         store = MagicMock()  # SQL-backed store
@@ -763,63 +782,9 @@ class TestMaterializeInferred:
         assert count == 2
         store.insert_triples.assert_called_once()
 
-    def test_replace_empties_the_companion_before_the_insert(self):
+    def test_calls_optimize_inferred_companion_after_a_large_insert(self):
         store = MagicMock()
-        store.insert_triples.return_value = 1
-        calls = []
-        store.replace_inferred_companion.side_effect = lambda t: calls.append("replace")
-        store.insert_triples.side_effect = lambda *a, **k: calls.append("insert") or 1
-        svc = ReasoningService(_domain_session(), triplestore_backend=store)
-        result = ReasoningResult(
-            inferred_triples=[
-                InferredTriple("http://ex.org/a", "http://ex.org/p", "http://ex.org/b", "t"),
-            ]
-        )
-        svc.materialize_inferred(result, replace=True)
-        assert calls == ["replace", "insert"]
-
-    def test_default_is_append_without_replace(self):
-        store = MagicMock()
-        store.insert_triples.return_value = 1
-        svc = ReasoningService(_domain_session(), triplestore_backend=store)
-        result = ReasoningResult(
-            inferred_triples=[
-                InferredTriple("http://ex.org/a", "http://ex.org/p", "http://ex.org/b", "t"),
-            ]
-        )
-        svc.materialize_inferred(result)
-        store.replace_inferred_companion.assert_not_called()
-
-
-class TestSharesInferredTable:
-    def _svc(self, store):
-        return ReasoningService(_domain_session(), triplestore_backend=store)
-
-    def test_same_table_matches_ignoring_case_and_backticks(self):
-        store = MagicMock()
-        store.inferred_table_fqn.return_value = "Cat.Sch.sales_inferred"
-        assert self._svc(store).shares_inferred_table("`cat`.`sch`.`sales_inferred`") is True
-
-    def test_different_table_does_not_match(self):
-        store = MagicMock()
-        store.inferred_table_fqn.return_value = "cat.sch.sales_inferred"
-        assert self._svc(store).shares_inferred_table("cat.sch.export") is False
-
-    def test_store_without_resolver_never_shares(self):
-        store = MagicMock(spec=["insert_triples"])
-        assert self._svc(store).shares_inferred_table("cat.sch.t") is False
-
-    def test_no_store_never_shares(self):
-        assert self._svc(None).shares_inferred_table("cat.sch.t") is False
-
-    def test_resolution_failure_falls_back_to_distinct(self):
-        store = MagicMock()
-        store.inferred_table_fqn.side_effect = ValueError("cannot resolve")
-        assert self._svc(store).shares_inferred_table("cat.sch.t") is False
-
-    def test_calls_optimize_inferred_companion_when_available(self):
-        store = MagicMock()
-        store.insert_triples.return_value = 1
+        store.insert_triples.return_value = OVERRIDES_OPTIMIZE_MIN_TRIPLES
         svc = ReasoningService(_domain_session(), triplestore_backend=store)
         result = ReasoningResult(
             inferred_triples=[
@@ -833,7 +798,21 @@ class TestSharesInferredTable:
             store.insert_triples.call_args[0][0]
         )
 
-    def test_rebuilds_adjacency_when_store_supports_it(self):
+    def test_small_insert_does_not_optimize(self):
+        store = MagicMock()
+        store.insert_triples.return_value = OVERRIDES_OPTIMIZE_MIN_TRIPLES - 1
+        svc = ReasoningService(_domain_session(), triplestore_backend=store)
+        result = ReasoningResult(
+            inferred_triples=[
+                InferredTriple(
+                    "http://ex.org/a", "http://ex.org/p", "http://ex.org/b", "test"
+                ),
+            ]
+        )
+        svc.materialize_inferred(result)
+        store.optimize_inferred_companion.assert_not_called()
+
+    def test_refreshes_the_cache_for_the_inferred_triples_only(self):
         store = MagicMock()
         store.insert_triples.return_value = 1
         store.supports_adjacency = True
@@ -846,13 +825,15 @@ class TestSharesInferredTable:
             ]
         )
         svc.materialize_inferred(result)
-        store.rebuild_adjacency.assert_called_once_with(
-            store.insert_triples.call_args[0][0]
+        store.refresh_adjacency_for.assert_called_once_with(
+            store.insert_triples.call_args[0][0],
+            [{"subject": "http://ex.org/a", "predicate": "http://ex.org/p", "object": "http://ex.org/b"}],
         )
+        store.rebuild_adjacency.assert_not_called()
 
-    def test_optimizes_before_adjacency_rebuild(self):
+    def test_optimizes_before_cache_refresh(self):
         store = MagicMock()
-        store.insert_triples.return_value = 1
+        store.insert_triples.return_value = OVERRIDES_OPTIMIZE_MIN_TRIPLES
         store.supports_adjacency = True
         svc = ReasoningService(_domain_session(), triplestore_backend=store)
         result = ReasoningResult(
@@ -866,8 +847,8 @@ class TestSharesInferredTable:
 
         method_names = [call[0] for call in store.method_calls]
         optimize_index = method_names.index("optimize_inferred_companion")
-        rebuild_index = method_names.index("rebuild_adjacency")
-        assert optimize_index < rebuild_index
+        refresh_index = method_names.index("refresh_adjacency_for")
+        assert optimize_index < refresh_index
 
     def test_skips_adjacency_rebuild_when_insert_is_empty(self):
         store = MagicMock()
@@ -883,6 +864,7 @@ class TestSharesInferredTable:
         )
         svc.materialize_inferred(result)
         store.rebuild_adjacency.assert_not_called()
+        store.refresh_adjacency_for.assert_not_called()
 
     def test_skips_adjacency_rebuild_when_store_does_not_support_it(self):
         store = MagicMock()
@@ -903,7 +885,7 @@ class TestSharesInferredTable:
         store = MagicMock()
         store.insert_triples.return_value = 1
         store.supports_adjacency = True
-        store.rebuild_adjacency.side_effect = RuntimeError("adjacency rebuild failed")
+        store.refresh_adjacency_for.side_effect = RuntimeError("adjacency rebuild failed")
         svc = ReasoningService(_domain_session(), triplestore_backend=store)
         result = ReasoningResult(
             inferred_triples=[

@@ -1,0 +1,275 @@
+## Review fixes for PR #242 (trace_tool handler naming)
+
+Context: Review of PR #242 found one regression and a few test gaps in the
+handler/dispatcher split of `trace_tool`.
+
+Changes:
+1. src/agents/tracing.py
+   A dispatcher called with an empty `tool_name=""` keyword and fewer than two
+   positional arguments no longer raises `IndexError` (falls back to `"?"`,
+   like before the PR). Documented the dispatcher-vs-handler heuristic.
+2. tests/units/agents/test_agent_tracing.py
+   Added cases: unnamed handler, dispatcher called fully by keyword, empty
+   keyword `tool_name`.
+
+Modified files:
+- src/agents/tracing.py
+- tests/units/agents/test_agent_tracing.py
+
+Tests: uv run --frozen pytest -q tests/units/agents tests/units/architecture → 498 passed
+## fix(dtwin): refuse an OntoBricks-managed table as the "Write to Delta" target
+
+Context: reviewing PR #246 (Materialise double-writing on a Lakehouse backend,
+fixed on 0.9.4) showed 0.10.0 no longer double-writes: the graph store writes to
+`…_overrides` and the Delta target defaults to `…_inferred_export`. The Delta
+target is still free text, though, and `materialize_to_delta` does `DELETE FROM`
+on it first. Typing `…_overrides` wiped every user edit and derived triple,
+`…_data` wiped the mapped triples. Nothing but a 3-part-name check guarded it.
+
+Changes:
+1. src/back/core/graphdb/delta/_table_naming.py — `managed_relation_fqns()`: the
+   R2RML view plus every suffixed companion (data, overrides, legacy inferred,
+   graph, asserted, adjacency, props, search, analytics, dq), lower-cased.
+2. src/back/core/graphdb/delta/Builder.py — `managed_relation_fqns()` exposed on
+   the Delta builder (keeps the backend-import boundary).
+3. src/back/objects/digitaltwin/build/TwinInferredMaterialize.py —
+   `check_delta_target()` raises a `ValidationError` for a managed table
+   (case- and backtick-insensitive); called by the manual Materialise when Delta
+   is selected, before anything is written.
+4. src/back/objects/digitaltwin/TwinBackgroundTasks.py — `_delta_target()` applies
+   the same check to scheduled and API runs: the run completes and reports
+   `materialize_error` instead of clearing the table. Replaces the inline
+   3-part-name check, so `run_inference_task` does not grow.
+5. src/api/routers/digitaltwin.py — `POST` inference start rejects a managed
+   Delta target up front (validation error) instead of failing later in the task.
+6. tests — tests/units/dtwin/test_v090_twin_build_prepare.py,
+   tests/units/dtwin/test_v090_twin_background_tasks.py.
+
+Not changed: other domains' tables are not detected (only the current domain's
+names are known), and the schedule config is validated at run time, not at save
+time (no domain context in `normalize_config`).
+
+Modified files:
+- src/back/core/graphdb/delta/_table_naming.py
+- src/back/core/graphdb/delta/Builder.py
+- src/back/objects/digitaltwin/build/TwinInferredMaterialize.py
+- src/back/objects/digitaltwin/TwinBackgroundTasks.py
+- src/api/routers/digitaltwin.py
+- tests/units/dtwin/test_v090_twin_build_prepare.py
+- tests/units/dtwin/test_v090_twin_background_tasks.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 11913 passed, 334 skipped, 8 deselected.
+
+## test: drop version references from test file names and docstrings
+
+Context: the unit suites were named `test_v090_<area>.py` after the 0.9.0 extract
+that introduced them. The version tag adds nothing to the file name, so the files
+are renamed by area and the 0.9.0 mentions are removed from their docstrings.
+Two suites already had the target name (`test_generate_workflow.py`,
+`test_settings_obx.py`), so those renames are descriptive instead.
+
+Changes:
+1. 40 test files under tests/units/{dtwin,graphdb,ontology,registry,settings}/ —
+   `test_v090_<x>.py` -> `test_<x>.py` (via `git mv`, history kept), except:
+   - tests/units/ontology/test_v090_generate_workflow.py ->
+     tests/units/ontology/test_generate_workflow_staged.py
+   - tests/units/settings/test_v090_settings_obx.py ->
+     tests/units/settings/test_obx_settings.py
+2. tests/units/registry/_v090_fake_pg.py -> tests/units/registry/_fake_pg.py; the
+   `from ._v090_fake_pg import ...` lines in the lakebase suites follow it.
+3. Docstrings: "(0.9.0 extract)", "(release 0.9.0)", "ObxSettings (0.9.0):" and
+   similar version tags removed; the lakebase suites now point at `_fake_pg`.
+4. tests/units/scripts/test_lakebase_preflight.py — function
+   `test_v08_mcp_policy_migration_is_consistent_across_deployment_paths` renamed to
+   `test_mcp_policy_migration_is_consistent_across_deployment_paths`.
+5. docs/superpowers/specs/2026-11-16-analysis-run-history-design.md — reference to
+   `test_lakebase_build_runs_analytics.py` updated.
+
+Left as-is (not file names): `ontobricks_version="0.9.0"` fixture data in
+test_obx_settings.py (the exported envelope's version), and historical
+"removed in v0.9.0" comments in test_registry.py, test_config.py and
+test_no_registry_volume.py. Changelogs and `.planning/` keep their historical
+names.
+
+Modified files:
+- 40 renamed test files under tests/units/{dtwin,graphdb,ontology,registry,settings}/
+- tests/units/registry/_fake_pg.py (renamed from _v090_fake_pg.py)
+- tests/units/scripts/test_lakebase_preflight.py
+- docs/superpowers/specs/2026-11-16-analysis-run-history-design.md
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 11913 passed, 334 skipped,
+8 deselected (same count as before the rename).
+
+## fix(cohort): bound live preview counters so they can't saturate the app (PR #249, #248) — port from 0.9.4
+
+Context: the Cohort designer's live counters (`/dtwin/cohorts/preview/class-stats|
+node-count|edge-count|path-trace`) pull the whole graph into NetworkX on every edit
+and bypass the size cap, which pins the app's workers and 502s every route on large
+graphs (#248). Original interim guard by AlexPicard10 (PR #249, retargeted to 0.9.4).
+Reworked on 0.9.4 to close review gaps: path-trace UI mis-rendered `too_large`,
+`sample-values` was unguarded, one warehouse COUNT per counter per keystroke, silent
+fallback on count failure, and a misleading "Use Materialise" tooltip.
+
+Changes:
+1. src/back/objects/digitaltwin/cohort/CohortService.py — `PREVIEW_MAX_TRIPLES`
+   (100k) + `_preview_blocked()` using the `count_triples` pushdown; guards
+   `class_stats`, `edge_count`, `node_count`, `path_trace` and now `sample_values`
+   (returns `{values: [], too_large, ...}`). Triple count cached 30 s per graph
+   (`_cached_triple_count`) so a burst of counters costs one COUNT. `NotImplementedError`
+   falls back silently; any other failure falls back with a WARNING.
+2. src/front/static/query/js/query-cohorts.js — `_applyTooLarge()` for the live
+   counters (tooltip now states the limit instead of suggesting Materialise, which is
+   not guarded); path-trace panel and sample-values picker handle `too_large`.
+3. tests/units/dtwin/test_dtwin_cohort.py — autouse cache reset; short-circuit incl.
+   `sample_values`; exact-budget boundary; cache (one COUNT per burst); warning on
+   unexpected count failure; fallback when count unsupported.
+
+Not in this change (follow-up #248): SQL pushdown of the counters, async
+build/materialise via TaskManager, guard on `explain`/materialise, configurable budget.
+
+Modified files:
+- src/back/objects/digitaltwin/cohort/CohortService.py
+- src/front/static/query/js/query-cohorts.js
+- tests/units/dtwin/test_dtwin_cohort.py
+- changelogs/v0.9.4/benoitcayladbx_2026-11-29.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` -> 11919 passed, 334 skipped, 8 deselected.
+
+## docs: port 0.9.4 user-guide and cohort preview notes
+
+Context: port of the 0.9.4 documentation updates (axiom-driven reasoning, full rule
+materialisation, Lakehouse single replace-write, Graph Chat Depth, cohort preview limit).
+
+Changes:
+1. docs/user-guide.md — Inference (axiom reasoning, literal/aggregate materialisation,
+   Lakehouse single write) and Graph Chat Depth, adapted to 0.10.0 wording.
+2. docs/advanced_features.md — cohort live-preview limit (100k triples).
+
+Modified files:
+- docs/user-guide.md
+- docs/advanced_features.md
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: docs-only change; code tests unchanged (11919 passed, 334 skipped, 8 deselected).
+
+----------------------------------------------------------------------
+Edit lock: always try auto-resume when focus returns to the app
+----------------------------------------------------------------------
+
+Context: the edit-lock auto-resume after an idle expiry was unreliable. It only
+reacted to click / keydown / touchstart, behind a 30s throttle, and never to the
+user coming back to the window or tab. Also, when a backgrounded tab (throttled
+timers) discovered its lapsed lease through a failed renew, the "lease lost"
+path never armed auto-resume (Resume button only), and stopRenew() dropped the
+visibilitychange listener.
+
+Changes:
+1. src/front/static/global/js/edit-lock.js — auto-resume now also fires on window
+   `focus` and `visibilitychange` (tab visible), with only a 2s burst debounce
+   instead of the 30s input throttle. Still a non-forcing acquire, so it can
+   never take the lock from another holder.
+2. src/front/static/global/js/edit-lock.js — onLeaseLost() arms auto-resume
+   (lapsed-while-backgrounded and take-over both end read-only; the non-forcing
+   acquire only succeeds if the lock is free).
+3. src/front/static/global/js/edit-lock.js — onVisible() awaits the renew and, if
+   the lease turned out lost, retries the acquire immediately; the keep-alive also
+   listens to window `focus`.
+4. src/front/static/global/js/edit-lock.js — expireByIdle() no longer releases the
+   lock when a throttled timer fires within 5s of the user returning; it verifies
+   with a renew instead.
+5. src/front/static/global/js/edit-lock.js — a failed attempt (network blip /
+   backend error) resets the throttle so the next focus or input retries at once.
+6. tests/units/front/test_edit_lock_auto_resume_contract.py — updated the
+   onLeaseLost contract and added tests for focus/visibility triggers, throttle
+   reset, tab-return resume and the idle-expiry grace.
+
+Modified files:
+- src/front/static/global/js/edit-lock.js
+- tests/units/front/test_edit_lock_auto_resume_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11923 passed, 334 skipped, 8 deselected.
+
+## Saved patterns: new "To verify" review status (default)
+
+Context: a saved pattern could only be certified or not. A third status, "To
+verify" (not reviewed yet), is added and becomes the default. The tri-state
+lives in the existing `certified BOOLEAN` column (NULL = to verify, TRUE =
+certified, FALSE = not certified), so no schema migration is needed; existing
+NULL rows now read as "to verify" and rows explicitly un-certified earlier read
+as "not certified".
+
+Changes:
+1. src/back/core/graph_analysis/pattern/SavedPatternStore.py — status constants
+   and validation (`check_status`); `set_certified(bool)` replaced by
+   `set_status(saved_id, pattern_id, status)`; the catalog read returns `status`
+   per pattern (plus the derived `certified` bool) and per-status
+   `to_verify_*` / `not_certified_*` stats; `members(...)` filters by `status`
+   instead of `certified`.
+2. src/back/objects/digitaltwin/TwinAnalytics.py — `certify_saved_pattern` ->
+   `set_saved_pattern_status`; members take `status`.
+3. src/api/routers/internal/dtwin.py — `PUT .../saved/{id}/certification` takes
+   `{pattern_id, status}`; `GET .../saved/{id}/members` takes `?status=`.
+4. src/front/static/intelligence/js/intelligence-patterns.js — status dropdown
+   (To verify / Certified / Not certified) replaces the Certify toggle; chart
+   bars, legend, gauge and "Group by status" use three statuses.
+5. src/front/static/intelligence/css/intelligence.css — green/amber/red bar,
+   swatch, meter, icon and gauge styles; status dropdown alignment.
+6. src/front/templates/partials/intelligence/_intel_patterns_saved.html — help
+   text describes the three statuses.
+7. docs/architecture.md — documents the status model and API.
+8. tests/units/core/test_saved_pattern_store.py,
+   tests/units/front/test_intelligence_page_contract.py — updated and new tests.
+
+Modified files:
+- src/back/core/graph_analysis/pattern/SavedPatternStore.py
+- src/back/objects/digitaltwin/TwinAnalytics.py
+- src/api/routers/internal/dtwin.py
+- src/front/static/intelligence/js/intelligence-patterns.js
+- src/front/static/intelligence/css/intelligence.css
+- src/front/templates/partials/intelligence/_intel_patterns_saved.html
+- docs/architecture.md
+- tests/units/core/test_saved_pattern_store.py
+- tests/units/front/test_intelligence_page_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11924 passed, 334 skipped, 8 deselected.
+
+## Complex rule builder: draft rules use prefixed names, not full IRIs
+
+Context: the Complex rule builder wrote ontology names as full IRIs
+(`<https://…/Cust360Auto#owns>`). Those `#` IRIs do not match the triples the
+R2RML generator writes: ontology properties live under the data namespace
+(`base_uri` with a trailing `/`, see `rule_uri_map.py`). A removal written that
+way silently hid nothing. The prefix-less form `:owns` resolves through the rule
+URI map to the data namespace, so it matches the stored triples. The agent's
+prompt never stated that convention, and the overview tool exposed `base_uri`
+as a full IRI, which invited the model to build IRIs from it.
+
+Changes:
+1. src/back/core/reasoning/rules/rule_iris.py (new) — `shorten_ontology_iris()`
+   rewrites `<base…#name>` / `<base…/name>` IRIs of known class/property names
+   to `:name`; string literals, unknown IRIs, other namespaces and comparison
+   operators are left untouched.
+2. src/agents/agent_complex_rule_builder/tools.py — `update_draft` shortens the
+   query before storing it; `_ontology_local_names()` collects the known names.
+3. src/agents/agent_complex_rule_builder/engine.py — system prompt rule: write
+   every class/property as a prefix-less name and never build a full IRI from
+   `base_uri`.
+4. tests/units/reasoning/test_rule_iris.py (new) — shortening rules, and a
+   regression check that the shortened removal/CONSTRUCT compiles to the data
+   namespace predicates the full IRI missed.
+5. tests/units/agents/test_agent_complex_rule_builder.py — draft shortening and
+   prompt assertions.
+
+Modified files:
+- src/back/core/reasoning/rules/rule_iris.py (new)
+- src/agents/agent_complex_rule_builder/tools.py
+- src/agents/agent_complex_rule_builder/engine.py
+- tests/units/reasoning/test_rule_iris.py (new)
+- tests/units/agents/test_agent_complex_rule_builder.py
+- changelogs/v0.10.0/benoitcayladbx_2026-11-29.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" — 11936 passed, 334 skipped, 8 deselected.

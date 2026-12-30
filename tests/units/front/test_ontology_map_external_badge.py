@@ -19,14 +19,16 @@ def test_node_data_computes_has_external_flag():
     assert "function _classHasExternalConfig" in js
     assert "cls.datasets" in js
     assert "cls.dataset" in js
-    assert "(cls.actions || []).length" in js
+    # Actions are behaviours now: they get their own badge (OntologyEntityInfo), not the ⚡ one.
+    assert "(cls.actions || []).length" not in js
     assert "(cls.bridges || []).length" in js
     assert "hasExternal: _classHasExternalConfig(cls)" in js
 
 
 def test_badge_rendered_only_for_matching_nodes():
     js = MAP_JS.read_text(encoding="utf-8")
-    assert "nodeElements.filter(d => d.hasExternal)" in js
+    # Entity nodes only (collapsed group super-nodes are filtered out).
+    assert "entityNodeElements.filter(d => d.hasExternal)" in js
     assert "map-node-external-badge-bg" in js
     assert "map-node-external-badge-icon" in js
 

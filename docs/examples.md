@@ -1,11 +1,11 @@
 # Examples
 
-These walkthroughs take you from raw tables to an explorable graph viewer. Each one can be completed in 15–30 minutes.
+These walkthroughs take you from raw tables to an explorable graph viewer, then to Intelligence. Each one can be completed in 15–30 minutes.
 
 | Example | Difficulty | What you'll learn |
 |---------|-----------|-------------------|
-| [Family Tree](#example-family-tree-ontology-mapping) | Beginner | One entity, two relationships — the simplest end-to-end flow |
-| [Customer Journey](#example-customer-journey-ontology-energy-provider) | Intermediate | 10 tables, complex relationships, visual Studio, advanced SPARQL |
+| [Family Tree](#example-family-tree-ontology-mapping) | Beginner | One entity, two relationships — the simplest end-to-end flow, then Communities / a Scenario |
+| [Customer Journey](#example-customer-journey-ontology-energy-provider) | Intermediate | 10 tables, visual Studio, SPARQL, then Analytics, Communities, Patterns, Scenarios |
 
 <!-- toc -->
 **Contents**
@@ -28,6 +28,7 @@ These walkthroughs take you from raw tables to an explorable graph viewer. Each 
   - [Step 2: Map Data Assets](#step-2-map-data-assets)
   - [Step 3: Explore the Data (Knowledge Graph)](#step-3-explore-the-data-knowledge-graph)
   - [Graph Viewer](#graph-viewer)
+  - [Intelligence (after the graph is built)](#intelligence-after-the-graph-is-built)
   - [Reference](#reference)
 <!-- /toc -->
 
@@ -108,19 +109,13 @@ foaf:gender a rdfs:Property .
 
 #### Step 2: Load Data Source
 
-1. Go to **Mapping** page
-2. Click **Studio** in the sidebar
-3. Enter:
-   ```
-   Catalog: main
-   Schema: default
-   ```
-3. Click "Add assets"
-4. You should see `person` in the table list
+1. Go to **Context → Metadata → Unity Catalog**
+2. Click **Add Data Asset**, pick the catalog (`main`) and schema (`default`) in the dialog, check the table and click **Add 1 asset**
+3. You should see `person` in the table list
 
 #### Step 3: Create Entity Mapping
 
-1. Click on the **Person** entity in the Studio view
+1. Open **Context → Setup → Initialize**, switch to the **Mapping** tab and click on the **Person** entity
 2. Fill in the form:
    ```
    Table: person
@@ -135,13 +130,13 @@ foaf:gender a rdfs:Property .
    Column: gender
    Property URI: http://xmlns.com/foaf/0.1/gender
    ```
-4. Click **Save Mapping**
+4. Click **Apply**
 
 #### Step 4: Create Relationship Mappings
 
 ##### Father Relationship
 
-1. Click on the **hasFather** relationship in the Studio view
+1. Click on the **hasFather** relationship in the **Mapping** tab
 2. Fill in:
    ```
    Source Table: person
@@ -150,11 +145,11 @@ foaf:gender a rdfs:Property .
    Target Column: person_id
    Property URI: http://example.org/family#hasFather
    ```
-3. Save
+3. Click **Apply**
 
 ##### Mother Relationship
 
-1. Click on the **hasMother** relationship in the Studio view
+1. Click on the **hasMother** relationship in the **Mapping** tab
 2. Fill in:
    ```
    Source Table: person
@@ -163,15 +158,14 @@ foaf:gender a rdfs:Property .
    Target Column: person_id
    Property URI: http://example.org/family#hasMother
    ```
-3. Save
+3. Click **Apply**
 
 #### Step 5: View R2RML Output
 
-1. Navigate to **Domain** → **Export**
-2. The R2RML mapping is auto-generated
-3. Copy or download as needed
+1. Open **Context → Setup → Initialize → Mapping**
+2. The R2RML mapping is generated from your mappings
+3. Click **Export** in the toolbar to download it as Turtle
 4. Review the generated R2RML
-5. Click "Download .ttl" to save
 
 ### Generated R2RML
 
@@ -406,6 +400,10 @@ unzip d2rq-0.8.1.zip
 3. **Include lifecycle events**: births, marriages, deaths
 4. **Connect to other ontologies**: Use FOAF, Schema.org
 5. **Build a visualization**: Create a family tree visualization from the RDF data
+6. **Intelligence**: After Build, open Intelligence **Home**, run
+   **Communities** on `Person` (family clusters), optionally **Patterns**
+   (Hops 1–2), or a **Scenario** that **Sets** a parent link — see
+   [Intelligence](intelligence.md)
 
 ### Summary
 
@@ -414,7 +412,8 @@ This example demonstrated:
 - Creating class mappings for ontology classes
 - Defining relationship mappings for object properties
 - Generating W3C-compliant R2RML
-- Exploring the resulting graph viewer through the Knowledge Graph Graph Viewer
+- Exploring the resulting graph viewer through Graph → Explorer
+- Optional Intelligence: Communities on `Person`, or a parent-link Scenario
 
 The same approach can be applied to any relational database schema and target ontology.
 
@@ -448,11 +447,22 @@ The dataset is located in `data/customer/` and includes:
 
 #### Loading the Data
 
+The repository ships this example in `examples/example_customer/`. One script
+creates the 10 Delta tables and the Unity Catalog functions, metric views and
+view the ontology references, then imports the ready-made `example_customer`
+context (ontology and mapping, graph not built):
+
 ```bash
-cd data/customer
-python generate_data.py              # Generate CSV files
-python create_databricks_tables.py   # Load into Databricks
+./examples/example_customer/install.sh                    # tables + context
+./examples/example_customer/install.sh --no-data          # context only
+./examples/example_customer/install.sh --size medium      # ~23,500 rows
+make install-example                                      # same, via make
 ```
+
+It needs the Databricks CLI signed in and an app admin account; it is safe to
+re-run (existing tables and an existing context are kept). A deployed app also
+imports the context by itself when it is missing, see
+[Example context](deployment.md#example-context).
 
 #### Data Model
 
@@ -533,7 +543,7 @@ Click **Auto Layout** to organize the diagram, then **Center** to fit the view.
 
 #### Entity Mappings
 
-Go to **Mapping → Map** and click on each entity to map:
+Go to **Context → Setup → Initialize → Mapping** and click on each entity to map:
 
 ##### Customer Entity
 
@@ -587,7 +597,7 @@ WHERE status = 'active'
 
 #### Relationship Mappings
 
-In **Mapping → Map**, click on each relationship to map:
+In **Context → Setup → Initialize → Mapping**, click on each relationship to map:
 
 ##### hasContract
 
@@ -679,12 +689,34 @@ After synchronization, switch to the **Graph Viewer** tab to see an interactive 
 - **Find**: Search for specific entities by name or URI
 - **Filters**: Narrow down the graph by entity type, field, and relationship depth
 
+### Intelligence (after the graph is built)
+
+With the customer-journey graph built, open **Intelligence** (full guide:
+[Intelligence](intelligence.md)):
+
+1. **Home** — tiles for Configuration, Discovery and Simulation; Starter Guide
+   in the resources strip.
+2. **Analytics** — Run Analysis scoped to *Customer*. PageRank should surface
+   high-volume customers; betweenness may highlight customers that sit between
+   call-centre and contract clusters.
+3. **Communities** — Detect, then Materialize. Explorer **View** can colour
+   customers by cluster (for example a “high-touch” neighbourhood of callers
+   and claims).
+4. **Patterns** — New → Entity *Customer*, Hops 2. Read **Coverage**, the
+   bar chart, then a residential vs business neighbourhood diagram and
+   **Matching entities**.
+5. **Cohorts** — optional: an explainable *business customers on this
+   substation* rule, then Preview / Materialise.
+6. **Scenarios** — From Explorer, **Simulate from here** on one Customer.
+   **Set** a contract tariff and Run. **Compare → Evaluate** asks the same
+   question to live vs sandbox (for example *which rebate applies?*).
+
 ---
 
 ### Reference
 
 - **Dataset Documentation**: [data/customer/README.md](../data/customer/README.md)
-- **Data Model Diagram**: See the ASCII diagram in the dataset README
+- **Data Model Diagram**: See the ASCII diagram in the [dataset README](../examples/example_customer/README.md)
 
 ---
 

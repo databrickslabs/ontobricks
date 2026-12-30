@@ -1,6 +1,8 @@
 /**
  * OntoBricks - mapping-init.js
- * Mapping page initialization - extracted from mapping.html per code_instructions.txt
+ * Mapping sections initialization (hosted under Graph / dtwin.html).
+ * When `#sigmagraph-section` is present, SidebarNav is owned by query.js and
+ * this module registers MappingPageHooks + listens for sidebarSectionChanged.
  */
 
 // =====================================================
@@ -253,106 +255,46 @@ function autoSelectMappingItem(itemName, itemType) {
     setTimeout(() => trySelect(0), 600);
 }
 
-// Common SidebarNav configuration for Mapping
+// Common SidebarNav configuration for Mapping (also used when hosted under Graph).
+// The mapping editor lives in Graph → Management → Prepare (section "sync"): Visual and List are
+// tabs of its tab bar. Tab selection (deep-links, ?tab=) and Visual / List initialisation are owned
+// by that tab bar (domain-runs.js → MappingStudioTabs in mapping-design.js), not by this module.
 const mappingSidebarConfig = {
     onBeforeSectionChange: async function(section) {
-        // Block navigation to other sections while auto-map is running
-        if (typeof AutoAssignModule !== 'undefined' && AutoAssignModule.isRunning && section !== 'autoassign') {
-            showNotification('Please wait until Auto-Map finishes before switching sections.', 'warning');
-            return false;
+        // While Auto-Map runs, Prepare (Visual / List) must stay reachable so
+        // operators can watch live green/yellow results.
+        // Other Graph sections stay blocked until the run ends.
+        if (typeof AutoAssignModule !== 'undefined' && AutoAssignModule.isRunning) {
+            if (section !== 'sync') {
+                showNotification(
+                    'Please wait until Auto-Map finishes before switching sections.',
+                    'warning'
+                );
+                return false;
+            }
         }
-        // Auto-save to registry when leaving the design section (mirrors ontology designer)
+        // Auto-save to registry when leaving the Prepare section (mirrors ontology designer)
         const currentSection = typeof SidebarNav !== 'undefined' ? SidebarNav.getActiveSection() : null;
-        if (currentSection === 'design' && typeof autoSaveToRegistry === 'function') {
+        if (currentSection === 'sync' && typeof autoSaveToRegistry === 'function') {
             await autoSaveToRegistry();
         }
         return true; // Allow switch
     },
     onSectionChange: function(section, targetSection) {
-        if (section === 'design') {
-            // Show spinner immediately so the user never sees stale/empty content
-            if (typeof showMappingDesignerLoading === 'function') {
-                showMappingDesignerLoading(true);
-            }
-            // Add delay to ensure section is visible and container is ready
-            // Also wait for MappingState to be initialized
-            const tryInitDesigner = (retries = 0) => {
-                const container = document.getElementById('mapping-map-container');
-                const isVisible = container && container.offsetParent !== null;
-                
-                if (isVisible && MappingState.initialized) {
-                    initMappingDesigner();
-                } else if (retries < 10) {
-                    // Retry after a short delay (up to 10 times = 1 second total)
-                    setTimeout(() => tryInitDesigner(retries + 1), 100);
-                } else {
-                    // Force init after max retries
-                    console.warn('Mapping Page: Force initializing designer after timeout');
-                    initMappingDesigner();
-                }
-            };
-            
-            // Start with a small initial delay for CSS transitions
-            setTimeout(() => tryInitDesigner(0), 50);
-        }
-        if (section === 'manual' && typeof ManualModule !== 'undefined') {
-            // Add delay and retry logic to ensure section is visible and data is loaded
-            const tryInitManual = (retries = 0) => {
-                const container = document.getElementById('manualAssignmentTree');
-                const isVisible = container && container.offsetParent !== null;
-                
-                if (isVisible && MappingState.initialized && MappingState.loadedOntology) {
-                    ManualModule.init();
-                } else if (retries < 10) {
-                    // Retry after a short delay (up to 10 times = 1 second total)
-                    setTimeout(() => tryInitManual(retries + 1), 100);
-                } else {
-                    // Force init after max retries
-                    console.warn('Mapping Page: Force initializing Manual module after timeout');
-                    ManualModule.init();
-                }
-            };
-            
-            setTimeout(() => tryInitManual(0), 50);
-        }
-        if (section === 'r2rml' && typeof generateR2RMLPreview === 'function') {
-            setTimeout(() => generateR2RMLPreview(), 50);
-        }
-        if (section === 'sparksql' && typeof refreshMappingSql === 'function') {
-            setTimeout(() => refreshMappingSql(), 50);
-        }
         // Dispatch event for other modules
         document.dispatchEvent(new CustomEvent('sectionChange', { detail: { section } }));
     }
 };
 
-// Initialize the default section after page data is loaded
-async function initializeDefaultSection() {
-    // Wait for MappingState to be initialized
-    let attempts = 0;
-    while (!MappingState.initialized && attempts < 50) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-        attempts++;
-    }
-    
-    // Check which section is currently active (default)
-    const activeSection = document.querySelector('.sidebar-section.active');
-    if (activeSection) {
-        const sectionId = activeSection.id.replace('-section', '');
-        console.log('Mapping Page: Initializing default section:', sectionId);
-        
-        // Trigger the section initialization
-        if (sectionId === 'design') {
-            if (typeof showMappingDesignerLoading === 'function') showMappingDesignerLoading(true);
-            if (typeof initMappingDesigner === 'function') initMappingDesigner();
-        } else if (sectionId === 'manual' && typeof ManualModule !== 'undefined') {
-            ManualModule.init();
-        } else if (sectionId === 'r2rml' && typeof generateR2RMLPreview === 'function') {
-            generateR2RMLPreview();
-        } else if (sectionId === 'sparksql' && typeof refreshMappingSql === 'function') {
-            refreshMappingSql();
-        }
-    }
+// Hooks for Graph page (query.js owns SidebarNav; Mapping listens via these)
+window.MappingPageHooks = {
+    onBeforeSectionChange: mappingSidebarConfig.onBeforeSectionChange,
+    onSectionChange: mappingSidebarConfig.onSectionChange
+};
+
+function _isMappingHostedOnGraph() {
+    return !!(document.getElementById('sigmagraph-section')
+        && document.getElementById('sync-section'));
 }
 
 // Run initialization when DOM is ready
@@ -361,14 +303,32 @@ function _bootstrapMappingPage() {
     const initialSection = urlParams.get('section');
     const selectItem = urlParams.get('select');
     const selectType = urlParams.get('type') || 'entity';
+    const hostedOnGraph = _isMappingHostedOnGraph();
 
-    SidebarNav.init(mappingSidebarConfig);
     setTimeout(initializeMappingPage, 100);
 
-    if (initialSection) {
-        navigateToInitialSection(initialSection);
+    if (hostedOnGraph) {
+        // Graph page owns SidebarNav (query.js). Mapping reacts via hooks + event.
+        document.addEventListener('sidebarSectionChanged', function (e) {
+            const section = e.detail && e.detail.section;
+            if (!section) return;
+            mappingSidebarConfig.onSectionChange(section, e.detail.targetSection);
+        });
+        // Drop the pre-paint flash style once SidebarNav has taken over (it also
+        // clears on section change; this covers the default Explorer landing).
+        if (typeof SidebarNav !== 'undefined' && SidebarNav._clearInitialSectionStyle) {
+            setTimeout(function () { SidebarNav._clearInitialSectionStyle(); }, 350);
+        } else {
+            setTimeout(function () {
+                const tempStyle = document.getElementById('initial-section-style');
+                if (tempStyle) tempStyle.remove();
+            }, 350);
+        }
     } else {
-        setTimeout(initializeDefaultSection, 200);
+        SidebarNav.init(mappingSidebarConfig);
+        if (initialSection) {
+            navigateToInitialSection(initialSection);
+        }
     }
 
     if (selectItem) {

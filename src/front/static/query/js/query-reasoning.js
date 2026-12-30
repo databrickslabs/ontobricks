@@ -1,5 +1,6 @@
 /**
- * Inference Module — OWL 2 RL, SWRL, and graph reasoning UI
+ * Inference Module — OWL 2 RL, Simple (IF-THEN) / Complex (SPARQL) rules,
+ * and graph reasoning UI.
  */
 const ReasoningModule = {
     currentTaskId: null,
@@ -7,173 +8,42 @@ const ReasoningModule = {
 
     PAGE_SIZE: 15,
     _inferredData: [],
+    _inferredView: [],
     _inferredPage: 0,
-    _rulesCache: {},
+    _inferredFilters: { q: '', status: '', provenance: '' },
+    _inferredSort: { key: null, dir: 'asc' },
     _rulesLoaded: false,
-
-    // rule type → { tileCheckboxId, listAttr }
-    _RULE_TILE_MAP: {
-        swrl:             { checkboxId: 'reasoningSwrl',           listAttr: 'swrl' },
-        decision_tables:  { checkboxId: 'reasoningDecisionTables', listAttr: 'decision_tables' },
-        sparql_rules:     { checkboxId: 'reasoningSparqlRules',    listAttr: 'sparql_rules' },
-        aggregate_rules:  { checkboxId: 'reasoningAggregateRules', listAttr: 'aggregate_rules' },
-    },
+    _tree: null,
 
     async init() {
         document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => {
             new bootstrap.Tooltip(el, { html: true });
         });
+        const root = document.getElementById('reasoningPhaseTree');
+        if (root && window.PhaseTree) {
+            this._tree = new PhaseTree(root);
+            if (window.RuleEditorLoader) RuleEditorLoader.attach(this._tree, root);
+        }
+        this._initInferredList();
         this.checkAndResumeTask();
         this._loadRules();
     },
 
-    // ── Per-rule loading ─────────────────────────────────────────
-
     async _loadRules() {
-        if (this._rulesLoaded) return;
-        this._rulesLoaded = true;
+        if (this._rulesLoaded || !this._tree) return;
         try {
-            const [swrlResp, dtResp, sparqlResp, aggResp] = await Promise.all([
-                fetch('/ontology/swrl/list', { credentials: 'same-origin' }),
-                fetch('/ontology/rules/decision_tables/list', { credentials: 'same-origin' }),
+            const [ifThenResp, sparqlResp] = await Promise.all([
+                fetch('/ontology/if-then/list', { credentials: 'same-origin' }),
                 fetch('/ontology/rules/sparql_rules/list', { credentials: 'same-origin' }),
-                fetch('/ontology/rules/aggregate_rules/list', { credentials: 'same-origin' }),
             ]);
-            const [swrlData, dtData, sparqlData, aggData] = await Promise.all([
-                swrlResp.json(), dtResp.json(), sparqlResp.json(), aggResp.json(),
+            const [ifThenData, sparqlData] = await Promise.all([
+                ifThenResp.json(), sparqlResp.json(),
             ]);
-            this._rulesCache = {
-                swrl:            swrlData.rules || [],
-                decision_tables: dtData.rules || [],
-                sparql_rules:    sparqlData.rules || [],
-                aggregate_rules: aggData.rules || [],
-            };
-            this._renderRuleCheckboxes();
+            this._tree.renderRules('if_then', PhaseTree.fromNamedRules(ifThenData.rules));
+            this._tree.renderRules('sparql_rules', PhaseTree.fromNamedRules(sparqlData.rules));
+            this._rulesLoaded = true;
         } catch (e) {
             console.error('[Reasoning] Failed to load rules:', e);
-        }
-    },
-
-    _renderRuleCheckboxes() {
-        for (const [type, cfg] of Object.entries(this._RULE_TILE_MAP)) {
-            const rules = this._rulesCache[type] || [];
-            const container = document.querySelector(`[data-r-rulelist="${cfg.listAttr}"]`);
-            const toggleBtn = document.querySelector(`[data-r-expand="${cfg.listAttr}"]`);
-            if (!container || !rules.length) continue;
-
-            if (toggleBtn) {
-                const countSpan = toggleBtn.querySelector('.dq-rules-count');
-                if (countSpan) countSpan.textContent = `${rules.length} rule${rules.length !== 1 ? 's' : ''}`;
-                toggleBtn.classList.remove('d-none');
-            }
-
-            container.innerHTML = rules.map((r, i) => `
-                <div class="dq-rule-item">
-                    <input type="checkbox" class="form-check-input r-rule-cb"
-                           id="rRule_${type}_${i}"
-                           data-r-rule-name="${this._escAttr(r.name || '')}"
-                           data-r-rule-type="${type}"
-                           checked>
-                    <label class="form-check-label small" for="rRule_${type}_${i}"
-                           title="${this._escAttr(r.name || '')}">
-                        ${this._esc(r.name || `Rule ${i + 1}`)}
-                    </label>
-                </div>
-            `).join('');
-
-            container.querySelectorAll('.r-rule-cb').forEach(cb => {
-                cb.addEventListener('change', () => this._onRuleCheckChange(type));
-            });
-        }
-    },
-
-    _toggleRuleList(type) {
-        const cfg = this._RULE_TILE_MAP[type];
-        if (!cfg) return;
-        const container = document.querySelector(`[data-r-rulelist="${cfg.listAttr}"]`);
-        const btn = document.querySelector(`[data-r-expand="${cfg.listAttr}"]`);
-        if (!container) return;
-        const isHidden = container.classList.contains('d-none');
-        container.classList.toggle('d-none', !isHidden);
-        if (btn) {
-            const icon = btn.querySelector('.dq-expand-chevron');
-            if (icon) icon.classList.toggle('dq-chevron-open', isHidden);
-        }
-    },
-
-    _onRuleCheckChange(type) {
-        const cfg = this._RULE_TILE_MAP[type];
-        if (!cfg) return;
-        const tileCb = document.getElementById(cfg.checkboxId);
-        const container = document.querySelector(`[data-r-rulelist="${cfg.listAttr}"]`);
-        if (!tileCb || !container) return;
-        const ruleCbs = [...container.querySelectorAll('.r-rule-cb')];
-        if (!ruleCbs.length) return;
-        const checkedCount = ruleCbs.filter(cb => cb.checked).length;
-        if (checkedCount === ruleCbs.length) {
-            tileCb.checked = true;
-            tileCb.indeterminate = false;
-        } else if (checkedCount === 0) {
-            tileCb.checked = false;
-            tileCb.indeterminate = false;
-        } else {
-            tileCb.checked = false;
-            tileCb.indeterminate = true;
-        }
-        const tile = tileCb.closest('.reasoning-tile');
-        if (tile) tile.classList.toggle('active', tileCb.checked || tileCb.indeterminate);
-    },
-
-    _getSelectedRuleNames(type) {
-        const cfg = this._RULE_TILE_MAP[type];
-        if (!cfg) return [];
-        const names = [];
-        document.querySelectorAll(`.r-rule-cb[data-r-rule-type="${type}"]:checked`).forEach(cb => {
-            if (cb.dataset.rRuleName) names.push(cb.dataset.rRuleName);
-        });
-        return names;
-    },
-
-    _escAttr(s) {
-        return (s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    },
-
-    toggleAllOptions(checked) {
-        const ids = [
-            'reasoningTbox', 'reasoningSwrl', 'reasoningGraph',
-            'reasoningDecisionTables', 'reasoningSparqlRules',
-            'reasoningAggregateRules',
-        ];
-        ids.forEach(id => {
-            const el = document.getElementById(id);
-            if (el) {
-                el.checked = checked;
-                el.indeterminate = false;
-                this._syncTile(el);
-            }
-        });
-    },
-
-    _syncTile(checkbox) {
-        const tile = checkbox.closest('.reasoning-tile');
-        if (tile) tile.classList.toggle('active', checkbox.checked);
-        checkbox.indeterminate = false;
-        // Cascade to child rule checkboxes for enumerable tiles
-        const typeMap = {
-            reasoningSwrl:           'swrl',
-            reasoningDecisionTables: 'decision_tables',
-            reasoningSparqlRules:    'sparql_rules',
-            reasoningAggregateRules: 'aggregate_rules',
-        };
-        const type = typeMap[checkbox.id];
-        if (!type) return;
-        const cfg = this._RULE_TILE_MAP[type];
-        if (!cfg) return;
-        const container = document.querySelector(`[data-r-rulelist="${cfg.listAttr}"]`);
-        if (container) {
-            container.querySelectorAll('.r-rule-cb').forEach(cb => {
-                cb.checked = checkbox.checked;
-            });
         }
     },
 
@@ -185,10 +55,6 @@ const ReasoningModule = {
 
     setRunning(running) {
         const btn = document.getElementById('runReasoningBtn');
-        const checkboxes = document.querySelectorAll(
-            '#reasoningTbox, #reasoningSwrl, #reasoningGraph, ' +
-            '#reasoningDecisionTables, #reasoningSparqlRules, #reasoningAggregateRules'
-        );
         if (running) {
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Running inference…';
@@ -196,51 +62,24 @@ const ReasoningModule = {
             btn.disabled = false;
             btn.innerHTML = '<i class="bi bi-play-fill me-1"></i> Run';
         }
-        checkboxes.forEach(el => {
-            el.disabled = running;
-            const item = el.closest('.list-group-item');
-            if (item) {
-                item.classList.toggle('disabled', running);
-                item.style.opacity = running ? '0.6' : '';
-            }
-        });
-        document.querySelectorAll('.r-rule-cb').forEach(el => { el.disabled = running; });
-        document.querySelectorAll('[data-r-expand]').forEach(el => { el.disabled = running; });
+        if (this._tree) this._tree.setBusy(running);
     },
 
     async runReasoning() {
-        const tboxEl   = document.getElementById('reasoningTbox');
-        const swrlEl   = document.getElementById('reasoningSwrl');
-        const graphEl  = document.getElementById('reasoningGraph');
-        const dtEl     = document.getElementById('reasoningDecisionTables');
-        const sparqlEl = document.getElementById('reasoningSparqlRules');
-        const aggEl    = document.getElementById('reasoningAggregateRules');
+        const phases = this._tree ? this._tree.phases() : {};
+        const { tbox = false, if_then = false, graph = false, sparql_rules = false } = phases;
 
-        const tbox           = tboxEl?.checked || false;
-        const swrl           = swrlEl?.checked || swrlEl?.indeterminate || false;
-        const graph          = graphEl?.checked || false;
-        const decision_tables = dtEl?.checked || dtEl?.indeterminate || false;
-        const sparql_rules   = sparqlEl?.checked || sparqlEl?.indeterminate || false;
-        const aggregate_rules = aggEl?.checked || aggEl?.indeterminate || false;
-
-        if (!tbox && !swrl && !graph && !decision_tables && !sparql_rules && !aggregate_rules) {
+        if (!tbox && !if_then && !graph && !sparql_rules) {
             if (typeof showNotification === 'function')
                 showNotification('Select at least one inference phase.', 'warning');
             return;
         }
 
-        const payload = { tbox, swrl, graph, decision_tables, sparql_rules, aggregate_rules };
-
-        // Attach per-rule name filters for enumerable phases (only when rules are loaded)
+        const payload = { tbox, if_then, graph, sparql_rules };
         if (this._rulesLoaded) {
-            const swrlNames = this._getSelectedRuleNames('swrl');
-            const dtNames   = this._getSelectedRuleNames('decision_tables');
-            const sparqlNames = this._getSelectedRuleNames('sparql_rules');
-            const aggNames  = this._getSelectedRuleNames('aggregate_rules');
-            if (swrlNames.length)   payload.swrl_rule_names        = swrlNames;
-            if (dtNames.length)     payload.decision_table_names   = dtNames;
-            if (sparqlNames.length) payload.sparql_rule_names      = sparqlNames;
-            if (aggNames.length)    payload.aggregate_rule_names   = aggNames;
+            const names = this._tree.selectedRules(phases);
+            if (names.if_then) payload.if_then_rule_names = names.if_then;
+            if (names.sparql_rules) payload.sparql_rule_names = names.sparql_rules;
         }
 
         this.setRunning(true);
@@ -334,16 +173,18 @@ const ReasoningModule = {
         const statParts = [];
         if (stats.total_duration_seconds) statParts.push(`Duration: ${stats.total_duration_seconds}s`);
         if (stats.total_inferred) statParts.push(`Inferred: ${stats.total_inferred}`);
+        if (stats.total_removed) statParts.push(`To hide: ${stats.total_removed}`);
         document.getElementById('reasoningStats').textContent = statParts.join(' | ');
 
-        this._inferredData = inferred;
+        const removed = result.removed_triples || [];
+        this._inferredData = inferred.concat(removed.map(t => ({ ...t, _removed: true })));
         this._inferredPage = 0;
 
         this._renderExecutionReport(stats, result);
 
         document.getElementById('reasoningInitMessage').classList.add('d-none');
         document.getElementById('reasoningReportContent').classList.remove('d-none');
-        this._updateTabBadges(inferred.length);
+        this._updateTabBadges(inferred.length, removed.length);
 
         this._showMaterializePanel(result);
 
@@ -357,6 +198,24 @@ const ReasoningModule = {
         if (!uri) return '';
         const idx = Math.max(uri.lastIndexOf('#'), uri.lastIndexOf('/'));
         return idx >= 0 ? uri.substring(idx + 1) : uri;
+    },
+
+    // Friendly labels for inferred-triple provenance prefixes. Provenance is
+    // "<phase>:<ruleName>" (e.g. "if_then:LoyalCustomer") or a bare phase; the
+    // rule families use the same Simple/Complex wording as the rest of the UI.
+    _PROVENANCE_LABELS: {
+        if_then: 'Simple',
+        sparql: 'Complex',
+        graph: 'Graph',
+        owlrl: 'T-Box',
+    },
+
+    _provenanceLabel(prov) {
+        if (!prov) return '';
+        const idx = prov.indexOf(':');
+        const prefix = idx >= 0 ? prov.slice(0, idx) : prov;
+        const label = this._PROVENANCE_LABELS[prefix] || prefix;
+        return idx >= 0 ? `${label}:${prov.slice(idx + 1)}` : label;
     },
 
     _esc(s) {
@@ -388,12 +247,103 @@ const ReasoningModule = {
         }, 400);
     },
 
-    _updateTabBadges(inferredCount) {
+    _updateTabBadges(inferredCount, removedCount = 0) {
         const bInf = document.getElementById('tabBadgeInferred');
         if (bInf) bInf.textContent = inferredCount > 0 ? inferredCount : '';
+        const bRem = document.getElementById('tabBadgeRemoved');
+        if (bRem) bRem.textContent = removedCount > 0 ? `\u2212${removedCount}` : '';
     },
 
-    // ── Inferred Triples pagination ──────────────────────────────
+    // ── Inferred Triples list (filter bar + sortable table + pagination) ──
+    // Filtering and sorting run on the data, not on the DOM rows, so they
+    // span every page; only the current page is rendered.
+
+    _initInferredList() {
+        const search = document.getElementById('inferredTriplesSearch');
+        if (search) {
+            search.addEventListener('input', () => {
+                this._inferredFilters.q = search.value.trim().toLowerCase();
+                this._applyInferredList();
+            });
+        }
+        [['inferredTriplesStatusFilter', 'status'],
+         ['inferredTriplesProvenanceFilter', 'provenance']].forEach(([id, field]) => {
+            const btn = document.getElementById(id);
+            const menu = btn && btn.parentElement.querySelector('.dropdown-menu');
+            if (!menu) return;
+            menu.querySelectorAll('.dropdown-item').forEach((item) => {
+                item.addEventListener('click', () => {
+                    const value = item.dataset.value || '';
+                    this._inferredFilters[field] = value;
+                    btn.dataset.value = value;
+                    btn.classList.toggle('is-active', !!value);
+                    btn.querySelector('.ob-filter-value').textContent =
+                        value ? ': ' + item.textContent : '';
+                    menu.querySelectorAll('.dropdown-item')
+                        .forEach((i) => i.classList.toggle('active', i === item));
+                    this._applyInferredList();
+                });
+            });
+        });
+        document.querySelectorAll('#inferredTriplesTable .ob-sort-btn').forEach((btn) => {
+            btn.addEventListener('click', () => this._sortInferredBy(btn.dataset.sortKey));
+        });
+    },
+
+    _inferredProvenanceKey(t) {
+        const prov = t.provenance || '';
+        const idx = prov.indexOf(':');
+        return idx >= 0 ? prov.slice(0, idx) : prov;
+    },
+
+    _inferredSortValue(t, key) {
+        if (key === 'provenance') return this._provenanceLabel(t.provenance).toLowerCase();
+        if (key === 'status') return t._removed ? 'removed' : 'inferred';
+        return this._localName(t[key]).toLowerCase();
+    },
+
+    _matchesInferredFilters(t) {
+        const { q, status, provenance } = this._inferredFilters;
+        if (status && (t._removed ? 'removed' : 'inferred') !== status) return false;
+        if (provenance && this._inferredProvenanceKey(t) !== provenance) return false;
+        if (!q) return true;
+        const haystack = [
+            t.subject, t.predicate, t.object,
+            this._provenanceLabel(t.provenance),
+            t._removed ? 'removed' : 'inferred',
+        ].join(' ').toLowerCase();
+        return haystack.includes(q);
+    },
+
+    _sortInferredBy(key) {
+        const sort = this._inferredSort;
+        sort.dir = sort.key === key && sort.dir === 'asc' ? 'desc' : 'asc';
+        sort.key = key;
+        document.querySelectorAll('#inferredTriplesTable .ob-sort-btn').forEach((btn) => {
+            const th = btn.closest('th');
+            const active = btn.dataset.sortKey === key;
+            th.setAttribute('aria-sort', active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+            btn.querySelector('.ob-sort-icon').className = 'bi ob-sort-icon ' + (active
+                ? (sort.dir === 'asc' ? 'bi-sort-up' : 'bi-sort-down')
+                : 'bi-arrow-down-up');
+        });
+        this._applyInferredList();
+    },
+
+    // Recompute the filtered + sorted view, go back to page 1, and redraw.
+    _applyInferredList() {
+        const sort = this._inferredSort;
+        let view = (this._inferredData || []).filter((t) => this._matchesInferredFilters(t));
+        if (sort.key) {
+            const factor = sort.dir === 'asc' ? 1 : -1;
+            view = view.slice().sort((a, b) =>
+                factor * this._inferredSortValue(a, sort.key)
+                    .localeCompare(this._inferredSortValue(b, sort.key), undefined, { numeric: true }));
+        }
+        this._inferredView = view;
+        this._inferredPage = 0;
+        this._renderInferredPage();
+    },
 
     _refreshInferredPane() {
         const data = this._inferredData;
@@ -407,30 +357,47 @@ const ReasoningModule = {
         } else {
             emptyMsg.classList.add('d-none');
             tableWrap.classList.remove('d-none');
-            this._renderInferredPage();
+            this._applyInferredList();
         }
     },
 
-    _renderInferredPage() {
-        const data = this._inferredData;
-        if (!data || data.length === 0) return;
-        const page = this._inferredPage;
-        const ps = this.PAGE_SIZE;
-        const total = data.length;
-        const totalPages = Math.ceil(total / ps);
-        const start = page * ps;
-        const slice = data.slice(start, start + ps);
+    _updateInferredCount(shown, total) {
+        const countEl = document.getElementById('inferredTriplesCount');
+        if (!countEl) return;
+        const noun = total === 1 ? 'triple' : 'triples';
+        countEl.textContent = shown === total
+            ? `${total.toLocaleString()} ${noun}`
+            : `${shown.toLocaleString()} of ${total.toLocaleString()} triples`;
+    },
 
+    _renderInferredPage() {
+        const data = this._inferredView;
         const tbody = document.getElementById('inferredTriplesBody');
         if (!tbody) return;
         tbody.innerHTML = '';
-        for (const t of slice) {
+        const total = data.length;
+        this._updateInferredCount(total, (this._inferredData || []).length);
+        const noMatch = document.getElementById('inferredTriplesNoMatch');
+        if (noMatch) noMatch.classList.toggle('d-none', total > 0);
+
+        const page = this._inferredPage;
+        const ps = this.PAGE_SIZE;
+        const totalPages = Math.ceil(total / ps);
+        const start = page * ps;
+        for (const t of data.slice(start, start + ps)) {
             const tr = document.createElement('tr');
+            const cell = t._removed
+                ? 'ob-cell-truncate text-muted text-decoration-line-through'
+                : 'ob-cell-truncate';
+            const status = t._removed
+                ? '<span class="ob-run-status is-failed" title="Hidden from the graph when adding overrides"><i class="bi bi-dash-circle-fill" aria-hidden="true"></i>Removed</span>'
+                : '<span class="ob-run-status is-success"><i class="bi bi-plus-circle-fill" aria-hidden="true"></i>Inferred</span>';
             tr.innerHTML =
-                `<td class="small text-truncate" style="max-width:180px" title="${this._esc(t.subject)}">${this._esc(this._localName(t.subject))}</td>` +
-                `<td class="small text-truncate" style="max-width:180px" title="${this._esc(t.predicate)}">${this._esc(this._localName(t.predicate))}</td>` +
-                `<td class="small text-truncate" style="max-width:180px" title="${this._esc(t.object)}">${this._esc(this._localName(t.object))}</td>` +
-                `<td class="small"><span class="badge bg-secondary">${this._esc(t.provenance)}</span></td>`;
+                `<td class="${cell}" title="${this._esc(t.subject)}">${this._esc(this._localName(t.subject))}</td>` +
+                `<td class="${cell}" title="${this._esc(t.predicate)}">${this._esc(this._localName(t.predicate))}</td>` +
+                `<td class="${cell}" title="${this._esc(t.object)}">${this._esc(this._localName(t.object))}</td>` +
+                `<td>${this._esc(this._provenanceLabel(t.provenance))}</td>` +
+                `<td>${status}</td>`;
             tbody.appendChild(tr);
         }
 
@@ -438,7 +405,7 @@ const ReasoningModule = {
     },
 
     pageInferred(delta) {
-        const totalPages = Math.ceil((this._inferredData || []).length / this.PAGE_SIZE);
+        const totalPages = Math.ceil((this._inferredView || []).length / this.PAGE_SIZE);
         const next = this._inferredPage + delta;
         if (next < 0 || next >= totalPages) return;
         this._inferredPage = next;
@@ -469,11 +436,9 @@ const ReasoningModule = {
     _renderExecutionReport(stats, result) {
         const phases = [
             { key: 'tbox',            label: 'T-Box (OWL 2 RL)',      icon: 'bi-diagram-3' },
-            { key: 'swrl',            label: 'SWRL Inference',          icon: 'bi-code-square' },
+            { key: 'if_then',            label: 'Simple Rules',          icon: 'bi-code-square' },
             { key: 'graph',           label: 'Graph Inference',         icon: 'bi-share' },
-            { key: 'decision_tables', label: 'Decision Tables',        icon: 'bi-table' },
-            { key: 'sparql_rules',    label: 'SPARQL CONSTRUCT Rules', icon: 'bi-braces' },
-            { key: 'aggregate_rules', label: 'Aggregate Rules',        icon: 'bi-calculator' },
+            { key: 'sparql_rules',    label: 'Complex Rules',         icon: 'bi-braces' },
         ];
 
         const tbody = document.getElementById('reasoningReportBody');
@@ -488,6 +453,7 @@ const ReasoningModule = {
             const error    = stats[`${k}_error`] || '';
             const duration = stats[`${k}_duration_seconds`] || stats[`${k}_duration`] || '';
             const inf      = stats[`${k}_inferred_count`] || 0;
+            const rem      = stats[`${k}_removed_count`] || 0;
             const reason   = stats[`${k}_reason`] || stats[`${k}_skip_reason`] || '';
 
             let statusBadge, details;
@@ -501,7 +467,10 @@ const ReasoningModule = {
                 anyError = true;
             } else {
                 statusBadge = '<span class="badge bg-success">OK</span>';
-                details = inf > 0 ? `${inf} inferred` : 'No new findings';
+                const found = [];
+                if (inf > 0) found.push(`${inf} inferred`);
+                if (rem > 0) found.push(`${rem} to hide`);
+                details = found.length ? found.join(', ') : 'No new findings';
             }
 
             totalInferred += inf;
@@ -526,26 +495,55 @@ const ReasoningModule = {
         let detailText = `${ruleInferred} inferred`;
         if (schemaInferred > 0)
             detailText += ` (+ ${schemaInferred} schema/structural)`;
+        if (stats.total_removed > 0)
+            detailText += `, ${stats.total_removed} to hide`;
         document.getElementById('reportTotalDetails').textContent = detailText;
 
-        const ts = result.last_run || new Date().toISOString();
-        const d = new Date(ts);
+        const ts = result.last_run || new Date();
         document.getElementById('reportTimestamp').textContent =
-            `Executed at ${d.toLocaleString()}`;
+            `Executed at ${formatDateTime(ts)}`;
     },
 
     // ── Materialise (post-run) ───────────────────────────────────
 
+    // Shown when the run inferred triples or selected triples to hide. A run
+    // writes nothing: Materialise inserts the inferred triples and hides the
+    // removed ones. Removals apply to the graph only (the Delta export writes
+    // inferred triples), so the Delta option is offered only with inferences.
     _showMaterializePanel(result) {
         const panel = document.getElementById('materializePanel');
         const area = document.getElementById('materializeResultArea');
         if (!panel) return;
         const inferred = result.inferred_triples || [];
-        if (inferred.length > 0) {
+        const removed = result.removed_triples || [];
+        if (inferred.length > 0 || removed.length > 0) {
             panel.classList.remove('d-none');
             if (area) { area.classList.add('d-none'); area.innerHTML = ''; }
         } else {
             panel.classList.add('d-none');
+            return;
+        }
+        const deltaOpt = document.getElementById('materializeDeltaOption');
+        const deltaBox = document.getElementById('materializeDelta');
+        if (deltaOpt) deltaOpt.classList.toggle('d-none', inferred.length === 0);
+        if (deltaBox && inferred.length === 0) {
+            deltaBox.checked = false;
+            this._syncDeltaInput();
+        }
+        const graphBox = document.getElementById('materializeGraph');
+        if (graphBox && removed.length > 0) graphBox.checked = true;
+        const note = document.getElementById('materializeRemovalNote');
+        if (note) {
+            const hide = (result.stats && result.stats.total_removed) || removed.length;
+            note.textContent = removed.length
+                ? `${hide} triple${hide === 1 ? '' : 's'} selected by removal rules will be hidden in the graph.`
+                : '';
+            note.classList.toggle('d-none', removed.length === 0);
+        }
+        const btn = document.getElementById('runMaterializeBtn');
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-database-add me-1"></i>Add overrides';
         }
     },
 
@@ -554,7 +552,7 @@ const ReasoningModule = {
                 && !window.OB.canRefreshGraph()) {
             if (typeof showNotification === 'function')
                 showNotification(
-                    'Materialise is unavailable — builder access and an unlocked domain are required.',
+                    'Add overrides is unavailable — builder access and an unlocked context are required.',
                     'warning'
                 );
             return;
@@ -583,7 +581,7 @@ const ReasoningModule = {
         const btn = document.getElementById('runMaterializeBtn');
         const area = document.getElementById('materializeResultArea');
         btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Materialising…';
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Adding overrides…';
 
         try {
             const resp = await fetch('/dtwin/reasoning/materialize', {
@@ -612,13 +610,19 @@ const ReasoningModule = {
                     lines.push(`<span class="badge bg-success">OK</span> ${data.materialize_count} triples &rarr; <code>${this._esc(data.materialize_table)}</code>`);
                 }
             }
+            const hidden = data.materialize_graph_removed_count || 0;
             if (data.materialize_graph_count != null || data.materialize_graph_error) {
                 if (data.materialize_graph_error) {
                     lines.push(`<span class="badge bg-danger">Error</span> Graph: ${this._esc(data.materialize_graph_error)}`);
-                } else if (data.materialize_graph_count === 0) {
-                    lines.push(`<span class="badge bg-warning text-dark">Warning</span> 0 triples appended to graph — inferred triples may use non-HTTP(S) URIs (e.g. <code>urn:</code>) which are excluded from the graph write.`);
                 } else {
-                    lines.push(`<span class="badge bg-success">OK</span> ${data.materialize_graph_count} triples appended to graph`);
+                    if (data.materialize_graph_count > 0) {
+                        lines.push(`<span class="badge bg-success">OK</span> ${data.materialize_graph_count} triples appended to graph`);
+                    } else if ((this._inferredData || []).some(t => !t._removed)) {
+                        lines.push(`<span class="badge bg-warning text-dark">Warning</span> 0 triples appended to graph — inferred triples may use non-HTTP(S) URIs (e.g. <code>urn:</code>) which are excluded from the graph write.`);
+                    }
+                    if (hidden > 0) {
+                        lines.push(`<span class="badge bg-success">OK</span> ${hidden} triples hidden in graph`);
+                    }
                 }
             }
             if (area && lines.length) {
@@ -626,11 +630,11 @@ const ReasoningModule = {
                 area.classList.remove('d-none');
             }
             if (typeof showNotification === 'function')
-                showNotification('Materialisation completed!', 'success');
+                showNotification('Overrides added!', 'success');
             btn.disabled = true;
-            btn.innerHTML = '<i class="bi bi-check-circle me-1"></i>Materialised';
+            btn.innerHTML = '<i class="bi bi-check-circle me-1"></i>Overrides added';
 
-            if (graphChecked && data.materialize_graph_count > 0) {
+            if (graphChecked && (data.materialize_graph_count > 0 || hidden > 0)) {
                 if (typeof SigmaGraph !== 'undefined' && typeof SigmaGraph.refreshCurrentExpansion === 'function') {
                     const refreshed = await SigmaGraph.refreshCurrentExpansion();
                     if (!refreshed) {
@@ -654,7 +658,7 @@ const ReasoningModule = {
                 showNotification('Materialisation request failed.', 'error');
         }
         btn.disabled = false;
-        btn.innerHTML = '<i class="bi bi-database-add me-1"></i>Materialise';
+        btn.innerHTML = '<i class="bi bi-database-add me-1"></i>Add overrides';
     },
 
     // ── Progress helpers ─────────────────────────────────────────

@@ -47,6 +47,15 @@ from back.objects.registry.PermissionService import (
     permission_service,
     role_level,
 )
+from back.objects.registry.collab.ServePublication import ServePublication
+from back.objects.registry.collab.shared_entity_guard import (
+    assert_publish_virtual_entities_allowed,
+    assert_reopen_allowed,
+    find_virtual_entity_consumers,
+    find_virtual_entity_dependencies,
+    publish_blocked_virtual_reason,
+    reopen_blocked_reason,
+)
 from back.objects.registry.registry_cache import invalidate_registry_cache
 from back.objects.registry.version_lifecycle import (
     STATUS_DRAFT,
@@ -104,7 +113,7 @@ class ReviewService:
             ok, domains, msg = svc.list_domain_details_cached()
             if not ok:
                 raise InfrastructureError(
-                    "Failed to list registry domains", detail=msg
+                    "Failed to list registry contexts", detail=msg
                 )
 
             events_by_key = ReviewService._group_events(
@@ -190,8 +199,9 @@ class ReviewService:
     ) -> Dict[str, Any]:
         """Full review state + audit trail + allowed actions for a version."""
         try:
-            svc, info = ReviewService._load(session_mgr, settings, folder, version)
+            svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
             status = (info.get("status") or STATUS_DRAFT).upper()
+            info = ServePublication.overlay_session(session_mgr, folder, version, info)
             last_build = info.get("last_build", "") or ""
             # A "No Backend" (ontology-only) domain never builds a graph, so it
             # may be submitted / published on the strength of its ontology
@@ -199,7 +209,7 @@ class ReviewService:
             from back.core.graphdb.GraphDBFactory import is_graphless_backend
 
             graphless = is_graphless_backend(info.get("graph_backend"))
-            has_ontology = ReviewService._has_ontology(svc, folder, version)
+            has_ontology = ReviewService._has_ontology(svc, folder, version, data=data)
             can_submit_content = bool(last_build) or (graphless and has_ontology)
             quorum = ReviewService._quorum(svc, folder)
             events = svc.list_review_events(folder, version)
@@ -213,53 +223,49 @@ class ReviewService:
             is_admin = ReviewService._is_admin(user_role, user_domain_role)
             already = email.lower() in {a.lower() for a in summary["approvers"]}
             quorum_met = summary["approvals"] >= quorum
-
+            serve_fields = ServePublication.detail_fields(
+                info, status, folder, version, is_builder, data=data, session_mgr=session_mgr
+            )
+            shared = find_virtual_entity_consumers(svc, folder, version) if status in (STATUS_IN_REVIEW, STATUS_PUBLISHED) else []
+            virtual_deps = find_virtual_entity_dependencies(svc, data, version)
+            publish_virtual_reason = publish_blocked_virtual_reason(virtual_deps)
             return {
                 "success": True,
                 "domain": folder,
                 "version": version,
                 "status": status,
                 "last_build": last_build,
+                **{k: v for k, v in serve_fields.items() if not k.startswith("can_")},
                 "quorum": quorum,
                 "approvals": summary["approvals"],
                 "approvers": summary["approvers"],
                 "quorum_met": quorum_met,
-                "publish_override": (
-                    status == STATUS_IN_REVIEW and is_admin and not quorum_met
-                ),
+                "publish_override": status == STATUS_IN_REVIEW and is_admin and not quorum_met,
                 "already_approved": already,
                 "events": events,
+                "shared_entity_consumers": shared,
+                "virtual_entity_dependencies": virtual_deps,
                 "actions": {
-                    "can_submit": (
-                        status == STATUS_DRAFT
-                        and is_builder
-                        and can_submit_content
-                    ),
+                    "can_submit": status == STATUS_DRAFT and is_builder and can_submit_content,
                     "submit_blocked_reason": (
-                        ""
-                        if can_submit_content
-                        else (
-                            "Define an ontology first."
-                            if graphless
-                            else "This version has never been built. "
-                            "Run a Knowledge Graph build first."
+                        "" if can_submit_content else (
+                            "Define an ontology first." if graphless
+                            else "This version has not been prepared yet. Prepare the graph first."
                         )
                     ),
-                    "can_approve": (
-                        status == STATUS_IN_REVIEW and is_member and not already
-                    ),
-                    "can_request_changes": (
-                        status == STATUS_IN_REVIEW and is_member
-                    ),
+                    "can_approve": status == STATUS_IN_REVIEW and is_member and not already,
+                    "can_request_changes": status == STATUS_IN_REVIEW and is_member,
                     "can_publish": (
                         status == STATUS_IN_REVIEW
                         and is_builder
                         and (quorum_met or is_admin)
+                        and not publish_virtual_reason
                     ),
-                    "can_reopen": (
-                        status in (STATUS_IN_REVIEW, STATUS_PUBLISHED)
-                        and is_admin
-                    ),
+                    "publish_blocked_reason": publish_virtual_reason,
+                    "can_reopen": status in (STATUS_IN_REVIEW, STATUS_PUBLISHED) and is_admin and not shared,
+                    "reopen_blocked_reason": reopen_blocked_reason(shared),
+                    "can_serve_refresh": serve_fields["can_serve_refresh"],
+                    "can_edit_serve_rules": serve_fields["can_edit_serve_rules"],
                 },
             }
         except OntoBricksError:
@@ -294,7 +300,7 @@ class ReviewService:
         """
         _ = request  # identity is not needed; the list is the same for any member
         if not folder:
-            raise ValidationError("domain is required")
+            raise ValidationError("context is required")
         try:
             from back.core.helpers import get_databricks_host_and_token
 
@@ -313,7 +319,7 @@ class ReviewService:
         except Exception as exc:  # noqa: BLE001
             logger.exception("ReviewService.review_team failed")
             raise InfrastructureError(
-                "Failed to load domain access list", detail=str(exc)
+                "Failed to load context access list", detail=str(exc)
             ) from exc
 
         # Role lookup keyed by the stored principal string (mirrors the
@@ -368,31 +374,30 @@ class ReviewService:
         user_domain_role: str,
     ) -> Dict[str, Any]:
         """Submit a DRAFT version for review (DRAFT -> IN-REVIEW)."""
-        svc, info = ReviewService._load(session_mgr, settings, folder, version)
+        svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
         status = (info.get("status") or STATUS_DRAFT).upper()
-        last_build = info.get("last_build", "") or ""
         if not ReviewService._is_builder(user_role, user_domain_role):
-            raise AuthorizationError(
-                "Only an administrator or builder can submit for review"
-            )
+            raise AuthorizationError("Only an administrator or builder can submit for review")
         if status != STATUS_DRAFT:
             raise ConflictError(f"Version is {status}, expected DRAFT")
-        if not last_build and not ReviewService._has_ontology(
-            svc, folder, version
+        email = ReviewService._email(request)
+        if ServePublication.save_unsaved_session(email, session_mgr, settings, folder, version):
+            svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
+        if not info.get("last_build") and not ReviewService._has_ontology(
+            svc, folder, version, data=data
         ):
             raise ValidationError(
                 "Cannot submit for review: this version has neither a "
-                "Knowledge Graph build nor a valid ontology. Define an "
-                "ontology (or run a Knowledge Graph build) first."
+                "prepared graph nor a valid ontology. Define an "
+                "ontology (or prepare the graph) first."
             )
 
-        ReviewService._set_status(
-            svc, session_mgr, folder, version, STATUS_IN_REVIEW
-        )
+        ServePublication.persist_session(svc, session_mgr, folder, version, data)
+        ReviewService._set_status(svc, session_mgr, folder, version, STATUS_IN_REVIEW)
         svc.record_review_event(
             folder,
             version,
-            ReviewService._email(request),
+            email,
             ACTION_SUBMITTED,
             from_status=STATUS_DRAFT,
             to_status=STATUS_IN_REVIEW,
@@ -428,10 +433,8 @@ class ReviewService:
         """
         decision = (decision or "").strip().lower()
         if decision not in (DECISION_APPROVE, DECISION_REQUEST_CHANGES):
-            raise ValidationError(
-                "decision must be 'approve' or 'request_changes'"
-            )
-        svc, info = ReviewService._load(session_mgr, settings, folder, version)
+            raise ValidationError("decision must be 'approve' or 'request_changes'")
+        svc, info, _ = ReviewService._load(session_mgr, settings, folder, version)
         status = (info.get("status") or STATUS_DRAFT).upper()
         is_member = (
             user_role == ROLE_ADMIN
@@ -439,7 +442,7 @@ class ReviewService:
         )
         if not is_member:
             raise AuthorizationError(
-                "You need a role on this domain to review it"
+                "You need a role on this context to review it"
             )
         if status != STATUS_IN_REVIEW:
             raise ConflictError(
@@ -494,18 +497,17 @@ class ReviewService:
         comment: str,
         user_role: str,
         user_domain_role: str,
+        serve_config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Publish an IN-REVIEW version once the sign-off quorum is met.
 
-        Admins (app-level or domain-level) may publish regardless of the
-        quorum; the override is recorded in the audit event meta.
+        Admins may publish below the quorum (recorded in the audit meta).
+        *serve_config* picks the serve target; see :class:`ServePublication`.
         """
-        svc, info = ReviewService._load(session_mgr, settings, folder, version)
+        svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
         status = (info.get("status") or STATUS_DRAFT).upper()
         if not ReviewService._is_builder(user_role, user_domain_role):
-            raise AuthorizationError(
-                "Only an administrator or builder can publish"
-            )
+            raise AuthorizationError("Only an administrator or builder can publish")
         if status != STATUS_IN_REVIEW:
             raise ConflictError(f"Version is {status}, expected IN-REVIEW")
 
@@ -519,31 +521,35 @@ class ReviewService:
                 f"required sign-offs collected"
             )
 
-        ReviewService._set_status(
-            svc, session_mgr, folder, version, STATUS_PUBLISHED
-        )
-        svc.record_review_event(
-            folder,
-            version,
-            ReviewService._email(request),
-            ACTION_PUBLISHED,
-            from_status=STATUS_IN_REVIEW,
-            to_status=STATUS_PUBLISHED,
+        assert_publish_virtual_entities_allowed(svc, data, version)
+
+        return ServePublication.publish(
+            request, session_mgr, settings, svc, data, folder, version,
             comment=comment,
             meta={
                 "approvals": summary["approvals"],
                 "quorum": quorum,
                 "quorum_override": quorum_override,
             },
-        )
-        return ReviewService.review_detail(
-            request,
-            session_mgr,
-            settings,
-            folder,
-            version,
+            serve_config=serve_config,
             user_role=user_role,
             user_domain_role=user_domain_role,
+        )
+
+    test_serve_target = staticmethod(ServePublication.test_target)
+    update_serve_rules = staticmethod(ServePublication.update_serve_rules_action)
+
+    @staticmethod
+    def refresh_serve(
+        request, session_mgr: SessionManager, settings, folder: str, version: str,
+        *, user_role: str, user_domain_role: str, business_rules: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Re-serve a PUBLISHED version from its current Lakehouse graph."""
+        svc, info, data = ReviewService._load(session_mgr, settings, folder, version)
+        return ServePublication.refresh(
+            request, session_mgr, settings, svc, info, folder, version,
+            user_role=user_role, user_domain_role=user_domain_role,
+            data=data, business_rules=business_rules,
         )
 
     @staticmethod
@@ -557,20 +563,20 @@ class ReviewService:
         comment: str,
         user_role: str,
         user_domain_role: str,
+        drop_served: bool = False,
     ) -> Dict[str, Any]:
         """Send an IN-REVIEW or PUBLISHED version back to DRAFT (admin only)."""
-        svc, info = ReviewService._load(session_mgr, settings, folder, version)
+        svc, info, _ = ReviewService._load(session_mgr, settings, folder, version)
         status = (info.get("status") or STATUS_DRAFT).upper()
         if not ReviewService._is_admin(user_role, user_domain_role):
             raise AuthorizationError("Only an administrator can reopen")
         if status not in (STATUS_IN_REVIEW, STATUS_PUBLISHED):
-            raise ConflictError(
-                f"Version is {status}, expected IN-REVIEW or PUBLISHED"
-            )
+            raise ConflictError(f"Version is {status}, expected IN-REVIEW or PUBLISHED")
 
-        ReviewService._set_status(
-            svc, session_mgr, folder, version, STATUS_DRAFT
-        )
+        assert_reopen_allowed(svc, folder, version)
+
+        ServePublication.on_reopen(svc, session_mgr, settings, folder, version, info, drop_served)
+        ReviewService._set_status(svc, session_mgr, folder, version, STATUS_DRAFT)
         svc.record_review_event(
             folder,
             version,
@@ -597,10 +603,10 @@ class ReviewService:
     @staticmethod
     def _load(
         session_mgr: SessionManager, settings, folder: str, version: str
-    ) -> Tuple[RegistryService, Dict[str, Any]]:
-        """Resolve the registry service + the version ``info`` blob."""
+    ) -> Tuple[RegistryService, Dict[str, Any], Dict[str, Any]]:
+        """Resolve the registry service + the version ``info`` blob + raw ``data``."""
         if not folder or not version:
-            raise ValidationError("domain and version are required")
+            raise ValidationError("context and version are required")
         domain = get_domain(session_mgr)
         svc = RegistryService.from_context(domain, settings)
         if not svc.cfg.is_configured:
@@ -612,11 +618,14 @@ class ReviewService:
             raise InfrastructureError(
                 "Failed to read registry version", detail=msg
             )
-        return svc, data.get("info", {}) or {}
+        return svc, (data.get("info", {}) or {}), (data or {})
 
     @staticmethod
     def _has_ontology(
-        svc: RegistryService, folder: str, version: str
+        svc: RegistryService,
+        folder: str,
+        version: str,
+        data: Dict[str, Any] | None = None,
     ) -> bool:
         """True when *version* declares at least one ontology class.
 
@@ -624,9 +633,10 @@ class ReviewService:
         falls back to the ``last_build`` precondition rather than raising.
         """
         try:
-            ok, data, _ = svc.read_version(folder, version)
-            if not ok:
-                return False
+            if data is None:
+                ok, data, _ = svc.read_version(folder, version)
+                if not ok:
+                    return False
             return RegistryService.version_document_has_ontology(data, version)
         except Exception as exc:  # noqa: BLE001
             logger.debug("_has_ontology(%s/%s) failed: %s", folder, version, exc)
@@ -656,6 +666,13 @@ class ReviewService:
         except Exception as exc:  # noqa: BLE001
             logger.debug("clear_version_status_cache failed: %s", exc)
 
+        ReviewService._sync_session_status(session_mgr, folder, version, new_status)
+
+    @staticmethod
+    def _sync_session_status(
+        session_mgr: SessionManager, folder: str, version: str, new_status: str
+    ) -> None:
+        """Mirror a status change onto the loaded domain (best-effort)."""
         try:
             domain = get_domain(session_mgr)
             if (
@@ -678,7 +695,7 @@ class ReviewService:
             return max(1, int(svc.store.get_domain_quorum(folder)))
         except Exception as exc:  # noqa: BLE001
             raise InfrastructureError(
-                "Failed to read the domain review quorum", detail=str(exc)
+                "Failed to read the context review quorum", detail=str(exc)
             ) from exc
 
     @staticmethod

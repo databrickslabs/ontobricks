@@ -7,22 +7,75 @@ body.ontology-page {
     /* Marker class for page-specific JS behaviors */
 }
 
-/* OWL section - fill the shared sidebar flex pane. No overflow clamp: the
-   inner `#owlPreview` textarea is the native scroller, so clipping the card
-   would hide long Turtle content. */
-#owl-section .card {
-    flex: 1;
+/* General section (Informations | OWL tabs). The tab content is a flex column
+   so the OWL pane fills the card. No overflow clamp: the inner `#owlPreview`
+   textarea is the native scroller, so clipping the card would hide long
+   Turtle content. */
+#ontologyGeneralTabContent {
+    display: flex;
+    flex-direction: column;
+}
+
+#general-pane-owl.active {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+#general-pane-owl #owlPreview {
+    flex: 1 1 auto;
     min-height: 0;
 }
 
 /* ==========================================================================
-   Entities & Relationships Sections - flex column so the card fills
-   remaining space after the section-header automatically.
+   Semantic Section (Entities & Relationships tabs) - flex column so the card
+   fills remaining space after the section-header automatically.
    ========================================================================== */
 
-#entities-section.active,
-#relationships-section.active {
+#semantic-section.active {
     display: flex !important;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+#semantic-section > .content-section {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+#semantic-section .ob-ontology-panel-card {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+#semantic-section .ob-ontology-panel-card-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+#semanticTabContent.ob-semantic-tab-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    padding-top: 0.75rem;
+}
+
+#semantic-pane-entities.active,
+#semantic-pane-relationships.active {
+    display: flex;
     flex-direction: column;
     flex: 1 1 0;
     min-height: 0;
@@ -34,7 +87,7 @@ body.ontology-page {
    Self-contained sizing (no sidebar-content override needed).
    ========================================================================== */
 
-#design-section .section-header {
+#map-section .section-header {
     margin-bottom: 0.5rem;
 }
 
@@ -61,14 +114,6 @@ body.ontology-page {
 
 .view-selector .btn-group .btn:disabled {
     opacity: 0.5;
-}
-
-/* Designer canvas fills its wrapper */
-#ontology-designer-canvas {
-    width: 100%;
-    height: 100%;
-    border: 1px solid #e0e0e0;
-    border-radius: 8px;
 }
 
 /* Designer Loading Overlay */
@@ -119,35 +164,12 @@ body.ontology-page {
 }
 
 /* ==========================================================================
-   Advanced Sections (SWRL, Constraints, Axioms)
+   Advanced Sections (IF-THEN, Constraints, Axioms)
    ========================================================================== */
 
 /* Placeholder icons */
 .icon-lg {
     font-size: 3rem;
-}
-
-/* SWRL Rules */
-.swrl-rule-card {
-    border-left: 3px solid #6f42c1;
-    transition: box-shadow 0.2s ease;
-}
-
-.swrl-rule-card:hover {
-    box-shadow: 0 2px 8px rgba(111, 66, 193, 0.15);
-}
-
-.swrl-rule-code {
-    font-family: 'Fira Code', 'Monaco', monospace;
-    font-size: 0.85rem;
-    background: #ffffff;
-    padding: 4px 8px;
-    border-radius: 4px;
-    display: inline-block;
-}
-
-.swrl-rule-code code {
-    color: #6f42c1;
 }
 
 /* Constraints */
@@ -160,17 +182,7 @@ body.ontology-page {
     box-shadow: 0 2px 8px rgba(13, 110, 253, 0.15);
 }
 
-/* Axioms */
-.axiom-card {
-    border-left: 3px solid #198754;
-    transition: box-shadow 0.2s ease;
-}
-
-.axiom-card:hover {
-    box-shadow: 0 2px 8px rgba(25, 135, 84, 0.15);
-}
-
-/* Clickable chips for SWRL predicates */
+/* Clickable chips for IF-THEN predicates */
 .clickable-chip {
     cursor: pointer;
     transition: transform 0.1s ease, opacity 0.1s ease;
@@ -218,10 +230,11 @@ body.ontology-page {
     margin-bottom: 0;
 }
 
-.class-hierarchy-list:not(.root-level) {
-    padding-left: 1.5rem;
+.class-hierarchy-list:not(.root-level),
+.relationship-list:not(.root-level) {
+    padding-left: 0.85rem;
     border-left: 1px dashed #dee2e6;
-    margin-left: 0.5rem;
+    margin-left: 0.35rem;
 }
 
 .tree-node {
@@ -242,8 +255,11 @@ body.ontology-page {
 }
 
 .tree-toggle {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -257,12 +273,12 @@ body.ontology-page {
 }
 
 .tree-toggle i {
-    font-size: 0.75rem;
+    font-size: 0.8rem;
     transition: transform 0.15s ease;
 }
 
 .tree-spacer {
-    width: 20px;
+    width: 12px;
     display: inline-block;
     flex-shrink: 0;
 }
@@ -395,18 +411,7 @@ body.ontology-page {
 }
 
 /* ==========================================================================
-   Designer Canvas Wrapper
-   ========================================================================== */
-
-#ontology-designer-canvas-wrapper {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-}
-
-/* ==========================================================================
-   Designer Empty State Overlay
+   Designer Empty State Overlay (shared by Studio loading empty states)
    ========================================================================== */
 
 .designer-empty-overlay {
@@ -518,19 +523,11 @@ body.ontology-page {
 }
 
 @media (max-width: 768px) {
-    #entities-section.active,
-    #relationships-section.active {
+    #semantic-section.active {
         flex: none;
         overflow: visible;
     }
 
-    #design-section .content-section {
-        flex: none;
-    }
-
-    #ontology-designer-canvas-wrapper {
-        flex: none;
-        min-height: 400px;
-    }
 }
+
 

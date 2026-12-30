@@ -42,10 +42,10 @@ class TwinLakehouseBuild:
         get_credentials: Callable,
         is_databricks_app_fn: Callable,
     ) -> TwinLakehouseBuild:
-        if GraphDBFactory._resolve_triple_store_backend(domain, settings) != "databricks":
+        if GraphDBFactory.resolve_build_mode(domain) == "none":
             raise ValidationError(
-                "Databricks triple-store build is only available when "
-                "triple_store_backend is 'databricks' (Settings → Back end)."
+                "This version is ontology-only (build mode 'none'): "
+                "there is no graph to build."
             )
 
         view_table = view_table_fn(domain)

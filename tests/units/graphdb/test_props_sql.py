@@ -77,6 +77,28 @@ def test_execute_remembers_missing_props_and_retries_fallback():
     assert rows == [{"subject": "s"}]
 
 
+def test_execute_falls_back_on_databricks_quoted_table_name():
+    execute_query = Mock(
+        side_effect=[
+            RuntimeError(
+                "[TABLE_OR_VIEW_NOT_FOUND] The table or view "
+                "`cat`.`sch`.`g_props` cannot be found."
+            ),
+            [{"subject": "s"}],
+        ]
+    )
+
+    rows = execute_expand_with_props_fallback(
+        execute_query=execute_query,
+        sql="SELECT FROM cat.sch.g_props",
+        props_table="cat.sch.g_props",
+        fallback_sql="SELECT FROM cat.sch.g",
+    )
+
+    assert rows == [{"subject": "s"}]
+    assert known_missing_props("cat.sch.g_props") is True
+
+
 def test_execute_propagates_unrelated_failure():
     execute_query = Mock(side_effect=RuntimeError("permission denied"))
 

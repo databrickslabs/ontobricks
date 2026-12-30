@@ -47,29 +47,14 @@ NOISE_TYPES = {
 }
 
 # ---------------------------------------------------------------------------
-# SWRL parsing regexes
+# IF-THEN parsing regexes
 # ---------------------------------------------------------------------------
 
-SWRL_ATOM_RE = re.compile(r"([A-Za-z_][\w.]*)\(([^)]+)\)")
+IF_THEN_ATOM_RE = re.compile(r"([A-Za-z_][\w.]*)\(([^)]+)\)")
 NEGATED_ATOM_RE = re.compile(r"not\(\s*([A-Za-z_][\w.]*)\(([^)]+)\)\s*\)")
 
 # ---------------------------------------------------------------------------
-# Aggregate rule constants
-# ---------------------------------------------------------------------------
-
-AGG_FUNCTIONS = {"count", "sum", "avg", "min", "max"}
-
-AGG_OPERATORS = {
-    "lt": "<",
-    "gt": ">",
-    "eq": "=",
-    "lte": "<=",
-    "gte": ">=",
-    "neq": "<>",
-}
-
-# ---------------------------------------------------------------------------
-# Decision table operator maps
+# Condition operator maps (Data Quality conditional shapes)
 # ---------------------------------------------------------------------------
 
 DT_STRING_OPS = {"eq", "neq", "startsWith", "endsWith", "contains"}
@@ -96,6 +81,15 @@ CONSTRUCT_RE = re.compile(
     r"CONSTRUCT\s*\{([^}]+)\}\s*WHERE\s*\{(.+)\}\s*$",
     re.IGNORECASE | re.DOTALL,
 )
+
+# SPARQL removal regexes: the WHERE body of DELETE WHERE / DELETE {…} WHERE {…},
+# and the DELETE template of the latter (DELETE DATA has neither).
+REMOVAL_WHERE_RE = re.compile(
+    r"DELETE\s+(?:WHERE|\{[^}]*\}\s*WHERE)\s*\{(.+)\}\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+REMOVAL_TEMPLATE_RE = re.compile(r"DELETE\s*\{([^}]*)\}", re.IGNORECASE)
 
 TRIPLE_PATTERN_RE = re.compile(
     r"(\?\w+|<[^>]+>|\w*:\w+|\w+)"

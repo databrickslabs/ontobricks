@@ -98,7 +98,7 @@ class TestEachCauseIsNamed:
         """A snapshot that exists but is empty should say 'Build first'."""
         available, reason = _status(has_rows=False)
         assert available is False
-        assert "Build" in reason
+        assert "Prepare" in reason
 
     def test_an_unreachable_warehouse_does_not_blame_the_build(self):
         """Rebuilding a domain does not wake a sleeping warehouse."""
@@ -145,7 +145,7 @@ class TestTheProbeClassifiesTheFailure:
 
     def _probe(self, exc):
         with patch(
-            "back.core.graphdb.delta.DeltaBase.create_databricks_client"
+            "back.core.graphdb.delta.Base.create_databricks_client"
         ) as client:
             client.return_value.execute_query.side_effect = exc
             return probe_data_table(object(), _Settings(), "cat.sch.t_data")
@@ -179,7 +179,7 @@ class TestTheProbeClassifiesTheFailure:
 
     def test_rows_answer_true(self):
         with patch(
-            "back.core.graphdb.delta.DeltaBase.create_databricks_client"
+            "back.core.graphdb.delta.Base.create_databricks_client"
         ) as client:
             client.return_value.execute_query.return_value = [{"ok": 1}]
             assert probe_data_table(object(), _Settings(), "cat.sch.t_data") == (

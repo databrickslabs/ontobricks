@@ -1,0 +1,56 @@
+## Explorer: group neighbours by type, with a per-type cap (#331)
+
+Context: a seed with many neighbours of one type (a study with 1,873
+milestones) floods the Explorer, and `max_entities` then drops whole
+relationship types. Phases 1 and 2 of the plan on #331: neighbours that
+share a type, predicate and direction fold into one `Type (N)` node with the
+true count, and each hop loads at most `per_type_cap` of them.
+
+Changes:
+1. adjacency.py: `expand_and_fetch_sql(per_type_cap=...)` ranks each hop per
+   (seed, type, predicate, direction) by URI and appends the true group
+   counts (`type_counts`) to the same statement. `typed_neighbors_page_sql`
+   pages one group in that order. No cap = the old SQL.
+2. Delta ReadStore, Lakebase FlatStore: pass the cap through; without
+   adjacency tables the capped SQL reads typed edges from SPO CTEs.
+   `TraversalMixin.typed_neighbors_page` runs the page query. props.py: the
+   missing-`_props` fallback also matches Databricks' backtick-quoted names
+   (found live: "Show more" failed on a virtual graph).
+3. Neo4j: `expand_typed_neighbors` (one hop with edge shape); GraphFilter
+   caps and pages it in Python.
+4. GraphFilter / dtwin router: `per_type_cap` on the expand phase (only when
+   sent, clamped 0-1000) and `POST /dtwin/sync/filter/expand-type` for
+   "Show more" (viewer read-only path).
+5. Settings: admin default "Explorer entities per type" (default 20),
+   `GET /settings/explorer-per-type-cap` readable by all users.
+6. Frontend: query-type-groups.js computes the layout; query-sigmagraph.js
+   draws `Type (N)` nodes (click to expand, Collapse, Show more), the
+   **Per type** selector and **View → Show all instances**.
+7. Docs: user guide, Help Center, api.md.
+
+Modified files:
+- src/back/core/graphdb/adjacency.py
+- src/back/core/graphdb/delta/ReadStore.py
+- src/back/core/graphdb/lakebase/FlatStore.py
+- src/back/core/graphdb/interfaces/TraversalMixin.py
+- src/back/core/graphdb/neo4j/Store.py, TypedNeighborOps.py (new)
+- src/back/core/graphdb/props.py
+- src/back/core/query_limits.py
+- src/back/objects/digitaltwin/DigitalTwin.py, explorer/GraphFilter.py
+- src/back/objects/domain/settings/WorkspaceUiSettings.py
+- src/back/objects/session/GlobalConfigService.py
+- src/api/routers/internal/dtwin.py, settings.py
+- src/shared/fastapi/main.py
+- src/front/static/query/js/query-type-groups.js (new), query-sigmagraph.js, query-find-path.js
+- src/front/static/config/js/settings.js
+- src/front/templates/dtwin.html, settings.html, partials/dtwin/_query_sigmagraph.html,
+  partials/dtwin/_query_sigmagraph_canvas_help_modal.html, partials/layout/help_modal.html
+- docs/user-guide.md, docs/api.md, docs/development.md
+- tests/units/graphdb/test_per_type_cap_stores.py (new), test_props_sql.py
+- tests/units/dtwin/test_filter_expand_per_type.py (new)
+- tests/units/api/test_dtwin_filter_expand_type.py (new)
+- tests/units/front/test_explorer_type_groups.py (new)
+- tests/units/auth/test_permission_middleware.py
+- tests/units/settings/test_settings_workspace_ui.py
+
+Tests: pytest tests/units/graphdb/test_per_type_cap_stores.py tests/units/dtwin/test_filter_expand_per_type.py tests/units/api/test_dtwin_filter_expand_type.py tests/units/front/test_explorer_type_groups.py tests/units/settings tests/units/auth tests/units/architecture → all pass; full `-m "not scenario"` suite has no new failures.

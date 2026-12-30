@@ -1,5 +1,7 @@
 """Shared RDF parsing utilities."""
 
+from typing import Any, Dict
+
 from rdflib import Graph
 
 from back.core.logging import get_logger
@@ -8,7 +10,7 @@ logger = get_logger(__name__)
 
 _DEFAULT_FORMATS = ("turtle", "xml", "n3", "nt", "json-ld")
 
-__all__ = ["parse_rdf_flexible", "uri_local_name"]
+__all__ = ["parse_rdf_flexible", "replace_exact_uris", "uri_local_name"]
 
 
 def uri_local_name(uri: str) -> str:
@@ -16,6 +18,24 @@ def uri_local_name(uri: str) -> str:
     if "#" in uri:
         return uri.rsplit("#", 1)[-1]
     return uri.rsplit("/", 1)[-1]
+
+
+def replace_exact_uris(node: Any, renames: Dict[str, str]) -> Any:
+    """Copy of *node* where every string equal to a key of *renames* is replaced.
+
+    Only whole values match (SQL text and longer strings are left alone), and
+    ``importedFrom`` is provenance, so it is never rewritten.
+    """
+    if isinstance(node, str):
+        return renames.get(node, node)
+    if isinstance(node, list):
+        return [replace_exact_uris(item, renames) for item in node]
+    if isinstance(node, dict):
+        return {
+            key: value if key == "importedFrom" else replace_exact_uris(value, renames)
+            for key, value in node.items()
+        }
+    return node
 
 
 def parse_rdf_flexible(

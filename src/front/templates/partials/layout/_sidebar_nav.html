@@ -15,13 +15,25 @@
 <nav class="nav flex-column">
     {% for item in group['items'] %}
     {% set is_admin_only = item.admin_only|default(false) %}
-    {% if item.route %}
-    <a class="nav-link{% if item.requires|default('') == 'domain_saved' %} sidebar-requires-domain{% endif %}" href="{{ item.route }}?section=information"{% if is_admin_only %} data-requires-app="admin"{% endif %}>
-        <i class="bi {{ item.icon }}"></i> {{ item.label }}
+    {% set _ext_base = sidebar_external_base|default('') %}
+    {% set _active_id = sidebar_active_id|default('') %}
+    {% set _local_prefix = sidebar_local_route_prefix|default('') %}
+    {% set _is_local_routed = _local_prefix and item.route and item.route.startswith(_local_prefix) %}
+    {% if _ext_base and item.id == _active_id %}
+    <a class="nav-link active{% if item.requires|default('') == 'domain_saved' %} sidebar-requires-domain{% endif %}" href="#" data-section="{{ item.id }}"{% if is_admin_only %} data-requires-app="admin"{% endif %} data-sidebar-title="{{ item.label }}">
+        {% if 'ob-brand-icon' in item.icon %}<i class="{{ item.icon }}" aria-hidden="true"></i>{% else %}<i class="bi {{ item.icon }}" aria-hidden="true"></i>{% endif %} {{ item.label }}
+    </a>
+    {% elif item.route and not _is_local_routed %}
+    <a class="nav-link{% if item.requires|default('') == 'domain_saved' %} sidebar-requires-domain{% endif %}" href="{{ item.route if '?' in item.route else item.route ~ '?section=information' }}"{% if is_admin_only %} data-requires-app="admin"{% endif %} data-sidebar-title="{{ item.label }}">
+        {% if 'ob-brand-icon' in item.icon %}<i class="{{ item.icon }}" aria-hidden="true"></i>{% else %}<i class="bi {{ item.icon }}" aria-hidden="true"></i>{% endif %} {{ item.label }}
+    </a>
+    {% elif _ext_base and not _is_local_routed %}
+    <a class="nav-link{% if item.requires|default('') == 'domain_saved' %} sidebar-requires-domain{% endif %}{% if item.disabled_when_published|default(false) %} disabled-when-published{% endif %}" href="{{ _ext_base }}?section={{ item.id }}"{% if is_admin_only %} data-requires-app="admin"{% endif %} data-sidebar-title="{{ item.label }}">
+        {% if 'ob-brand-icon' in item.icon %}<i class="{{ item.icon }}" aria-hidden="true"></i>{% else %}<i class="bi {{ item.icon }}" aria-hidden="true"></i>{% endif %} {{ item.label }}
     </a>
     {% else %}
-    <a class="nav-link{% if item.default %} active{% endif %}{% if item.requires|default('') == 'domain_saved' %} sidebar-requires-domain{% endif %}{% if item.requires|default('') == 'sync_ready' %} sync-requires-ready disabled{% endif %}{% if item.disabled_during|default('') == 'autoassign' %} autoassign-disables{% endif %}{% if item.hidden_in_view_mode|default(false) %} view-mode-hidden{% endif %}" href="#" data-section="{{ item.id }}"{% if is_admin_only %} data-requires-app="admin"{% endif %}{% if item.requires|default('') == 'sync_ready' %} title="Triple store is empty — run Sync first"{% endif %}>
-        <i class="bi {{ item.icon }}"></i> {{ item.label }}
+    <a class="nav-link{% if item.default %} active{% endif %}{% if item.requires|default('') == 'domain_saved' %} sidebar-requires-domain{% endif %}{% if item.requires|default('') == 'sync_ready' %} sync-requires-ready disabled{% endif %}{% if item.disabled_during|default('') == 'autoassign' %} autoassign-disables{% endif %}{% if item.hidden_in_view_mode|default(false) %} view-mode-hidden{% endif %}{% if item.disabled_when_published|default(false) %} disabled-when-published{% endif %}" href="#" data-section="{{ item.id }}"{% if is_admin_only %} data-requires-app="admin"{% endif %}{% if item.requires|default('') == 'sync_ready' %} title="Triple store is empty — run Sync first"{% endif %} data-sidebar-title="{{ item.label }}">
+        {% if 'ob-brand-icon' in item.icon %}<i class="{{ item.icon }}" aria-hidden="true"></i>{% else %}<i class="bi {{ item.icon }}" aria-hidden="true"></i>{% endif %} {{ item.label }}
     </a>
     {% endif %}
     {% endfor %}

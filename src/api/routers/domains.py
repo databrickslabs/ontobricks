@@ -18,6 +18,7 @@ from back.core.errors import (
 )
 from back.core.logging import get_logger
 from back.objects.digitaltwin import DigitalTwin
+from back.objects.digitaltwin.node.NodeBridgeRegistry import NodeBridgeRegistry
 from back.objects.digitaltwin.node.NodeContextService import NodeContextService
 from back.objects.digitaltwin.node.NodeBusinessRuleService import (
     BUSINESS_RULES_FEATURE,
@@ -72,13 +73,16 @@ class DomainInfo(BaseModel):
     description: str = ""
     graph_backend: Literal["none", "lakebase", "databricks", "neo4j"] = Field(
         default="lakebase",
-        description="Backend configured on the numeric-latest PUBLISHED version; "
-        "'none' denotes an ontology-only domain.",
+        description="Backend configured on the numeric-latest version; "
+        "'none' denotes an ontology-only context.",
     )
     # Per-domain MCP surface policy. Empty means "every tool exposed, every
     # ontology attachment surfaced normally".
     mcp_policy: Dict[str, Any] = Field(default_factory=dict)
-    # False when the numeric-latest PUBLISHED version has never been built:
+    # Highest PUBLISHED version (None when the context has none). The MCP
+    # surface reads only this version, pinned on every call.
+    published_version: Optional[str] = None
+    # False when the numeric-latest version has never been built:
     # the domain is ontology-only, so the MCP surface exposes describe_ontology
     # (plus the registry tools) and hides every graph tool. Defaults True so a
     # client that predates the field keeps the full surface.
@@ -153,6 +157,22 @@ class ClassActionsItem(BaseModel):
     business_rules: List[dict] = Field(default_factory=list)
     virtualAttributes: List[dict] = Field(default_factory=list)
     shacl_shape_count: int = 0
+    # Virtual entity (reference class): True, and its source {domain, version}.
+    reference: bool = False
+    importedFrom: Optional[dict] = None
+
+
+def _virtual_fields(cls: dict) -> dict:
+    """``reference`` flag and source ``{domain, version}`` of a virtual class.
+
+    Only these two keys leave the backend: the URI and segment of the source
+    are internal bookkeeping. Local classes get ``reference=False``, no origin.
+    """
+    origin = (cls.get("importedFrom") or {}) if cls.get("reference") else {}
+    return {
+        "reference": bool(cls.get("reference")),
+        "importedFrom": {k: origin[k] for k in ("domain", "version") if origin.get(k)} or None,
+    }
 
 
 class ClassActionsResponse(BaseModel):
@@ -170,10 +190,15 @@ class ClassActionsResponse(BaseModel):
 @router.get(
     "/domains",
     response_model=DomainsResponse,
-    summary="List registry domains",
-    description="Return all domains stored in the registry with their name and description.",
+    summary="List registry contexts",
+    description="Return all contexts stored in the registry with their name and description.",
 )
 async def list_registry_domains(
+    published_only: bool = Query(
+        False,
+        description="Only contexts with a PUBLISHED version (the MCP surface); "
+        "graph availability then describes that published version",
+    ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
     ),
@@ -199,9 +224,9 @@ async def list_registry_domains(
         raise ValidationError("Registry not configured")
 
     svc = RegistryService(cfg, DigitalTwin.uc_from_domain(domain, settings))
-    ok, items, msg = svc.list_mcp_domains()
+    ok, items, msg = svc.list_mcp_domains(published_only=published_only)
     if not ok:
-        raise InfrastructureError(msg or "Failed to list domains")
+        raise InfrastructureError(msg or "Failed to list contexts")
     return DomainsResponse(
         success=True,
         domains=[
@@ -211,6 +236,7 @@ async def list_registry_domains(
                 graph_backend=p.get("graph_backend", "lakebase"),
                 mcp_policy=p.get("mcp_policy") or {},
                 has_graph=p.get("has_graph", True),
+                published_version=p.get("published_version"),
             )
             for p in items
         ],
@@ -225,14 +251,14 @@ async def list_registry_domains(
 @router.get(
     "/domain/versions",
     response_model=VersionsResponse,
-    summary="List domain versions",
-    description="Return all versions available for a given domain in the registry, "
+    summary="List context versions",
+    description="Return all versions available for a given context in the registry, "
     "sorted from latest to oldest.",
 )
 async def list_domain_versions(
     domain_name: str = Query(
         ...,
-        description="Domain name in the registry",
+        description="Context name in the registry",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -262,7 +288,7 @@ async def list_domain_versions(
 
     versions_sorted = svc.list_versions_sorted(domain_name, reverse=True)
     if not versions_sorted:
-        raise NotFoundError(f"No versions found for domain '{domain_name}'")
+        raise NotFoundError(f"No versions found for context '{domain_name}'")
 
     latest = versions_sorted[0]
 
@@ -301,18 +327,18 @@ async def list_domain_versions(
     "/domain/design-status",
     response_model=DesignStatusResponse,
     summary="Get design status",
-    description="Return the readiness status of the domain's ontology, metadata, "
-    "and assignment. Indicates whether the domain is ready to build "
+    description="Return the readiness status of the context's ontology, metadata, "
+    "and assignment. Indicates whether the context is ready to build "
     "(sync triples to the triple store).",
 )
 async def get_domain_design_status(
     domain_name: Optional[str] = Query(
         None,
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -488,7 +514,7 @@ async def get_domain_design_status(
     response_model_exclude_none=True,
     summary="List class Actions (dataset + bridges + actions + virtual attributes)",
     description="Return per-class dataset, bridge, Unity Catalog function "
-    "action and virtual attribute metadata for all classes in the domain's "
+    "action and virtual attribute metadata for all classes in the context's "
     "published ontology. Virtual attributes are declarations only — their "
     "values come from the node-context endpoint. Only non-empty values are "
     "included.",
@@ -496,11 +522,11 @@ async def get_domain_design_status(
 async def get_domain_classes(
     domain_name: Optional[str] = Query(
         None,
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(None, description="Override registry catalog"),
     registry_schema: Optional[str] = Query(None, description="Override registry schema"),
@@ -525,21 +551,37 @@ async def get_domain_classes(
     # attachment is never handed to an MCP client.
     policy = NodeContextService.resolve_context_policy(domain)
     disabled = NodeContextService.context_feature_disabled
-    swrl_rules = NodeBusinessRuleService.domain_swrl_rules(domain)
+    if_then_rules = NodeBusinessRuleService.domain_if_then_rules(domain)
+
+    inherited = (
+        {}
+        if disabled(policy, "bridges")
+        else NodeBridgeRegistry.for_classes(
+            raw_classes,
+            dname,
+            session_mgr=session_mgr,
+            settings=settings,
+            registry_catalog=registry_catalog,
+            registry_schema=registry_schema,
+            registry_volume=registry_volume,
+        )
+    )
 
     items: List[ClassActionsItem] = []
     for cls in raw_classes:
-        datasets = (
-            []
-            if disabled(policy, "dataset")
-            else ClassModel.normalize_datasets(cls)
-        )
+        name = cls.get("name", "")
+        datasets = [] if disabled(policy, "dataset") else ClassModel.normalize_datasets(cls)
         dataset = datasets[0] if datasets else None
         bridges = (
             []
             if disabled(policy, "bridges")
             else NodeContextService.enrich_bridge_targets(
-                cls.get("bridges") or [],
+                # Authored bridges plus, for a virtual (reference) class, the
+                # derived "Mapped in" bridge and the ones its source context
+                # declared on the entity; none of them is stored.
+                NodeContextService.class_bridge_entries(
+                    cls, inherited.get(cls.get("name", ""))
+                ),
                 session_mgr=session_mgr,
                 settings=settings,
                 registry_catalog=registry_catalog,
@@ -551,7 +593,7 @@ async def get_domain_classes(
         business_rules = (
             []
             if disabled(policy, BUSINESS_RULES_FEATURE)
-            else NodeBusinessRuleService.class_entries(cls, swrl_rules)
+            else NodeBusinessRuleService.class_entries(cls, if_then_rules)
         )
         virtual_attributes = (
             []
@@ -560,7 +602,7 @@ async def get_domain_classes(
         )
         items.append(
             ClassActionsItem(
-                name=cls.get("name", ""),
+                name=name,
                 uri=cls.get("uri", ""),
                 datasets=datasets,
                 dataset=dataset,
@@ -568,9 +610,8 @@ async def get_domain_classes(
                 actions=actions,
                 business_rules=business_rules,
                 virtualAttributes=virtual_attributes,
-                shacl_shape_count=NodeShaclService.count_applicable(
-                    domain, cls.get("name", "")
-                ),
+                shacl_shape_count=NodeShaclService.count_applicable(domain, name),
+                **_virtual_fields(cls),
             )
         )
 
@@ -585,21 +626,52 @@ async def get_domain_classes(
 # ---------------------------------------------------------------------------
 
 
+def _owl_document_for_domain(domain: Any, fmt: str) -> str:
+    """Serialize the domain ontology as Turtle (cached) or JSON-LD."""
+    from back.objects.ontology import Ontology
+
+    kwargs = dict(
+        data=domain.ontology,
+        constraints=domain.constraints,
+        if_then_rules=domain.if_then_rules,
+        axioms=domain.axioms,
+        expressions=domain.expressions,
+        groups=domain.groups,
+    )
+    if fmt == "json-ld":
+        try:
+            return Ontology.generate_owl(**kwargs, output_format="json-ld")
+        except Exception as e:
+            logger.exception("OWL JSON-LD generation failed: %s", e)
+            raise InfrastructureError(f"OWL generation failed: {e}") from e
+
+    domain.ensure_generated_content()
+    owl_content = domain.generated.get("owl", "")
+    if owl_content:
+        return owl_content
+    try:
+        owl_content = Ontology.generate_owl(**kwargs)
+        domain.generated["owl"] = owl_content
+        return owl_content
+    except Exception as e:
+        logger.exception("OWL generation failed: %s", e)
+        raise InfrastructureError(f"OWL generation failed: {e}") from e
+
+
 @router.get(
     "/domain/ontology",
     response_model=OWLResponse,
-    summary="Get domain ontology (OWL/Turtle)",
-    description="Return the domain's ontology serialized as OWL in Turtle format. "
-    "Includes the full OWL document, base URI, and class/property counts.",
+    summary="Get context ontology (OWL)",
+    description="Return the context ontology as OWL (Turtle default, or JSON-LD).",
 )
 async def get_domain_ontology(
     domain_name: Optional[str] = Query(
         None,
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -610,9 +682,20 @@ async def get_domain_ontology(
     registry_volume: Optional[str] = Query(
         None, description="Override registry volume"
     ),
+    format: str = Query(
+        "turtle",
+        description="Serialization format: turtle (default) or json-ld",
+    ),
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
+    fmt = (format or "turtle").strip().lower()
+    if fmt not in ("turtle", "json-ld"):
+        raise ValidationError(
+            f"Unsupported ontology format: {format}",
+            detail="Supported formats: turtle, json-ld",
+        )
+
     domain = DigitalTwin.resolve_domain(
         domain_name,
         session_mgr,
@@ -626,42 +709,23 @@ async def get_domain_ontology(
     classes = domain.get_classes()
     properties = domain.ontology.get("properties", [])
     if not classes:
-        raise ValidationError("Domain has no ontology classes defined")
+        raise ValidationError("Context has no ontology classes defined")
 
-    domain.ensure_generated_content()
-    owl_content = domain.generated.get("owl", "")
-
-    if not owl_content:
-        try:
-            from back.objects.ontology import Ontology
-
-            owl_content = Ontology.generate_owl(
-                domain.ontology,
-                domain.constraints,
-                domain.swrl_rules,
-                domain.axioms,
-                domain.expressions,
-                domain.groups,
-            )
-            domain.generated["owl"] = owl_content
-        except Exception as e:
-            logger.exception("OWL generation failed: %s", e)
-            raise InfrastructureError(f"OWL generation failed: {e}") from e
-
+    owl_content = _owl_document_for_domain(domain, fmt)
     if not owl_content:
         raise InfrastructureError("Could not generate OWL content")
 
     base_uri = domain.ontology.get("base_uri") or DEFAULT_BASE_URI
     logger.info(
-        "API: returning OWL for domain '%s' (%d classes, %d properties)",
+        "API: returning OWL (%s) for context '%s' (%d classes, %d properties)",
+        fmt,
         domain.domain_folder or "(session)",
         len(classes),
         len(properties),
     )
-
     return OWLResponse(
         success=True,
-        format="turtle",
+        format=fmt,
         content=owl_content,
         base_uri=base_uri,
         class_count=len(classes),
@@ -673,17 +737,17 @@ async def get_domain_ontology(
     "/domain/r2rml",
     response_model=R2RMLResponse,
     summary="Get R2RML mapping",
-    description="Return the domain's R2RML mapping document in Turtle format. "
+    description="Return the context's R2RML mapping document in Turtle format. "
     "R2RML defines how relational tables map to RDF triples.",
 )
 async def get_domain_r2rml(
     domain_name: Optional[str] = Query(
         None,
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -710,7 +774,7 @@ async def get_domain_r2rml(
     entities = domain.get_entity_mappings()
     relationships = domain.get_relationship_mappings()
     if not entities:
-        raise ValidationError("Domain has no entity mappings defined")
+        raise ValidationError("Context has no entity mappings defined")
 
     domain.ensure_generated_content()
     r2rml_content = domain.get_r2rml()
@@ -734,7 +798,7 @@ async def get_domain_r2rml(
 
     base_uri = domain.ontology.get("base_uri") or DEFAULT_BASE_URI
     logger.info(
-        "API: returning R2RML for domain '%s' (%d entities, %d relationships)",
+        "API: returning R2RML for context '%s' (%d entities, %d relationships)",
         domain.domain_folder or "(session)",
         len(entities),
         len(relationships),
@@ -754,18 +818,18 @@ async def get_domain_r2rml(
     "/domain/sparksql",
     response_model=SparkSQLResponse,
     summary="Get generated Spark SQL",
-    description="Return the Spark SQL query generated from the domain's R2RML mappings. "
+    description="Return the Spark SQL query generated from the context's R2RML mappings. "
     "This is the SQL that produces (subject, predicate, object) triples when "
     "executed against the source tables.",
 )
 async def get_domain_sparksql(
     domain_name: Optional[str] = Query(
         None,
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -830,7 +894,7 @@ async def get_domain_sparksql(
 
         sql_content = result.get("sql", "")
         logger.info(
-            "API: returning Spark SQL for domain '%s' (%d chars)",
+            "API: returning Spark SQL for context '%s' (%d chars)",
             domain.domain_folder or "(session)",
             len(sql_content),
         )

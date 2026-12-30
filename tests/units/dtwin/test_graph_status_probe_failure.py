@@ -1,10 +1,10 @@
-"""A failed graph probe must not be cached as a confirmed "Graph not built".
+"""A failed graph probe must not be cached as a confirmed "Graph not prepared".
 
 The KG sub-pages (Analytics, Explorer, Chat, …) render their readiness badge
 from ``/dtwin/sync/info`` → ``triplestore_status.has_data``, which ``sync_info``
 serves cache-first through :meth:`DigitalTwin.get_or_fetch_graph_status`.
 
-Two defects combined to show "Graph not built" on Analytics while the Build page
+Two defects combined to show "Graph not prepared" on Analytics while the Build page
 — which force-refreshes its own live probe — correctly reported the graph as
 present:
 
@@ -128,6 +128,22 @@ class TestConfidentAnswersAreUnchanged:
         assert result["has_data"] is False
         assert result.get("graph_check_error") is None
         assert "does not exist" in result["reason"]
+
+    async def test_cache_off_rows_without_a_count_still_read_as_built(self):
+        """Cache off: no count companion, but the live LIMIT 1 probe saw rows."""
+        dt = DigitalTwin(_domain())
+        store = _store(exists=True, count=0)
+        store.get_status.return_value = {
+            "count": 0,
+            "count_kind": "exists_only",
+            "has_data": True,
+            "path": None,
+        }
+        with _probing(store):
+            result = await dt.fetch_graph_triplestore_status(MagicMock())
+
+        assert result["has_data"] is True
+        assert result.get("reason") is None
 
     async def test_an_existing_but_empty_graph_is_distinguished(self):
         dt = DigitalTwin(_domain())

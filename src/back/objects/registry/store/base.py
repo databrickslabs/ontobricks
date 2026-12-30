@@ -21,7 +21,10 @@ Contracts:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Tuple, TypedDict
+from typing import Any, Dict, List, Optional, Sequence, Tuple, TypedDict
+
+from .EvolutionStoreDefaults import EvolutionStoreDefaults
+from .VersionPublishing import VersionPublishing
 
 
 _SCHEDULE_KEY_SEP = "::"
@@ -177,6 +180,23 @@ class GraphAnalyticsRun(TypedDict, total=False):
     computed_at: str             # ISO timestamp
 
 
+# Detect run history (community / pattern). Plain-dict aliases rather than
+# TypedDict classes: this module is held to one public class per file by the
+# architecture ratchet. Field sets are documented here.
+#
+# CommunityRun: id, domain, version, status ('completed' | 'failed'),
+#   class_filter (list of entity-type URIs), node_count, cluster_count,
+#   converged, duration_ms, task_id, error, run_page_url, computed_at (ISO).
+# PatternRun: id, domain, version, status, anchor_type (anchor type URI),
+#   hop_count, min_support, detail_level, anchor_count, pattern_count,
+#   duration_ms, task_id, error, run_page_url, computed_at (ISO).
+#
+# ``id`` is 0 for stores without a serial PK; ``domain`` is only set by
+# cross-domain reads.
+CommunityRun = Dict[str, Any]
+PatternRun = Dict[str, Any]
+
+
 class ReviewEvent(TypedDict, total=False):
     """One row in the domain-version review / validation audit log.
 
@@ -217,7 +237,7 @@ class ChangeEvent(TypedDict, total=False):
     actor: str               # acting user email
     source: str              # 'user' | 'agent'
     action: str              # class_added|class_updated|mapping_entity_removed|...
-    entity_type: str         # class | property | shacl | swrl | mapping | ...
+    entity_type: str         # class | property | shacl | if_then | mapping | ...
     entity_ref: str          # uri or name of the affected entity
     summary: str
     meta: Dict[str, Any]
@@ -284,7 +304,7 @@ class DocumentRow(TypedDict, total=False):
     parsed_at: str           # ISO timestamp ('' until terminal)
 
 
-class RegistryStore(ABC):
+class RegistryStore(VersionPublishing, EvolutionStoreDefaults, ABC):
     """Single seam in front of all registry-shaped JSON storage."""
 
     # ------------------------------------------------------------------
@@ -330,6 +350,18 @@ class RegistryStore(ABC):
         """
 
     @abstractmethod
+    def list_latest_ontologies(
+        self, folders: Optional[Sequence[str]] = None
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """``{name, graph_backend, ontology: {base_uri, classes}}`` of every
+        domain's latest PUBLISHED version, in one read (Home "Context
+        ecosystem", cross-context bridges). A domain that was never published
+        falls back to its numeric-latest version. Domains without versions
+        are omitted. *folders* restricts the read to those domains (callers
+        that only need a few must not pull every ontology of the registry).
+        """
+
+    @abstractmethod
     def domain_exists(self, folder: str) -> bool: ...
 
     @abstractmethod
@@ -355,9 +387,17 @@ class RegistryStore(ABC):
 
     @abstractmethod
     def read_version(
-        self, folder: str, version: str
+        self,
+        folder: str,
+        version: str,
+        include_simulations: bool = True,
     ) -> Tuple[bool, Dict[str, Any], str]:
-        """Return the parsed domain document (``info``/``versions``/…)."""
+        """Return the parsed domain document (``info``/``versions``/…).
+
+        ``include_simulations`` attaches scenario specs and run history when
+        True (export / sync paths). Context open should pass False — the
+        session never imports those blobs and the attach is expensive.
+        """
 
     @abstractmethod
     def write_version(
@@ -387,7 +427,9 @@ class RegistryStore(ABC):
         denormalised ``status`` column should override with a cheap query.
         Must NOT raise on missing domain/version.
         """
-        ok, data, _ = self.read_version(folder, version)
+        ok, data, _ = self.read_version(
+            folder, version, include_simulations=False
+        )
         if not ok:
             return None
         return (data.get("info", {}) or {}).get("status")
@@ -473,6 +515,23 @@ class RegistryStore(ABC):
         info["last_build"] = ts
         return self.write_version(folder, version, data)
 
+    def stamp_serve_state(
+        self,
+        folder: str,
+        version: str,
+        *,
+        serve_status: str,
+        serve_backend: Optional[str] = None,
+        last_served: Optional[str] = None,
+        serve_error: Optional[str] = None,
+    ) -> Tuple[bool, str]:
+        """Targeted update of the operational serve state of a version.
+
+        Stores without serve-state columns report the capability as missing
+        rather than rewriting the whole document. Returns ``(ok, message)``.
+        """
+        return False, "serve state is not supported by this registry store"
+
     @abstractmethod
     def load_build_runs(
         self,
@@ -532,6 +591,88 @@ class RegistryStore(ABC):
         Default is ``([], 0)`` for stores without a build-run trace.
         """
         return [], 0
+
+    # ------------------------------------------------------------------
+    # Simulations (what-if sandboxes)
+    #
+    # Named scenario definitions per (folder, version) plus an
+    # append-only run trace. Reads default to empty; writes default to
+    # raising so stores without simulation support fail loudly instead
+    # of silently dropping a user's scenario.
+    # ------------------------------------------------------------------
+
+    def list_simulations(self, folder: str, version: str) -> List[Dict[str, Any]]:
+        """Summaries (no diff payload) of every simulation, newest first."""
+        return []
+
+    def load_simulation(
+        self, folder: str, version: str, sim_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """Full simulation row including the capped ``diff`` payload."""
+        return None
+
+    def save_simulation(self, folder: str, version: str, entry: Dict[str, Any]) -> None:
+        """UPSERT one simulation (keyed by ``entry['id']``)."""
+        from back.core.errors import InfrastructureError
+
+        raise InfrastructureError("This registry store does not support simulations")
+
+    def delete_simulation(self, folder: str, version: str, sim_id: str) -> bool:
+        """Delete one simulation row; ``True`` when a row was removed."""
+        return False
+
+    def record_simulation_run(
+        self, folder: str, version: str, entry: Dict[str, Any]
+    ) -> None:
+        """Append a run-history row. Best-effort; must NOT raise."""
+
+    def load_simulation_runs(
+        self,
+        folder: str,
+        version: str,
+        *,
+        sim_id: Optional[str] = None,
+        limit: int = 50,
+    ) -> List[Dict[str, Any]]:
+        """Newest-first simulation runs, optionally for one simulation."""
+        return []
+
+    def load_all_simulation_runs(
+        self,
+        *,
+        folder: Optional[str] = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        """One newest-first page of simulation runs across the registry.
+
+        The cross-domain counterpart of :meth:`load_simulation_runs`, with
+        the same ``(page_rows, total_matching_rows)`` contract as
+        :meth:`load_all_build_runs`. Spans every version; each row carries
+        ``domain``, ``version``, and a ``label`` when the scenario still
+        exists. Default is ``([], 0)`` for stores without simulation tables.
+        """
+        return [], 0
+
+    def copy_simulations_to_version(
+        self, folder: str, from_version: str, to_version: str
+    ) -> Tuple[bool, str]:
+        """Copy scenario specs and run history to a new version. Default: no-op."""
+        return True, ""
+
+    def delete_simulations_for_version(self, folder: str, version: str) -> Tuple[bool, str]:
+        """Drop every simulation row and run for ``(folder, version)``. Default: no-op."""
+        return True, ""
+
+    def persist_version_simulations(
+        self, folder: str, version: str, data: Dict[str, Any]
+    ) -> None:
+        """Replace scenarios/runs when the version payload carries them. Default: no-op."""
+
+    def attach_simulations_to_doc(
+        self, doc: Dict[str, Any], folder: str, version: str
+    ) -> None:
+        """Attach scenario specs and run history onto a version document. Default: no-op."""
 
     # ------------------------------------------------------------------
     # Graph analytics cache
@@ -600,6 +741,46 @@ class RegistryStore(ABC):
         folder scoping, and each row carries a ``domain`` key.
 
         Default is ``([], 0)`` for stores without a run-history table.
+        """
+        return [], 0
+
+    def record_community_run(
+        self, folder: str, version: str, entry: CommunityRun
+    ) -> None:
+        """Append a community-detection run row. Best-effort; must NOT raise.
+        Default is a no-op for stores without a run-history table.
+        """
+
+    def record_pattern_run(
+        self, folder: str, version: str, entry: PatternRun
+    ) -> None:
+        """Append a pattern-detection run row. Best-effort; must NOT raise.
+        Default is a no-op for stores without a run-history table.
+        """
+
+    def load_all_community_runs(
+        self,
+        *,
+        folder: Optional[str] = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> Tuple[List[CommunityRun], int]:
+        """One newest-first page of community runs across the registry, with
+        the ``(page_rows, total_matching_rows)`` contract of
+        :meth:`load_all_graph_analytics_runs`. Default is ``([], 0)``.
+        """
+        return [], 0
+
+    def load_all_pattern_runs(
+        self,
+        *,
+        folder: Optional[str] = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> Tuple[List[PatternRun], int]:
+        """One newest-first page of pattern runs across the registry, with
+        the ``(page_rows, total_matching_rows)`` contract of
+        :meth:`load_all_graph_analytics_runs`. Default is ``([], 0)``.
         """
         return [], 0
 
@@ -869,6 +1050,16 @@ class RegistryStore(ABC):
         self, folder: str, from_version: str, to_version: str
     ) -> Tuple[bool, str]:
         """Copy parsed docs forward (text, not bytes). Default: no-op."""
+        return True, ""
+
+    def copy_documents_to_domain(
+        self,
+        src_folder: str,
+        src_version: str,
+        dst_folder: str,
+        dst_version: str,
+    ) -> Tuple[bool, str]:
+        """Copy parsed docs into another domain (text, not bytes). Default: no-op."""
         return True, ""
 
     def count_documents(self, folder: str, version: str) -> int:

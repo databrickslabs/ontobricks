@@ -345,6 +345,7 @@ class TestAdminOnlyPaths:
             ("/settings/delta-warehouse", "GET"),
             ("/settings/graph-engine-config", "GET"),
             ("/settings/graph-engine/lakebase-health", "GET"),
+            ("/settings/explorer-per-type-cap", "GET"),
         ],
     )
     def test_settings_read_only_exceptions_allow_non_admin(self, path, method):
@@ -430,12 +431,17 @@ class TestAdminOnlyPaths:
         assert not result.get("passed")
 
     @pytest.mark.parametrize(
-        "path", ["/settings/runs/build", "/settings/runs/analytics"]
+        "path",
+        [
+            "/settings/runs/build",
+            "/settings/runs/analytics",
+            "/settings/runs/simulation",
+        ],
     )
     def test_cross_domain_run_history_is_admin_only(self, path):
-        """The Runs page reports every domain's builds and analyses, so its
-        readers must not join the read-only exception list the way
-        ``/settings/registry/domains`` did."""
+        """The Runs page reports every domain's builds, analyses and
+        simulations, so its readers must not join the read-only exception
+        list the way ``/settings/registry/domains`` did."""
         _, resp, result = _dispatch_with_roles(
             ROLE_APP_USER, ROLE_BUILDER, method="GET", path=path
         )
@@ -451,6 +457,7 @@ class TestAdminOnlyPaths:
 # Exact POST paths a Viewer may use (must match _VIEWER_READ_ONLY_POSTS).
 _VIEWER_READ_ONLY_POST_PATHS = (
     "/dtwin/sync/filter",
+    "/dtwin/sync/filter/expand-type",
     "/dtwin/assistant/chat",
     "/dtwin/assistant/chat/stream",
     "/dtwin/graphql/execute",
@@ -1408,7 +1415,6 @@ class TestIsStatusGatedEdit:
         "/ontology/entities/generate",
         "/ontology/validate",
         "/mapping/assignments/analyze",
-        "/ontology/pitfalls/analyze",
         "/ontology/chat",
     ])
     def test_open_suffixes_exempt_from_gate(self, path):

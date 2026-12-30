@@ -130,8 +130,13 @@ class WorkspaceUiSettings:
         user_token: str,
         session_mgr: SessionManager,
         settings: Settings,
+        button_primary_color: str = "",
+        button_secondary_color: str = "",
     ) -> Dict[str, Any]:
-        """Validate and persist title/color/Aurora/logo atomically (admin only)."""
+        """Validate and persist title/colors/logo atomically (admin only).
+
+        Blank button colors resolve to the Databricks defaults during normalize.
+        """
         SettingsService.require_admin_error(email, user_token, session_mgr, settings)
 
         if logo_content is not None and reset_logo:
@@ -139,6 +144,12 @@ class WorkspaceUiSettings:
 
         try:
             validated_aurora = _ss.validate_optional_hex_color(aurora_color, "aurora color")
+            validated_button_primary = _ss.validate_optional_hex_color(
+                button_primary_color, "button primary color"
+            )
+            validated_button_secondary = _ss.validate_optional_hex_color(
+                button_secondary_color, "button secondary color"
+            )
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
 
@@ -160,6 +171,8 @@ class WorkspaceUiSettings:
                     "app_title": app_title,
                     "primary_color": primary_color,
                     "aurora_color": validated_aurora,
+                    "button_primary_color": validated_button_primary,
+                    "button_secondary_color": validated_button_secondary,
                     "logo_data_url": logo_data_url,
                 }
             )
@@ -175,6 +188,8 @@ class WorkspaceUiSettings:
                 "app_title": normalized.app_title,
                 "primary_color": normalized.primary_color,
                 "aurora_color": normalized.aurora_color,
+                "button_primary_color": normalized.button_primary_color,
+                "button_secondary_color": normalized.button_secondary_color,
                 "logo_data_url": normalized.logo_data_url,
             },
         )
@@ -380,6 +395,34 @@ class WorkspaceUiSettings:
         )
 
     @staticmethod
+    def get_explorer_per_type_cap_result(
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Return the default Explorer per-type cap (0 = no cap)."""
+        _, host, token, registry_cfg = SettingsService._resolve_context(session_mgr, settings)
+        cap = _ss.global_config_service.get_explorer_per_type_cap(host, token, registry_cfg)
+        return {"success": True, "explorer_per_type_cap": cap}
+
+    @staticmethod
+    def save_explorer_per_type_cap_result(
+        cap: int,
+        email: str,
+        user_token: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Persist the Explorer per-type cap default (admin only)."""
+        SettingsService.require_admin_error(email, user_token, session_mgr, settings)
+        _, host, token, registry_cfg = SettingsService._resolve_context(session_mgr, settings)
+        ok, msg = _ss.global_config_service.set_explorer_per_type_cap(
+            host, token, registry_cfg, int(cap)
+        )
+        if not ok:
+            raise InfrastructureError("Failed to save the Explorer per-type cap", detail=msg)
+        return WorkspaceUiSettings.get_explorer_per_type_cap_result(session_mgr, settings)
+
+    @staticmethod
     def get_edit_lock_ttl_result(
         session_mgr: SessionManager,
         settings: Settings,
@@ -487,6 +530,130 @@ class WorkspaceUiSettings:
             logger.debug("Could not drop the cached stats payload: %s", exc)
 
         return {"success": True, "analytics_job_enabled": enabled, "source": "admin"}
+
+    @staticmethod
+    def get_evolution_enabled_result(
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Return whether Ontology → Evolve is turned on (default off)."""
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = False
+        try:
+            enabled = _ss.global_config_service.get_evolution_enabled(
+                host, token, registry_cfg
+            )
+        except Exception as exc:  # noqa: BLE001 - unreadable means off
+            logger.debug("Evolve toggle lookup skipped: %s", exc)
+        return {"success": True, "evolution_enabled": bool(enabled)}
+
+    @staticmethod
+    def save_evolution_enabled_result(
+        enabled: bool,
+        email: str,
+        user_token: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Persist the Ontology → Evolve toggle globally (admin only)."""
+        SettingsService.require_admin_error(email, user_token, session_mgr, settings)
+
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = bool(enabled)
+        ok, msg = _ss.global_config_service.set_evolution_enabled(
+            host, token, registry_cfg, enabled
+        )
+        if not ok:
+            raise InfrastructureError("Failed to save the Evaluate setting", detail=msg)
+        return {"success": True, "evolution_enabled": enabled}
+
+    @staticmethod
+    def get_communities_enabled_result(
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Return whether Intelligence → Communities is on (default on)."""
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = True
+        try:
+            enabled = _ss.global_config_service.get_communities_enabled(
+                host, token, registry_cfg
+            )
+        except Exception as exc:  # noqa: BLE001 - unreadable means on (default)
+            logger.debug("Communities toggle lookup skipped: %s", exc)
+        return {"success": True, "communities_enabled": bool(enabled)}
+
+    @staticmethod
+    def save_communities_enabled_result(
+        enabled: bool,
+        email: str,
+        user_token: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Persist the Intelligence → Communities toggle globally (admin only)."""
+        SettingsService.require_admin_error(email, user_token, session_mgr, settings)
+
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = bool(enabled)
+        ok, msg = _ss.global_config_service.set_communities_enabled(
+            host, token, registry_cfg, enabled
+        )
+        if not ok:
+            raise InfrastructureError(
+                "Failed to save the Communities setting", detail=msg
+            )
+        return {"success": True, "communities_enabled": enabled}
+
+    @staticmethod
+    def get_patterns_enabled_result(
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Return whether Intelligence → Patterns is on (default on)."""
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = True
+        try:
+            enabled = _ss.global_config_service.get_patterns_enabled(
+                host, token, registry_cfg
+            )
+        except Exception as exc:  # noqa: BLE001 - unreadable means on (default)
+            logger.debug("Patterns toggle lookup skipped: %s", exc)
+        return {"success": True, "patterns_enabled": bool(enabled)}
+
+    @staticmethod
+    def save_patterns_enabled_result(
+        enabled: bool,
+        email: str,
+        user_token: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Persist the Intelligence → Patterns toggle globally (admin only)."""
+        SettingsService.require_admin_error(email, user_token, session_mgr, settings)
+
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        enabled = bool(enabled)
+        ok, msg = _ss.global_config_service.set_patterns_enabled(
+            host, token, registry_cfg, enabled
+        )
+        if not ok:
+            raise InfrastructureError(
+                "Failed to save the Patterns setting", detail=msg
+            )
+        return {"success": True, "patterns_enabled": enabled}
 
     @staticmethod
     def save_use_cloud_fetch_result(

@@ -42,8 +42,8 @@ different shell does not export those values back to the caller.
 
 Override the target / inputs via env:
     ONTOBRICKS_LIVE_BASE          base URL (default http://localhost:8000)
-    ONTOBRICKS_SCENARIO_CATALOG   scratch-table catalog (default benoit_cayla)
-    ONTOBRICKS_SCENARIO_SCHEMA    scratch-table schema  (default customer)
+    ONTOBRICKS_SCENARIO_CATALOG   scratch-table catalog (defaults to EXAMPLE_CATALOG / REGISTRY_CATALOG)
+    ONTOBRICKS_SCENARIO_SCHEMA    scratch-table schema  (defaults to EXAMPLE_SCHEMA / example_customer)
     ONTOBRICKS_SCENARIO4_PREFIX   scratch-table name prefix (default pillar1_scratch)
 """
 
@@ -61,6 +61,8 @@ from tests.e2e.scenarios._harness import (
     json_body,
     make_step,
     poll_task,
+    scenario_catalog,
+    scenario_schema,
 )
 
 # ── Gate: this is a live, mutating journey against a real warehouse ─────────
@@ -78,8 +80,8 @@ _DOMAIN_NAME = METADATA_DOMAIN_NAME
 _DOMAIN_FOLDER = _DOMAIN_NAME.lower()
 _BASE_URI = f"http://ontobricks.ai/{_DOMAIN_NAME}#"
 
-_CATALOG = os.environ.get("ONTOBRICKS_SCENARIO_CATALOG", "benoit_cayla")
-_SCHEMA = os.environ.get("ONTOBRICKS_SCENARIO_SCHEMA", "customer")
+_CATALOG = scenario_catalog()
+_SCHEMA = scenario_schema()
 _PREFIX = os.environ.get("ONTOBRICKS_SCENARIO4_PREFIX", "pillar1_scratch")
 _TBL_CUSTOMERS = f"{_PREFIX}_customers"
 _TBL_ORDERS = f"{_PREFIX}_orders"

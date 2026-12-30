@@ -53,6 +53,7 @@ from tests.e2e.scenarios._harness import (
     csrf_headers,
     json_body,
     make_step,
+    poll_task,
 )
 
 
@@ -287,6 +288,14 @@ class TestScenario2CollabLifecycle:
             data=json.dumps({"comment": "Publishing v1."}),
         )
         assert resp.status == 200, resp.text()
+        pub = _json(resp)
+        serve_task_id = pub.get("serve_task_id")
+        if serve_task_id:
+            _step(f"waiting for async publish Serve task {serve_task_id}")
+            serve_task = poll_task(
+                page, base, serve_task_id, 420, "publish serve", step=_step
+            )
+            assert serve_task.get("status") == "completed", serve_task
         assert review_detail(_BASE_VERSION).get("status") == "PUBLISHED", review_detail(
             _BASE_VERSION
         )

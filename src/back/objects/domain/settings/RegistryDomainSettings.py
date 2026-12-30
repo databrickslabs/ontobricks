@@ -8,13 +8,21 @@ from __future__ import annotations
 
 import copy
 import importlib
+import re
 from contextlib import nullcontext
 from typing import Any, Dict
 
 from back.core.databricks.request_identity import get_request_identity
-from back.core.errors import InfrastructureError, NotFoundError, OntoBricksError, ValidationError
+from back.core.errors import (
+    ConflictError,
+    InfrastructureError,
+    NotFoundError,
+    OntoBricksError,
+    ValidationError,
+)
 from shared.config.settings import Settings
 from back.core.logging import get_logger
+from back.objects.registry.PublishExclusivity import PublishExclusivity
 from back.objects.registry.gitsync.GitHubConfig import GitHubConfig
 from back.objects.registry.gitsync.GitHubMirror import github_mirror
 from back.objects.session import SessionManager
@@ -68,7 +76,7 @@ class RegistryDomainSettings:
 
             ok, result, msg = svc.list_domain_details_cached()
             if not ok:
-                raise InfrastructureError("Failed to list registry domains", detail=msg)
+                raise InfrastructureError("Failed to list registry contexts", detail=msg)
             result = copy.deepcopy(result)
             loaded_folder = str(domain.domain_folder or "")
             loaded_version = str(domain.current_version or "")
@@ -98,12 +106,15 @@ class RegistryDomainSettings:
         except Exception as e:
             logger.exception("List registry domains failed: %s", e)
             raise InfrastructureError(
-                "Failed to list registry domains", detail=str(e)
+                "Failed to list registry contexts", detail=str(e)
             ) from e
 
     @staticmethod
     def list_registry_bridges_result(
-        session_mgr: SessionManager, settings: Settings
+        session_mgr: SessionManager,
+        settings: Settings,
+        *,
+        published_only: bool = False,
     ) -> Dict[str, Any]:
         """Return all bridges across every domain in the registry."""
         try:
@@ -112,7 +123,11 @@ class RegistryDomainSettings:
             if not svc.cfg.is_configured:
                 raise ValidationError("Registry not configured")
 
-            ok, result, msg = svc.list_all_bridges()
+            ok, result, msg = (
+                svc.list_all_bridges(published_only=True)
+                if published_only
+                else svc.list_all_bridges()
+            )
             if not ok:
                 raise InfrastructureError("Failed to list registry bridges", detail=msg)
             return {"success": True, "domains": result}
@@ -125,12 +140,161 @@ class RegistryDomainSettings:
             ) from e
 
     @staticmethod
+    def list_domain_graph_objects_result(
+        domain_name: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+        *,
+        version: str = "",
+    ) -> Dict[str, Any]:
+        """List Unity Catalog graph objects (triplestore + analytics) for a context or version."""
+        from back.objects.domain.settings.graphengine.GraphEngineSettings import (
+            GraphEngineSettings,
+            _delta_health_probe,
+        )
+
+        domain_obj, _host, _token, registry_cfg = _ss.SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        reg = registry_cfg if isinstance(registry_cfg, dict) else {}
+        catalog = (reg.get("catalog") or "").strip()
+        schema = (reg.get("schema") or "").strip()
+        if not catalog or not schema:
+            return {"success": True, "objects": []}
+
+        probe = _delta_health_probe(settings)
+        # Object keys are ``<folder>_<version>``. Match the whole key: a prefix
+        # test would also select contexts whose name starts the same way.
+        folder = _ss.sanitize_domain_folder(domain_name)
+        version_clean = str(version or "").strip()
+        key_pattern = re.compile(
+            rf"{re.escape(folder)}_"
+            + (re.escape(version_clean) if version_clean else r"\d+(?:\.\d+)*"),
+            re.IGNORECASE,
+        )
+
+        def _matches(key: str) -> bool:
+            return bool(key and key_pattern.fullmatch(key))
+
+        raw_tables = probe.fetch_schema_tables(catalog, schema)
+        objects: list[Dict[str, Any]] = []
+        seen: set[str] = set()
+
+        groups = probe.group_triplestore_objects(raw_tables, catalog, schema)
+        for grp in sorted(groups.values(), key=lambda g: g["base"]):
+            if not _matches(probe.domain_match_key(grp["base"])):
+                continue
+            for item in grp["sorted_items"]:
+                fn = item["full_name"]
+                if fn not in seen:
+                    seen.add(fn)
+                    objects.append(
+                        {
+                            "kind": item["kind"],
+                            "name": item["name"],
+                            "full_name": fn,
+                        }
+                    )
+
+        _loc, analytics, _msg = GraphEngineSettings._analytics_objects(
+            settings, catalog, schema, raw_tables
+        )
+        for grp in analytics:
+            if not _matches(grp.get("key", "")):
+                continue
+            for item in grp.get("items", []):
+                fn = item.get("full_name", "")
+                if fn and fn not in seen:
+                    seen.add(fn)
+                    objects.append(
+                        {
+                            "kind": item.get("kind", "analytics"),
+                            "name": item.get("name", fn.rsplit(".", 1)[-1]),
+                            "full_name": fn,
+                        }
+                    )
+
+        return {"success": True, "objects": objects}
+
+    @staticmethod
+    def _drop_domain_graph_objects(
+        domain_name: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+        *,
+        version: str = "",
+    ) -> tuple[list[str], list[str]]:
+        """Drop UC graph objects for *domain_name* (or a single *version*).
+
+        Reuses :meth:`GraphEngineSettings.graph_engine_drop_uc_object_result`
+        and collects failures instead of aborting on the first error.
+        """
+        from back.objects.domain.settings.graphengine.GraphEngineSettings import (
+            GraphEngineSettings,
+        )
+
+        dropped: list[str] = []
+        errors: list[str] = []
+        try:
+            listing = RegistryDomainSettings.list_domain_graph_objects_result(
+                domain_name, session_mgr, settings, version=version
+            )
+            objects = listing.get("objects") or []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Could not list UC graph objects for %s (version=%s): %s",
+                domain_name,
+                version or "all",
+                exc,
+            )
+            return dropped, [f"Failed to list graph objects: {exc}"]
+
+        for obj in objects:
+            full_name = obj.get("full_name", "")
+            if not full_name:
+                continue
+            try:
+                GraphEngineSettings.graph_engine_drop_uc_object_result(
+                    full_name, False, session_mgr, settings
+                )
+                dropped.append(full_name)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed to drop UC graph object %s: %s", full_name, exc)
+                errors.append(f"{full_name}: {exc}")
+
+        return dropped, errors
+
+    @staticmethod
+    def _apply_graph_cleanup(
+        payload: Dict[str, Any],
+        domain_name: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+        *,
+        delete_graph_objects: bool,
+        version: str = "",
+    ) -> Dict[str, Any]:
+        if not delete_graph_objects:
+            return payload
+        dropped, errors = RegistryDomainSettings._drop_domain_graph_objects(
+            domain_name, session_mgr, settings, version=version
+        )
+        if dropped:
+            payload["message"] += f" ({len(dropped)} graph object(s) dropped)"
+        if errors:
+            payload["message"] += f"; failed to drop {len(errors)} graph object(s)"
+        payload["graph_objects_dropped"] = dropped
+        payload["graph_objects_errors"] = errors
+        return payload
+
+    @staticmethod
     def delete_registry_domain_result(
         domain_name: str,
         session_mgr: SessionManager,
         settings: Settings,
         *,
         delete_github: bool = False,
+        delete_graph_objects: bool = False,
     ) -> Dict[str, Any]:
         try:
             domain = _ss.get_domain(session_mgr)
@@ -144,7 +308,7 @@ class RegistryDomainSettings:
             if errors:
                 joined = "; ".join(errors)
                 raise InfrastructureError(
-                    "Registry domain was only partially deleted",
+                    "Registry context was only partially deleted",
                     detail=joined,
                 )
             RegistryDomainSettings._delete_github_mirror(
@@ -154,16 +318,71 @@ class RegistryDomainSettings:
                 delete_github=delete_github,
             )
 
-            return {
-                "success": True,
-                "message": f'Domain "{domain_name}" deleted from registry',
-            }
+            return RegistryDomainSettings._apply_graph_cleanup(
+                {
+                    "success": True,
+                    "message": f'Context "{domain_name}" deleted from registry',
+                },
+                domain_name,
+                session_mgr,
+                settings,
+                delete_graph_objects=delete_graph_objects,
+            )
         except OntoBricksError:
             raise
         except Exception as e:
             logger.exception("Delete registry domain failed: %s", e)
             raise InfrastructureError(
-                "Delete registry domain failed", detail=str(e)
+                "Delete registry context failed", detail=str(e)
+            ) from e
+
+    @staticmethod
+    def clone_registry_domain_result(
+        domain_name: str,
+        version: str,
+        new_name: str,
+        base_uri: str,
+        base_uri_auto: bool,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Clone one version of a registry context into a new context (V1, DRAFT)."""
+        from back.objects.registry.DomainCloner import DomainCloner
+
+        try:
+            domain = _ss.get_domain(session_mgr)
+            svc = _ss.RegistryService.from_context(domain, settings)
+            if not svc.cfg.is_configured:
+                raise ValidationError("Registry not configured")
+
+            source_version = (version or "").strip() or svc.get_latest_version(
+                domain_name
+            )
+            if not source_version:
+                raise NotFoundError(f'Context "{domain_name}" has no version')
+            name = DomainCloner.validate_name(new_name)
+            uri = (base_uri or "").strip() or _ss.build_auto_base_uri(
+                name, _ss.resolve_default_base_uri(domain, settings)
+            )
+
+            result = DomainCloner(svc).clone(
+                domain_name,
+                source_version,
+                name,
+                uri,
+                base_uri_auto=bool(base_uri_auto),
+            )
+            return {
+                "success": True,
+                "message": f'Context "{domain_name}" cloned as "{result["name"]}"',
+                **result,
+            }
+        except OntoBricksError:
+            raise
+        except Exception as e:
+            logger.exception("Clone registry domain failed: %s", e)
+            raise InfrastructureError(
+                "Clone registry context failed", detail=str(e)
             ) from e
 
     @staticmethod
@@ -175,6 +394,7 @@ class RegistryDomainSettings:
         session_mgr: SessionManager,
         settings: Settings,
         delete_github: bool = False,
+        delete_graph_objects: bool = False,
     ) -> Dict[str, Any]:
         try:
             domain = _ss.get_domain(session_mgr)
@@ -222,7 +442,7 @@ class RegistryDomainSettings:
                         domain_errors = svc.delete_domain(domain_name)
                         if domain_errors:
                             raise InfrastructureError(
-                                "Version was deleted but the empty domain could not be removed",
+                                "Version was deleted but the empty context could not be removed",
                                 detail="; ".join(domain_errors),
                             )
                         domain_deleted = True
@@ -244,18 +464,17 @@ class RegistryDomainSettings:
                     delete_github=delete_github,
                 )
             _ss.clear_version_status_cache()
-            if domain_deleted:
-                message = (
-                    f'Version {version} was the last version; domain '
-                    f'"{domain_name}" deleted'
-                )
-            else:
-                message = f'Version {version} deleted from "{domain_name}"'
-            return {
-                "success": True,
-                "message": message,
-                "domain_deleted": domain_deleted,
-            }
+            message = (
+                f'Version {version} was the last version; context "{domain_name}" deleted'
+                if domain_deleted
+                else f'Version {version} deleted from "{domain_name}"'
+            )
+            return RegistryDomainSettings._apply_graph_cleanup(
+                {"success": True, "message": message, "domain_deleted": domain_deleted},
+                domain_name, session_mgr, settings,
+                delete_graph_objects=delete_graph_objects,
+                version="" if domain_deleted else version,
+            )
         except OntoBricksError:
             raise
         except Exception as exc:
@@ -309,6 +528,28 @@ class RegistryDomainSettings:
             return ""
 
     @staticmethod
+    def _superseded_by(svc, domain_name: str, version: str, new_status: str) -> list:
+        """Versions sent back to DRAFT when *version* becomes PUBLISHED (exclusive publish)."""
+        if new_status != _ss.STATUS_PUBLISHED:
+            return []
+        return PublishExclusivity.others(svc, domain_name, version)
+
+    @staticmethod
+    def _sync_loaded_status(
+        domain, domain_name: str, version: str, new_status: str, superseded: list
+    ) -> None:
+        """Mirror the change on the loaded domain: the new status, or DRAFT if superseded."""
+        if domain.domain_folder != domain_name:
+            return
+        if domain.current_version == version:
+            domain.info["status"] = new_status
+        elif domain.current_version in superseded:
+            domain.info["status"] = "DRAFT"
+        else:
+            return
+        domain.save()
+
+    @staticmethod
     def set_registry_version_status_result(
         domain_name: str,
         version: str,
@@ -355,14 +596,16 @@ class RegistryDomainSettings:
             )
 
             _ss.check_status_transition(
-                current_status,
-                new_status,
-                user_role=user_role,
-                user_domain_role=user_domain_role,
-                last_build=last_build,
-                has_ontology=has_ontology,
+                current_status, new_status, user_role=user_role,
+                user_domain_role=user_domain_role, last_build=last_build, has_ontology=has_ontology,
             )
+            if new_status == _ss.STATUS_DRAFT and current_status != _ss.STATUS_DRAFT:
+                from back.objects.registry.collab.shared_entity_guard import assert_reopen_allowed
+                assert_reopen_allowed(svc, domain_name, version)
 
+            superseded = RegistryDomainSettings._superseded_by(
+                svc, domain_name, version, new_status
+            )
             ok, set_msg = svc.set_version_status(domain_name, version, new_status)
             if not ok:
                 raise InfrastructureError(
@@ -398,12 +641,9 @@ class RegistryDomainSettings:
             _ss.invalidate_registry_cache()
             _ss.clear_version_status_cache()
 
-            if (
-                domain.domain_folder == domain_name
-                and domain.current_version == version
-            ):
-                domain.info["status"] = new_status
-                domain.save()
+            RegistryDomainSettings._sync_loaded_status(
+                domain, domain_name, version, new_status, superseded
+            )
 
             return {
                 "success": True,

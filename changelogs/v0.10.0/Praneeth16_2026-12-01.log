@@ -1,0 +1,103 @@
+## Evolve: review round 2 fixes for #244
+
+Context: Addressed the second review round on PR #244 (threshold split and
+enforcement, strict DROP cleanup safety, revision validation, namespace-checked
+relation drops, viewer read guards, cheap list sweep, deployed UI Genie Page
+skip notice, and expanded 32-row fresh holdout).
+
+Changes:
+1. src/back/core/graphdb/delta/materialize.py, Builder.py,
+   src/back/objects/ontology/evolution/{CandidateBuilder,EvolutionCleanup,
+   EvolutionService,EvaluationService,RunStatus,__init__}.py,
+   src/api/routers/internal/evolution.py
+   - Added `strict=True` mode to Delta `materialize.drop_relation` and
+     `Builder.drop_relation` so Evolve arm drops surface warehouse/permission
+     errors instead of swallowing them (existing callers stay best-effort).
+   - Extracted `EvolutionCleanup` to own safe delete, manual cleanup and sweep:
+     `delete_run` refuses `RUNNING` runs, atomically CAS-claims the run as
+     terminal `CLEANUP_FAILED` before issuing `DROP` or deleting, and deletes
+     the row only when every owned relation has dropped; on failure it records
+     `stage="cleanup_failed"` and `relations_left` so manual cleanup or delete
+     can retry cleanly.
+   - `cleanup_run` and `sweep` claim `stage="cleanup"` (rejected by
+     `EvolutionService.update` and `EvaluationService._require_evaluable` so
+     no mutation or evaluation can race cleanup), restore the previous stage
+     when done, and preserve `ACCEPTED` / `EVALUATED` / `CANCELLED` /
+     `INTERRUPTED` status; `sweep` also picks up `EVALUATED` runs with
+     `relations_left`, sweeps the filtered runs returned by `GET /runs`,
+     marks undroppable leftovers `sweep_exhausted` so subsequent `GET /runs`
+     calls stop retrying, and excludes `CLEANUP_FAILED` from automatic read-
+     time retries.
+   - `CandidateBuilder.is_owned` anchors the leaf regex with `fullmatch` and
+     verifies catalog/schema against the domain's expected namespace; out-of-
+     namespace `__evo` entries are never dropped and stay in `relations_left`.
+     Also tracks and drops 0.10.0 `overrides_table` and `asserted_view`
+     companions (including recovery for older manifests) and carries forward
+     undropped prior arm relations across evaluation retries.
+   - `revision` (and `selected`) are validated across `/evolution` endpoints
+     and return HTTP 422 via `ValidationError(..., status_code=422)` (matching
+     the shared `ErrorResponse` envelope); malformed JSON returns HTTP 400.
+   - `GET /runs`, `GET /runs/{run_id}` and `GET /runs/{run_id}/results`
+     require `ROLE_BUILDER`, preventing viewers from reading source values or
+     entity IDs in coverage/evaluation records.
+   - `GET /runs` sweeps only when a run was marked `INTERRUPTED` or matches
+     `EvolutionCleanup.needs_sweep`, avoiding extra queries and builder
+     instantiation on clean reads.
+2. tests/eval/thresholds.yaml, tests/eval/run_agent_ontology_evolution.py,
+   tests/eval/evolution_agent_live.py
+   - Split `intent_accuracy` into `intent_accuracy_dev` and
+     `intent_accuracy_holdout` (0.85 each); runner reads the split-matching
+     key and prints the split and its floor.
+   - Wired `latency_p95_seconds` (nearest-rank `ceil(0.95*n)-1`, rejecting
+     empty/non-finite/negative timings) and `schema_valid` (covering both
+     `baseline.jsonl` and `pages.jsonl`) into the runner; removed unenforced
+     keys (`cost_per_run_usd`, `candidate_fixes_gold`, `aggregate`) so every
+     key in `thresholds.yaml` is enforced.
+3. src/back/objects/ontology/evolution/IntentValidator.py,
+   src/agents/agent_ontology_evolution/engine.py,
+   tests/eval/datasets/agent_ontology_evolution/{baseline,pages}.jsonl
+   - Disambiguated `ambiguous_output` when a direct relationship stem named in
+     the question singles out one candidate class; clarified proper-noun
+     modifiers and embedded prompt-injection text in `INTENT_PROMPT`.
+   - Retired `fresh_2026_11_30` to `dev` and added an independently authored
+     32-baseline + 6-pages fresh holdout (`fresh_2026_12_01`).
+4. src/front/static/ontology/js/ontology-evolve.js, docs/user-guide.md
+   - Confirmed on deployed `ontobricks-evo` that Genie Pages are skipped with
+     `access_denied` (SQL-only user OAuth scope); updated the suggestion and
+     proposal cards (grouping skip reasons accurately) and Known limitations
+     docs to state this clearly.
+
+Modified files:
+- docs/user-guide.md
+- src/agents/agent_ontology_evolution/engine.py
+- src/api/routers/internal/evolution.py
+- src/back/core/errors/ValidationError.py
+- src/back/core/graphdb/delta/Builder.py
+- src/back/core/graphdb/delta/materialize.py
+- src/back/objects/ontology/evolution/CandidateBuilder.py
+- src/back/objects/ontology/evolution/EvaluationService.py
+- src/back/objects/ontology/evolution/EvolutionCleanup.py (new)
+- src/back/objects/ontology/evolution/EvolutionService.py
+- src/back/objects/ontology/evolution/IntentValidator.py
+- src/back/objects/ontology/evolution/RunStatus.py
+- src/back/objects/ontology/evolution/__init__.py
+- src/front/static/ontology/js/ontology-evolve.js
+- tests/eval/datasets/agent_ontology_evolution/baseline.jsonl
+- tests/eval/datasets/agent_ontology_evolution/pages.jsonl
+- tests/eval/evolution_agent_live.py
+- tests/eval/run_agent_ontology_evolution.py
+- tests/eval/thresholds.yaml
+- tests/units/front/test_ontology_evolve_escaping.py
+- tests/units/ontology/evolution/test_assistant.py
+- tests/units/ontology/evolution/test_eval_runner.py (new)
+- tests/units/ontology/evolution/test_evaluation.py
+- tests/units/ontology/evolution/test_evolution_router.py
+
+Tests:
+- uv run --frozen pytest -q -m "not scenario" -> 12938 passed (1 off-VPN readiness test deselected locally; 335/335 evolution+arch+errors+escaping passed), 336 skipped, 0 failed
+- uv run --frozen python tests/eval/run_agent_ontology_evolution.py -> schema_valid=1.000 (n=74, holdout=32, pages=18)
+- uv run --frozen python tests/eval/run_agent_ontology_evolution.py --deterministic -> 1.000 on all 74 rows
+- Live MLflow eval (Sonnet 5.5, 3 repeats, experiment 384129290939093):
+  - holdout (32 baseline + 6 pages, run 365aee43f6d74babb1996840c230f083): baseline 1.000, pages_with 1.000 (no_pages 0.000), proposals 1.000 (13/13), latency p95 9.8s overall / 13.1s proposal-only -> PASS
+  - dev (42 baseline + 12 pages, run 19c18dc14383473a85646aa9952f3425): baseline 0.952, pages_with 1.000 (no_pages 0.111), proposals 1.000 (14/14), latency p95 7.8s overall / 12.8s proposal-only -> PASS
+- Deployed UI E2E on ontobricks-evo (fe-vm-lakebase-praneeth): PASS (0 leftover __evo tables, DRAFT v2 accepted)

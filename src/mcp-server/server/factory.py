@@ -17,6 +17,7 @@ from server import http_client as _http
 from server.resources import register_resources
 from server.session import MCPServerSession
 from server.session_scope import SessionScopeMiddleware
+from server.simulation_tools import register_simulation_tools
 from server.tools import register_tools
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,8 @@ def create_mcp_server(mode: str = "standalone") -> FastMCP:
             "You are connected to OntoBricks: domain registry + Knowledge Graph "
             "(triple store) over external REST at /api/v1.\n\n"
             "Workflow:\n"
-            "1. Call 'list_domains' to see available domains.\n"
+            "1. Call 'list_domains' to see the available domains. Only published "
+            "domains are served; a draft domain is not listed and is refused.\n"
             "2. Optionally call 'list_domain_versions' or 'get_design_status' "
             "to inspect versions or design readiness (ontology, mappings, build_ready).\n"
             "3. Call 'select_domain' with the domain name that best matches "
@@ -104,6 +106,7 @@ def create_mcp_server(mode: str = "standalone") -> FastMCP:
     mcp.add_middleware(SessionScopeMiddleware())
 
     register_tools(mcp, session)
+    register_simulation_tools(mcp, session)
     register_resources(mcp, session)
 
     return mcp

@@ -25,7 +25,7 @@ from rdflib import OWL, RDF, RDFS, Graph, Namespace, URIRef
 
 from back.core.errors import InfrastructureError, ValidationError
 from back.core.helpers import extract_local_name as _extract_local_name
-from back.core.industry.constants import FHIR_BASE_URL, FHIR_NS
+from back.core.industry.constants import FHIR_NS
 from back.core.logging import get_logger
 from shared.config.constants import HTTP_USER_AGENT
 
@@ -674,7 +674,7 @@ class FhirImportService:
 
         Returns:
             dict with keys: success, message, ontology_info, classes, properties,
-            constraints, swrl_rules, axioms, expressions, stats, failed.
+            constraints, if_then_rules, axioms, expressions, stats, failed.
         """
         if not domain_keys:
             raise ValidationError("No FHIR domains selected.")
@@ -728,7 +728,7 @@ class FhirImportService:
             "classes": mapped["classes"],
             "properties": mapped["properties"],
             "constraints": [],
-            "swrl_rules": [],
+            "if_then_rules": [],
             "axioms": [],
             "expressions": [],
             "stats": {**stats, "modules_fetched": 1, "modules_failed": 0},

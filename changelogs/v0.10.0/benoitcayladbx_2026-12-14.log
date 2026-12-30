@@ -1,0 +1,670 @@
+================================================================================
+Stamp last_build in registry on Prepare completion and overlay from session
+================================================================================
+
+Context
+-------
+After running Prepare on a DRAFT version, `TwinLakehouseBuild.from_domain()`
+updated `domain.last_build` in the session only, without stamping
+`domain_versions.last_build` in the registry. Because `ReviewService.review_detail`
+reads `last_build` from the registry and `ServePublication.overlay_session()`
+did not overlay `last_build`, Submit for Review remained blocked with
+"This version has not been prepared yet. Prepare the graph first." until an
+explicit Save Context.
+
+Changes
+-------
+1. `src/back/core/graphdb/delta/BuildPipeline.py`:
+   - In `_record_build_run()`, call `svc._store.stamp_last_build(folder, str(version), now.isoformat())`
+     when `status == "success"` so the registry's `last_build` column is updated
+     immediately upon Prepare completion.
+2. `src/back/objects/registry/collab/ServePublication.py`:
+   - In `overlay_session()`, fall back to the loaded DRAFT session's
+     `domain.last_build` when the registry copy's `last_build` is empty.
+3. `tests/units/registry/test_review_service.py`:
+   - Added `test_overlay_session_propagates_last_build_for_draft` and
+     `test_build_pipeline_stamps_last_build_in_registry_on_success`.
+
+Modified Files
+--------------
+- src/back/core/graphdb/delta/BuildPipeline.py
+- src/back/objects/registry/collab/ServePublication.py
+- tests/units/registry/test_review_service.py
+
+Test Results
+------------
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13951 passed
+  (plus size-budget fix verified with `test_size_budget.py` + `test_review_service.py`: 81 passed).
+
+
+================================================================================
+Support OWL 2 RL (T-Box) & Graph Reasoning in Serve + Publication rules popup
+================================================================================
+
+Context
+-------
+Allow selecting and saving all four reasoning phases/rule groups — OWL 2 RL
+(T-Box), Simple (IF-THEN), Graph Reasoning, and Complex (SPARQL) — directly
+from a modal in the Context Publication screen (reusing the Playground Business
+Rules phase tree), apply them during Serve, and remove the per-rule enable
+toggles from `/ontology/?section=if-then`.
+
+Changes
+-------
+1. `src/back/core/graphdb/serve_config.py`:
+   - Extended `serve_config.business_rules` validation and read-time accessor
+     with boolean `tbox` and `graph` phases alongside `if_then` and `sparql`
+     rule lists.
+   - Updated `normalize_domain_backend_info` to preserve `tbox`/`graph`-only
+     selections and `apply_backend_update` to keep saved `business_rules` when
+     updating only backend/overrides.
+2. `src/back/core/graphdb/serve/ServeContext.py` & `src/back/core/graphdb/serve/_rules.py`:
+   - Updated `apply_serve_rules()` to run the explicitly selected `tbox`,
+     `graph`, `if_then`, and `sparql` phases/rules (running `graph` directly
+     on `ctx.store` when `eval_store` is `_CleanLakehouseRuleStore`).
+3. `src/back/objects/registry/collab/ServePublication.py`:
+   - Exposed `owlrl_available` and `object_properties_count` in
+     `available_business_rules` for the Publication modal badges.
+   - Normalized version comparisons with `str(...)` in `persist_target`,
+     `overlay_session`, and `_session_backend` so `serve_config.business_rules`
+     always syncs to both registry and active session.
+4. `src/front/templates/domain.html`, `src/front/templates/partials/domain/_domain_review.html`,
+   `src/front/static/domain/js/domain-review-serve.js`:
+   - Added `#serveRulesModal` embedding `partials/layout/_inference_phase_tree.html`
+     (`PhaseTree`), wired to `POST /review/{folder}/{version}/serve-rules`,
+     with a **Configure** button and live summary in the Serve card.
+5. `src/front/static/ontology/js/ontology-if-then.js` &
+   `src/front/static/ontology/js/ontology-business-rules.js`:
+   - Removed the per-rule enable/disable toggle buttons from Simple and Complex
+     rule cards on `/ontology/?section=if-then`.
+6. Tests (`tests/units/graphdb/test_serve_config.py`,
+   `tests/units/graphdb/serve/test_serve_pipeline.py`,
+   `tests/units/registry/test_serve_publication.py`,
+   `tests/units/front/test_purge_inferences_ui.py`):
+   - Added unit tests for `tbox`/`graph` serve config validation, `apply_serve_rules`
+     phase execution, Publication modal markup, and removed ontology toggles.
+
+Modified Files
+--------------
+- src/back/core/graphdb/serve_config.py
+- src/back/core/graphdb/serve/ServeContext.py
+- src/back/core/graphdb/serve/_rules.py
+- src/back/objects/registry/collab/ServePublication.py
+- src/front/templates/domain.html
+- src/front/templates/partials/domain/_domain_review.html
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/ontology/js/ontology-if-then.js
+- src/front/static/ontology/js/ontology-business-rules.js
+- tests/units/graphdb/test_serve_config.py
+- tests/units/graphdb/serve/test_serve_pipeline.py
+- tests/units/registry/test_serve_publication.py
+- tests/units/front/test_purge_inferences_ui.py
+
+Test Results
+------------
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13971 passed,
+  336 skipped, 9 deselected, 1 xfailed.
+
+
+================================================================================
+Remove Purge button from Reasoning page and rename Materialise to Add overrides
+================================================================================
+
+Context
+-------
+On `/dtwin/?section=reasoning`, remove the Purge header button (Purge overrides
+lives under Prepare -> kebab) and rename the post-run "Materialise" action to
+"Add overrides" with a detailed inline explanation of how Playground overrides
+differ from published Serve rules.
+
+Changes
+-------
+1. `src/front/templates/partials/dtwin/_query_reasoning.html`:
+   - Removed the `partials/dtwin/_purge_inferences_button.html` include from
+     the section header.
+   - Renamed "Materialise results" / "Materialise" button to "Add overrides"
+     and added a detailed explanation of Playground overrides vs Serve rules.
+2. `src/front/static/query/js/query-reasoning.js`:
+   - Updated `#runMaterializeBtn` labels, loading/done states, and
+     notifications to "Add overrides" / "Adding overrides…" / "Overrides added".
+3. `tests/units/front/test_reasoning_header_buttons.py` &
+   `tests/units/front/test_purge_inferences_ui.py`:
+   - Updated header button assertions for the removed Purge button and new
+     "Add overrides" label.
+
+Modified Files
+--------------
+- src/front/templates/partials/dtwin/_query_reasoning.html
+- src/front/static/query/js/query-reasoning.js
+- tests/units/front/test_reasoning_header_buttons.py
+- tests/units/front/test_purge_inferences_ui.py
+
+Test Results
+------------
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 13971 passed,
+  336 skipped, 9 deselected, 1 xfailed.
+
+
+================================================================================
+Support Legacy MCP connector deployment via ONTOBRICKS_MCP_LEGACY
+================================================================================
+
+Context
+-------
+In Databricks One (`/one/tools/connections`), a Legacy MCP connector is a Unity
+Catalog HTTP connection with `is_mcp_connection = "true"` that is not registered
+as a Unity Gateway MCP Service. Previously, setting up this connection required
+manual steps after `make deploy`.
+
+Changes
+-------
+1. `scripts/_internal/_mcp_legacy_connection.py`:
+   - Added helper script invoked when `ONTOBRICKS_MCP_LEGACY` is truthy
+     (`true`/`1`/`yes`). It resolves the deployed MCP app URL and workspace OIDC
+     token endpoint, creates or reuses a dedicated OAuth M2M Service Principal,
+     grants it `CAN_USE` on the MCP app and `CAN_MANAGE` on the main UI app
+     (so M2M calls pass `PermissionService` domain team checks), idempotently
+     creates or updates the Unity Catalog HTTP connection
+     (`is_mcp_connection = "true"`, no Unity Gateway MCP Service), and grants
+     `USE_CONNECTION` to `account users` (overridable via
+     `MCP_LEGACY_GRANT_PRINCIPAL`).
+2. `scripts/deploy.config.sh`:
+   - Exported `ONTOBRICKS_MCP_LEGACY` (default `"true"`) and optional overrides
+     `MCP_LEGACY_CONNECTION_NAME`, `MCP_LEGACY_SP_NAME`, and
+     `MCP_LEGACY_GRANT_PRINCIPAL`.
+3. `scripts/deploy.sh`:
+   - Added step 12 to run `scripts/_internal/_mcp_legacy_connection.py` when
+     `ONTOBRICKS_MCP_LEGACY` is enabled.
+4. `docs/mcp.md`:
+   - Documented `ONTOBRICKS_MCP_LEGACY=true make deploy` and its optional
+     override variables.
+5. `tests/units/scripts/test_mcp_legacy_connection.py`:
+   - Added 14 unit tests covering env parsing, naming sanitization, connection
+     creation, idempotency, host-change updates, and missing-URL error handling.
+
+Modified Files
+--------------
+- scripts/_internal/_mcp_legacy_connection.py
+- scripts/deploy.config.sh
+- scripts/deploy.sh
+- docs/mcp.md
+- tests/units/scripts/test_mcp_legacy_connection.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13966 passed, 336 skipped,
+  9 deselected, 1 xfailed in 111.51s.
+
+
+================================================================================
+Add Draft readiness checklist and actionable details to Publication Workflow
+================================================================================
+
+Context
+-------
+On `/domain/?section=review&tab=workflow`, the Draft lifecycle stage previously
+displayed only "Editable working copy" and the Consistency checks card showed
+five bare lines without concrete details or direct edit/configure links. Users
+needed a simple, scannable view of where the context stands in the publication
+process, which checks remain to complete, and direct links to fix or add missing
+items.
+
+Changes
+-------
+1. `src/front/static/domain/js/domain-review-checklist.js`:
+   - Added `window.ReviewChecklist` (`computeItems`, `renderDraftChecklist`,
+     `renderReadinessDetails`) to compute and render the full readiness
+     checklist (Ontology, Sanity Checks, Mapping, SQL Warehouse, Graph prepared,
+     External contexts when present, Serve target, Context access) with
+     `build_mode === 'none'` (graphless) support, semantic `<progress>` bar,
+     `Required` tags on blocking checks, and collapsible summary outside Draft.
+   - Rendered detailed Consistency checks rows listing concrete missing items
+     (ontology issues/warnings, unmapped entity/relationship/attribute previews,
+     sanity check counts, warehouse and graph build status) with direct links to
+     each edit/configure screen.
+2. `src/front/templates/domain.html`:
+   - Wired `domain/js/domain-review-checklist.js` before `domain-review.js`.
+3. `src/front/static/domain/js/domain-review.js`:
+   - Stored progressive fetch slices (`overview`, `graph`, `team`) in `state`
+     and refreshed `#reviewDraftChecklistSlot` and `#reviewReadiness` as each
+     request completes without full Lifecycle re-renders.
+   - Enriched the `In Review` stage footer with remaining sign-offs / quorum-met
+     status and unpublished external context alerts, and the `Published` stage
+     footer with live serve state.
+   - Added action guidance and `/ontology/?section=semantic` link for
+     unpublished external contexts and an admin-gated `Manage team` button
+     (`/settings?section=teams`) in the Context access card.
+4. `src/front/static/domain/js/domain-review-serve.js`:
+   - Added a `Configure target` / `Change target` link (`/domain/?section=serve`)
+     to the Serve card header row.
+5. `src/front/static/domain/css/domain-review.css`:
+   - Added `--db-*` token styles for `.review-draft-checklist`,
+     `.review-checklist-progress`, `.review-checklist-row`,
+     `.review-readiness-item`, and `.review-readiness-details` (complies with
+     `.cursor/11-frontend-design.mdc`).
+6. `tests/units/front/test_review_workflow_checklist.py`,
+   `tests/units/front/test_ontology_design_checks_contract.py`,
+   `tests/units/front/test_purge_inferences_ui.py`:
+   - Added contract and Node-executed behavioral tests covering Draft vs
+     In-Review rendering, graphless mode, deep links, and zero inline styles;
+     updated existing review contract assertions for the extracted checklist
+     module.
+
+Modified Files
+--------------
+- src/front/static/domain/js/domain-review-checklist.js
+- src/front/templates/domain.html
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/js/domain-review-serve.js
+- src/front/static/domain/css/domain-review.css
+- tests/units/front/test_review_workflow_checklist.py
+- tests/units/front/test_ontology_design_checks_contract.py
+- tests/units/front/test_purge_inferences_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13978 passed, 336 skipped,
+  9 deselected, 1 xfailed in 108.16s.
+
+
+================================================================================
+Code review cleanups: remove native confirm(), bare HTTPException, and import duplication
+================================================================================
+
+Context
+-------
+Following the global code review on 0.10.0, apply the low-risk rule-compliance
+and deduplication fixes: eliminate all remaining native `confirm()` popups
+(`.cursor/11-frontend-design.mdc`), replace the last bare `HTTPException` in
+internal routers with `ValidationError` (`src/.coding_rules.md §4`), and
+extract the duplicated version-payload import logic in `DomainSession`.
+
+Changes
+-------
+1. `src/front/static/config/js/settings.js`:
+   - Extracted `_openDropConfirmModal()` to deduplicate the 7 identical
+     Lakebase / Delta / Neo4j drop confirmation modals and replaced all
+     `window.confirm()` fallbacks with `showConfirmDialog()` (Fowler Extract
+     Function; complies with `.cursor/11-frontend-design.mdc`).
+2. `src/front/static/query/js/query-cohorts.js`,
+   `src/front/static/registry/js/registry-teams.js`,
+   `src/front/static/ontology/js/ontology-map.js`:
+   - Replaced native `confirm()` / `window.confirm()` calls with
+     `await showConfirmDialog(...)`.
+3. `src/api/routers/internal/home.py`:
+   - Replaced bare `raise HTTPException(status_code=400, ...)` with
+     `raise ValidationError(...)` and dropped unused `HTTPException` import.
+4. `src/back/objects/session/DomainSession.py`:
+   - Extracted `_apply_version_payload()` to remove duplicated ontology,
+     assignment, layout, and metadata import code between the versioned and
+     legacy-flat branches of `import_from_file()` (Fowler Extract Method).
+5. `tests/units/architecture/baseline.json`:
+   - Ratcheted baseline (`DomainSession.import_from_file` removed from
+     `oversized_functions` and class LOC budgets tightened).
+
+Modified Files
+--------------
+- src/front/static/config/js/settings.js
+- src/front/static/query/js/query-cohorts.js
+- src/front/static/registry/js/registry-teams.js
+- src/front/static/ontology/js/ontology-map.js
+- src/api/routers/internal/home.py
+- src/back/objects/session/DomainSession.py
+- tests/units/architecture/baseline.json
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed in 4.04s.
+- `uv run --frozen pytest -q -m "not scenario"`: 13978 passed, 336 skipped,
+  9 deselected, 1 xfailed in 115.23s.
+
+
+================================================================================
+Fix virtual subclass IRI matching under hierarchy scope (resolve last xfail)
+================================================================================
+
+Context
+-------
+`tests/units/dtwin/test_virtual_entity_graph_checks.py` had a single remaining
+`xfail`: under the `hierarchy` IRI scope, a virtual subclass (e.g. `Customer`)
+mints instance IRIs using its root class segment (`Person`), stored in
+`importedFrom.segment` / `importedFrom.instance_base`. `NodeContextService.match_ontology_class()`
+only matched the class's own URI/name, so virtual subclass nodes resolved to no
+class.
+
+Changes
+-------
+1. `src/back/objects/digitaltwin/node/NodeContextService.py`:
+   - Updated `match_ontology_class()` to match `importedFrom.instance_base` +
+     `importedFrom.segment` (or `importedFrom.segment` as a path token when
+     `instance_base` is absent) after exact class-URI prefix checks.
+2. `tests/units/dtwin/test_virtual_entity_graph_checks.py`:
+   - Removed `@pytest.mark.xfail(strict=True, ...)` from
+     `test_virtual_subclass_iri_under_hierarchy_scope_matches_its_class`.
+
+Modified Files
+--------------
+- src/back/objects/digitaltwin/node/NodeContextService.py
+- tests/units/dtwin/test_virtual_entity_graph_checks.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13979 passed, 336 skipped,
+  9 deselected, 0 failed, 0 xfailed in 111.31s.
+
+================================================================================
+Code Review Cleanup (Plan #2): Remove assignment.r2rml_output Dual-Write & Deduplicate edit-lock escapeHtml
+================================================================================
+
+Context
+-------
+Following the repository-wide code review (Plan #2):
+- `DomainSession` and `Mapping` still wrote R2RML output into the legacy
+  `assignment["r2rml_output"]` key in addition to runtime-only
+  `self.generated["r2rml"]`, even though `save()` strips `r2rml_output` and
+  `Mapping.import_mapping()` immediately wiped it via `clear_generated_content()`.
+- `src/front/static/global/js/edit-lock.js` defined a private copy of
+  `escapeHtml()` even though `utils.js` (which exposes global `escapeHtml`)
+  loads earlier in `base.html`.
+- `autofix_apply.py` and `EditLockService.py` status dicts were reviewed and
+  kept intentionally as structured return payloads (batch apply result and
+  lock heartbeat state) covered by explicit contract tests.
+
+Changes
+-------
+1. `src/back/objects/session/DomainSession.py`:
+   - Removed the dual-write to `self._data["assignment"]["r2rml_output"]` in
+     `set_r2rml()`, popping any legacy key instead.
+   - Updated `clear_generated_content()` to pop `r2rml_output` from
+     `assignment` rather than writing an empty string, and removed the empty
+     `"r2rml_output": ""` entry in `_apply_version_payload()`.
+2. `src/back/objects/mapping/Mapping.py`:
+   - Removed the dead `r2rml_output` assignment right before
+     `clear_generated_content()` in `import_mapping()`.
+   - Switched R2RML import in `import_r2rml()` from writing
+     `domain.assignment["r2rml_output"]` directly to `domain.set_r2rml()`.
+3. `src/back/objects/mapping/reset.py`:
+   - Popped legacy `r2rml_output` from `assignment` instead of writing `""`.
+4. `src/front/static/global/js/edit-lock.js`:
+   - Removed the duplicate private `escapeHtml()` helper; now uses global
+     `escapeHtml` from `utils.js`.
+5. `tests/units/mapping/test_mapping_reset_keeps_exclusions.py`:
+   - Updated two reset assertions from `domain.assignment["r2rml_output"] == ""`
+     to `"r2rml_output" not in domain.assignment`.
+
+Modified Files
+--------------
+- src/back/objects/session/DomainSession.py
+- src/back/objects/mapping/Mapping.py
+- src/back/objects/mapping/reset.py
+- src/front/static/global/js/edit-lock.js
+- tests/units/mapping/test_mapping_reset_keeps_exclusions.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13979 passed, 336 skipped,
+  9 deselected, 0 failed, 0 xfailed in 108.75s.
+
+================================================================================
+Documentation & Sphinx Sync (Plan #3): Publication Workflow Checklist & Sphinx API Cleanup
+================================================================================
+
+Context
+-------
+Final step of the repository-wide code review (Plan #3):
+- `docs/user-guide.md`, `docs/README.md`, and `README.md` needed updates for
+  the Publication Workflow Draft readiness checklist and actionable cards.
+- Building Sphinx via `ci/build_docs.sh` emitted 13 `autodoc` import warnings
+  for modules removed in v0.10.0 (`back.core.external.pitfalls`,
+  `GraphDBBackend`, `DeltaFlatStore`, SWRL/DecisionTable/Aggregate engines)
+  plus 20 warnings from untracked orphaned `docs/sphinx/guides/*.md` wrappers.
+
+Changes
+-------
+1. `docs/user-guide.md`:
+   - Documented the Lifecycle **Draft readiness checklist** (progress bar, live
+     counts, direct edit links, graphless *No Backend* support, collapsible
+     summary outside Draft) and enriched Consistency checks, External Contexts,
+     and Context access cards.
+2. `docs/README.md` & `README.md`:
+   - Added Publication Workflow Draft readiness checklist & actionable cards to
+     the 0.10.0 highlights.
+3. `docs/sphinx/index.rst` & `docs/sphinx/api/app.core.rst`:
+   - Removed stale toctree entries for removed `back.core.external` /
+     `back.core.external.pitfalls`.
+4. `docs/sphinx/api/app.core.graphdb.rst`:
+   - Replaced removed `GraphDBBackend` / `DeltaFlatStore` references with
+     `back.core.graphdb.interfaces.{GraphBackend,MaterializedGraphBackend}`,
+     `serve_config`, `ServePipeline`, and `delta.{MaterializedStore,ViewStore}`;
+     updated `docs/graphdb-integration.md` reference to `docs/backend.md`.
+5. `docs/sphinx/api/app.core.reasoning.rst`:
+   - Replaced removed SWRL, Decision Table, and Aggregate engines with the
+     v0.10.0 SHACL-AF and SPARQL 1.1 Update modules (`ReasoningResult`,
+     `ShaclRuleEngine`, `IfThenToShaclTranspiler`, `SPARQLRuleEngine`,
+     `SparqlConstructCompiler`, `SparqlUpdateCompiler`).
+6. Removed untracked stale Sphinx files (`docs/sphinx/api/app.core.external*.rst`
+   and 10 orphaned `docs/sphinx/guides/*.md` wrappers).
+
+Modified Files
+--------------
+- README.md
+- docs/README.md
+- docs/user-guide.md
+- docs/sphinx/index.rst
+- docs/sphinx/api/app.core.rst
+- docs/sphinx/api/app.core.graphdb.rst
+- docs/sphinx/api/app.core.reasoning.rst
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `bash ci/build_docs.sh`: built cleanly with 0 warnings and 0 errors.
+- `uv run --frozen pytest -q tests/units/front/test_help_center_menu_sync.py tests/units/front/test_help_center_jsonld.py tests/units/front/test_help_center_neo4j.py tests/units/architecture`: all passing.
+
+================================================================================
+Refactoring (Plan #4): Extract MappingDiagnostics from Mapping & Ratchet Baseline
+================================================================================
+
+Context
+-------
+`Mapping` (`src/back/objects/mapping/Mapping.py`) was the largest class in the
+repository (2,645 LOC), bundling CRUD, R2RML, auto-assignment, schema drift,
+and ~600 LOC of mapping diagnostics (`run_diagnostics`, `_diagnose_entity`,
+`_diagnose_relationship`, plus 8 helper methods) — 3 of which were listed in
+`tests/units/architecture/baseline.json` as oversized functions.
+
+Changes
+-------
+1. `src/back/objects/mapping/MappingDiagnostics.py` (new):
+   - Extracted `MappingDiagnostics` (Extract Class) owning all mapping
+     diagnostics, live row-count probing, ontology/entity lookup indexing, and
+     per-entity / per-relationship check builders.
+   - Decomposed `run()`, `_diagnose_entity()`, and `_diagnose_relationship()`
+     into focused helpers (`_apply_live_warehouse_checks`, `_apply_item_probes`,
+     `_build_report`, `_column_check`, `_attribute_checks`,
+     `_check_ontology_class`, `_check_relationship_property`), removing
+     duplicated column-check logic between entity and relationship diagnostics.
+2. `src/back/objects/mapping/Mapping.py` & `src/back/objects/mapping/__init__.py`:
+   - Delegated `Mapping.run_diagnostics()` to `MappingDiagnostics(self).run()`
+     and removed the ~600 LOC of diagnostics helpers and unused
+     `InstanceIdentity` import; exported `MappingDiagnostics` from the package.
+3. `tests/units/mapping/test_mapping_service.py`,
+   `tests/units/mapping/test_virtual_entity_mapping.py`,
+   `tests/units/mapping/test_virtual_entity_mapping_checks.py`:
+   - Updated direct helper tests (`_probe_query_rows`, `_diagnose_relationship`,
+     `_build_ontology_index`) to target `MappingDiagnostics`.
+4. `tests/units/architecture/baseline.json`:
+   - Ratcheted via `python -m tests.units.architecture.ratchet`:
+     `Mapping` shrunk 2645 → 2045 LOC (-600 LOC), `DomainSession` 1250 → 1247,
+     and removed 3 oversized functions (`Mapping._diagnose_entity`,
+     `Mapping._diagnose_relationship`, `Mapping.run_diagnostics`).
+
+Modified Files
+--------------
+- src/back/objects/mapping/MappingDiagnostics.py (added)
+- src/back/objects/mapping/Mapping.py
+- src/back/objects/mapping/__init__.py
+- tests/units/mapping/test_mapping_service.py
+- tests/units/mapping/test_virtual_entity_mapping.py
+- tests/units/mapping/test_virtual_entity_mapping_checks.py
+- tests/units/architecture/baseline.json
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/architecture`: 11 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 13979 passed, 336 skipped,
+  9 deselected, 0 failed, 0 xfailed in 111.69s.
+
+================================================================================
+Fix: Sync Entity Group Members on Entity Delete and Rename (DC-E04)
+================================================================================
+
+Context
+-------
+Sanity Checks reported `DC-E04` ("Member 'Customerjourneyevent' is not an entity
+in this ontology.") on the `Finance` context even though `Customerjourneyevent`
+had been removed from the ontology. Root cause: `Editor` pruned deleted classes
+from mappings and design-layout views, and remapped renamed class URIs in
+mappings, but never updated `ontology.groups` — leaving deleted or renamed
+entity names dangling in `group["members"]` (and emitted into OWL `owl:unionOf`).
+
+Changes
+-------
+1. `src/back/objects/ontology/Editor.py`:
+   - Added `_class_name_renames` and `_sync_groups_with_classes` to prune
+     deleted classes and update renamed class names in `ontology.groups`.
+   - Wired `_sync_groups_with_classes` into `save_ontology_config_from_editor`
+     (via extracted `_reconcile_after_save`), `delete_class_by_uri`, and
+     `update_class`.
+2. `tests/units/ontology/test_ontology_groups.py`:
+   - Added `TestGroupSyncOnClassEdits` covering group member pruning and rename
+     sync across editor save, `delete_class_by_uri`, and `update_class`.
+3. `tests/units/architecture/baseline.json`:
+   - Ratcheted via `python -m tests.units.architecture.ratchet` after extracting
+     `_reconcile_after_save` brought `Editor.save_ontology_config_from_editor`
+     under the 100 LOC budget.
+
+Modified Files
+--------------
+- src/back/objects/ontology/Editor.py
+- tests/units/ontology/test_ontology_groups.py
+- tests/units/architecture/baseline.json
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q tests/units/architecture tests/units/ontology/test_ontology_groups.py tests/units/ontology/test_uri_rename.py tests/units/ontology/test_design_checks.py`: 81 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 13983 passed, 336 skipped,
+  9 deselected, 0 failed in 107.87s.
+
+================================================================================
+Review Workflow UI: Replace Remaining "Build" Terminology with "Prepare"
+================================================================================
+
+Context
+-------
+On `/domain/?section=review&tab=workflow`, several user-facing labels still
+referred to "build" / "rebuild" instead of the Prepare / Publish terminology
+(e.g., `Graph prepared` showing `Needs rebuild` / `Rebuild`).
+
+Changes
+-------
+1. `src/front/static/domain/js/domain-review-checklist.js`:
+   - Updated `buildGraphItem` orange/stale state from `Needs rebuild` /
+     `Rebuild` to `Needs re-Prepare` / `Re-Prepare`.
+   - Updated `buildWarehouseItem` detail text from `Build SQL Warehouse is ready.`
+     to `SQL Warehouse is ready.`.
+2. `src/front/static/domain/js/domain-review.js`:
+   - Updated `ROLE_META.builder.desc` from `Can edit, build and publish` to
+     `Can edit, prepare and publish`.
+3. `src/front/static/domain/js/domain-review-objects.js` and
+   `src/front/templates/partials/domain/_domain_review_objects.html`:
+   - Updated empty-state notice from `Nothing built yet.` to
+     `Nothing prepared yet.`.
+
+Modified Files
+--------------
+- src/front/static/domain/js/domain-review-checklist.js
+- src/front/static/domain/js/domain-review.js
+- src/front/static/domain/js/domain-review-objects.js
+- src/front/templates/partials/domain/_domain_review_objects.html
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13983 passed, 336 skipped,
+  9 deselected, 0 failed in 117.65s.
+
+================================================================================
+Prepare Page: Show Stale Model/Mapping Warning Banner
+================================================================================
+
+Context
+-------
+`/domain/?section=review&tab=workflow` warned "Model or mapping changed since
+the last prepare." when `needs_rebuild` was set, while the Lakehouse Prepare
+panel on `/dtwin/?section=sync&tab=build` did not display this warning because
+`/dtwin/databricks-build/info` did not return `changes.needs_rebuild` and
+`_query_databricks_build.html` lacked the warning banner.
+
+Changes
+-------
+1. `src/api/routers/internal/dtwin.py`:
+   - Added `changes.needs_rebuild` (`last_update > last_build`) to
+     `GET /dtwin/databricks-build/info`.
+2. `src/front/templates/partials/dtwin/_query_databricks_build.html`:
+   - Added `#dbxBuildRebuildWarning` alert banner ("Model or mapping changed
+     since the last prepare. ... Click Prepare to refresh it...").
+3. `src/front/static/query/js/query-databricks-build.js`:
+   - Toggled `#dbxBuildRebuildWarning` in `loadDatabricksBuildInfo()` from
+     `changes.needs_rebuild || readiness.ontology_changed || readiness.assignment_changed`
+     and hid it on successful Prepare completion.
+4. `src/front/templates/partials/dtwin/_query_sync.html`:
+   - Aligned `#syncRebuildWarning` copy to the same Prepare wording.
+
+Modified Files
+--------------
+- src/api/routers/internal/dtwin.py
+- src/front/templates/partials/dtwin/_query_databricks_build.html
+- src/front/static/query/js/query-databricks-build.js
+- src/front/templates/partials/dtwin/_query_sync.html
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- `uv run --frozen pytest -q -m "not scenario"`: 13983 passed, 336 skipped,
+  9 deselected, 0 failed in 116.86s.
+
+
+
+================================================================================
+CONTRIBUTORS: Add Ashish Sinha (community contributor)
+================================================================================
+
+Context
+-------
+Ashish Sinha (@ashishsinha1602) is the author of the open PR #355, which
+implements part (b) "Detection at scale" of issue #173 (bounded and paged
+Stage-1 detection for wide tables, many tables and large documents). He was
+not yet listed in CONTRIBUTORS.md. Added on maintainer request.
+
+Changes
+-------
+1. `CONTRIBUTORS.md`:
+   - Added Ashish Sinha (@ashishsinha1602) to "Community Contributors" with a
+     short contribution summary linking #173 and #355.
+
+Modified Files
+--------------
+- CONTRIBUTORS.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-14.log
+
+Test Results
+------------
+- Not run: documentation-only change (no code touched).

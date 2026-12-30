@@ -24,19 +24,26 @@ from typing import Any, Dict, List, Optional
 
 from back.core.logging import get_logger
 from back.core.errors import ValidationError, NotFoundError, InfrastructureError
-from api.constants import DEFAULT_BASE_URI, DEFAULT_GRAPH_NAME
+from api.constants import DEFAULT_BASE_URI
 from back.objects.session import SessionManager, get_session_manager
 from shared.config.settings import get_settings, Settings
 from back.core.graphdb import get_graphdb
+from back.core.graphdb.search_cache import (
+    apply_search_cache_to_store,
+    parse_cache_param,
+    search_cache_usage,
+)
 from back.core.helpers import (
     get_triplestore_sql_credentials,
     get_databricks_client,
     sql_escape,
+    effective_databricks_table,
     effective_view_table,
     effective_graph_name,
     effective_graph_query_table,
     run_blocking,
 )
+from back.objects.digitaltwin.cache.TwinStoreCache import TwinStoreCache
 from back.objects.digitaltwin import (
     CohortService,
     DigitalTwin,
@@ -44,7 +51,9 @@ from back.objects.digitaltwin import (
     NodeContextService,
     NodeShaclResponse,
     NodeShaclService,
+    VirtualEntityService,
 )
+from back.objects.digitaltwin.TwinGraphAccess import TwinGraphAccess
 
 # Tests may patch ``api.routers.digitaltwin`` for registry resolution helpers.
 _resolve_registry = DigitalTwin.resolve_registry
@@ -261,7 +270,7 @@ class NodeContextAction(BaseModel):
 
 
 class NodeContextBusinessRule(BaseModel):
-    """A SWRL rule declared on the node's ontology class, runnable on the node."""
+    """A IF-THEN rule declared on the node's ontology class, runnable on the node."""
 
     name: str
     description: Optional[str] = None
@@ -314,8 +323,8 @@ class NodeActionRequest(BaseModel):
         ...,
         description="UC function FQN (catalog.schema.function) or job:<job_id>",
     )
-    domain_name: Optional[str] = Field(None, description="Domain name in the registry")
-    domain_version: Optional[str] = Field(None, description="Domain version to load")
+    domain_name: Optional[str] = Field(None, description="Context name in the registry")
+    domain_version: Optional[str] = Field(None, description="Context version to load")
     registry_catalog: Optional[str] = None
     registry_schema: Optional[str] = None
     registry_volume: Optional[str] = None
@@ -339,9 +348,9 @@ class NodeActionResponse(BaseModel):
 
 class NodeBusinessRuleRequest(BaseModel):
     entity_uri: str = Field(..., description="Instance URI of the node to apply the rule to")
-    rule: str = Field(..., description="Name of a SWRL business rule declared on the class")
-    domain_name: Optional[str] = Field(None, description="Domain name in the registry")
-    domain_version: Optional[str] = Field(None, description="Domain version to load")
+    rule: str = Field(..., description="Name of an IF-THEN business rule declared on the class")
+    domain_name: Optional[str] = Field(None, description="Context name in the registry")
+    domain_version: Optional[str] = Field(None, description="Context version to load")
     registry_catalog: Optional[str] = None
     registry_schema: Optional[str] = None
     registry_volume: Optional[str] = None
@@ -359,6 +368,7 @@ class NodeBusinessRuleResponse(BaseModel):
     entity_local_id: str = ""
     class_name: Optional[str] = None
     rule: Optional[str] = None
+    graph_target: str = "live"
     inferred_count: int = 0
     materialized_count: int = 0
     triples: List[InferredTripleOut] = []
@@ -389,17 +399,11 @@ class DataQualityStartedResponse(BaseModel):
 
 class InferenceRequest(BaseModel):
     tbox: bool = Field(True, description="Run T-Box (OWL 2 RL) inference")
-    swrl: bool = Field(True, description="Run SWRL rule execution")
+    if_then: bool = Field(True, description="Run IF-THEN rule execution")
     graph: bool = Field(True, description="Run graph-structural reasoning")
     constraints: bool = Field(True, description="Run constraint checks")
-    decision_tables: bool = Field(
-        False, description="Run DMN-style decision table rules"
-    )
     sparql_rules: bool = Field(
         False, description="Run SPARQL CONSTRUCT inference rules"
-    )
-    aggregate_rules: bool = Field(
-        False, description="Run aggregate (GROUP BY/HAVING) rules"
     )
     append_graph: bool = Field(
         False,
@@ -436,7 +440,7 @@ class InferenceResultResponse(BaseModel):
 @router.get(
     "/registry",
     summary="Get registry configuration",
-    description="Return the domain registry location (catalog.schema.volume). "
+    description="Return the context registry location (catalog.schema.volume). "
     "Reads from the current session if available, otherwise from "
     "environment variables (REGISTRY_CATALOG, REGISTRY_SCHEMA, REGISTRY_VOLUME).",
 )
@@ -471,12 +475,12 @@ async def dt_status(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -523,6 +527,13 @@ async def dt_status(
                 graph_name=graph_name,
                 reason="Graph does not exist yet",
             )
+        if TwinStoreCache(domain).is_confirmed_never_built(settings):
+            return StatusResponse(
+                success=True,
+                view_table=view_table,
+                graph_name=graph_name,
+                reason="This version has not been built yet",
+            )
         status = graph_store.get_status(query_table)
         count = status.get("count", 0)
         last_mod = status.get("last_modified")
@@ -542,6 +553,26 @@ async def dt_status(
         ) from e
 
 
+def _graph_read_table(
+    domain,
+    settings,
+    store,
+    include_inferred,
+    simulation_id,
+    backend=None,
+) -> str:
+    """Live inferred/asserted graph, a ready sandbox, or the R2RML view."""
+    if backend == "view" and not TwinGraphAccess.sandbox_id(simulation_id):
+        return effective_view_table(domain, settings).strip()
+    return TwinGraphAccess.graph_query_table(
+        domain,
+        settings,
+        store=store,
+        include_inferred=include_inferred,
+        simulation_id=simulation_id,
+    )
+
+
 # ---------------------------------------------------------------------------
 # GET /stats
 # ---------------------------------------------------------------------------
@@ -559,12 +590,12 @@ async def dt_stats(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -575,6 +606,8 @@ async def dt_stats(
     registry_volume: Optional[str] = Query(
         None, description="Override registry volume"
     ),
+    include_inferred: bool = True,
+    simulation_id: Optional[str] = None,
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
@@ -598,7 +631,9 @@ async def dt_stats(
     if not store:
         raise ValidationError("Graph backend not configured")
 
-    query_table = effective_graph_query_table(domain, settings, store=store)
+    query_table = _graph_read_table(
+        domain, settings, store, include_inferred, simulation_id
+    )
 
     cached = _stats_cache.get(query_table)
     if cached and (time.monotonic() - cached["_ts"]) < _STATS_CACHE_TTL_SECONDS:
@@ -657,6 +692,39 @@ async def dt_stats(
 # ---------------------------------------------------------------------------
 
 
+def _validate_api_build(domain, settings):
+    """Resolve and validate everything an API build needs before it is queued."""
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+
+    if GraphDBFactory.resolve_build_mode(domain) == "none":
+        raise ValidationError(
+            "This version is ontology-only (build mode 'none'): "
+            "there is no graph to build"
+        )
+    view_table = effective_view_table(domain, settings).strip()
+    data_table = effective_databricks_table(domain, settings)
+    if not view_table:
+        raise ValidationError("View location not configured")
+    if len(view_table.split(".")) != 3:
+        raise ValidationError("View must be fully qualified: catalog.schema.view_name")
+    if len((data_table or "").split(".")) != 3:
+        raise ValidationError("Delta data table FQN could not be resolved")
+
+    domain.ensure_generated_content()
+    r2rml = domain.get_r2rml()
+    if not r2rml:
+        raise ValidationError("No R2RML mapping available")
+
+    host, token, warehouse_id = get_triplestore_sql_credentials(domain, settings)
+    if not host or not token:
+        raise ValidationError("Databricks not configured")
+    if not warehouse_id:
+        raise ValidationError("No SQL warehouse configured")
+
+    base_uri = domain.ontology.get("base_uri", DEFAULT_BASE_URI)
+    return view_table, data_table, r2rml, base_uri, host, token, warehouse_id
+
+
 @router.post(
     "/build",
     response_model=BuildStartedResponse,
@@ -670,12 +738,12 @@ async def dt_build(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -701,46 +769,36 @@ async def dt_build(
         registry_volume,
         domain_version,
     )
-    view_table = effective_view_table(domain, settings).strip()
-    graph_name = effective_graph_name(domain)
-    if not view_table:
-        raise ValidationError("View location not configured")
+    from back.core.graphdb.GraphDBFactory import GraphDBFactory
+    from back.objects.digitaltwin.build._databricks_triplestore_build import (
+        run_databricks_triplestore_build,
+    )
 
-    parts = view_table.split(".")
-    if len(parts) != 3:
-        raise ValidationError("View must be fully qualified: catalog.schema.view_name")
-
-    domain.ensure_generated_content()
-    r2rml = domain.get_r2rml()
-    if not r2rml:
-        raise ValidationError("No R2RML mapping available")
-
-    host, token, warehouse_id = get_triplestore_sql_credentials(domain, settings)
-    if not host or not token:
-        raise ValidationError("Databricks not configured")
-    if not warehouse_id:
-        raise ValidationError("No SQL warehouse configured")
-
-    base_uri = domain.ontology.get("base_uri", DEFAULT_BASE_URI)
-    mapping_config = domain.assignment
-    ontology_config = domain.ontology
-
+    view_table, data_table, r2rml, base_uri, host, token, warehouse_id = (
+        _validate_api_build(domain, settings)
+    )
     snap = DomainSnapshot(domain)
-    delta_cfg = domain.delta or {}
+    virtual_sources = await run_blocking(
+        VirtualEntityService.resolve_sources,
+        domain,
+        settings,
+        load_source=lambda name: DigitalTwin.load_detached_domain(
+            name, session_mgr, settings
+        ),
+    )
 
+    builder = GraphDBFactory.get_builder(domain, settings, engine="delta")
     tm = get_task_manager()
     task = tm.create_task(
         name="Knowledge Graph Build (API)",
         task_type="triplestore_sync",
-        steps=[
-            {"name": "prepare", "description": "Preparing"},
-            {"name": "view", "description": "Creating VIEW"},
-            {"name": "graph", "description": "Applying to graph"},
-        ],
+        steps=builder.build_steps(
+            GraphDBFactory.resolve_lakehouse_materialization(domain, settings)
+        ),
     )
 
     def _run():
-        DigitalTwin.run_build_task(
+        run_databricks_triplestore_build(
             tm,
             task.id,
             domain,
@@ -750,13 +808,13 @@ async def dt_build(
             token,
             warehouse_id,
             view_table,
-            graph_name,
+            data_table,
             r2rml,
+            domain.assignment,
+            domain.ontology,
             base_uri,
-            mapping_config,
-            ontology_config,
-            delta_cfg,
             build_kind="api",
+            virtual_sources=virtual_sources,
         )
 
     threading.Thread(target=_run, daemon=True).start()
@@ -791,8 +849,8 @@ async def dt_build_progress(task_id: str):
     description="Search for entities by type and/or label text, then traverse "
     "their relationships up to N levels deep (BFS graph walk). "
     "Returns all triples discovered during traversal. "
-    "Query param ``cache`` (true/false) overrides the domain Search cache "
-    "switch; omitted uses the domain policy.",
+    "Query param ``cache`` (true/false) overrides the context Search cache "
+    "switch; omitted uses the context policy.",
 )
 async def dt_triples_find(
     request: Request,
@@ -804,17 +862,17 @@ async def dt_triples_find(
     cache: Optional[str] = Query(
         None,
         description="true/false: force search companions on or off. "
-        "Omitted uses Domain → General → Backend Search cache.",
+        "Omitted uses Configuration → Backend → Search cache.",
     ),
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -825,6 +883,8 @@ async def dt_triples_find(
     registry_volume: Optional[str] = Query(
         None, description="Override registry volume"
     ),
+    include_inferred: bool = True,
+    simulation_id: Optional[str] = None,
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
@@ -849,16 +909,12 @@ async def dt_triples_find(
     if not store:
         raise ValidationError("Graph backend not configured")
 
-    from back.core.graphdb.search_cache import (
-        apply_search_cache_to_store,
-        parse_cache_param,
-        search_cache_usage,
-    )
-
     request_cache = parse_cache_param(cache)
     apply_search_cache_to_store(store, domain, request_cache)
 
-    table = effective_graph_query_table(domain, settings, store=store)
+    table = _graph_read_table(
+        domain, settings, store, include_inferred, simulation_id
+    )
     if not table:
         raise ValidationError("Graph name not configured")
 
@@ -955,12 +1011,12 @@ async def dt_triples(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -971,6 +1027,8 @@ async def dt_triples(
     registry_volume: Optional[str] = Query(
         None, description="Override registry volume"
     ),
+    include_inferred: bool = True,
+    simulation_id: Optional[str] = None,
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
@@ -989,10 +1047,8 @@ async def dt_triples(
     if not store:
         raise ValidationError("Backend not configured")
 
-    table = (
-        effective_view_table(domain, settings).strip()
-        if backend == "view"
-        else effective_graph_query_table(domain, settings, store=store)
+    table = _graph_read_table(
+        domain, settings, store, include_inferred, simulation_id, backend=backend
     )
     if not table:
         raise ValidationError("Triple store not configured")
@@ -1062,12 +1118,12 @@ async def dt_dataquality_start(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -1099,17 +1155,17 @@ async def dt_dataquality_start(
         shapes = [s for s in shapes if s.get("category") == body.category]
     shapes = [s for s in shapes if s.get("enabled", True)]
 
-    swrl_rules = domain.swrl_rules or []
+    if_then_rules = domain.if_then_rules or []
     ontology_dict = getattr(domain, "ontology", None)
     if not isinstance(ontology_dict, dict):
         ontology_dict = (
             domain._data.get("ontology", {}) if hasattr(domain, "_data") else {}
         )
 
-    if not shapes and not swrl_rules:
+    if not shapes and not if_then_rules:
         return DataQualityStartedResponse(
             success=False,
-            message="No enabled shapes or SWRL rules to check"
+            message="No enabled shapes or IF-THEN rules to check"
             + (f" (category={body.category})" if body.category else ""),
         )
 
@@ -1119,7 +1175,7 @@ async def dt_dataquality_start(
             "The triple-store VIEW is not available. Build the Knowledge Graph first."
         )
 
-    total = len(shapes) + len(swrl_rules)
+    total = len(shapes) + len(if_then_rules)
     domain_snap = DigitalTwin.make_snapshot(domain)
 
     tm = get_task_manager()
@@ -1138,7 +1194,7 @@ async def dt_dataquality_start(
             shapes,
             triplestore_table,
             total,
-            swrl_rules=swrl_rules,
+            if_then_rules=if_then_rules,
             ontology_dict=ontology_dict,
             use_exception_message_on_failure=True,
         )
@@ -1178,9 +1234,9 @@ async def dt_dataquality_progress(task_id: str):
     "/inference/start",
     response_model=InferenceStartedResponse,
     summary="Run inference",
-    description="Start OWL 2 RL inference, SWRL rule execution, graph reasoning, "
-    "constraint checking, SHACL inference rules, decision tables, "
-    "SPARQL CONSTRUCT rules, and aggregate rules as an asynchronous task. "
+    description="Start OWL 2 RL inference, Simple (IF/THEN, SHACL-AF) rules, "
+    "graph reasoning, constraint checking, and Complex (SPARQL CONSTRUCT) "
+    "rules as an asynchronous task. "
     "Each phase can be toggled on or off. Optionally append inferred "
     "triples to the knowledge graph via ``append_graph``. "
     "Returns a task_id to poll.",
@@ -1190,12 +1246,12 @@ async def dt_inference_start(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -1223,15 +1279,21 @@ async def dt_inference_start(
     )
     domain.ensure_generated_content()
     domain_snap = DigitalTwin.make_snapshot(domain)
+    if body.materialize:
+        from back.objects.digitaltwin.build.TwinInferredMaterialize import (
+            TwinInferredMaterialize,
+        )
+
+        TwinInferredMaterialize.check_delta_target(
+            domain_snap, settings, (body.materialize_table or "").strip()
+        )
 
     options = {
         "tbox": body.tbox,
-        "swrl": body.swrl,
+        "if_then": body.if_then,
         "graph": body.graph,
         "constraints": body.constraints,
-        "decision_tables": body.decision_tables,
         "sparql_rules": body.sparql_rules,
-        "aggregate_rules": body.aggregate_rules,
         "append_graph": body.append_graph,
         "materialize": body.materialize,
         "materialize_table": (body.materialize_table or "").strip(),
@@ -1256,7 +1318,7 @@ async def dt_inference_start(
 
     threading.Thread(target=_run, daemon=True).start()
 
-    enabled = [k for k in ("tbox", "swrl", "graph", "constraints") if options.get(k)]
+    enabled = [k for k in ("tbox", "if_then", "graph", "constraints") if options.get(k)]
     return InferenceStartedResponse(
         success=True,
         task_id=task.id,
@@ -1273,19 +1335,19 @@ async def dt_inference_start(
     "/inference/results",
     response_model=InferenceResultResponse,
     summary="Get inference results (stub)",
-    description="Inference results are not persisted in the domain session. "
+    description="Inference results are not persisted in the context session. "
     "Poll ``GET /digitaltwin/inference/{task_id}`` for the completed run payload.",
 )
 async def dt_inference_results(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -1514,7 +1576,7 @@ def _resolve_cohort_context(
     "/cohorts/rules",
     response_model=CohortRulesResponse,
     summary="List saved cohort rules",
-    description="Return every cohort rule saved on the active domain. "
+    description="Return every cohort rule saved on the active context. "
     "Each entry includes the full rule payload so callers can re-run, "
     "preview, or materialise without a second round-trip.",
     tags=["Cohort"],
@@ -1523,12 +1585,12 @@ async def dt_cohort_list_rules(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -1583,12 +1645,12 @@ async def dt_cohort_get_rule(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -1637,12 +1699,12 @@ async def dt_cohort_dry_run(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -1696,12 +1758,12 @@ async def dt_cohort_materialize(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry (uses current session domain if omitted)",
+        description="Context name in the registry (uses current session context if omitted)",
     ),
     domain_version: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_version", "project_version"),
-        description="Domain version to load (uses latest version if omitted)",
+        description="Context version to load (uses latest version if omitted)",
     ),
     registry_catalog: Optional[str] = Query(
         None, description="Override registry catalog"
@@ -1782,7 +1844,7 @@ async def dt_cohort_materialize(
     summary="Complete node context (dataset + bridges + virtual attributes)",
     description="Resolve the ontology class for an entity URI and return linked "
     "dataset metadata (with optional row retrieval), bridge definitions "
-    "(with optional cross-domain entity traversal) and the virtual attributes "
+    "(with optional cross-context entity traversal) and the virtual attributes "
     "declared on the class (with optional on-demand computation).",
 )
 async def dt_nodes_context(
@@ -1791,17 +1853,17 @@ async def dt_nodes_context(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry",
+        description="Context name in the registry",
     ),
     domain_version: Optional[str] = Query(None),
     fetch_dataset_rows: bool = Query(False, description="Fetch rows from the linked UC table/view"),
     dataset_row_limit: int = Query(5, ge=1, le=20, description="Max rows to return (1–20)"),
-    follow_bridges: bool = Query(False, description="Traverse bridge target domains"),
+    follow_bridges: bool = Query(False, description="Traverse bridge target contexts"),
     bridge_depth: int = Query(
         1,
         ge=1,
         le=5,
-        description="Bridge traversal depth (BFS hops in the target domain graph)",
+        description="Bridge traversal depth (BFS hops in the target context graph)",
     ),
     compute_virtual_attributes: bool = Query(
         False,
@@ -1884,10 +1946,10 @@ async def dt_nodes_action(
     "/nodes/business-rule",
     response_model=NodeBusinessRuleResponse,
     response_model_exclude_none=True,
-    summary="Trigger a SWRL business rule on a node",
-    description="Run one of the SWRL business rules declared on the node's "
+    summary="Trigger an IF-THEN business rule on a node",
+    description="Run one of the IF-THEN business rules declared on the node's "
     "ontology class, restricted to that node, and write the inferred triples "
-    "to the graph. Requires the Builder role on the domain. Only rules "
+    "to the graph. Requires the Builder role on the context. Only rules "
     "declared on the resolved class may be triggered.",
 )
 async def dt_nodes_business_rule(
@@ -1926,7 +1988,7 @@ async def dt_nodes_business_rule(
     "class, one of its ancestors, or no class, against that entity only. "
     "Each facet reports pass, fail, not_applicable, not_evaluated or error, "
     "with the values the entity carries on the constrained property. "
-    "Read-only; shapes are always read from the domain.",
+    "Read-only; shapes are always read from the context.",
 )
 async def dt_nodes_shacl(
     request: Request,
@@ -1934,7 +1996,7 @@ async def dt_nodes_shacl(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry",
+        description="Context name in the registry",
     ),
     domain_version: Optional[str] = Query(None),
     registry_catalog: Optional[str] = Query(None),
@@ -1988,7 +2050,7 @@ async def dt_nodes_virtual_attributes(
     domain_name: Optional[str] = Query(
         None,
         validation_alias=AliasChoices("domain_name", "project_name"),
-        description="Domain name in the registry",
+        description="Context name in the registry",
     ),
     domain_version: Optional[str] = Query(None),
     registry_catalog: Optional[str] = Query(None),

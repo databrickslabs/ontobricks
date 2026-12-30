@@ -1,0 +1,961 @@
+================================================================================
+## Scenario 7 — Business Rules (5 Simple + 5 Complex) UI, Prepare & Publish Parity
+================================================================================
+
+Context:
+Added an independent live E2E scenario covering end-to-end creation of 5 Simple
+(IF-THEN) and 5 Complex (SPARQL CONSTRUCT) business rules through the UI,
+executing and materialising them in Prepare (Draft) via the UI, publishing V1
+with all 10 rules wired into Serve, verifying exact count parity between
+Preparation and Publishing, and generating a detailed Markdown report.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_07_business_rules_publish.py`
+   - Self-contained scenario (`ZzTestBusinessRules`, 3 deterministic scratch UC
+     tables dropped on teardown).
+   - Captures Stage 1 (Initial data counts before rules), creates 5 Simple
+     rules via `#ifThenEditorModal` and 5 Complex rules via `#sparqlEditorModal`
+     (with UI validation), runs & materialises all 10 rules via
+     `/dtwin/?section=reasoning`, captures Stage 2 (Preparation counts: 12
+     Simple + 16 Complex = 28 inferred triples), wires all 10 rules into Serve
+     and publishes V1, captures Stage 3 (Published counts), asserts exact
+     Initial / Preparation / Published parity per rule and in total, and emits
+     `artifacts/scenarios/scenario_07_business_rules_report.md`.
+2. `tests/e2e/scenarios/_harness.py`
+   - Added `BUSINESS_RULES_DOMAIN_NAME = "ZzTestBusinessRules"`.
+3. `tests/e2e/scenarios/README.md`
+   - Documented Scenario 7 in the campaign journey table.
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py
+- tests/e2e/scenarios/_harness.py
+- tests/e2e/scenarios/README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest --collect-only -q tests/e2e/scenarios/test_scenario_07_business_rules_publish.py`: 1 test collected
+- `SPARQLRuleEngine.validate_rule` on all 5 Complex rules: 5/5 OK
+- `uv run --frozen pytest -q tests/units/architecture tests/units/reasoning/test_sparql_construct_compiler.py`: 37 passed, 0 failed
+
+================================================================================
+## Scenario 7 — first live run: harness fixes and app findings (no app code changed)
+================================================================================
+
+Context:
+First live execution of test_scenario_07 against the local app
+(http://localhost:8000, warehouse from .env). The scenario was failing on
+guessed endpoints and selectors; it now runs the full journey through Publish.
+The run surfaced two app-level defects and one stats inconsistency. The app
+code is NOT changed here; the defects are documented below for a decision.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_07_business_rules_publish.py`
+   - Backend calls aligned to the routes verified in src/api/routers:
+     `/domain/reset` + `/domain/info`, `/domain/metadata/initialize`,
+     `/ontology/parse-owl`, `/mapping/save` (`{config}`), `/domain/save-to-uc`,
+     `/dtwin/databricks-build/start`, `/domain/load-from-uc` (folder slug).
+   - Session primed with `page.goto(base)` before the first POST (CSRF).
+   - UI selectors fixed: Simple editor is `#ifThenGraphEditorModal`;
+     `ReasoningModule` is a top-level const (not on `window`); SPARQL save is
+     two-step (Save, then "Confirm & Save").
+   - Relationship mapping switched to the shape used by scenario 6 (full IRIs,
+     `sql_query`, id columns). The previous `fk_column` shape was silently
+     ignored: no `placedBy` / `belongsToAccount` triples were built.
+   - SPARQL property references use the `base/` namespace (`p:` prefix) that
+     the build writes; see finding F2.
+   - Preparation expectations are collected and asserted after the report is
+     written, so the Published stage is always captured.
+   - Inferred count = total - asserted (graph truth); the stats endpoint's own
+     value is kept as `reported_inferred` (see F3).
+   - Materialise result text is logged; `ONTOBRICKS_SCENARIO7_KEEP_TABLES=1`
+     keeps the scratch UC tables for inspection; B012 lint fix.
+
+Findings (app, not changed):
+- F1 (defect): Materialise drops literal attribute triples. The graph path in
+  src/back/objects/digitaltwin/build/TwinInferredMaterialize.py (lines ~112,
+  135, 149) uses `uri_triples`, which keeps URI objects only. The 5 Simple
+  (IF-THEN) attribute results (vipFlag, dormantFlag, sizeBand, slaTier,
+  accountSegment; 12 triples) are never written. The UI still reports
+  "OK 16 triples appended to graph". NodeBusinessRuleService uses
+  `writable_triples` and is not affected.
+- F2 (defect): IRI namespace mismatch. OntologyGenerator declares data
+  properties as `base#prop`; the build writes predicates as `base/prop`
+  (TwinMapping._normalize_base_uri). A SPARQL CONSTRUCT written against the
+  ontology namespace matches no rows and reports status "ok" with 0 inferred.
+- F3 (unverified): `/dtwin/sync/stats?refresh=true` returned total 78 right
+  after the UI confirmed 16 triples appended (an earlier run showed 94 for the
+  same step). Its own `inferred_triples` disagreed with total - asserted
+  (16 vs 0). Cause not yet identified.
+- Publish works: Published total 106, inferred 28, per-rule counts equal the
+  rule engine output (Simple 3/1/3/3/2, Complex 4/3/3/3/3).
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+- artifacts/scenarios/scenario_07_business_rules_report.md (generated by the run)
+
+Test results:
+- `uv run --frozen ruff check` on the scenario file: all checks passed
+- `uv run --frozen ruff format` on the scenario file: formatted
+- `uv run --frozen pytest --collect-only -q` on the scenario file: 1 test collected
+- Live run: `ONTOBRICKS_SCENARIO_LIVE=1 uv run --frozen pytest
+  tests/e2e/scenarios/test_scenario_07_business_rules_publish.py -m scenario`:
+  FAILED at the Preparation parity check (F1 + F3), with Initial 78 asserted,
+  Published 106 total / 28 inferred. Expected failure until F1 is fixed.
+
+================================================================================
+## Scenario 7 — F1 fix: Materialise writes set-attribute triples to the graph
+================================================================================
+
+Context:
+Finding F1 from the first live run of scenario 7: the batch Materialise
+(graph target) used `TwinInferredMaterialize.uri_triples`, which dropped the
+literal-object consequents of the Simple (IF-THEN) rules. The UI reported
+"OK 16 triples appended to graph" while the 12 attribute triples were lost.
+The batch path now writes the same triples as the node-level business-rule
+path (`writable_triples`). The Delta export stays URI-only.
+
+Changes:
+1. `src/back/objects/digitaltwin/build/TwinInferredMaterialize.py`
+   - `run()`: new `graph_triples = writable_triples(raw_triples)`; the graph
+     write and its guard use `graph_triples` instead of `uri_triples`.
+     The Delta branch still uses `uri_triples`.
+2. `tests/units/dtwin/test_twin_build_prepare.py`
+   - `test_graph_write_receives_only_uri_triples_with_provenance` renamed to
+     `test_graph_write_receives_uri_and_literal_triples_with_provenance`; the
+     graph write now expects both the URI and the literal triple.
+   - `test_only_literal_triples_writes_nothing` replaced by
+     `test_literal_only_triples_go_to_graph_not_delta`: literal triples reach the
+     graph, the Delta export is skipped.
+
+Design note (for review):
+The previous batch behaviour was deliberate (see the `uri_triples` docstring:
+"the batch Delta/graph materialise UI only writes object-property edges"). That
+design silently discarded the Simple (IF-THEN) attributes. This change reverses
+it for the graph target only. Known follow-up: the batch path has no replace
+semantics for literal attributes (the node-level path does, via
+`NodeBusinessRuleService._replace_literal_attributes`). Re-running Materialise
+after changing an attribute value can leave the previous literal in place.
+
+F2 (namespace mismatch) was left open in this section; it is resolved in the
+"F2 fix: compiler maps ontology-namespace properties to the stored namespace"
+section below. The build namespace is unchanged.
+
+Modified files:
+- src/back/objects/digitaltwin/build/TwinInferredMaterialize.py
+- tests/units/dtwin/test_twin_build_prepare.py
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py (B012 fix;
+  ONTOBRICKS_SCENARIO7_KEEP_TABLES stays opt-in)
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/dtwin/test_twin_build_prepare.py tests/units/dtwin/test_twin_inferred_materialize_removals.py`: 45 passed
+- `uv run --frozen pytest -q -m "not scenario"`: 14095 passed, 336 skipped, 10 deselected, 0 failed
+  (the passed/skipped totals differ from the 14100/337 baseline of the earlier run; not investigated)
+- Live `ONTOBRICKS_SCENARIO_LIVE=1 uv run --frozen pytest tests/e2e/scenarios/test_scenario_07_business_rules_publish.py -m scenario`: 1 passed.
+  Initial 78 (asserted 78, inferred 0) -> Materialise "OK 28 triples appended to graph"
+  -> Preparation 106 (inferred 28) -> Published 106 (inferred 28). Exact match.
+  Per rule: Simple 3/1/3/3/2 and Complex 4/3/3/3/3 in Preparation and Published.
+
+================================================================================
+## F2 fix: compiler maps ontology-namespace properties to the stored namespace
+================================================================================
+
+Context:
+Finding F2 from scenario 7: the build stores data properties under the `base/`
+namespace (TwinMapping `_normalize_base_uri`), while the ontology declares them
+under `base#`. A SPARQL rule that spells the ontology namespace out
+(`PREFIX : <base#>` then `:amount`) compiled to `base#amount`, which matches no
+stored triple. The rule reported status "ok" with 0 inferred. Undeclared
+prefixes (`:amount` alone) already resolved through the rule URI map, so only
+the explicit form was broken. Decision: compile-side, non-breaking. The build
+namespace and existing graphs are unchanged.
+
+Changes:
+1. `src/back/core/reasoning/rules/SparqlPatternCompiler.py`
+   - `_resolve()`: an IRI under the ontology base namespace whose local name
+     maps (through the rule URI map) to a data property under `base/` now
+     resolves to that data IRI. Classes resolve to themselves; other IRIs are
+     unchanged. Used by the Construct and Update (removal) compilers.
+2. `tests/units/reasoning/test_sparql_construct_compiler.py`
+   - New `test_ontology_namespace_spelled_out_reaches_the_data_properties`
+     (`PREFIX : <base#>` + `:name` infers the expected rows).
+3. `tests/units/reasoning/test_rule_iris.py`
+   - `test_shortened_removal_matches_the_data_namespace_the_full_iri_missed`
+     replaced by `test_full_and_shortened_removals_both_reach_the_data_namespace`:
+     the full `<base#prop>` removal now matches the same stored predicates as the
+     shortened form. The previous assertion pinned the bug.
+   - Module docstring updated (the `#` IRI no longer matches nothing).
+4. `src/back/core/reasoning/rules/rule_iris.py`
+   - Module docstring updated. `shorten_ontology_iris` is kept (still used by the
+     complex-rule builder agent, `src/agents/agent_complex_rule_builder/tools.py`);
+     it is no longer required for correctness.
+5. `tests/e2e/scenarios/test_scenario_07_business_rules_publish.py`
+   - Removed the `p:` workaround: complex rules now use `PREFIX : <base#>` and
+     `:placedBy`, `:amount`, etc. (same as the user would write). The
+     `_PROP_BASE` constant is removed.
+6. `changelogs/v0.10.0/benoitcayladbx_2026-12-17.log`
+   - F1 section: the F2 "open decision" paragraph now points to this section.
+
+Stats note:
+F3 (`/dtwin/sync/stats` `inferred_triples` vs total - asserted) is still
+unverified and out of scope here. The scenario computes inferred as total -
+asserted.
+
+Modified files:
+- src/back/core/reasoning/rules/SparqlPatternCompiler.py
+- src/back/core/reasoning/rules/rule_iris.py
+- tests/units/reasoning/test_sparql_construct_compiler.py
+- tests/units/reasoning/test_rule_iris.py
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+- artifacts/scenarios/scenario_07_business_rules_report.md (regenerated by the live run)
+
+Test results:
+- Before the fix, the two new/updated tests fail as expected (2 failed).
+- `uv run --frozen pytest -q tests/units/reasoning tests/units/dtwin`: 1074 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 14096 passed, 336 skipped,
+  10 deselected, 0 failed.
+- Live `ONTOBRICKS_SCENARIO_LIVE=1 ONTOBRICKS_LIVE_BASE=http://localhost:8000
+  uv run --frozen pytest tests/e2e/scenarios/test_scenario_07_business_rules_publish.py -v -s --no-cov`:
+  1 passed (190.68 s). Initial 78 (inferred 0) -> Preparation 106 (inferred 28)
+  -> Published 106 (inferred 28). Exact match. Per-rule Simple 3/1/3/3/2 and
+  Complex 4/3/3/3/3 (all match). Complex rules now return rows without the
+  `p:` workaround.
+- `ruff check` on the changed files: no new findings versus HEAD (existing
+  import-order and UP findings in the pre-existing files are unchanged).
+
+================================================================================
+## Docs: tests/README.md updated for scenario 7 and the F2 compiler fix
+================================================================================
+
+Context:
+tests/README.md did not list scenario 7 and still had stale counts and
+descriptions for the reasoning tests changed by the F1/F2 fixes.
+
+Changes:
+1. `tests/README.md`
+   - Test file total: 817 -> 818.
+   - Live scenario table and inventory: added `test_scenario_07_business_rules_publish.py`.
+   - `e2e/scenarios` count: 9 -> 10 (directory summary and inventory heading).
+   - `units/reasoning` descriptions: `test_rule_iris.py` and
+     `test_sparql_construct_compiler.py` describe the explicit ontology-namespace
+     fix; `units/dtwin` `test_twin_build_prepare.py` notes that literal attribute
+     triples go to the graph, not Delta.
+
+Modified files:
+- tests/README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- Docs-only change; no code or test changes. Counts checked against the tree
+  (818 `test_*.py` files, 10 scenario files, 14 reasoning files).
+
+================================================================================
+## Scenarios: default to the shared `example_customer` dataset via `.env`
+================================================================================
+
+Context:
+The live E2E scenarios previously defaulted to `benoit_cayla.customer`, while
+`make install-example` (`examples/example_customer/install.sh`) and
+`scripts/deploy.config.sh` install the shared `example_customer` dataset into
+`<EXAMPLE_CATALOG>.<EXAMPLE_SCHEMA>` (default `<REGISTRY_CATALOG>.example_customer`).
+Centralised the scenario catalog/schema resolution so every contributor runs
+against the same dataset configured in `.env`.
+
+Changes:
+1. `.env.example`
+   - Added `EXAMPLE_CATALOG` (empty = falls back to `REGISTRY_CATALOG`) and
+     `EXAMPLE_SCHEMA=example_customer` under a dedicated "Example Dataset &
+     Live E2E Scenarios" section.
+2. `tests/e2e/scenarios/_harness.py`
+   - Added `scenario_catalog()` (`ONTOBRICKS_SCENARIO_CATALOG` ->
+     `EXAMPLE_CATALOG` -> `REGISTRY_CATALOG` -> `"benoit_cayla"`) and
+     `scenario_schema()` (`ONTOBRICKS_SCENARIO_SCHEMA` -> `EXAMPLE_SCHEMA` ->
+     `"example_customer"`).
+3. `tests/e2e/scenarios/test_scenario_01_generate_live.py`,
+   `test_scenario_04_metadata_integrity.py`,
+   `test_scenario_05_zero_copy_entity_features.py`,
+   `test_scenario_06_virtual_entities.py`,
+   `test_scenario_07_business_rules_publish.py`
+   - Replaced duplicated `os.environ.get("ONTOBRICKS_SCENARIO_*", ...)` calls
+     with `scenario_catalog()` and `scenario_schema()`, and updated docstrings.
+4. `tests/e2e/scenarios/README.md`
+   - Documented `EXAMPLE_CATALOG` / `EXAMPLE_SCHEMA` and `make install-example`
+     as the shared dataset prerequisite.
+
+Modified files:
+- .env.example
+- tests/e2e/scenarios/_harness.py
+- tests/e2e/scenarios/test_scenario_01_generate_live.py
+- tests/e2e/scenarios/test_scenario_04_metadata_integrity.py
+- tests/e2e/scenarios/test_scenario_05_zero_copy_entity_features.py
+- tests/e2e/scenarios/test_scenario_06_virtual_entities.py
+- tests/e2e/scenarios/test_scenario_07_business_rules_publish.py
+- tests/e2e/scenarios/README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/e2e/test_scenario_campaign_wiring.py`:
+  19 passed.
+- `uv run --frozen pytest --collect-only -q tests/e2e/scenarios`: 10 tests collected.
+- `uv run --frozen pytest -q -m "not scenario"`: 14096 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Domain review: remove "Open General" button from the Workflow tab
+================================================================================
+
+Context:
+The Context Publication Workflow tab (/domain/?section=review&tab=workflow) had
+an "Open General" button under the Consistency checks card, linking to the
+General (validation) page. Removed it at the request of the user.
+
+Changes:
+1. `src/front/templates/partials/domain/_domain_review.html`
+   - Removed the "Open General" anchor (`/domain/?section=validation`) and its
+     wrapper `<div class="d-flex gap-2 mt-3">` from the Consistency checks card.
+     `#reviewReadiness` (filled by domain-review.js) is unchanged.
+
+Modified files:
+- src/front/templates/partials/domain/_domain_review.html
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14096 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Prepare page: remove backend brand logo from title, keep Prepare icon
+================================================================================
+
+Context:
+The Prepare page (/dtwin/?section=sync&tab=build) rendered a large backend brand
+icon (#buildBackendLogo / #buildBackendIcon) next to the page title. Removed it
+so the header uses the Prepare icon (`bi-hammer`) in the title, consistent with
+the other pages.
+
+Changes:
+1. `src/front/templates/partials/dtwin/_query_build.html`
+   - Removed `#buildBackendLogo` / `#buildBackendIcon` and its flex wrapper from
+     the section header, leaving `<h4 class="mb-1"><i class="bi bi-hammer me-2"></i>Prepare</h4>`.
+2. `src/front/static/query/css/query-sync.css`
+   - Removed the unused `#sync-section .build-backend-logo` CSS rules.
+3. `src/front/static/query/js/query-databricks-build.js`,
+   `src/front/static/query/js/query-sync.js`
+   - Removed the dead `_setBackendBrandIcon(document.getElementById('buildBackendIcon'), ...)`
+     calls.
+4. `tests/units/front/test_search_cache_ui.py`
+   - Replaced `test_build_header_uses_configuration_backend_brand_icon` with
+     `test_build_header_uses_prepare_icon`.
+
+Modified files:
+- src/front/templates/partials/dtwin/_query_build.html
+- src/front/static/query/css/query-sync.css
+- src/front/static/query/js/query-databricks-build.js
+- src/front/static/query/js/query-sync.js
+- tests/units/front/test_search_cache_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/front/test_search_cache_ui.py`: 16 passed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 14095 passed,
+  336 skipped, 10 deselected, 1 failed before the test update above (now passing).
+
+================================================================================
+## Scenario 1: wait for AutoAssignModule._preparing before calling start()
+================================================================================
+
+Context:
+During the live scenario campaign against the deployed `ontobricks-10x` app,
+Scenario 1 timed out after 600s in Auto-Map with 0 entities mapped. On a
+deployed app, modal hydration (`AutoAssignModule._preparing`) can take longer
+than the hardcoded 1500ms sleep; calling `AutoAssignModule.start()` while
+`_preparing` is true returns `false` without submitting the task, causing the
+test to poll for 10 minutes.
+
+Changes:
+1. `tests/e2e/scenarios/test_scenario_01_generate_live.py`
+   - Replaced the fixed `1500ms` sleep with `wait_for_function` waiting for
+     `!AutoAssignModule._preparing` (up to 60s).
+   - Awaited `AutoAssignModule.start()` and asserted `started is not False` so
+     any early-return fails fast instead of polling 600s.
+
+Modified files:
+- tests/e2e/scenarios/test_scenario_01_generate_live.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- Live campaign against `https://ontobricks-10x-2508734981122804.aws.databricksapps.com`:
+  - Scenarios 0, 4, 5, 6, 7: PASSED (Scenario 7 passed twice in a row with
+    exact match `Initial 78 -> Preparation 106 (+28) -> Published 106 (+28)`).
+  - Scenario 1: blocked earlier at Stage 3 completion by an existing OWL
+    generator schema rejection (`output must contain a 'axioms' list` in
+    `src/agents/agent_owl_generator/schemas.py:564`), which skipped chained
+    scenarios 2, 3, and validation.
+
+================================================================================
+Disable Playground links and routes when context is not prepared
+================================================================================
+
+Context:
+When a context has not been prepared (no graph built yet), Playground links and
+routes (app switcher, Workspace Map modal, sidebar menus, `/dtwin/` Playground
+sections, and `/intelligence/` routes) remained clickable and accessible.
+
+Changes:
+1. `src/back/objects/digitaltwin/cache/TwinStoreCache.py`
+   - Added zero-I/O helper `is_context_prepared(domain_session)` checking
+     graphless backend, fresh cached triplestore `status.has_data`, and
+     `domain.last_build`.
+2. `src/back/objects/domain/Domain.py`
+   - Exposed `info.is_prepared` in `Domain.get_domain_info()` (served via
+     `/navbar/state`).
+3. `src/front/routes/dtwin.py` & `src/front/routes/intelligence.py`
+   - Added server-side route guards redirecting unprepared contexts to
+     `/dtwin/?section=sync&tab=build` (303), while keeping `section=sync`
+     (Prepare) accessible.
+4. `src/front/static/global/js/navbar.js` & `src/front/static/query/js/query-sync.js`
+   - Extended `updateMenusForGraphBackend(backend, isPrepared)` to disable
+     `.nav-requires-graph` (app switcher + Workspace Map Playground items) and
+     `.sidebar-requires-graph` when the context is not prepared, with an
+     explanatory tooltip.
+   - Exposed `window.updateMenusForPreparedStatus` and wired `query-sync.js`
+     to sync navbar Playground links as soon as triplestore status settles.
+5. `src/front/static/global/css/components.css`
+   - Added `.ob-workspace-map-item.nav-disabled` visual disabled styling.
+6. `tests/units/front/test_unprepared_playground_gate.py` & `tests/units/api/test_ui_rendering.py`
+   - Added 21 unit tests covering `is_context_prepared`, `/navbar/state`,
+     route redirects, and frontend/CSS contracts; updated `ensure_loaded_domain`
+     to support `prepared=True/False`.
+
+Modified files:
+- src/back/objects/digitaltwin/cache/TwinStoreCache.py
+- src/back/objects/domain/Domain.py
+- src/front/routes/dtwin.py
+- src/front/routes/intelligence.py
+- src/front/static/global/js/navbar.js
+- src/front/static/query/js/query-sync.js
+- src/front/static/global/css/components.css
+- tests/units/api/test_ui_rendering.py
+- tests/units/front/test_unprepared_playground_gate.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/architecture/test_size_budget.py tests/units/front/test_unprepared_playground_gate.py tests/units/front/test_no_backend_ui.py tests/units/front/test_runs_page.py tests/units/front/test_unloaded_workspace_redirect.py tests/units/api/test_ui_rendering.py`: 231 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 14,116 passed, 336 skipped, 1 unrelated failure (`test_status_without_domain` due to expired local Databricks access token).
+
+
+
+================================================================================
+## OWL generator: treat a missing or null `axioms` field as an empty list
+================================================================================
+
+Context:
+Stage-3 completion of the OWL generator aborted with "output must contain a
+'axioms' list" when the model returned a payload without `axioms` (or with
+`axioms: null`). An empty axiom list is a valid answer ("no extra axioms"), so
+the parser now coerces it instead of rejecting the whole generation.
+
+Changes:
+1. src/agents/agent_owl_generator/schemas.py
+   - `parse_axioms_payload`: a missing or `null` `axioms` field yields `[]`.
+     A present non-list value still raises `SchemaValidationError`.
+2. tests/units/agents/test_owl_generator_schemas.py
+   - Added `test_axioms_missing_or_null_coerces_to_empty_list`.
+
+Modified files:
+- src/agents/agent_owl_generator/schemas.py
+- tests/units/agents/test_owl_generator_schemas.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/agents/test_owl_generator_schemas.py`: 72 passed, 0 failed.
+
+================================================================================
+## Graph Overview: hide "Graph cache" section when version is not published
+================================================================================
+
+Context:
+Search-cache companions are only created and served for PUBLISHED versions, so
+the "Graph cache" section on `/dtwin/?section=insight` is not relevant while
+viewing a DRAFT or IN-REVIEW version.
+
+Changes:
+1. `src/front/templates/partials/dtwin/_query_insights.html`
+   - Added `{% if not version_published %} d-none{% endif %}` on
+     `#insightsCacheBlock` so the section is hidden on initial render when the
+     loaded version is not published.
+2. `src/front/static/query/js/query-sync.js`
+   - Updated `_renderInsightsCache(data)` to keep `#insightsCacheBlock` hidden
+     (`d-none`) and clear `#insightsCacheRow` whenever
+     `!(window.OB && window.OB.versionPublished)`.
+3. `tests/units/front/test_search_cache_ui.py`
+   - Added `test_overview_hides_graph_cache_when_not_published`.
+
+Modified files:
+- src/front/templates/partials/dtwin/_query_insights.html
+- src/front/static/query/js/query-sync.js
+- tests/units/front/test_search_cache_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,119 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Cohorts: load virtual-entity attributes for path `where` property dropdowns
+================================================================================
+
+Context:
+In the Cohort editor, picking a virtual entity (such as `Agent`) as a hop
+target in a link path showed the wrong attributes in the `where` property
+dropdown (falling back to all ontology data properties, e.g. from the parent
+entity `Interactions`). Two causes combined: `query-cohorts.js` fetched
+`/ontology/get-loaded-ontology` without `?rules=true` (so virtual entities'
+source attributes were omitted), and `_dataPropsForClass` fell back to all
+ontology data properties whenever a class had zero matched properties.
+
+Changes:
+1. `src/front/static/query/js/query-cohorts.js`
+   - `_loadOntology()`: fetch `/ontology/get-loaded-ontology?rules=true` so
+     virtual entities include their live source attributes (same as the
+     business rule editor).
+   - `_dataPropsForClass(classUri)`: match `p.domain` against both class name
+     and class URI, also merge `cls.dataProperties` (where
+     `EntityImport.with_virtual_attributes` attaches virtual-entity source
+     attributes), and return only the class's own properties instead of
+     falling back to all ontology data properties when none match.
+   - `_renderHopWhereRow()`: fall back to `p.name` when `p.uri`/`p.iri`/`p.id`
+     is absent on a `cls.dataProperties` entry.
+2. `tests/units/front/test_cohorts_runs_tabs_contract.py`
+   - Added `test_js_loads_virtual_entity_attributes_for_cohort_paths` (checking
+     `?rules=true`, `cls.dataProperties`, and removal of the fallback).
+
+Modified files:
+- src/front/static/query/js/query-cohorts.js
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,120 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Cohorts & Ontology Viewer: add Ontology button and show virtual-entity attributes
+================================================================================
+
+Context:
+The Cohorts page (`/intelligence/?section=cohorts`) lacked the top-right
+"Ontology" popup button available in Explorer, and the shared OntologyViewer
+popup fetched `/ontology/load` which omits virtual entities' source attributes
+(making virtual entities appear without attributes, inconsistent with Studio).
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_cohorts.html`
+   - Added the top-right `#cohortOntologyBtn` button calling
+     `OntologyViewer.open()`, matching Explorer's Ontology button.
+2. `src/front/templates/intelligence.html`
+   - Loaded `ontology/css/ontology-map.css`, `ontology/js/ontology-entity-info.js`,
+     and `query/js/query-ontology-viewer.js` so `OntologyViewer` renders with
+     the exact same styling as Explorer.
+3. `src/front/static/query/js/query-ontology-viewer.js`
+   - `_fetchOntology()`: switched from `/ontology/load` to
+     `/ontology/get-loaded-ontology?rules=true` so virtual entities include
+     their live source attributes in the popup, consistent with Studio.
+4. `tests/units/front/test_cohorts_runs_tabs_contract.py`
+   - Added `test_cohorts_has_ontology_viewer_button_and_virtual_attributes`.
+
+Modified files:
+- src/front/templates/partials/ontology/_ontology_cohorts.html
+- src/front/templates/intelligence.html
+- src/front/static/query/js/query-ontology-viewer.js
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,121 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Cohorts: consistency validation on load with inline errors and rail status icons
+================================================================================
+
+Context:
+Loading a cohort rule previously silently cleared invalid hop predicates or
+targets and gave no visual indication of whether a saved cohort rule was
+consistent with the loaded ontology.
+
+Changes:
+1. `src/front/static/query/js/query-cohorts.js`
+   - Added `_validateRuleConsistency(rule)` checking the source entity, link
+     paths, hop predicates, hop target entities, hop `where` filters (attribute
+     + value), and compatibility constraints (attribute + value) against the
+     loaded ontology (including virtual-entity `dataProperties`).
+   - Added `_markFieldError()` and `_applyConsistencyErrors()` to highlight
+     invalid fields in red (`is-invalid` / `cohort-field-invalid`) with inline
+     error details (`.cohort-field-error`), while preserving invalid option
+     values (`⚠ <name> (invalid)`) so broken references are visible.
+   - Updated `_fillRulesList()` to display a green check
+     (`bi-check-circle-fill text-success`) when consistent or a red cross
+     (`bi-x-circle-fill text-danger`) with a tooltip of errors when not.
+   - Wired `_applyConsistencyErrors()` into `_hydrateForm()` and `markDirty()`
+     so loading or editing a rule updates both inline errors and the left rail.
+2. `src/front/static/query/css/query-cohorts.css`
+   - Added `.cohort-rule-status-icon`, `.cohort-field-invalid`, and
+     `.cohort-field-error` styles.
+3. `tests/units/front/test_cohorts_runs_tabs_contract.py`
+   - Added `test_cohorts_checks_consistency_and_marks_rail_and_fields`.
+
+Modified files:
+- src/front/static/query/js/query-cohorts.js
+- src/front/static/query/css/query-cohorts.css
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,122 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Cohorts: move Preview and Outputs buttons into Runs tab, remove Purge button
+================================================================================
+
+Context:
+In Intelligence → Configuration → Cohorts, the `Preview`, `Outputs`, and `Purge`
+buttons were rendered in the top-right page header alongside `Materialise`.
+Moved `Preview` and `Outputs` into the `Runs` tab body and removed the `Purge`
+button from Cohorts.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_cohorts.html`
+   - Removed the `_purge_inferences_button.html` include and the `Outputs` and
+     `Preview` buttons from `data-cohort-actions="runs"`, leaving `Materialise`
+     as the Runs header action.
+2. `src/front/templates/partials/dtwin/_query_cohorts.html`
+   - Added a top-right action bar inside `.cohort-run-pane` hosting
+     `#cohortOutputsBtn` (`Outputs`) and `#cohortPreviewBtn` (`Preview`).
+3. `tests/units/front/test_cohorts_runs_tabs_contract.py`,
+   `tests/units/front/test_cohort_run_busy_buttons.py`,
+   `tests/units/front/test_purge_inferences_ui.py`
+   - Updated UI contract tests to assert `Preview` and `Outputs` live in the
+     Runs pane (`_query_cohorts.html`), `Materialise` stays in the header, and
+     `_purge_inferences_button.html` is omitted from Cohorts.
+
+Modified files:
+- src/front/templates/partials/ontology/_ontology_cohorts.html
+- src/front/templates/partials/dtwin/_query_cohorts.html
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- tests/units/front/test_cohort_run_busy_buttons.py
+- tests/units/front/test_purge_inferences_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,122 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Cohorts: show loading spinner in left Saved rules pane while fetching rules
+================================================================================
+
+Context:
+The Cohorts left rail (`#cohortRulesList`) previously rendered the empty state
+("No rules yet. Click New to create one.") on initial load and did not show a
+loading indicator while `/dtwin/cohorts/rules` was being fetched.
+
+Changes:
+1. `src/front/templates/partials/ontology/_ontology_cohorts.html`
+   - Replaced the initial `#cohortRulesEmpty` placeholder inside
+     `#cohortRulesList` with a `#cohortRulesLoading` Bootstrap spinner
+     (`spinner-border spinner-border-sm`) and "Loading rules…".
+2. `src/front/static/query/js/query-cohorts.js`
+   - Added `_showRulesLoading()` and called it at the start of `loadRules()` so
+     the spinner is displayed on initial load and reloads.
+   - Updated `_fillRulesList()` to render `#cohortRulesEmpty` directly when no
+     rules are returned.
+3. `tests/units/front/test_cohorts_runs_tabs_contract.py`
+   - Added `test_cohorts_rail_shows_spinner_while_loading_rules`.
+
+Modified files:
+- src/front/templates/partials/ontology/_ontology_cohorts.html
+- src/front/static/query/js/query-cohorts.js
+- tests/units/front/test_cohorts_runs_tabs_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14,137 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Graph analytics: include virtual entities in the temporary `_analytics` snapshot
+================================================================================
+
+Context:
+Running Community detection, Pattern detection, or Graph Metrics scoped to a
+virtual (reference) entity such as `Customer` returned 0 nodes / 0 anchors
+because `analytics_snapshot()` only switched from `…_data` to `…_asserted`
+(which unions `…_data` and `…_virtual`) when user overrides were present.
+
+Changes:
+1. `src/back/core/graph_analysis/metrics/JobMetrics.py`
+   - Added `_has_virtual_entities(domain)` checking for active (non-excluded)
+     `reference` classes in `domain.ontology`.
+   - Updated `analytics_snapshot()` to snapshot `builder.asserted_view_fqn()`
+     whenever `overridden or has_virtual` is true, so virtual entities'
+     `rdf:type`, `rdfs:label`, and literal attributes are included in the
+     disposable `_analytics` table scanned by Metrics, Communities, and
+     Patterns jobs.
+2. `tests/units/core/test_job_metrics.py`
+   - Added `test_a_domain_with_virtual_entities_snapshots_the_asserted_view`
+     and `test_excluded_virtual_entities_do_not_trigger_asserted_snapshot`.
+
+Modified files:
+- src/back/core/graph_analysis/metrics/JobMetrics.py
+- tests/units/core/test_job_metrics.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/core/test_job_metrics.py`: 76 passed.
+- `uv run --frozen pytest -q -m "not scenario"`: 14,139 passed, 336 skipped,
+  10 deselected, 0 failed.
+
+================================================================================
+## Settings: add Pattern detection as an Experimental feature (on by default)
+================================================================================
+
+Context:
+Community detection (`communities_enabled`) was already an admin-only
+Experimental feature toggle in Settings → Global → Experimental features
+(on by default). Added the matching toggle for Pattern detection
+(`patterns_enabled`), also on by default.
+
+Changes:
+1. `src/back/objects/session/GlobalConfigService.py`
+   - Added `get_patterns_enabled()` (default `True`) and
+     `set_patterns_enabled()`.
+2. `src/back/objects/domain/settings/WorkspaceUiSettings.py`
+   - Added `get_patterns_enabled_result()` and
+     `save_patterns_enabled_result()` (admin-only).
+3. `src/back/core/helpers/DatabricksHelpers.py` & `src/back/core/helpers/__init__.py`
+   - Added and exported `resolve_patterns_enabled(settings)` (fails open to
+     `True`).
+4. `src/api/routers/internal/settings.py`
+   - Added `GET /settings/patterns-enabled` and
+     `POST /settings/save-patterns-enabled`.
+5. `src/api/routers/internal/dtwin.py`
+   - Added `_require_patterns_enabled(settings)` and gated
+     `POST /patterns/detect` and `POST /patterns/save` (reads and deletes stay
+     open so saved pattern snapshots remain accessible and cleanable).
+6. `src/front/fastapi/dependencies.py` & `src/front/config/menu_config.json`
+   - Registered `"patterns": resolve_patterns_enabled` in `_FEATURE_RESOLVERS`
+     and added `"feature": "patterns"` to the `patterns` menu item.
+7. `src/front/templates/intelligence.html`
+   - Gated `#patterns-section`, its modals, and `intelligence-patterns.js`
+     behind `{% if feature_enabled('patterns') %}`.
+8. `src/front/templates/settings.html` & `src/front/static/config/js/settings.js`
+   - Added the `#patternsEnabled` checkbox ("On by default", admin-only) under
+     Settings → Global → Experimental features, hydrated via
+     `/settings/patterns-enabled` and saved via `/settings/save-patterns-enabled`
+     with the same hydration guard as Communities.
+9. `tests/units/settings/test_patterns_toggle.py` &
+   `tests/units/settings/test_evolution_toggle.py`
+   - Added full unit coverage for the Patterns toggle (mirroring
+     `test_communities_toggle.py`) and updated the shipped-menu gated list
+     assertion to `["evolve", "communities", "patterns"]`.
+
+Modified files:
+- src/back/objects/session/GlobalConfigService.py
+- src/back/objects/domain/settings/WorkspaceUiSettings.py
+- src/back/core/helpers/DatabricksHelpers.py
+- src/back/core/helpers/__init__.py
+- src/api/routers/internal/settings.py
+- src/api/routers/internal/dtwin.py
+- src/front/fastapi/dependencies.py
+- src/front/config/menu_config.json
+- src/front/templates/intelligence.html
+- src/front/templates/settings.html
+- src/front/static/config/js/settings.js
+- tests/units/settings/test_patterns_toggle.py
+- tests/units/settings/test_evolution_toggle.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/settings/test_evolution_toggle.py tests/units/settings/test_communities_toggle.py tests/units/settings/test_patterns_toggle.py`: passed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 14,177 passed,
+  336 skipped, 10 deselected, 0 failed.
+
+================================================================================
+## Intelligence: add Experimental feature badge to Communities & Patterns titles
+================================================================================
+
+Context:
+Added the "Experimental feature" badge (matching Ontology → Evaluate) to the
+page titles of Community detection and Pattern detection (both list and
+details views).
+
+Changes:
+1. `src/front/templates/partials/intelligence/_intel_communities.html`,
+   `src/front/templates/partials/intelligence/_intel_patterns_saved.html`,
+   `src/front/templates/partials/intelligence/_intel_patterns.html`
+   - Added the `bg-warning-subtle text-warning-emphasis` "Experimental feature"
+     badge with `bi-flask` icon to each section header `<h4>`.
+2. `tests/units/settings/test_communities_toggle.py`,
+   `tests/units/settings/test_patterns_toggle.py`
+   - Added assertions verifying the Experimental feature badge on the page
+     titles.
+
+Modified files:
+- src/front/templates/partials/intelligence/_intel_communities.html
+- src/front/templates/partials/intelligence/_intel_patterns_saved.html
+- src/front/templates/partials/intelligence/_intel_patterns.html
+- tests/units/settings/test_communities_toggle.py
+- tests/units/settings/test_patterns_toggle.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/settings/test_communities_toggle.py tests/units/settings/test_patterns_toggle.py`: 78 passed.
+
+================================================================================
+## Virtual entities: keep the minting namespace of chained links & refresh snapshot on repin
+================================================================================
+
+Context:
+Pattern detection rendered virtual `Agent` targets as `?` in Cust360Auto.
+Agent is virtual in ContactCenter (instances minted under
+`https://ontology.databricks.com/MasterOntology/Agent/`), and Cust360Auto links
+it from ContactCenter. `_snapshot` took the source context's base
+(`ContactCenter/`) instead of the namespace the source class is actually
+minted in, so the frozen `importedFrom` snapshot pointed at the wrong prefix.
+The `_virtual` view then matched 0 rows for `Agent` and the handled-by targets
+could not be typed.
+
+Changes:
+1. `src/back/objects/ontology/EntityImport.py` (`_snapshot`)
+   - A source class that is itself virtual reuses its own frozen
+     `instance_base` and `segment` (chained link A -> B -> C), matching the
+     namespace the source R2RML mints its instances in. Local classes keep the
+     source base.
+2. `src/back/objects/ontology/EntityImport.py` (`repin_reference`)
+   - The refreshed snapshot was written under a nested `origin["snapshot"]` key
+     that no reader consults, so `instance_base`/`segment` stayed stale after a
+     repin. It is now merged into `importedFrom` top-level like link creation.
+3. `tests/units/ontology/test_entity_import.py`
+   - `TestChainedSnapshot`: virtual source reuses its frozen base; local source
+     unchanged; link through a virtual source points at the minting namespace.
+   - `TestRepinRefreshesSnapshot`: repin updates `instance_base`/`segment` in
+     place and leaves no nested `snapshot` key.
+4. `src/front/templates/partials/intelligence/_intel_communities.html`,
+   `_intel_patterns.html`, `_intel_patterns_saved.html`
+   - Moved the badge font size from an inline `style` attribute to the
+     `intel-experimental-badge` CSS class (the no-inline-styles contract
+     test flagged it).
+5. `src/front/static/intelligence/css/intelligence.css`
+   - Added `.intel-experimental-badge` (font-size 0.6875rem, weight 600), the
+     same look as `.evo-experimental-badge` on Evaluate.
+
+Modified files:
+- src/back/objects/ontology/EntityImport.py
+- tests/units/ontology/test_entity_import.py
+- src/front/templates/partials/intelligence/_intel_communities.html
+- src/front/templates/partials/intelligence/_intel_patterns.html
+- src/front/templates/partials/intelligence/_intel_patterns_saved.html
+- src/front/static/intelligence/css/intelligence.css
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Follow-up (user action):
+- Refresh the Cust360Auto link to ContactCenter (or re-link Agent) and prepare
+  the context so the new snapshot is written, then re-run Pattern detection to
+  confirm `Agent` is no longer shown as `?`.
+
+Test results:
+- `uv run --frozen pytest -q tests/units/ontology/test_entity_import.py`: 73 passed.
+  The 3 new tests fail on the previous `EntityImport.py` and pass with the fix.
+- `uv run --frozen pytest -q tests/units/front/test_intelligence_page_contract.py tests/units/settings/`: 1,270 passed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 14,183 passed,
+  336 skipped, 10 deselected, 0 failed (after the CSS-class fix).
+
+================================================================================
+## GraphDB: unroll SPO fallback BFS CTEs to avoid Databricks SQL XXR04 error
+================================================================================
+
+Context:
+`GET /dtwin/triples/find` (used by Graph Chat's `describe_entity`) failed with
+HTTP 502 on Databricks SQL Warehouse when falling back to the SPO query:
+`[OPTIMIZER_INTERNAL_ERROR.PLAN_STRUCTURE] ... CteLoopRef loop_id=1 is outside
+its owner's step case. SQLSTATE: XXR04`. That optimizer bug is triggered by
+`WITH RECURSIVE` combined with an `OR` join in `TraversalMixin.bfs_traversal`.
+
+Changes:
+1. `src/back/core/graphdb/interfaces/TraversalMixin.py`
+   - Replaced the `WITH RECURSIVE` + `OR`-join SPO fallback in `bfs_traversal`
+     with unrolled non-recursive CTEs (`level_0`, ..., `level_<depth>`) using
+     two equi-joins (`UNION ALL`) per hop — matching `seeded_bfs_sql` and
+     avoiding the Databricks SQL `CteLoopRef` optimizer bug.
+2. `tests/units/dtwin/test_digitaltwin_api.py`,
+   `tests/units/graphdb/test_graphdb_adjacency_contract.py`
+   - Updated the SPO fallback SQL assertions from `WITH RECURSIVE` to the
+     unrolled `level_0`..`level_N` CTE shape.
+
+Modified files:
+- src/back/core/graphdb/interfaces/TraversalMixin.py
+- tests/units/dtwin/test_digitaltwin_api.py
+- tests/units/graphdb/test_graphdb_adjacency_contract.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/dtwin/test_digitaltwin_api.py tests/units/graphdb/test_graphdb_adjacency_contract.py tests/units/core/test_lakebase_flat_store.py`: 143 passed.
+
+================================================================================
+## UI: show loading spinner during Purge overrides
+================================================================================
+
+Context:
+Triggering "Purge overrides" from the Prepare header kebab menu closed the
+dropdown and showed no visible loading indicator while fetching the override
+count or waiting for the background purge task (`waitForTask`) to finish.
+
+Changes:
+1. `src/front/static/query/js/query-purge-inferences.js`
+   - Updated `InferencePurgeModule._setBusy(busy, label)` to swap the kebab
+     toggle icon (`.ob-dbx-menu-toggle`) and `.js-purge-inferences-btn`
+     icon/content with the shared `.spinner-border.spinner-border-sm` brand
+     spinner, set `aria-busy="true"`, disable the toggle while busy, and
+     restore the original markup and title in `finally`.
+   - Passed explicit status labels (`Loading overrides…` and
+     `Purging overrides…`) during status fetch and background purge execution.
+2. `tests/units/front/test_purge_inferences_ui.py`
+   - Added `test_purge_shows_spinner_while_busy` covering the spinner markup,
+     kebab toggle targeting, `aria-busy`, and restore contract.
+
+Modified files:
+- src/front/static/query/js/query-purge-inferences.js
+- tests/units/front/test_purge_inferences_ui.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q -m "not scenario"`: 14184 passed, 336 skipped, 10 deselected.
+
+================================================================================
+## Explorer: reload full graph after running an entity business rule
+================================================================================
+
+Context:
+When executing an entity business rule in Graph Explorer without an active
+filter expansion (`_graphFilterActive === false`), `_brRefreshGraph` fell back
+to `SigmaGraph.expandHop(entityUri, 1)` instead of reloading the triple store.
+`expandHop` only appends unseen neighbor triples and does not replace updated
+literal attributes or re-render when no new neighbor edge is added.
+
+Changes:
+1. `src/front/static/query/js/query-business-rules.js`
+   - Updated `_brRefreshGraph(entityUri)` to fall back to
+     `loadTripleStore({ silent: true, navigate: false })` (matching
+     `query-reasoning.js`) when `SigmaGraph.refreshCurrentExpansion()` returns
+     `false`, before falling back to `expandHop`.
+
+Modified files:
+- src/front/static/query/js/query-business-rules.js
+- changelogs/v0.10.0/benoitcayladbx_2026-12-17.log
+
+Test results:
+- `uv run --frozen pytest -q tests/units/front/test_entity_business_rules_ui.py`: 8 passed.

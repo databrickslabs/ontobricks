@@ -74,14 +74,17 @@ def tool_get_ontology(ctx: ToolContext, **_kwargs) -> str:
         len(trimmed_entities),
         len(relationships),
     )
-    return json.dumps(
-        {
-            "entities": trimmed_entities,
-            "relationships": relationships,
-            "entity_count": len(trimmed_entities),
-            "relationship_count": len(relationships),
-        }
-    )
+    payload = {
+        "entities": trimmed_entities,
+        "relationships": relationships,
+        "entity_count": len(trimmed_entities),
+        "relationship_count": len(relationships),
+    }
+    virtual_entities = ontology.get("virtual_entities")
+    if virtual_entities:
+        # Classes mapped in another context: no table here, only relationship endpoints.
+        payload["virtual_entities"] = virtual_entities
+    return json.dumps(payload)
 
 
 # =====================================================

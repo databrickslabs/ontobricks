@@ -20,9 +20,11 @@ from back.core.errors import (
 )
 from back.objects.session import SessionManager, get_session_manager
 from shared.config.settings import get_settings, Settings
-from back.objects.ontology import Ontology, Rules
+from back.objects.ontology import DesignAutofix, DesignChecks, Ontology, Rules
 from back.objects.ontology.generate import GenerateWorkflow
 from back.objects.session import get_domain
+from back.core.graphdb import get_graphdb
+from back.core.reasoning.virtual_guard import relationship_names
 from back.core.task_manager import get_task_manager
 from back.core.helpers import (
     get_databricks_host_and_token,
@@ -43,13 +45,15 @@ from back.core.industry.fhir import get_fhir_versions
 from back.core.logging import get_logger
 from back.core.w3c import SHACLService
 from back.core.w3c.shacl.constants import (
-    AGGREGATE_ID_PREFIX,
-    DECISION_TABLE_ID_PREFIX,
     RULE_FAMILY_CATEGORIES,
-    SWRL_ID_PREFIX,
+    IF_THEN_ID_PREFIX,
     rule_check_id,
 )
-from shared.config.constants import DEFAULT_BASE_URI, DEFAULT_GRAPH_NAME
+from shared.config.constants import (
+    DEFAULT_BASE_URI,
+    DEFAULT_GRAPH_NAME,
+    SPARQL_REMOVAL_CONFIRM_THRESHOLD,
+)
 
 router = APIRouter(prefix="/ontology", tags=["Ontology"])
 logger = get_logger(__name__)
@@ -95,8 +99,87 @@ async def load_ontology(session_mgr: SessionManager = Depends(get_session_manage
             "description": domain.ontology.get("description", ""),
             "classes": classes,
             "properties": properties,
+            # Read-only: lets the Studio term picker show and match prefix:localName.
+            "prefixes": (domain.ontology.get("rdf_extras") or {}).get("prefixes", {}),
         },
     }
+
+
+@router.get("/design-checks")
+async def get_design_checks(
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Run advisory ontology design checks on the session ontology."""
+    domain = get_domain(session_mgr)
+    report = DesignChecks.run(
+        domain.get_classes(), domain.get_properties(), domain.groups
+    )
+    return {"success": True, **report}
+
+
+@router.post("/design-checks/autofix/propose")
+async def propose_design_autofix(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Propose a typed Auto-fix plan for one rule's findings (confirm before apply)."""
+    from fastapi.responses import JSONResponse
+
+    from agents.agent_design_fixer import run_agent as run_design_fixer
+
+    with map_route_errors("Design Autofix propose failed", logger):
+        data = await request.json()
+        findings = data.get("findings") or []
+        domain = get_domain(session_mgr)
+        llm_endpoint = str((domain.info or {}).get("llm_endpoint") or "").strip()
+        llm_available = bool(llm_endpoint)
+
+        llm_runner = None
+        if llm_available:
+            host, token, endpoint, endpoint_kind = require_domain_llm(
+                domain, settings
+            )
+
+            def llm_runner(finding, classes, properties, groups):
+                return run_design_fixer(
+                    finding,
+                    classes,
+                    properties,
+                    groups,
+                    host=host,
+                    token=token,
+                    endpoint=endpoint,
+                    endpoint_kind=endpoint_kind,
+                )
+
+        result = DesignAutofix.propose(
+            findings,
+            domain.get_classes(),
+            domain.get_properties(),
+            domain.groups,
+            llm_available=llm_available,
+            llm_runner=llm_runner,
+        )
+        status = 200 if result.get("success") else 400
+        return JSONResponse(result, status_code=status)
+
+
+@router.post("/design-checks/autofix/apply")
+async def apply_design_autofix(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Apply confirmed Auto-fix operations to the session ontology."""
+    from fastapi.responses import JSONResponse
+
+    with map_route_errors("Design Autofix apply failed", logger):
+        data = await request.json()
+        operations = data.get("operations") or []
+        domain = get_domain(session_mgr)
+        result = DesignAutofix.apply(domain, operations)
+        status = 200 if result.get("success") else 400
+        return JSONResponse(result, status_code=status)
 
 
 @router.post("/save")
@@ -205,13 +288,13 @@ async def generate_owl_endpoint(
             if key not in ontology_data and key in domain.ontology:
                 ontology_data[key] = domain.ontology[key]
         constraints = data.get("constraints") or domain.constraints
-        swrl_rules = data.get("swrl_rules") or domain.swrl_rules
+        if_then_rules = data.get("if_then_rules") or domain.if_then_rules
         axioms = data.get("axioms") or domain.axioms
         expressions = data.get("expressions") or domain.expressions
         groups = data.get("groups") or domain.groups
 
         owl_content = Ontology.generate_owl(
-            ontology_data, constraints, swrl_rules, axioms, expressions, groups
+            ontology_data, constraints, if_then_rules, axioms, expressions, groups
         )
         domain.generated["owl"] = owl_content
         domain.save()
@@ -237,34 +320,79 @@ async def import_owl(
 
 
 @router.get("/export-owl")
-async def export_owl(session_mgr: SessionManager = Depends(get_session_manager)):
-    """Export ontology to OWL/TTL format."""
+async def export_owl(
+    format: str = "turtle",
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Export ontology to OWL (Turtle or JSON-LD)."""
     domain = get_domain(session_mgr)
 
     if not domain.get_classes():
         raise NotFoundError("No ontology to export")
 
+    fmt = (format or "turtle").strip().lower()
+    if fmt not in ("turtle", "json-ld"):
+        raise ValidationError(
+            f"Unsupported export format: {format}",
+            detail="Supported formats: turtle, json-ld",
+        )
+
     with map_route_errors("OWL export failed", logger):
         owl_content = Ontology.generate_owl(
             domain.ontology,
             domain.constraints,
-            domain.swrl_rules,
+            domain.if_then_rules,
             domain.axioms,
             domain.expressions,
             domain.groups,
+            output_format=fmt,
         )
-        return {"success": True, "owl_content": owl_content, "format": "turtle"}
+        return {"success": True, "owl_content": owl_content, "format": fmt}
 
 
 @router.get("/get-loaded-ontology")
 async def get_loaded_ontology(
+    rules: bool = False,
     session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
 ):
-    """Get currently loaded ontology from session."""
+    """Get currently loaded ontology from session.
+
+    Classes inheriting from a virtual entity also carry its source attributes
+    (read from the source context, never stored), so Mapping and Auto-Map see them.
+    With ``rules=true`` (the business rule editor) every virtual entity lists its
+    own source attributes too, flagged ``virtual``: rules may read them, not write.
+    """
     domain = get_domain(session_mgr)
     if domain.get_classes():
-        return {"success": True, "ontology": domain.ontology}
+        if rules:
+            from back.core.helpers import run_blocking
+            from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+            ontology = await run_blocking(VirtualEntityService.rule_ontology, domain, settings)
+            return {"success": True, "ontology": ontology}
+        ontology = await _with_virtual_inheritance(domain, settings)
+        return {"success": True, "ontology": ontology}
     raise NotFoundError("No ontology loaded")
+
+
+async def _with_virtual_inheritance(domain, settings) -> dict:
+    """``domain.ontology`` with the source attributes of virtual ancestors added.
+
+    A source version that cannot be read is skipped: its descendants keep their
+    stored attributes and the page still loads.
+    """
+    from back.core.helpers import run_blocking
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+    from back.objects.ontology import EntityImport
+
+    pins = EntityImport.virtual_parent_pins(domain.ontology)
+    if not pins:
+        return domain.ontology
+    sources = await run_blocking(
+        VirtualEntityService.load_source_ontologies, domain, settings, pins
+    )
+    return EntityImport.with_virtual_inheritance(domain.ontology, sources)
 
 
 @router.post("/parse-owl")
@@ -444,14 +572,8 @@ def _selectable_rule_families(domain) -> list:
     select it: the ``id`` is the same check id the run reports, so ticking one
     here is what the run filters on.
     """
-    ontology_dict = getattr(domain, "ontology", None)
-    if not isinstance(ontology_dict, dict):
-        ontology_dict = domain._data.get("ontology", {}) if hasattr(domain, "_data") else {}
-
     families = (
-        (SWRL_ID_PREFIX, domain.swrl_rules or [], "SWRL Rule"),
-        (DECISION_TABLE_ID_PREFIX, ontology_dict.get("decision_tables", []), "Decision Table"),
-        (AGGREGATE_ID_PREFIX, ontology_dict.get("aggregate_rules", []), "Aggregate Rule"),
+        (IF_THEN_ID_PREFIX, domain.if_then_rules or [], "IF-THEN Rule"),
     )
     rules = []
     for prefix, family, fallback in families:
@@ -478,7 +600,7 @@ async def list_shapes(
     """List all SHACL data-quality shapes, optionally filtered by category.
 
     ``rules`` carries the non-SHACL families a data quality run also executes
-    (SWRL rules, decision tables, aggregate rules) so they can be selected one
+    (IF-THEN rules) so they can be selected one
     by one like a shape. They are kept out of ``shapes`` because the ontology
     editor manages actual shapes only.
     """
@@ -796,6 +918,7 @@ async def suggest_shapes(session_mgr: SessionManager = Depends(get_session_manag
     """Auto-suggest SHACL shapes from current ontology (read-only, not persisted).
 
     Introspects OWL classes, properties and ``domain.constraints`` to produce:
+
     - completeness (sh:minCount) for class-listed data properties and OWL
       minCardinality / cardinality / someValuesFrom restrictions
     - cardinality (sh:maxCount) from owl:FunctionalProperty and max/exact cardinality
@@ -858,34 +981,35 @@ async def accept_suggested_shapes(
 
 
 # ===========================================
-# SWRL Rules Management
+# IF-THEN Rules Management
 # ===========================================
 
 
-@router.get("/swrl/list")
-async def list_swrl_rules(session_mgr: SessionManager = Depends(get_session_manager)):
-    """Get list of SWRL rules from session."""
+@router.get("/if-then/list")
+async def list_if_then_rules(session_mgr: SessionManager = Depends(get_session_manager)):
+    """Get list of IF-THEN rules from session."""
     domain = get_domain(session_mgr)
-    return {"success": True, "rules": domain.swrl_rules}
+    return {"success": True, "rules": domain.if_then_rules}
 
 
-@router.post("/swrl/save")
-async def save_swrl_rule(
+@router.post("/if-then/save")
+async def save_if_then_rule(
     request: Request, session_mgr: SessionManager = Depends(get_session_manager)
 ):
-    """Save a SWRL rule (add or update)."""
-    with map_route_errors("Saving SWRL rule failed", logger):
+    """Save an IF-THEN rule (add or update)."""
+    with map_route_errors("Saving IF-THEN rule failed", logger):
         data = await request.json()
         rule = data.get("rule", {})
         index = data.get("index", -1)
 
-        if not rule.get("name"):
-            raise ValidationError("Rule name is required")
-        if not rule.get("antecedent") or not rule.get("consequent"):
-            raise ValidationError("Rule antecedent and consequent are required")
-
         domain = get_domain(session_mgr)
-        rules = domain.swrl_rules
+        errors = Rules.validate_if_then_rule(rule) + _virtual_rule_errors(
+            "if_then_rules", rule, _virtual_class_names(domain), _relationship_names(domain)
+        )
+        if errors:
+            raise ValidationError("; ".join(errors))
+
+        rules = domain.if_then_rules
 
         is_update = 0 <= index < len(rules)
         old = dict(rules[index]) if is_update else {}
@@ -894,35 +1018,35 @@ async def save_swrl_rule(
         else:
             rules.append(rule)
 
-        domain.swrl_rules = rules
+        domain.if_then_rules = rules
         if is_update:
             Rules.rename_business_rule_refs(
                 domain.get_classes(), old.get("name", ""), rule.get("name", "")
             )
         domain.record_change(
-            "swrl_updated" if is_update else "swrl_added",
-            entity_type="swrl", entity_ref=rule.get("name", ""),
+            "if_then_updated" if is_update else "if_then_added",
+            entity_type="if_then", entity_ref=rule.get("name", ""),
             summary=rule.get("name", ""),
             meta=domain.diff_meta(old, rule),
         )
         domain.save()
         return {
             "success": True,
-            "message": "SWRL rule saved successfully",
+            "message": "IF-THEN rule saved successfully",
             "rules": rules,
         }
 
 
-@router.post("/swrl/delete")
-async def delete_swrl_rule(
+@router.post("/if-then/delete")
+async def delete_if_then_rule(
     request: Request, session_mgr: SessionManager = Depends(get_session_manager)
 ):
-    """Delete a SWRL rule by index."""
-    with map_route_errors("Deleting SWRL rule failed", logger):
+    """Delete an IF-THEN rule by index."""
+    with map_route_errors("Deleting IF-THEN rule failed", logger):
         data = await request.json()
         index = data.get("index", -1)
         domain = get_domain(session_mgr)
-        rules = domain.swrl_rules
+        rules = domain.if_then_rules
 
         if not (0 <= index < len(rules)):
             raise ValidationError("Invalid rule index")
@@ -930,112 +1054,104 @@ async def delete_swrl_rule(
         removed = dict(rules[index]) if isinstance(rules[index], dict) else {}
         removed_name = removed.get("name", "")
         rules.pop(index)
-        domain.swrl_rules = rules
+        domain.if_then_rules = rules
         if removed_name and not any(
             isinstance(r, dict) and r.get("name") == removed_name for r in rules
         ):
             Rules.drop_business_rule_refs(domain.get_classes(), removed_name)
         domain.record_change(
-            "swrl_removed", entity_type="swrl",
+            "if_then_removed", entity_type="if_then",
             entity_ref=removed_name, summary=removed_name,
             meta=domain.diff_meta(removed, {}),
         )
         domain.save()
-        return {"success": True, "message": "SWRL rule deleted", "rules": rules}
+        return {"success": True, "message": "IF-THEN rule deleted", "rules": rules}
 
 
-@router.post("/swrl/validate")
-async def validate_swrl_rule(request: Request):
-    """Validate a SWRL rule syntax."""
+@router.post("/if-then/validate")
+async def validate_if_then_rule(
+    request: Request, session_mgr: SessionManager = Depends(get_session_manager)
+):
+    """Validate an IF-THEN rule: syntax and attribute use on virtual entities."""
     data = await request.json()
-    errors = Ontology.validate_swrl_rule(data.get("rule", {}))
+    rule = data.get("rule", {})
+    errors = Ontology.validate_if_then_rule(rule) + _virtual_rule_errors(
+        "if_then_rules", rule, _virtual_class_names(get_domain(session_mgr)),
+        _relationship_names(get_domain(session_mgr)),
+    )
     if errors:
-        raise ValidationError("SWRL rule is invalid", detail="; ".join(str(e) for e in errors))
+        raise ValidationError("IF-THEN rule is invalid", detail="; ".join(str(e) for e in errors))
     return {"success": True, "valid": True, "message": "Rule syntax is valid"}
 
 
-@router.get("/swrl/text")
-async def get_swrl_text(session_mgr: SessionManager = Depends(get_session_manager)):
-    """Serialize all SWRL rules as OntoBricks SWRL text."""
-    from back.core.reasoning.swrl.SWRLTextCodec import serialize_rules
+@router.get("/shacl-rules/text")
+async def get_shacl_rules_text(
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Serialize all IF/THEN rules as a combined SHACL-AF Turtle document."""
+    from back.core.reasoning.shacl_rules.rule_serializer import (
+        serialize_rules_to_turtle,
+    )
 
     domain = get_domain(session_mgr)
-    return {"success": True, "text": serialize_rules(domain.swrl_rules)}
+    text = serialize_rules_to_turtle(domain.if_then_rules, domain.ontology)
+    return {"success": True, "text": text}
 
 
-@router.get("/swrl/export")
-async def export_swrl(session_mgr: SessionManager = Depends(get_session_manager)):
-    """Download SWRL rules as an OntoBricks SWRL text file."""
+@router.get("/shacl-rules/export")
+async def export_shacl_rules(
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Download the generated SHACL-AF rules as a Turtle (.ttl) file."""
     from fastapi.responses import Response
-    from back.core.reasoning.swrl.SWRLTextCodec import serialize_rules
+    from back.core.reasoning.shacl_rules.rule_serializer import (
+        serialize_rules_to_turtle,
+    )
 
     domain = get_domain(session_mgr)
-    text = serialize_rules(domain.swrl_rules)
+    text = serialize_rules_to_turtle(domain.if_then_rules, domain.ontology)
     export_name = (
         domain._data["domain"].get("info", {}).get("name", DEFAULT_GRAPH_NAME)
     )
-    filename = f"{export_name}_swrl_rules.swrl"
+    filename = f"{export_name}_shacl_rules.ttl"
     return Response(
         content=text,
-        media_type="text/plain",
+        media_type="text/turtle",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
-@router.post("/swrl/import")
-async def import_swrl(
+@router.post("/shacl-rules/preview")
+async def preview_shacl_rule(
     request: Request, session_mgr: SessionManager = Depends(get_session_manager)
 ):
-    """Import SWRL rules from OntoBricks SWRL text (always append)."""
-    from back.core.reasoning.swrl.SWRLTextCodec import parse_rules
+    """Transpile a single IF/THEN rule to its generated SHACL-AF form.
 
-    with map_route_errors("SWRL import failed", logger):
+    Read-only: used by the visual editor to show the SHACL a rule compiles to
+    as it is built. Transpilation is one-directional (no SHACL→rule parser).
+    """
+    from back.core.reasoning.shacl_rules.rule_serializer import preview_rule_shacl
+
+    with map_route_errors("SHACL rule preview failed", logger):
         data = await request.json()
-        text = data.get("text", "")
-        if not text or not str(text).strip():
-            raise ValidationError("No SWRL text provided")
-        try:
-            imported = parse_rules(text)
-        except ValueError as e:
-            raise ValidationError(str(e)) from e
-        if not imported:
-            raise ValidationError("No valid SWRL rules found in the provided text")
-        for rule in imported:
-            errors = Ontology.validate_swrl_rule(rule)
-            if errors:
-                raise ValidationError(
-                    f"Invalid rule '{rule.get('name', '')}': {'; '.join(errors)}"
-                )
         domain = get_domain(session_mgr)
-        rules = list(domain.swrl_rules)
-        rules.extend(imported)
-        domain.swrl_rules = rules
-        names = [r.get("name", "") for r in imported if isinstance(r, dict)]
-        domain.record_change(
-            "swrl_added",
-            entity_type="swrl",
-            entity_ref=f"{len(imported)} imported",
-            summary=f"Imported {len(imported)} SWRL rule(s)",
-            meta=domain.diff_meta({}, {"name": ", ".join(n for n in names if n)}),
+        result = preview_rule_shacl(
+            data.get("name", ""),
+            data.get("antecedent", ""),
+            data.get("consequent", ""),
+            domain.ontology,
+            action=data.get("action", "assert"),
         )
-        domain.save()
-        return {
-            "success": True,
-            "message": f"Imported {len(imported)} rules",
-            "rules": rules,
-            "imported_count": len(imported),
-        }
+        return {"success": True, **result}
 
 
 # ===========================================
 # Business Rules — Generic CRUD for new rule types
-# (decision_tables, sparql_rules, aggregate_rules)
+# (sparql_rules)
 # ===========================================
 
 _RULE_TYPES = {
-    "decision_tables": "decision_tables",
     "sparql_rules": "sparql_rules",
-    "aggregate_rules": "aggregate_rules",
 }
 
 
@@ -1051,6 +1167,78 @@ async def list_rules(
     domain = get_domain(session_mgr)
     rules = (domain.ontology or {}).get(key, [])
     return {"success": True, "rules": rules}
+
+
+@router.get("/rules/export")
+async def export_rules(session_mgr: SessionManager = Depends(get_session_manager)):
+    """Download Simple and Complex rules as one versioned JSON document."""
+    import json
+
+    from fastapi.responses import Response
+
+    from back.objects.ontology.RulesPackage import build_package
+
+    domain = get_domain(session_mgr)
+    export_name = domain._data["domain"].get("info", {}).get("name", DEFAULT_GRAPH_NAME)
+    package = build_package(
+        export_name,
+        domain.if_then_rules,
+        (domain.ontology or {}).get("sparql_rules", []),
+    )
+    return Response(
+        content=json.dumps(package, indent=2, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{export_name}_rules.json"'},
+    )
+
+
+@router.post("/rules/import")
+async def import_rules(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Upsert Simple and Complex rules from a rules file; invalid rules are reported."""
+    from back.objects.ontology.RulesPackage import apply_package
+
+    with map_route_errors("Importing rules failed", logger):
+        try:
+            data = await request.json()
+        except ValueError as exc:
+            raise ValidationError("The file is not valid JSON") from exc
+
+        domain = get_domain(session_mgr)
+        existing_sparql = list((domain.ontology or {}).get("sparql_rules", []))
+        virtual_classes = _virtual_class_names(domain)
+        relationships = _relationship_names(domain)
+        result = apply_package(
+            data,
+            list(domain.if_then_rules),
+            existing_sparql,
+            extra_errors=lambda key, rule: _virtual_rule_errors(
+                key, rule, virtual_classes, relationships
+            ),
+        )
+
+        domain.if_then_rules = result.if_then_rules
+        domain._data["ontology"]["sparql_rules"] = result.sparql_rules
+        # Same audit actions as the single-rule save routes (if_then_added,
+        # if_then_updated, sparql_rules_added, sparql_rules_updated).
+        for kind, action, name in result.changes:
+            entity_type = "if_then" if kind == "if_then_rules" else kind
+            verb = "added" if action == "added" else "updated"
+            domain.record_change(
+                f"{entity_type}_{verb}",
+                entity_type=entity_type,
+                entity_ref=name,
+                summary=name,
+            )
+        domain.save()
+        return {
+            "success": True,
+            "added": result.added,
+            "replaced": result.replaced,
+            "rejected": result.rejected,
+        }
 
 
 @router.post("/rules/{rule_type}/save")
@@ -1070,8 +1258,18 @@ async def save_rule(
 
         if not rule.get("name"):
             raise ValidationError("Rule name is required")
-
+        # A disabled rule may be saved as-is so a legacy rule that no longer
+        # compiles can still be switched off.
         domain = get_domain(session_mgr)
+        if rule.get("enabled", True):
+            from back.core.reasoning import SPARQLRuleEngine
+
+            errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
+                key, rule, _virtual_class_names(domain), _relationship_names(domain)
+            )
+            if errors:
+                raise ValidationError("; ".join(errors))
+
         rules = list((domain.ontology or {}).get(key, []))
 
         is_update = 0 <= index < len(rules)
@@ -1126,7 +1324,11 @@ async def delete_rule(
 
 
 @router.post("/rules/{rule_type}/validate")
-async def validate_rule(rule_type: str, request: Request):
+async def validate_rule(
+    rule_type: str,
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
     """Validate a rule using the corresponding engine validator."""
     key = _RULE_TYPES.get(rule_type)
     if not key:
@@ -1137,45 +1339,77 @@ async def validate_rule(rule_type: str, request: Request):
     errors: list = []
 
     with map_route_errors("Rule validation failed", logger):
-        if key == "decision_tables":
-            from back.core.reasoning import DecisionTableEngine
-
-            errors = DecisionTableEngine.validate_table(rule)
-        elif key == "sparql_rules":
+        if key == "sparql_rules":
             from back.core.reasoning import SPARQLRuleEngine
 
-            errors = SPARQLRuleEngine.validate_rule(rule)
-        elif key == "aggregate_rules":
-            from back.core.reasoning import AggregateRuleEngine
-
-            errors = AggregateRuleEngine.validate_rule(rule)
+            errors = SPARQLRuleEngine.validate_rule(rule) + _virtual_rule_errors(
+                key, rule, _virtual_class_names(get_domain(session_mgr)),
+                _relationship_names(get_domain(session_mgr)),
+            )
 
     if errors:
-        raise ValidationError(
-            f"{rule_type.replace('_', ' ').title()} rule is invalid",
-            detail="; ".join(str(e) for e in errors),
-        )
+        raise ValidationError("; ".join(str(e) for e in errors))
     return {"success": True, "valid": True, "message": "Rule is valid"}
+
+
+@router.post("/rules/sparql_rules/removal-preview")
+async def sparql_removal_preview(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Count the triples a removal rule would hide, without writing anything."""
+    from back.core.reasoning import ReasoningService, SPARQLRuleEngine
+    from back.core.reasoning.rules.rule_kind import RULE_KIND_REMOVAL, sparql_rule_kind
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+    data = await request.json()
+    rule = dict(data.get("rule") or {})
+    errors = SPARQLRuleEngine.validate_rule(rule)
+    if not errors and sparql_rule_kind(rule.get("query")) != RULE_KIND_REMOVAL:
+        errors = ["Only a DELETE rule has a removal preview"]
+    if errors:
+        return {
+            "success": False,
+            "count": 0,
+            "requires_confirmation": False,
+            "errors": errors,
+        }
+
+    domain = get_domain(session_mgr)
+    store = get_graphdb(domain, settings, for_write=False)
+    rule_ontology = VirtualEntityService.rule_ontology(domain, settings)
+    count = ReasoningService(domain, store, rule_ontology=rule_ontology).count_sparql_removal(rule)
+    return {
+        "success": True,
+        "count": count,
+        "requires_confirmation": count > SPARQL_REMOVAL_CONFIRM_THRESHOLD,
+        "errors": [],
+    }
 
 
 # ===========================================
 # Business Rules — Auto-generate via Agent
 # ===========================================
 
-# Maps each rule list to its engine validator. SWRL is validated via Ontology.
-_RULE_VALIDATORS_KEYS = ("swrl_rules", "decision_tables", "sparql_rules", "aggregate_rules")
+# Maps each rule list to its engine validator. IF-THEN is validated via Ontology.
+_RULE_VALIDATORS_KEYS = ("if_then_rules", "sparql_rules")
 
 
-def _ontology_name_sets(domain) -> tuple:
+def _ontology_name_sets(domain, settings) -> tuple:
     """Return (class_names, property_names) as lowercased local-name sets.
 
     Used to verify that generated rules only reference entities/relationships
     that actually exist in the ontology. Property names include both object
-    properties (relationships) and datatype properties (class attributes).
+    properties (relationships), datatype properties (class attributes) and the
+    attributes a virtual entity reads from its source context.
     """
+    from back.objects.digitaltwin.node.VirtualEntityService import VirtualEntityService
+
+    ontology = VirtualEntityService.rule_ontology(domain, settings)
     class_names: set = set()
     property_names: set = set()
-    for cls in domain.get_classes():
+    for cls in ontology.get("classes") or []:
         name = cls.get("name") or cls.get("localName")
         if name:
             class_names.add(name.lower())
@@ -1183,36 +1417,60 @@ def _ontology_name_sets(domain) -> tuple:
             dp_name = dp.get("name") or dp.get("localName")
             if dp_name:
                 property_names.add(dp_name.lower())
-    for prop in domain.get_properties():
+    for prop in ontology.get("properties") or []:
         name = prop.get("name") or prop.get("localName")
         if name:
             property_names.add(name.lower())
     return class_names, property_names
 
 
+def _virtual_class_names(domain) -> set:
+    """Lowercased names of the virtual classes of *domain*, see ``Rules.virtual_class_names``."""
+    return Ontology.virtual_class_names(domain.get_classes())
+
+
+def _relationship_names(domain) -> set:
+    """Lowercased names of the relationships of *domain* (rules may link virtual entities)."""
+    return relationship_names({"properties": domain.get_properties()})
+
+
+def _virtual_rule_errors(
+    key: str, rule: dict, virtual_classes: set, relationships: frozenset = frozenset()
+) -> list:
+    """Writes to a virtual entity in *rule* (empty = allowed).
+
+    Reading a virtual entity's attributes is allowed; writing its type or
+    attributes is not, but a relationship may link or unlink it. A
+    disabled Complex rule is never evaluated, so it may be saved as-is and is
+    not checked.
+    """
+    if key == "sparql_rules" and not rule.get("enabled", True):
+        return []
+    return Ontology.virtual_write_errors(key, rule, virtual_classes, relationships)
+
+
 def _validate_business_rule(
-    key: str, rule: dict, class_names: set = None, property_names: set = None
+    key: str,
+    rule: dict,
+    class_names: set = None,
+    property_names: set = None,
+    virtual_classes: set = None,
+    relationships: frozenset = frozenset(),
 ) -> list:
     """Return validation errors for *rule* of the given list *key* (empty = valid).
 
     When ``class_names`` / ``property_names`` are supplied, the rule is also
     checked so it only references entities/relationships present in the ontology
     (derived consequent subtypes / result classes / output columns excepted).
+    When ``virtual_classes`` is supplied, the rule may not write to a virtual
+    entity (reading its attributes stays allowed).
     """
-    if key == "swrl_rules":
-        errors = Ontology.validate_swrl_rule(rule)
-    elif key == "decision_tables":
-        from back.core.reasoning import DecisionTableEngine
-
-        errors = DecisionTableEngine.validate_table(rule)
+    if key == "if_then_rules":
+        errors = Ontology.validate_if_then_rule(rule)
     elif key == "sparql_rules":
         from back.core.reasoning import SPARQLRuleEngine
 
         errors = SPARQLRuleEngine.validate_rule(rule)
-    elif key == "aggregate_rules":
-        from back.core.reasoning import AggregateRuleEngine
-
-        errors = AggregateRuleEngine.validate_rule(rule)
     else:
         return [f"Unknown rule type: {key}"]
 
@@ -1220,13 +1478,15 @@ def _validate_business_rule(
         errors = errors + Ontology.rule_reference_errors(
             key, rule, class_names, property_names
         )
+    if virtual_classes is not None:
+        errors = errors + _virtual_rule_errors(key, rule, virtual_classes, relationships)
     return errors
 
 
 def _norm_ws(value) -> str:
     """Canonicalise a rule string for duplicate detection.
 
-    Collapses whitespace, normalises the SWRL conjunction glyph, and removes
+    Collapses whitespace, normalises the IF-THEN conjunction glyph, and removes
     spacing around commas so cosmetic formatting differences don't defeat the
     duplicate check.
     """
@@ -1240,29 +1500,15 @@ def _rule_signature(key: str, rule: dict) -> tuple:
     Two rules with the same logical content collide even if named
     differently, so re-accepting an already-stored suggestion is a no-op.
     """
-    if key == "swrl_rules":
-        return ("swrl", _norm_ws(rule.get("antecedent")), _norm_ws(rule.get("consequent")))
+    if key == "if_then_rules":
+        return (
+            "if_then",
+            _norm_ws(rule.get("antecedent")),
+            _norm_ws(rule.get("consequent")),
+            rule.get("action") or "assert",
+        )
     if key == "sparql_rules":
         return ("sparql", _norm_ws(rule.get("query")))
-    if key == "decision_tables":
-        cols = tuple(
-            str((c or {}).get("property", "")).lower()
-            for c in rule.get("input_columns") or []
-        )
-        out = str((rule.get("output_column") or {}).get("property", "")).lower()
-        rows = json.dumps(rule.get("rows") or [], sort_keys=True, default=str)
-        return ("dt", str(rule.get("target_class", "")).lower(), cols, out, rows)
-    if key == "aggregate_rules":
-        fields = (
-            "target_class",
-            "group_by_property",
-            "aggregate_property",
-            "aggregate_function",
-            "operator",
-            "threshold",
-            "result_class",
-        )
-        return ("agg",) + tuple(str(rule.get(f, "")).lower() for f in fields)
     return ("raw", json.dumps(rule, sort_keys=True, default=str))
 
 
@@ -1274,9 +1520,9 @@ async def generate_business_rules_async(
 ):
     """Start business-rules generation via ``agent_business_rules_generator``.
 
-    Proposes SWRL, decision-table, SPARQL, and aggregate rules from the live
-    ontology design and the domain's uploaded documents. Poll
-    ``GET /tasks/{task_id}`` for ``result`` containing the four candidate
+    Proposes IF-THEN and SPARQL rules from the live ontology design and the
+    domain's uploaded documents. Poll
+    ``GET /tasks/{task_id}`` for ``result`` containing the candidate
     rule lists; the user reviews and accepts them via
     ``POST /ontology/business-rules/accept-suggestions``.
     """
@@ -1333,20 +1579,16 @@ async def generate_business_rules_async(
             tm.complete_task(
                 task.id,
                 result={
-                    "swrl_rules": agent_result.swrl_rules,
-                    "decision_tables": agent_result.decision_tables,
+                    "if_then_rules": agent_result.if_then_rules,
                     "sparql_rules": agent_result.sparql_rules,
-                    "aggregate_rules": agent_result.aggregate_rules,
                     "agent_steps": serialize_agent_steps(agent_result.steps),
                     "agent_iterations": agent_result.iterations,
                     "agent_usage": agent_result.usage,
                 },
                 message=(
                     f"Proposed {agent_result.total_rules()} rule(s): "
-                    f"{len(agent_result.swrl_rules)} SWRL, "
-                    f"{len(agent_result.decision_tables)} decision table(s), "
-                    f"{len(agent_result.sparql_rules)} SPARQL, "
-                    f"{len(agent_result.aggregate_rules)} aggregate"
+                    f"{len(agent_result.if_then_rules)} IF-THEN, "
+                    f"{len(agent_result.sparql_rules)} SPARQL"
                 ),
             )
         except Exception as e:
@@ -1361,14 +1603,16 @@ async def generate_business_rules_async(
 
 @router.post("/business-rules/accept-suggestions")
 async def accept_business_rules_suggestions(
-    request: Request, session_mgr: SessionManager = Depends(get_session_manager)
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
 ):
     """Validate and persist the rules the user selected from the suggestions.
 
-    Body: ``{ swrl_rules: [...], decision_tables: [...], sparql_rules: [...],
-    aggregate_rules: [...] }``. Each rule is validated with its engine
-    validator; valid rules are appended to the session and saved. Invalid
-    rules are reported back (with reasons) and skipped.
+    Body: ``{ if_then_rules: [...], sparql_rules: [...] }``. Each rule is
+    validated with its engine validator; valid rules are appended to the
+    session and saved. Invalid rules are reported back (with reasons) and
+    skipped.
     """
     with map_route_errors("Accepting business rule suggestions failed", logger):
         data = await request.json()
@@ -1378,15 +1622,17 @@ async def accept_business_rules_suggestions(
         rejected: list = []
         duplicates: list = []
         dirty = False
-        class_names, property_names = _ontology_name_sets(domain)
+        class_names, property_names = _ontology_name_sets(domain, settings)
+        virtual_classes = _virtual_class_names(domain)
+        relationships = _relationship_names(domain)
 
         for key in _RULE_VALIDATORS_KEYS:
             candidates = data.get(key, [])
             if not isinstance(candidates, list) or not candidates:
                 continue
 
-            if key == "swrl_rules":
-                existing = domain.swrl_rules
+            if key == "if_then_rules":
+                existing = domain.if_then_rules
             else:
                 existing = list((domain.ontology or {}).get(key, []))
 
@@ -1398,7 +1644,7 @@ async def accept_business_rules_suggestions(
                 if not isinstance(rule, dict):
                     continue
                 errors = _validate_business_rule(
-                    key, rule, class_names, property_names
+                    key, rule, class_names, property_names, virtual_classes, relationships
                 )
                 if errors:
                     rejected.append(
@@ -1423,8 +1669,8 @@ async def accept_business_rules_suggestions(
             if count:
                 dirty = True
                 added[key] = count
-                if key == "swrl_rules":
-                    domain.swrl_rules = existing
+                if key == "if_then_rules":
+                    domain.if_then_rules = existing
                 else:
                     domain._data["ontology"][key] = existing
 
@@ -1438,10 +1684,8 @@ async def accept_business_rules_suggestions(
             "rejected": rejected,
             "duplicates": duplicates,
             "duplicates_total": len(duplicates),
-            "swrl_rules": domain.swrl_rules,
-            "decision_tables": (domain.ontology or {}).get("decision_tables", []),
+            "if_then_rules": domain.if_then_rules,
             "sparql_rules": (domain.ontology or {}).get("sparql_rules", []),
-            "aggregate_rules": (domain.ontology or {}).get("aggregate_rules", []),
         }
 
 
@@ -1705,13 +1949,24 @@ async def get_dashboard_parameters(
 # ===========================================
 
 
+def _other_domain_details(domain, details):
+    """Registry domain details without the current context."""
+    current_name = (domain.info.get("name") or "").strip().lower()
+    current_folder = (domain.domain_folder or "").strip().lower()
+    return [
+        p
+        for p in details
+        if p["name"].strip().lower() not in (current_name, current_folder)
+    ]
+
+
 @router.get("/bridges/domains")
 async def list_bridge_domains(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
     """List registry domains available as bridge targets (excludes the current domain)."""
-    with map_route_errors("Listing bridge domains failed", logger):
+    with map_route_errors("Listing bridge contexts failed", logger):
         from back.objects.registry import RegistryService
         from back.core.helpers import run_blocking
 
@@ -1719,17 +1974,31 @@ async def list_bridge_domains(
         svc = RegistryService.from_context(domain, settings)
         ok, details, msg = await run_blocking(svc.list_domain_details_cached)
         if not ok:
-            raise InfrastructureError("Listing registry domains failed", detail=msg)
+            raise InfrastructureError("Listing registry contexts failed", detail=msg)
 
-        current_name = (domain.info.get("name") or "").strip().lower()
-        current_folder = (domain.domain_folder or "").strip().lower()
-
-        domains = [
-            p
-            for p in details
-            if p["name"].strip().lower() not in (current_name, current_folder)
-        ]
+        domains = _other_domain_details(domain, details)
         return {"success": True, "domains": domains, "projects": domains}
+
+
+@router.get("/bridges/inherited")
+async def list_inherited_bridges(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """``{class_name: bridges}`` the reference classes inherit from their source context."""
+    with map_route_errors("Listing inherited bridges failed", logger):
+        from back.objects.digitaltwin import NodeBridgeRegistry
+        from back.core.helpers import run_blocking
+
+        domain = get_domain(session_mgr)
+        inherited = await run_blocking(
+            NodeBridgeRegistry.for_classes,
+            domain.get_classes() or [],
+            domain.domain_folder or "",
+            session_mgr=session_mgr,
+            settings=settings,
+        )
+        return {"success": True, "classes": inherited}
 
 
 @router.get("/bridges/domains/{domain_name}/classes")
@@ -1739,7 +2008,7 @@ async def list_bridge_domain_classes(
     settings: Settings = Depends(get_settings),
 ):
     """Load a target domain's ontology classes for bridge selection."""
-    with map_route_errors("Loading bridge domain classes failed", logger):
+    with map_route_errors("Loading bridge context classes failed", logger):
         from back.objects.registry import RegistryService
         from back.core.helpers import run_blocking
 
@@ -1751,7 +2020,7 @@ async def list_bridge_domain_classes(
         )
         if not ok:
             raise InfrastructureError(
-                "Loading bridge domain ontology failed", detail=msg
+                "Loading bridge context ontology failed", detail=msg
             )
 
         ontology = svc._extract_latest_ontology(data)
@@ -1782,38 +2051,145 @@ async def list_bridge_domain_classes(
 # ===========================================
 
 
-async def _load_source_ontology(domain, settings, domain_name: str):
-    """Latest-version ontology of *domain_name*; refuses the current domain."""
-    from back.objects.registry import RegistryService
-    from back.core.helpers import run_blocking
-
+def _refuse_current_domain(domain, domain_name: str) -> None:
     current = {
         (domain.info.get("name") or "").strip().lower(),
         (domain.domain_folder or "").strip().lower(),
     }
     if domain_name.strip().lower() in current:
-        raise ValidationError("Cannot import entities from the current domain")
+        raise ValidationError("Cannot import entities from the current context")
+
+
+async def _load_source_ontology(domain, settings, domain_name: str, version: str):
+    """Ontology of *domain_name* at exactly *version*; refuses the current domain.
+
+    The version is the one the user picked (and that imported entities keep):
+    it is never replaced by another one.
+    """
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+    from back.core.helpers import run_blocking
+
+    _refuse_current_domain(domain, domain_name)
+    if not version:
+        raise ValidationError(f'A version of context "{domain_name}" is required')
     svc = RegistryService.from_context(domain, settings)
-    ok, data, version, msg = await run_blocking(svc.load_latest_domain_data, domain_name)
+    ok, source, msg = await run_blocking(load_pinned_ontology, svc, domain_name, version)
     if not ok:
-        raise InfrastructureError("Loading source domain ontology failed", detail=msg)
-    return svc._extract_latest_ontology(data), version
+        raise InfrastructureError("Loading source context ontology failed", detail=msg)
+    return source, version
+
+
+@router.get("/entity-import/domains/{domain_name}/versions")
+async def entity_import_versions(
+    domain_name: str,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Versions of another domain an entity can be imported from, newest first."""
+    with map_route_errors("Listing context versions failed", logger):
+        from back.objects.registry import RegistryService
+        from back.core.helpers import run_blocking
+
+        domain = get_domain(session_mgr)
+        _refuse_current_domain(domain, domain_name)
+        svc = RegistryService.from_context(domain, settings)
+        versions = await run_blocking(svc.list_versions_sorted, domain_name)
+        return {"success": True, "domain": domain_name, "versions": versions}
 
 
 @router.get("/entity-import/domains/{domain_name}/catalog")
 async def entity_import_catalog(
     domain_name: str,
+    version: str = "",
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Entities and relationships of another domain, flagged against the current one."""
+    """Entities and relationships of another domain at *version*, flagged against the current one."""
     with map_route_errors("Loading entity import catalog failed", logger):
         from back.objects.ontology import EntityImport
 
         domain = get_domain(session_mgr)
-        source, version = await _load_source_ontology(domain, settings, domain_name)
-        catalog = EntityImport.build_catalog(source, domain.ontology)
+        source, version = await _load_source_ontology(
+            domain, settings, domain_name, (version or "").strip()
+        )
+        catalog = EntityImport.build_catalog(source, domain.ontology, domain.assignment)
         return {"success": True, "domain": domain_name, "version": version, **catalog}
+
+
+async def _find_entity_matches_async(domain, settings, name: str):
+    """Find entities matching *name* (case-insensitive) across every version of every other context."""
+    import asyncio
+    from back.objects.ontology import EntityImport
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+    from back.core.helpers import run_blocking
+
+    if not (name or "").strip():
+        return []
+    svc = RegistryService.from_context(domain, settings)
+    ok, details, msg = await run_blocking(svc.list_domain_details_cached)
+    if not ok:
+        raise InfrastructureError("Listing registry contexts failed", detail=msg)
+
+    async def _load_version(domain_name: str, version: str):
+        try:
+            ok_src, source, src_msg = await run_blocking(
+                load_pinned_ontology, svc, domain_name, version
+            )
+            if not ok_src:
+                logger.warning(
+                    "entity-import matches: skipping context %r v%s: %s",
+                    domain_name, version, src_msg,
+                )
+                return None
+            return (domain_name, version, source)
+        except OntoBricksError as exc:
+            logger.warning(
+                "entity-import matches: skipping context %r v%s: %s",
+                domain_name, version, exc.message,
+            )
+            return None
+
+    async def _load_context(domain_name: str):
+        try:
+            versions = await run_blocking(svc.list_versions_sorted, domain_name)
+            if not versions:
+                return []
+            loaded_versions = await asyncio.gather(
+                *(_load_version(domain_name, v) for v in versions)
+            )
+            return [item for item in loaded_versions if item is not None]
+        except OntoBricksError as exc:
+            logger.warning(
+                "entity-import matches: skipping context %r: %s", domain_name, exc.message
+            )
+            return []
+
+    others = _other_domain_details(domain, details)
+    per_context = await asyncio.gather(*(_load_context(other["name"]) for other in others))
+    sources = [item for ctx_items in per_context for item in ctx_items]
+    return EntityImport.find_matches(name, sources)
+
+
+@router.get("/entity-import/matches")
+async def entity_import_matches(
+    name: str = "",
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Entities called *name* across every version of every other context (Add Entity check).
+
+    Loads all versions of all other contexts concurrently using a single RegistryService
+    (newest version first per context). A version whose ontology cannot be loaded is
+    skipped, so one broken context or version does not hide the matches of the others.
+    """
+    with map_route_errors("Looking up entity in other contexts failed", logger):
+        if not (name or "").strip():
+            return {"success": True, "name": name, "matches": []}
+        domain = get_domain(session_mgr)
+        matches = await _find_entity_matches_async(domain, settings, name)
+        return {"success": True, "name": name, "matches": matches}
 
 
 @router.post("/entity-import")
@@ -1822,22 +2198,121 @@ async def entity_import(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Copy selected entities (and their relationships) from another domain."""
+    """Copy or link selected entities (and their relationships) from another domain version."""
     with map_route_errors("Entity import failed", logger):
         data = await request.json()
         domain_name = (data.get("domain") or "").strip()
+        version = str(data.get("version") or "").strip()
         names = [n for n in data.get("entities") or [] if isinstance(n, str) and n]
-        if not domain_name or not names:
-            raise ValidationError("A source domain and at least one entity are required")
+        links = [n for n in data.get("links") or [] if isinstance(n, str) and n]
+        if not domain_name or not (names or links):
+            raise ValidationError("A source context and at least one entity are required")
         domain = get_domain(session_mgr)
-        source, version = await _load_source_ontology(domain, settings, domain_name)
+        source, version = await _load_source_ontology(domain, settings, domain_name, version)
         return Ontology(domain).import_entities_from_domain(
             source,
             names,
             data.get("renames") or {},
             source_domain=domain_name,
             source_version=version,
+            links=links,
         )
+
+
+@router.get("/entity-import/source-entity")
+async def entity_import_source_entity(
+    name: str,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Read-only view of a virtual entity: its source class, at the version it is pinned to."""
+    with map_route_errors("Loading the source entity failed", logger):
+        from back.objects.ontology import EntityImport
+
+        domain = get_domain(session_mgr)
+        reference = next(
+            (c for c in domain.get_classes() if c.get("name") == name), None
+        )
+        if reference is None:
+            raise NotFoundError(f'Unknown entity "{name}"')
+        if not reference.get("reference"):
+            raise ValidationError(f'"{name}" is not a virtual entity')
+        pin = EntityImport.pin_of(reference)
+        if pin is None:
+            raise ValidationError(f'"{name}" has no source context')
+        source_domain, source_version = pin
+        source, version = await _load_source_ontology(
+            domain, settings, source_domain, source_version
+        )
+        view = EntityImport.source_view(source, reference)
+        return {"success": True, "domain": source_domain, "version": version, **view}
+
+
+@router.post("/entity-import/unlink")
+async def entity_import_unlink(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Turn a class linked to another context back into a local class."""
+    with map_route_errors("Unlinking entity failed", logger):
+        data = await request.json()
+        name = (data.get("entity") or "").strip()
+        if not name:
+            raise ValidationError("An entity name is required")
+        domain = get_domain(session_mgr)
+        return Ontology(domain).unlink_entity_reference(name)
+
+
+@router.post("/entity-import/repin")
+async def entity_import_repin(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Retarget a virtual entity to another version of its source context."""
+    with map_route_errors("Changing virtual entity version failed", logger):
+        from back.objects.ontology import EntityImport
+
+        data = await request.json()
+        name = (data.get("entity") or "").strip()
+        target_version = str(data.get("version") or "").strip()
+        if not name:
+            raise ValidationError("An entity name is required")
+        if not target_version:
+            raise ValidationError("A target version is required")
+        domain = get_domain(session_mgr)
+        reference = next(
+            (c for c in domain.get_classes() if c.get("name") == name), None
+        )
+        if reference is None:
+            raise NotFoundError(f'Unknown entity "{name}"')
+        if not reference.get("reference"):
+            raise ValidationError(f'"{name}" is not a virtual entity')
+        source_domain = ((reference.get("importedFrom") or {}).get("domain") or "").strip()
+        if not source_domain:
+            raise ValidationError(f'"{name}" has no source context')
+        source, version = await _load_source_ontology(
+            domain, settings, source_domain, target_version
+        )
+        return EntityImport(domain).repin_reference(name, source, version)
+
+
+@router.post("/align-iris")
+async def align_iris(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Re-home the context's own class/relationship IRIs under its Base URI.
+
+    Body ``{"dry_run": true}`` only reports what would move.
+    """
+    with map_route_errors("Aligning IRIs failed", logger):
+        try:
+            data = await request.json()
+        except ValueError:
+            data = {}
+        domain = get_domain(session_mgr)
+        return Ontology(domain).align_iris(dry_run=bool((data or {}).get("dry_run")))
 
 
 # ===========================================
@@ -1956,8 +2431,7 @@ async def generate_ontology_async():
     """Removed: legacy one-shot ontology generation.
 
     This route used to drive ``agent_owl_generator``'s deprecated
-    ``run_agent`` bridge in one unattended call, including a post-generation
-    pitfall-rewrite loop. Per the three-stage Generate design
+    ``run_agent`` bridge in one unattended call. Per the three-stage Generate design
     (``docs/superpowers/specs/2026-09-20-three-stage-ontology-generate-design.md``),
     there is no one-shot Generate path anymore — this route always returns
     ``410 Gone`` and never runs generation. Use the staged workflow instead:
@@ -2008,6 +2482,7 @@ async def start_generate_detection(
     guidelines = data.get("guidelines", "")
     options = data.get("options", {})
     documents = data.get("documents", [])
+    pages = data.get("pages", [])
     tables = data.get("tables", [])
 
     tables_count = len(metadata.get("tables", []))
@@ -2050,6 +2525,7 @@ async def start_generate_detection(
                 options=options,
                 selected_tables=tables,
                 selected_docs=documents,
+                selected_pages=pages,
                 warehouse_id=warehouse_id,
                 on_step=on_step,
             )
@@ -2365,6 +2841,67 @@ async def auto_assign_icons(
 # ===========================================
 
 
+def _assistant_entity_bridges(domain, settings, loop):
+    """Sync callables the assistant tools use to reach Add Entity's lookup and import.
+
+    The agent runs in a worker thread, so the async lookup is scheduled on *loop*.
+    """
+    def _find_matches_sync(entity_name: str):
+        return asyncio.run_coroutine_threadsafe(
+            _find_entity_matches_async(domain, settings, entity_name), loop
+        ).result(timeout=60)
+
+    def _import_entity_sync(action, source_domain, source_version, entity_name, new_name=""):
+        return _assistant_import_entity(
+            domain, settings, action, source_domain, source_version, entity_name, new_name
+        )
+
+    return _find_matches_sync, _import_entity_sync
+
+
+def _assistant_import_entity(
+    domain, settings, action, source_domain, source_version, entity_name, new_name=""
+):
+    """Link or copy *entity_name* from a pinned source version, as Add Entity does."""
+    from back.objects.ontology import EntityImport
+    from back.objects.registry import RegistryService
+    from back.objects.registry.read_version_selection import load_pinned_ontology
+
+    _refuse_current_domain(domain, source_domain)
+    if not source_version:
+        raise ValidationError(f'A version of context "{source_domain}" is required')
+    svc = RegistryService.from_context(domain, settings)
+    ok, source, msg = load_pinned_ontology(svc, source_domain, source_version)
+    if not ok:
+        raise InfrastructureError("Loading source context ontology failed", detail=msg)
+    names = [entity_name] if action == "copy" else []
+    links = [entity_name] if action == "link" else []
+    renames = {entity_name: new_name} if (action == "copy" and new_name) else {}
+    res = EntityImport(domain).import_entities(
+        source,
+        names,
+        renames,
+        source_domain=source_domain,
+        source_version=source_version,
+        links=links,
+    )
+    return {
+        **res,
+        "classes": list(domain.get_classes()),
+        "properties": list(domain.get_properties()),
+    }
+
+
+def _serialize_assistant_steps(agent_result) -> list:
+    """Return user-visible tool steps (excluding ``propose_options``, rendered as buttons)."""
+    return [
+        {"tool": s.tool_name, "args": s.content}
+        for s in (getattr(agent_result, "steps", None) or [])
+        if getattr(s, "step_type", "") == "tool_call"
+        and getattr(s, "tool_name", "") != "propose_options"
+    ]
+
+
 @router.post("/assistant/chat")
 async def ontology_assistant_chat(
     request: Request,
@@ -2392,17 +2929,42 @@ async def ontology_assistant_chat(
     from agents.agent_ontology_assistant import run_agent as run_assistant
 
     data = await request.json()
-    user_message = data.get("message", "").strip()
-    history = data.get("history", [])
-
-    if not user_message:
-        raise ValidationError("No message provided")
-
+    user_message = _assistant_message(data)
     domain = get_domain(session_mgr)
-    host, token, llm_endpoint, llm_endpoint_kind = require_domain_llm(
-        domain, settings
+    llm = require_domain_llm(domain, settings)
+    turn = _assistant_turn(domain, llm, user_message, data.get("history", []))
+    match_finder, entity_importer = _assistant_entity_bridges(
+        domain, settings, asyncio.get_running_loop()
     )
 
+    with map_route_errors("Ontology assistant request failed", logger):
+        agent_result = await asyncio.to_thread(
+            run_assistant,
+            **turn,
+            entity_match_finder=match_finder,
+            entity_importer=entity_importer,
+        )
+
+    if not agent_result.success:
+        raise InfrastructureError(
+            "Ontology assistant failed",
+            detail=agent_result.error or None,
+        )
+
+    return _assistant_turn_payload(domain, agent_result)
+
+
+def _assistant_message(data: dict) -> str:
+    """Return the trimmed user message of a chat request, or refuse an empty one."""
+    user_message = str(data.get("message") or "").strip()
+    if not user_message:
+        raise ValidationError("No message provided")
+    return user_message
+
+
+def _assistant_turn(domain, llm: tuple, user_message: str, history: list) -> dict:
+    """Build the keyword arguments of one assistant turn from the domain and its LLM target."""
+    host, token, llm_endpoint, llm_endpoint_kind = llm
     classes = list(domain.get_classes())
     properties = list(domain.get_properties())
     base_uri = domain.ontology.get("base_uri") or DEFAULT_BASE_URI
@@ -2413,31 +2975,27 @@ async def ontology_assistant_chat(
         len(classes),
         len(properties),
     )
+    return {
+        "host": host,
+        "token": token,
+        "endpoint_name": llm_endpoint,
+        "endpoint_kind": llm_endpoint_kind,
+        "classes": classes,
+        "properties": properties,
+        "base_uri": base_uri,
+        "user_message": user_message,
+        "conversation_history": history,
+    }
 
-    with map_route_errors("Ontology assistant request failed", logger):
-        agent_result = await asyncio.to_thread(
-            run_assistant,
-            host=host,
-            token=token,
-            endpoint_name=llm_endpoint,
-            endpoint_kind=llm_endpoint_kind,
-            classes=classes,
-            properties=properties,
-            base_uri=base_uri,
-            user_message=user_message,
-            conversation_history=history,
-        )
 
-    if not agent_result.success:
-        raise InfrastructureError(
-            "Ontology assistant failed",
-            detail=agent_result.error or None,
-        )
-
+def _assistant_turn_payload(domain, agent_result) -> dict:
+    """Build the client payload of a finished turn and persist any ontology change."""
     response = {
         "success": True,
         "reply": agent_result.reply,
         "ontology_changed": agent_result.ontology_changed,
+        "options": agent_result.options,
+        "steps": _serialize_assistant_steps(agent_result),
     }
 
     if agent_result.ontology_changed:
@@ -2454,6 +3012,213 @@ async def ontology_assistant_chat(
         )
 
     return response
+
+
+# Seconds of silence before the stream sends an SSE comment to keep the
+# connection (and any proxy in front of the app) alive during a long model call.
+_ASSISTANT_KEEPALIVE_S = 15
+
+
+@router.post("/assistant/chat/stream")
+async def ontology_assistant_chat_stream(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Stream one ontology assistant turn as Server-Sent Events.
+
+    Same request body and final payload as ``POST /ontology/assistant/chat``,
+    plus one ``step`` event per agent step as it happens (model call started,
+    model call finished with its duration, tool call, tool result)::
+
+        data: {"type": "step", "step_type": "model_request", "content": "{...}"}
+        data: {"type": "step", "step_type": "model_response", "content": "{...}", "duration_ms": 8400}
+        data: {"type": "step", "step_type": "tool_call", "tool_name": "...", "content": "{...}"}
+        data: {"type": "step", "step_type": "tool_result", "tool_name": "...", "content": "...", "duration_ms": 3}
+        data: {"type": "done", "success": true, "reply": "...", "options": {...}, ...}
+        data: {"type": "error", "message": "..."}
+    """
+    from fastapi.responses import StreamingResponse
+
+    data = await request.json()
+    user_message = _assistant_message(data)
+    domain = get_domain(session_mgr)
+    llm = require_domain_llm(domain, settings)
+    turn = _assistant_turn(domain, llm, user_message, data.get("history", []))
+    match_finder, entity_importer = _assistant_entity_bridges(
+        domain, settings, asyncio.get_running_loop()
+    )
+    return StreamingResponse(
+        _assistant_sse(domain, turn, match_finder, entity_importer),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+def _sse_frame(payload: dict) -> str:
+    return "data: " + json.dumps(payload, default=str) + "\n\n"
+
+
+def _assistant_step_payload(step) -> dict:
+    return {
+        "type": "step",
+        "step_type": step.step_type,
+        "tool_name": step.tool_name,
+        "content": step.content,
+        "duration_ms": step.duration_ms,
+    }
+
+
+async def _assistant_final_frame(domain, kind: str, payload) -> str:
+    """Final SSE frame of a turn: ``done`` with the blocking payload, or ``error``."""
+    if kind == "error":
+        return _sse_frame({"type": "error", "message": payload})
+    if not payload.success:
+        return _sse_frame({
+            "type": "error",
+            "message": payload.error or "Ontology assistant failed",
+        })
+    try:
+        response = await asyncio.to_thread(_assistant_turn_payload, domain, payload)
+    except Exception as exc:
+        logger.exception("OntologyAssistant stream: finalization failed")
+        return _sse_frame({"type": "error", "message": str(exc)})
+    return _sse_frame({"type": "done", **response})
+
+
+async def _assistant_sse(domain, turn: dict, match_finder, entity_importer):
+    """Run one assistant turn in a worker thread and yield its events as SSE frames."""
+    from agents.agent_ontology_assistant import run_agent as run_assistant
+    from agents.engine_base import AgentStep
+
+    loop = asyncio.get_running_loop()
+    event_queue: asyncio.Queue = asyncio.Queue()
+
+    def _on_event(step: AgentStep) -> None:
+        """Forward an AgentStep from the agent worker thread to the event loop."""
+        asyncio.run_coroutine_threadsafe(event_queue.put(step), loop).result(timeout=10)
+
+    async def _run() -> None:
+        try:
+            with map_route_errors("Ontology assistant stream failed", logger):
+                result = await asyncio.to_thread(
+                    run_assistant,
+                    **turn,
+                    entity_match_finder=match_finder,
+                    entity_importer=entity_importer,
+                    on_event=_on_event,
+                )
+            await event_queue.put(("done", result))
+        except Exception as exc:
+            await event_queue.put(("error", str(exc)))
+
+    agent_task = asyncio.create_task(_run())
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(event_queue.get(), timeout=_ASSISTANT_KEEPALIVE_S)
+            except asyncio.TimeoutError:
+                yield ": keep-alive\n\n"
+                continue
+            if isinstance(item, AgentStep):
+                yield _sse_frame(_assistant_step_payload(item))
+                continue
+            yield await _assistant_final_frame(domain, *item)
+            break
+    finally:
+        if not agent_task.done():
+            agent_task.cancel()
+
+
+# ===========================================
+# Complex Rule Builder — conversational SPARQL assistant
+# ===========================================
+
+
+@router.post("/business-rules/complex-assistant/chat")
+async def complex_rule_assistant_chat(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Process a single turn of the Complex rule builder (CONSTRUCT or removal).
+
+    Expects a JSON body::
+
+        {
+            "message": "Flag high-balance customers as VIP",
+            "history": [{"role": "user"|"assistant", "content": "..."}, ...],
+            "current_draft": {"name": "...", "description": "...", "query": "..."}
+        }
+
+    and responds with::
+
+        {
+            "success": true,
+            "reply": "...markdown...",
+            "draft": {"name", "description", "query"} | null,
+            "ready": true|false,
+            "options": {"question", "options": [...], "multi"} | null,
+            "usage": {...}
+        }
+    """
+    from agents.agent_complex_rule_builder import run_agent as run_rule_builder
+
+    data = await request.json()
+    user_message = (data.get("message") or "").strip()
+    history = data.get("history") or []
+    current_draft = data.get("current_draft") or None
+
+    if not user_message:
+        raise ValidationError("No message provided")
+
+    domain = get_domain(session_mgr)
+    host, token, llm_endpoint, llm_endpoint_kind = require_domain_llm(domain, settings)
+
+    classes = list(domain.get_classes())
+    properties = list(domain.get_properties())
+    base_uri = domain.ontology.get("base_uri") or DEFAULT_BASE_URI
+
+    logger.info(
+        "ComplexRuleBuilder: user_message=%s, classes=%d, properties=%d",
+        user_message[:80],
+        len(classes),
+        len(properties),
+    )
+
+    with map_route_errors("Complex rule builder request failed", logger):
+        agent_result = await asyncio.to_thread(
+            run_rule_builder,
+            host=host,
+            token=token,
+            endpoint_name=llm_endpoint,
+            endpoint_kind=llm_endpoint_kind,
+            classes=classes,
+            properties=properties,
+            base_uri=base_uri,
+            user_message=user_message,
+            current_draft=current_draft,
+            conversation_history=history,
+        )
+
+    if not agent_result.success:
+        raise InfrastructureError(
+            "Complex rule builder failed",
+            detail=agent_result.error or None,
+        )
+
+    return {
+        "success": True,
+        "reply": agent_result.reply,
+        "draft": agent_result.draft,
+        "ready": agent_result.ready,
+        "options": agent_result.options,
+        "usage": agent_result.usage,
+    }
 
 
 # ===========================================
@@ -2497,8 +3262,8 @@ async def ontology_assistant_invoke(
     base_uri = domain.ontology.get("base_uri") or DEFAULT_BASE_URI
 
     custom_inputs = data.get("custom_inputs", {})
-    custom_inputs["host"] = host
-    custom_inputs["token"] = token
+    custom_inputs.pop("host", None)
+    custom_inputs.pop("token", None)
     custom_inputs["endpoint_name"] = llm_endpoint
     custom_inputs["endpoint_kind"] = llm_endpoint_kind
     custom_inputs.setdefault("base_uri", base_uri)
@@ -2507,7 +3272,7 @@ async def ontology_assistant_invoke(
     data["custom_inputs"] = custom_inputs
 
     with map_route_errors("Ontology assistant invoke failed", logger):
-        agent = OntologyAssistantResponsesAgent()
+        agent = OntologyAssistantResponsesAgent(host=host, token=token)
         ra_request = RAReq(**data)
         response = agent.predict(ra_request)
 
@@ -2521,134 +3286,3 @@ async def ontology_assistant_invoke(
 
         return response.model_dump()
 
-
-# ===========================================
-# Ontology Pitfalls Analysis (D2KLab)
-# ===========================================
-
-
-@router.get("/pitfalls/taxonomy")
-async def get_pitfalls_taxonomy():
-    """Return the 19-pitfall taxonomy (P1.1–P4.7). No session required."""
-    from back.core.external.pitfalls import PitfallsService
-
-    svc = PitfallsService()
-    taxonomy = svc.get_taxonomy()
-    if not taxonomy:
-        raise InfrastructureError(
-            "Pitfall detection unavailable",
-            detail="Pitfall detection dependencies not installed. Run: pip install .[pitfalls]",
-        )
-    return {
-        "success": True,
-        "taxonomy": taxonomy,
-        "available_patterns": svc.get_available_patterns(),
-    }
-
-
-@router.post("/pitfalls/analyze")
-async def analyze_pitfalls(
-    request: Request,
-    session_mgr: SessionManager = Depends(get_session_manager),
-):
-    """Start async pitfall analysis against the current ontology.
-
-    Accepts ``{patterns: ["P1.1", "P2.3"]}`` or ``{patterns: ["all"]}``.
-    Returns ``{task_id}`` immediately; poll ``GET /tasks/{task_id}`` for progress
-    and ``GET /ontology/pitfalls/results/{task_id}`` for the full results.
-    """
-    import threading
-
-    from back.core.external.pitfalls import PitfallsService
-    from back.core.w3c.owl import OntologyGenerator
-
-    data = await request.json()
-    patterns = data.get("patterns", ["all"])
-    model_name = data.get("model_name", "all-MiniLM-L6-v2")
-
-    domain = get_domain(session_mgr)
-
-    pattern_label = ", ".join(patterns) if len(patterns) <= 5 else f"{len(patterns)} patterns"
-    tm = get_task_manager()
-    task = tm.create_task(
-        name=f"Pitfalls Analysis ({pattern_label})",
-        task_type="pitfalls_analysis",
-        steps=[
-            {"name": "export", "description": "Exporting ontology to OWL/TTL"},
-            {"name": "analyze", "description": "Running pitfall checks"},
-            {"name": "finalize", "description": "Finalizing results"},
-        ],
-    )
-
-    def run_analysis():
-        try:
-            tm.start_task(task.id, "Exporting ontology…")
-
-            gen = OntologyGenerator(
-                base_uri=domain.ontology.get("base_uri", "http://ontobricks.io/"),
-                ontology_name=domain.ontology.get("name", "Ontology"),
-                classes=domain.get_classes(),
-                properties=domain.get_properties(),
-            )
-            gen.generate()
-            graph = gen.graph
-
-            tm.advance_step(task.id, "Running pitfall checks…")
-
-            svc = PitfallsService()
-            result = svc.run_analysis(graph, patterns=patterns, model_name=model_name)
-
-            tm.advance_step(task.id, "Finalizing…")
-
-            total_issues = sum(
-                r.get("count", 0)
-                for r in result["results"].values()
-                if isinstance(r.get("count"), int)
-            )
-
-            # Persist precision score to session so the domain home panel can display it.
-            precision_score = result.get("precision_score")
-            if precision_score is not None:
-                domain.precision_score = precision_score
-                domain.save()
-
-            tm.complete_task(
-                task.id,
-                result=result,
-                message=f"Analysis complete — {total_issues} warning{'' if total_issues == 1 else 's'} found across {len(result['selected_pitfalls'])} pitfalls",
-            )
-
-        except ImportError as exc:
-            logger.error("Pitfalls: optional deps missing: %s", exc)
-            tm.fail_task(task.id, f"Optional dependencies not installed: {exc}")
-        except Exception as exc:
-            logger.exception("Pitfalls analysis failed: %s", exc)
-            tm.fail_task(task.id, f"Analysis failed: {exc}")
-
-    thread = threading.Thread(target=run_analysis, daemon=True)
-    thread.start()
-
-    return {"success": True, "task_id": task.id, "message": "Pitfalls analysis started"}
-
-
-@router.get("/pitfalls/results/{task_id}")
-async def get_pitfalls_results(task_id: str):
-    """Return status and results for a pitfalls analysis task.
-
-    While running: ``{status: "running", progress: N}``.
-    When done: ``{status: "completed", result: {...}}``.
-    On failure: ``{status: "failed", error: "..."}``.
-    """
-    tm = get_task_manager()
-    task = tm.get_task(task_id)
-    if not task:
-        raise NotFoundError(f"Task {task_id!r} not found")
-
-    return {
-        "task_id": task_id,
-        "status": task.status.value,
-        "progress": task.progress,
-        "message": task.message,
-        "error": task.error,
-        "result": task.result,
-    }

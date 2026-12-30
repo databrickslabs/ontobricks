@@ -1,4 +1,4 @@
-"""Tests for the typed property-graph write path (Neo4jWriteOps).
+"""Tests for the typed property-graph write path (WriteOps).
 
 The neo4j driver is mocked — we assert on the Cypher emitted through the
 connection. Verifies that inserts MERGE nodes on uri, set labels/properties,
@@ -29,12 +29,12 @@ RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 
 
 def _writeops():
-    """Neo4jWriteOps wired to a mocked connection that records every call."""
-    from back.core.graphdb.neo4j.Neo4jWriteOps import Neo4jWriteOps
+    """WriteOps wired to a mocked connection that records every call."""
+    from back.core.graphdb.neo4j.WriteOps import WriteOps
 
     conn = MagicMock()
     conn.run = MagicMock(return_value=[])
-    w = Neo4jWriteOps(conn)
+    w = WriteOps(conn)
     return w, conn
 
 
@@ -66,7 +66,7 @@ class TestCreateDrop:
         cy = " ".join(_all_cypher(conn))
         assert "DROP CONSTRAINT" in cy
         assert "MATCH (n:`InsurBricks_V1`) DETACH DELETE n" in cy
-        # schema map drop also fires (via Neo4jSchemaMap)
+        # schema map drop also fires (via SchemaMap)
         assert "__GraphSchema" in cy
 
 
@@ -181,3 +181,39 @@ class TestCohortDelete:
         w.delete_cohort_triples("G", f"{NS}cohort/", f"{NS}inCohort")
         cy = " ".join(_all_cypher(conn))
         assert "n.uri STARTS WITH $prefix" in cy and "DETACH DELETE n" in cy
+
+
+class TestDerivedStamp:
+    """Serve pipeline: ``derived`` stamps ``_derived`` on relationships only."""
+
+    def _ops(self):
+        return _writeops()
+
+    _TRIPLES = [
+        {
+            "subject": "http://ex/a",
+            "predicate": "http://ex/knows",
+            "object": "http://ex/b",
+        }
+    ]
+
+    def test_derived_true_stamps_the_relationship(self):
+        ops, conn = self._ops()
+        ops.insert_triples("G_V1", self._TRIPLES, derived=True)
+        edge_calls = [c for c in conn.run.call_args_list if "MERGE (s)-[" in c.args[0]]
+        assert len(edge_calls) == 1
+        assert "-[rel:`knows`]->(o) SET rel._derived = $derived" in edge_calls[0].args[0]
+        assert edge_calls[0].kwargs["derived"] is True
+
+    def test_derived_false_stamps_asserted(self):
+        ops, conn = self._ops()
+        ops.insert_triples("G_V1", self._TRIPLES, derived=False)
+        edge = next(c for c in conn.run.call_args_list if "MERGE (s)-[" in c.args[0])
+        assert edge.kwargs["derived"] is False
+
+    def test_default_writes_no_provenance(self):
+        ops, conn = self._ops()
+        ops.insert_triples("G_V1", self._TRIPLES)
+        edge = next(c for c in conn.run.call_args_list if "MERGE (s)-[" in c.args[0])
+        assert "_derived" not in edge.args[0]
+        assert "derived" not in edge.kwargs

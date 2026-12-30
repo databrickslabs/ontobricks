@@ -92,8 +92,10 @@ def patched_mcp(monkeypatch):
                 "GET",
                 "/api/v1/domains",
                 json={
+                    "success": True,
                     "domains": [
-                        {"name": "sales", "display_name": "Sales", "active": True},
+                        {"name": "sales", "display_name": "Sales", "active": True,
+                         "published_version": "1"},
                     ]
                 },
             )
@@ -398,9 +400,10 @@ class TestGetEntityContext:
             "GET",
             "/api/v1/domains",
             json={
+                "success": True,
                 "domains": [
-                    {"name": "sales", "active": True},
-                    {"name": "finance", "active": True},
+                    {"name": "sales", "active": True, "published_version": "1"},
+                    {"name": "finance", "active": True, "published_version": "1"},
                 ]
             },
         )

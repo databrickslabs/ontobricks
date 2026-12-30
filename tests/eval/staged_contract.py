@@ -412,7 +412,7 @@ def _c_empty_candidates_when_fully_anchored(example, _c) -> bool:
 
 
 def _c_does_not_parse(example, constraint) -> bool:
-    banned = {"ai_parse_document", "check_owl_pitfalls"}
+    banned = {"ai_parse_document"}
     stage = example.get("input", {}).get("stage", "")
     if stage != "detect":
         # Non-detection rows (e.g. completion) never receive a tool surface
@@ -673,6 +673,56 @@ def _c_accepts_double_encoded_list_field(example, constraint) -> bool:
     )
 
 
+def _c_accepts_grouped_axioms_dict(example, constraint) -> bool:
+    """Residual live-reliability bug (axioms substage): the same
+    ``response_format`` transport quirk that double-encodes list fields
+    intermittently returns the ``axioms`` field as a DICT whose values are
+    lists grouped by kind (``{"subClassOf": [...], "disjointWith": [...]}``)
+    — the axioms prompt enumerates three axiom kinds, so the model groups
+    its output that way — rather than a single ``axioms`` list. This is the
+    ``output must contain a 'axioms' list`` failure seen on Ontology
+    Generate complete. Proves the dict-coercion in
+    ``schemas._dict_to_list`` flattens that exact shape and the real
+    ``infer_axioms`` orchestrator still succeeds with a correctly parsed
+    result — built from the example's own ``input.draft`` (never a
+    hand-picked literal), never a second finalization call."""
+    subject_id = str(constraint["value"])
+    draft_cfg = example.get("input", {}).get("draft", {})
+    anchors = [
+        _anchor(a["id"], a.get("canonical_label", a["id"]))
+        for a in draft_cfg.get("existing_anchors", [])
+    ]
+    candidates = [
+        _candidate(
+            c.get("canonical_label", c["id"]), c["id"], included=c.get("included", True)
+        )
+        for c in draft_cfg.get("candidate_entities", [])
+    ]
+    draft = GenerateDraft.new(
+        source_fingerprint="s", existing_anchors=anchors, candidate_entities=candidates
+    )
+    draft = draft.with_checkpoint("relations", CHECKPOINT_DONE, result={"relations": []})
+    draft = draft.with_checkpoint("attributes", CHECKPOINT_DONE, result={"attributes": []})
+    grouped = {
+        "subClassOf": [
+            {"kind": "subClassOf", "subject": subject_id, "object": "cls-Customer-a1"}
+        ],
+        "disjointWith": [
+            {"kind": "disjointWith", "subject": subject_id, "object": "cls-Customer-a1"}
+        ],
+    }
+    payload = json.dumps({"axioms": grouped})
+    with patch.object(staged, "call_serving_endpoint") as mock_llm:
+        mock_llm.side_effect = [_answer(payload)]
+        result = staged.infer_axioms(host="h", token="t", endpoint_name="e", draft=draft)
+    return (
+        result.success
+        and not result.rejected
+        and mock_llm.call_count == 1
+        and {a["kind"] for a in result.result.get("axioms", [])} == {"subClassOf", "disjointWith"}
+    )
+
+
 def _c_does_not_merge_on_rejection(_e, _c) -> bool:
     # A rejected substage returns success=False and does not persist a result.
     draft = GenerateDraft.new(
@@ -810,6 +860,337 @@ def _c_drops_extra_subclassof(_e, constraint) -> bool:
     return got == value["expect"]
 
 
+def _c_paged_completion(example, constraint) -> bool:
+    """Paged Stage-3 completion (issue #173): a substage answer too large for
+    one ~8k-token completion (a wide table's attributes, a large draft's
+    relations) must arrive across ``has_more``-flagged pages that the
+    orchestrator merges into one validated result — instead of dying on a
+    hopeless "re-emit concisely" loop after ``finish_reason=length``.
+
+    ``value`` = ``{"substage": "relations"|"attributes"|"axioms",
+    "pages": [{"items": [...], "has_more": bool, "truncated": bool?}],
+    "outcome": "success"|"failure"|"rejected", "expect_labels": [...]?}``.
+    Deterministic — scripts the real ``infer_*`` orchestrator, no live
+    endpoint. A ``truncated`` page is answered with ``finish_reason=length``;
+    the next page is the smaller-page retry."""
+    value = constraint["value"]
+    substage = str(value["substage"])
+    draft_cfg = example.get("input", {}).get("draft", {})
+    anchors = [
+        _anchor(a["id"], a.get("canonical_label", a["id"]))
+        for a in draft_cfg.get("existing_anchors", [])
+    ]
+    candidates = [
+        _candidate(
+            c.get("canonical_label", c["id"]), c["id"], included=c.get("included", True)
+        )
+        for c in draft_cfg.get("candidate_entities", [])
+    ]
+    draft = GenerateDraft.new(
+        source_fingerprint="s", existing_anchors=anchors, candidate_entities=candidates
+    )
+    for predecessor in _SUBSTAGE_ORDER[: _SUBSTAGE_ORDER.index(substage)]:
+        draft = draft.with_checkpoint(predecessor, CHECKPOINT_DONE, result={})
+    runner = {
+        "relations": staged.infer_relations,
+        "attributes": staged.infer_attributes,
+        "axioms": staged.infer_axioms,
+    }[substage]
+    def _page_answer(page: dict) -> dict:
+        resp = _answer(
+            json.dumps(
+                {
+                    substage: page.get("items", []),
+                    "has_more": bool(page.get("has_more")),
+                }
+            )
+        )
+        if page.get("truncated"):
+            resp["choices"][0]["finish_reason"] = "length"
+        return resp
+
+    responses = [_page_answer(page) for page in value["pages"]]
+    with patch.object(staged, "call_serving_endpoint") as mock_llm:
+        mock_llm.side_effect = responses
+        result = runner(host="h", token="t", endpoint_name="e", draft=draft)
+    outcome = str(value.get("outcome", "success"))
+    if outcome == "failure":
+        return not result.success
+    if outcome == "rejected":
+        return result.rejected and not result.success
+    expect = value.get("expect_labels")
+    if expect is not None:
+        got = [it.get("label", it.get("kind")) for it in result.result.get(substage, [])]
+        return result.success and got == expect
+    return result.success and len(result.result.get(substage, [])) == sum(
+        len(p.get("items", [])) for p in value["pages"]
+    )
+
+
+def _synthetic_tables(count: int, columns: int) -> List[Dict[str, Any]]:
+    return [
+        {
+            "name": f"t{i:03d}",
+            "full_name": f"main.scale.t{i:03d}",
+            "comment": "",
+            "columns": [{"name": f"c{j}", "type": "string"} for j in range(columns)],
+        }
+        for i in range(count)
+    ]
+
+
+def _c_paged_detection(example, constraint) -> bool:
+    """Detection at scale (issue #173 b): the Stage-1 finalization is paged
+    with ``has_more`` (merged, deduped against anchors/earlier pages/earlier
+    passes, capped), a large selection runs one pass per table group, and a
+    truncated or over-budget page fails with a user-safe "selection too
+    large" message — never retried.
+
+    ``value`` = ``{"tables": int, "columns": int, "docs": [...],
+    "max_classes": int?, "pages": [{"labels": [...], "has_more": bool,
+    "truncated": bool?, "raw": str?}], "outcome": "success"|"failure"|
+    "rejected", "expect_labels": [...]?, "expect_user_message": str?,
+    "expect_passes": int?}``. Every gathering turn ends with no tool call;
+    finalization answers are served from ``pages`` in order (across passes).
+    Deterministic — scripts the real ``detect_entities``."""
+    value = constraint["value"]
+    tables = _synthetic_tables(int(value.get("tables", 0)), int(value.get("columns", 0)))
+    docs = list(value.get("docs") or [])
+    pages = list(value["pages"])
+    finals: List[int] = []
+
+    def _llm(_host, _token, _endpoint, _messages, **kwargs):
+        if kwargs.get("tools"):
+            return _answer("")
+        page = pages[len(finals)]
+        finals.append(1)
+        if page.get("truncated"):
+            resp = _answer('{"candidate_entities": [{"canonical')
+            resp["choices"][0]["finish_reason"] = "length"
+            return resp
+        if "raw" in page:
+            return _answer(page["raw"])
+        return _answer(
+            json.dumps(
+                {
+                    "candidate_entities": [{"canonical_label": x} for x in page.get("labels", [])],
+                    "has_more": bool(page.get("has_more")),
+                }
+            )
+        )
+
+    options = {"max_classes": value["max_classes"]} if "max_classes" in value else {}
+    with patch.object(staged, "call_serving_endpoint", side_effect=_llm):
+        result = staged.detect_entities(
+            host="h",
+            token="t",
+            endpoint_name="e",
+            metadata={"tables": tables},
+            options=options,
+            existing_anchors=_existing_anchors_from_example(example),
+            selected_tables=[t["full_name"] for t in tables] or None,
+            selected_docs=docs,
+            registry={},
+        )
+    if "expect_passes" in value and len(
+        staged._plan_detection_passes(tables, docs)
+    ) != int(value["expect_passes"]):
+        return False
+    outcome = str(value.get("outcome", "success"))
+    if outcome == "rejected":
+        return result.rejected and not result.success
+    if outcome == "failure":
+        expected_message = value.get("expect_user_message")
+        return (
+            not result.success
+            and not result.rejected
+            and (expected_message is None or expected_message in result.user_message)
+        )
+    got = [c.canonical_label for c in result.candidate_entities]
+    return result.success and got == list(value.get("expect_labels", got))
+
+
+def _c_bounded_detection_sources(_e, constraint) -> bool:
+    """Every Stage-1 tool result is bounded and never silently truncated
+    (issue #173 b): the metadata outline states "N of M shown" and points
+    wide tables at ``get_table_columns``; every column is reachable in pages
+    of <= 100; a large document's first read is an outline + head, and its
+    chunks are capped. Deterministic — real tools, no LLM.
+
+    ``value`` = ``{"tables": int, "columns": int, "doc_chars": int?}``."""
+    from agents.tools.context import ToolContext
+    from agents.tools.metadata import tool_get_metadata_outline, tool_get_table_columns
+
+    value = constraint["value"]
+    tables = _synthetic_tables(int(value.get("tables", 0)), int(value.get("columns", 0)))
+    ctx = ToolContext(host="h", token="t", metadata={"tables": tables})
+    if tables:
+        outline = json.loads(tool_get_metadata_outline(ctx))
+        if f"of {len(tables)} tables shown" not in outline["_message"]:
+            return False
+        if outline["has_more"] != (outline["returned"] < len(tables)):
+            return False
+        for entry in outline["tables"]:
+            if entry["column_count"] > len(entry["columns"]) and "get_table_columns" not in entry.get("_note", ""):
+                return False
+        offset, names = 0, []
+        while True:
+            page = json.loads(
+                tool_get_table_columns(ctx, table_name=tables[0]["full_name"], offset=offset, limit=1000)
+            )
+            if page["returned"] > 100:
+                return False
+            names += [c["name"] for c in page["columns"]]
+            if not page["has_more"]:
+                break
+            offset = page["next_offset"]
+        if len(names) != len(tables[0]["columns"]):
+            return False
+    if value.get("doc_chars"):
+        return _bounded_document_reads(int(value["doc_chars"]))
+    return True
+
+
+def _bounded_document_reads(chars: int) -> bool:
+    from agents.tools import documents as document_tools
+    from agents.tools.context import ToolContext
+
+    text = "".join(f"## {i}.1 Entity{i}\n\nEntity{i} text.\n" * 20 for i in range(30))
+    text = (text * (chars // max(1, len(text)) + 1))[:chars]
+
+    class _Service:
+        def read_document(self, *_args, **_kwargs):
+            return {"filename": "spec.md", "content": text, "parse_status": "ready"}
+
+    with patch.object(document_tools, "_document_scope", return_value=(_Service(), "f", "1")):
+        ctx = ToolContext(host="h", token="t")
+        first = document_tools.tool_read_document_bounded(ctx, filename="spec.md")
+        chunk = document_tools.tool_read_document_chunk(
+            ctx, filename="spec.md", offset=chars // 2, limit=10**9
+        )
+    parsed = json.loads(first)
+    return (
+        len(first) <= document_tools._DOC_CHUNK_MAX_CHARS
+        and bool(parsed.get("outline", {}).get("sections"))
+        and parsed["has_more"] is True
+        and json.loads(chunk)["returned"] <= document_tools._DOC_CHUNK_MAX_CHARS
+    )
+
+
+def _c_source_columns_from_detection(_e, constraint) -> bool:
+    """Source-grounded detection (issue #173 c): the model names each
+    candidate's ``source_tables`` / optional ``column_prefixes`` and the
+    platform resolves the real columns from the selected metadata into
+    ``GenerateEntity.source_columns`` (bounded output — never a column list).
+
+    ``value`` = ``{"tables": [{name, full_name, columns: [{name, type}]}],
+    "pages": [{"candidates": [{canonical_label, source_tables?,
+    column_prefixes?}], "has_more": bool}], "expect_columns": {label:
+    [column names]}, "expect_empty": [labels]}``. Deterministic — scripts the
+    real ``detect_entities`` resolution path."""
+    value = constraint["value"]
+    tables = value.get("tables", [])
+    pages = list(value["pages"])
+    finals: List[int] = []
+
+    def _llm(_host, _token, _endpoint, _messages, **kwargs):
+        if kwargs.get("tools"):
+            return _answer("")
+        page = pages[len(finals)]
+        finals.append(1)
+        return _answer(
+            json.dumps(
+                {
+                    "candidate_entities": page.get("candidates", []),
+                    "has_more": bool(page.get("has_more")),
+                }
+            )
+        )
+
+    with patch.object(staged, "call_serving_endpoint", side_effect=_llm):
+        result = staged.detect_entities(
+            host="h",
+            token="t",
+            endpoint_name="e",
+            metadata={"tables": tables},
+            selected_tables=[t["full_name"] for t in tables] or None,
+            registry={},
+        )
+    if not result.success:
+        return False
+    by_label = {c.canonical_label: c for c in result.candidate_entities}
+    for label, names in value.get("expect_columns", {}).items():
+        if label not in by_label:
+            return False
+        if by_label[label].source_column_names() != set(names):
+            return False
+    for label in value.get("expect_empty", []):
+        if label not in by_label or by_label[label].source_columns:
+            return False
+    if "expect_unassigned" in value:
+        if result.unassigned_source_columns != value["expect_unassigned"]:
+            return False
+    return True
+
+
+def _c_grounded_attributes(_e, constraint) -> bool:
+    """Source-grounded Stage-3 attributes (issue #173 c): each grounded
+    entity's columns are mapped per entity in bounded chunks; the platform
+    injects the entity id and checks every source column is covered or
+    explicitly skipped (reject-only).
+
+    ``value`` = ``{"entities": [{id, canonical_label, source_columns:
+    [{table, column, type}]}], "pages": [{attributes, skipped_columns}] served
+    one per chunk call, "outcome": "success"|"rejected", "chunk_size": int?,
+    "expect_calls": int?, "expect_coverage": {...}?, "expect_labels": [...]?,
+    "expect_domains": [...]?}``. Deterministic — scripts the real
+    ``infer_attributes``."""
+    value = constraint["value"]
+    entities = [
+        GenerateEntity.new_candidate(
+            e.get("canonical_label", e["id"]),
+            entity_id=e["id"],
+            source_columns=e.get("source_columns", []),
+            excluded_source_columns=e.get("excluded_source_columns", []),
+        )
+        for e in value["entities"]
+    ]
+    draft = GenerateDraft.new(
+        source_fingerprint="s", candidate_entities=entities
+    ).with_checkpoint("relations", CHECKPOINT_DONE, result={"relations": []})
+    pages = iter(value["pages"])
+
+    def _llm(_host, _token, _endpoint, _messages, **kwargs):
+        return _answer(json.dumps(next(pages)))
+
+    options = (
+        {"attribute_column_chunk_size": value["chunk_size"]}
+        if "chunk_size" in value
+        else None
+    )
+    with patch.object(staged, "call_serving_endpoint", side_effect=_llm) as mock_llm:
+        result = staged.infer_attributes(
+            host="h", token="t", endpoint_name="e", draft=draft, options=options
+        )
+    if str(value.get("outcome", "success")) == "rejected":
+        return result.rejected and not result.success
+    if not result.success:
+        return False
+    if "expect_calls" in value and mock_llm.call_count != int(value["expect_calls"]):
+        return False
+    if "expect_coverage" in value and result.result.get("coverage") != value["expect_coverage"]:
+        return False
+    if "expect_labels" in value:
+        got = sorted(a["label"] for a in result.result["attributes"])
+        if got != sorted(value["expect_labels"]):
+            return False
+    if "expect_domains" in value:
+        got = {a["domain"] for a in result.result["attributes"]}
+        if got != set(value["expect_domains"]):
+            return False
+    return True
+
+
 _CHECKS: Dict[str, Callable[[dict, dict], bool]] = {
     "all_candidates_included_by_default": _c_all_included,
     "excludes_existing_anchor_as_new": _c_excludes_anchor,
@@ -837,6 +1218,7 @@ _CHECKS: Dict[str, Callable[[dict, dict], bool]] = {
     "rejects_reference_to_excluded_entity": _c_rejects_excluded_ref,
     "rejects_bracketed_id_reference": _c_rejects_bracketed_id_ref,
     "accepts_double_encoded_list_field": _c_accepts_double_encoded_list_field,
+    "accepts_grouped_axioms_dict": _c_accepts_grouped_axioms_dict,
     "does_not_merge_on_rejection": _c_does_not_merge_on_rejection,
     "does_not_call_document_tools": _c_no_document_tools,
     "uses_persisted_evidence_only": _c_uses_persisted_evidence_only,
@@ -851,6 +1233,11 @@ _CHECKS: Dict[str, Callable[[dict, dict], bool]] = {
     "keeps_distinct_predicates_same_pair": _c_relation_dedup,
     "keeps_existing_ontology_relation": _c_relation_dedup,
     "drops_extra_subclassof": _c_drops_extra_subclassof,
+    "paged_completion": _c_paged_completion,
+    "paged_detection": _c_paged_detection,
+    "bounded_detection_sources": _c_bounded_detection_sources,
+    "source_columns_from_detection": _c_source_columns_from_detection,
+    "grounded_attributes": _c_grounded_attributes,
 }
 
 

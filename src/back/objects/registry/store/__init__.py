@@ -29,6 +29,7 @@ removed in v0.4.0. Operators with on-Volume registry data must run
 
 from __future__ import annotations
 
+from .EvolutionStoreDefaults import EvolutionStoreDefaults
 from .base import (
     BuildRunEntry,
     ChangeEvent,
@@ -43,9 +44,11 @@ from .base import (
     ScheduleHistoryEntry,
     StoreError,
 )
+from .VersionPublishing import VersionPublishing
 from .factory import RegistryFactory
 
 __all__ = [
+    "EvolutionStoreDefaults",
     "BuildRunEntry",
     "ChangeEvent",
     "DocumentRow",
@@ -60,6 +63,7 @@ __all__ = [
     "ReviewEvent",
     "ScheduleHistoryEntry",
     "StoreError",
+    "VersionPublishing",
 ]
 
 

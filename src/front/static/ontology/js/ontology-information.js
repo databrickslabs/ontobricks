@@ -9,11 +9,53 @@
 // Ontology name is readonly (derived from domain name lowercase).
 // No input listener needed — the value is set by loadOntologyFromSession.
 
+// Align IRIs on the Base URI: preview, confirm, apply.
+async function postAlignIris(dryRun) {
+    const response = await fetch('/ontology/align-iris', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        credentials: 'same-origin',
+        body: JSON.stringify({dry_run: dryRun})
+    });
+    const body = await response.json();
+    if (!response.ok || body.success === false) {
+        throw new Error([body.message, body.detail].filter(Boolean).join(': ') || 'Request failed');
+    }
+    return body;
+}
+
+document.getElementById('alignIrisBtn')?.addEventListener('click', async function() {
+    try {
+        const preview = await postAlignIris(true);
+        if (!preview.renamed) {
+            showNotification('All entity and relationship IRIs already use the Base URI.', 'info');
+            return;
+        }
+        const rows = Object.entries(preview.uri_renames)
+            .map(([from, to]) => `<div class="small text-break"><code>${escapeHtml(from)}</code><br>&rarr; <code>${escapeHtml(to)}</code></div>`)
+            .join('<hr class="my-1">');
+        const confirmed = await showConfirmDialog({
+            title: 'Align IRIs on Base URI',
+            messageHtml: `${preview.classes} entities and ${preview.properties} relationships/attributes will move under <code>${escapeHtml(preview.base_uri)}</code>. Mappings and rules are updated; rebuild the graph afterwards.`,
+            detailHtml: rows,
+            confirmText: 'Align',
+            icon: 'link-45deg'
+        });
+        if (!confirmed) return;
+        const result = await postAlignIris(false);
+        if (typeof loadOntologyFromSession === 'function') await loadOntologyFromSession();
+        if (typeof initOntologyMap === 'function') initOntologyMap();
+        showNotification(`${result.renamed} IRIs aligned on ${result.base_uri}. Rebuild the graph to refresh instance IRIs.`, 'success');
+    } catch (error) {
+        showNotification('Aligning IRIs failed: ' + error.message, 'error');
+    }
+});
+
 // Reset ontology
 document.getElementById('resetOntology')?.addEventListener('click', async function() {
     const confirmed = await showConfirmDialog({
         title: 'Reset Ontology',
-        message: 'Are you sure you want to reset the ontology? All entities and relationships will be cleared. <strong>This action cannot be undone.</strong>',
+        messageHtml: 'Are you sure you want to reset the ontology? All entities and relationships will be cleared. <strong>This action cannot be undone.</strong>',
         confirmText: 'Reset',
         confirmClass: 'btn-danger',
         icon: 'exclamation-triangle'
@@ -338,7 +380,7 @@ async function parseAndLoadOwl(content, filename) {
                     credentials: 'same-origin'
                 });
             } catch (e) {
-                console.log('Could not update domain base URI:', e);
+                console.log('Could not update context base URI:', e);
             }
             
             await autoGenerateOwl();
@@ -359,11 +401,28 @@ async function parseAndLoadOwl(content, filename) {
     }
 }
 
+// Filter bar (search + row count) bound to the import-report list `containerId`.
+// `noun` must pluralise with a trailing "s" (ObListFilter count label).
+function importReportFilterBar(containerId, label, noun) {
+    return `
+        <div class="ob-filter-bar" role="search" aria-label="Filter ${label}">
+            <div class="ob-filter-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" class="form-control form-control-sm"
+                       placeholder="Filter ${label}" aria-label="Filter ${label}"
+                       data-ob-filter="#${containerId}" data-ob-count="#${containerId}Count"
+                       data-ob-noun="${noun}">
+            </div>
+            <span class="ob-runs-count" id="${containerId}Count" aria-live="polite"></span>
+        </div>`;
+}
+
 // Show OWL import report modal
 function showOwlImportReport(filename, onto, details) {
     // Remove existing modal if any
     const existingModal = document.getElementById('owlImportReportModal');
     if (existingModal) existingModal.remove();
+    const reportId = 'owlImportReport';
     
     // Count attributes assigned to classes
     let totalAttributesAssigned = 0;
@@ -470,11 +529,12 @@ function showOwlImportReport(filename, onto, details) {
                         
                         <!-- Entities Table -->
                         <h6><i class="bi bi-diagram-3 me-2"></i>Imported Entities</h6>
-                        <div class="table-responsive" style="max-height: 250px; overflow-y: auto;">
-                            <table class="table table-sm table-striped">
-                                <thead class="table-light sticky-top">
+                        ${details.classes.length ? importReportFilterBar(`${reportId}Entities`, 'entities', 'item') : ''}
+                        <div class="table-responsive" id="${reportId}Entities" style="max-height: 250px; overflow-y: auto;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky ob-runs-table--wrap" data-ob-sortable>
+                                <thead>
                                     <tr>
-                                        <th>Name</th>
+                                        <th>ID</th>
                                         <th>Label</th>
                                         <th>Parent</th>
                                         <th>Attributes</th>
@@ -488,12 +548,13 @@ function showOwlImportReport(filename, onto, details) {
                         
                         <!-- Relationships Table -->
                         <h6 class="mt-4"><i class="bi bi-arrow-left-right me-2"></i>Imported Relationships</h6>
-                        <div class="table-responsive" style="max-height: 200px; overflow-y: auto;">
-                            <table class="table table-sm table-striped">
-                                <thead class="table-light sticky-top">
+                        ${details.objectProperties.length ? importReportFilterBar(`${reportId}Relationships`, 'relationships', 'relationship') : ''}
+                        <div class="table-responsive" id="${reportId}Relationships" style="max-height: 200px; overflow-y: auto;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" data-ob-sortable>
+                                <thead>
                                     <tr>
-                                        <th>Name</th>
-                                        <th>Domain (From)</th>
+                                        <th>ID</th>
+                                        <th>Context (From)</th>
                                         <th>Range (To)</th>
                                     </tr>
                                 </thead>
@@ -717,7 +778,7 @@ async function parseAndLoadRdfs(content, filename) {
                     credentials: 'same-origin'
                 });
             } catch (e) {
-                console.log('Could not update domain base URI:', e);
+                console.log('Could not update context base URI:', e);
             }
             
             await autoGenerateOwl();
@@ -743,6 +804,7 @@ function showRdfsImportReport(filename, onto, details) {
     // Remove existing modal if any
     const existingModal = document.getElementById('rdfsImportReportModal');
     if (existingModal) existingModal.remove();
+    const reportId = 'rdfsImportReport';
     
     // Count attributes assigned to classes
     let totalAttributesAssigned = 0;
@@ -849,11 +911,12 @@ function showRdfsImportReport(filename, onto, details) {
                         
                         <!-- Entities Table -->
                         <h6><i class="bi bi-diagram-3 me-2"></i>Imported Entities</h6>
-                        <div class="table-responsive" style="max-height: 250px; overflow-y: auto;">
-                            <table class="table table-sm table-striped">
-                                <thead class="table-light sticky-top">
+                        ${details.classes.length ? importReportFilterBar(`${reportId}Entities`, 'entities', 'item') : ''}
+                        <div class="table-responsive" id="${reportId}Entities" style="max-height: 250px; overflow-y: auto;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky ob-runs-table--wrap" data-ob-sortable>
+                                <thead>
                                     <tr>
-                                        <th>Name</th>
+                                        <th>ID</th>
                                         <th>Label</th>
                                         <th>Parent</th>
                                         <th>Attributes</th>
@@ -867,12 +930,13 @@ function showRdfsImportReport(filename, onto, details) {
                         
                         <!-- Relationships Table -->
                         <h6 class="mt-4"><i class="bi bi-arrow-left-right me-2"></i>Imported Relationships</h6>
-                        <div class="table-responsive" style="max-height: 200px; overflow-y: auto;">
-                            <table class="table table-sm table-striped">
-                                <thead class="table-light sticky-top">
+                        ${details.objectProperties.length ? importReportFilterBar(`${reportId}Relationships`, 'relationships', 'relationship') : ''}
+                        <div class="table-responsive" id="${reportId}Relationships" style="max-height: 200px; overflow-y: auto;">
+                            <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky" data-ob-sortable>
+                                <thead>
                                     <tr>
-                                        <th>Name</th>
-                                        <th>Domain (From)</th>
+                                        <th>ID</th>
+                                        <th>Context (From)</th>
                                         <th>Range (To)</th>
                                     </tr>
                                 </thead>
@@ -949,7 +1013,7 @@ document.getElementById('exportOwlBtn')?.addEventListener('click', function(e) {
 
 // Export to local file
 function exportOwlToLocal() {
-    const owlContent = document.getElementById('owlPreview').value;
+    const owlContent = getOwlTurtleContent();
     if (!owlContent) {
         showNotification('No OWL content to export. Please create an ontology first.', 'warning');
         return;
@@ -973,7 +1037,7 @@ function exportOwlToLocal() {
 
 // Export to Unity Catalog
 function exportOwlToUC() {
-    const owlContent = document.getElementById('owlPreview').value;
+    const owlContent = getOwlTurtleContent();
     if (!owlContent) {
         showNotification('No OWL content to export. Please create an ontology first.', 'warning');
         return;

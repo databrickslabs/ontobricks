@@ -562,3 +562,17 @@ class TestToolGetOntologyExcludedAttributes:
         # B: unaffected
         assert "bar" in entities_by_name["B"]["attributes"]
         assert "foo" in entities_by_name["B"]["attributes"]
+
+
+class TestReferenceClassGaps:
+    """A class linked to another context is mapped there: it is never an unmapped entity."""
+
+    def test_reference_class_not_reported_as_unmapped_entity(self):
+        from back.objects.mapping.Mapping import Mapping
+
+        classes = [
+            {"name": "Client", "uri": "http://t.org/o#Client", "reference": True},
+            {"name": "Order", "uri": "http://t.org/o#Order"},
+        ]
+        unmapped, *_ = Mapping.compute_mapping_gaps(classes, [], [], [])
+        assert [e["name"] for e in unmapped] == ["Order"]

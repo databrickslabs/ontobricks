@@ -37,6 +37,7 @@ from back.core.databricks import (
     has_metadata as check_has_metadata,
     validate_metadata,
 )
+from back.core.databricks.knowledge_pages import normalize_knowledge_pages
 from back.core.helpers import (
     build_auto_base_uri,
     get_databricks_host_and_token,
@@ -44,6 +45,11 @@ from back.core.helpers import (
     resolve_default_base_uri,
     resolve_warehouse_id,
     run_blocking,
+)
+from back.core.graphdb.serve_config import (
+    apply_backend_update,
+    normalize_domain_backend_info,
+    serve_materialization,
 )
 from back.core.logging import get_logger
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
@@ -194,6 +200,60 @@ def merge_table_metadata(
         old_table["columns"] = new_columns
 
 
+def _resolve_uc_load_version(
+    svc: RegistryService, domain_name: str, version: str | None
+) -> str:
+    """Resolve active/latest version when the caller did not pass one."""
+    if version:
+        return version
+    active_ver, _ = svc.find_mcp_version(domain_name)
+    if active_ver:
+        logger.info(
+            "No version specified for '%s'; resolved to active v%s",
+            domain_name,
+            active_ver,
+        )
+        return active_ver
+    latest = svc.get_latest_version(domain_name)
+    if not latest:
+        raise NotFoundError(f'No versions found for context "{domain_name}"')
+    logger.info(
+        "No version specified for '%s'; no active version, falling back to latest v%s",
+        domain_name,
+        latest,
+    )
+    return latest
+
+
+def _commit_uc_load_session(session, svc: RegistryService, domain_name: str, version: str, cfg) -> bool:
+    """Stamp folder/registry meta, clear DT caches, persist once.
+
+    Returns whether *version* is the latest. OWL/R2RML stay lazy
+    (``ensure_generated_content``) because ``save`` strips them.
+    """
+    sorted_versions = svc.list_versions_sorted(domain_name)
+    is_latest = sorted_versions[0] == version if sorted_versions else True
+    session.domain_folder = domain_name
+    session.is_active_version = is_latest
+    reg_settings = session.settings.setdefault("registry", {})
+    if not reg_settings.get("catalog"):
+        reg_settings["catalog"] = cfg.catalog
+    if not reg_settings.get("schema"):
+        reg_settings["schema"] = cfg.schema
+    if not reg_settings.get("volume"):
+        reg_settings["volume"] = cfg.volume
+    clear_version_status_cache()
+    invalidate_registry_cache()
+    # Lazy graph load: hydrate on first DT/Build access.
+    ts_stats = session.triplestore.setdefault("stats", {})
+    ts_stats.pop("status", None)
+    ts_stats.pop("dt_existence", None)
+    session.triplestore.pop("_ts_cache_timestamp", None)
+    session.save()
+    return is_latest
+
+
+
 class Domain:
     """Non-HTTP façade for domain lifecycle, registry sync, metadata, and design state.
 
@@ -229,11 +289,10 @@ class Domain:
         return self._settings
 
     def get_domain_info(self) -> Dict[str, Any]:
-        """Get current project information.
-
-        Returns:
-            dict: Project info with stats
-        """
+        """Get current project information."""
+        from back.objects.digitaltwin.cache.TwinStoreCache import (
+            is_context_prepared,
+        )
         delta = self._s.delta
 
         _version = getattr(self._s, "current_version", "1") or "1"
@@ -267,22 +326,8 @@ class Domain:
             "status": self._s.info.get("status", "DRAFT"),
             "review_quorum": self._s.info.get("review_quorum", 1),
             "mcp_policy": coerce_mcp_policy(self._s.info.get("mcp_policy")),
-            "graph_backend": self._coerce_graph_backend(
-                self._s.info.get("graph_backend")
-            ),
-            "neo4j_connection": str(self._s.info.get("neo4j_connection", "") or "").strip(),
-            "lakehouse_materialization": self._coerce_lakehouse_materialization(
-                self._s.info.get("lakehouse_materialization")
-            ),
-            "graph_cache_enabled": self._coerce_graph_cache_enabled(
-                self._s.info.get("graph_cache_enabled")
-            ),
-            "graph_cache_state": self._coerce_graph_cache_state(
-                self._s.info.get("graph_cache_state"),
-                enabled=self._coerce_graph_cache_enabled(
-                    self._s.info.get("graph_cache_enabled")
-                ),
-            ),
+            **self._graph_settings_info(),
+            "is_prepared": is_context_prepared(self._s),
             "view_table": view_table,
             "graph_name": graph_name,
         }
@@ -304,7 +349,6 @@ class Domain:
                 "table_name": delta.get("table_name", ""),
             },
             "stats": self.get_domain_stats(),
-            "precision_score": self._s.precision_score,
         }
 
     def get_domain_stats(self) -> Dict[str, int]:
@@ -387,7 +431,7 @@ class Domain:
                 domain_name
             ):
                 raise ValidationError(
-                    "Domain name must be CamelCase alphanumeric only "
+                    "Context name must be CamelCase alphanumeric only "
                     "(letters and digits, no spaces or special characters), "
                     "e.g. MyOntologyDomain",
                 )
@@ -429,27 +473,9 @@ class Domain:
                         self._s.info.get("mcp_policy", {}),
                     )
                 ),
-                "graph_backend": self._coerce_graph_backend(
-                    data.get(
-                        "graph_backend",
-                        self._s.info.get("graph_backend"),
-                    )
-                ),
-                "neo4j_connection": str(
-                    data.get(
-                        "neo4j_connection",
-                        self._s.info.get("neo4j_connection", ""),
-                    )
-                    or ""
-                ).strip(),
-                "lakehouse_materialization": self._coerce_lakehouse_materialization(
-                    data.get(
-                        "lakehouse_materialization",
-                        self._s.info.get("lakehouse_materialization"),
-                    )
-                ),
             }
         )
+        apply_backend_update(self._s.info, data)
         self._apply_graph_cache_save(data)
         self._s.info.pop("neo4j_database", None)
 
@@ -462,8 +488,9 @@ class Domain:
                 self._s.info.get("mcp_policy")
             )
 
-        if self._s.info.get("graph_backend") == "neo4j" and not str(
-            self._s.info.get("neo4j_connection") or ""
+        serve_cfg = self._s.info.get("serve_config") or {}
+        if serve_cfg.get("backend") == "neo4j" and not str(
+            (serve_cfg.get("overrides") or {}).get("connection") or ""
         ).strip():
             raise ValidationError(
                 "Select a Neo4j connection (Settings → Neo4j) when Graph Backend is Neo4j."
@@ -505,13 +532,26 @@ class Domain:
             "mcp_enabled": self._s.info.get("mcp_enabled", False),
             "review_quorum": self._s.info.get("review_quorum", 1),
             "mcp_policy": coerce_mcp_policy(self._s.info.get("mcp_policy")),
+            **self._graph_settings_info(),
+        }
+
+    def _graph_settings_info(self) -> Dict[str, Any]:
+        """Graph backend, cache, and curated Knowledge Pages fields of ``domain.info``."""
+        normalized = normalize_domain_backend_info(self._s.info)
+        return {
             "graph_backend": self._coerce_graph_backend(
                 self._s.info.get("graph_backend")
             ),
             "neo4j_connection": str(self._s.info.get("neo4j_connection", "") or "").strip(),
-            "lakehouse_materialization": self._coerce_lakehouse_materialization(
-                self._s.info.get("lakehouse_materialization")
+            # Prepare is always virtual; the legacy key mirrors the Lakehouse
+            # *serve* materialization (``view`` unless a table was requested).
+            "lakehouse_materialization": (
+                serve_materialization(normalized["serve_config"])
+                if normalized["serve_config"]["backend"] == "lakehouse"
+                else "view"
             ),
+            "build_mode": normalized["build_mode"],
+            "serve_config": normalized["serve_config"],
             "graph_cache_enabled": self._coerce_graph_cache_enabled(
                 self._s.info.get("graph_cache_enabled")
             ),
@@ -521,6 +561,11 @@ class Domain:
                     self._s.info.get("graph_cache_enabled")
                 ),
             ),
+            "graph_cache_refreshed_at": str(
+                self._s.info.get("graph_cache_refreshed_at") or ""
+            ).strip()
+            or None,
+            "knowledge_pages": normalize_knowledge_pages(self._s.info.get("knowledge_pages")),
         }
 
     @staticmethod
@@ -538,16 +583,18 @@ class Domain:
 
         return normalize_graph_backend(raw if isinstance(raw, str) else None)
 
-    @staticmethod
-    def _coerce_lakehouse_materialization(raw: Any) -> str:
-        """Normalise the Lakehouse materialization mode (default ``table``)."""
-        from back.core.graphdb.GraphDBFactory import (
-            normalize_lakehouse_materialization,
-        )
+    def get_knowledge_pages_selection(self) -> list:
+        """Return the curated Knowledge Pages selection for this domain."""
+        pages = normalize_knowledge_pages(self._s.info.get("knowledge_pages"))
+        self._s.info["knowledge_pages"] = pages
+        return pages
 
-        return normalize_lakehouse_materialization(
-            raw if isinstance(raw, str) else None
-        )
+    def save_knowledge_pages_selection(self, pages: Any) -> list:
+        """Replace the curated Knowledge Pages selection and persist the session."""
+        normalized = normalize_knowledge_pages(pages)
+        self._s.info["knowledge_pages"] = normalized
+        self._s.save()
+        return normalized
 
     @staticmethod
     def _coerce_graph_cache_enabled(raw: Any) -> bool:
@@ -665,22 +712,7 @@ class Domain:
             "mcp_enabled": self._s.info.get("mcp_enabled", False),
             "review_quorum": self._s.info.get("review_quorum", 1),
             "mcp_policy": coerce_mcp_policy(self._s.info.get("mcp_policy")),
-            "graph_backend": self._coerce_graph_backend(
-                self._s.info.get("graph_backend")
-            ),
-            "neo4j_connection": str(self._s.info.get("neo4j_connection", "") or "").strip(),
-            "lakehouse_materialization": self._coerce_lakehouse_materialization(
-                self._s.info.get("lakehouse_materialization")
-            ),
-            "graph_cache_enabled": self._coerce_graph_cache_enabled(
-                self._s.info.get("graph_cache_enabled")
-            ),
-            "graph_cache_state": self._coerce_graph_cache_state(
-                self._s.info.get("graph_cache_state"),
-                enabled=self._coerce_graph_cache_enabled(
-                    self._s.info.get("graph_cache_enabled")
-                ),
-            ),
+            **self._graph_settings_info(),
             # Catalog for the MCP tab, so the template never restates the
             # tool / context lists that live in back.core.mcp_tools.
             "mcp_domain_tools": list(MCP_DOMAIN_TOOLS),
@@ -697,19 +729,12 @@ class Domain:
     def import_domain(
         self, domain_data: Dict[str, Any], selected_version: str = None
     ) -> Dict[str, Any]:
-        """Import domain from data.
-
-        Args:
-            domain_data: Domain data dictionary
-            selected_version: Optional version to load
-
-        Returns:
-            dict: Import result with stats
-        """
+        """Import domain from data (forces status to DRAFT)."""
         from back.objects.ontology import Ontology
         from back.core.w3c import R2RMLGenerator
 
         self._s.import_from_file(domain_data, version=selected_version)
+        self._s.info["status"] = "DRAFT"
 
         # Auto-generate OWL if ontology has classes
         owl_generated = False
@@ -718,7 +743,7 @@ class Domain:
                 owl_content = Ontology.generate_owl(
                     self._s.ontology,
                     self._s.constraints,
-                    self._s.swrl_rules,
+                    self._s.if_then_rules,
                     self._s.axioms,
                     self._s.expressions,
                     self._s.groups,
@@ -746,7 +771,7 @@ class Domain:
 
         return {
             "success": True,
-            "message": "Domain imported",
+            "message": "Context imported",
             "name": self._s.info.get("name", "NewDomain"),
             "version": self._s.current_version,
             "stats": {
@@ -779,7 +804,7 @@ class Domain:
                 raise ValidationError("Registry not configured")
             folder = self._s.uc_domain_folder
             if not folder:
-                raise ValidationError("Domain not saved to registry")
+                raise ValidationError("Context not saved to registry")
             runs = svc.load_build_runs(folder, version=version, limit=limit)
             return {
                 "success": True,
@@ -816,7 +841,7 @@ class Domain:
                 raise ValidationError("Registry not configured")
             folder = self._s.uc_domain_folder
             if not folder:
-                raise ValidationError("Domain not saved to registry")
+                raise ValidationError("Context not saved to registry")
             return {
                 "success": True,
                 "domain_folder": folder,
@@ -844,33 +869,40 @@ class Domain:
             (self._s.ontology or {}).get("base_uri", "").rstrip("/"),
         )
 
-    async def _switch_domain_if_needed_for_resolve(self, target_domain: str) -> bool:
-        """Load *target_domain* into the session if it differs from the current one.
+    async def _switch_domain_if_needed_for_resolve(
+        self, target_domain: str, version: Optional[str] = None
+    ) -> bool:
+        """Load *target_domain* (at *version* when given) if it is not already the current one.
 
-        Returns True if the domain was switched (or was already current).
+        Returns True if the context was switched (or was already current).
         """
         current_folder = (self._s.domain_folder or "").strip().lower()
-        if current_folder == target_domain.strip().lower():
+        current_version = str(getattr(self._s, "current_version", "") or "")
+        if current_folder == target_domain.strip().lower() and (
+            not version or current_version == str(version)
+        ):
             return True
 
         try:
             svc = self.build_registry_service()
-            result = await run_blocking(self.load_domain_from_uc, svc, target_domain)
+            result = await run_blocking(
+                self.load_domain_from_uc, svc, target_domain, version or None
+            )
             logger.info(
-                "[Bridge] Server-side domain switch to '%s' v%s",
+                "[Bridge] Server-side context switch to '%s' v%s",
                 target_domain,
                 result.get("version", "?"),
             )
             return True
         except OntoBricksError as e:
             logger.warning(
-                "[Bridge] Domain switch to '%s' failed: %s",
+                "[Bridge] Context switch to '%s' failed: %s",
                 target_domain,
                 e,
             )
         except Exception as e:
             logger.exception(
-                "[Bridge] Error switching to domain '%s': %s",
+                "[Bridge] Error switching to context '%s': %s",
                 target_domain,
                 e,
             )
@@ -902,19 +934,25 @@ class Domain:
         self,
         entity_uri: str,
         domain_hint: Optional[str] = None,
+        version: Optional[str] = None,
     ) -> str:
         """Resolve owning domain, switch session when needed, return redirect URL path/query.
 
         Used by the ``/resolve`` HTML routes: cross-domain bridges load the target
         domain server-side; the redirect omits ``&domain=`` when the switch succeeds
         and sets ``domain_switched=1`` so the client invalidates the navbar cache.
+        *version* (only with an explicit *domain_hint*) opens that exact version of
+        the context, e.g. the version a virtual entity is pinned to.
         """
         target_domain = domain_hint
         if not target_domain:
             target_domain = await self._bridge_domain_for_entity_uri(entity_uri)
+            version = None
 
         if target_domain:
-            switched = await self._switch_domain_if_needed_for_resolve(target_domain)
+            switched = await self._switch_domain_if_needed_for_resolve(
+                target_domain, version
+            )
             if switched:
                 return self._build_resolve_entity_redirect_url(
                     entity_uri, domain_switched=True
@@ -934,14 +972,14 @@ class Domain:
             ok, names, msg = svc.list_domains_cached()
             if not ok:
                 raise InfrastructureError(
-                    "Failed to list domains from registry", detail=msg
+                    "Failed to list contexts from registry", detail=msg
                 )
             return {"success": True, "domains": names}
         except OntoBricksError:
             raise
         except Exception as e:
             logger.exception("List domains failed: %s", e)
-            raise InfrastructureError("Failed to list domains", detail=str(e)) from e
+            raise InfrastructureError("Failed to list contexts", detail=str(e)) from e
 
     @staticmethod
     def list_domain_versions_result(
@@ -953,7 +991,7 @@ class Domain:
                 raise ValidationError("Registry not configured")
             ok, versions, msg = svc.list_versions(domain_name)
             if not ok:
-                raise InfrastructureError("Failed to list domain versions", detail=msg)
+                raise InfrastructureError("Failed to list context versions", detail=msg)
             # Best-effort per-version lifecycle status, so callers (e.g. the
             # Load-Domain modal) can label versions DRAFT / IN-REVIEW /
             # PUBLISHED. Sourced from the cached domain metadata; never fatal.
@@ -985,7 +1023,7 @@ class Domain:
         except Exception as e:
             logger.exception("List domain versions failed: %s", e)
             raise InfrastructureError(
-                "Failed to list domain versions", detail=str(e)
+                "Failed to list context versions", detail=str(e)
             ) from e
 
     def list_version_details(
@@ -1005,7 +1043,7 @@ class Domain:
 
             folder = self._s.uc_domain_folder
             if not folder:
-                raise ValidationError("Domain not saved to registry")
+                raise ValidationError("Context not saved to registry")
 
             sorted_versions = svc.list_versions_sorted(folder)
             if not sorted_versions:
@@ -1116,13 +1154,13 @@ class Domain:
             is_new_domain = not self._s.domain_folder
             if is_new_domain and not is_valid_domain_name((raw_name or "").strip()):
                 raise ValidationError(
-                    "Domain name must be CamelCase alphanumeric only "
+                    "Context name must be CamelCase alphanumeric only "
                     "(letters and digits, no spaces or special characters), "
                     "e.g. MyOntologyDomain",
                 )
             if is_new_domain and svc.domain_exists(folder):
                 raise ConflictError(
-                    f'A domain named "{folder}" already exists in the registry. Please choose a different name.',
+                    f'A context named "{folder}" already exists in the registry. Please choose a different name.',
                 )
             version = self._s.current_version or "1"
             # Lifecycle lock: never overwrite a version that is no longer a
@@ -1204,15 +1242,15 @@ class Domain:
                 invalidate_registry_cache()
                 reg_path = f"{c.catalog}.{c.schema}.{c.volume}/domains/{folder}/V{version}/V{version}.json"
                 logger.info("Domain saved to registry: %s", reg_path)
-                return {"success": True, "message": "Domain saved"}
+                return {"success": True, "message": "Context saved"}
             raise InfrastructureError(
-                "Failed to save domain to Unity Catalog registry", detail=message
+                "Failed to save context to Unity Catalog registry", detail=message
             )
         except OntoBricksError:
             raise
         except Exception as e:
             logger.exception("Save domain to UC failed: %s", e)
-            raise InfrastructureError("Save domain to UC failed", detail=str(e)) from e
+            raise InfrastructureError("Save context to UC failed", detail=str(e)) from e
 
     def load_domain_from_uc(
         self,
@@ -1228,92 +1266,48 @@ class Domain:
         """
         try:
             if not domain_name:
-                raise ValidationError("Domain name is required")
-            if not version:
-                active_ver, _ = svc.find_mcp_version(domain_name)
-                if active_ver:
-                    version = active_ver
-                    logger.info(
-                        "No version specified for '%s'; resolved to active v%s",
-                        domain_name,
-                        version,
-                    )
-                else:
-                    version = svc.get_latest_version(domain_name)
-                    if not version:
-                        raise NotFoundError(
-                            f'No versions found for domain "{domain_name}"'
-                        )
-                    logger.info(
-                        "No version specified for '%s'; no active version, falling back to latest v%s",
-                        domain_name,
-                        version,
-                    )
+                raise ValidationError("Context name is required")
+            version = _resolve_uc_load_version(svc, domain_name, version)
             c = svc.cfg
             if not c.catalog or not c.volume:
                 raise ValidationError("Registry not configured")
-            r_ok, domain_data, r_msg = svc.read_version(domain_name, version)
+            # Skip attaching up to 500 simulation runs — session never imports them.
+            r_ok, domain_data, r_msg = svc.read_version(
+                domain_name, version, include_simulations=False
+            )
             if not r_ok:
                 if r_msg and "not found" in r_msg.lower():
                     raise NotFoundError(r_msg)
                 raise InfrastructureError(
-                    "Failed to load domain from registry", detail=r_msg
+                    "Failed to load context from registry", detail=r_msg
                 )
 
             self._s.clear_generated_content()
             self._s.import_from_file(domain_data, version=version)
-            loaded_entities = len(self._s.get_entity_mappings())
-            loaded_rels = len(self._s.get_relationship_mappings())
-            loaded_classes = len(self._s.get_classes())
             logger.info(
                 "load-from-uc v%s: %d classes, %d entity mappings, %d rel mappings",
                 version,
-                loaded_classes,
-                loaded_entities,
-                loaded_rels,
+                len(self._s.get_classes()),
+                len(self._s.get_entity_mappings()),
+                len(self._s.get_relationship_mappings()),
             )
-            sorted_versions = svc.list_versions_sorted(domain_name)
-            is_latest = sorted_versions[0] == version if sorted_versions else True
-            self._s.domain_folder = domain_name
-            self._s.is_active_version = is_latest
-            reg_settings = self._s.settings.setdefault("registry", {})
-            if not reg_settings.get("catalog"):
-                reg_settings["catalog"] = c.catalog
-            if not reg_settings.get("schema"):
-                reg_settings["schema"] = c.schema
-            if not reg_settings.get("volume"):
-                reg_settings["volume"] = c.volume
-            self._s.ensure_generated_content()
-            self._s.save()
-            clear_version_status_cache()
-            invalidate_registry_cache()
-            # Lazy graph load: skip eager registry sync here. The graph
-            # backend (Lakebase synced tables) is hydrated on demand on
-            # first DT/Build access. Future engines should follow the
-            # same lazy pattern via GraphDBFactory.
-            ts_stats = self._s.triplestore.setdefault("stats", {})
-            ts_stats.pop("status", None)
-            ts_stats.pop("dt_existence", None)
-            self._s.triplestore.pop("_ts_cache_timestamp", None)
-            self._s.save()
-            # Editability is driven by lifecycle status (DRAFT), not by
-            # whether this is the latest version: an older DRAFT version is
-            # still fully editable.
+            is_latest = _commit_uc_load_session(self._s, svc, domain_name, version, c)
             lifecycle = (self._s.info.get("status") or "DRAFT").upper()
             label = "editable" if lifecycle == "DRAFT" else f"{lifecycle}, read-only"
-            msg = f"Domain loaded: {domain_name} v{version} ({label})"
             return {
                 "success": True,
-                "message": msg,
+                "message": f"Context loaded: {domain_name} v{version} ({label})",
                 "is_active": is_latest,
                 "version": version,
+                # Client paints Save/Close chrome before /navbar/state.
+                "domain": self.get_domain_info(),
             }
         except OntoBricksError:
             raise
         except Exception as e:
             logger.exception("Load domain from UC failed: %s", e)
             raise InfrastructureError(
-                "Load domain from UC failed", detail=str(e)
+                "Load context from UC failed", detail=str(e)
             ) from e
 
     def create_new_domain_version(self, svc: RegistryService) -> Dict[str, Any]:
@@ -1325,7 +1319,7 @@ class Domain:
         try:
             reg = self._s.registry
             if not reg.get("catalog") or not self._s.domain_folder:
-                raise ValidationError("Domain must be saved to Unity Catalog first")
+                raise ValidationError("Context must be saved to Unity Catalog first")
             if not self._s.is_active_version:
                 raise ConflictError(
                     "Cannot create a new version from an older version. Load the latest version first."
@@ -1343,11 +1337,15 @@ class Domain:
             parts = current_version.split(".")
             new_version = str(int(parts[0]) + 1) if parts else "2"
             self._s.current_version = new_version
-            # New versions always start their lifecycle as DRAFT, regardless
-            # of the status of the version they were branched from.
+            # New versions always start their lifecycle as DRAFT and have not
+            # been built yet, regardless of the version they were branched from.
             self._s.info["status"] = "DRAFT"
+            self._s.last_build = ""
+            for key in ("stats", "_ts_cache_timestamp", "build_last_update"):
+                self._s.triplestore.pop(key, None)
             export_data = self._s.export_for_save()
             export_data.setdefault("info", {})["status"] = "DRAFT"
+            export_data.setdefault("info", {})["last_build"] = ""
             exported_entities = len(
                 export_data.get("versions", {})
                 .get(new_version, {})

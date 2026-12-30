@@ -6,9 +6,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REGISTRY_JS = REPO_ROOT / "src/front/static/registry/js/registry.js"
-REGISTRY_LAYOUT = (
-    REPO_ROOT / "src/front/templates/partials/layout/registry_modal.html"
-)
+HOME_TEMPLATE = REPO_ROOT / "src/front/templates/home.html"
 REGISTRY_DOMAINS = (
     REPO_ROOT / "src/front/templates/partials/registry/_registry_domains.html"
 )
@@ -27,12 +25,13 @@ def test_registry_child_modal_is_centered(template: Path):
 
 
 def test_registry_child_modals_are_siblings_not_nested():
-    layout = REGISTRY_LAYOUT.read_text(encoding="utf-8")
+    popup = (REPO_ROOT / "src/front/templates/partials/registry/_registry_modal.html").read_text(encoding="utf-8")
     domains = REGISTRY_DOMAINS.read_text(encoding="utf-8")
-    registry_close = layout.rfind("</div>")
     for modal_name in ("_export_obx_modal.html", "_import_obx_modal.html"):
         assert modal_name not in domains
-        assert layout.index(modal_name) > registry_close
+        # Included after the popup, outside its dialog markup.
+        assert popup.index(modal_name) > popup.index('id="homeRegistryModal"')
+        assert popup.index(modal_name) > popup.rindex("</div>", 0, popup.index(modal_name))
 
 
 def test_export_uses_shared_stacked_modal_helper():

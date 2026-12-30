@@ -8,12 +8,14 @@
 - [Key Standards Explained](#key-standards-explained)
 - [Application Architecture](#application-architecture)
 - [Module Structure](#module-structure)
-- [OntoViz Component Architecture](#ontoviz-component-architecture)
+- [Ontology Studio Canvas Architecture](#ontology-studio-canvas-architecture)
 - [User Interface Architecture](#user-interface-architecture)
 - [Data Flow](#data-flow)
 - [Registry Storage](#registry-storage)
 - [Triple Store & Graph DB Backends](#triple-store--graph-db-backends)
 - [Reasoning Engine](#reasoning-engine)
+- [Simulation — What-if Sandboxes](#simulation--what-if-sandboxes)
+- [Graph Analysis — Pattern Detection](#graph-analysis--pattern-detection)
 - [Graph Analysis — Community Detection](#graph-analysis--community-detection)
 - [SHACL Data Quality](#shacl-data-quality)
 - [Technology Stack](#technology-stack)
@@ -26,7 +28,7 @@
 - [References](#references)
 - [Component guides (merged)](#component-guides-merged)
 - [Agentic Architecture](#agentic-architecture)
-- [OntoViz - Visual Ontology Editor](#ontoviz---visual-ontology-editor)
+- [Ontology modelling reference](#ontology-modelling-reference)
 - [Data access engine map](#data-access-engine-map)
 <!-- /toc -->
 
@@ -35,8 +37,8 @@
 OntoBricks is a web-based **Graph Viewer Builder** that runs natively on Databricks. The core workflow is:
 
 1. **Design** an ontology visually (or import one from OWL / industry standards).
-2. **Map** ontology entities to Unity Catalog tables using R2RML.
-3. **Materialize** a triple store (Delta table) and a graph backend (Lakebase Postgres).
+2. **Map** ontology entities to [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) tables using R2RML.
+3. **Materialize** a triple store (Delta table) and a graph backend ([Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/)).
 4. **Explore** the resulting graph viewer — visual navigation, SPARQL, GraphQL, data-quality checks, and reasoning.
 
 Under the hood, SPARQL translates ontology mappings into Spark SQL — users never need to write SPARQL themselves.
@@ -47,13 +49,13 @@ Under the hood, SPARQL translates ontology mappings into Spark SQL — users nev
 
 | Layer | What it does |
 |-------|-------------|
-| **User Interface** | Bootstrap 5.3 + OntoViz visual editor + Sigma.js / D3.js graph views |
+| **User Interface** | Bootstrap 5.3 + Ontology Studio (D3.js canvas) + Sigma.js / D3.js graph views |
 | **MCP Server** | Separate Databricks App (`mcp-ontobricks`) exposing knowledge-graph tools to LLM clients (Cursor, Claude Desktop, Playground) |
 | **FastAPI Application** | Routes → Domain Objects → Core layered architecture with GlobalConfigService, PermissionService, and BuildScheduler |
-| **LLM Agents** | MLflow-traced agentic loops for ontology generation, auto-mapping, icon mapping, and conversational assistance |
-| **Reasoning Engine** | OWL 2 RL deductive closure, SWRL rules (compiled to SQL), graph reasoning, and constraint validation |
+| **LLM Agents** | [MLflow](https://docs.databricks.com/aws/en/mlflow/)-traced agentic loops for ontology generation, auto-mapping, icon mapping, and conversational assistance |
+| **Reasoning Engine** | OWL 2 RL deductive closure, IF-THEN rules (compiled to SQL), graph reasoning, and constraint validation |
 | **Triple Store Backends** | Delta-backed view in Unity Catalog plus a per-domain pluggable Graph DB engine (Lakebase Postgres, Unity Catalog Delta, or Neo4j) via the `GraphDBFactory` pattern, with BFS, shortest path, and transitive closure built in |
-| **Databricks Platform** | Unity Catalog (metadata & governance), SQL Warehouse (query execution), UC Volumes (shared storage) |
+| **Databricks Platform** | Unity Catalog (metadata & governance), [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) (query execution), UC Volumes (shared storage) |
 | **GitHub mirror** *(optional)* | One repository per instance; coalesced commits of registry JSON plus generated OWL/R2RML Turtle. Lakebase stays the source of truth. |
 
 ---
@@ -68,13 +70,14 @@ The stack shows how each layer builds upon the previous:
 
 | Layer | Standard | Role in OntoBricks |
 |-------|----------|-------------------|
-| **Query** | SPARQL | Semantic query language (used internally for SQL generation) |
+| **Query** | SPARQL | Semantic query language (used internally for SQL generation); CONSTRUCT/DESCRIBE can return JSON-LD |
 | **Validation** | SHACL | Shapes Constraint Language for data quality validation |
 | **Mapping** | R2RML | Maps tables to RDF triples |
-| **Rules** | SWRL | Horn-clause rules for inference and violation detection |
+| **Rules** | IF-THEN | Horn-clause rules for inference and violation detection |
 | **Ontology** | OWL/RDFS | Defines classes and properties |
+| **Exchange** | JSON-LD | W3C JSON for Linked Data — OWL import/export, SPARQL graph results, MCP `describe_ontology` |
 | **Data** | RDF | Triple data model (S, P, O) |
-| **Storage** | SQL | Delta view (Spark SQL) + Lakebase Postgres flat triple table |
+| **Storage** | SQL | Delta view (Spark SQL) + [Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/) flat triple table |
 
 ---
 
@@ -99,11 +102,11 @@ The stack shows how each layer builds upon the previous:
 **What it is**: A knowledge representation language for creating ontologies. Extends RDFS with richer semantics.
 
 **How OntoBricks uses it**:
-- **Ontology Studio (OntoViz)** creates ontologies visually
+- **Ontology Studio** (D3.js canvas) creates ontologies visually
 - **Form-based interface** for detailed class/property definition
 - Classes defined as `owl:Class`
 - Properties defined as `owl:ObjectProperty` (relationships) or `owl:DatatypeProperty` (attributes)
-- Stored in Turtle (.ttl) format
+- Serialized as Turtle (default) or [JSON-LD](https://www.w3.org/TR/json-ld11/)
 
 **Generated OWL Example**:
 ```turtle
@@ -120,9 +123,24 @@ The stack shows how each layer builds upon the previous:
 ```
 
 **OntoBricks Components**:
-- `OntologyGenerator` (`src/back/core/w3c/owl/OntologyGenerator.py`) - Generates OWL from UI configuration
-- `OntologyParser` (`src/back/core/w3c/owl/OntologyParser.py`) - Parses existing OWL files
-- `OntoViz` (`src/front/static/global/ontoviz/ontoviz.js`) - Visual ontology designer
+- `OntologyGenerator` (`src/back/core/w3c/owl/OntologyGenerator.py`) - Generates OWL from UI configuration (Turtle or JSON-LD)
+- `OntologyParser` (`src/back/core/w3c/owl/OntologyParser.py`) - Parses existing OWL files (Turtle, RDF/XML, JSON-LD)
+- `serialize_graph` (`src/back/core/w3c/owl/iri.py`) - Shared Turtle / JSON-LD serialization
+- Ontology Studio (`src/front/static/ontology/js/ontology-map.js`) - Visual ontology designer (D3.js)
+
+### 2b. JSON-LD (JSON for Linked Data)
+
+**What it is**: A W3C Recommendation that encodes RDF as JSON with a `@context`, so web apps and LLM agents can consume linked data without a Turtle parser.
+
+**How OntoBricks uses it**:
+- OWL export/import via `format=json-ld` (`GET /api/v1/domain/ontology`, `GET /export-owl`, ontology import)
+- SPARQL `CONSTRUCT` / `DESCRIBE` via `output_format=json-ld` on `POST /api/v1/query`
+- MCP tool `describe_ontology` returns the ontology document as JSON-LD
+- Defaults remain Turtle (OWL) and tabular rows (SPARQL SELECT)
+
+**OntoBricks Components**:
+- `serialize_graph(..., "json-ld")` — builds `@context` from graph namespaces
+- `SparqlQueryRunner.execute_local_query(..., output_format="json-ld")`
 
 ### 3. R2RML (RDB to RDF Mapping Language)
 
@@ -207,7 +225,7 @@ LIMIT 100
 
 ### 5. Query Processing Pipeline (inspired by SANSA)
 
-**What it is**: OntoBricks translates ontology mappings into SQL queries to extract triples from Databricks tables and materialize them into a Delta view in Unity Catalog and into the domain's configured Graph DB engine (Lakebase Postgres, Unity Catalog Delta, or Neo4j).
+**What it is**: OntoBricks translates ontology mappings into SQL queries to extract triples from Databricks tables and materialize them into a Delta view in [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) and into the domain's configured Graph DB engine ([Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/), Unity Catalog Delta, or Neo4j).
 
 **How OntoBricks implements this** (inspired by the [SANSA Stack](https://github.com/SANSA-Stack)):
 
@@ -221,9 +239,9 @@ LIMIT 100
 4. **R2RML Analyzer** - Load TriplesMap definitions, build mappings
 5. **SPARQL→SQL Translator** - Match patterns to mappings, generate SQL
 6. **Generated Spark SQL** - Query with JOINs and UNION ALL
-7. **Triple Store Backend Dispatch** - The single `GraphDBFactory` returns the active engine — a Delta-backed store (`DeltaFlatStore`) or the Lakebase engine (`LakebaseFlatStore`). Both subclass `GraphDBBackend` and expose the same `(subject, predicate, object)` contract.
+7. **Triple Store Backend Dispatch** - The single `GraphDBFactory` returns the active engine — a Delta-backed store (`MaterializedStore`) or the Lakebase engine (`FlatStore`). Both subclass `GraphBackend` and expose the same `(subject, predicate, object)` contract.
 8. **RDF-style Results** - Uniform (subject, predicate, object) triples from both backends
-9. **Graph Viewer** - Sigma.js WebGL-powered graph with entity details panel, search, filtering, and data cluster detection (Louvain/Label Propagation/Greedy Modularity)
+9. **Graph Viewer** - Sigma.js WebGL-powered graph with entity details panel, search, filtering, and visualization of communities materialized from Intelligence → Discovery → Communities
 
 **Generated Spark SQL Example** (for generic triple query):
 ```sql
@@ -264,7 +282,7 @@ The application follows a clean **Routes → Domain objects → Core** layered a
 | **Domain Objects** | Classes in `src/back/objects/` | Business logic, validation, transformation (routes call domain classes directly) |
 | **Core** | `back/core/helpers/`, `DatabricksClient`, `VolumeFileService`, OWL/R2RML generators, triple-store factory, `GlobalConfigService`, `PermissionService`, `BuildScheduler` | Shared utilities, Databricks connectivity, backend abstraction |
 | **Services** | `src/back/services/` (e.g. `home.py`) | Page-level orchestration where routes delegate beyond raw domain objects |
-| **Frontend** | `OntoViz`, `Sigma.js`, `Graphology`, `D3.js`, Bootstrap; `src/front/templates/`, `src/front/static/` | Visual design, graph rendering, UI |
+| **Frontend** | Ontology Studio (D3.js), `Sigma.js`, `Graphology`, `D3.js`, Bootstrap; `src/front/templates/`, `src/front/static/` | Visual design, graph rendering, UI |
 
 ### FastAPI application split
 
@@ -286,8 +304,8 @@ OntoBricks separates configuration into several layers:
 |------|---------|---------|
 | `src/shared/config/settings.py` | **Environment-specific settings** loaded from `.env` / env vars via Pydantic `BaseSettings` | Databricks host, token, session directory |
 | `src/shared/config/constants.py` | **Static constants and defaults** that rarely change and are shared across modules | App name/version, OWL namespaces, LLM defaults, wizard quick-templates |
-| `src/front/config/menu_config.json` | **Navbar + sidebar navigation** for the Jinja2 UI | Page labels, Bootstrap Icons (`icon`), menu structure; top-level icons must stay distinct (Registry `bi-boxes`, Domain `bi-box`, Ontology `bi-bezier2`, Mapping `bi-shuffle`, Knowledge Graph `bi-radar`) and match `breadcrumb.js` `_ROUTE_MAP` |
-| `src/back/objects/session/GlobalConfigService.py` | **Instance-level `GlobalConfigService`** — admin-editable settings stored in the registry (`global_config` JSONB, or `.global_config.json` on Volume-backed registries), shared across all user sessions | SQL Warehouse ID, default base URI, default class icon, UI branding (`ui_branding`) |
+| `src/front/config/menu_config.json` | **Navbar + sidebar navigation** for the Jinja2 UI | Page labels, Bootstrap Icons (`icon`), menu structure; top-level icons must stay distinct (Registry `bi-boxes`, Domain `bi-box`, Ontology `bi-bezier2`, Mapping `bi-shuffle`, Graph `bi-radar`) |
+| `src/back/objects/session/GlobalConfigService.py` | **Instance-level `GlobalConfigService`** — admin-editable settings stored in the registry (`global_config` JSONB, or `.global_config.json` on Volume-backed registries), shared across all user sessions | [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) ID, default base URI, default class icon, UI branding (`ui_branding`) |
 | `src/back/objects/registry/PermissionService.py` | **`PermissionService`** — stores per-user permission levels in `.permissions.json` (app-wide) and per-domain overrides in `.domain_permissions.json` (per domain folder). Defines the role hierarchy: `admin > builder > editor > viewer > none`. | `CAN MANAGE` admin flag |
 
 **`src/shared/config/constants.py`** key contents:
@@ -323,8 +341,8 @@ disabling Query and mirroring Build. RT mode requires a distinct query
 warehouse; disabling it persists an empty Lakehouse warehouse ID.
 Quality checks and `engine="view"` always call `resolve_build_warehouse_id()`
 so a Lakehouse//RT query warehouse never serves UC-view SQL, including on
-Lakebase domains.
-In Databricks Apps, RT reads bypass the SQL connector's Kernel adapter and use
+[Lakebase](https://docs.databricks.com/aws/en/oltp/) domains.
+In [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), RT reads bypass the SQL connector's Kernel adapter and use
 Statement Execution directly with `JSON_ARRAY` / `INLINE`. Internal chunk links
 stay on the workspace host, external CloudFetch links are rejected, and a
 truncated 24 MiB response fails explicitly. Local RT reads retain Kernel;
@@ -367,9 +385,9 @@ paths are derived through `effective_uc_version_path` in `DatabricksHelpers.py`.
 2. **Session State**: Custom file-based session stores ontology, mappings, R2RML between requests
 3. **Modular UI**: Sidebar layout with reusable partials per page
 4. **No Manual Query Writing**: SPARQL is used internally — translated to SQL automatically for triple materialization
-5. **Visual-First Design**: OntoViz enables drag-and-drop ontology creation
+5. **Visual-First Design**: Ontology Studio enables canvas-based ontology creation
 6. **Agentic Automation**: LLM-powered agents with MCP-style tools handle complex tasks autonomously (see [Agentic Architecture](architecture.md#agentic-architecture))
-7. **Observability**: MLflow tracing captures every agent → LLM → tool span for debugging, cost tracking, and evaluation
+7. **Observability**: [MLflow](https://docs.databricks.com/aws/en/mlflow/) tracing captures every agent → LLM → tool span for debugging, cost tracking, and evaluation
 8. **MCP Integration**: The MCP server exposes knowledge-graph tools (entity search, GraphQL queries, domain selection) to LLM clients via the Model Context Protocol (see [MCP Server](mcp.md))
 
 `DocumentParseService` owns the Knowledge Store document lifecycle, backed by
@@ -413,7 +431,7 @@ src/
 │   │   └── menu_config.json            # Sidebar navigation structure
 │   ├── routes/                         # HTML page routers (home, ontology, mapping, graph viewer, project)
 │   ├── templates/                      # Consolidated Jinja2 templates (partials per feature area)
-│   └── static/                         # Static assets (css/, js/, img/, ontoviz/, per-area folders)
+│   └── static/                         # Static assets (global/{css,js,img}/, per-area folders)
 │
 ├── back/                               # Backend: domain, core infra, GraphQL
 │   ├── fastapi/
@@ -459,19 +477,20 @@ src/
 │   │   │
 │   │   ├── graphql/                    # GraphQLSchemaBuilder, ResolverFactory, SchemaMetadata
 │   │   ├── graphdb/                    # Single triple store / graph DB abstraction
-│   │   │   ├── GraphDBBackend.py       # Abstract base (CRUD + named queries + graph ops)
+│   │   │   ├── GraphBackend.py       # Abstract base (CRUD + named queries + graph ops)
 │   │   │   ├── GraphDBFactory.py       # Engine factory (auto / lakebase / delta / view)
 │   │   │   ├── constants.py            # RDF_TYPE, RDFS_LABEL
-│   │   │   ├── delta/                  # DeltaFlatStore (SQL Warehouse engine)
-│   │   │   ├── lakebase/               # LakebaseFlatStore, LakebaseBase, SyncedTableManager
-│   │   │   └── _starter_kit/           # ExampleStore template for new engines
+│   │   │   ├── delta/                  # MaterializedStore (SQL Warehouse engine)
+│   │   │   ├── lakebase/               # FlatStore, Base, SyncedTableManager
+│   │   │   └── interfaces/             # backend contract (hats + capability ABCs)
 │   │   │
-│   │   ├── reasoning/                  # Reasoning engine (OWL 2 RL + SWRL + SPARQL rules + Decision tables)
+│   │   ├── reasoning/                  # Reasoning engine (OWL 2 RL + SHACL-AF rules + SPARQL rules)
 │   │   │   ├── ReasoningService.py     # Multi-phase orchestrator
 │   │   │   ├── OWLRLReasoner.py        # OWL 2 RL deductive closure via owlrl
-│   │   │   ├── swrl/                   # SWRLEngine, SWRLParser, SWRLSQLTranslator, SWRLFlatCypherTranslator,
-│   │   │   │                           # SWRLBuiltinRegistry, SWRLBuiltin, SWRLAtomPartition, SWRLTextCodec
-│   │   │   ├── rules/                  # SPARQLRuleEngine, AggregateRuleEngine, DecisionTableEngine
+│   │   │   ├── shacl_rules/            # ShaclRuleEngine, IfThenToShaclTranspiler, ShaclRule, ShaclRuleSqlTranslator,
+│   │   │   │                           # ShaclFlatSqlBackend, ShaclFlatCypherBackend, RuleExpressionParser,
+│   │   │   │                           # RuleBuiltinRegistry, RuleBuiltin, RuleAtomPartition, RuleTextCodec, rule_uri_map
+│   │   │   ├── rules/                  # SPARQLRuleEngine + SparqlConstructCompiler + SparqlUpdateCompiler (Complex rules)
 │   │   │   └── results/                # InferredTriple, RuleViolation, ReasoningResult
 │   │   │
 │   │   ├── industry/                   # Industry-standard ontology importers
@@ -479,9 +498,12 @@ src/
 │   │   │   ├── cdisc/                  # CdiscImportService
 │   │   │   └── iof/                    # IofImportService
 │   │   │
-│   │   ├── graph_analysis/             # Community detection & clustering
-│   │   │   ├── CommunityDetector.py    # CommunityDetector (NetworkX backend)
-│   │   │   └── models.py              # ClusterRequest, ClusterResult, DetectionResult, DetectionStats
+│   │   ├── graph_analysis/             # Graph analysis, grouped by type of analysis
+│   │   │   ├── community/              # JobCommunities, CommunityMaterializer, CommunityVocabulary
+│   │   │   ├── cohort/                 # CohortBuilder, CohortVocabulary
+│   │   │   ├── pattern/                # JobPatterns, SavedPatternStore, pattern_diagram
+│   │   │   ├── metrics/                # JobMetrics (graph metrics)
+│   │   │   └── models.py               # Shared models; LakeflowRunner, preflight, profiles also shared
 │   │   │
 │   │   ├── github/                     # GitHub Git Data API client (no git clone)
 │   │   │   └── GitHubClient.py         # Atomic tree commits for the registry mirror
@@ -502,14 +524,14 @@ src/
 │       │   ├── cohort/                 # CohortService, CohortEngineContext
 │       │   ├── explorer/               # GraphFilter, GraphFind, neighbours, ontology groups
 │       │   ├── node/                   # Node context, business rules, virtual attributes
-│       │   ├── query/                  # TwinMapping, TwinSparqlTranslate
+│       │   ├── query/                  # TwinMapping, TwinSparqlTranslate, TwinSandboxSparql
 │       │   └── cache/                  # TwinStoreCache, TwinAssistantCache
 │       ├── session/                    # Session management
 │       │   ├── middleware.py           # File-based session middleware (cookie + ASGI)
 │       │   ├── SessionManager.py       # Request-scoped session get/set/delete wrapper
 │       │   ├── DomainSession.py       # DomainSession (current OntoBricks domain payload)
 │       │   └── GlobalConfigService.py  # Instance-level GlobalConfigService
-│               └── registry/                   # Registry, permissions & scheduled builds
+│               └── registry/                   # Registry, permissions & scheduled refreshes
 │           ├── RegistryService.py      # RegistryService + RegistryCfg at root
 │           ├── PermissionService.py    # roles and domain-level overrides
 │           ├── collab/                 # CommentService, ReviewService, EditLockService
@@ -535,6 +557,8 @@ src/
 │   ├── agent_owl_generator/            # OWL ontology generation agent
 │   ├── agent_auto_assignment/          # Entity/relationship → SQL mapping agent
 │   ├── agent_auto_icon_assign/         # Emoji icon mapping agent
+│   ├── agent_design_fixer/             # Sanity Checks Auto-fix proposals (read-only)
+│   ├── agent_ontology_evolution/       # Evolve: question → intent, gap → ranked fixes (read-only)
 │   └── agent_ontology_assistant/       # Conversational assistant + ResponsesAgent wrapper
 │
 └── mcp-server/                         # MCP Server (separate Databricks App; under src/)
@@ -567,53 +591,48 @@ tests/                                  # Test suite (at project root)
 
 ---
 
-## OntoViz Component Architecture
+## Ontology Studio Canvas Architecture
 
-OntoViz is a custom JavaScript library for visual entity-relationship diagram editing. It is designed to be **reusable** and can be integrated into other projects.
+**Ontology → Studio** is the only ontology canvas (the former OntoViz editor
+and the Groups sidebar entry are removed in 0.10.0). It is a D3.js v7
+force-directed graph rendered by page scripts, not a standalone library: it
+reads and writes the session ontology through the same internal routes as the
+form-based panels.
 
-For complete documentation, see [OntoViz Documentation](#ontoviz-component-architecture).
+| Piece | File | Role |
+|-------|------|------|
+| Canvas | `src/front/static/ontology/js/ontology-map.js`, `src/front/static/ontology/css/ontology-map.css` | `initOntologyMap()` draws entities (nodes), relationships and inheritance links; zoom, pan, auto-layout, dot grid, entity search, multi-select, context menus |
+| Template | `src/front/templates/partials/ontology/_ontology_map.html` | Toolbar (Business View filter, groups, zoom/layout, Select, search, icons, assistant, discussion), canvas container, floating AI Assistant |
+| Groups | `src/front/static/ontology/js/ontology-groups.js`, `partials/ontology/_ontology_groups.html` | Group create/edit modal opened from the Studio toolbar or right-click menu (`/ontology/groups/list`, `/save`, `/members`, `/delete`) |
+| Entity import | `src/front/static/ontology/js/ontology-entity-import.js`, `partials/ontology/_ontology_entity_import_modal.html` | Copy or link entities from another context (see [Virtual entities](#virtual-entities-reference-classes)) |
+| Shared state | `src/front/static/global/js/ontology-core.js`, `ontology-persistence.js` | `saveConfigToSession()` (`POST /ontology/save`) and the registry auto-save (`POST /domain/save-to-uc`) |
 
-### Key Features
+Canvas behaviour:
 
-| Feature | Description |
-|---------|-------------|
-| **Entities** | OWL Classes with icons, names, and data properties |
-| **Relationships** | OWL Object Properties with direction and attributes |
-| **Inheritances** | rdfs:subClassOf links with property inheritance |
-| **Canvas Controls** | Zoom, pan, auto-layout, minimap |
-| **Serialization** | JSON export/import for persistence |
-
-### Core Classes
-
-```javascript
-class Entity {
-    id, name, icon, description, properties, x, y
-}
-
-class Relationship {
-    id, name, sourceEntityId, targetEntityId, direction, properties
-}
-
-class Inheritance {
-    id, sourceEntityId, targetEntityId
-}
-
-class OntoViz {
-    // Entity, Relationship, Inheritance management
-    // Layout & navigation
-    // JSON serialization
-}
-```
-
-### Inheritance Feature
-
-Inheritance links represent `rdfs:subClassOf` relationships in OWL:
-
-- **Visual representation**: Dotted line with hollow arrow from parent to child
-- **Drag-and-drop creation**: Click △ toolbar button, then drag from parent connector to child entity
-- **Property inheritance**: Child entities automatically inherit and display parent's properties (read-only)
-- **OWL generation**: Produces `rdfs:subClassOf` triples in the generated OWL
-- **Cascade updates**: When parent properties change, child entities are automatically updated
+- **Entities** — right-click the empty canvas → *Add Entity* opens the same
+  modal as the canvas right-click **Add Entity** item (create from scratch with a name check, or reuse); clicking a node opens it on its tabs. Nodes carry badges for
+  external configuration and for virtual entities (↗ "Mapped in another
+  context").
+- **Relationships and inheritance** — right-click an entity → *Create
+  relationship* / *Inherit from* enters connection mode (rubber-band line,
+  click the target, Escape cancels). `createRelationshipFromMap()` and
+  `createInheritanceFromMap()` write the ontology, then call
+  `saveConfigToSession()`.
+- **Groups** — `_studioGroupsDefs` collapse members into a group super-node
+  and expand them back at their previous positions; the collapsed set is
+  persisted with the layout.
+- **Business Views** — the toolbar *View* dropdown filters the canvas by a
+  saved view (`/domain/design-views`, `/switch`, `/save-current`, `/rename`,
+  `/delete`); right-click creates `Auto_<entity>` or `Auto_Selection` views
+  (see [Ontology Studio multi-select](#ontology-studio-multi-select)).
+- **Auto-save** — dragging a node schedules `scheduleMapAutoSave()`
+  (500 ms debounce) which persists positions to `/domain/map-layout` (or the
+  active Business View layout). Ontology edits mark the domain dirty; the
+  registry is saved silently on section change or page unload.
+- **Inheritance** — `parent` links draw as dashed inheritance edges
+  (toggleable); inherited outgoing relations are drawn read-only (see
+  [Inherited outgoing relations](#inherited-outgoing-relations)). OWL export
+  emits `rdfs:subClassOf` (see [OWL Generation](#owl-generation)).
 
 ---
 
@@ -632,21 +651,22 @@ The UI uses a consistent **sidebar layout** across all main pages:
 | **Sidebar Nav** | `sidebar-nav.js` | Tab-like navigation controller |
 | **Partials** | `partials/_*.html` | Section content (information, entities, etc.) |
 | **Core JS** | `ontology-core.js`, `mapping-core.js` | Shared state and functions |
-| **OntoViz** | `ontoviz.js`, `ontoviz.css` | Visual ontology designer |
+| **Ontology Studio** | `ontology-map.js`, `ontology-map.css` | Visual ontology designer (D3.js canvas) |
 
 ### Navbar context + focus rail
 
 - **L1 (global utilities):** icon-only Registry launcher plus warehouse status,
   task tracker, notification center, help, and user menu.
-- **L2 (domain context rail):** domain identity target
-  (`#domainContextTrigger`), the four-workspace segmented rail (Domain,
-  Ontology, Mapping, Knowledge Graph), inline breadcrumb, and
-  Versions -> Close -> Save actions.
+- **L2 (domain context rail):** domain crumb (`#domainContextTrigger`),
+  version badge (`#domainContextVersion`), the Databricks-style app switcher
+  (`#obAppSwitcher` — Context / Ontology / Graph / Intelligence), and
+  Close → Save actions (Save shows a dirty dot while registry writes are
+  unsaved). The old segmented workspace dropdown rail is removed.
 - **Settings override in same L2 slot:** when `body[data-page="settings"]`
   and a domain is loaded, `#obSubnav` swaps to a single return control
-  (`#settingsDomainReturnLink`) under `#settingsDomainReturnNav`; the regular
-  rail (`#domainWorkspaceSubnavNav`), domain identity, breadcrumb, and actions
-  are hidden.
+  (`#settingsDomainReturnLink`) under `#settingsDomainReturnNav`; domain
+  chrome (`[data-subnav-domain-chrome]`, including the app switcher, Open,
+  Close and Save) is hidden.
 - **Workspace map:** clicking `#domainContextTrigger` opens
   `#workspaceMapModal` (menu-driven four-column map). The same handler is
   bound to `#settingsDomainReturnLink`; its fallback `href` is `/domain/` when
@@ -655,9 +675,8 @@ The UI uses a consistent **sidebar layout** across all main pages:
   routes (`front/routes/{domain,ontology,mapping,dtwin}.py`) 303-redirect to
   `/` when `WorkspacePresence.is_loaded()` is false, matching `domainIsLoaded`
   in `navbar.js`. Home, Settings, and About do not require a domain.
-- **Active workspace:** `navbar.js` marks the current workspace as a static
-  `aria-current="page"` segment and removes its dropdown wiring; inactive
-  segments keep their Bootstrap dropdown menus.
+- **Active workspace:** `navbar.js` marks the current app-switcher tile with
+  `.is-current` / `aria-current="page"`.
 - **Responsive behavior:** below `768px`, labels are visually hidden and the
   rail uses titled icon targets while preserving DOM labels for accessibility.
 
@@ -718,6 +737,122 @@ out of scope.
 
 **Instance IRI scope.** `ontology["identity_scope"]` (`class` by default, `hierarchy` opt-in) controls the class segment of minted instance URIs. `InstanceIdentity.segment_map` maps each class to the root of its designer `parent` chain; `R2RMLGenerator` and `TwinMapping` apply it to entity subjects and to relationship subject/object templates, while each TriplesMap keeps its own `rr:class`, so the shared node carries every mapped type. `InstanceIdentity.sibling_collisions` drives the Mapping diagnostics warning for unrelated mapped classes under one root.
 
+### Virtual entities (reference classes)
+
+A **virtual entity** (internally a *reference class*) is an entity whose
+instances are mapped in another context. The current context maps only the
+relationships that point at it, so both graphs share one IRI per instance.
+
+**Data model.** The class keeps its `name` and `uri` (a converted local class
+keeps its current-context URI; a class created by the import takes the source
+IRI, like a copy) and gains `reference: true` plus an `importedFrom` snapshot
+frozen at link time:
+
+| Key | Content |
+|-----|---------|
+| `domain`, `version`, `uri` | Source context, its loaded version, the source class IRI |
+| `instance_base` | `R2RMLGenerator.normalize_base(R2RMLGenerator.base_uri_of(source))` — same normalization as `R2RMLGenerator.__init__` (one trailing `/`, no `#`) |
+| `segment` | `InstanceIdentity.instance_segment(source, cls)` — the class segment the source mints under its own `identity_scope` |
+
+Copied entities also carry `importedFrom` (`domain`, `version`, `uri`) but no
+`reference` flag. `ClassModel.PROVENANCE_FIELDS` keeps both keys across edits;
+`ReferenceClass.refuse_edit` rejects `Editor.update_class` on a reference class.
+
+**Import flow** (`src/back/objects/ontology/EntityImport.py`, routes in
+`src/api/routers/internal/ontology.py`):
+
+| Route | Call |
+|-------|------|
+| `GET /ontology/entity-import/domains/{domain_name}/catalog` | `EntityImport.build_catalog` — source entities/relationships from the latest registry version, flagged `exists` and `existing_mapped` (the same-named local class already has an active entity mapping) |
+| `POST /ontology/entity-import` | `EntityImport.import_entities(source, names, renames, links=…)` — `entities` are copied, `links` become reference classes (a same-named local class is converted and takes the source class IRI, with every reference to the old IRI rewritten and returned as `uri_renames`; otherwise one is created); source relationships are imported when both endpoints resolve here and at least one is created by this import. An entity cannot be copied and linked at once, and linked entities cannot be renamed |
+| `POST /ontology/entity-import/unlink` | `EntityImport.unlink_reference(name)` — drops `reference`, keeps `importedFrom`, so the class becomes local and mappable |
+
+Importing from the currently loaded context is refused.
+
+**R2RML.** `R2RMLGenerator._local_entity_mappings` drops entity mappings of
+reference classes (no entity TriplesMap is emitted). Relationship subject and
+object templates use `_endpoint_prefix`: for a reference endpoint the IRI is
+`{instance_base}{segment}/{id}` from the snapshot; any other endpoint uses this
+context's base.
+
+**Derived bridge.** `NodeContextService.reference_bridge` computes a bridge
+to the source context at read time — never stored — labelled
+`Mapped in <context>` with `auto: true` and, given an entity id, the exact
+`instance_iri`. A manual bridge to the same (domain, class) wins and
+suppresses it. `class_bridge_entries` (UI `/dtwin/classes`) and
+`bridges_for_entity` (node context) append it; `follow_bridges` seeds the
+target traversal on `subject = instance_iri` instead of a substring match.
+
+**Inherited bridges.** A reference class also shows the bridges its source
+context declared on the same class (the entity is the same real-world thing),
+at read time and never stored. `NodeBridgeRegistry` reads them from the
+registry (`RegistryService.list_all_bridges(domains)`, which reads only the
+source contexts the reference classes name, each at its latest **PUBLISHED**
+version, falling back to its latest version) and merges them
+through `class_bridge_entries` / `bridges_for_entity`; an authored bridge to the
+same (domain, class) wins. A bridge pointing back at the current context is
+skipped. The Explorer loads them from `GET /ontology/bridges/inherited`. The
+registry read is skipped when the context policy disables bridges, and any
+failure degrades to "no inherited bridges".
+
+`VirtualEntityService` (`GET /dtwin/nodes/virtual-entity-attributes`) reads a
+virtual entity's literal attributes on demand: from the context's `…_virtual`
+view when it exists, else from the source context.
+
+**Virtual attributes in the effective graph.** Prepare builds
+`…_virtual` (`materialize.build_virtual_view_sql`): for each source context, the
+literal triples of the instances typed with a referenced class, read from the
+source's `…_data` and `…_overrides` (not its `…_graph`, which would make mutually
+referencing contexts a view cycle). `…_graph` and `…_asserted` are unions over
+`…_data`, `…_virtual` and the overrides, so business rules, analytics and
+counts see the virtual attributes. Relations whose two ends are virtual
+entities of the same source context are part of `…_virtual` too (one branch
+per source); relations spanning two source contexts are not. Every Explorer
+hop and rule scan re-reads the view, so each source is read **once**: the
+referenced instances are recognised by their IRI prefix (`instance_prefixes`,
+`{instance_base}{segment}/` from the `importedFrom` snapshot, compared with
+`SUBSTRING`), not by joining their `rdf:type`. A snapshot without instance base
+or segment falls back to the typed join. A relation that this context also
+maps between the same two virtual entities appears twice in the union.
+
+**Business rules are read-only on virtual data (type and attributes).** The rule engine works on a
+live-augmented ontology (`VirtualEntityService.rule_ontology`, served to the
+UI by `get-loaded-ontology?rules=true`), so conditions can test virtual
+attributes. Writes are refused twice: authoring validation
+(`Rules.virtual_write_errors`) rejects a rule whose consequent targets a
+virtual class or attribute, and at run time the flat-SQL backend adds a
+`NOT` guard on every bound consequent variable
+(`virtual_guard.not_virtual_sql`, `ShaclFlatSqlBackend._virtual_guard_filters`)
+while `ReasoningService._guard_result` drops any collected triple whose
+subject is virtual. Relationships are exempt, in the validation and in
+both guards (`virtual_guard.relationship_names`, object properties only): a
+relationship triple is stored in this context, so a rule may link or unlink a
+virtual entity. The prefixes come from the snapshot stored in `importedFrom`
+(instance base and segment), so the guard never reads a registry at run time. Consequences: a source's own virtual
+attributes are not chained into another context; the build principal needs
+read grants on the source's `…_data` and `…_overrides`; and the view is pinned
+to the source versions resolved at Prepare.
+
+**Mapping guards** (`src/back/objects/ontology/ReferenceClass.py`):
+`ReferenceClass.refuse_entity_mapping` rejects an entity mapping on a
+reference class ("mapped in <context>; unlink it to map it in this
+context"); `ReferenceClass.endpoint_check` reports a relationship endpoint
+that resolves to a reference class as `ok` ("Virtual entity … (mapped in
+<context>)") in the Mapping diagnostics; `ReferenceClass.agent_ontology`
+passes `virtual_entities` to the Auto-Map agent.
+
+**Known limitations (not shipped in 0.10.0):**
+
+- No reverse "referenced by" view on the source context.
+- No `rdf:type` triples are emitted for referenced endpoint instances in the
+  current context: those endpoints are untyped there, do not count in type
+  statistics or SHACL class targets, and class matching falls back on the IRI
+  path segment.
+- A stale `importedFrom` snapshot (source base URI or identity scope changed after
+  linking) is reported by `/mapping/diagnostics` as a `reference_snapshot` warning
+  (`EntityImport.snapshot_warnings`, one registry read per source context). The
+  check does not repair the snapshot; a re-import in Virtual mode does.
+
 ### Page Structure
 
 Each main page (Ontology, Mapping, Knowledge Graph) follows this pattern:
@@ -749,7 +884,7 @@ page.html
 
 | Flow | Steps | Key Components |
 |------|-------|----------------|
-| **Design** | Visual design → Auto-save → Session storage | `OntoViz`, Session middleware |
+| **Design** | Visual design → Auto-save → Session storage | Ontology Studio (`ontology-map.js`), Session middleware |
 | **Ontology** | Design/Configure → Save → Generate OWL | `OntologyGenerator`, Session middleware |
 | **Mapping** | Load ontology → Map/Auto-Map → Validate attributes → Generate R2RML | `R2RMLGenerator`, `SQLWizardService`, `TaskManager` |
 | **Knowledge Graph** | Build → Quality Check (async) → Auto-load Triples → Explore Graph Viewer | `sparql_service`, `TaskManager`, Sigma.js graph |
@@ -761,9 +896,9 @@ Long-running operations use the **TaskManager** pattern (`src/back/core/task_man
 
 | Task Type | Triggered By | Description |
 |-----------|-------------|-------------|
-| `triplestore_sync` | Knowledge Graph → Build | Generates and writes triples to Delta and the domain's configured Graph DB engine (Lakebase, Delta, or Neo4j) |
+| `triplestore_sync` | Knowledge Graph → Build | Generates and writes triples to Delta and the domain's configured Graph DB engine ([Lakebase](https://docs.databricks.com/aws/en/oltp/), Delta, or Neo4j) |
 | `quality_checks` | Knowledge Graph → Quality | Runs all quality checks sequentially with per-check progress |
-| `auto_assign` | Mapping → Auto-Map | Batch-maps entities and relationships via LLM; splits large jobs into chunks of `AUTO_ASSIGN_CHUNK_SIZE` with cooldown between chunks to avoid rate limits |
+| `auto_assign` | Context → Setup → Initialize → Mapping / Status → Auto-Map (modal) | Batch-maps entities and relationships via LLM; splits large jobs into chunks of `AUTO_ASSIGN_CHUNK_SIZE` with cooldown between chunks to avoid rate limits |
 **How it works:**
 1. Frontend sends a `POST` to start the task; backend creates a `TaskManager` task and spawns a `threading.Thread`
 2. Frontend stores the `task_id` in `sessionStorage` and polls `/tasks/{task_id}` for progress
@@ -771,22 +906,39 @@ Long-running operations use the **TaskManager** pattern (`src/back/core/task_man
 4. On completion, the task result is returned to the frontend, which saves mappings and updates the UI
 5. If the user navigates away and returns, the frontend resumes monitoring from `sessionStorage`
 
-### Scheduled Builds (BuildScheduler)
+### Scheduler (BuildScheduler)
 
-The **BuildScheduler** (`src/back/objects/registry/schedule/BuildScheduler.py`) provides per-domain scheduled triple store builds using APScheduler's `BackgroundScheduler`. Schedule definitions are persisted in `.global_config.json` on the UC Volume alongside other instance-level settings.
+The **BuildScheduler** (`src/back/objects/registry/schedule/BuildScheduler.py`) runs recurring background refreshes using APScheduler's `BackgroundScheduler`. Schedules are persisted in the registry's `schedules` table (keyed by task type, context and target), and run history in `schedule_runs`.
+
+Scheduling only covers refreshes of contexts that are already published. Build and publish are interactive (Initialize / Publish), so they are never scheduled.
+
+The task types are declared once in the registry `src/back/objects/registry/schedule/__init__.py` (`TASK_TYPES`). The store, the scheduler, the routes and the Settings UI all read that registry:
+
+| Task type | What it refreshes |
+|-----------|-------------------|
+| `serve_refresh` (default) | Re-projects the published version's Lakehouse graph to its serving backend. Writes a Publication audit event with actor `scheduler`. |
+| `cohort` | Re-runs a saved cohort rule against the published version, writing to the graph and/or Unity Catalog. |
+| `analytics` | Submits the analytics run as a serverless Databricks job and waits for it. |
+| `cache_refresh` | Rebuilds the search companion indexes (Graph Cache Refresh). |
+
+Every type targets the context's **PUBLISHED** version, resolved when the run starts (`version = "published"`). Saving a schedule is refused when the context has no PUBLISHED version or is ontology-only. Schedules created before this model with the retired `build` or `reasoning` types stay listed as retired, are never armed, and can be removed.
 
 Each schedule entry contains:
 
 | Field | Description |
 |-------|-------------|
-| `interval_minutes` | How often to run (2, 5, 10, 30, 60, 360, 720, 1440) |
-| `drop_existing` | Whether to replace data on each build |
-| `enabled` | Whether the schedule is active |
+| `task_type` | One of the four task types above |
+| `domain_name` | The context to refresh |
+| `target_key` | Sub-object of the context (the cohort rule id for `cohort`), empty otherwise |
+| `interval_minutes` | How often to run (minimum 2) |
+| `enabled` | Whether the schedule is armed |
+| `config` | Type-specific options, validated by the type's `normalize_config` |
+| `version` | Always `published` |
 | `last_run` | ISO timestamp of the last execution |
 | `last_status` | `"success"` / `"error"` / `null` |
 | `last_message` | Human-readable outcome of the last run |
 
-Jobs are restored at startup from environment-variable credentials when available. If registry config is session-only, jobs are lazily registered when a user opens the Schedule tab.
+Jobs are restored at startup from environment-variable credentials when available. If registry config is session-only, jobs are lazily registered when a user opens the Scheduler tab.
 
 ### Session State
 
@@ -804,7 +956,7 @@ The session middleware maintains state using a **unified domain session** patter
     "current_version": "1.0",
     "ontology": { 
         "name", "base_uri", "classes", "properties",
-        "constraints", "swrl_rules", "axioms" 
+        "constraints", "if_then_rules", "axioms" 
     },
     "assignment": { 
         "entities", "relationships", 
@@ -829,12 +981,12 @@ The `DomainSession` class (`src/back/objects/session/DomainSession.py`) provides
 
 ## Registry Storage
 
-Since v0.4.0 the domain registry lives in **Databricks Lakebase**
+Since v0.4.0 the domain registry lives in **Databricks [Lakebase](https://docs.databricks.com/aws/en/oltp/)**
 (Postgres). The historical JSON-on-Volume backend was removed —
 operators with pre-v0.4.0 deployments must run
 `scripts/migrations/migrate-registry-to-lakebase.sh` once before upgrading.
 Uploaded Knowledge Store documents also live in Lakebase (parsed text in
-`domain_documents`); the Unity Catalog Volume is now reserved only for ad-hoc
+`domain_documents`); the [Unity Catalog Volume](https://docs.databricks.com/aws/en/volumes/) is now reserved only for ad-hoc
 registry export bundles (OWL import / R2RML export use arbitrary user-chosen
 volumes). An optional GitHub repository can mirror the same registry
 documents for review and restore — see [GitHub repository
@@ -843,7 +995,7 @@ mirror](#github-repository-mirror).
 | Storage | Identifier | What lives in it |
 |---|---|---|
 | Databricks Lakebase (Postgres) | `lakebase` | Domain JSON, permissions, schedules, history, global config, and Knowledge Store parsed documents (`domain_documents`) — normalised into relational tables (with JSONB columns for the larger blobs) |
-| Unity Catalog Volume | n/a | Ad-hoc registry export bundles (no document uploads) |
+| [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) Volume | n/a | Ad-hoc registry export bundles (no document uploads) |
 | GitHub repository *(optional)* | `github_config` | Reviewable commits of domain/version JSON + generated Turtle; not a second source of truth |
 
 The single :class:`RegistryStore` implementation
@@ -883,12 +1035,15 @@ relational tables:
 | `build_runs` | Append-only build-run trace (all paths) keyed by `(domain_id, version)` for analytics; active build = latest successful run |
 | `graph_analytics` | Cache of the LAST knowledge-graph metrics result (centrality/structure) keyed by `(domain_id, version)`; one row, replaced on every successful async recompute (UPSERT). Backs the KG Analytics page and the Domain Validation cockpit |
 | `graph_analytics_runs` | Append-only history of every analytics run launched (success or failure) keyed by `(domain_id, version)`; lightweight per-run metadata (node/edge counts, components, avg degree, density, duration, scope, status). Capped per tuple. Backs the KG Analytics "History" tab |
+| `evolution_runs` / `evolution_results` | Ontology Evolve run state keyed by `(domain_id, parent_version, id)`: intent and its source, coverage, proposal, candidate design, evaluation, revision, heartbeat; and append-only per-question, per-arm results. The candidate stays here until accepted as a new DRAFT version |
+| `community_runs` | Append-only history of every community-detection (Detect) run that finished, completed or failed, keyed by `(domain_id, version)`; node and community counts, convergence, scope, duration, job-run link. Written by `DetectRunHistory` from the background task. Capped per tuple. Backs the Community runs tab of Settings → Automation → Runs |
+| `pattern_runs` | Append-only history of every pattern-detection (Detect) run that finished, completed or failed, keyed by `(domain_id, version)`; anchor type, hops, min support, detail level, anchor and pattern counts, duration, job-run link. Written by `DetectRunHistory`. Capped per tuple. Backs the Pattern runs tab of Settings → Automation → Runs |
 | `domain_review_events` | Append-only review/validation audit log (submit / sign-off / publish / reopen / comment) keyed by `(domain_id, version)` |
-| `domain_change_events` | Append-only ontology/mapping change audit ("who changed what, and when") keyed by `(domain_id, version)`. Fine-grained edits (class/property/mapping add/update/remove, SHACL/SWRL/groups/axioms/expressions/business rules, imports, resets) are buffered in the working session as they happen and flushed here in one batch on save-to-registry; `source` tags human vs AI-assistant edits; `occurred_at` is the real edit time, `created_at` the flush time |
+| `domain_change_events` | Append-only ontology/mapping change audit ("who changed what, and when") keyed by `(domain_id, version)`. Fine-grained edits (class/property/mapping add/update/remove, SHACL/IF-THEN/groups/axioms/expressions/business rules, imports, resets) are buffered in the working session as they happen and flushed here in one batch on save-to-registry; `source` tags human vs AI-assistant edits; `occurred_at` is the real edit time, `created_at` the flush time |
 | `domain_comments` | Domain-wide threaded discussion keyed by `(domain_id, version)`; `parent_id` links replies, `resolved` closes a thread |
 | `domain_tasks` | Personalised work items assigned to a teammate (usually born from a comment); `status` walks `open → in_progress → done` (or `cancelled`), surfaced in the assignee's "My Tasks" worklist |
 
-Authentication is fully app-managed: the Databricks Apps runtime
+Authentication is fully app-managed: the [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/) runtime
 injects `PGHOST`/`PGPORT`/`PGDATABASE`/`PGUSER` and OntoBricks mints a
 short-lived OAuth token via `WorkspaceClient().config.authenticate()`
 (`back/core/databricks/LakebaseAuth.py`). No user secrets are stored.
@@ -918,7 +1073,7 @@ Domains are exported in a versioned JSON format:
         "1": {
             "ontology": { /* classes, properties, constraints, rules, axioms */ },
             "assignment": { /* entity and relationship mappings */ },
-            "design_layout": { /* OntoViz visual state */ }
+            "design_layout": { /* Ontology Studio layout, Business Views, collapsed groups */ }
         }
     }
 }
@@ -939,7 +1094,7 @@ For security and regeneration reasons, these are excluded from exports:
 - **OWL output** (regenerated from ontology on load)
 - **Query results** (ephemeral data)
 - **User preferences** (runtime only)
-- **GitHub tokens** (resolved live from a Databricks secret or
+- **GitHub tokens** (resolved live from a [Databricks secret](https://docs.databricks.com/aws/en/security/secrets/) or
   `ONTOBRICKS_GITHUB_TOKEN`; never written to the repository)
 
 ### GitHub repository mirror
@@ -999,10 +1154,11 @@ Code: `back.core.github.GitHubClient`, `back.objects.registry.gitsync`,
 3. **Create Version**: Increments the version number, copying the previous version's parsed Knowledge Store documents (`domain_documents` rows) forward
 4. **Load Version**: Loads the requested version from `V{ver}/V{ver}.json`, regenerates R2RML and OWL
 
-### Auto-Save Flow (Design View)
+### Auto-Save Flow (Ontology Studio)
 
 ```
-User Action → OntoViz Event → Debounce → syncDesignToOntology → /ontology/save → Session Update
+Node drag → scheduleMapAutoSave (500 ms debounce) → /domain/map-layout or /domain/design-views/save-current → Session Update
+Entity / relationship edit → saveConfigToSession → /ontology/save → Session Update → (section change / unload) /domain/save-to-uc
 ```
 
 ---
@@ -1011,38 +1167,63 @@ User Action → OntoViz Event → Debounce → syncDesignToOntology → /ontolog
 
 OntoBricks separates two concerns:
 
-1. **Triple Store (Lakehouse UC objects)** — a family of Unity Catalog objects in the registry `catalog.schema`, always created by **Knowledge Graph → Build**. Not a single view: see [Lakehouse Unity Catalog objects](#lakehouse-unity-catalog-objects) below.
+1. **Triple Store (Lakehouse UC objects)** — a family of [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) objects in the registry `catalog.schema`, always created by **Knowledge Graph → Build**. Not a single view: see [Lakehouse Unity Catalog objects](#lakehouse-unity-catalog-objects) below.
 2. **Graph DB** — the queryable graph engine used by the Knowledge Graph, reasoning, and BFS / shortest-path helpers. Pluggable via the `GraphDBFactory` abstraction. When the per-domain backend is `databricks`, the Graph DB *is* those Delta tables; when it is `lakebase` or `neo4j`, Build also mirrors triples into that engine.
 
 The active Graph DB engine is chosen **per domain** via `graph_backend`
-(`none` | `lakebase` | `databricks` | `neo4j`), set under **Domain →
-General → Knowledge Graph**; connection settings live under **Settings →
+(`none` | `lakebase` | `databricks` | `neo4j`), set under **Context →
+Configuration → Knowledge Graph**; connection settings live under **Settings →
 Back end**. `none` is the ontology-only mode: no graph is built and the MCP
 surface exposes ontology information only.
 
 | Layer | Key | Storage | Query Language | Source of truth |
 |-------|-----|---------|----------------|-----------------|
-| **Delta Triple Store** | `view` / `_data` / `_inferred` / `_graph` | Unity Catalog R2RML VIEW + Delta tables, or views only (SQL Warehouse) | Spark SQL | Yes (mapped triples = `_data`) |
-| **Lakebase Graph DB** | `graph` (engine `lakebase`) | Postgres flat `(subject, predicate, object)` table on the App-bound Lakebase instance | Postgres SQL | Mirror of the mapped snapshot |
+| **Delta Triple Store** | `view` / `_data` / `_overrides` / `_graph` / `_asserted` | Unity Catalog R2RML VIEW + Delta tables, or Virtual Graph (no copy) ([SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)) | Spark SQL | Yes (mapped triples = `_data`) |
+| **[Lakebase](https://docs.databricks.com/aws/en/oltp/) Graph DB** | `graph` (engine `lakebase`) | Postgres flat `(subject, predicate, object)` table on the App-bound Lakebase instance | Postgres SQL | Mirror of the mapped snapshot |
 | **Databricks Graph DB** | `graph` (engine `databricks`) | Same Delta objects as the triple store (no second copy) | Spark SQL | The mapped snapshot itself |
 | **Neo4j Graph DB** | `graph` (engine `neo4j`) | Bolt-connected Neo4j (Aura / self-hosted); flat-triple nodes per store | Cypher | Mirror of the mapped snapshot |
 
 ### Backend capability and object lifecycle
 
-Build always creates the Unity Catalog triple-store family in the registry
-`catalog.schema`. The Graph DB then either *is* those objects (Lakehouse) or
-*mirrors* them (Lakebase, Neo4j). **Copy** below means a physical snapshot of
-rows; **no copy** means a VIEW that re-reads the source on each query.
+#### Build plane and serve plane
 
-| Capability | Lakehouse · table (copy) | Lakehouse · views only (no mapped copy) | Lakebase · `app_managed` | Lakebase · `managed_synced` | Neo4j |
+Two planes with distinct responsibilities:
+
+- **Build plane (always the Lakehouse).** Authoring and compute — DRAFT and
+  IN-REVIEW versions, reasoning, cohorts, communities, simulations — always run
+  on the Unity Catalog triple-store family in the registry `catalog.schema`.
+  The Builder only picks the shape: `build_mode` = `table` (materialized),
+  `view` (virtual, no copy) or `none` (ontology only, no graph).
+- **Serve plane (read-only, at Publication).** A PUBLISHED version is served
+  from `serve_config.backend` = `lakehouse` (in place, default), `lakebase`,
+  `neo4j` or `none`, with non-secret per-backend overrides (secret-bearing
+  keys are rejected). Lakebase and Neo4j are projected from a `…_served`
+  pivot Delta table by `ServePipeline`; the Lakehouse backend serves in place.
+
+`GraphDBFactory` routes each call: writes and authoring reads use
+`get_build_store`; only a PUBLISHED version that is *online* on Lakebase or
+Neo4j reads through `get_serve_store`. Governance `status`
+(DRAFT → IN-REVIEW → PUBLISHED) is independent of `serve_status`
+(`not_served | serving | online | failed`). A version becomes PUBLISHED only
+after a successful Serve; on failure it stays IN-REVIEW with its sign-offs and
+the Builder retries. A failed *refresh* of an online version keeps it `online`
+and records the error. The legacy `graph_backend`, `lakehouse_materialization`
+and `neo4j_connection` keys are normalized into `build_mode` / `serve_config`
+and kept in sync.
+
+**Copy** below means a physical snapshot of rows; **no copy** means a VIEW that
+re-reads the source on each query. The Lakebase / Neo4j columns describe the
+serve-side projection of a published version.
+
+| Capability | Lakehouse · Materialized Graph | Lakehouse · Virtual Graph (no copy) | Lakebase · `app_managed` | Lakebase · `managed_synced` | Neo4j |
 |------------|--------------------------|-----------------------------------------|--------------------------|-----------------------------|-------|
-| Chosen where | Domain → Knowledge Graph, backend `databricks`, materialization `table` | Same backend, materialization `view` | Domain backend `lakebase`; Settings → Lakebase `sync_mode` | Same backend, `sync_mode=managed_synced` | Domain backend `neo4j` |
-| Mapped triples | `_data` **TABLE** — CTAS from the R2RML VIEW, then `OPTIMIZE` / Liquid Clustering | `_data` **VIEW** — pass-through over the R2RML VIEW; no row copy | UC `_data` is always a **TABLE** (analytics needs a Delta scan). Postgres `_sync` is a second copy loaded by the app (`COPY FROM STDIN`) | UC `_data` **TABLE**. Postgres `_sync` is a second copy kept by Lakeflow | UC `_data` **TABLE**. Neo4j nodes are a second copy (`MERGE`) |
-| Inferred / app writes | `_inferred` **TABLE** (truncated on full Build, then refilled) | Same `_inferred` **TABLE** — inferred rows have no source table | Postgres `__app` companion; UC `_inferred` still exists for the UC family | Same `__app` companion; Lakeflow never writes it | Stored as Neo4j triples in the same store label; no `_adj_*` |
-| Interactive read façade | `_graph` VIEW = `_data UNION ALL _inferred` | Same `_graph` VIEW (each read re-runs mapping SQL through `_data`) | Postgres union view `g_<dom>_v<n>` = `_sync UNION ALL __app` | Same union view | Bolt / Cypher against the store |
+| Chosen where | Context → Knowledge Graph, backend `databricks`, materialization `table` | Same backend, materialization `view` | Domain backend `lakebase`; Settings → Lakebase `sync_mode` | Same backend, `sync_mode=managed_synced` | Domain backend `neo4j` |
+| Mapped triples | `_data` **TABLE** — CTAS from the R2RML VIEW, then `OPTIMIZE` / [Liquid Clustering](https://docs.databricks.com/aws/en/delta/clustering) | `_data` **VIEW** — pass-through over the R2RML VIEW; no row copy | UC `_data` is always a **TABLE** (analytics needs a Delta scan). Postgres `_sync` is a second copy loaded by the app (`COPY FROM STDIN`) | UC `_data` **TABLE**. Postgres `_sync` is a second copy kept by Lakeflow | UC `_data` **TABLE**. Neo4j nodes are a second copy (`MERGE`) |
+| Overrides (user edits + derived triples) | `_overrides` **TABLE** (`op` add/del, `origin`) — survives a Build for `origin='user'` | Same `_overrides` **TABLE** | Postgres `__overrides` companion | Same `__overrides` companion; Lakeflow never writes it | Applied to the graph at once and journaled as `:__Override` nodes, replayed after Build; no `_adj_*` |
+| Interactive read façade | `_graph` VIEW = (`_data` ∪ `add` rows) minus `del` rows | Same `_graph` VIEW (each read re-runs mapping SQL through `_data`) | Postgres union view `g_<dom>_v<n>` = (`_sync` ∪ `add` rows) minus `del` rows | Same union view | Bolt / Cypher against the store |
 | Explorer hop + Preview indexes | `_adj_out`, `_adj_in`, `_entity_search`, `_props` **TABLES** (always copies of a projection) | Same four **TABLES** — views-only does **not** leave indexes as views | Same four **TABLES** in the Postgres graph schema | Same four Postgres tables | None — native traversal / search |
-| Who creates objects | Build SQL Warehouse DDL | Same warehouse (DDL only for `_data`; indexes still CTAS) | Build warehouse for UC; FastAPI/psycopg for Postgres | Build warehouse for UC schema; Lakeflow for `_sync`; app for `__app`, union view, indexes | Build warehouse for UC; Bolt for Neo4j |
-| Full **Build** | Recreates gateway VIEW, replaces `_data`, truncates `_inferred`, refreshes `_graph`, rebuilds indexes | Recreates gateway + `_data` VIEW, truncates `_inferred`, rebuilds indexes from live `_graph` | Recreates UC family as tables, reloads `_sync`, truncates `__app`, rebuilds indexes | Recreates UC family, triggers Lakeflow full refresh into `_sync`, truncates `__app`, rebuilds indexes | Recreates UC family, `MERGE`s mapped triples into Neo4j |
+| Who creates objects | Build SQL Warehouse DDL | Same warehouse (DDL only for `_data`; indexes still CTAS) | Build warehouse for UC; FastAPI/psycopg for Postgres | Build warehouse for UC schema; Lakeflow for `_sync`; app for `__overrides`, union view, indexes | Build warehouse for UC; Bolt for Neo4j |
+| Full **Build** | Recreates gateway VIEW, replaces `_data`, clears derived `_overrides` rows (user rows kept), refreshes `_graph`, rebuilds indexes | Recreates gateway + `_data` VIEW, clears derived `_overrides` rows (user rows kept), rebuilds indexes from live `_graph` | Recreates UC family as tables, reloads `_sync`, clears derived `__overrides` rows (user rows kept), rebuilds indexes | Recreates UC family, triggers Lakeflow full refresh into `_sync`, clears derived `__overrides` rows (user rows kept), rebuilds indexes | Recreates UC family, `MERGE`s mapped triples into Neo4j, then replays the user journal |
 | **Refresh cache** | Rebuilds the four indexes from the existing `_graph` snapshot; does **not** recopy `_data`. Runs on the **Build SQL Warehouse**, never Lakehouse/RT | Rebuilds indexes from live `_graph` (source changes are visible in the next index snapshot) | Rebuilds indexes from the current Postgres union view | Same | Not available |
 | When new source rows appear in Explorer hops | Next full **Build** | Next **Refresh cache** or Build (indexes stay a snapshot) | Next Refresh cache or Build | Next Refresh cache or Build (after Lakeflow has updated `_sync`) | Immediately after Build `MERGE` |
 | Analytics | Scans `_data` TABLE | Temporary `…_analytics` TABLE for the run, then drop | Always scans UC `_data` TABLE, not Postgres | Same | Same UC `_data` TABLE |
@@ -1054,8 +1235,9 @@ rows; **no copy** means a VIEW that re-reads the source on each query.
 1. **Mapped triples** — only Lakehouse `view` avoids duplicating source-mapped
    rows. Lakehouse `table`, Lakebase, and Neo4j all freeze mapped triples
    (Lakebase and Neo4j freeze them twice: UC `_data` plus the engine store).
-2. **Inferred triples** — always stored (Delta `_inferred` or Lakebase
-   `__app`). There is no live source to view over.
+2. **Overrides** — always stored (Delta `_overrides`, Lakebase
+   `__overrides`). User edits and derived triples have no live
+   source to view over.
 3. **Graph indexes** — always stored tables when the backend supports them,
    even in Lakehouse views-only. Traversal and Preview never re-walk the
    mapping SQL per hop.
@@ -1071,8 +1253,9 @@ Every successful **Knowledge Graph → Build** creates (or refreshes) four relat
 |--------|------|------|
 | `triplestore_<domain>_V<n>` | **VIEW** | Live R2RML mapping: SQL that projects source Unity Catalog tables into `(subject, predicate, object)`. Refreshed on Build. Not a durable store — it recomputes from sources when queried. |
 | `…_data` | **Delta TABLE** or **VIEW** | The mapped triples. By default a materialised snapshot of the VIEW (`CREATE OR REPLACE TABLE … AS SELECT subject, predicate, object FROM <view>`) clustered by `(predicate, subject)`; under view-only materialization, a pass-through `CREATE OR REPLACE VIEW` over the same VIEW. Either way it is what **Graph Analytics** reads and the bulk half of the graph. Domains built before this step existed need one rebuild. |
-| `…_inferred` | **Delta TABLE** | Writable companion with the same schema. Holds app-written / reasoning / cohort triples that are *not* in the mapped sources. Truncated on a full rebuild, then refilled as those features write. A table in both materialization modes — inferred triples have no source to be derived from. |
-| `…_graph` | **VIEW** | Read façade: `_data UNION ALL _inferred`. Explorer, filters, stats, GraphQL, and most interactive reads use this when inferred triples are included. |
+| `…_overrides` | **Delta TABLE** | The single writable companion. One row per change: `(subject, predicate, object, op, origin, change_id, author, created_at)`. `op` is `add` or `del`; `origin` is `user`, `reasoning`, `cohort` or `community`. A table in both materialization modes — these rows have no source to be derived from. A full Build clears only the derived rows (`origin <> 'user'`). Legacy `…_inferred` rows are migrated once as `add` rows. |
+| `…_graph` | **VIEW** | Effective graph: (`_data` ∪ `add` rows) minus `del` rows (LEFT ANTI JOIN on the triple). Explorer, filters, stats, GraphQL, and most interactive reads use it when derived triples are included. |
+| `…_asserted` | **VIEW** | Same as `_graph` but only the `add` rows with `origin='user'`: mapped data plus the user's corrections, no derived triples. Read when derived triples are excluded and by Graph Analytics when user overrides exist. |
 
 ```text
 source tables
@@ -1081,19 +1264,21 @@ source tables
          ↘
            _graph VIEW    (what the UI usually reads)
          ↗
-      _inferred TABLE     (extra triples written by the app)
+      _overrides TABLE    (user edits + derived triples; add / del)
 ```
 
-**Why both a VIEW and `_data`?** The R2RML view is the definition of “what the mapping says.” Analytics and heavy jobs need a fixed Delta table they can scan reliably (and identically across Lakehouse, Lakebase, and Neo4j backends). `_data` is that freeze. `_graph` then layers inferred rows on top for interactive reads without copying them into the mapped snapshot.
+**Editing the graph.** Add, modify and delete of entities, relations and attributes all reduce to triples: *add* inserts an `add` row, *delete* inserts a `del` row (hiding a mapped triple) or removes the user's own `add` row, and *modify* is an `add` of the new triple plus a `del` of the old one sharing one `change_id`. A user triple is never both added and hidden. The same contract holds on every backend (`back/core/graphdb/overrides.py`); Lakebase applies it in one Postgres transaction, Neo4j applies edits at once and journals them for replay after a Build, and Delta orders its statements so an interruption leaves the old value visible.
 
-**Materialization modes** are a per-domain Lakehouse setting (`info['lakehouse_materialization']`, resolved by `GraphDBFactory.resolve_lakehouse_materialization`, applied by `materialize.apply_data_relation`):
+**Why both a VIEW and `_data`?** The R2RML view is the definition of “what the mapping says.” Analytics and heavy jobs need a fixed Delta table they can scan reliably (and identically across Lakehouse, Lakebase, and Neo4j backends). `_data` is that freeze. `_graph` then layers the overrides on top for interactive reads without copying them into the mapped snapshot.
 
-- `view` (new-domain default, **Domain → General → Backend → Access type**) — no copy at all. `_data` is a view over the gateway, so every read re-executes the mapping SQL against the source tables and always sees live data. Builds only run DDL, and `OPTIMIZE` is skipped since there is nothing to compact.
-- `table` — CTAS + `OPTIMIZE`. One copy of the triples; reads are a single clustered Delta scan. A missing or unrecognised value still normalises to `table` so Lakehouse domains created before the option existed keep their copy.
+**Initialize vs Serve.** Initializing the graph (**Context → Setup → Initialize**, formerly *Prepare* / *Build*) is always virtual: `_data` is a pass-through view over the gateway, so every read re-executes the mapping SQL against the source tables and always sees live data, and the Lakehouse//RT query warehouse is used when configured. The only place a Delta copy of `_data` is made is **Lakehouse serving** (**Context Backend**), through the `materialization` serve override (`GraphDBFactory.resolve_serve_materialization`, applied by `Builder.shape_data_relation` → `materialize.apply_data_relation`):
 
-Lakebase and Neo4j domains always get the table: the resolver returns `table` for any backend other than `databricks`, because their own graph is not what the analytics job reads.
+- `view` (default) — no copy at all; a published version keeps reading the live mapping.
+- `table` — CTAS + `OPTIMIZE` at publish / *Refresh serve*. One copy of the triples; reads are a single clustered Delta scan. The Lakehouse is served from the copy only once the version is PUBLISHED and online (`resolve_lakehouse_materialization` returns the *effective* shape).
 
-Switching a domain between modes needs the stale relation of the other kind dropped first — Databricks refuses to replace a TABLE with a VIEW and vice versa — so `apply_data_relation` issues that cross-drop before creating either.
+Lakebase and Neo4j serving never copy `_data`: the resolver returns `view` for any backend other than `databricks`, and the analytics job reads the prepared virtual graph.
+
+Switching a published version between the two shapes needs the stale relation of the other kind dropped first — Databricks refuses to replace a TABLE with a VIEW and vice versa — so `apply_data_relation` issues that cross-drop before creating either.
 
 **Analytics outputs** (node metrics, `_summary`, `_type_profiles`, …) are a separate family written by the Lakeflow analytics job. They *read* `_data`; they are not part of the graph store. For a view-only domain the job cannot scan `_data` directly — its iterative BFS would re-derive the mapping on every pass — so `JobMetrics.analytics_snapshot` materialises a disposable `…_analytics` table for the run and drops it in a `finally`. A leftover from a run that died is grouped with its domain in Settings → Lakehouse for purging.
 
@@ -1135,6 +1320,20 @@ rejects the `CREATE OR REPLACE TABLE` DDL used by graph-index refreshes.
 - **`table` materialization** — adjacency is reindexed from the *existing* `_data` snapshot; new source rows do **not** appear until a full **Build** runs.
 - **Lakebase** — reindexes from the current reader-facing union view; because Lakebase graph data is always live in Postgres, the rebuild captures the current graph state without a stale `_data` snapshot to overcome.  Traversal still uses the adjacency snapshot until the next Refresh cache or Build.
 
+**Updates after a write.** Materialising reasoning results (inferred triples and
+removal-rule hides) updates the companions in place. On Lakebase only the rows
+of the subjects the changed triples touch are recomputed (`refresh_adjacency_for`
+→ `_companion_rebuild.refresh_graph_companions_for`), plus the incoming edges of a
+subject whose `rdf:type` changed; the result is identical to a full rebuild. A
+full rebuild still runs when the cache was not `ready` before the write, when a
+companion table is missing, when more than `SCOPED_CACHE_REFRESH_MAX_TRIPLES`
+(50 000) triples changed, and on the Lakehouse engine (no scoped path yet).
+On a version that is not served (any status other than `PUBLISHED`) nothing is
+refreshed: reads bypass the companions until Serve, which rebuilds them, so the
+write only marks the cache `pending_refresh`
+(`SearchCachePolicy.graph_cache_served`).
+Build, scheduled builds, Purge inferences, cohorts and communities rebuild fully.
+
 > Lakehouse `_adj_out`, `_adj_in`, `_entity_search`, and `_props` are replaced
 > sequentially, not via one cross-table atomic swap. If all indexes must be
 > read from the same instant, avoid overlap with Build/Refresh and read after
@@ -1142,39 +1341,39 @@ rejects the `CREATE OR REPLACE TABLE` DDL used by graph-index refreshes.
 >
 > On a `table`-mode Lakehouse domain, Explorer expansion (adjacency-driven) and
 > a raw SPARQL scan of `_graph` can diverge between builds: expansion sees the
-> adjacency snapshot while SPARQL sees `_graph` including `_inferred`.  A full
+> adjacency snapshot while SPARQL sees `_graph` including `_overrides`.  A full
 > **Build** reconciles both.
 
-Full detail: [Adjacency index objects](backend.md#adjacency-index-objects).
+Full detail: [Graph backends, Lakehouse (Delta) Unity Catalog objects](backend.md#lakehouse-delta-unity-catalog-objects) (adjacency index objects).
 
 ### Backend Abstraction
 
-The Delta, Lakebase, and Neo4j paths each implement the single `GraphDBBackend` base (`src/back/core/graphdb/GraphDBBackend.py`) — `DeltaFlatStore`, `LakebaseFlatStore`, and `Neo4jStore` respectively. The base exposes the same surface for:
+The Delta, Lakebase, and Neo4j paths each implement the single `GraphBackend` base (`src/back/core/graphdb/GraphBackend.py`) — `MaterializedStore`, `FlatStore`, and `Store` respectively. The base exposes the same surface for:
 
 - Table lifecycle: `create_table`, `drop_table`, `table_exists`
 - Triple operations: `insert_triples`, `query_triples`, `count_triples`
 - Named queries: `get_aggregate_stats`, `find_subjects_by_type`, `bfs_traversal`, …
 
-The single `GraphDBFactory` returns the per-domain engine — Delta (`databricks`), Lakebase Postgres (`lakebase`), Neo4j (`neo4j`), or the raw read-only `view` store. Capability flags on `GraphDBBackend` (`supports_cypher`, `is_cypher_backend`, `query_dialect`) let SQL and Cypher engines coexist: SQL engines inherit the recursive-CTE named-query defaults, while `Neo4jStore` reports `supports_cypher = True`. Additional engines (Memgraph, Gremlin, …) can be added without rewiring the reasoning layer.
+The single `GraphDBFactory` returns the per-domain engine — Delta (`databricks`), Lakebase Postgres (`lakebase`), Neo4j (`neo4j`), or the raw read-only `view` store. Capability flags on `GraphBackend` (`supports_cypher`, `is_cypher_backend`, `query_dialect`) let SQL and Cypher engines coexist: SQL engines inherit the recursive-CTE named-query defaults, while `Store` reports `supports_cypher = True`. Additional engines (Memgraph, Gremlin, …) can be added without rewiring the reasoning layer.
 
 ### Lakebase Graph DB Architecture
 
-Lakebase Postgres is one of three shipped Graph DB engines (alongside the Delta/`databricks` store and Neo4j). The implementation lives in `src/back/core/graphdb/lakebase/` (`LakebaseFlatStore`, `LakebaseBase`, `SyncedTableManager`).
+Lakebase Postgres is one of three shipped Graph DB engines (alongside the Delta/`databricks` store and Neo4j). The implementation lives in `src/back/core/graphdb/lakebase/` (`FlatStore`, `Base`, `SyncedTableManager`).
 
-**Storage model** — per graph version, a three-object layout inside a configurable Postgres schema (default `ontobricks_graph`) on the App-bound Lakebase database: bulk `_sync`, writable `__app`, reader-facing union view `g_<dom>_v<n>`. Connection comes from the same OAuth/M2M credential the registry hybrid backend uses. See [Backend capability and object lifecycle](#backend-capability-and-object-lifecycle).
+**Storage model** — per graph version, a three-object layout inside a configurable Postgres schema (default `ontobricks_graph`) on the App-bound Lakebase database: bulk `_sync`, writable `__overrides`, reader-facing union view `g_<dom>_v<n>`. Connection comes from the same OAuth/M2M credential the registry hybrid backend uses. See [Backend capability and object lifecycle](#backend-capability-and-object-lifecycle).
 
 **Two write modes** (Lakebase only), configured under **Settings → Back end → Lakebase**:
 
-- `managed_synced` (what **Settings → Lakebase** proposes when `sync_mode` is unset) — Databricks Lakeflow keeps a Postgres synced table (`g_<dom>_v<n>_sync`) in lock-step with the R2RML view via a **Snapshot** pipeline (the view has no Change Data Feed, so Triggered / Continuous cannot run). The app only orchestrates (`SyncedTableManager.ensure` + `trigger_and_wait`); a writable companion table (`g_<dom>_v<n>__app`) absorbs reasoning / cohort writes; readers see both via a UNION view (`g_<dom>_v<n>`). See [Engine integration](backend.md#engine-integration) for the full architecture.
+- `managed_synced` (what **Settings → Lakebase** proposes when `sync_mode` is unset) — Databricks Lakeflow keeps a Postgres synced table (`g_<dom>_v<n>_sync`) in lock-step with the R2RML view via a **Snapshot** pipeline (the view has no Change Data Feed, so Triggered / Continuous cannot run). The app only orchestrates (`SyncedTableManager.ensure` + `trigger_and_wait`); a writable companion table (`g_<dom>_v<n>__overrides`) absorbs user edits and reasoning / cohort writes; readers see the effective graph through a view (`g_<dom>_v<n>`). See `docs/graphdb-integration.md §9` for the full architecture.
 - `app_managed` (runtime fallback when the key is omitted, so existing workspaces that never saved Settings keep COPY ingest) — the FastAPI app streams warehouse rows in `fetchmany` batches and ingests them via `COPY FROM STDIN` into a per-batch temp table followed by `INSERT … ON CONFLICT DO NOTHING`.
 
 ### Neo4j Graph DB Architecture
 
-Neo4j is a Cypher-native engine for domains whose `graph_backend` is `neo4j`. The implementation lives in `src/back/core/graphdb/neo4j/` and is split into a thin `Neo4jStore` façade over three services: `Neo4jConnection` (Bolt driver lifecycle + auth), `Neo4jWriteOps` (schema constraints and `UNWIND`/`MERGE` bulk writes), and `Neo4jReadOps` (statistics, entity lookup, KG-filter primitives, and reasoning helpers). Triples are stored as `(:<store_label> {subject, predicate, object})` nodes, one label per logical store so Neo4j 5+ single-label `CREATE CONSTRAINT` applies.
+Neo4j is a Cypher-native engine for domains whose `graph_backend` is `neo4j`. The implementation lives in `src/back/core/graphdb/neo4j/` and is split into a thin `Store` façade over three services: `Connection` (Bolt driver lifecycle + auth), `WriteOps` (schema constraints and `UNWIND`/`MERGE` bulk writes), and `ReadOps` (statistics, entity lookup, KG-filter primitives, and reasoning helpers). Triples are stored as `(:<store_label> {subject, predicate, object})` nodes, one label per logical store so Neo4j 5+ single-label `CREATE CONSTRAINT` applies.
 
-Connection settings are configured under **Settings → Back end → Neo4j**. The Bolt password is resolved from the `NEO4J_PASSWORD` env var (a Databricks Apps secret resource) in the deployed app, falling back to the persisted `engine_config` only in local development; there is no raw-Cypher entry point (`execute_query` raises `NotImplementedError`) — all writes enter through `insert_triples` after ontology validation in the build pipeline. `neo4j>=5` ships as a core dependency (`pyproject.toml`).
+Connection settings are configured under **Settings → Back end → Neo4j**. The Bolt password is resolved from the `NEO4J_PASSWORD` env var (a [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/) secret resource) in the deployed app, falling back to the persisted `engine_config` only in local development; there is no raw-Cypher entry point (`execute_query` raises `NotImplementedError`) — all writes enter through `insert_triples` after ontology validation in the build pipeline. `neo4j>=5` ships as a core dependency (`pyproject.toml`).
 
-**Adding a new engine** — copy `src/back/core/graphdb/_starter_kit/ExampleStore.py`, implement the `GraphDBBackend` contract, register the engine key in `GraphDBFactory`, and add it to `ALLOWED_GRAPH_ENGINES`. Pure-SQL engines inherit the named-query defaults from `GraphDBBackend`; non-SQL engines (Cypher / Gremlin / SPARQL stores) override the relevant methods and may flip `supports_cypher` to re-enable the corresponding reasoning paths.
+**Adding a new engine** — implement the contracts in `src/back/core/graphdb/interfaces/` (subclass the right hat + the capability ABCs you need), register the engine key in `GraphDBFactory`, and add it to `ALLOWED_GRAPH_ENGINES`. Pure-SQL engines inherit the named-query defaults from `GraphBackend`; non-SQL engines (Cypher / Gremlin / SPARQL stores) override the relevant methods and may flip `supports_cypher` to re-enable the corresponding reasoning paths.
 
 ---
 
@@ -1192,11 +1391,11 @@ OntoBricks includes a **multi-phase reasoning engine** (`src/back/core/reasoning
          ▼                        ▼                        ▼
    ┌───────────┐           ┌───────────┐           ┌───────────┐
    │  Phase 1  │           │  Phase 2  │           │  Phase 3  │
-   │  T-Box    │           │   SWRL    │           │   Graph   │
+   │  T-Box    │           │   IF-THEN    │           │   Graph   │
    │ (OWL 2 RL)│           │  Rules    │           │ Reasoning │
    └─────┬─────┘           └─────┬─────┘           └─────┬─────┘
          │                       │                       │
-   owlrl library           SWRLEngine              GraphDBBackend
+   owlrl library           ShaclRuleEngine         GraphBackend
    DeductiveClosure        └─ SQL translator       methods
    (OWLRL_Semantics)              │                ├─ transitive_closure
          │                        │                ├─ symmetric_expand
@@ -1242,30 +1441,33 @@ The `OWLRLReasoner` class uses the [`owlrl`](https://owl-rl.readthedocs.io/) Pyt
 - **T-Box only** (default): Closure over the ontology schema — fast, suitable for all dataset sizes
 - **T-Box + A-Box**: Closure over ontology + instance data — suitable for small datasets (< ~50,000 triples)
 
-### Phase 2: SWRL Rule Evaluation
+### Phase 2: Business Rule Evaluation (SHACL-AF)
 
-**SWRL** (Semantic Web Rule Language) extends OWL with Horn-clause rules. OntoBricks implements a custom SWRL engine that compiles rules into the query language of the active triple store backend.
+Business rules are **authored** in IF-THEN-style Horn-clause syntax in the UI, then **transpiled** to canonical [W3C SHACL Advanced Features](https://www.w3.org/TR/shacl-af/) rules (`sh:TripleRule` / `sh:SPARQLRule`) and executed against the active triple store backend via a flat-triple SQL/Cypher backend. The engine lives in `src/back/core/reasoning/shacl_rules/`.
 
-**Rule format:**
+**Rule format (authoring):**
 ```
 Antecedent → Consequent
 ```
 Where atoms are class assertions (`Person(?x)`) or property assertions (`worksIn(?x, ?y)`).
 
-**Implementation** (`src/back/core/reasoning/swrl/SWRLEngine.py`, `SWRLSQLTranslator.py`):
+**Implementation** (`src/back/core/reasoning/shacl_rules/`):
 
 | Component | File | Role |
 |-----------|------|------|
-| `SWRLEngine` | `SWRLEngine.py` | Orchestrator — executes rules, collects results |
-| `SWRLSQLTranslator` | `SWRLSQLTranslator.py` | Compiles SWRL atoms into SQL with multi-join + `NOT EXISTS` for violation detection |
+| `ShaclRuleEngine` | `ShaclRuleEngine.py` | Orchestrator — transpiles + executes rules, collects results |
+| `IfThenToShaclTranspiler` | `IfThenToShaclTranspiler.py` | Transpiles authored IF/THEN rules into canonical SHACL-AF rules (`ShaclRule`) |
+| `ShaclRuleSqlTranslator` | `ShaclRuleSqlTranslator.py` | Builds SQL for a `ShaclRule` by delegating to the flat-triple backend |
+| `ShaclFlatSqlBackend` | `ShaclFlatSqlBackend.py` | Compiles rule atoms into SQL with multi-join + `NOT EXISTS` for violation detection |
+| `ShaclFlatCypherBackend` | `ShaclFlatCypherBackend.py` | Cypher backend for Neo4j (scaffolded) |
 
 **Execution modes:**
-- **Violation detection**: Finds instances where the antecedent holds but the consequent does not (generates `NOT EXISTS` subqueries)
+- **Violation detection**: Finds instances where the antecedent holds but the consequent does not (generates `NOT EXISTS` subqueries). An instance whose antecedent chain is incomplete is out of scope, not a violation
 - **Materialization**: Inserts inferred consequent triples into the store (generates `INSERT` statements)
 
-**Backend dispatch**: The two SQL backends — `DeltaFlatStore` (Spark SQL on the SQL Warehouse) and `LakebaseFlatStore` (Postgres SQL) — use `SWRLSQLTranslator`. The `Neo4jStore` engine reports `supports_cypher = True` and returns a `SWRLFlatCypherTranslator`, but that translator is currently scaffolded — full SWRL → Cypher reasoning lands in a follow-up; on Neo4j the SWRL materialization phase therefore short-circuits. The capability flags (`supports_cypher`, `query_dialect`) on `GraphDBBackend` let the correct translator be selected per engine without touching `SWRLEngine`.
+**Backend dispatch**: The two SQL backends — `MaterializedStore` (Spark SQL on the [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/)) and `FlatStore` (Postgres SQL) — use `ShaclFlatSqlBackend`. The `Store` engine reports `supports_cypher = True` and returns a `ShaclFlatCypherBackend`, but that backend is currently scaffolded — full rule → Cypher reasoning lands in a follow-up; on Neo4j the materialization phase therefore short-circuits. The capability flags (`supports_cypher`, `query_dialect`) on `GraphBackend` let the correct backend be selected per engine without touching `ShaclRuleEngine`.
 
-**URI resolution**: The engine builds a lowercase-name → URI map from the ontology, normalizing property URIs to the data namespace used by R2RML so that SWRL atom names match the predicates stored in the triple store.
+**URI resolution**: `rule_uri_map.build_uri_map` builds a lowercase-name → URI map from the ontology, normalizing property URIs to the data namespace used by R2RML so that rule atom names match the predicates stored in the triple store.
 
 ### Phase 3: Graph Reasoning
 
@@ -1274,7 +1476,7 @@ Graph reasoning leverages **OWL property characteristics** to perform structural
 **Transitive closure** (`owl:TransitiveProperty`):
 - For properties like `partOf`, `subRegionOf`, or `reportsTo`
 - Discovers indirect relationships not explicitly asserted (if A partOf B and B partOf C, infers A partOf C)
-- **Delta** & **Lakebase**: SQL recursive CTE with depth limit
+- **Delta** & **[Lakebase](https://docs.databricks.com/aws/en/oltp/)**: SQL recursive CTE with depth limit
 
 **Symmetric expansion** (`owl:SymmetricProperty`):
 - For properties like `adjacentTo`, `siblingOf`, or `marriedTo`
@@ -1283,7 +1485,7 @@ Graph reasoning leverages **OWL property characteristics** to perform structural
 
 **Inverse expansion** (`owl:inverseOf` axiom from *Expr. & Axioms*):
 - For `P owl:inverseOf Q` and every `(a, P, b)` where `(b, Q, a)` is missing, adds `(b, Q, a)`; `owl:inverseOf` is symmetric, so both directions are expanded (provenance `graph:inverse`)
-- **Delta** & **Lakebase**: SQL `NOT EXISTS` anti-join (`SQLGraphReasoningOps.inverse_expand`)
+- **Delta** & **Lakebase**: SQL `NOT EXISTS` anti-join (`TraversalMixin.inverse_expand`)
 - **Neo4j**: not supported yet — `inverse_expand` is a logged no-op (native Cypher is a follow-up)
 
 **Axiom-driven**: transitivity comes from a self `owl:propertyChainAxiom` (`p ∘ p ⊑ p`) and inversion from `owl:inverseOf` axioms; both are read from the ontology's axioms, not from the legacy property-characteristics panel.
@@ -1316,7 +1518,7 @@ All reasoning phases produce standardized output via three dataclasses (`src/bac
 
 | Model | Purpose |
 |-------|---------|
-| `InferredTriple` | A new triple with `subject`, `predicate`, `object`, `provenance` (e.g., `"owlrl"`, `"swrl:RuleName"`, `"graph:transitive"`, `"graph:symmetric"`, `"graph:inverse"`) |
+| `InferredTriple` | A new triple with `subject`, `predicate`, `object`, `provenance` (e.g., `"owlrl"`, `"if_then:RuleName"`, `"graph:transitive"`, `"graph:symmetric"`, `"graph:inverse"`) |
 | `RuleViolation` | A constraint failure with `rule_name`, `subject`, `message`, `check_type` |
 | `ReasoningResult` | Aggregated output: `inferred_triples[]`, `violations[]`, `stats{}` — mergeable across phases |
 
@@ -1332,52 +1534,297 @@ Inferred triples from any phase can be **materialized** (written back) to the tr
 |------|---------|
 | `src/back/core/reasoning/ReasoningService.py` | `ReasoningService` — orchestrates all phases |
 | `src/back/core/reasoning/OWLRLReasoner.py` | `OWLRLReasoner` — OWL 2 RL deductive closure |
-| `src/back/core/reasoning/swrl/SWRLEngine.py` | `SWRLEngine` — SWRL rule orchestration |
-| `src/back/core/reasoning/swrl/SWRLSQLTranslator.py` | `SWRLSQLTranslator` — SWRL → Spark / Postgres SQL compilation |
+| `src/back/core/reasoning/shacl_rules/ShaclRuleEngine.py` | `ShaclRuleEngine` — business-rule orchestration (SHACL-AF) |
+| `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py` | `ShaclFlatSqlBackend` — rule → Spark / Postgres SQL compilation |
 | `src/back/core/reasoning/models.py` | `InferredTriple`, `RuleViolation`, `ReasoningResult` dataclasses |
-| `src/back/core/graphdb/GraphDBBackend.py` | Graph DB primitives (extends `SQLGraphReasoningOps`) |
-| `src/back/core/graphdb/SQLGraphReasoningOps.py` | Default SQL reasoning ops inherited by every SQL backend: `transitive_closure()`, `symmetric_expand()`, `inverse_expand()`, `shortest_path()` |
+| `src/back/core/graphdb/GraphBackend.py` | Graph DB primitives: `transitive_closure()`, `symmetric_expand()`, `inverse_expand()`, `shortest_path()` (SQL defaults from `interfaces/TraversalMixin.py`) |
+
+---
+
+## Simulation — What-if Sandboxes
+
+The **Intelligence** workspace (after Graph) opens on **Home** and groups
+**Configuration** (cohorts), **Discovery** (Analytics, Communities, Patterns),
+and **Simulation** (Scenarios, Compare). Simulation answers *"what would the
+graph conclude if these facts were true?"* without touching the live knowledge
+graph. Scenarios run on **[Lakebase](https://docs.databricks.com/aws/en/oltp/)**, **Lakehouse (Delta)** and **Neo4j**.
+Analytics, Communities and Patterns always run as serverless Databricks jobs
+over the mapped `…_data` snapshot. Graphless domains redirect to Context.
+
+### Run pipeline
+
+1. **Scope** (`Scope`) resolves an entity set on the Original Graph
+   (read-only): an entity neighbourhood (`expand_and_fetch_subgraph`, default 2
+   hops) or a saved cohort rule (`CohortService.dry_run`, capped at 5000
+   entities — exceeding the cap fails the run instead of truncating).
+2. **Seed** (`Sandbox`) creates a standalone table
+   `<graph>__sim_<id>` and copies every live triple whose *subject* is in scope
+   with one `INSERT … SELECT … WHERE subject = ANY(…)` (datatype / lang kept).
+   Distinct `(subject, predicate)` pairs are recorded in `<graph>__smp_<id>`
+   (append-only overlay keys). Slices above 250k triples are rejected.
+3. **Patch** applies the hypothetical facts in order: `add`, `remove`, or `set`
+   (delete every `(s, p, *)` then assert the new value).
+4. **Reason** with `Reasoning`, a `ReasoningService` subclass
+   whose `_get_graph_name()` returns the sandbox table, so every phase (IF-THEN,
+   graph, SPARQL, optional T-Box) reads the sandbox. Inferred triples are
+   materialised into the sandbox only.
+5. **Diff** (`Diff`) compares the seeded slice (S0) with the final
+   sandbox (S2): added triples are tagged `patch` or `inferred` (with rule
+   provenance), removed triples come from patches. Exact counts plus the first
+   2000 rows per list are stored on the simulation row.
+
+### Isolation guarantees
+
+Simulations always run on the **Lakehouse build store** (Delta), never on a
+Lakebase or Neo4j serve store: `Sandbox` only accepts a Delta store and raises
+`ValidationError` otherwise. The sandbox store only ever writes the
+`__sim_` table and its companions.
+The live graph is only used for the scope read and as the read-only source of
+the seed copy. Deleting a simulation drops its sandbox table.
+
+### Persistence and API
+
+Scenario definitions and the last diff live in the registry tables
+`simulations` (PK `(domain_id, version, id)`) and `simulation_runs`
+(append-only trace), created lazily by the `Simulations` mixin of
+`LakebaseRegistryStore`. Both travel with the domain version: creating a
+new version copies scenario specs (as drafts) and the run history;
+deleting a version drops those rows; GitHub/OBX export writes
+`simulation/scenarios.json` and `simulation/runs.json` (specs and run
+stats, not the capped triple diff). Domain Save that only rewrites
+ontology/mapping leaves the simulation tables alone. Sandbox triples stay
+in the graph schema and are rebuilt by the next run. Runs execute as
+`TaskManager` background tasks.
+`Artifacts` names the physical objects of a scenario — sandbox
+table (Lakebase/Delta), Explorer overlay view (`__smu_`), overlay-key
+companion (`__smp_`), or the isolated Neo4j graph — and the last-run
+item counts. The scenario editor shows that catalog in a third column.
+Explorer union views hide live triples whose `(subject, predicate)` is
+in `__smp_`, so a last-value `remove` does not resurrect the live fact.
+
+The UI lives on the Intelligence page (`/intelligence/`, `src/front/routes/intelligence.py`);
+the former `/simulation/` HTML page is gone. Scenarios are driven by two JSON
+surfaces: the session-aware **internal** router
+(`src/api/routers/internal/simulation.py`, prefix `/simulation`, used by the
+Intelligence and Explorer scripts) and the stateless **external** contract
+(`src/api/routers/simulation.py`, mounted at `/api/v1/simulations`).
+
+| Internal route (session) | External route (`/api/v1/simulations`) | Purpose |
+|--------------------------|----------------------------------------|---------|
+| `GET /simulation/list` | `GET /api/v1/simulations` | Scenarios of the active domain version |
+| `POST /simulation/create` | `POST /api/v1/simulations` | Create a draft (Builder) |
+| `GET / PUT / DELETE /simulation/{id}` | `GET / PUT / DELETE /api/v1/simulations/{id}` | Read, replace spec (Builder), delete + drop sandbox (Builder) |
+| `POST /simulation/{id}/run` | `POST /api/v1/simulations/{id}/run` | Start the run; poll `GET /tasks/{task_id}` (internal) or `GET /api/v1/simulations/tasks/{task_id}` (external) (Builder) |
+| `POST /simulation/{id}/abort` | `POST /api/v1/simulations/{id}/abort` | Abort a running scenario (Builder) |
+| `POST /simulation/{id}/purge` | `POST /api/v1/simulations/{id}/purge` | Drop sandbox after-picture; keep spec as draft (Builder) |
+| `GET /simulation/{id}/diff?kind=added\|removed&page=&search=` | `GET /api/v1/simulations/{id}/diff` | Paged diff rows + summary |
+| `GET /simulation/{id}/compare?include_inferred=true\|false` | `GET /api/v1/simulations/{id}/compare` | Sandbox vs current Original Graph on the same scope: status-tagged nodes/edges + exact counts |
+| `GET /simulation/runs?simulation_id=` | `GET /api/v1/simulations/runs` | Run history |
+| `POST /simulation/facts/agent` (+ `/stream`) | — | LLM-proposed hypothetical facts for the scenario editor (Builder) |
+
+`Simulation.compare_to_live` reads the sandbox triples, takes their subjects
+as the comparison scope, reads the live triples of exactly those subjects
+(inferred union or asserted-only relation) and hands both to `CompareGraph`,
+which classifies each triple `unchanged` / `added` / `removed` (via `Diff`)
+and projects it into a capped `{nodes, edges, summary}` payload.
+
+### Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/back/objects/intelligence/Simulation.py` | Facade: CRUD, backend gate, run launch, diff paging, live compare |
+| `src/back/objects/intelligence/CompareGraph.py` | Sandbox-vs-live triple diff projected as a capped node/edge graph |
+| `src/back/objects/intelligence/Runner.py` | Background run: scope → seed → patch → reason → diff → persist |
+| `src/back/objects/intelligence/Sandbox.py` | Sandbox lifecycle and patch semantics |
+| `src/back/core/graphdb/delta/Simulation.py` | Vends the sandbox-pinned `MaterializedStore` (Delta) |
+| `src/back/objects/registry/store/lakebase/Simulations.py` | `simulations` / `simulation_runs` registry mixin |
+| `src/api/routers/internal/simulation.py` | Internal JSON API |
+| `src/api/routers/simulation.py` | Public `/api/v1/simulations` CRUD + run |
+| `src/back/objects/digitaltwin/query/TwinSandboxSparql.py` | SPARQL over a ready sandbox snapshot |
+| `src/front/templates/intelligence.html` | Configuration / Discovery / Simulation page (scenario editor is not a sidebar item) |
+| `src/front/static/intelligence/js/simulation-compare.js` | Compare section: scenario picker, Sigma overlay graph, details panel |
+
+Cohort **design** (former Ontology → Advanced → Cohorts) and cohort **run**
+(former Knowledge Graph → Cohorts) are one page, **Intelligence → Configuration
+→ Cohorts**, with **Design** and **Runs** tabs sharing one saved-rules rail.
+Bookmarks to `/ontology/?section=cohorts` redirect to the Design tab;
+`/dtwin/?section=cohorts` and `/intelligence/?section=cohort-run` redirect to
+the Runs tab (`?section=cohorts&tab=runs`).
+Materialise still writes to the Original Graph via `/dtwin/cohorts/*`.
+
+---
+
+## Graph Analysis — Pattern Detection
+
+**Intelligence → Discovery → Patterns** mirrors Scenarios list/details: the list
+shows saved neighbourhood snapshots (hops, patterns found, saved-at); **Detect**
+opens the details pane (Workbench-style) with the live discovery result for a
+required anchor class and **auto-saves** the whole run (label =
+entity type + date/time); opening a card shows that snapshot under the saved name.
+Same
+job-only gate as Community (analytics toggle +
+`…_data` snapshot); job name is `ONTOBRICKS_PATTERN_JOB_NAME` /
+`<app>-pattern-detection`.
+
+### Discover on Databricks, then materialize
+
+1. **Detect** (`POST /dtwin/patterns/detect`) checks `pattern_job_status`, then
+   starts a `pattern_detection` task. `TwinAnalytics.detect_patterns` calls
+   `JobPatterns.run`, which triggers `<app>-pattern-detection` via
+   `LakeflowRunner`.
+2. The job (`src/jobs/graph_analytics_job.py --task patterns`, `PatternSQL`)
+   expands anchors up to `hops` along forward edges only (subject → object;
+   inbound relationships are never walked), bins attributes, hashes canonical
+   signatures (finest detail level that covers >= 50% of anchors, down to
+   structure-only), filters by `min_support`, optionally refines top-N
+   multiplicity near-duplicates (`refine_top`), and writes:
+
+   | Table | Content |
+   |-------|---------|
+   | `graph_patterns_<slug>` | anchor → `pattern_id`, support rank |
+   | `…_shapes` | shape tokens, support, refined / near-duplicate metadata |
+   | `…_shape_edges` | typed edges the Discover diagram draws (includes `parent_via`; the UI still shows one box per type per hop) |
+   | `…_preview_nodes` / `…_preview_edges` | capped preview |
+   | `…_summary` | counts, hops, bins, min_support, algorithm, `stage_ms`, `hub_degree`, `hub_count` |
+
+   Performance notes (see
+   `docs/superpowers/specs/2026-11-16-pattern-detection-performance-design.md`):
+
+   - Neighbourhood expansion skips walking *through* nodes whose out-
+     degree exceeds `--pattern-hub-degree` (default 5 000; `0` disables). The
+     hub itself still contributes structural/attribute tokens.
+   - Endpoint types are denormalised onto the forward edge table once;
+     signatures for all detail levels are hashed in one aggregation; shapes
+     for non-refined runs use one representative member per pattern.
+   - The summary carries `stage_ms` (per-stage wall time) for operators
+     reading the job log / summary table.
+
+3. **Read back** — `GET /dtwin/patterns/latest` (top-N + stats + job gate);
+   `GET /dtwin/patterns/{id}/shape` (tokens + layered diagram) and `/members`
+   (paged ≤ 500).
+4. **Auto-save (same task)** — after a successful Detect with at least one
+   pattern, the `pattern_detection` background task snapshots the catalog
+   itself (`SavedPatternStore`, label `{entity type} — {YYYY/MM/DD HH:MM:SS}`).
+   One row per pattern lands in `graph_pattern_saved_<slug>` (KPIs, support,
+   seed label, shape tokens, `diagram_json`). Member lists are **not**
+   copied — the members modal reads them from the live Detect output while
+   that run is current. The task result carries `saved_id`. Several saved
+   runs coexist. The RDF graph is not written. `POST /dtwin/patterns/save`
+   remains for a manual re-save of the last Detect.
+5. **Saved** — Read-back: `GET /dtwin/patterns/saved` (list),
+   `GET …/saved/{id}/patterns` (picker catalog),
+   `GET …/saved/{id}/members?pattern_id=` (paged from live Detect, or from
+   legacy member-row snapshots),
+   `GET …/saved/{id}/shape?pattern_id=` (diagram), `DELETE …/saved/{id}`,
+   `PUT …/saved/{id}/certification` (`{pattern_id, status}`, builder role).
+   Each pattern has a review status — `to_verify` (default), `certified` or
+   `not_certified` — stored in the tri-state `certified BOOLEAN` column on the
+   saved catalog rows (NULL = to verify, TRUE = certified, FALSE = not
+   certified; Save never writes it). The catalog read returns `status` (and a
+   derived `certified` boolean) per pattern plus per-status
+   `stats.{certified,to_verify,not_certified}_pattern_count` / `…_count`
+   (entities covered) for the UI gauge.
+   `GET …/saved/{id}/members?status=to_verify|certified|not_certified`
+   (without `pattern_id`) pages the members of all patterns holding that
+   status, which backs the chart's *Group by status* switch.
+   Catalog and diagrams survive the next Detect; member lists for a new-style
+   save follow the live Detect output.
+
+`class_filter` for patterns is a **single** required anchor type; hops walk
+the full graph (not induced). `via` in shape records is the full predicate
+URI. Variation axes (structure, bins, frequency, refine, run params,
+lifecycle) are documented for operators — not separate product modes in v1.
+
+### File Reference
+
+| File | Purpose |
+|------|---------|
+| `src/jobs/graph_analytics_job.py` | `PatternSQL` / `run_patterns` — signatures, refine, outputs |
+| `resources/pattern_detection.job.yml` | Bundle job `<app>-pattern-detection` |
+| `src/back/core/graph_analysis/pattern/JobPatterns.py` | Trigger the job and read bounded outputs |
+| `src/back/core/graph_analysis/pattern/pattern_diagram.py` | Shape-edge rows → layered diagram model |
+| `src/back/core/graph_analysis/pattern/SavedPatternStore.py` | Save, list, page, delete saved snapshots ([Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/)). Save = constant statement count: one `INSERT … SELECT` for every pattern + one INSERT for the focus and top-100 patterns' diagrams (`EAGER_DIAGRAMS`); other diagrams draw lazily on first open |
+| `src/back/core/graph_analysis/pattern/saved_pattern_sql.py` | Pure SQL builders for the saved catalog (`kpi_sql`, `insert_catalog_sql`, `insert_rest_sql`) |
+| `src/api/routers/internal/dtwin.py` | `/dtwin/patterns/*` endpoints |
+| `src/back/objects/digitaltwin/TwinAnalytics.py` | Job wiring and pattern entry points |
+| `src/back/objects/digitaltwin/PatternBackgroundTasks.py` | `pattern_detection` (Detect + catalog save), `pattern_save` |
+| `src/front/static/intelligence/js/intelligence-patterns.js` | Patterns list / details UI |
 
 ---
 
 ## Graph Analysis — Community Detection
 
-OntoBricks provides **data cluster detection** on the graph viewer, allowing users to discover communities of densely connected entities. Detection is available at two levels:
+**Intelligence → Discovery → Communities** configures and detects partitions.
+**Explorer** only visualizes a materialized partition (colour / collapse).
 
-### Client-Side (Graphology)
+### Detect on Databricks, then materialize
 
-The frontend uses the `graphology-communities-louvain` algorithm (bundled with `graphology-library`) to run Louvain community detection directly in the browser on the currently displayed subgraph. This is instant and requires no backend call.
+Detection used to load every triple into the app and run NetworkX in memory,
+which could not finish on large domains (proxy timeout, memory). It now runs
+on a dedicated serverless Lakeflow job, and every read the app performs is
+bounded.
 
-### Server-Side (NetworkX)
+Communities is an experimental feature that ships **on**. The instance-wide
+`communities_enabled` flag (Settings → Global → Experimental features, stored in
+the global config, resolved by `resolve_communities_enabled`, fail-open) hides
+the menu entry, the page section and its script (`feature: "communities"` in
+`menu_config.json`), and makes Detect and Materialize return a validation error
+while it is off. Reads and Purge stay open so an existing partition keeps
+colouring Explorer.
 
-For full-graph analysis, the backend `CommunityDetector` service (`src/back/core/graph_analysis/CommunityDetector.py`) loads all triples from the triple store, builds an undirected NetworkX graph (filtering out RDF type/label predicates), and runs one of three algorithms:
+1. **Detect** (`POST /dtwin/clusters/detect`) checks `community_job_status`
+   (admin toggle → job name → non-empty `…_data` snapshot), then starts a
+   `community_detection` background task. `TwinAnalytics.detect_clusters`
+   takes an `analytics_snapshot` and calls `JobCommunities.run`, which
+   triggers `<app>-community-detection` through `LakeflowRunner`.
+2. The job (`src/jobs/graph_analytics_job.py --task communities`,
+   `CommunitySQL`) runs **semi-synchronous label propagation** in Spark SQL:
+   each round updates half the nodes (by `md5` parity), a node's own label
+   counts as one vote, ties break on the smallest label, and it stops after
+   two quiet rounds or `lp_iterations` (30). It writes, per domain version:
 
-| Algorithm | NetworkX Function | Description |
-|-----------|-------------------|-------------|
-| **Louvain** | `community.louvain_communities()` | Modularity-maximizing hierarchical clustering (default) |
-| **Label Propagation** | `community.label_propagation_communities()` | Fast, near-linear-time detection |
-| **Greedy Modularity** | `community.greedy_modularity_communities()` | Greedy agglomerative approach |
+   | Table | Content |
+   |-------|---------|
+   | `graph_communities_<slug>` | node → `community_rank` (0 = largest), label, type |
+   | `…_sizes` | size and seed per community |
+   | `…_preview_nodes` / `…_preview_edges` | capped preview (top 20 communities × 75, ≤ 1,500 nodes / 5,000 edges) |
+   | `…_summary` | counts, SQL-computed modularity, rounds, convergence |
 
-The result includes cluster membership, modularity score, and per-cluster member lists. It is returned to the frontend via `POST /dtwin/clusters/detect`.
+3. **Read back** — `GET /dtwin/clusters/latest` returns the summary, top-N
+   clusters (≤ 200) and the preview; `GET /dtwin/clusters/{id}/members` pages
+   members (≤ 500 per page, `source=latest|materialized`).
+4. **Materialize** (`POST /dtwin/clusters/materialize`) starts a
+   `community_materialize` task. `CommunityMaterializer` clears the previous
+   partition, then on Delta runs two `INSERT … SELECT` statements straight from
+   the job output (no row transits the app); other stores stream keyset
+   batches of 50k memberships. A failure clears the partial partition.
+5. **Explorer** reads totals from `GET /dtwin/clusters/current` (top-N, no
+   members) and looks up memberships for the drawn nodes only with
+   `POST /dtwin/clusters/assignments` (≤ 5,000 URIs per call).
 
-### Visualization
+Bounded reads on Neo4j fall back to a scan of the graph's community triples;
+SQL stores (Delta, [Lakebase](https://docs.databricks.com/aws/en/oltp/)) aggregate in the database.
 
-Detected clusters can be visualized in several ways:
+### Visualization (Explorer)
 
-- **Color by cluster** — nodes are recolored by community assignment instead of entity type
-- **Resolution slider** — controls Louvain granularity (higher resolution = more clusters)
+- **Color by cluster** — nodes are recolored by materialized community instead of entity type
 - **Collapse/expand** — clusters can be collapsed into super-nodes showing size and member count; clicking a super-node shows its members in the detail panel
 
 ### File Reference
 
 | File | Purpose |
 |------|---------|
-| `src/back/core/graph_analysis/CommunityDetector.py` | `CommunityDetector` — loads triples, builds NetworkX graph, runs algorithm |
-| `src/back/core/graph_analysis/models.py` | `ClusterRequest`, `ClusterResult`, `DetectionResult`, `DetectionStats` dataclasses |
-| `src/api/routers/internal/dtwin.py` | `POST /dtwin/clusters/detect` endpoint |
-| `src/back/objects/digitaltwin/digitaltwin.py` | `DigitalTwin.detect_clusters()` method |
-| `src/front/static/query/js/query-sigmagraph.js` | Client-side Louvain detection, cluster UI logic, super-node rendering |
-| `src/front/templates/partials/dtwin/_query_sigmagraph.html` | Data Clusters sidebar panel |
+| `src/jobs/graph_analytics_job.py` | `CommunitySQL` / `run_communities` — label propagation and outputs on the job |
+| `resources/community_detection.job.yml` | Bundle job `<app>-community-detection` |
+| `src/back/core/graph_analysis/community/JobCommunities.py` | Trigger the job and read its bounded outputs |
+| `src/back/core/graph_analysis/community/CommunityVocabulary.py` | Cluster / `inCluster` URI helpers |
+| `src/back/core/graph_analysis/community/CommunityMaterializer.py` | Set-based materialize, bounded `load_current` / `assignments` / `members`, clear |
+| `src/api/routers/internal/dtwin.py` | detect / latest / members / current / assignments / materialize / clear endpoints |
+| `src/back/objects/digitaltwin/TwinAnalytics.py` | Job wiring and cluster read/write entry points |
+| `src/back/objects/digitaltwin/TwinBackgroundTasks.py` | `run_community_task`, `run_community_materialize_task` |
+| `src/front/static/intelligence/js/intelligence-communities.js` | Intelligence Community UI (tasks, preview, paged members) |
+| `src/front/static/query/js/query-sigmagraph.js` | Colour / collapse from assignments of drawn nodes |
+| `src/front/templates/partials/dtwin/_query_sigmagraph.html` | Data Clusters visualization panel |
 | `src/front/static/query/css/query-sigmagraph.css` | Cluster panel and chip styles |
 
 ---
@@ -1448,9 +1895,9 @@ Shapes are organized into six data quality categories:
 | RDFLib | 7.0+ | RDF/OWL operations |
 | owlrl | 7.0+ | OWL 2 RL forward-chaining reasoner (deductive closure on RDFLib graphs) |
 | PySHACL | 0.26+ | W3C SHACL validator for RDFLib graphs (data quality shapes validation) |
-| psycopg | 3.2+ | Postgres driver for the Lakebase Graph DB engine |
-| Databricks SQL Connector | 3.0+ | Database connectivity |
-| MLflow | 2.19+ | Agent tracing, evaluation, and Databricks Agent Framework |
+| psycopg | 3.2+ | Postgres driver for the [Lakebase](https://docs.databricks.com/aws/en/oltp/) Graph DB engine |
+| [Databricks SQL Connector](https://docs.databricks.com/aws/en/dev-tools/python-sql-connector) | 3.0+ | Database connectivity |
+| [MLflow](https://docs.databricks.com/aws/en/mlflow/) | 2.19+ | Agent tracing, evaluation, and Databricks Agent Framework |
 | FastMCP | 2.3+ | MCP server SDK for LLM tool integration |
 | Strawberry GraphQL | 0.220+ | Auto-generated typed GraphQL schema from ontology |
 
@@ -1462,9 +1909,8 @@ Shapes are organized into six data quality categories:
 | Bootstrap Icons | 1.11 | Icon library |
 | Sigma.js | 3.0.2 | Graph Viewer visualization (WebGL) |
 | Graphology | 0.26.0 | Graph data model and algorithms |
-| D3.js | 7.x | Data-driven DOM manipulation |
+| D3.js | 7.x | Ontology Studio canvas and D3 graph views |
 | Grid.js | latest | Advanced data tables |
-| OntoViz | 1.0 | Visual entity-relationship designer |
 | Vanilla JavaScript | ES6+ | Client-side logic |
 
 ### External Standards
@@ -1473,11 +1919,12 @@ Shapes are organized into six data quality categories:
 |----------|---------|---------|
 | RDF | 1.1 | Data model |
 | OWL | 2 | Ontology language |
+| JSON-LD | 1.1 | RDF serialization for APIs and agents |
 | R2RML | W3C Rec | Mapping language |
 | SPARQL | 1.1 | Query language |
-| SWRL | W3C Sub | Rule language |
+| IF-THEN | W3C Sub | Rule language |
 | SHACL | W3C Rec | Data quality validation |
-| Turtle | 1.1 | RDF serialization |
+| Turtle | 1.1 | RDF serialization (default OWL export) |
 
 ---
 
@@ -1511,7 +1958,7 @@ OntoBricks uses Python's standard `logging` module with `logging.config.dictConf
 
 The file handler writes to a path determined by (in priority order):
 1. `LOG_DIR` environment variable
-2. `/local_disk0/logs` when running inside Databricks Apps
+2. `/local_disk0/logs` when running inside [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/)
 3. `./logs` for local development
 
 ### Format
@@ -1609,11 +2056,11 @@ In the Databricks workspace:
 
 ### Databricks Agent Framework
 
-The Ontology Assistant agent has a `ResponsesAgent` wrapper (`src/agents/agent_ontology_assistant/responses_agent.py`) that implements the MLflow [`ResponsesAgent`](https://mlflow.org/docs/latest/genai/serving/responses-agent) interface. This enables:
+The Ontology Assistant agent has a `ResponsesAgent` wrapper (`src/agents/agent_ontology_assistant/responses_agent.py`) that implements the [MLflow](https://docs.databricks.com/aws/en/mlflow/) [`ResponsesAgent`](https://mlflow.org/docs/latest/genai/serving/responses-agent) interface. This enables:
 
 - **AI Playground** — interactive testing
 - **Agent Evaluation** — quality measurement with LLM judges
-- **Model Serving** — deployment as a managed endpoint
+- **[Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/)** — deployment as a managed endpoint
 - **MLflow Model Logging** — versioning and tracking via `log_model.py`
 
 ### Configuration
@@ -1643,7 +2090,7 @@ Tracing degrades gracefully: if MLflow is not configured or the tracking server 
 `SQLWarehouse` maintains a `queue.Queue`-based pool of reusable database connections (`src/back/core/databricks/SQLWarehouse.py`). Instead of opening a fresh `databricks.sql.connect()` per query (costly due to TLS handshakes), connections are borrowed from the pool and returned after use. Stale connections (idle > 300 s) are discarded automatically.
 
 Lakehouse/RT graph reads select `StatementExecutionWarehouse` inside
-Databricks Apps. It uses direct SEA `INLINE` responses and workspace-host
+[Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/). It uses direct SEA `INLINE` responses and workspace-host
 internal chunk links, so this route does not create pooled connector sessions
 or require CloudFetch egress. Local RT reads keep `SQLWarehouse` with Kernel.
 
@@ -1666,7 +2113,7 @@ All blocking Databricks I/O runs through `run_blocking()` in `DatabricksHelpers.
 
 ### Authentication
 - Personal Access Token (development)
-- Service Principal (production/Databricks Apps)
+- Service Principal (production/[Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/))
 - Tokens stored in environment variables
 
 ### CSRF Protection
@@ -1680,11 +2127,15 @@ All blocking Databricks I/O runs through `run_blocking()` in `DatabricksHelpers.
 ### Data Protection
 - Session cookies use `secure=True` and `samesite=lax` when running as a Databricks App (`DATABRICKS_APP_PORT` set), ensuring cookies are only sent over HTTPS
 - No credentials persisted to disk
-- GitHub PATs are resolved live from a Databricks secret (or `ONTOBRICKS_GITHUB_TOKEN` locally); only the secret scope/key is stored in `github_config`
+- GitHub PATs are resolved live from a [Databricks secret](https://docs.databricks.com/aws/en/security/secrets/) (or `ONTOBRICKS_GITHUB_TOKEN` locally); only the secret scope/key is stored in `github_config`
 - HTTPS enforced in production
 
+### Ontology → Evolve Data Governance & Temporary Graphs
+- Evolve runs probes, gold lookups, and pre-evaluate / first-accept source checks on-behalf-of the caller, gates `/evolution/runs*` on at least the domain **Builder** role, and reads Genie Pages fail-closed as the caller (skipped in Databricks Apps where `knowledge`/`domains` scopes cannot be declared).
+- Paired arm builds, drops, and `_graph` queries run as the app service principal, temporarily materializing full mapped copies (`*__evo*`) into `<registry_catalog>.<registry_schema>`. See [Deployment Guide §3.2.1](deployment.md#321--registry-schema-grant-review-when-ontology-evolve-is-enabled) for the full threat model, strict `DROP … IF EXISTS` (`fullmatch` + catalog/schema verification) and `manifest.relations_left` vs `CLEANUP_FAILED` cleanup rules, and catalog/schema grant audit commands.
+
 ### SQL Injection Prevention
-- Parameterized queries via Databricks SQL Connector
+- Parameterized queries via [Databricks SQL Connector](https://docs.databricks.com/aws/en/dev-tools/python-sql-connector)
 - Read-only query validation for test queries
 
 ---
@@ -1696,8 +2147,8 @@ OntoBricks provides a stateless REST API at `/api/v1/` for external applications
 > **Version lifecycle & API access.** Each domain version has a lifecycle status
 > — `DRAFT` → `IN-REVIEW` → `PUBLISHED` (transitions enforced server-side in
 > `back.objects.registry.version_lifecycle`). The external REST API, GraphQL
-> (`/api/v1/graphql`) and MCP only serve **PUBLISHED** versions and default to
-> the **numeric-latest PUBLISHED** version.
+> (`/api/v1/graphql`) and MCP serve **every** version and default to
+> the **numeric-latest** version (any lifecycle status).
 >
 > The `PermissionMiddleware` lifecycle gate distinguishes between **design
 > edits** and **data-refresh ops**:
@@ -1714,7 +2165,7 @@ OntoBricks provides a stateless REST API at `/api/v1/` for external applications
 >   remain accessible on all statuses.
 >
 > On top of the lifecycle gate, a **single-editor lock** (`EditLockService` +
-> the Lakebase `domain_edit_locks` table) enforces that only one user edits a
+> the [Lakebase](https://docs.databricks.com/aws/en/oltp/) `domain_edit_locks` table) enforces that only one user edits a
 > given DRAFT `(domain, version)` at a time. The model is **renew-only lease**:
 > the first opener acquires the lock (on `POST /domain/load-from-uc`), later
 > openers are read-only, and the lock is held until the holder explicitly
@@ -1768,7 +2219,7 @@ OntoBricks provides a stateless REST API at `/api/v1/` for external applications
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/v1/domains` | GET | List registry domains with ≥1 PUBLISHED version, configured backend, and graph availability |
+| `/api/v1/domains` | GET | List registry domains with ≥1 version, configured backend, and graph availability. `?published_only=true` keeps only the domains with a PUBLISHED version (the MCP surface) and reports its `published_version` |
 | `/api/v1/domain/versions` | GET | List versions for a named domain |
 | `/api/v1/domain/design-status` | GET | Design status (ontology, metadata, mapping readiness) |
 | `/api/v1/domain/ontology` | GET | Get domain OWL ontology (Turtle) |
@@ -1783,14 +2234,16 @@ OntoBricks provides a stateless REST API at `/api/v1/` for external applications
 | `/api/v1/digitaltwin/status` | GET | Triple store status |
 | `/api/v1/digitaltwin/stats` | GET | Triple store statistics |
 | `/api/v1/digitaltwin/build` | POST | Trigger triple store build |
-| `/api/v1/digitaltwin/triples/find` | GET | BFS entity search/traversal |
+| `/api/v1/digitaltwin/triples/find` | GET | BFS entity search/traversal (`simulation_id` selects a ready sandbox) |
+| `/api/v1/simulations` | GET/POST | List / create what-if scenarios |
+| `/api/v1/simulations/{id}/run` | POST | Run a scenario; poll `/simulations/tasks/{task_id}` |
 
 **Legacy v1 API**:
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/v1/health` | GET | Health check |
-| `/api/v1/domains/list` | POST | List domains in Unity Catalog |
+| `/api/v1/domains/list` | POST | List domains in [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) |
 | `/api/v1/domain/info` | POST | Get domain metadata |
 | `/api/v1/domain/ontology` | POST | Get ontology details |
 | `/api/v1/domain/ontology/classes` | POST | Get ontology classes |
@@ -1849,10 +2302,10 @@ See [API Documentation](api.md) for complete endpoint reference.
 4. **Additional SPARQL Features**: Extend `SparqlTranslator` in `src/back/core/w3c/sparql/SparqlTranslator.py`
 5. **Custom Visualizations**: Extend Sigma.js graph viewer in query template
 6. **Authentication Providers**: Add new auth methods in `DatabricksClient`
-7. **OntoViz Extensions**: Add new entity/relationship types, custom rendering
-8. **Graph DB Engines**: Implement `GraphDBBackend` in `src/back/core/graphdb/` (Lakebase Postgres, Unity Catalog Delta, and Neo4j ship today; the `_starter_kit/ExampleStore.py` template plus `GraphDBFactory` make it straightforward to add Memgraph, Gremlin, or other engines).
-9. **Theming**: Modify OntoViz CSS variables for custom themes
-10. **SWRL Built-ins**: Extend the SWRL engine (`src/back/core/reasoning/swrl/SWRLEngine.py`) with additional built-in atoms beyond class and property assertions (e.g., math, string, comparison built-ins)
+7. **Ontology Studio Extensions**: Add node badges, context-menu actions, or custom rendering in `src/front/static/ontology/js/ontology-map.js`
+8. **Graph DB Engines**: Implement the `back.core.graphdb.interfaces` contracts in `src/back/core/graphdb/` ([Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/), [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) Delta, and Neo4j ship today; the `interfaces/` package plus `GraphDBFactory` make it straightforward to add Memgraph, Gremlin, or other engines).
+9. **Theming**: Override the `--db-*` design tokens in `src/front/static/global/css/main.css` (or set UI branding in Settings)
+10. **Rule Built-ins**: Extend the business-rule engine (`src/back/core/reasoning/shacl_rules/RuleBuiltinRegistry.py`) with additional built-in atoms beyond class and property assertions (e.g., math, string, comparison built-ins)
 11. **Reasoning Profiles**: Add new reasoning profiles beyond OWL 2 RL (e.g., OWL 2 EL) by implementing alternative reasoner classes in `src/back/core/reasoning/`
 12. **Custom Constraint Types**: Add domain-specific constraint validators to the constraint checking phase in `ReasoningService`
 13. **New LLM Agents**: Add agents under `src/agents/` using the shared tool framework (see [Agentic Architecture](architecture.md#agentic-architecture))
@@ -1869,7 +2322,8 @@ See [API Documentation](api.md) for complete endpoint reference.
 - **RDF 1.1 Primer**: https://www.w3.org/TR/rdf11-primer/
 - **OWL 2 Web Ontology Language**: https://www.w3.org/TR/owl2-overview/
 - **OWL 2 Profiles (RL, EL, QL)**: https://www.w3.org/TR/owl2-profiles/
-- **SWRL**: https://www.w3.org/submissions/SWRL/
+- **JSON-LD 1.1**: https://www.w3.org/TR/json-ld11/
+- **IF-THEN**: https://www.w3.org/submissions/IF-THEN/
 - **SHACL**: https://www.w3.org/TR/shacl/
 - **R2RML: RDB to RDF Mapping Language**: https://www.w3.org/TR/r2rml/
 - **SPARQL 1.1 Query Language**: https://www.w3.org/TR/sparql11-query/
@@ -1878,9 +2332,9 @@ See [API Documentation](api.md) for complete endpoint reference.
 - **RDFLib Documentation**: https://rdflib.readthedocs.io/
 - **owlrl (OWL 2 RL Reasoner)**: https://owl-rl.readthedocs.io/
 - **PySHACL**: https://github.com/RDFLib/pySHACL
-- **Lakebase Postgres**: Databricks-hosted Postgres for OLTP / Apps — https://docs.databricks.com/aws/en/oltp/
+- **[Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/)**: Databricks-hosted Postgres for OLTP / Apps — https://docs.databricks.com/aws/en/oltp/
 - **SANSA Stack (inspiration)**: https://github.com/SANSA-Stack
-- **Databricks SQL Connector**: https://docs.databricks.com/dev-tools/python-sql-connector.html
+- **[Databricks SQL Connector](https://docs.databricks.com/aws/en/dev-tools/python-sql-connector)**: https://docs.databricks.com/dev-tools/python-sql-connector.html
 
 
 ---
@@ -1894,10 +2348,10 @@ The following sections were previously separate documents.
 
 OntoBricks uses **LLM-powered agents** to automate complex, multi-step tasks that would otherwise require significant manual effort. Each agent follows an MCP-style (Model Context Protocol) pattern: an autonomous loop where the LLM reasons about the task, calls tools to gather context or perform actions, and iterates until the goal is achieved.
 
-All in-app agents use the **LLM saved on the domain** (`Domain → General → AI`):
-an executable Unity Catalog **AI Gateway** model service
+All in-app agents use the **LLM saved on the domain** (`Context → Configuration → AI`):
+an executable [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) **[AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/)** model service
 (`kind: "ai_gateway"`, `POST /ai-gateway/mlflow/v1/chat/completions` with
-`model` set to the three-part name) or a legacy **Model Serving** endpoint
+`model` set to the three-part name) or a legacy **[Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/)** endpoint
 (`kind: "serving"`, `POST /serving-endpoints/{name}/invocations`). They do not
 pick a model independently. An empty target (**No LLM**) is rejected before any
 LLM request. Agents degrade gracefully if the selected endpoint does not support
@@ -1935,7 +2389,7 @@ In addition to the UI-driven agents, OntoBricks provides an **MCP server** (`mcp
 
 #### 1. OWL Generator Agent (`agent_owl_generator`)
 
-**Purpose**: Autonomously generate a complete OWL ontology (Turtle format) from domain metadata and the parsed documents in the Lakebase Knowledge Store (`domain_documents`).
+**Purpose**: Autonomously generate a complete OWL ontology (Turtle format) from domain metadata and the parsed documents in the [Lakebase](https://docs.databricks.com/aws/en/oltp/) Knowledge Store (`domain_documents`).
 
 | Parameter | Value |
 |-----------|-------|
@@ -1946,11 +2400,13 @@ In addition to the UI-driven agents, OntoBricks provides an **MCP server** (`mcp
 
 **Workflow**:
 1. Receives a user prompt describing the desired ontology
-2. Calls `get_metadata` and `get_table_detail` to understand the data schema
-3. Calls `list_documents` and `read_document` to ingest parsed reference material from the Lakebase Knowledge Store
+2. Calls `get_metadata` (a paged outline: "N of M shown"), `get_table_columns` (column pages of at most 100) and `get_table_detail` to understand the data schema
+3. Calls `list_documents`, `read_document` (whole text for small documents, outline + first chunk for large ones) and `read_document_chunk` to ingest parsed reference material from the Lakebase Knowledge Store
 4. Generates OWL/Turtle output based on gathered context
 
-**Tools used**: `get_metadata`, `get_table_detail`, `list_documents`, `read_document`
+Every tool result is bounded. Large selections run Stage-1 detection in passes over groups of related tables (`TableGrouper.py`), with a paged, schema-enforced finalization; a truncated page fails with a "selection too large" message instead of retrying (issue #173).
+
+**Tools used**: `get_metadata`, `get_table_columns`, `get_table_detail`, `list_documents`, `read_document`, `read_document_chunk`
 
 **Invoked by**: `POST /ontology/generate` → background thread → TaskManager
 
@@ -2036,7 +2492,7 @@ In addition to the UI-driven agents, OntoBricks provides an **MCP server** (`mcp
 saved domain `endpoint_name` and `endpoint_kind` via `require_domain_llm`
 before the agent runs.
 
-**Databricks Agent Framework**: This agent has a `ResponsesAgent` wrapper (`responses_agent.py`) that implements the MLflow `ResponsesAgent` interface, enabling AI Playground testing, Agent Evaluation, Model Serving deployment, and MLflow model logging (see the MLflow section in [Architecture](architecture.md)).
+**Databricks Agent Framework**: This agent has a `ResponsesAgent` wrapper (`responses_agent.py`) that implements the [MLflow](https://docs.databricks.com/aws/en/mlflow/) `ResponsesAgent` interface, enabling AI Playground testing, Agent Evaluation, Model Serving deployment, and MLflow model logging (see the MLflow section in [Architecture](architecture.md)).
 
 ---
 
@@ -2052,12 +2508,14 @@ All tools live in `src/agents/tools/` and follow a consistent pattern:
 
 | Tool | Module | Description | Used By |
 |------|--------|-------------|---------|
-| `get_metadata` | `metadata.py` | Returns domain table schemas (names, columns, types) | All agents |
-| `get_table_detail` | `metadata.py` | Returns detailed schema for a specific table | OWL Generator |
+| `get_metadata` | `metadata.py` | Returns domain table schemas (names, columns, types); the OWL Generator gets a paged outline instead ("N of M shown") | All agents |
+| `get_table_detail` | `metadata.py` | Returns detailed schema for a specific table (the OWL Generator gets a bounded variant: first 100 columns, with `has_more`) | OWL Generator |
+| `get_table_columns` | `metadata.py` | Returns one page (at most 100) of a table's columns | OWL Generator |
 | `list_documents` | `documents.py` | Lists Knowledge Store documents from the Lakebase `domain_documents` table | OWL Generator |
-| `read_document` | `documents.py` | Reads the parsed text of a specific Knowledge Store document from Lakebase | OWL Generator |
+| `read_document` | `documents.py` | Reads the parsed text of a specific Knowledge Store document from Lakebase (the OWL Generator gets a bounded variant: outline + first chunk for large documents) | OWL Generator |
+| `read_document_chunk` | `documents.py` | Reads one chunk (at most 12,000 characters) of a document's parsed text | OWL Generator |
 | `get_ontology` | `ontology.py` | Returns current ontology (entities, relationships, attributes) | Auto-Mapping, Icon Mapping, Ontology Assistant |
-| `execute_sql` | `sql.py` | Executes a SQL query via Databricks SQL Warehouse | Auto-Mapping |
+| `execute_sql` | `sql.py` | Executes a SQL query via Databricks [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) | Auto-Mapping |
 | `submit_entity_mapping` | `mapping.py` | Saves a validated entity → SQL mapping | Auto-Mapping |
 | `submit_relationship_mapping` | `mapping.py` | Saves a validated relationship → SQL mapping | Auto-Mapping |
 | `assign_icons` | `icons.py` | Saves entity → emoji icon mapping | Icon Mapping |
@@ -2255,9 +2713,12 @@ Content-Type: application/json
 ```
 
 The route overwrites `custom_inputs` with the saved domain LLM target
-(`host`, `token`, `endpoint_name`, `endpoint_kind`) and fills ontology context
-from the active session. Caller-supplied credentials or endpoint names are
-ignored. If the ontology is modified, the domain is saved.
+(`endpoint_name`, `endpoint_kind`) and fills ontology context from the active
+session. Databricks credentials are passed to the agent constructor
+(`OntologyAssistantResponsesAgent(host=..., token=...)`), never through
+`custom_inputs`: MLflow auto-traces `predict` / `predict_stream` and records
+the whole request as span inputs. Caller-supplied `host` / `token` keys are
+dropped. If the ontology is modified, the domain is saved.
 
 ##### Usage — Log to MLflow
 
@@ -2265,14 +2726,12 @@ ignored. If the ontology is modified, the domain is saved.
 python -m agents.agent_ontology_assistant.log_model
 ```
 
-This creates an MLflow run with the agent model, which can then be registered in Unity Catalog and served via Databricks Model Serving.
+This creates an MLflow run with the agent model, which can then be registered in Unity Catalog and served via Databricks Model Serving. A served endpoint reads its credentials from the `DATABRICKS_HOST` / `DATABRICKS_TOKEN` environment variables (bind them to a secret scope).
 
 ##### Custom inputs / outputs
 
 | Field | Direction | Contents |
 |-------|-----------|----------|
-| `custom_inputs.host` | in | Databricks workspace URL |
-| `custom_inputs.token` | in | Databricks access token |
 | `custom_inputs.endpoint_name` | in | AI Gateway FQN or Model Serving endpoint name |
 | `custom_inputs.endpoint_kind` | in | `ai_gateway` or `serving` (authoritative; do not infer from the name) |
 | `custom_inputs.classes` | in | Current ontology classes (list of dicts) |
@@ -2283,431 +2742,26 @@ This creates an MLflow run with the agent model, which can then be registered in
 | `custom_outputs.classes` | out | Mutated classes (when changed) |
 | `custom_outputs.properties` | out | Mutated properties (when changed) |
 
-## OntoViz - Visual Ontology Editor
-
-OntoViz is a custom JavaScript library for visual entity-relationship diagram editing, integrated into OntoBricks for ontology design. It is **reusable** and can be integrated into other projects.
-
-### Overview
-
-OntoViz provides a visual canvas for creating and managing ontology structures with:
-- **Entities** (OWL Classes) - Represent concepts in your domain
-- **Relationships** (OWL Object Properties) - Connect entities with directed links
-- **Inheritances** (rdfs:subClassOf) - Define class hierarchies with property inheritance
-
-![OntoViz Editor](screenshots/Ontology-design.png)
-
----
-
-### Features
-
-#### Entity Management
-
-Entities represent ontology classes (`owl:Class`) and are displayed as interactive boxes on the canvas.
-
-| Feature | Description |
-|---------|-------------|
-| **Name** | Editable entity name (click to edit) |
-| **Icon** | Customizable emoji icon for visual identification |
-| **Description** | Optional text description |
-| **Attributes** | Data properties with name and type |
-| **4 Anchors** | Connection points (top, bottom, left, right) for relationships |
-
-##### Creating Entities
-
-1. Click the **+ Add Entity** button in the toolbar
-2. A new entity appears on the canvas
-3. Click on the entity name to rename it
-4. Use the **+** button on the entity to add attributes
-5. Use the **🎨** button to select an icon
-6. Use the **📝** button to add a description
-
-##### Entity Properties
-
-Each entity can have multiple data properties (attributes):
-
-```json
-{
-  "id": "entity_123",
-  "name": "Person",
-  "icon": "👤",
-  "description": "Represents a person",
-  "properties": [
-    { "id": "prop_1", "name": "email", "type": "string" },
-    { "id": "prop_2", "name": "age", "type": "integer" }
-  ],
-  "x": 100,
-  "y": 150
-}
-```
-
----
-
-#### Relationship Management
-
-Relationships represent object properties (`owl:ObjectProperty`) that connect entities.
-
-| Feature | Description |
-|---------|-------------|
-| **Name** | Editable relationship name (click on label) |
-| **Direction** | Forward (→), Reverse (←), or Bidirectional (↔) |
-| **Attributes** | Optional relationship properties |
-| **Visual** | Solid line with arrow indicating direction |
-
-##### Creating Relationships
-
-1. Click and drag from one entity's anchor (○) to another entity
-2. A relationship line is created with a label box in the middle
-3. Click the label to rename the relationship
-4. Click the direction button (→/←/↔) to change direction
-5. Use the **+** button on the relationship box to add attributes
-
-##### Relationship Direction
-
-Each relationship has a direction that controls:
-- **Forward (→)**: Domain → Range (e.g., Person → Department)
-- **Reverse (←)**: Range → Domain (e.g., Department ← Person)
-- **Bidirectional (↔)**: Both directions
-
-Click the direction indicator on the relationship box to cycle through options.
-
-##### Self-Loop Relationships
-
-OntoViz supports recursive relationships (entity linked to itself):
-- Displayed as curved quarter-circle arcs
-- Relationship box can be positioned around the entity
-- Anchors adjust automatically based on box position
-
----
-
-#### Inheritance Links
-
-Inheritance links represent class hierarchies using `rdfs:subClassOf`.
-
-| Feature | Description |
-|---------|-------------|
-| **Visual Style** | Dotted line with hollow triangle arrow |
-| **Direction** | From parent class to child class |
-| **Property Inheritance** | Child automatically inherits parent's attributes |
-| **Read-Only Inherited** | Inherited properties shown as non-editable in child |
-
-##### Creating Inheritance
-
-1. Click the **△ Inheritance** button in the toolbar to enter inheritance mode
-2. Drag from the parent entity's connector to the child entity
-3. A dotted line with hollow arrow appears
-4. Click the arrow to reverse direction if needed
-
-##### Property Inheritance
-
-When an inheritance link is created:
-- Child entities automatically display parent's properties
-- Inherited properties are shown with a visual indicator (read-only)
-- Changes to parent properties cascade to all children
-- Children can have additional properties beyond inherited ones
-
-**Example:**
-```
-Person (parent)
-├── name: string
-└── email: string
-
-Employee (child, inherits from Person)
-├── name: string (inherited, read-only)
-├── email: string (inherited, read-only)
-├── employeeId: string (own property)
-└── salary: decimal (own property)
-```
-
----
-
-### Canvas Controls
-
-#### Navigation
-
-| Control | Action |
-|---------|--------|
-| **Scroll Wheel** | Zoom in/out |
-| **Click + Drag (background)** | Pan the canvas |
-| **Click + Drag (entity)** | Move entity |
-
-#### Toolbar
-
-| Button | Function |
-|--------|----------|
-| **+ Add Entity** | Create a new entity |
-| **△ Inheritance** | Toggle inheritance creation mode |
-| **Grid Layout** | Auto-arrange entities in a grid |
-| **Center** | Fit all entities in view |
-| **Minimap** | Toggle navigation minimap |
-
-#### Layout Features
-
-##### Auto-Layout
-
-Click the **Grid Layout** button to automatically organize entities:
-- Uses force-directed algorithm to minimize overlaps
-- Places connected entities near each other
-- Maintains relationship visibility
-
-##### Center View
-
-Click **Center** to:
-- Fit all entities within the visible canvas
-- Auto-zoom to show the complete diagram
-- Useful after loading a large diagram
-
-##### Minimap
-
-Toggle the minimap for:
-- Overview of the entire diagram
-- Quick navigation to different areas
-- Visual indicator of current viewport
-
----
-
-### Data Serialization
-
-OntoViz supports JSON import/export for persistence.
-
-#### Export Format
-
-```json
-{
-  "entities": [
-    {
-      "id": "entity_1",
-      "name": "Person",
-      "icon": "👤",
-      "description": "A human being",
-      "x": 100,
-      "y": 100,
-      "properties": [
-        { "id": "prop_1", "name": "name", "type": "string" },
-        { "id": "prop_2", "name": "email", "type": "string" }
-      ]
-    },
-    {
-      "id": "entity_2",
-      "name": "Department",
-      "icon": "🏢",
-      "x": 400,
-      "y": 100,
-      "properties": [
-        { "id": "prop_3", "name": "departmentName", "type": "string" }
-      ]
-    }
-  ],
-  "relationships": [
-    {
-      "id": "rel_1",
-      "name": "worksIn",
-      "sourceEntityId": "entity_1",
-      "targetEntityId": "entity_2",
-      "direction": "forward",
-      "properties": [
-        { "id": "attr_1", "name": "startDate", "type": "date" }
-      ]
-    }
-  ],
-  "inheritances": [
-    {
-      "id": "inh_1",
-      "sourceEntityId": "parent_entity_id",
-      "targetEntityId": "child_entity_id"
-    }
-  ],
-  "positions": {}
-}
-```
-
----
-
-### Standalone Usage
-
-OntoViz can be used independently of OntoBricks. See the demo at `src/front/static/global/ontoviz/index.html`.
-
-#### Basic Integration
-
-```html
-<!-- Include OntoViz CSS -->
-<link rel="stylesheet" href="ontoviz/css/ontoviz.css">
-
-<!-- Container for the editor -->
-<div id="ontoviz-container" style="width: 100%; height: 600px;"></div>
-
-<!-- Include OntoViz JS -->
-<script src="ontoviz/ontoviz.js"></script>
-
-<script>
-// Initialize OntoViz
-const canvas = new OntoViz(document.getElementById('ontoviz-container'), {
-    showToolbar: true,
-    showMinimap: true,
-    snapToGrid: true,
-    gridSize: 20
-});
-
-// Add entities
-const person = canvas.addEntity({ 
-    name: 'Person', 
-    x: 100, 
-    y: 100, 
-    icon: '👤',
-    properties: [{ name: 'name', type: 'string' }] 
-});
-
-const dept = canvas.addEntity({ 
-    name: 'Department', 
-    x: 400, 
-    y: 100, 
-    icon: '🏢' 
-});
-
-// Add relationship
-canvas.addRelationship({ 
-    name: 'worksIn',
-    sourceEntityId: person.id, 
-    targetEntityId: dept.id,
-    direction: 'forward'
-});
-
-// Export data
-const data = canvas.toJSON();
-console.log(JSON.stringify(data, null, 2));
-</script>
-```
-
-#### Configuration Options
-
-```javascript
-new OntoViz(container, {
-    // Display
-    showToolbar: true,      // Show the toolbar
-    showMinimap: true,      // Show navigation minimap
-    
-    // Grid
-    snapToGrid: true,       // Snap entities to grid
-    gridSize: 20,           // Grid cell size in pixels
-    
-    // Behavior
-    autoLayout: false,      // Auto-layout on load
-    readOnly: false,        // Disable editing
-    
-    // Styling
-    defaultEntityIcon: '📦' // Default icon for new entities
-});
-```
-
-#### Event Callbacks
-
-OntoViz provides callbacks for integration with external systems:
-
-```javascript
-new OntoViz(container, {
-    // Entity events
-    onEntityCreate: (entity) => {
-        console.log('Entity created:', entity.name);
-    },
-    onEntityUpdate: (entity) => {
-        console.log('Entity updated:', entity.name);
-    },
-    onEntityDelete: (entity) => {
-        console.log('Entity deleted:', entity.name);
-    },
-    
-    // Relationship events
-    onRelationshipCreate: (relationship) => {
-        console.log('Relationship created:', relationship.name);
-    },
-    onRelationshipUpdate: (relationship) => {
-        console.log('Relationship updated:', relationship.name);
-    },
-    onRelationshipDelete: (relationship) => {
-        console.log('Relationship deleted:', relationship.name);
-    },
-    
-    // Inheritance events
-    onInheritanceCreate: (inheritance) => {
-        console.log('Inheritance created');
-    },
-    onInheritanceDelete: (inheritance) => {
-        console.log('Inheritance deleted');
-    },
-    
-    // Selection events
-    onSelectionChange: (selection) => {
-        console.log('Selection changed:', selection);
-    }
-});
-```
-
----
-
-### API Reference
-
-#### OntoViz Class
-
-##### Constructor
-
-```javascript
-const canvas = new OntoViz(container, options);
-```
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `container` | HTMLElement | DOM element to render into |
-| `options` | Object | Configuration options |
-
-##### Entity Methods
-
-| Method | Description |
-|--------|-------------|
-| `addEntity(options)` | Create and add a new entity |
-| `updateEntity(id, updates)` | Update entity properties |
-| `removeEntity(id)` | Delete an entity (and its relationships) |
-| `getEntity(id)` | Get entity by ID |
-| `getEntities()` | Get all entities |
-
-##### Relationship Methods
-
-| Method | Description |
-|--------|-------------|
-| `addRelationship(options)` | Create a relationship between entities |
-| `updateRelationship(id, updates)` | Update relationship properties |
-| `removeRelationship(id)` | Delete a relationship |
-| `getRelationship(id)` | Get relationship by ID |
-| `getRelationships()` | Get all relationships |
-
-##### Inheritance Methods
-
-| Method | Description |
-|--------|-------------|
-| `addInheritance(options)` | Create inheritance link |
-| `updateInheritance(id, updates)` | Update inheritance |
-| `removeInheritance(id)` | Delete inheritance link |
-| `getInheritedProperties(entityId)` | Get inherited properties for an entity |
-
-##### Layout Methods
-
-| Method | Description |
-|--------|-------------|
-| `autoLayoutGrid(options)` | Arrange entities in a grid |
-| `centerDiagram(options)` | Center and fit diagram in view |
-| `zoomToFit()` | Zoom to show all content |
-
-##### Serialization Methods
-
-| Method | Description |
-|--------|-------------|
-| `toJSON()` | Export diagram as JSON |
-| `fromJSON(data)` | Import diagram from JSON |
-| `clear()` | Clear all content |
+## Ontology modelling reference
+
+How Ontology Studio and the form-based panels translate the designer model
+into OWL. The canvas itself is described in
+[Ontology Studio Canvas Architecture](#ontology-studio-canvas-architecture).
+
+| Designer element | OWL | Notes |
+|------------------|-----|-------|
+| **Entity** | `owl:Class` | Name, label, icon (emoji), description, attributes |
+| **Attribute** | `owl:DatatypeProperty` | `rdfs:domain` = the entity, `rdfs:range` = XSD type |
+| **Relationship** | `owl:ObjectProperty` | Direction forward / reverse / bidirectional; self-loops allowed |
+| **Inheritance** | `rdfs:subClassOf` | Stored as `parent`; attributes and outgoing relations are inherited read-only |
+
+![Ontology Studio](screenshots/Ontology-design.png)
 
 ---
 
 ### OWL Generation
 
-When used with OntoBricks, OntoViz generates W3C-compliant OWL:
+`OntologyGenerator` emits W3C-compliant OWL from the designer model:
 
 #### Entity → owl:Class
 
@@ -2757,68 +2811,6 @@ Entity, relationship, and property names must follow these rules:
 
 ---
 
-### Files Structure
-
-```
-src/front/static/global/ontoviz/
-├── ontoviz.js              # Main library code
-├── index.html              # Standalone demo page
-├── ontoviz_instructions.txt # Feature specifications
-└── css/
-    ├── ontoviz.css         # Main entry (imports all)
-    ├── ontoviz-variables.css # Design tokens / CSS variables
-    ├── ontoviz-entity.css  # Entity styling
-    ├── ontoviz-relationship.css # Relationship & inheritance styling
-    └── ontoviz-ui.css      # UI components (toolbar, minimap)
-```
-
----
-
-### Theming
-
-OntoViz uses CSS variables for theming. Customize by overriding these variables:
-
-```css
-:root {
-    /* Entity colors */
-    --ontoviz-entity-bg: #ffffff;
-    --ontoviz-entity-border: #dee2e6;
-    --ontoviz-entity-header-bg: #f8f9fa;
-    
-    /* Relationship colors */
-    --ontoviz-relationship-line: #6c757d;
-    --ontoviz-relationship-arrow: #6c757d;
-    
-    /* Inheritance colors */
-    --ontoviz-inheritance-line: #adb5bd;
-    
-    /* Canvas */
-    --ontoviz-canvas-bg: #f5f5f5;
-    --ontoviz-grid-color: #e0e0e0;
-}
-```
-
----
-
-### Browser Support
-
-OntoViz works in all modern browsers:
-- Chrome 80+
-- Firefox 75+
-- Safari 13+
-- Edge 80+
-
-No external dependencies required (uses vanilla JavaScript and CSS).
-
----
-
-### License
-
-OntoViz is part of OntoBricks and is licensed under the
-Databricks License in the repository root (`LICENSE.txt`).
-
----
-
 ### See Also
 
 - [User Guide](user-guide.md) — consolidated usage guide
@@ -2848,8 +2840,8 @@ languages, two are engine-facing dialects the platform translates *down to*.
 | **REST** | user-facing | `api/external_app.py`, `api/routers/...`, `api/routers/internal/dtwin.py` | Calls into Python services (`DigitalTwin`, `DomainQueryService`, registry, …) |
 | **GraphQL** | user-facing | `back/core/graphql/GraphQLSchemaBuilder.py`, `ResolverFactory.py`, `back/fastapi/graphql_routes.py` | Resolvers internally call SPARQL / triples-find → Spark SQL |
 | **SPARQL** | user-facing (read-only in chat) | `back/core/w3c/sparql/SparqlTranslator.py`, `SparqlQueryRunner.py`, `DomainQueryService.py` | Translated to **Spark SQL** via R2RML mappings |
-| **Spark SQL** | engine-facing | `back/core/graphdb/delta/DeltaFlatStore.py` | Native execution on Databricks SQL Warehouse against Delta views in Unity Catalog |
-| **Cypher** *(reserved for future engines)* | engine-facing | `back/core/graphdb/GraphDBBackend.py` + concrete engines under `back/core/graphdb/<engine>/` (`supports_cypher = True`, `query_dialect = "cypher"`) | None of the currently shipped engines speaks Cypher — Lakebase Postgres is SQL-only. The capability flags are kept as a seam for plugging in Cypher / Gremlin / SPARQL-store engines. |
+| **Spark SQL** | engine-facing | `back/core/graphdb/delta/MaterializedStore.py` | Native execution on Databricks [SQL Warehouse](https://docs.databricks.com/aws/en/compute/sql-warehouse/) against Delta views in [Unity Catalog](https://docs.databricks.com/aws/en/data-governance/unity-catalog/) |
+| **Cypher** *(reserved for future engines)* | engine-facing | `back/core/graphdb/GraphBackend.py` + concrete engines under `back/core/graphdb/<engine>/` (`supports_cypher = True`, `query_dialect = "cypher"`) | None of the currently shipped engines speaks Cypher — [Lakebase Postgres](https://docs.databricks.com/aws/en/oltp/) is SQL-only. The capability flags are kept as a seam for plugging in Cypher / Gremlin / SPARQL-store engines. |
 
 #### Supporting W3C standards (not query languages)
 
@@ -2861,7 +2853,8 @@ constraints, and rule definitions:
 | **R2RML** | Maps relational tables → RDF; consumed by `SparqlTranslator` to lift SPARQL to Spark SQL | `back/core/w3c/r2rml/` |
 | **SHACL** | Constraint validation over RDF (data quality) | `back/core/w3c/shacl/SHACLService.py` |
 | **OWL / RDFS** | Schema definition + entailment (`OWLRLReasoner` materializes derived triples) | `back/core/w3c/owl/`, `back/core/reasoning/OWLRLReasoner.py` |
-| **SWRL** | Rule language; compiled to SQL via `SWRLSQLTranslator` (Spark SQL on Delta, Postgres SQL on Lakebase). The `query_dialect` flag on `GraphDBBackend` reserves a slot for a future Cypher translator. | `back/core/reasoning/SWRL*.py` |
+| **JSON-LD** | RDF serialization for OWL exchange and SPARQL graph results (APIs, MCP) | `back/core/w3c/owl/iri.py`, `SparqlQueryRunner` |
+| **IF-THEN** | Authoring syntax for business rules; transpiled to SHACL-AF and compiled to SQL via `ShaclFlatSqlBackend` (Spark SQL on Delta, Postgres SQL on Lakebase). The `query_dialect` flag on `GraphBackend` reserves a slot for a future Cypher backend. | `back/core/reasoning/shacl_rules/` |
 
 ---
 
@@ -2872,22 +2865,22 @@ triple-store backend (`GraphDBFactory.create(...)`):
 
 | Layer | Storage | Native engine | SPARQL path | Cypher path |
 |---|---|---|---|---|
-| Delta engine (`DeltaFlatStore`) | Delta view in Unity Catalog | **Spark SQL** (Databricks SQL Warehouse) | SPARQL → Spark SQL via R2RML | n/a |
-| Lakebase engine (`LakebaseFlatStore`) | Lakebase Postgres flat table | **Postgres SQL** | SPARQL → engine SQL | Reserved for future Cypher engines |
+| Delta engine (`MaterializedStore`) | Delta view in Unity Catalog | **Spark SQL** (Databricks SQL Warehouse) | SPARQL → Spark SQL via R2RML | n/a |
+| Lakebase engine (`FlatStore`) | Lakebase Postgres flat table | **Postgres SQL** | SPARQL → engine SQL | Reserved for future Cypher engines |
 
 The selection is made in `back/core/graphdb/GraphDBFactory.py`. Both engines
-share the single `GraphDBBackend` contract: the Delta view is the
+share the single `GraphBackend` contract: the Delta view is the
 governance-controlled snapshot, and the Lakebase engine is the queryable mirror
 used by the Knowledge Graph, reasoning and BFS / cohort helpers. The
 user-facing wrappers (REST / GraphQL / SPARQL) don't change when the engine is
 swapped.
 
-> **GraphDB engines.** `GraphDBBackend` is the abstract base class; concrete
+> **GraphDB engines.** `GraphBackend` is the abstract base class; concrete
 > engines live under `back/core/graphdb/<engine>/`. The currently shipped
 > engine is **Lakebase Postgres** (`back/core/graphdb/lakebase/`); additional
 > engines (e.g. KuzuDB, Neo4j, Memgraph) can be plugged in via `GraphDBFactory`
-> using the `_starter_kit/ExampleStore.py` template, without changing any of
-> the user-facing wrappers above.
+> by implementing the `back.core.graphdb.interfaces` contracts, without changing
+> any of the user-facing wrappers above.
 
 ---
 
@@ -2905,7 +2898,7 @@ swapped.
         │                                  │            │                │
        REST                              SPARQL      GraphQL          Cypher
    (/api/v1/* or /dtwin/*)            (free-form    (typed,       (graph traversal,
-                                       triples,     nested,        SWRL rules)
+                                       triples,     nested,        IF-THEN rules)
                                        aggregates,  schema-driven)       │
                                        analytics)                        │
                                                                   Internal only
@@ -2925,8 +2918,8 @@ and the engine that ultimately runs (column **Engine**).
 
 | UI Feature | Page / JS file | Endpoint(s) | Wrapper | Engine |
 |---|---|---|---|---|
-| Browse / open / create / save domain | Registry modal (`partials/layout/registry_modal.html`), `templates/domain.html` | `GET/POST /api/v1/domain/...`, `/settings/registry/...`, `/domain/...` | REST | Python services (`DomainService`, `RegistryService`); files on UC Volumes |
-| Schedule (background actions) | `settings` (Automation → Scheduler) | `/settings/schedules`, `/settings/cohort-schedules` | REST | Python `BuildScheduler` + Databricks Jobs SDK |
+| Browse / open / create / save domain | Home Registry tabs (`templates/home.html`, `partials/registry/_registry_domains.html`), `templates/domain.html` | `GET/POST /api/v1/domain/...`, `/settings/registry/...`, `/domain/...` | REST | Python services (`DomainService`, `RegistryService`); files on UC Volumes |
+| Schedule (background refreshes) | `settings` (Automation → Scheduler) | `/settings/schedules` | REST | Python `BuildScheduler` + Databricks Jobs SDK |
 | Cockpit / readiness | `domain-validation` | `GET /api/v1/domain/design-status` | REST | Python aggregator over OWL / R2RML / metadata |
 | Data Assets (UC tables / views / metric views preview) | `domain-metadata` | Internal REST → `databricks-sql-connector` | REST → Spark SQL | **Spark SQL** on UC tables, views and **metric views** (sample queries). Each source is tagged with `object_kind` (`table` / `view` / `metric_view`); metric-view columns also carry a `role` (`dimension` / `measure`) resolved via `SHOW CREATE TABLE`. |
 | Data source deletion guard | `domain-metadata` | `POST /domain/metadata/removal-impact` | REST | `Mapping.find_mappings_referencing` over the session `assignment` (no warehouse call) |
@@ -2941,22 +2934,22 @@ and the engine that ultimately runs (column **Engine**).
 | Visual ontology editor (`Model`, `Entities`, `Relationships`, `Groups`, `Business Views`) | `ontology-design.js`, `ontology-shared-panels.js`, `ontology-groups.js` | Internal REST `/ontology/...` | REST | Python ontology object model |
 | OWL viewer / generator | `ontology-owl.js`, agent `OWLGenerator` | `/ontology/owl/...`, `/agents/owl-generator/run` | REST | `OntologyParser`, `OntologyGenerator` (rdflib) |
 | Import (OWL, FIBO, CDISC, IOF) | `ontology-import.js` | `/ontology/import/*` | REST | rdflib parsers |
-| Generate (Wizard) | `ontology-wizard.js` | Domain LLM via `agent_owl_generator` | REST → LLM | Saved domain LLM: Databricks AI Gateway or Model Serving + tool-calling; selected ready documents come from the shared parsed corpus in the Lakebase Knowledge Store (`domain_documents`) |
+| Generate (Wizard) | `ontology-wizard.js` | Domain LLM via `agent_owl_generator` | REST → LLM | Saved domain LLM: Databricks [AI Gateway](https://docs.databricks.com/aws/en/ai-gateway/) or [Model Serving](https://docs.databricks.com/aws/en/machine-learning/model-serving/) + tool-calling; selected ready documents come from the shared parsed corpus in the Lakebase Knowledge Store (`domain_documents`) |
 | AI Assistant | Studio floating chat, `agent_ontology_assistant` | `POST /ontology/assistant/chat`, `POST /ontology/assistant/invoke` | REST → LLM | Saved domain LLM (`llm_endpoint` + `llm_endpoint_kind`): AI Gateway chat completions or Model Serving invocations |
 | **Data Quality** rules editor | `ontology-dataquality.js` | `/ontology/dataquality/...` | REST | SHACL (`SHACLService`) on the in-memory ontology |
-| **Business Rules (SWRL)** editor | `ontology-business-rules.js` | `/ontology/swrl/...` | REST | `SWRLParser`, validated against ontology |
+| **Sanity Checks** | `ontology-design-checks.js` | `GET /ontology/design-checks` | REST | `DesignChecks` on the in-memory ontology (advisory) |
+| **Business Rules (IF-THEN)** editor | `ontology-business-rules.js` | `/ontology/if-then/...` | REST | `RuleExpressionParser`, validated against ontology |
 | Expressions & Axioms | `ontology-axioms.js` | `/ontology/axioms/...` | REST | OWL axiom storage |
 
 #### 4.3 Mapping (R2RML)
 
 | UI Feature | JS file | Endpoint(s) | Wrapper | Engine |
 |---|---|---|---|---|
-| Mapping designer / manual mapping | `mapping-design.js`, `mapping-manual.js` | `/mapping/...` | REST | `R2RMLGenerator` |
+| Mapping designer / manual mapping | `mapping-design.js`, `mapping-manual.js` (hosted on `/dtwin/?section=sync&tab=visual|list`) | `/mapping/...` | REST | `R2RMLGenerator` |
 | Auto-Map (LLM) | `mapping-autoassign.js`, agent `AutoAssignment` | `/mapping/auto-assign/...` | REST → LLM | Databricks AI Gateway or FM API; agent samples UC tables via Spark SQL and preloads the same ready parsed-document corpus as Generate |
 | Diagnostics | `mapping-diagnostics.js` | `/mapping/diagnostics/*` | REST | Python validator |
 | Source schema drift | `mapping-design.js`, `mapping-diagnostics.js` | `GET /mapping/schema-drift` | REST | One `DESCRIBE` per distinct source table via `UnityCatalog.get_table_columns` |
 | **R2RML** view | `mapping-r2rml.js` | `/mapping/r2rml/raw` | REST | rdflib serializer |
-| **Spark SQL** preview | `mapping-sparksql.js` | `POST /dtwin/translate` | REST → SPARQL **translation only** | `SparqlTranslator` (no execution; shows the generated SQL) |
 
 #### 4.4 Knowledge Graph (the core read surface)
 
@@ -2967,20 +2960,26 @@ storage.
 
 | UI Feature | JS file | Endpoint(s) | Wrapper | Engine |
 |---|---|---|---|---|
-| **Insight / Overview** | `query-sync.js` (stats panel), `query.js` | `GET /dtwin/sync/stats`, `GET /dtwin/sync/status` | REST | Spark SQL aggregates on the Delta view, or Postgres SQL aggregates on the Lakebase Graph DB |
+| **Overview** (Graph → Management) | `query-sync.js` (stats panel), `query.js` | `GET /dtwin/sync/stats`, `GET /dtwin/sync/status` | REST | Spark SQL aggregates on the Delta view, or Postgres SQL aggregates on the Lakebase Graph DB |
+| **Analytics** (Intelligence → Discovery) | `query-analytics.js` | `POST /dtwin/metrics/compute`, `GET /dtwin/metrics/latest`, `GET /dtwin/metrics/series` | REST | Serverless Databricks Lakeflow job over mapped triples; last result cached in registry `graph_analytics` |
 | **Graph Viewer** (Sigma.js viz) | `query-sigmagraph.js`, `query-d3graph.js` | `GET /dtwin/groups`, `POST /dtwin/sync/filter`, `GET /dtwin/sync/stats?refresh=true`, `POST /dtwin/clusters/detect`, `GET /dtwin/reasoning/inferred` | REST | Each `/sync/filter` call is a **SPARQL** under the hood, translated to **Spark SQL** (Delta) or **Postgres SQL** (Lakebase Graph DB) |
 | **Query → SPARQL playground** | `query-execute.js` | `POST /dtwin/execute` | **SPARQL** | `SparqlTranslator` → **Spark SQL** on the SQL Warehouse (Delta view); read-only safety gate blocks update verbs |
 | **GraphQL** | `query-graphql.js` | `GET /graphql/{domain}/schema`, `POST /graphql/{domain}`, `GET /graphql/settings/depth` | **GraphQL** | Schema generated from OWL; resolvers call `DomainQueryService` → SPARQL → **Spark SQL** |
 | **Graph Chat** | `query-chat.js`, agent `agent_dtwin_chat` | `POST /dtwin/assistant/chat`, `GET/DELETE /dtwin/assistant/history` | REST → LLM tool-calling | LLM calls REST + GraphQL + SPARQL tools (see §6) |
-| **Build** (materialize triple store) | `query-sync.js` | `POST /dtwin/sync/start`, `POST /dtwin/sync/load` | REST | `_BuildPipeline` runs the R2RML SQL on the Warehouse (Delta `CREATE OR REPLACE VIEW`) and streams the rows into the active Graph DB engine via `bulk_insert_iter` (`COPY FROM STDIN` on Lakebase) |
+| **Build** (materialize triple store) | `query-sync.js` | `POST /dtwin/sync/start`, `POST /dtwin/sync/load` | REST | `BuildPipeline` (Delta) runs the R2RML SQL on the Warehouse (`CREATE OR REPLACE VIEW`) and materializes the Lakehouse graph (`table`) or leaves it as a pass-through view (`view`); a later **Serve** step projects the published graph to Lakebase or Neo4j |
 | **Data Quality** (SHACL execution) | `query-dataquality.js` | `POST /dtwin/dataquality/start`, `POST /dtwin/dataquality/execute` | REST | `SHACLService` translates shapes to **SQL** SELECTs that find violations |
-| **Inference (Reasoning)** | `query-reasoning.js`, `query-purge-inferences.js` | `POST /dtwin/reasoning/start`, `POST /dtwin/reasoning/materialize`, `GET/DELETE /dtwin/reasoning/inferred` | REST | `ReasoningService`: OWL-RL closure (rdflib) **+** SWRL rules compiled to **SQL** (Spark SQL on Delta, Postgres SQL on Lakebase) **or** `SPARQLRuleEngine`; GET counts the generated companion shared by reasoning and cohorts, while DELETE truncates only that companion. On Databricks Apps, companion DDL/DML (CREATE, INSERT, TRUNCATE, OPTIMIZE, graph-index rebuild) uses INLINE Statement Execution — the same path as graph reads — because Apps cannot open a Thrift SQL session. |
+| **Inference (Reasoning)** | `query-reasoning.js`, `query-purge-inferences.js` | `POST /dtwin/reasoning/start`, `POST /dtwin/reasoning/materialize`, `GET/DELETE /dtwin/reasoning/inferred` | REST | `ReasoningService`: OWL-RL closure (rdflib) **+** IF-THEN rules compiled to **SQL** (Spark SQL on Delta, Postgres SQL on Lakebase) **or** `SPARQLRuleEngine`; GET counts the generated companion shared by reasoning and cohorts, while DELETE truncates only that companion. On [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/), companion DDL/DML (CREATE, INSERT, TRUNCATE, OPTIMIZE, graph-index rebuild) uses INLINE Statement Execution — the same path as graph reads — because Apps cannot open a Thrift SQL session. Inserts always reuse the client's pooled connections (no dedicated session). |
 | **Cockpit → Knowledge Graph** | `domain-validation.js` | `GET /validate/detailed`, `GET /dtwin/reasoning/inferred` | REST | Displays mapped graph health plus the live combined materialized reasoning-and-cohort count; unsupported source-indistinguishable backends return the count as unavailable |
 
 `GET /dtwin/reasoning/inferred` is a lightweight status call: it returns
 `graph_name`, `materialized_inference_count`, and `purge_supported` without
 serializing inferred triples. The nested `reasoning.inferred_count` and empty
 `reasoning.inferred_triples` fields remain for compatibility.
+
+`DELETE /dtwin/reasoning/inferred` (Purge overrides) starts a `purge_overrides`
+background task and returns its `task_id`; the task runs on the write store
+(build warehouse — a Lakehouse/RT read warehouse rejects DML) and completes with
+`result = {graph_name, purged_count}`.
 
 #### 4.5 Settings / Teams / Help
 
@@ -3013,14 +3012,14 @@ traffic. Data-plane routes are fail-closed when no user identity is forwarded.
 | `list_domains` | `GET /api/v1/domains` | REST | UC Volume listing |
 | `list_domain_versions` | `GET /api/v1/domain/versions` | REST | UC Volume listing |
 | `get_design_status` | `GET /api/v1/domain/design-status` | REST | Python aggregator |
-| `describe_ontology` | `GET /api/v1/domain/ontology` + `GET /api/v1/domain/classes` | REST | Ontology schema only (no graph): structured class summary + raw OWL/Turtle |
-| `select_domain` | `GET /api/v1/digitaltwin/status` + `GET /api/v1/domain/classes` | REST | DeltaFlatStore status (Spark SQL) or GraphDB status; class attachments cached for `[Context]` blocks |
+| `describe_ontology` | `GET /api/v1/domain/ontology?format=json-ld` + `GET /api/v1/domain/classes` | REST | Ontology schema only (no graph): structured class summary + raw OWL/JSON-LD |
+| `select_domain` | `GET /api/v1/digitaltwin/status` + `GET /api/v1/domain/classes` | REST | MaterializedStore status (Spark SQL) or GraphDB status; class attachments cached for `[Context]` blocks |
 | `list_entity_types` | `GET /api/v1/digitaltwin/stats` | REST | **Spark SQL** GROUP BY on the triple view (Delta) or GraphDB MATCH counts |
 | `describe_entity` | `GET /api/v1/digitaltwin/triples/find` | REST | SPARQL-style BFS internally → **Spark SQL** (Delta) or **Cypher** (GraphDB) |
 | `get_entity_context` | `GET /api/v1/digitaltwin/nodes/context` | REST | Class resolution + optional **Spark SQL** dataset read and bridge traversal |
 | `compute_virtual_attributes` | `GET /api/v1/digitaltwin/nodes/virtual-attributes` | REST | **Unity Catalog function** call for declared virtual attributes |
 | `invoke_entity_action` | `POST /api/v1/digitaltwin/nodes/action` | REST | **Unity Catalog function** via SQL warehouse, or Databricks Job `run_now` (`job:<id>`) tracked in TaskManager |
-| `run_entity_business_rule` | `POST /api/v1/digitaltwin/nodes/business-rule` | REST | SWRL rule → entity-scoped **Spark SQL** inference + insert into the graph (Builder role required) |
+| `run_entity_business_rule` | `POST /api/v1/digitaltwin/nodes/business-rule` | REST | IF-THEN rule → entity-scoped **Spark SQL** inference + insert into the graph (Builder role required) |
 | `check_entity_shacl_facets` | `GET /api/v1/digitaltwin/nodes/shacl` | REST | Applicable SHACL shapes (class + ancestors + global) → one entity-scoped `UNION ALL` **Spark SQL** batch, per-shape fallback on error. Explorer UI uses `POST /dtwin/nodes/shacl/start` + task poll for a live activity log |
 | `get_status` | `GET /api/v1/digitaltwin/status` | REST | Same as `select_domain` |
 | `get_graphql_schema` | `GET /graphql/{domain}/schema` | **GraphQL** | `GraphQLSchemaBuilder` (no DB hit; SDL only) |
@@ -3029,7 +3028,7 @@ traffic. Data-plane routes are fail-closed when no user identity is forwarded.
 
 > **Per-domain policy.** The first three tools are registry-level and always
 > available. The rest are domain-scoped: a domain can hide any of them from
-> **Domain → General → MCP**, and can set its dataset / bridges / actions
+> **Context → Configuration → MCP**, and can set its dataset / bridges / actions
 > attachments to *disabled*. Because the MCP server is a proxy, the disabling
 > is enforced **at the endpoints above**, not in the proxy — `nodes/context`
 > and `domain/classes` omit the element, and `nodes/action` refuses. Hiding a
@@ -3045,14 +3044,12 @@ traffic. Data-plane routes are fail-closed when no user identity is forwarded.
 > ontology schema — so it is always available and the call-time guard refuses
 > the graph tools for such a domain even if a stale client calls them.
 
-> **Note.** MCP and the external REST/GraphQL API only see versions whose
-> lifecycle status is **PUBLISHED** — they default to the numeric-latest
-> PUBLISHED version and reject explicit requests for `DRAFT`/`IN-REVIEW`
-> versions. A version becomes servable by transitioning it
-> DRAFT → IN-REVIEW → PUBLISHED from **Registry → Browse** (this replaces the
-> former "Active"/`mcp_enabled` toggle). To query an unsaved working session,
-> use the Graph Chat (next section), which talks to the session-aware
-> `/dtwin/...` internal routes instead.
+> **Note.** MCP and the external REST/GraphQL API serve every registry
+> version (`DRAFT`, `IN-REVIEW`, `PUBLISHED`). They default to the
+> numeric-latest version and accept an explicit `domain_version`. Design
+> edits remain locked on non-DRAFT versions. To query an unsaved working
+> session, use the Graph Chat (next section), which talks to the
+> session-aware `/dtwin/...` internal routes instead.
 
 ---
 
@@ -3091,6 +3088,7 @@ These agents do not query the triple store at runtime; they operate on the
 | `agent_owl_generator` | Build an OWL ontology from metadata + documents | `metadata.list_tables`, `metadata.preview_table`, `documents.read`, `ontology.write_owl` | REST + Spark SQL (samples) | `databricks-sql-connector` against UC tables, plus rdflib write |
 | `agent_auto_assignment` | Map ontology entities to Spark SQL queries | `tables.list`, `tables.sample`, `mapping.write` | REST + Spark SQL (samples) | Same as above; output stored as R2RML. Metric-view sources (`object_kind == "metric_view"`) drive metric-aware generation — measures are wrapped in `MEASURE()` and a `GROUP BY` over dimensions is emitted; a deterministic evaluator rejects `SELECT *`, unwrapped measures, or a missing `GROUP BY`. |
 | `agent_auto_icon_assign` | Pick emojis for entities | Inspects ontology + metadata | REST | None — generation only |
+| `agent_design_fixer` | Propose Sanity Checks Auto-fix plans | Read-only inspect tools + `submit_fix_plan` | REST | Python ontology object model (apply is separate, confirmed) |
 | `agent_ontology_assistant` | Conversational ontology editing | Dozens of tools mutating the in-session ontology | REST | Python ontology object model |
 | `agent_dtwin_chat` | Conversational graph querying | See §6 | REST + **GraphQL** + **SPARQL** | **Spark SQL** + **Cypher** (engine-side) |
 
@@ -3136,10 +3134,9 @@ based on the active triple-store backend's `query_dialect`.
 | Component | Input | Compiled to | Engine |
 |---|---|---|---|
 | `OWLRLReasoner` | OWL 2 RL fragment + facts | RDF graph operations (rdflib) | Python in-memory; results materialized to triple store via Spark SQL or GraphDB bulk insert |
-| `SWRLEngine` + `SWRLSQLTranslator` | SWRL rules | **SQL** | Databricks SQL Warehouse on the Delta view, and the Lakebase Postgres Graph DB engine. Future Cypher / Gremlin engines can plug in their own `SWRL*Translator`. |
-| `SPARQLRuleEngine` | SPARQL `CONSTRUCT` rules | **SPARQL** → Spark SQL | Same as SPARQL execution path |
-| `DecisionTableEngine` | Decision tables | **Spark SQL** | Databricks SQL Warehouse |
-| `AggregateRuleEngine` | Aggregate rules | **Spark SQL** | Databricks SQL Warehouse |
+| `ShaclRuleEngine` + `ShaclFlatSqlBackend` | Business rules (SHACL-AF) | **SQL** | Databricks SQL Warehouse on the Delta view, and the Lakebase Postgres Graph DB engine. Future Cypher / Gremlin engines can plug in their own flat-triple backend. |
+| `SPARQLRuleEngine` + `SparqlConstructCompiler` | Complex (SPARQL `CONSTRUCT`) rules | **SQL** on the flat triple table (rdflib algebra → Spark / Postgres SQL; fail-closed subset, already-known triples skipped) | Same engines as `ShaclRuleEngine`; a query outside the subset is refused on save and reported as a phase error at run time |
+| `SparqlUpdateCompiler` (removal rules) | Complex rules whose query is a `DELETE` (SPARQL `DELETE WHERE` / `DELETE DATA` / `DELETE {…} WHERE {…}`) | **SQL** that selects the stored triples to hide; the store records them as `del` rows with origin `reasoning` (overlay on Lakebase and Delta, physical delete on Neo4j) | Shares `SparqlPatternCompiler` with the CONSTRUCT compiler; requires a bound subject or object; removals are reapplied after every Build |
 
 ---
 
@@ -3199,7 +3196,7 @@ Browser  ──POST /dtwin/sync/filter──▶  api/routers/internal/dtwin.py
                                                 │
                                                 │   backend = "view"          backend = "graph"
                                                 ▼                                    ▼
-                                  SparqlTranslator             GraphDBBackend.query(...)
+                                  SparqlTranslator             GraphBackend.query(...)
                                   (SPARQL → Spark SQL)         (e.g. Lakebase Postgres)
                                                 │                            │
                                                 ▼                            ▼
@@ -3232,7 +3229,7 @@ Wrappers in play: REST → (SPARQL → **Spark SQL** on Delta) and **Postgres SQ
 | Other agents (OWL gen, auto-map, …) | ✓ | | | ✓ (sampling UC) | |
 
 > **User-visible** query languages today: **REST, GraphQL, SPARQL.**
-> **Engine-side** dialects the platform compiles down to: **Spark SQL** on the Delta view and **Postgres SQL** on the Lakebase Graph DB. The `query_dialect` flag on `GraphDBBackend` reserves a slot for plugging in a future Cypher / Gremlin engine.
+> **Engine-side** dialects the platform compiles down to: **Spark SQL** on the Delta view and **Postgres SQL** on the Lakebase Graph DB. The `query_dialect` flag on `GraphBackend` reserves a slot for plugging in a future Cypher / Gremlin engine.
 
 ---
 
@@ -3242,9 +3239,9 @@ Wrappers in play: REST → (SPARQL → **Spark SQL** on Delta) and **Postgres SQ
 - GraphQL — `src/back/fastapi/graphql_routes.py`, `src/back/core/graphql/{GraphQLSchemaBuilder,ResolverFactory,SchemaMetadata}.py`
 - SPARQL — `src/back/core/w3c/sparql/{SparqlTranslator,SparqlQueryRunner,DomainQueryService}.py`
 - Graph DB factory — `src/back/core/graphdb/GraphDBFactory.py`
-- GraphDB backend — `src/back/core/graphdb/GraphDBBackend.py`
-- Delta engine — `src/back/core/graphdb/delta/DeltaFlatStore.py`
-- GraphDB engine (Lakebase Postgres) — `src/back/core/graphdb/lakebase/{LakebaseBase,LakebaseFlatStore,SyncedTableManager}.py`
-- Reasoning — `src/back/core/reasoning/{OWLRLReasoner,SWRLSQLTranslator,SPARQLRuleEngine,DecisionTableEngine,AggregateRuleEngine}.py`
+- GraphDB backend — `src/back/core/graphdb/GraphBackend.py`
+- Delta engine — `src/back/core/graphdb/delta/MaterializedStore.py`
+- GraphDB engine (Lakebase Postgres) — `src/back/core/graphdb/lakebase/{Base,FlatStore,SyncedTableManager}.py`
+- Reasoning — `src/back/core/reasoning/OWLRLReasoner.py`, `src/back/core/reasoning/shacl_rules/ShaclFlatSqlBackend.py`, `src/back/core/reasoning/rules/SPARQLRuleEngine.py`
 - MCP server — `src/mcp-server/server/app.py`, `src/mcp-server/mcp_server.py`
 - Graph Chat — `src/agents/agent_dtwin_chat/{engine,tools}.py`

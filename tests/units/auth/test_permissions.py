@@ -1007,3 +1007,117 @@ class TestAppPrincipalsBootstrap:
         assert svc.is_app_principals_forbidden() is True
         svc.clear_principals_cache()
         assert svc.is_app_principals_forbidden() is False
+
+
+class TestScimMeGroupResolution:
+    """Issue #366: SCIM /Me must run on behalf of the caller and propagate
+    errors so /Users fallback works and failed lookups are never cached.
+    """
+
+    def test_scim_me_uses_caller_token_in_databricks_apps_mode(
+        self, monkeypatch
+    ):
+        monkeypatch.setenv("DATABRICKS_APP_PORT", "8000")
+        monkeypatch.setenv("DATABRICKS_CLIENT_ID", "sp-client-id")
+        monkeypatch.setenv("DATABRICKS_CLIENT_SECRET", "sp-client-secret")
+
+        captured = {}
+
+        class _Resp:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"groups": [{"display": "ontobricks-admins"}]}
+
+        def fake_get(url, headers=None, **kwargs):
+            captured["url"] = url
+            captured["headers"] = headers or {}
+            return _Resp()
+
+        with patch("requests.get", side_effect=fake_get):
+            groups = PermissionService._groups_via_scim_me(
+                "https://ws.databricks.com", "caller-forwarded-token"
+            )
+
+        assert groups == ["ontobricks-admins"]
+        assert captured["headers"].get("Authorization") == (
+            "Bearer caller-forwarded-token"
+        )
+
+    def test_group_granted_can_manage_recognizes_admin(self, svc, monkeypatch):
+        monkeypatch.setenv("DATABRICKS_APP_PORT", "8000")
+        monkeypatch.setenv("DATABRICKS_CLIENT_ID", "sp-client-id")
+        monkeypatch.setenv("DATABRICKS_CLIENT_SECRET", "sp-client-secret")
+
+        class _Resp:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"groups": [{"display": "ontobricks-admins"}]}
+
+        with (
+            patch.object(
+                svc,
+                "_can_manage_principals_rest",
+                return_value=["ontobricks-admins"],
+            ),
+            patch("requests.get", return_value=_Resp()),
+        ):
+            assert (
+                svc.is_admin(
+                    "alice@example.com",
+                    "https://ws.databricks.com",
+                    "sp-token",
+                    "ontobricks",
+                    user_token="alice-forwarded-token",
+                )
+                is True
+            )
+
+    def test_scim_me_error_falls_back_to_scim_users(self, svc):
+        def failing_get(*args, **kwargs):
+            raise RuntimeError("SCIM /Me 403")
+
+        with (
+            patch("requests.get", side_effect=failing_get),
+            patch.object(
+                PermissionService,
+                "_groups_via_scim_users",
+                return_value=["ontobricks-admins"],
+            ) as mock_users,
+        ):
+            groups = svc._get_user_groups(
+                "alice@example.com",
+                "https://ws.databricks.com",
+                "sp-token",
+                user_token="alice-token",
+            )
+
+        assert groups == ["ontobricks-admins"]
+        mock_users.assert_called_once_with(
+            "alice@example.com", "https://ws.databricks.com", "sp-token"
+        )
+
+    def test_failed_scim_lookups_are_not_cached(self, svc):
+        def failing_get(*args, **kwargs):
+            raise RuntimeError("SCIM /Me 500")
+
+        with (
+            patch("requests.get", side_effect=failing_get),
+            patch.object(
+                PermissionService,
+                "_groups_via_scim_users",
+                return_value=None,
+            ),
+        ):
+            groups = svc._get_user_groups(
+                "alice@example.com",
+                "https://ws.databricks.com",
+                "sp-token",
+                user_token="alice-token",
+            )
+
+        assert groups == []
+        assert "alice@example.com" not in svc._user_groups_cache

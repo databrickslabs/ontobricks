@@ -141,9 +141,12 @@ class TestListDomains:
             "GET",
             "/api/v1/domains",
             json={
+                "success": True,
                 "domains": [
-                    {"name": "sales", "display_name": "Sales", "active": True},
-                    {"name": "hr", "display_name": "HR", "active": True},
+                    {"name": "sales", "display_name": "Sales", "active": True,
+                     "published_version": "1"},
+                    {"name": "hr", "display_name": "HR", "active": True,
+                     "published_version": "1"},
                 ]
             },
         )
@@ -160,7 +163,13 @@ class TestListDomainVersions:
         patched_mcp.add_route(
             "GET",
             "/api/v1/domains",
-            json={"domains": [{"name": "sales", "display_name": "Sales", "active": True}]},
+            json={
+                "success": True,
+                "domains": [
+                    {"name": "sales", "display_name": "Sales", "active": True,
+                     "published_version": "1"},
+                ],
+            },
         )
         patched_mcp.add_route(
             "GET",
@@ -186,7 +195,13 @@ class TestGetDesignStatus:
         patched_mcp.add_route(
             "GET",
             "/api/v1/domains",
-            json={"domains": [{"name": "sales", "display_name": "Sales", "active": True}]},
+            json={
+                "success": True,
+                "domains": [
+                    {"name": "sales", "display_name": "Sales", "active": True,
+                     "published_version": "1"},
+                ],
+            },
         )
         patched_mcp.add_route(
             "GET",

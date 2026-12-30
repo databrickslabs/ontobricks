@@ -1,25 +1,196 @@
 <div class="content-section">
-    <div class="section-header d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <h4 class="mb-1"><i class="bi bi-patch-check me-2"></i>Domain Publication Workflow</h4>
+    <div class="section-header review-page-header d-flex justify-content-between align-items-center mb-4">
+        <div class="review-page-title">
+            <h4 class="mb-1"><i class="bi bi-patch-check me-2"></i>Context Publication Workflow</h4>
             <p class="text-muted mb-0 small">
                 Review and sign off this version before it goes live.
                 Run consistency checks, collect reviewer approvals, then
                 publish. Every decision is recorded in the audit trail.
             </p>
         </div>
-        <button type="button"
-                class="btn btn-sm btn-outline-secondary"
-                id="btnRefreshReview"
-                title="Reload review status">
-            <i class="bi bi-arrow-clockwise"></i>
-        </button>
+        <div class="review-page-actions d-flex flex-wrap justify-content-end align-items-center gap-2 ms-auto">
+            <button type="button"
+                    class="btn btn-sm btn-outline-secondary"
+                    id="btnRefreshReview"
+                    title="Reload review status">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary onto-discuss-btn"
+                    title="Open the context discussion" aria-label="Open the context discussion"
+                    onclick="openDomainDiscussion()">
+                <i class="bi bi-chat-dots"></i>
+            </button>
+            <!-- Lifecycle actions (Submit / Approve / Publish …) — filled by domain-review.js -->
+            <div id="reviewActions" class="review-page-action-slot"></div>
+        </div>
     </div>
 
-    <div id="reviewBody">
-        <div class="text-center text-muted small py-4">
-            <span class="spinner-border spinner-border-sm me-1"></span>
-            Loading review status...
+    <div class="card h-100">
+        <div class="card-body p-0 ob-tabs-wrap">
+            <ul class="nav nav-tabs ob-tabs nav-fill" id="reviewPageTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="reviewTabWorkflowBtn" data-bs-toggle="tab"
+                            data-bs-target="#reviewPaneWorkflow" type="button" role="tab"
+                            aria-controls="reviewPaneWorkflow" aria-selected="true">
+                        <i class="bi bi-patch-check me-1"></i>Workflow
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="reviewTabObjectsBtn" data-bs-toggle="tab"
+                            data-bs-target="#reviewPaneObjects" type="button" role="tab"
+                            aria-controls="reviewPaneObjects" aria-selected="false">
+                        <i class="bi bi-table me-1"></i>Objects
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="reviewTabAuditBtn" data-bs-toggle="tab"
+                            data-bs-target="#reviewPaneAudit" type="button" role="tab"
+                            aria-controls="reviewPaneAudit" aria-selected="false">
+                        <i class="bi bi-clock-history me-1"></i>Audit
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content p-3" id="reviewPageTabContent">
+                <div class="tab-pane fade show active" id="reviewPaneWorkflow" role="tabpanel"
+                     aria-labelledby="reviewTabWorkflowBtn">
+                    <div id="reviewBody">
+                        <!-- Lifecycle — paints with review detail -->
+                        <div id="reviewLifecycleSlot" class="mb-3">
+                            <div class="card review-card review-flow-card mb-0">
+                                <div class="card-body">
+                                    <h6 class="card-title"><i class="bi bi-diagram-3 me-2"></i>Lifecycle</h6>
+                                    <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                        <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                        <span>Loading lifecycle…</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-lg-8">
+                                <!-- Serve — serve target (read-only) + build status of the served graph -->
+                                <div class="card review-card mb-3">
+                                    <div class="card-body">
+                                        <h6 class="card-title"><i class="bi bi-broadcast-pin me-2"></i>Serve</h6>
+                                        <p class="text-muted small mb-3">Where the <strong>published</strong> version is served from.
+                                            The target is set on the <a href="/domain/?section=serve">Context Backend</a> page.</p>
+                                        <div id="reviewServeSlot">
+                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                                <span>Loading serve target…</span>
+                                            </div>
+                                        </div>
+                                        <div id="reviewServeRulesSlot" class="mt-3 pt-3 border-top"></div>
+                                    </div>
+                                </div>
+
+                                <!-- External contexts (virtual entities) — fills with review detail -->
+                                <div class="card review-card mb-3" id="reviewExternalContextsCard">
+                                    <div class="card-body">
+                                        <h6 class="card-title"><i class="bi bi-diagram-2 me-2"></i>External Contexts (Virtual Entities)</h6>
+                                        <p class="text-muted small mb-3">External context versions referenced by virtual entities in this context.
+                                            All referenced versions must be <strong>published</strong> before this context can be published.</p>
+                                        <div id="reviewExternalContextsSlot">
+                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                                <span>Checking external contexts…</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-4">
+                                <!-- Consistency checks — fills via /validate/detailed?parts=overview -->
+                                <div class="card review-card mb-3">
+                                    <div class="card-body">
+                                        <h6 class="card-title"><i class="bi bi-clipboard-check me-2"></i>Consistency checks</h6>
+                                        <p class="text-muted small mb-3">A quick readiness summary.
+                                            These checks are advisory &mdash; they do not block publishing.</p>
+                                        <div id="reviewReadiness">
+                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                                <span>Checking…</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Context access — fills via /review/.../team -->
+                                <div class="card review-card mb-3">
+                                    <div class="card-body">
+                                        <h6 class="card-title"><i class="bi bi-people me-2"></i>Context access</h6>
+                                        <p class="text-muted small mb-3">People and groups with a role on
+                                            this context. Roles are managed by administrators in
+                                            Settings &rarr; Admin &rarr; Teams.</p>
+                                        <div id="reviewTeam">
+                                            <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                                                <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                                                <span>Loading members…</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="reviewPaneObjects" role="tabpanel"
+                     aria-labelledby="reviewTabObjectsBtn">
+                    {% include "partials/domain/_domain_review_objects.html" %}
+                </div>
+
+                <div class="tab-pane fade" id="reviewPaneAudit" role="tabpanel"
+                     aria-labelledby="reviewTabAuditBtn">
+                    <!-- Audit trail — paints with review detail -->
+                    <h6 class="card-title"><i class="bi bi-clock-history me-2"></i>Audit trail</h6>
+                    <div id="reviewTimelineSlot">
+                        <div class="d-flex align-items-center justify-content-center gap-2 py-3 text-muted small" role="status" aria-live="polite">
+                            <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+                            <span>Loading audit trail…</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: configure reasoning phases & business rules applied on Serve -->
+<div class="modal fade" id="serveRulesModal" tabindex="-1" aria-labelledby="serveRulesModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="serveRulesModalLabel">
+                    <i class="bi bi-lightning me-2"></i>Rules applied on serve
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted small mb-2">
+                    Select which reasoning phases and business rules run on the published backend before the search cache is built.
+                    Phases run top to bottom; expand a rule phase to pick individual rules.
+                </p>
+                {% with tree_id="serveRulesPhaseTree",
+                        tree_ctx={"owlrl_available": True, "if_then_rules_count": 0, "object_properties_count": 0, "sparql_rules_count": 0},
+                        tree_ids={"tbox": "serveRulesTbox", "if_then": "serveRulesIfThen",
+                                  "graph": "serveRulesGraph", "sparql_rules": "serveRulesSparqlRules"},
+                        tree_checked=[], tree_lock_tbox=false %}
+                {% include "partials/layout/_inference_phase_tree.html" %}
+                {% endwith %}
+                <div id="serveRulesNeo4jNotice" class="alert alert-warning small mt-3 mb-0 py-2 d-none">
+                    <i class="bi bi-info-circle me-1"></i>
+                    Complex (SPARQL) rules are supported on SQL backends only and are skipped when serving to Neo4j.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btnSaveServeRules">
+                    <i class="bi bi-check2 me-1"></i>Save selection
+                </button>
+            </div>
         </div>
     </div>
 </div>

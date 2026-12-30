@@ -233,6 +233,49 @@ function openDatasetPreviewModal(entityUri, entityType, entityId) {
     });
 }
 
+/**
+ * Render rows (objects keyed by column) as a sortable work-list grid.
+ * Columns are the union of the row keys, in first-seen order. Pass
+ * opts.tableId + opts.countId to add a filter bar above the grid.
+ */
+function _resultGridHtml(rows, opts) {
+    const columns = [];
+    const seen = new Set();
+    rows.forEach(function (row) {
+        Object.keys(row || {}).forEach(function (col) {
+            if (!seen.has(col)) {
+                seen.add(col);
+                columns.push(col);
+            }
+        });
+    });
+    let bar = '';
+    if (opts && opts.tableId) {
+        bar = '<div class="ob-filter-bar" role="search" aria-label="Filter result rows">' +
+            '<div class="ob-filter-search"><i class="bi bi-search" aria-hidden="true"></i>' +
+            '<input type="search" class="form-control form-control-sm" placeholder="Filter rows"' +
+            ' aria-label="Filter result rows"' +
+            ` data-ob-filter="#${opts.tableId}" data-ob-count="#${opts.countId}" data-ob-noun="row">` +
+            '</div>' +
+            `<span class="ob-runs-count ms-auto" id="${opts.countId}" aria-live="polite"></span>` +
+            '</div>';
+    }
+    let table = `<div class="table-responsive"${opts && opts.tableId ? ` id="${opts.tableId}"` : ''}>` +
+        '<table class="table table-hover align-middle ob-runs-table" data-ob-sortable>' +
+        '<thead><tr>' +
+        columns.map(function (c) { return `<th>${escapeHtml(c)}</th>`; }).join('') +
+        '</tr></thead><tbody>';
+    rows.forEach(function (row) {
+        table += '<tr>' + columns.map(function (c) {
+            const val = row[c];
+            const text = (val === null || val === undefined) ? '' : String(val);
+            return `<td>${escapeHtml(text)}</td>`;
+        }).join('') + '</tr>';
+    });
+    table += '</tbody></table></div>';
+    return bar + table;
+}
+
 async function _loadDatasetPreviewRows(entityUri) {
     if (!entityUri) {
         return '<div class="alert alert-warning mb-0">Missing entity URI.</div>';
@@ -287,29 +330,7 @@ async function _loadDatasetPreviewRows(entityUri) {
                 return metaParts.join('') +
                     '<div class="alert alert-info mb-2">No matching rows for this entity.</div>';
             }
-            const columns = [];
-            const seen = new Set();
-            rows.forEach(function (row) {
-                Object.keys(row || {}).forEach(function (col) {
-                    if (!seen.has(col)) {
-                        seen.add(col);
-                        columns.push(col);
-                    }
-                });
-            });
-            let table = '<div class="table-responsive mb-3"><table class="table table-sm table-striped table-bordered mb-0">';
-            table += '<thead class="table-light"><tr>' +
-                columns.map(function (c) { return `<th>${escapeHtml(c)}</th>`; }).join('') +
-                '</tr></thead><tbody>';
-            rows.forEach(function (row) {
-                table += '<tr>' + columns.map(function (c) {
-                    const val = row[c];
-                    const text = (val === null || val === undefined) ? '' : String(val);
-                    return `<td>${escapeHtml(text)}</td>`;
-                }).join('') + '</tr>';
-            });
-            table += '</tbody></table></div>';
-            return metaParts.join('') + table;
+            return metaParts.join('') + '<div class="mb-3">' + _resultGridHtml(rows) + '</div>';
         }
 
         let html = datasets.map(renderOneDataset).join('');
@@ -560,30 +581,10 @@ async function _runEntityAction(entityUri, actionFullName) {
             return header + `<div class="p-3 border rounded bg-light"><code>${escapeHtml(text)}</code></div>`;
         }
 
-        const columns = [];
-        const seen = new Set();
-        rows.forEach(function (row) {
-            Object.keys(row || {}).forEach(function (col) {
-                if (!seen.has(col)) {
-                    seen.add(col);
-                    columns.push(col);
-                }
-            });
+        return header + _resultGridHtml(rows, {
+            tableId: 'entityActionResultTable',
+            countId: 'entityActionResultCount',
         });
-
-        let table = '<div class="table-responsive"><table class="table table-sm table-striped table-bordered mb-0">';
-        table += '<thead class="table-light"><tr>' +
-            columns.map(function (c) { return `<th>${escapeHtml(c)}</th>`; }).join('') +
-            '</tr></thead><tbody>';
-        rows.forEach(function (row) {
-            table += '<tr>' + columns.map(function (c) {
-                const val = row[c];
-                const text = (val === null || val === undefined) ? '' : String(val);
-                return `<td>${escapeHtml(text)}</td>`;
-            }).join('') + '</tr>';
-        });
-        table += '</tbody></table></div>';
-        return header + table;
     } catch (err) {
         console.error('[Action] Invocation failed:', err);
         return '<div class="alert alert-danger mb-0">Failed to run the action.</div>';

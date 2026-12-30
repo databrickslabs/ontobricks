@@ -10,12 +10,13 @@
         domainLoad: true,
         domainSave: true,
         domainSwitch: true,
+        domainOpen: true,
         domainClose: true
     };
 
     function initNavbarActionDelegation() {
-        // Listen on document.body so data-navbar-action links work in both
-        // #navbarNav (L1) and #obSubnav (L2 Save button).
+        // Listen on document.body so data-navbar-action links work in the
+        // unified #obSubnav chrome (Close / Save).
         document.body.addEventListener('click', function (e) {
             var link = e.target.closest('a[data-navbar-action]');
             if (!link) return;
@@ -27,12 +28,12 @@
         });
     }
 
-    function initTaskTrackerControls() {
-        var taskToggle = document.getElementById('taskTrackerToggle');
-        if (taskToggle) {
-            taskToggle.addEventListener('click', function (e) {
-                if (typeof window.toggleTaskDropdown === 'function') {
-                    window.toggleTaskDropdown(e);
+    function initActivityCenterControls() {
+        var toggle = document.getElementById('activityCenterToggle');
+        if (toggle) {
+            toggle.addEventListener('click', function (e) {
+                if (window.ActivityCenter) {
+                    window.ActivityCenter.toggle(e);
                 }
                 e.preventDefault();
             });
@@ -41,16 +42,6 @@
         if (refreshBtn) {
             refreshBtn.addEventListener('click', function () {
                 if (typeof window.refreshTasks === 'function') window.refreshTasks();
-            });
-        }
-    }
-
-    function initNotificationControls() {
-        var notifToggle = document.getElementById('notifCenterToggle');
-        if (notifToggle && window.NotificationCenter) {
-            notifToggle.addEventListener('click', function (e) {
-                window.NotificationCenter.toggle(e);
-                e.preventDefault();
             });
         }
         var clearBtn = document.getElementById('notifCenterClearBtn');
@@ -78,11 +69,12 @@
         el.innerHTML =
             '<div class="ob-shortcut-card">' +
             '<h6><i class="bi bi-keyboard me-2"></i>Keyboard Shortcuts</h6>' +
-            '<table class="table table-sm mb-0">' +
+            '<table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">' +
+            '<thead><tr><th>Shortcut</th><th>Action</th></tr></thead><tbody>' +
             '<tr><td><kbd>' + mod + '+S</kbd></td><td>Save domain</td></tr>' +
             '<tr><td><kbd>' + mod + '+K</kbd></td><td>Focus sidebar search (if available)</td></tr>' +
             '<tr><td><kbd>?</kbd></td><td>Show / hide this overlay</td></tr>' +
-            '</table>' +
+            '</tbody></table>' +
             '<div class="text-muted small mt-2">Press <kbd>Esc</kbd> or <kbd>?</kbd> to close</div>' +
             '</div>';
         document.body.appendChild(el);
@@ -130,8 +122,7 @@
 
     function init() {
         initNavbarActionDelegation();
-        initTaskTrackerControls();
-        initNotificationControls();
+        initActivityCenterControls();
         initKeyboardShortcuts();
     }
 

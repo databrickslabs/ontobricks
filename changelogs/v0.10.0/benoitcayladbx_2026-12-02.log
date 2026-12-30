@@ -1,0 +1,559 @@
+## Fix: classes inheriting from a virtual entity now see its attributes in Mapping / Auto-Map
+
+Context: a virtual (reference) entity stores no attributes locally; its source
+context is the truth. Stored inheritance (`_propagate_inherited_properties`)
+only copies the parent's local `dataProperties`, so a class whose parent is a
+virtual entity never received the inherited attributes. Mapping and Auto-Map
+read `classes[].dataProperties` from `/ontology/get-loaded-ontology`, so those
+attributes were neither listed nor auto-mapped. Studio already resolved them
+from the source at display time.
+
+1. src/back/objects/ontology/EntityImport.py
+   New `virtual_parent_domains()` and `with_virtual_inheritance()`: return a
+   copy of the ontology where each non-virtual class gets the source attributes
+   of its virtual ancestors (flagged `inherited` / `inheritedFrom`, deduplicated
+   by name, nothing stored). Extracted `_source_class()` (shared with
+   `source_view`) and `_virtual_ancestors()`.
+2. src/api/routers/internal/ontology.py
+   `GET /ontology/get-loaded-ontology` loads the source contexts of virtual
+   parents (only when a class inherits from one) and applies the overlay. An
+   unreadable source is logged and skipped.
+3. tests/units/ontology/test_entity_import.py
+   `TestVirtualInheritance`: child, grandchild, dedupe, no mutation,
+   unreadable source, virtual class untouched, source domains.
+4. tests/units/api/test_entity_import_routes.py
+   `TestLoadedOntologyVirtualInheritance`: route overlay and graceful fallback.
+
+Modified files:
+- src/back/objects/ontology/EntityImport.py
+- src/api/routers/internal/ontology.py
+- tests/units/ontology/test_entity_import.py
+- tests/units/api/test_entity_import_routes.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12745 passed, 335 skipped, 8 deselected, 2 xfailed
+
+
+## Feature: `example_customer` example context shipped in `examples/` and seeded at deploy
+
+Context: a fresh deployment had an empty registry, and the Customer Journey
+sample data had been removed from the repo (`data/customer/`, commit
+`adf3b603`). The repo now ships a ready-made `example_customer` context
+(ontology + mapping, graph not built), the scripts that create its Delta
+tables, and an installer. After any deployment, if the context does not exist,
+it is created. An existing context is never modified.
+
+1. examples/example_customer/example_customer.obx (new)
+   Standard `.obx` export built from the `cust360auto` v5 context: ontology,
+   mapping (R2RML source) and diagram layout. Workspace data removed (table
+   cache, simulations, knowledge pages, LLM endpoint, graph state, class
+   actions and virtual attributes pointing outside the dataset). Renamed to
+   `example_customer` / `ExampleCustomer`; table references tokenised as
+   `{{CATALOG}}.{{SCHEMA}}`.
+2. examples/example_customer/build_example_obx.py (new)
+   Reproducible rebuild of the `.obx` from a full export; fails if a
+   workspace-specific name survives.
+3. examples/example_customer/data/generate_data.py (new, restored from
+   `adf3b603^` and adapted)
+   Creates and loads the 10 Delta tables through the SQL warehouse. Changes:
+   default schema `example_customer`, identifier validation, tables that
+   already hold rows are kept (no duplicate rows on re-run), views opt-in
+   (`--with-views`). Install test fix: rows are now inlined as escaped SQL
+   literals (`_sql_literal`); the original `%s` placeholders are rejected by
+   databricks-sql-connector 4.x native parameter mode (PARSE_SYNTAX_ERROR).
+4. examples/example_customer/install.sh, _install_helpers.py (new)
+   One command: creates the tables, then imports the context through
+   `POST /settings/registry/import` with the Databricks CLI OAuth token.
+   Idempotent, `--no-data` / `--data-only` / `--size` / `--drop-existing` /
+   `--dry-run`. `make install-example` wraps it. Install test fix: writes are
+   sent with the double-submit CSRF cookie + `X-CSRF-Token` header the app
+   requires (the import was refused with HTTP 403 `csrf` without it).
+   Verified on the deployed `ontobricks-10x` app: 10 tables / 4,700 rows created
+   in `benoit_cayla.example_customer`, the 22 mapping queries all run against
+   them, the context imports as DRAFT, and a second run leaves tables and
+   context untouched.
+5. src/back/objects/registry/ExampleSeeder.py, SeedResult.py (new)
+   Idempotent seeder: scans `examples/*/*.obx`, resolves the tokens (validated
+   identifiers), writes the context only when its folder is absent. Never
+   raises; skips when the registry is not configured or initialised.
+   Re-exported by `back/objects/registry/__init__.py`.
+6. src/shared/fastapi/main.py
+   `lifespan()` starts a background task (`_seed_examples`) that runs the
+   seeder off the event loop; a failure is logged and never blocks startup.
+7. src/shared/config/settings.py
+   New settings: `example_seed_enabled`, `example_catalog`, `example_schema`,
+   `example_load_data`, `examples_dir`.
+8. scripts/deploy.sh, scripts/_internal/_seed-examples.py (new),
+   scripts/deploy.config.sh, app.yaml.template, Makefile
+   New best-effort step 10c "Example contexts" (warning only), optional
+   `EXAMPLE_LOAD_DATA=true` to create the tables at deploy time, new
+   `EXAMPLE_*` variables rendered into `app.yaml`, `make install-example`.
+9. tests/units/examples/test_example_customer.py,
+   tests/units/registry/test_example_seeder.py,
+   tests/units/scripts/test_seed_examples.py,
+   tests/units/scripts/test_marketplace_package.py
+   Shipped `.obx` content (no workspace strings, tokens, mapping columns match
+   the generated tables), rebuild script, helpers, `install.sh` (dry run and
+   fake CLI: import, already exists, refused), seeder behaviour, deploy hook,
+   startup task. Marketplace test allowlists the three `EXAMPLE_*` template
+   vars (Marketplace installs do not ship `examples/`).
+10. docs/deployment.md, docs/examples.md, README.md, examples/README.md,
+    examples/example_customer/README.md, examples/example_customer/data/README.md
+    New "Example context" section, install instructions replacing the removed
+    `data/customer/` flow.
+
+Modified files:
+- examples/README.md
+- examples/example_customer/README.md
+- examples/example_customer/example_customer.obx
+- examples/example_customer/build_example_obx.py
+- examples/example_customer/install.sh
+- examples/example_customer/_install_helpers.py
+- examples/example_customer/data/README.md
+- examples/example_customer/data/generate_data.py
+- src/back/objects/registry/ExampleSeeder.py
+- src/back/objects/registry/SeedResult.py
+- src/back/objects/registry/__init__.py
+- src/shared/fastapi/main.py
+- src/shared/config/settings.py
+- scripts/deploy.sh
+- scripts/_internal/_seed-examples.py
+- scripts/deploy.config.sh
+- app.yaml.template
+- Makefile
+- tests/units/examples/test_example_customer.py
+- tests/units/registry/test_example_seeder.py
+- tests/units/scripts/test_seed_examples.py
+- tests/units/scripts/test_marketplace_package.py
+- docs/deployment.md
+- docs/examples.md
+- README.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12798 passed, 335 skipped, 8 deselected, 2 xfailed
+
+## Close context lands on the Contexts popup (no My tasks tab)
+
+Context: after clicking Close in the navbar, the app just returned to the Home
+page. It now opens the Home Contexts popup right away so the user can pick the
+next context; the My tasks tab is not offered in this flow.
+
+Changes:
+1. src/front/static/global/js/navbar.js - `closeDomainSession` navigates to
+   `/?section=domains&from=close` instead of `/`.
+2. src/front/static/home/js/home.js - `?from=close` opens the Contexts section
+   and hides the Contexts / My tasks switcher (`setContextsOnly`); restored on
+   popup close, and `from` is removed from the URL.
+3. tests/units/front/test_new_domain_close_flow.py - two contract tests.
+4. docs/development.md - Home page description updated.
+
+Modified files:
+- src/front/static/global/js/navbar.js
+- src/front/static/home/js/home.js
+- tests/units/front/test_new_domain_close_flow.py
+- docs/development.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12800 passed, 335 skipped, 8 deselected, 2 xfailed
+
+## example_customer: ship the UC functions, metric views and view the ontology references
+
+Context: the first version of the example dropped the Customer class actions and
+virtual attributes and the data-source list because the Unity Catalog objects
+they point at were not part of the example. They are now shipped and created by
+the installer, so the context matches the original one (minus the workspace job).
+
+Changes:
+1. examples/example_customer/uc/functions/customer_churn_risk.sql,
+   uc/functions/customer_data_quality_kpis.sql - tokenised scalar and table UC
+   functions (class action and virtual attribute of Customer).
+2. examples/example_customer/uc/metric_views/{call,invoice,subscription}_metrics.sql,
+   uc/views/vw_customer_360.sql - tokenised metric views and view.
+3. examples/example_customer/data/create_uc_objects.py - runs the SQL files
+   through the SQL warehouse (CREATE OR REPLACE, identifier validation, a failing
+   object is reported and the others still run).
+4. examples/example_customer/install.sh - new step after the tables, new
+   `--no-uc-objects` flag (`--no-data` skips tables and UC objects).
+5. examples/example_customer/build_example_obx.py - keeps class actions and
+   virtual attributes backed by a function of the example schema (drops the job
+   action), keeps the `metadata` data-source list (minus `select_error`), drops the
+   class `dashboard` link to the source workspace (previously leaked), stricter
+   leak guard (`bcay`, `.cloud.databricks.com`).
+6. examples/example_customer/example_customer.obx - rebuilt.
+7. tests/units/examples/test_example_customer.py - checks for the UC references,
+   data sources, SQL files vs generated tables, `create_uc_objects.py`, install flag.
+8. examples/example_customer/README.md, examples/example_customer/data/README.md,
+   docs/examples.md, docs/deployment.md,
+   docs/superpowers/specs/2026-12-02-example-customer-context-design.md - docs.
+
+Modified files:
+- examples/example_customer/uc/** (6 new SQL files)
+- examples/example_customer/data/create_uc_objects.py
+- examples/example_customer/install.sh
+- examples/example_customer/build_example_obx.py
+- examples/example_customer/example_customer.obx
+- tests/units/examples/test_example_customer.py
+- examples/example_customer/README.md
+- examples/example_customer/data/README.md
+- docs/examples.md
+- docs/deployment.md
+- docs/superpowers/specs/2026-12-02-example-customer-context-design.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Install test (workspace profile DEFAULT, benoit_cayla.example_customer): 6 UC
+objects created, churn-risk function, KPI table function, the 3 metric views
+(MEASURE queries) and vw_customer_360 all return data; context deleted and
+re-imported by install.sh.
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12809 passed, 335 skipped, 8 deselected, 2 xfailed
+
+## Port the v0.9.5 fixes #312, #314 and #315 to 0.10.0
+
+Context: three bug fixes merged into 0.9.5 (contributor: SimyungYang) also apply
+to 0.10.0, except that the Explorer expand cap was already fixed here by
+`entity_cap_ctes()`.
+
+Changes:
+1. scripts/deploy.sh — new step 6c restores the app and MCP service-principal
+   self-permissions right after `bundle deploy` (and the 6b re-deploy), before
+   the apps start, so the app no longer lands on /access-denied?reason=bootstrap
+   after a deploy. Step 10 stays as an idempotent backstop; both share
+   `grant_app_self_permissions()`. Honours `--no-bootstrap`; a failure only warns.
+   (#312, #318)
+2. tests/units/scripts/test_deploy_app_permissions_prestart.py — step 6c runs
+   after the last bundle deploy and before the apps start, honours
+   `--no-bootstrap`, and step 10 remains.
+3. src/back/core/databricks/uc/UnityCatalog.py — `get_table_columns()` stops at
+   the first blank or `#` row of DESCRIBE, so `# Clustering Information` /
+   `# Partition Information` sections are no longer returned as columns.
+   (#315, #321)
+4. tests/units/core/test_unity_catalog.py — clustering and partition sections
+   are not returned as columns.
+5. src/back/core/graphdb/adjacency.py — `entity_cap_ctes()`: the `entities` CTE
+   re-applies `ORDER BY lvl, entity` (the probe now carries `lvl`) so the cap
+   cannot drop a seed instead of the extra probe row; docstring states that a
+   single level larger than the cap is still truncated without an ORDER BY.
+   (#314, #320)
+6. tests/units/graphdb/test_adjacency_sql.py — the `entities` CTE keeps the hop
+   order; a sqlite hub graph keeps the seed and the hub when the cap is hit.
+
+Modified files:
+- scripts/deploy.sh
+- tests/units/scripts/test_deploy_app_permissions_prestart.py
+- src/back/core/databricks/uc/UnityCatalog.py
+- tests/units/core/test_unity_catalog.py
+- src/back/core/graphdb/adjacency.py
+- tests/units/graphdb/test_adjacency_sql.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" → 12755 passed, 336 skipped, 8 deselected, 2 xfailed
+
+## Port the v0.9.5 schema-access check (#325) to 0.10.0
+
+Context: a graph schema owned by another role made `CREATE TABLE` fall through to
+`public`, which failed with a misleading "permission denied for schema public".
+The fix merged into 0.9.5 through #325 also applies to 0.10.0.
+
+Changes:
+1. src/back/core/graphdb/lakebase/_companion_ddl.py — new `ensure_schema_writable()`
+   checks `has_schema_privilege(schema, 'USAGE')` and `'CREATE'` and raises
+   `InfrastructureError` naming the schema and the exact `lakebase-perms.sh`
+   command. `_create_triple_table()` runs it right after
+   `CREATE SCHEMA IF NOT EXISTS`, before any table DDL. Covers the overrides
+   companion too, since `ensure_companion()` goes through `_create_triple_table()`.
+2. tests/units/core/test_companion_ddl_schema_access.py — the privilege query,
+   the error message, and no `CREATE TABLE` when the check fails. The companion
+   test feeds one extra cursor result because `ensure_companion()` runs the
+   `digest()` and existence probes first.
+3. tests/units/core/test_lakebase_flat_store.py — the legacy-migration test
+   patches the new check so it stays about the migration.
+
+Modified files:
+- src/back/core/graphdb/lakebase/_companion_ddl.py
+- tests/units/core/test_companion_ddl_schema_access.py
+- tests/units/core/test_lakebase_flat_store.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: targeted (`test_companion_ddl_schema_access.py`, `test_lakebase_flat_store.py`, `tests/units/graphdb`, `tests/units/architecture`) → 1018 passed. Full suite `uv run --frozen pytest -q -m "not scenario"` → 12823 passed, 336 skipped, 8 deselected, 2 xfailed.
+
+## Lakebase: route synced tables through the Postgres API on Autoscaling (port of #316 from 0.9.5)
+
+Context: forward-port of PR #316 (SimyungYang, merged on 0.9.5, commit
+a9613dfb). On Lakebase Autoscaling projects, synced tables were registered
+through the legacy `/api/2.0/database` endpoints, which only know Provisioned
+database instances ("Database instance is not found" for a project).
+Autoscaling projects register synced tables under
+`/api/2.0/postgres/synced_tables`. Provisioned instances keep the previous
+behaviour.
+
+Changes:
+1. src/back/core/graphdb/lakebase/SyncedTableManager.py — new
+   `_RoutedSyncedTablesAPI` behind `_CompatWorkspaceClient.database`:
+   create via the Postgres API for a manager bound to a project branch, with
+   fallback to the database API only when the Postgres API cannot serve that
+   project/branch; get/delete try the Postgres API first, then the database
+   API; errors classified from the structured error (SDK `error_code`, HTTP
+   status class, raw `HTTPError` / 404 `ValueError`), never from message
+   substrings; `purge_data=False` honoured only for tables registered through
+   the database API; a manager bound to a Provisioned instance never calls
+   the Postgres API.
+2. tests/units/core/test_synced_tables_rest_api.py — routing, fallback,
+   delete, error classification and Provisioned-compatibility tests.
+
+Modified files:
+- src/back/core/graphdb/lakebase/SyncedTableManager.py
+- tests/units/core/test_synced_tables_rest_api.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12858 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Lakebase synced tables: refuse purge_data=False on Postgres-API tables, tighten project matching (#316 review follow-up)
+
+Context: review remarks A and B on #316, applied after the merge.
+
+Changes:
+1. src/back/core/graphdb/lakebase/SyncedTableManager.py — `delete_synced_database_table(purge_data=False)`
+   now probes the Postgres API first (`_require_legacy_table_to_keep_data`):
+   a table registered there raises `ValidationError` instead of being dropped
+   with only a warning; a legacy table is deleted through the database API
+   with `purge_data=false` as before.
+2. src/back/core/graphdb/lakebase/SyncedTableManager.py — `_legacy_may_create`
+   matches the project only as `projects/<project>` or a quoted name, not as
+   a bare word ("main table not found").
+3. tests/units/core/test_synced_tables_rest_api.py — purge_data=False on a
+   Postgres table raises and deletes nothing; a bare project word does not
+   trigger the create fallback.
+
+Modified files:
+- src/back/core/graphdb/lakebase/SyncedTableManager.py
+- tests/units/core/test_synced_tables_rest_api.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12860 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Lakebase: resolve a bare branch name against the project (port of #324 from 0.9.5)
+
+Context: forward-port of PR #324 (SimyungYang, merged on 0.9.5). On Lakebase
+Autoscaling, Settings -> Graph DB pre-fills the branch from `LAKEBASE_BRANCH`
+(a bare name such as `production`) next to a full `lakebase_project` path, so
+a saved config can hold a bare branch that BranchLakebaseAuth cannot resolve
+(it needs `projects/<p>/branches/<b>`). Provisioned instances have no branch
+and are unchanged.
+
+Changes:
+1. src/back/core/graphdb/engine_config.py — new
+   `resolve_lakebase_branch_path()` joins a bare branch with the project
+   (adding `projects/` to a bare project id); full path, empty branch or
+   missing project is returned unchanged.
+2. src/back/core/graphdb/GraphDBFactory.py, src/shared/fastapi/health.py
+   (graph DB, tables and permissions probes),
+   src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+   (health result and `_graph_engine_auth`) — resolve the branch through the
+   helper.
+3. src/api/routers/internal/settings.py, src/front/static/config/js/settings.js
+   — the schema picker sends the form project; `lakebase-pg-schemas` joins a
+   bare branch with it.
+4. Tests: tests/units/graphdb/test_graph_engine_config_keys.py,
+   tests/units/core/test_health.py,
+   tests/units/settings/test_graph_engine_lakebase.py.
+
+Modified files:
+- src/back/core/graphdb/engine_config.py
+- src/back/core/graphdb/GraphDBFactory.py
+- src/shared/fastapi/health.py
+- src/back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py
+- src/api/routers/internal/settings.py
+- src/front/static/config/js/settings.js
+- tests/units/graphdb/test_graph_engine_config_keys.py
+- tests/units/core/test_health.py
+- tests/units/settings/test_graph_engine_lakebase.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12873 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## docs: 0.10.0 release notes and README for the example context, Lakebase ports and Home canvas
+
+Context: the 0.10.0 release notes predate the last two days of work (the
+`example_customer` context, the virtual-entity inheritance fix, the Home canvas
+changes, and the 0.9.5 ports #312, #314, #315, #316, #324, #325). The README
+"What's new" list and the contributors list were also behind.
+
+Changes:
+1. releases/ReleaseNotes_V0.10.0.md — release window to December 2, 2026; test
+   status 12873 passed, 335 skipped, 8 deselected, 2 xfailed; highlights for the
+   example context and the Lakebase Autoscaling fixes; "Inherited attributes" under
+   Virtual entities; Home canvas (tools, fullscreen, single registry query) and
+   Close-context landing; new "Example context" section; documentation entries;
+   bug-fix entries for the ports; upgrade notes for deploy steps 6c / 10c, the
+   example opt-out (`EXAMPLE_SEED_ENABLED`) and the `purge_data=false` refusal.
+2. README.md — "What's new in 0.10.0" gains the example context, the Lakebase
+   Autoscaling fixes, and the inherited-attribute note on virtual entities; Get
+   Started points to `make install-example`.
+3. docs/README.md — "What's new in 0.10.0" gains rows for the example context,
+   the Lakebase Autoscaling fixes, and the inherited-attribute note on virtual
+   entities.
+4. CONTRIBUTORS.md — Simyung Yang added to Community Contributors (merged PRs
+   #312, #314, #315, #316, #324, #325). The #288 author (closed, unmerged) is not
+   added.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- README.md
+- docs/README.md
+- CONTRIBUTORS.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: docs-only change; last run on this branch `uv run --frozen pytest -q -m "not scenario"`
+-> 12873 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## docs: README and release notes cover Studio groups, business rules and the SPARQL subset
+
+Context: the README "What's new" list and body did not mention Ontology Studio
+groups and Business Views, the business-rule changes (SHACL-AF, Simple and Complex
+families, SWRL and Decision Table / Aggregate removal) or SPARQL support. The
+release notes did not list SPARQL removal rules (`DELETE`). The SPARQL wording
+follows the documented support boundary: a fail-closed subset, not full SPARQL 1.1.
+
+Changes:
+1. README.md — "What's new in 0.10.0" gains bullets for Studio groups and Business
+   Views, business rules on SHACL-AF, and the SPARQL 1.1 subset (CONSTRUCT and
+   DELETE rules compile to SQL; unsupported constructs are refused).
+2. README.md — "Design ontologies visually" mentions groups and Business Views;
+   "Build, reason and explore" describes the business rules and their SHACL-AF
+   execution.
+3. releases/ReleaseNotes_V0.10.0.md — "Business rules and reasoning" gains a
+   Removal rules bullet (SPARQL 1.1 Update DELETE forms; overrides on Lakebase and
+   Delta, direct deletion on Neo4j).
+
+Modified files:
+- README.md
+- releases/ReleaseNotes_V0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: docs-only change; no code touched. Last full run on this branch
+`uv run --frozen pytest -q -m "not scenario"` -> 12873 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Graph Chat: send loopback headers as raw bytes for non-ASCII display names (port of #311 from 0.9.5)
+
+Context: forward-port of PR #311 (SimyungYang, merged on 0.9.5). For a user
+whose Databricks display name is non-ASCII (e.g. Korean), every Graph Chat
+tool call failed with `'ascii' codec can't encode characters`: Databricks Apps
+sends `X-Forwarded-Preferred-Username` as UTF-8, Starlette decodes header
+bytes as latin-1, and the agents' httpx loopback client encodes `str` header
+values as ASCII.
+
+Changes:
+1. src/agents/tools/loopback_http.py — `loopback_forwarded_headers()` is the
+   single header-selection rule; `loopback_client()` sends the original wire
+   bytes (latin-1 re-encode, UTF-8 for real Unicode). Covers the Graph Chat,
+   Graph Interpreter and Cohort agents.
+2. src/api/routers/internal/dtwin.py — chat, chat/stream, metrics/interpret
+   and the insights stream use the shared helper; `_chat_forwarded_headers`
+   is now a thin lazy-import wrapper. Behaviour change: `metrics/interpret`
+   now forwards the same header set as chat (adds `x-real-*` and `referer`).
+3. src/api/routers/internal/simulation.py — the facts agent uses the shared
+   helper instead of its own copy (0.10.0 only: this copy does not exist on
+   0.9.5).
+4. Tests: tests/units/agents/test_loopback_http.py (new),
+   tests/units/api/test_dtwin_assistant_chat.py.
+
+Modified files:
+- src/agents/tools/loopback_http.py
+- src/api/routers/internal/dtwin.py
+- src/api/routers/internal/simulation.py
+- tests/units/agents/test_loopback_http.py
+- tests/units/api/test_dtwin_assistant_chat.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12884 passed, 335 skipped, 8 deselected, 2 xfailed.
+
+## Ontology Evolve: spinner and double-click guard on the action buttons (PR #244 review follow-up)
+
+Context: review of PR #244 asked for visible progress on the Evolve actions
+(assistant, coverage profiling and evaluation take a while) and for "Use this
+join" to be disabled while it runs (a double click sent two proposal requests
+with the same revision). Applied on the PR branch with maintainer edit rights.
+
+Changes:
+1. src/front/static/ontology/js/ontology-evolve.js — new `_busy(btn, label)`
+   helper: disables the button, shows a Bootstrap `.spinner-border-sm` with a
+   label, and returns a function that restores the button (called in
+   `finally`). Used by Suggest intent, Check coverage, Propose a fix, Ask the
+   assistant, Build and compare, and Accept as a new draft version.
+2. src/front/static/ontology/js/ontology-evolve.js — `select()` ("Use this
+   join") disables the alternatives and the confirm button with a spinner,
+   and ignores a second call while one is in flight.
+3. tests/units/front/test_ontology_evolve_busy_buttons.py — node-based tests:
+   spinner while the request runs, label restored after success and failure,
+   "Use this join" sends one request and re-enables the radios.
+
+Modified files:
+- src/front/static/ontology/js/ontology-evolve.js
+- tests/units/front/test_ontology_evolve_busy_buttons.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 12946 passed, 335 skipped, 8 deselected.
+
+## Ontology Evolve follow-ups (#310): stale cleanup claim, background sweep, class-noun fix, run action buttons
+
+Context: first batch of the code items of #310 (follow-ups of PR #244, now
+merged into 0.10.0). Design questions, eval-gate items and the security
+notes of #310 stay open.
+
+Changes:
+1. src/back/objects/ontology/evolution/EvolutionService.py — a cleanup claim
+   (`stage="cleanup"`) older than `CLEANUP_CLAIM_STALE_AFTER_S` (600s, from
+   `updated_at`) is stale: `cleanup_claim_active()` is False and
+   `resting_stage()` gives the stage to return to. An unreadable timestamp
+   counts as live. `update()` honours it.
+2. src/back/objects/ontology/evolution/EvolutionCleanup.py,
+   EvaluationService.py — `cleanup_run()` and the sweep take over a stale
+   claim instead of answering 409 forever; a live claim still blocks, and the
+   run returns to its previous resting stage (`cleanup_failed` for a
+   CLEANUP_FAILED run).
+3. src/api/routers/internal/evolution.py — `GET /runs` and `GET /runs/{id}`
+   no longer run `DROP` statements inside the request: the sweep is scheduled
+   in a background thread (`_schedule_sweep`), one per folder at a time, and
+   its failures never reach the read.
+4. src/back/objects/ontology/evolution/IntentValidator.py —
+   `ambiguous_output()` ignores the words of a filter (its value and the noun
+   naming its class), so "Supplier Initech" no longer stem-matches the
+   relationship `suppliedBy` and settles the output class.
+5. src/front/templates/partials/ontology/_ontology_evolve.html,
+   src/front/static/ontology/js/ontology-evolve.js — **Cancel** button while
+   an evaluation runs (reads the fresh revision first, stays disabled with a
+   spinner until the poll sees the run stop); **Clean up** and **Delete run**
+   buttons with confirmation (Delete hidden for an accepted run), a "Cleanup
+   failed" message with the retry hint, and the page forgets a deleted run.
+6. tests/fixtures/evolution/memory_registry.py — the fake store tracks
+   `updated_at` like the real one.
+7. docs/user-guide.md, docs/api.md — the new buttons, the stale claim window
+   and the background sweep.
+8. Tests: tests/units/ontology/evolution/test_evaluation.py (stale claim:
+   cleanup, return to cleanup_failed, sweep, unreadable timestamp),
+   test_evolution_router.py (reads do not drop inline, one sweep per folder,
+   failing sweep releases the folder), test_assistant.py (class noun),
+   tests/units/front/test_ontology_evolve_run_actions.py (new).
+
+Not done: the new blind holdout for the class-noun fix (needs a fresh
+authored set and a live MLflow eval run); the deterministic eval still scores
+1.000 on all 74 rows.
+
+Modified files:
+- src/back/objects/ontology/evolution/EvolutionService.py
+- src/back/objects/ontology/evolution/EvolutionCleanup.py
+- src/back/objects/ontology/evolution/EvaluationService.py
+- src/back/objects/ontology/evolution/IntentValidator.py
+- src/api/routers/internal/evolution.py
+- src/front/templates/partials/ontology/_ontology_evolve.html
+- src/front/static/ontology/js/ontology-evolve.js
+- tests/fixtures/evolution/memory_registry.py
+- tests/units/ontology/evolution/test_evaluation.py
+- tests/units/ontology/evolution/test_evolution_router.py
+- tests/units/ontology/evolution/test_assistant.py
+- tests/units/front/test_ontology_evolve_run_actions.py
+- docs/user-guide.md
+- docs/api.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-02.log
+
+Tests: full suite `uv run --frozen pytest -q -m "not scenario"` — 13230 passed, 335 skipped, 8 deselected, 2 xfailed.

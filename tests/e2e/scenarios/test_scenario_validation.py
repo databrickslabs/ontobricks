@@ -332,10 +332,23 @@ class TestScenarioValidation:
         else:
             sync2 = get("/dtwin/sync/status")
             v2_triples = int(sync2.get("count", 0) or 0)
+            v2_built = bool(sync2.get("has_data")) and v2_triples > 0
+            v2_detail = f"{v2_triples} triples in {sync2.get('graph_name', '?')}"
+            if not v2_built:
+                build_info = get("/dtwin/databricks-build/info")
+                ts_status = build_info.get("triplestore_status") or {}
+                ts_count = int(ts_status.get("row_count", 0) or ts_status.get("count", 0) or 0)
+                if ts_status.get("has_data"):
+                    v2_built = True
+                    v2_detail = (
+                        f"{ts_count} triples in Lakehouse snapshot"
+                        if ts_count > 0
+                        else "Lakehouse snapshot populated"
+                    )
             report.check(
                 g3, f"V{enriched_version} knowledge graph built",
-                bool(sync2.get("has_data")) and v2_triples > 0,
-                f"{v2_triples} triples in {sync2.get('graph_name', '?')}",
+                v2_built,
+                v2_detail,
             )
 
             shapes = get("/ontology/dataquality/list").get("shapes", []) or []
@@ -345,10 +358,8 @@ class TestScenarioValidation:
             )
 
             rule_counts = {
-                "swrl": _first_list_len(get("/ontology/swrl/list")),
-                "decision_tables": _first_list_len(get("/ontology/rules/decision_tables/list")),
+                "if_then": _first_list_len(get("/ontology/if-then/list")),
                 "sparql": _first_list_len(get("/ontology/rules/sparql_rules/list")),
-                "aggregate": _first_list_len(get("/ontology/rules/aggregate_rules/list")),
             }
             total_rules = sum(rule_counts.values())
             # Soft: the agent legitimately proposes zero rules on some runs.
