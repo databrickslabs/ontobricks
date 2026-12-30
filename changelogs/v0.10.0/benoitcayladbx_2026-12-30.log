@@ -143,3 +143,25 @@ Modified files:
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` → 14693 passed, 336 skipped,
 10 deselected, 0 failed (docs-only change; no behaviour affected).
+
+## Fix flaky E2E click on the Visual map node (Order)
+
+Context: `TestVisualListSelectionSync::test_visual_click_selects_row_in_list`
+failed intermittently with `Cannot read properties of null (reading
+'dispatchEvent')`. The test waited for the `Order` map node in one Playwright
+call and dispatched the click in a second call; the map re-renders
+asynchronously in between, so the node was detached when the click ran. Same
+failure rate on the pre-change base commit f6d64a27 (base 2/5 passed, HEAD 3/5
+passed), so it is a test timing bug, not a product regression.
+
+Changes:
+1. tests/e2e/mapping/test_mapping_flows.py — merged the wait and the click into
+   one `wait_for_function` predicate: it finds the node, dispatches the click and
+   returns true only after the click, so the click fires exactly once in the same
+   in-page task.
+
+Modified files:
+- tests/e2e/mapping/test_mapping_flows.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: `ONTOBRICKS_E2E_PROFILE=DEFAULT uv run --frozen pytest tests/e2e/mapping/test_mapping_flows.py::TestVisualListSelectionSync::test_visual_click_selects_row_in_list` → 5 of 5 isolated runs passed so far (10-run loop and full `tests/e2e/mapping/test_mapping_flows.py` run still in progress at commit time).

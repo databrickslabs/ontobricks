@@ -216,18 +216,19 @@ class TestVisualListSelectionSync:
 
     def test_visual_click_selects_row_in_list(self, page, live_server):
         self._render(page, live_server)
-        # The map may re-render asynchronously after the tree is built:
-        # wait for the Order node to be attached before dispatching the click.
+        # The map re-renders asynchronously after the tree is built, so the
+        # Order node can be detached between a "wait" and a later "click".
+        # Find the node and dispatch the click in the same in-page task: the
+        # predicate returns true only after the click, so it fires exactly once.
         page.wait_for_function(
-            "() => d3.selectAll('.mapping-map-node').filter(d => d.name === 'Order').size() === 1",
-            timeout=15000,
-        )
-        page.evaluate(
             """() => {
                 const node = d3.selectAll('.mapping-map-node')
                     .filter(d => d.name === 'Order').node();
+                if (!node) return false;
                 node.dispatchEvent(new MouseEvent('click', {bubbles: true}));
-            }"""
+                return true;
+            }""",
+            timeout=15000,
         )
         page.wait_for_timeout(300)
         assert self._map_selected(page) == ["http://e2e.test/Order"]
