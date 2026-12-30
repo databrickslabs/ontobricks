@@ -164,4 +164,4 @@ Modified files:
 - tests/e2e/mapping/test_mapping_flows.py
 - changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
 
-Tests: `ONTOBRICKS_E2E_PROFILE=DEFAULT uv run --frozen pytest tests/e2e/mapping/test_mapping_flows.py::TestVisualListSelectionSync::test_visual_click_selects_row_in_list` → 5 of 5 isolated runs passed so far (10-run loop and full `tests/e2e/mapping/test_mapping_flows.py` run still in progress at commit time).
+Tests: `ONTOBRICKS_E2E_PROFILE=DEFAULT uv run --frozen pytest tests/e2e/mapping/test_mapping_flows.py::TestVisualListSelectionSync::test_visual_click_selects_row_in_list` → 10 of 10 isolated runs passed; full `tests/e2e/mapping/test_mapping_flows.py` → 15 passed, 1 skipped (Auto-Map needs an LLM serving endpoint), 0 failed in 46.19s.
