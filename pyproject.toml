@@ -1,6 +1,6 @@
 [project]
 name = "ontobricks"
-version = "0.10.0"
+version = "0.11.0"
 description = "Ontology Management Tool for Databricks"
 requires-python = ">=3.11"
 dependencies = [
