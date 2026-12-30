@@ -1,7 +1,7 @@
 # OntoBricks — Release Notes V0.10.0
 
 **Release window:** October 22 – December 30, 2026<br>
-**Test status:** non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14676 passed, 336 skipped, 10 deselected, 0 failed; Sphinx docs build 0 warnings. Validated on the deployed app on December 29, 2026: scenario campaign (scenarios 0 to 7 and validation) 9 passed, 0 failed; browser suite 299 passed, 12 skipped, 7 failed on an expired test token; the affected files were rerun with a fresh token: 31 passed, 2 skipped. After the final deploy: app and MCP smoke tests 17 passed; ontology and Help Center browser tests 128 passed, 3 skipped. Tests that need a local server were run separately: 11 browser tests and the full-lifecycle journey passed. Data-quality checks on the example context: 101 of 125 passed.
+**Test status:** architecture suite (`tests/units/architecture`): 11 passed, 0 failed; non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): 14693 passed, 336 skipped, 10 deselected, 0 failed; Sphinx docs build: 0 warnings; Help Center sync tests: 22 passed. Validated on the deployed app (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`) on December 30, 2026: scenario campaign (scenarios 0 to 7 and validation, including virtual entities) 9 passed, 0 failed; live integration app and MCP smoke tests 17 passed, 0 failed; browser E2E suite (`tests/e2e`, dev sandbox) 317 passed, 1 skipped (Auto-Map requires an LLM serving endpoint), 0 failed after fixing the flaky visual map click test (10/10 isolated runs passed).
 
 ---
 

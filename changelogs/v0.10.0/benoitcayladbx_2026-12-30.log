@@ -165,3 +165,31 @@ Modified files:
 - changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
 
 Tests: `ONTOBRICKS_E2E_PROFILE=DEFAULT uv run --frozen pytest tests/e2e/mapping/test_mapping_flows.py::TestVisualListSelectionSync::test_visual_click_selects_row_in_list` → 10 of 10 isolated runs passed; full `tests/e2e/mapping/test_mapping_flows.py` → 15 passed, 1 skipped (Auto-Map needs an LLM serving endpoint), 0 failed in 46.19s.
+
+## Finalise v0.10.0 release preparation
+
+Context: Completed the v0.10.0 release runbook (Steps 0–9): verified README,
+docs, Help Center sync, Sphinx build, CONTRIBUTORS.md, licenses/README.md,
+architecture/routine/live/E2E/scenario suites, and deployed app health.
+Dependabot #368 (`pyarrow>=26.0.1`, critical) could not be re-locked because
+`https://pypi.org/simple/` returned HTTP 503; #366 (`pillow`) has no patched
+version yet. Both are flagged in the release report.
+
+Changes:
+1. releases/ReleaseNotes_V0.10.0.md — updated the Test status line with the
+   December 30, 2026 validation counts (architecture, routine, Sphinx, Help
+   Center, live smoke, browser E2E, and deployed scenario campaign).
+2. releases/Roadmap_2026-12.md — bumped Last updated to 2026-12-30.
+
+Modified files:
+- releases/ReleaseNotes_V0.10.0.md
+- releases/Roadmap_2026-12.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests:
+- `uv run --frozen pytest -q tests/units/architecture` → 11 passed, 0 failed
+- `uv run --frozen pytest -q -m "not scenario"` → 14693 passed, 336 skipped, 10 deselected, 0 failed
+- `bash ci/build_docs.sh` → 0 warnings, 0 errors
+- `tests/live_integration/` (app + MCP) → 17 passed, 0 failed
+- Deployed scenario campaign (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`) → 9 passed, 0 failed
+- `tests/e2e` (dev sandbox) → 317 passed, 1 skipped, 0 failed
