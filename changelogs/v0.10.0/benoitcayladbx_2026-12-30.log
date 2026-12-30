@@ -15,3 +15,32 @@ Modified files:
 
 Tests: `uv run --frozen pytest -q -m "not scenario"` → 14676 passed, 336 skipped,
 10 deselected, 0 failed.
+
+## Document target version branches in the contributor guide
+
+Context: The contributor guide did not state which branch a PR must target.
+Contributors need to know that fixes go to the next patch version branch
+(`x.yy.(zz+1)`) and features go to the next minor version branch (`x.(yy+1).0`),
+both derived from the version on `master`. The guide also still referred to
+`main`, while the repository default branch is `master`, and to `release/<version>`
+branches, while the existing version branches are named with the bare version
+(e.g. `0.10.0`, `0.8.3`).
+
+Changes:
+1. docs/contributing.md — §3 and §5: replaced `main` with `master` and pointed the
+   day-to-day loop at the target version branch.
+2. docs/contributing.md — §13: added a "Target branches" subsection with the fix
+   and feature rules (example: `master` at `0.12.4` → `0.12.5` and `0.13.0`);
+   version branch naming is the bare version.
+3. docs/contributing.md — §14: PR bar requires the target version branch as base;
+   `git rebase upstream/<target-version-branch>`; "pull the target version branch"
+   after merge.
+4. docs/contributing.md — §16: release flow works on the version branch cut from
+   `master` instead of `release/<version>`.
+
+Modified files:
+- docs/contributing.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` → 14693 passed, 336 skipped,
+10 deselected, 0 failed (docs-only change; no behaviour affected).

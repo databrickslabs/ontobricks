@@ -97,7 +97,7 @@ cd ontobricks
 git remote add upstream https://github.com/databrickslabs/ontobricks.git
 ```
 
-Do not commit on `main`. One concern per branch; delete the branch after merge.
+Do not commit on `master` or on a version branch directly. One concern per branch; delete the branch after merge.
 
 ---
 
@@ -140,7 +140,7 @@ Entry point: `run.py` → `create_app` in `src/shared/fastapi/main.py`.
 
 ## 5. Day-to-day loop
 
-1. Branch from up-to-date `main` (`feat/…`, `fix/…`, …).
+1. Pick the target version branch first (§13), then branch from its up-to-date tip (`feat/…`, `fix/…`, …).
 2. Implement in the right layer (routes → domain → core).
 3. Add or update tests next to the behaviour.
 4. Run the **routine suite**: `uv run --frozen pytest -q -m "not scenario"`.
@@ -358,14 +358,25 @@ docs: add contributor guide under docs/
 <type>/<scope>-<short-description>
 ```
 
-Lowercase, hyphens, no spaces. Short-lived. Special: `release/<version>`, `hotfix/<description>`.
+Lowercase, hyphens, no spaces. Short-lived. Special: `hotfix/<description>`.
+
+### Target branches
+
+Every PR targets a **version branch** named with the bare version (`x.yy.zz`, no prefix, e.g. `0.10.0`), never `master`. The reference is the version on `master` in `pyproject.toml`, written `x.yy.zz`:
+
+| Change | PR target | Example (`master` at `0.12.4`) |
+|--------|-----------|--------------------------------|
+| Fix | next patch branch `x.yy.(zz+1)` | `0.12.5` |
+| New feature | next minor branch `x.(yy+1).0` | `0.13.0` |
+
+Your working branch (`feat/…`, `fix/…`) is cut from the target version branch, and the PR's base is that same version branch.
 
 | Intent | Branch |
 |--------|--------|
 | SHACL on import | `feat/ontology-shacl-validation` |
 | R2RML nested props | `fix/mapping-r2rml-nested-props` |
 | This guide | `docs/contributor-guide` |
-| v0.8.1 prep | `release/0.8.1` |
+| Version branch for 0.8.1 | `0.8.1` |
 
 ---
 
@@ -377,7 +388,7 @@ Template: [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.
 
 ```bash
 git fetch upstream
-git rebase upstream/main
+git rebase upstream/<target-version-branch>   # e.g. upstream/0.13.0
 uv run --frozen pytest -q -m "not scenario"
 ```
 
@@ -385,13 +396,14 @@ Confirm `uv.lock` is untouched.
 
 ### PR bar
 
+- **Base branch**: the target version branch from §13 (fix → `x.yy.(zz+1)`, feature → `x.(yy+1).0`). Do not open PRs against `master`.
 - **Title**: Conventional Commit (`feat(ontology): add OWL import from URL`).
 - **Body**: what / why / how to test; screenshots for UI; local plan path (`.planning/<slug>/PLAN.md`, gitignored) when used.
 - **Size**: one concern. Split large features.
 - **Author checklist** (from the template): tests for behaviour changes, changelog, agents SPEC/eval if applicable, no `gsd-*` references.
 - **Reviews**: at least one approval; address comments. Reviewers cite checklist numbers (`#3: missing OntoBricksError subclass`).
 
-After merge: delete the branch; pull `main`.
+After merge: delete the branch; pull the target version branch.
 
 ---
 
@@ -413,7 +425,7 @@ Help Center in the app serves the `/docs` markdown set. Keep this file accurate;
 
 Typical release flow:
 
-1. `release/<version>` from up-to-date `main`.
+1. Work on the version branch `<version>` (e.g. `0.13.0`, see §13), cut from up-to-date `master`.
 2. Bump `pyproject.toml`.
 3. Release notes from `changelogs/vX.X.X/` using `releases/ReleaseNotes_V0.2.0.md` as template → `releases/ReleaseNotes_Vx.x.x.md`.
 4. Pre-tag verification for **Ontology → Evolve** (when `src/back/objects/ontology/evolution/` or `src/agents/agent_ontology_evolution/` changed since the last tag): run the live gold check against a Lakebase + Delta workspace (`uv run --frozen python tests/eval/evolution_live.py --tier S --variant base --target orders_by_supplier --checks customers_in_nation orders_by_customer` and `--target orders_by_part`, both must exit `0` with `decision: PASS`), and re-run `tests/eval/run_agent_ontology_evolution.py --live --split holdout --repeats 3` if prompts or tools changed.
