@@ -118,14 +118,14 @@ under the same Terraform state replaces the app.
 
 | Object | Type | Purpose |
 |--------|------|---------|
-| `domain_versions.serve_backend` | column (`text NOT NULL DEFAULT ''`) | Active serving backend (`lakehouse`, `lakebase`, `neo4j`, `none`) for Lakehouse-first Prepare & Serve-on-Publish. |
+| `domain_versions.serve_backend` | column (`text NOT NULL DEFAULT ''`) | Active serving backend (`lakehouse`, `lakebase`, `neo4j`, `none`) for Initialize and Publish & Serve. |
 | `domain_versions.serve_status` | column (`text NOT NULL DEFAULT 'not_served'` + `CHECK`) | Operational serving state (`not_served`, `serving`, `online`, `failed`). Pre-existing `PUBLISHED` rows with `not_served` are normalized at read time as `online`. |
 | `domain_versions.last_served` | column (`text NOT NULL DEFAULT ''`) | Timestamp of the last completed Serve run. |
 | `domain_versions.serve_error` | column (`text NOT NULL DEFAULT ''`) | Last Serve error message (if `serve_status = 'failed'`). |
 | `simulations` | table | Named what-if simulation sandboxes per `(domain_id, version)`. |
 | `simulation_runs` | table + index `idx_simulation_runs_domain_version` | Append-only history of what-if simulation runs. |
-| `evolution_runs` | table + index `idx_evolution_runs_domain_parent` | Ontology Evolve run state (compare-and-swap guarded by `revision`). |
-| `evolution_results` | table + index `idx_evolution_results_run` | Append-only per-question evaluation log for Ontology Evolve. |
+| `evolution_runs` | table + index `idx_evolution_runs_domain_parent` | Ontology Evaluate run state (compare-and-swap guarded by `revision`). |
+| `evolution_results` | table + index `idx_evolution_results_run` | Append-only per-question evaluation log for Ontology Evaluate. |
 | `community_runs` | table + index `idx_community_runs_domain_version` | One row per Community Detection run that finished. Backs **Settings → Automation → Runs → Community runs**. |
 | `pattern_runs` | table + index `idx_pattern_runs_domain_version` | One row per Pattern Detection run that finished. Backs **Settings → Automation → Runs → Pattern runs**. |
 
@@ -162,6 +162,31 @@ the schema owner.
   `/graphql/` (CSRF).
 - **MCP serves published contexts only** in 0.10.0; verify that contexts
   expected by MCP clients have a `PUBLISHED` version.
+
+## Existing contexts after the upgrade
+
+The registry migration only adds the serve-state columns and the new tables. It
+does not rewrite context data, so existing contexts still open and load after
+the upgrade. What each context needs depends on its state:
+
+| Context state in 0.9.x | What 0.10.0 does | What to do |
+|------------------------|------------------|------------|
+| **PUBLISHED** | Reported as `online` on its legacy backend, and reads keep working. | Optional, but recommended: run **Refresh Backend** (Publication header) or **Refresh serve** (Context Backend page) to build the 0.10.0 `…_served` pivot and stamp the serve state. |
+| **DRAFT** (never published) | Serve state is `not_served`. Nothing to migrate. | Open **Context → Setup → Initialize** and check the Status tab before publishing. |
+| **Has virtual entities** | The `…_virtual` view is created at Initialize. | **Re-run Initialize** so the view exists. Publishing is blocked until every source context referenced by a virtual entity is itself PUBLISHED. |
+| **Has Decision Tables or Aggregate rules** | Removed. Saved data is no longer read or written. | Recreate those rules as **Simple (IF-THEN)** or **Complex (SPARQL CONSTRUCT)**. |
+| **Has Complex (SPARQL) rules** | The compiler refuses any construct outside its supported subset, on save and at run time. | Open each Complex rule, save it, and run it once to confirm it compiles. |
+| **Entity or property names that differ only by case** | New duplicates are refused by the API. | Check the ontology for case-only duplicates and rename them if needed. |
+| **Hierarchy instance IRI scope enabled** (opt-in, off by default) | Enabling it regenerates the R2RML. | Rebuild the graph so parent and subclass instances merge. |
+
+Notes:
+
+- Existing contexts keep their current **Search cache** setting. New contexts start
+  with the cache off.
+- Re-running **Initialize** is only required for contexts with virtual entities.
+  Other contexts need no re-initialization for the upgrade itself.
+- Contexts that MCP clients use must have a PUBLISHED version. MCP lists and reads
+  only published contexts.
 
 ## Post-upgrade verification
 

@@ -193,3 +193,39 @@ Tests:
 - `tests/live_integration/` (app + MCP) → 17 passed, 0 failed
 - Deployed scenario campaign (`https://ontobricks-10x-2508734981122804.aws.databricksapps.com`) → 9 passed, 0 failed
 - `tests/e2e` (dev sandbox) → 317 passed, 1 skipped, 0 failed
+
+## Align UI terminology in update_to_0.10.0.md
+
+Context: Updated two legacy UI terms in `update_to_0.10.0.md` to match the final
+v0.10.0 naming (`Initialize` / `Publish & Serve` and `Ontology Evaluate`).
+
+Changes:
+1. update_to_0.10.0.md — replaced "Lakehouse-first Prepare & Serve-on-Publish"
+   with "Initialize and Publish & Serve", and "Ontology Evolve" with "Ontology
+   Evaluate" in the registry changes table.
+
+Modified files:
+- update_to_0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: docs-only wording update (routine suite already verified at 14693 passed, 0 failed).
+
+## Document the upgrade behaviour for existing contexts
+
+Context: `update_to_0.10.0.md` covered the registry schema but not what an
+existing context needs after the upgrade (re-initialization, serve refresh,
+rules, virtual entities). Added a section based on the v0.10.0 release notes
+and the serve-state code (`serve_state.py`).
+
+Changes:
+1. update_to_0.10.0.md — new section "Existing contexts after the upgrade" with
+   a per-state table: PUBLISHED (optional Refresh serve), DRAFT, virtual entities
+   (re-run Initialize), Decision Tables / Aggregate rules (recreate as IF-THEN or
+   SPARQL CONSTRUCT), Complex rules (re-save and run), case-only name duplicates,
+   and the opt-in hierarchy IRI scope (rebuild the graph).
+
+Modified files:
+- update_to_0.10.0.md
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: docs-only change (routine suite already verified at 14693 passed, 0 failed).
