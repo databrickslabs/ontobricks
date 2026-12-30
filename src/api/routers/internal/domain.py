@@ -629,6 +629,7 @@ async def delete_domain_version(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
     delete_github: bool = Query(False),
+    delete_graph_objects: bool = Query(False),
 ):
     domain = get_domain(session_mgr)
     # Deletion is session-scoped: only a domain identity persisted by an
@@ -645,6 +646,7 @@ async def delete_domain_version(
         session_mgr=session_mgr,
         settings=settings,
         delete_github=delete_github,
+        delete_graph_objects=delete_graph_objects,
     )
 
 

@@ -269,7 +269,10 @@ def test_cancelled_domain_delete_restores_focus_to_trigger():
             };
             context.escapeHtml = (value) => String(value);
             context.showConfirmDialog = async () => false;
-            context.fetch = async () => {
+            context.fetch = async (url, options) => {
+                if (options.method !== 'DELETE') {
+                    return {ok: true, json: async () => ({objects: []})};
+                }
                 fetchCalled = true;
                 throw new Error('Delete must not run after cancellation');
             };
@@ -742,3 +745,40 @@ def test_css_defines_big_colored_left_badge_and_patterns_card_style():
     assert "var(--db-status-info" in css or "--db-status-info" in css
     assert "var(--db-status-success" in css or "--db-status-success" in css
 
+
+
+def test_version_delete_lists_graph_objects_and_only_drops_them_when_ticked():
+    """#394: the graph cleanup is off by default and sent only when ticked."""
+    _run_renderer_assertions(
+        r"""
+        (async () => {
+            context.escapeHtml = (value) => String(value);
+            context.showNotification = () => {};
+            context.loadVersionsList = async () => {};
+            for (const tick of [false, true]) {
+                let deleteUrl = '';
+                context.fetch = async (url, options) => {
+                    if (options.method === 'DELETE') {
+                        deleteUrl = url;
+                        return {ok: true, json: async () => ({success: true, message: 'ok'})};
+                    }
+                    assert.ok(url.endsWith('/acme/graph-objects?version=2'));
+                    return {ok: true, json: async () => ({
+                        objects: [{full_name: 'c.s.triplestore_acme_V2'}]
+                    })};
+                };
+                context.showConfirmDialog = async (options) => {
+                    assert.equal(options.checkboxes[0].checked, false);
+                    assert.ok(options.detailHtml.includes('c.s.triplestore_acme_V2'));
+                    options.checkboxes[0].checked = tick;
+                    return true;
+                };
+                await context.deleteVersionFromList('acme', '2');
+                assert.equal(deleteUrl.includes('delete_graph_objects=1'), tick);
+            }
+        })().catch((error) => {
+            console.error(error);
+            process.exitCode = 1;
+        });
+        """
+    )

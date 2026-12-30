@@ -126,6 +126,16 @@ anything yourself.
 # RULES OF THUMB
 • SPARQL rules MUST be a CONSTRUCT { ... } WHERE { ... } query. Prefix-less
   local names (e.g. :Order, :total) resolve against the domain base URI.
+• SPARQL compiler constraints (STRICT — rules violating these are rejected):
+  - FILTER expressions ONLY support simple comparisons between a bound variable
+    and a constant literal (=, !=, <, <=, >, >=) combined with && / ||, e.g.
+    FILTER(?t > 10000) or FILTER(?end < "2026-12-31").
+  - Do NOT use functions or computed expressions in FILTER (NO NOW(), NO date
+    arithmetic like NOW() - "P90D"^^xsd:duration, NO REGEX/STRLEN/BOUND/COALESCE).
+    For date cutoffs, use a fixed ISO date string literal such as
+    FILTER(?end < "2026-12-31").
+  - FILTER NOT EXISTS { ... } may ONLY contain triple patterns — NEVER nest a
+    FILTER or another group inside NOT EXISTS.
 • SWRL antecedent/consequent are space-separated atoms joined with " ^ ".
 • SWRL — the consequent MUST be semantically tied to the antecedent:
   - Every variable used in the consequent MUST be bound in the antecedent.
@@ -292,6 +302,61 @@ def _build_user_prompt(base_uri: str, options: dict, guidelines: str) -> str:
         "get_ontology_design."
     )
     return "\n".join(parts)
+
+
+def _drop_uncompilable_sparql_rules(
+    result: AgentResult,
+    notify: Optional[Callable[[str], None]] = None,
+) -> None:
+    """Drop proposed SPARQL rules that ``SparqlConstructCompiler`` cannot compile.
+
+    Prevents rules using unsupported constructs (such as ``NOW()``, computed
+    FILTER expressions, or nested FILTER inside ``NOT EXISTS``) from being
+    presented to the user only to fail on accept (#395).
+    """
+    if not result.sparql_rules:
+        return
+
+    from back.core.reasoning.rules.SparqlConstructCompiler import (
+        SparqlConstructCompiler,
+    )
+
+    compiler = SparqlConstructCompiler()
+    kept: List[dict] = []
+    dropped: List[tuple[str, str]] = []
+    for rule in result.sparql_rules:
+        query = (rule.get("query") or "").strip()
+        name = rule.get("name") or "<unnamed>"
+        if not query:
+            dropped.append((name, "empty query"))
+            continue
+        try:
+            compiler.compile(query, "triples")
+            kept.append(rule)
+        except Exception as exc:  # noqa: BLE001
+            dropped.append((name, str(exc)))
+            logger.info(
+                "business_rules_agent: dropped uncompilable SPARQL rule %r: %s",
+                name,
+                exc,
+            )
+
+    if dropped:
+        result.sparql_rules = kept
+        if notify:
+            notify(
+                f"Filtered out {len(dropped)} unsupported SPARQL proposal(s)"
+            )
+
+
+def _filter_proposed_rules(
+    result: AgentResult,
+    ontology: dict,
+    notify: Optional[Callable[[str], None]] = None,
+) -> None:
+    """Drop rules referencing unknown ontology terms or uncompilable SPARQL."""
+    _drop_rules_with_unknown_refs(result, ontology, notify)
+    _drop_uncompilable_sparql_rules(result, notify)
 
 
 # =====================================================
@@ -512,7 +577,7 @@ def run_agent(
             return result
 
         _normalise_result(parsed, result)
-        _drop_rules_with_unknown_refs(result, ctx.ontology or {}, notify)
+        _filter_proposed_rules(result, ctx.ontology or {}, notify)
         result.success = True
         result.usage = total_usage
         logger.info(

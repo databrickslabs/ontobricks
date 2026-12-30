@@ -579,6 +579,7 @@ function showConfirmDialog(options = {}) {
             headerClass = '',
             checkboxLabel = '',
             checkboxChecked = false,
+            checkboxes = [],
             hideCancel = false
         } = options;
 
@@ -592,6 +593,13 @@ function showConfirmDialog(options = {}) {
                     <input class="form-check-input ob-confirm-check" type="checkbox" id="${modalId}_check"${checkboxChecked ? ' checked' : ''}>
                     <label class="form-check-label" for="${modalId}_check">${checkboxLabel}</label>
                </div>`
+            : '';
+        const extraCheckboxesBlock = Array.isArray(checkboxes) && checkboxes.length > 0
+            ? checkboxes.map((cb, idx) => `
+                <div class="form-check mt-2">
+                    <input class="form-check-input ob-confirm-extra-check" type="checkbox" id="${modalId}_cb_${idx}" data-cb-idx="${idx}"${cb.checked ? ' checked' : ''}>
+                    <label class="form-check-label" for="${modalId}_cb_${idx}">${cb.label}</label>
+                </div>`).join('')
             : '';
 
         const modalHtml = `
@@ -607,6 +615,7 @@ function showConfirmDialog(options = {}) {
                         <div class="modal-body">
                             <p class="mb-0">${messageHtml || escapeHtml(message)}</p>
                             ${checkboxBlock}
+                            ${extraCheckboxesBlock}
                             ${detailBlock}
                         </div>
                         <div class="modal-footer">
@@ -634,6 +643,12 @@ function showConfirmDialog(options = {}) {
         document.getElementById(`${modalId}_confirm`).addEventListener('click', () => {
             const box = document.getElementById(`${modalId}_check`);
             if (box) options.checkboxChecked = box.checked;
+            if (Array.isArray(options.checkboxes)) {
+                options.checkboxes.forEach((cb, idx) => {
+                    const el = document.getElementById(`${modalId}_cb_${idx}`);
+                    if (el) cb.checked = el.checked;
+                });
+            }
             resolved = true;
             modal.hide();
             resolve(true);

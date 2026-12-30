@@ -1337,11 +1337,15 @@ class Domain:
             parts = current_version.split(".")
             new_version = str(int(parts[0]) + 1) if parts else "2"
             self._s.current_version = new_version
-            # New versions always start their lifecycle as DRAFT, regardless
-            # of the status of the version they were branched from.
+            # New versions always start their lifecycle as DRAFT and have not
+            # been built yet, regardless of the version they were branched from.
             self._s.info["status"] = "DRAFT"
+            self._s.last_build = ""
+            for key in ("stats", "_ts_cache_timestamp", "build_last_update"):
+                self._s.triplestore.pop(key, None)
             export_data = self._s.export_for_save()
             export_data.setdefault("info", {})["status"] = "DRAFT"
+            export_data.setdefault("info", {})["last_build"] = ""
             exported_entities = len(
                 export_data.get("versions", {})
                 .get(new_version, {})

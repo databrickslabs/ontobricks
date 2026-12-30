@@ -305,6 +305,11 @@ class TwinStoreCache:
             folder = domain.domain_folder
             if not folder:
                 return
+            # Schedules always build the PUBLISHED version, so their timestamp
+            # says nothing about a draft branched from it (#394).
+            status = (getattr(domain, "info", None) or {}).get("status")
+            if status and str(status).upper() != "PUBLISHED":
+                return
             from back.objects.registry import get_scheduler, RegistryCfg
 
             scheduler = get_scheduler()
@@ -336,6 +341,31 @@ class TwinStoreCache:
                 domain.save()
         except Exception as exc:
             logger.debug("sync_last_build_from_schedule: %s", exc)
+
+    def is_confirmed_never_built(self, settings) -> bool:
+        """True when the registry confirms this version has no recorded build.
+
+        Object names depend only on context name and version, so rows can
+        belong to a deleted context of the same name (#394). The registry is
+        checked because another session may have built this version. When it
+        cannot answer, return False and keep the live probe's result.
+        """
+        domain = self._domain
+        folder = getattr(domain, "domain_folder", "")
+        version = str(getattr(domain, "current_version", "") or "")
+        if getattr(domain, "last_build", "") or not folder or not version:
+            return False
+        try:
+            from back.objects.registry import RegistryService
+
+            svc = RegistryService.from_context(domain, settings)
+            ok, data, _msg = svc.read_version(
+                folder, version, include_simulations=False
+            )
+            return bool(ok) and not (data.get("info") or {}).get("last_build")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not verify the last build of %s: %s", folder, exc)
+            return False
 
     async def fetch_graph_triplestore_status(self, settings) -> Dict[str, Any]:
         """Original Graph backend row count and paths.
@@ -395,6 +425,11 @@ class TwinStoreCache:
             graph_ok = None if probe_error else (
                 graph_exists and (graph_count > 0 or graph_has_rows)
             )
+            never_built = bool(graph_ok) and await run_blocking(
+                self.is_confirmed_never_built, settings
+            )
+            if never_built:
+                graph_ok, graph_count = False, 0
             build_stamp = (domain.triplestore or {}).get("build_last_update")
             result: Dict[str, Any] = {
                 "success": True,
@@ -410,6 +445,8 @@ class TwinStoreCache:
                 result["path"] = graph_path
             if graph_ok is None:
                 result["reason"] = "Could not check the graph status"
+            elif never_built:
+                result["reason"] = "This version has not been built yet"
             elif not graph_ok:
                 # Keyed on existence, not on the count: an existing-but-empty
                 # graph used to be reported as never built.

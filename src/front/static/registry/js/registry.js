@@ -12,7 +12,46 @@ function githubDomainDeleteExtras(enabled) {
 }
 
 function deleteGithubQuery(options) {
-    return options && options.checkboxChecked ? '?delete_github=1' : '';
+    const params = [];
+    if (options && options.checkboxChecked) params.push('delete_github=1');
+    if (options && Array.isArray(options.checkboxes)) {
+        const graphCb = options.checkboxes.find(cb => cb.id === 'delete_graph_objects');
+        if (graphCb && graphCb.checked) params.push('delete_graph_objects=1');
+    }
+    return params.length ? '?' + params.join('&') : '';
+}
+
+async function fetchGraphObjectsForDelete(domainName, version = '') {
+    try {
+        const q = version ? '?version=' + encodeURIComponent(version) : '';
+        const resp = await fetch(
+            '/settings/registry/domains/' + encodeURIComponent(domainName) + '/graph-objects' + q,
+            { credentials: 'same-origin' }
+        );
+        if (!resp.ok) return [];
+        const data = await resp.json();
+        return Array.isArray(data.objects) ? data.objects : [];
+    } catch (_e) {
+        return [];
+    }
+}
+
+function buildGraphObjectDeleteExtras(graphObjects) {
+    if (!Array.isArray(graphObjects) || graphObjects.length === 0) {
+        return {};
+    }
+    const itemsHtml = graphObjects
+        .map(o => '<div class="small font-monospace">' + escapeHtml(o.full_name || o.name) + '</div>')
+        .join('');
+    return {
+        checkboxes: [{
+            id: 'delete_graph_objects',
+            label: 'Also permanently delete ' + graphObjects.length
+                + ' Unity Catalog graph object(s) (cannot be undone)',
+            checked: false
+        }],
+        detailHtml: '<div class="small fw-semibold mb-1">Unity Catalog graph objects (kept unless checked above):</div>' + itemsHtml
+    };
 }
 
 function createRegistryVersionDeleteControl(v, domainName) {
@@ -53,15 +92,18 @@ function createRegistryVersionDeleteControl(v, domainName) {
 }
 
 async function deleteRegistryDomain(domainName) {
+    const graphObjects = await fetchGraphObjectsForDelete(domainName);
     const options = {
         title: 'Delete Context',
         message: 'Permanently delete context "' + domainName
             + '" and all its versions from the registry? This permanently '
-            + 'removes all Documents content and cannot be undone.',
+            + 'removes all Documents content and cannot be undone. '
+            + 'Unity Catalog graph tables and views are kept unless you select them for deletion.',
         confirmText: 'Delete',
         confirmClass: 'btn-danger',
         icon: 'trash',
-        ...githubDomainDeleteExtras(registryGithubEnabled)
+        ...githubDomainDeleteExtras(registryGithubEnabled),
+        ...buildGraphObjectDeleteExtras(graphObjects)
     };
     const confirmed = await showConfirmDialog(options);
     if (!confirmed) return;
@@ -96,21 +138,25 @@ async function deleteRegistryVersion(
     invalidateBridges = () => {},
     deletesDomain = false
 ) {
+    const graphObjects = await fetchGraphObjectsForDelete(domainName, deletesDomain ? '' : version);
     const options = {
         title: deletesDomain ? 'Delete last version and context' : 'Delete Version',
         message: deletesDomain
             ? 'Version v' + version
                 + ' is the only version of "' + domainName
                 + '". Deleting it will also delete the context and all Knowledge '
-                + 'Store content. This cannot be undone.'
+                + 'Store content. This cannot be undone. '
+                + 'Unity Catalog graph tables and views are kept unless you select them for deletion.'
             : 'Permanently delete version v' + version +
                 ' from context "' + domainName +
                 '"? This permanently removes its Documents content '
-                + 'and cannot be undone.',
+                + 'and cannot be undone. '
+                + 'Unity Catalog graph tables and views are kept unless you select them for deletion.',
         confirmText: 'Delete',
         confirmClass: 'btn-danger',
         icon: 'trash',
-        ...githubDomainDeleteExtras(deletesDomain && registryGithubEnabled)
+        ...githubDomainDeleteExtras(deletesDomain && registryGithubEnabled),
+        ...buildGraphObjectDeleteExtras(graphObjects)
     };
     const confirmed = await showConfirmDialog(options);
     if (!confirmed) return;

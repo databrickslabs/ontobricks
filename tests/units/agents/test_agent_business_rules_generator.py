@@ -220,3 +220,46 @@ class TestOntologyDesignTool:
         out = json.loads(br_tools.tool_get_ontology_design(ctx))
         assert out["entities"] == []
         assert "message" in out
+
+
+class TestSparqlCompilabilityFilter:
+    """Regression tests for #395: uncompilable SPARQL proposals must be dropped."""
+
+    def test_drops_now_and_nested_not_exists_keeps_fixed_date(self):
+        res = br_engine.AgentResult(
+            success=True,
+            sparql_rules=[
+                {
+                    "name": "FlagExpiredContractsNow",
+                    "query": "CONSTRUCT { ?ct a :ExpiredContract } WHERE { ?ct a :Contract . ?ct :endDate ?end . FILTER(?end < NOW()) }",
+                },
+                {
+                    "name": "FlagInactiveMeters",
+                    "query": 'CONSTRUCT { ?m a :InactiveMeter } WHERE { ?m a :Meter . FILTER NOT EXISTS { ?m :hasReading ?r . ?r :readingDate ?rd . FILTER(?rd >= NOW() - "P90D"^^xsd:duration) } }',
+                },
+                {
+                    "name": "FlagExpiredContractsFixedDate",
+                    "query": 'CONSTRUCT { ?ct a :ExpiredContract } WHERE { ?ct a :Contract . ?ct :endDate ?end . FILTER(?end < "2026-12-31") }',
+                },
+            ],
+        )
+        notes = []
+        br_engine._drop_uncompilable_sparql_rules(res, notes.append)
+        assert [r["name"] for r in res.sparql_rules] == ["FlagExpiredContractsFixedDate"]
+        assert any("Filtered out 2" in n for n in notes)
+
+    def test_system_prompt_documents_sparql_constraints(self):
+        assert "NO NOW()" in br_engine.SYSTEM_PROMPT
+        assert "NOT EXISTS" in br_engine.SYSTEM_PROMPT
+
+    def test_run_agent_returns_only_rules_the_engine_accepts(self):
+        """The filter must be wired into the agent, not only exist (#395)."""
+        head = "CONSTRUCT { ?c a :Customer } WHERE { ?c a :Customer . ?c :name ?n . "
+        rules = [
+            {"name": "Bad", "query": head + "FILTER(?n < NOW()) }"},
+            {"name": "Good", "query": head + 'FILTER(?n < "2026-12-31") }'},
+        ]
+        with patch.object(br_engine, "_drop_rules_with_unknown_refs"):
+            result = _run([_text_response(json.dumps({"sparql_rules": rules}))])
+        assert result.success is True
+        assert [r["name"] for r in result.sparql_rules] == ["Good"]

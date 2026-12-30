@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import re
 from contextlib import nullcontext
 from typing import Any, Dict
 
@@ -139,12 +140,161 @@ class RegistryDomainSettings:
             ) from e
 
     @staticmethod
+    def list_domain_graph_objects_result(
+        domain_name: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+        *,
+        version: str = "",
+    ) -> Dict[str, Any]:
+        """List Unity Catalog graph objects (triplestore + analytics) for a context or version."""
+        from back.objects.domain.settings.graphengine.GraphEngineSettings import (
+            GraphEngineSettings,
+            _delta_health_probe,
+        )
+
+        domain_obj, _host, _token, registry_cfg = _ss.SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        reg = registry_cfg if isinstance(registry_cfg, dict) else {}
+        catalog = (reg.get("catalog") or "").strip()
+        schema = (reg.get("schema") or "").strip()
+        if not catalog or not schema:
+            return {"success": True, "objects": []}
+
+        probe = _delta_health_probe(settings)
+        # Object keys are ``<folder>_<version>``. Match the whole key: a prefix
+        # test would also select contexts whose name starts the same way.
+        folder = _ss.sanitize_domain_folder(domain_name)
+        version_clean = str(version or "").strip()
+        key_pattern = re.compile(
+            rf"{re.escape(folder)}_"
+            + (re.escape(version_clean) if version_clean else r"\d+(?:\.\d+)*"),
+            re.IGNORECASE,
+        )
+
+        def _matches(key: str) -> bool:
+            return bool(key and key_pattern.fullmatch(key))
+
+        raw_tables = probe.fetch_schema_tables(catalog, schema)
+        objects: list[Dict[str, Any]] = []
+        seen: set[str] = set()
+
+        groups = probe.group_triplestore_objects(raw_tables, catalog, schema)
+        for grp in sorted(groups.values(), key=lambda g: g["base"]):
+            if not _matches(probe.domain_match_key(grp["base"])):
+                continue
+            for item in grp["sorted_items"]:
+                fn = item["full_name"]
+                if fn not in seen:
+                    seen.add(fn)
+                    objects.append(
+                        {
+                            "kind": item["kind"],
+                            "name": item["name"],
+                            "full_name": fn,
+                        }
+                    )
+
+        _loc, analytics, _msg = GraphEngineSettings._analytics_objects(
+            settings, catalog, schema, raw_tables
+        )
+        for grp in analytics:
+            if not _matches(grp.get("key", "")):
+                continue
+            for item in grp.get("items", []):
+                fn = item.get("full_name", "")
+                if fn and fn not in seen:
+                    seen.add(fn)
+                    objects.append(
+                        {
+                            "kind": item.get("kind", "analytics"),
+                            "name": item.get("name", fn.rsplit(".", 1)[-1]),
+                            "full_name": fn,
+                        }
+                    )
+
+        return {"success": True, "objects": objects}
+
+    @staticmethod
+    def _drop_domain_graph_objects(
+        domain_name: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+        *,
+        version: str = "",
+    ) -> tuple[list[str], list[str]]:
+        """Drop UC graph objects for *domain_name* (or a single *version*).
+
+        Reuses :meth:`GraphEngineSettings.graph_engine_drop_uc_object_result`
+        and collects failures instead of aborting on the first error.
+        """
+        from back.objects.domain.settings.graphengine.GraphEngineSettings import (
+            GraphEngineSettings,
+        )
+
+        dropped: list[str] = []
+        errors: list[str] = []
+        try:
+            listing = RegistryDomainSettings.list_domain_graph_objects_result(
+                domain_name, session_mgr, settings, version=version
+            )
+            objects = listing.get("objects") or []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Could not list UC graph objects for %s (version=%s): %s",
+                domain_name,
+                version or "all",
+                exc,
+            )
+            return dropped, [f"Failed to list graph objects: {exc}"]
+
+        for obj in objects:
+            full_name = obj.get("full_name", "")
+            if not full_name:
+                continue
+            try:
+                GraphEngineSettings.graph_engine_drop_uc_object_result(
+                    full_name, False, session_mgr, settings
+                )
+                dropped.append(full_name)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed to drop UC graph object %s: %s", full_name, exc)
+                errors.append(f"{full_name}: {exc}")
+
+        return dropped, errors
+
+    @staticmethod
+    def _apply_graph_cleanup(
+        payload: Dict[str, Any],
+        domain_name: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+        *,
+        delete_graph_objects: bool,
+        version: str = "",
+    ) -> Dict[str, Any]:
+        if not delete_graph_objects:
+            return payload
+        dropped, errors = RegistryDomainSettings._drop_domain_graph_objects(
+            domain_name, session_mgr, settings, version=version
+        )
+        if dropped:
+            payload["message"] += f" ({len(dropped)} graph object(s) dropped)"
+        if errors:
+            payload["message"] += f"; failed to drop {len(errors)} graph object(s)"
+        payload["graph_objects_dropped"] = dropped
+        payload["graph_objects_errors"] = errors
+        return payload
+
+    @staticmethod
     def delete_registry_domain_result(
         domain_name: str,
         session_mgr: SessionManager,
         settings: Settings,
         *,
         delete_github: bool = False,
+        delete_graph_objects: bool = False,
     ) -> Dict[str, Any]:
         try:
             domain = _ss.get_domain(session_mgr)
@@ -168,10 +318,16 @@ class RegistryDomainSettings:
                 delete_github=delete_github,
             )
 
-            return {
-                "success": True,
-                "message": f'Context "{domain_name}" deleted from registry',
-            }
+            return RegistryDomainSettings._apply_graph_cleanup(
+                {
+                    "success": True,
+                    "message": f'Context "{domain_name}" deleted from registry',
+                },
+                domain_name,
+                session_mgr,
+                settings,
+                delete_graph_objects=delete_graph_objects,
+            )
         except OntoBricksError:
             raise
         except Exception as e:
@@ -238,6 +394,7 @@ class RegistryDomainSettings:
         session_mgr: SessionManager,
         settings: Settings,
         delete_github: bool = False,
+        delete_graph_objects: bool = False,
     ) -> Dict[str, Any]:
         try:
             domain = _ss.get_domain(session_mgr)
@@ -307,18 +464,17 @@ class RegistryDomainSettings:
                     delete_github=delete_github,
                 )
             _ss.clear_version_status_cache()
-            if domain_deleted:
-                message = (
-                    f'Version {version} was the last version; context '
-                    f'"{domain_name}" deleted'
-                )
-            else:
-                message = f'Version {version} deleted from "{domain_name}"'
-            return {
-                "success": True,
-                "message": message,
-                "domain_deleted": domain_deleted,
-            }
+            message = (
+                f'Version {version} was the last version; context "{domain_name}" deleted'
+                if domain_deleted
+                else f'Version {version} deleted from "{domain_name}"'
+            )
+            return RegistryDomainSettings._apply_graph_cleanup(
+                {"success": True, "message": message, "domain_deleted": domain_deleted},
+                domain_name, session_mgr, settings,
+                delete_graph_objects=delete_graph_objects,
+                version="" if domain_deleted else version,
+            )
         except OntoBricksError:
             raise
         except Exception as exc:

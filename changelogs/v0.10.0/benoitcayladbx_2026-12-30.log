@@ -16,6 +16,105 @@ Modified files:
 Tests: `uv run --frozen pytest -q -m "not scenario"` → 14676 passed, 336 skipped,
 10 deselected, 0 failed.
 
+## Fix #394 (opt-in UC graph object cleanup & clear last_build on branch) and #395 (filter uncompilable SPARQL proposals)
+
+Context: Resolved two bugs identified during 0.10.0 validation:
+- #394: Deleting a context or version left Unity Catalog Delta graph objects
+  behind, and branching a new version carried over the previous version's
+  `last_build` timestamp.
+- #395: The business rules generator agent could propose SPARQL rules using
+  unsupported constructs (`NOW()`, computed `FILTER` expressions, or `FILTER`
+  inside `NOT EXISTS`) that `SparqlConstructCompiler` rejects on accept.
+
+Changes:
+1. `src/back/objects/domain/Domain.py` — cleared `last_build` in session info
+   and exported version payload inside `create_new_domain_version`.
+2. `src/back/objects/domain/settings/RegistryDomainSettings.py` — added
+   `list_domain_graph_objects_result`, `_drop_domain_graph_objects` (reusing
+   `GraphEngineSettings.graph_engine_drop_uc_object_result`), and opt-in
+   `delete_graph_objects: bool = False` on `delete_registry_domain_result` and
+   `delete_registry_version_result`.
+3. `src/api/routers/internal/settings.py`, `src/api/routers/internal/domain.py`
+   — added `GET /settings/registry/domains/{domain_name}/graph-objects` and
+   `delete_graph_objects` query parameter on context and version delete routes.
+4. `src/front/static/global/js/utils.js`, `src/front/static/registry/js/registry.js`,
+   `src/front/static/domain/js/domain-versions.js` — extended `showConfirmDialog`
+   to support multiple checkboxes; updated context and version delete dialogs to
+   state that UC graph objects are kept unless opted in and offer an opt-in
+   checkbox (off by default).
+5. `src/agents/agent_business_rules_generator/engine.py` — documented SPARQL
+   compiler constraints (no `NOW()`/computed `FILTER`, triple-pattern-only
+   `NOT EXISTS`, fixed-date example) in `SYSTEM_PROMPT` and added
+   `_drop_uncompilable_sparql_rules` to drop any proposal rejected by
+   `SparqlConstructCompiler` before returning proposals to the user.
+6. `.planning/agent-business-rules-generator/SPEC.md`,
+   `tests/eval/datasets/agent_business_rules_generator/regression.jsonl`,
+   `tests/eval/run_agent_business_rules_generator.py` — added AI feature
+   lifecycle spec, regression dataset, and offline eval harness for #395.
+7. `tests/units/registry/test_delete_graph_objects_and_branch_last_build.py`,
+   `tests/units/agents/test_agent_business_rules_generator.py` — added unit tests
+   for #394 and #395.
+
+Modified files:
+- src/back/objects/domain/Domain.py
+- src/back/objects/domain/settings/RegistryDomainSettings.py
+- src/api/routers/internal/settings.py
+- src/api/routers/internal/domain.py
+- src/front/static/global/js/utils.js
+- src/front/static/registry/js/registry.js
+- src/front/static/domain/js/domain-versions.js
+- src/agents/agent_business_rules_generator/engine.py
+- .planning/agent-business-rules-generator/SPEC.md
+- tests/eval/datasets/agent_business_rules_generator/regression.jsonl
+- tests/eval/run_agent_business_rules_generator.py
+- tests/units/registry/test_delete_graph_objects_and_branch_last_build.py
+- tests/units/agents/test_agent_business_rules_generator.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests:
+- `uv run --frozen python tests/eval/run_agent_business_rules_generator.py` → 4/4 (100.00%)
+- `uv run --frozen pytest -q -m "not scenario"` → see the follow-up section below.
+
+## Follow-up on #394 and #395: safe object matching, stale build state, real tests
+
+Context: The first #394 cleanup compared the wrong keys. It missed the
+context's own `triplestore_*` objects and selected the `graph_metrics_*` tables
+of every context. The tests mocked the naming helpers and did not detect it.
+A version that was never built could also still be reported as built.
+
+Changes:
+1. src/back/objects/domain/settings/RegistryDomainSettings.py — match the whole
+   `<folder>_<version>` key, so only the target context or version is selected.
+2. src/back/objects/domain/Domain.py — clear the session `last_build` and the
+   cached graph status when a version is branched.
+3. src/back/objects/digitaltwin/cache/TwinStoreCache.py — report no data when the
+   registry confirms that the version was never built; do not apply the
+   published version's scheduled build date to a draft.
+4. src/api/routers/digitaltwin.py — same never-built check in the external status.
+5. src/front/static/domain/js/domain-versions.js, src/front/static/registry/js/registry.js
+   — list the objects in both delete dialogs and clarify the text.
+6. tests/units/registry/test_delete_graph_objects_and_branch_last_build.py —
+   rewritten to use the real naming helpers and session.
+7. tests/units/front/test_domain_versions_cards.py,
+   tests/units/agents/test_agent_business_rules_generator.py — added tests for the
+   opt-in checkbox and for the SPARQL filter inside the agent run.
+
+Modified files:
+- src/back/objects/domain/settings/RegistryDomainSettings.py
+- src/back/objects/domain/Domain.py
+- src/back/objects/digitaltwin/cache/TwinStoreCache.py
+- src/api/routers/digitaltwin.py
+- src/front/static/domain/js/domain-versions.js
+- src/front/static/registry/js/registry.js
+- tests/units/registry/test_delete_graph_objects_and_branch_last_build.py
+- tests/units/front/test_domain_versions_cards.py
+- tests/units/agents/test_agent_business_rules_generator.py
+- changelogs/v0.10.0/benoitcayladbx_2026-12-30.log
+
+Tests: `uv run --frozen pytest -q -m "not scenario"` → 14693 passed, 336 skipped,
+10 deselected, 0 failed. Offline check for #395: 4/4. No live LLM or MLflow
+evaluation was run, and no object was dropped in a real workspace.
+
 ## Document target version branches in the contributor guide
 
 Context: The contributor guide did not state which branch a PR must target.

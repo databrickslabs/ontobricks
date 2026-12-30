@@ -43,6 +43,7 @@ from back.core.helpers import (
     effective_graph_query_table,
     run_blocking,
 )
+from back.objects.digitaltwin.cache.TwinStoreCache import TwinStoreCache
 from back.objects.digitaltwin import (
     CohortService,
     DigitalTwin,
@@ -525,6 +526,13 @@ async def dt_status(
                 view_table=view_table,
                 graph_name=graph_name,
                 reason="Graph does not exist yet",
+            )
+        if TwinStoreCache(domain).is_confirmed_never_built(settings):
+            return StatusResponse(
+                success=True,
+                view_table=view_table,
+                graph_name=graph_name,
+                reason="This version has not been built yet",
             )
         status = graph_store.get_status(query_table)
         count = status.get("count", 0)

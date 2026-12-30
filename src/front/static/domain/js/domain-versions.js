@@ -12,7 +12,46 @@ function githubDomainDeleteExtras(enabled) {
 }
 
 function deleteGithubQuery(options) {
-    return options && options.checkboxChecked ? '?delete_github=1' : '';
+    const params = [];
+    if (options && options.checkboxChecked) params.push('delete_github=1');
+    if (options && Array.isArray(options.checkboxes)) {
+        const graphCb = options.checkboxes.find(cb => cb.id === 'delete_graph_objects');
+        if (graphCb && graphCb.checked) params.push('delete_graph_objects=1');
+    }
+    return params.length ? '?' + params.join('&') : '';
+}
+
+async function fetchVersionGraphObjects(domainFolder, version = '') {
+    try {
+        const q = version ? '?version=' + encodeURIComponent(version) : '';
+        const resp = await fetch(
+            '/settings/registry/domains/' + encodeURIComponent(domainFolder) + '/graph-objects' + q,
+            { credentials: 'same-origin' }
+        );
+        if (!resp.ok) return [];
+        const data = await resp.json();
+        return Array.isArray(data.objects) ? data.objects : [];
+    } catch (_e) {
+        return [];
+    }
+}
+
+function buildVersionGraphObjectExtras(graphObjects) {
+    if (!Array.isArray(graphObjects) || graphObjects.length === 0) {
+        return {};
+    }
+    const itemsHtml = graphObjects
+        .map(o => '<div class="small font-monospace">' + escapeHtml(o.full_name || o.name) + '</div>')
+        .join('');
+    return {
+        checkboxes: [{
+            id: 'delete_graph_objects',
+            label: 'Also permanently delete ' + graphObjects.length
+                + ' Unity Catalog graph object(s) (cannot be undone)',
+            checked: false
+        }],
+        detailHtml: '<div class="small fw-semibold mb-1">Unity Catalog graph objects (kept unless checked above):</div>' + itemsHtml
+    };
 }
 
 const VERSION_STATUS_MAP = {
@@ -320,21 +359,25 @@ async function transitionVersion(
 }
 
 async function deleteVersionFromList(domainFolder, version, triggerButton = null, deletesDomain = false) {
+    const graphObjects = await fetchVersionGraphObjects(domainFolder, deletesDomain ? '' : version);
     const options = {
         title: deletesDomain ? 'Delete last version and context' : 'Delete Version',
         message: deletesDomain
             ? 'Version v' + escapeHtml(version)
                 + ' is the only version of "' + escapeHtml(domainFolder)
                 + '". Deleting it will also delete the context and all Knowledge '
-                + 'Store content. This cannot be undone.'
+                + 'Store content. This cannot be undone. '
+                + 'Unity Catalog graph tables and views are kept unless you select them for deletion.'
             : 'Permanently delete version v' + escapeHtml(version)
                 + ' from context "' + escapeHtml(domainFolder)
                 + '"? This permanently removes its Documents content '
-                + 'and cannot be undone.',
+                + 'and cannot be undone. '
+                + 'Unity Catalog graph tables and views are kept unless you select them for deletion.',
         confirmText: 'Delete Version',
         confirmClass: 'btn-danger',
         icon: 'trash',
-        ...githubDomainDeleteExtras(deletesDomain && versionsGithubEnabled)
+        ...githubDomainDeleteExtras(deletesDomain && versionsGithubEnabled),
+        ...buildVersionGraphObjectExtras(graphObjects)
     };
     const confirmed = await showConfirmDialog(options);
     if (!confirmed) {

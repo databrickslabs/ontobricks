@@ -461,16 +461,38 @@ async def list_registry_bridges(
     )
 
 
+@router.get("/registry/domains/{domain_name}/graph-objects")
+async def list_registry_domain_graph_objects(
+    domain_name: str,
+    version: str = Query(""),
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """List Unity Catalog graph objects associated with a context (or one version)."""
+    return await run_blocking(
+        RegistryDomainSettings.list_domain_graph_objects_result,
+        domain_name,
+        session_mgr,
+        settings,
+        version=version,
+    )
+
+
 @router.delete("/registry/domains/{domain_name}")
 async def delete_registry_domain(
     domain_name: str,
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
     delete_github: bool = Query(False),
+    delete_graph_objects: bool = Query(False),
 ):
     """Delete a domain folder and all its versions from the registry."""
     return config_service.delete_registry_domain_result(
-        domain_name, session_mgr, settings, delete_github=delete_github
+        domain_name,
+        session_mgr,
+        settings,
+        delete_github=delete_github,
+        delete_graph_objects=delete_graph_objects,
     )
 
 
@@ -514,6 +536,7 @@ async def delete_registry_version(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
     delete_github: bool = Query(False),
+    delete_graph_objects: bool = Query(False),
 ):
     """Delete a single version file from a domain in the registry."""
     return config_service.delete_registry_version_result(
@@ -523,6 +546,7 @@ async def delete_registry_version(
         session_mgr=session_mgr,
         settings=settings,
         delete_github=delete_github,
+        delete_graph_objects=delete_graph_objects,
     )
 
 
