@@ -104,6 +104,7 @@ var SigmaGraph = (function () {
     var _groupsDefs = [];          // group definitions from /dtwin/groups
     var _collapsedGroups = new Set(); // group names currently collapsed
     var _groupMemberMap = {};      // entityType → group name (for quick lookup)
+    var GROUP_NODE_PREFIX = '__group__'; // super-node id: prefix + group name
     var _groupsLoaded = false;
     var _expandedInstanceMembers = new Set(); // node IDs individually expanded from a super-node
 
@@ -679,21 +680,6 @@ var SigmaGraph = (function () {
             nodes = nodes.filter(function (n) { return _typeGroupLayout.visible.has(n.id); });
         }
 
-        // --- Union-Find helpers for connected-component detection ---
-        var _ufParent = {};
-        function _ufFind(x) {
-            if (_ufParent[x] === undefined) _ufParent[x] = x;
-            while (_ufParent[x] !== x) {
-                _ufParent[x] = _ufParent[_ufParent[x]];
-                x = _ufParent[x];
-            }
-            return x;
-        }
-        function _ufUnion(a, b) {
-            var ra = _ufFind(a), rb = _ufFind(b);
-            if (ra !== rb) _ufParent[ra] = rb;
-        }
-
         // Build type-based lookup: class name/URI -> group name
         // Groups contain class names, but graph nodes are entity instances whose
         // `type` field holds the class name. We match on type, not on node id.
@@ -720,7 +706,7 @@ var SigmaGraph = (function () {
             return nodeId;
         }
 
-        // --- Pre-scan: collect group member instances and run union-find ---
+        // --- Pre-scan: collect group member instances ---
         var _groupInstances = {};   // groupName -> { nodeId: node, ... }
         var _instanceGroup = {};    // nodeId -> groupName
 
@@ -736,61 +722,33 @@ var SigmaGraph = (function () {
             }
         });
 
-        links.forEach(function (l) {
-            var s = typeof l.source === 'object' ? l.source.id : l.source;
-            var t = typeof l.target === 'object' ? l.target.id : l.target;
-            var gs = _instanceGroup[s], gt = _instanceGroup[t];
-            if (gs && gs === gt) _ufUnion(s, t);
-        });
-
-        // --- Build connected components and create one super-node per cluster ---
-        var _groupDefs = {};
-        _groupsDefs.forEach(function (g) { _groupDefs[g.name] = g; });
-
-        for (var gName in _groupInstances) {
-            var instances = _groupInstances[gName];
-            var components = {};
-            for (var nid in instances) {
-                var root = _ufFind(nid);
-                if (!components[root]) components[root] = [];
-                components[root].push(nid);
-            }
-            var g = _groupDefs[gName];
-            var color = (g && g.color) || '#4A90D9';
-            var groupIcon = (g && g.icon) || '📁';
-            var groupLabel = (g && g.label) || gName;
-            var compIdx = 0;
-            var compKeys = Object.keys(components);
-            var multiComponent = compKeys.length > 1;
-            compKeys.forEach(function (root) {
-                var memberIds = components[root];
-                var superNodeId = '__group__' + gName + '__' + compIdx;
-                compIdx++;
-                _superNodeIds.add(superNodeId);
-                var instanceCount = memberIds.length;
-                var label = groupIcon + ' ' + groupLabel +
-                    (multiComponent ? ' #' + compIdx : '') +
-                    ' (' + instanceCount + ')';
-                try {
-                    graph.addNode(superNodeId, {
-                        label: label,
-                        entityType: '__group__',
-                        icon: groupIcon,
-                        color: color,
-                        size: Math.min(14 + instanceCount, 24),
-                        _isGroup: true,
-                        _groupName: gName,
-                        _memberIds: memberIds,
-                        _data: { id: superNodeId, label: groupLabel, type: '__group__' }
-                    });
-                    addedNodes.add(superNodeId);
-                    _visibleTypes.add('__group__');
-                } catch (_) {}
-                memberIds.forEach(function (mid) {
-                    _collapsedInstanceToSuper[mid] = superNodeId;
+        // --- Create one super-node per collapsed group ---
+        _groupsDefs.forEach(function (g) {
+            if (!_groupInstances[g.name]) return;
+            var memberIds = Object.keys(_groupInstances[g.name]);
+            var superNodeId = GROUP_NODE_PREFIX + g.name;
+            var groupIcon = g.icon || '📁';
+            var groupLabel = g.label || g.name;
+            _superNodeIds.add(superNodeId);
+            try {
+                graph.addNode(superNodeId, {
+                    label: groupIcon + ' ' + groupLabel + ' (' + memberIds.length + ')',
+                    entityType: '__group__',
+                    icon: groupIcon,
+                    color: g.color || '#4A90D9',
+                    size: Math.min(14 + memberIds.length, 24),
+                    _isGroup: true,
+                    _groupName: g.name,
+                    _memberIds: memberIds,
+                    _data: { id: superNodeId, label: groupLabel, type: '__group__' }
                 });
+                addedNodes.add(superNodeId);
+                _visibleTypes.add('__group__');
+            } catch (_) {}
+            memberIds.forEach(function (mid) {
+                _collapsedInstanceToSuper[mid] = superNodeId;
             });
-        }
+        });
 
         // --- Cluster collapse: build super-nodes for collapsed clusters ---
         var _clusterInstanceToSuper = {};
@@ -966,22 +924,6 @@ var SigmaGraph = (function () {
             : (typeof ForceAtlas2 !== 'undefined' ? ForceAtlas2 : null);
 
         if (isGroupToggle && _savedPositions) {
-            var groupCentroids = {};
-            for (var sn in _savedPositions) {
-                if (sn.indexOf('__group__') !== 0) continue;
-                var parts = sn.split('__');
-                var gn = parts.length >= 4 ? parts[2] : '';
-                if (!gn) continue;
-                if (!groupCentroids[gn]) groupCentroids[gn] = { x: 0, y: 0, c: 0 };
-                groupCentroids[gn].x += _savedPositions[sn].x;
-                groupCentroids[gn].y += _savedPositions[sn].y;
-                groupCentroids[gn].c++;
-            }
-            for (var gn in groupCentroids) {
-                groupCentroids[gn].x /= groupCentroids[gn].c;
-                groupCentroids[gn].y /= groupCentroids[gn].c;
-            }
-
             var newNodes = [];
             graph.forEachNode(function (node, attrs) {
                 var saved = _savedPositions[node];
@@ -1015,16 +957,9 @@ var SigmaGraph = (function () {
                     }
 
                     if (refCount === 0) {
-                        var nodeGroup = _groupMemberMap[attrs.entityType] || null;
-                        if (nodeGroup && groupCentroids[nodeGroup]) {
-                            refX = groupCentroids[nodeGroup].x;
-                            refY = groupCentroids[nodeGroup].y;
-                            refCount = 1;
-                        } else if (attrs._isGroup && attrs._groupName && groupCentroids[attrs._groupName]) {
-                            refX = groupCentroids[attrs._groupName].x;
-                            refY = groupCentroids[attrs._groupName].y;
-                            refCount = 1;
-                        }
+                        // A member of the group that was just expanded starts where the group was.
+                        var groupPos = _savedPositions[GROUP_NODE_PREFIX + _groupMemberMap[attrs.entityType]];
+                        if (groupPos) { refX = groupPos.x; refY = groupPos.y; refCount = 1; }
                     }
 
                     if (refCount > 0) {
@@ -1718,7 +1653,7 @@ var SigmaGraph = (function () {
             html += '<div class="entity-detail-section">' +
                 '<h6><i class="bi bi-collection" style="color:' + esc(gColor) + '"></i> Included Entities</h6>';
             if (memberIds.length === 0) {
-                html += '<p class="small text-muted mb-0">No entities in this cluster.</p>';
+                html += '<p class="small text-muted mb-0">No entities in this group.</p>';
             } else {
                 memberIds.forEach(function (mid) {
                     var n = nodeMap[mid];
@@ -1736,7 +1671,7 @@ var SigmaGraph = (function () {
             var escapedNodeId = esc(nodeId).replace(/'/g, "\\'");
             html += '<div class="entity-detail-section">' +
                 '<button class="btn btn-sm btn-outline-warning w-100" onclick="SigmaGraph.expandInstance(\'' + escapedNodeId + '\')">' +
-                '<i class="bi bi-arrows-expand me-1"></i>Expand this cluster</button></div>';
+                '<i class="bi bi-arrows-expand me-1"></i>Expand this group</button></div>';
 
             el.innerHTML = html;
             return;
@@ -4002,24 +3937,7 @@ var SigmaGraph = (function () {
             var groupName = _groupMemberMap[attrs && attrs.entityType] || null;
             if (!groupName) return;
 
-            var component = new Set([nodeId]);
-            var queue = [nodeId];
-            while (queue.length > 0) {
-                var current = queue.shift();
-                _graph.forEachNeighbor(current, function (neighbor) {
-                    if (component.has(neighbor)) return;
-                    var na = _graph.getNodeAttributes(neighbor);
-                    var nGroup = _groupMemberMap[na && na.entityType] || null;
-                    if (nGroup === groupName && _expandedInstanceMembers.has(neighbor)) {
-                        component.add(neighbor);
-                        queue.push(neighbor);
-                    }
-                });
-            }
-
-            component.forEach(function (mid) {
-                _expandedInstanceMembers.delete(mid);
-            });
+            _clearExpandedForGroup(groupName);
             _selectedNode = null;
             _showPlaceholder();
             SigmaGraph.refresh(true);
