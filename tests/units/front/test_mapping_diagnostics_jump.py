@@ -36,7 +36,7 @@ global.sessionStorage = { getItem: () => null, setItem: () => {} };
 const elements = {};
 const makeEl = () => ({
     dataset: {}, style: {}, innerHTML: '', textContent: '', className: '',
-    clientWidth: 1000, clientHeight: 600, listeners: {},
+    clientWidth: 1000, clientHeight: 600, listeners: {}, children: [],
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     addEventListener(type, fn) { this.listeners[type] = fn; },
     appendChild(node) { this.innerHTML += escapeHtml(node.text); },
@@ -259,6 +259,18 @@ def test_item_missing_from_the_ontology_is_reported():
     # Diagnostics lists mappings whose class or property has been deleted.
     log = _canvas(
         f"focusMappingItem('entity', '{NS}Gone', 'Gone'); applyMappingFocus(); applyMappingFocus();"
+    )
+    assert log == [["tab", "visual"], ["notify", '"Gone" is no longer in the ontology']]
+
+
+def test_missing_item_is_reported_when_the_ontology_has_no_entities():
+    # The first drawing of the canvas stops early when there is nothing to draw.
+    log = _canvas(
+        f"""
+        MappingState.loadedOntology = {{ classes: [], properties: [] }};
+        focusMappingItem('entity', '{NS}Gone', 'Gone');
+        await initMappingDesigner();
+        """
     )
     assert log == [["tab", "visual"], ["notify", '"Gone" is no longer in the ontology']]
 

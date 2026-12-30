@@ -227,6 +227,7 @@ async function initMappingDesigner(opts) {
             `;
             showMappingDesignerLoading(false);
             mappingMapInitialized = true;
+            applyMappingFocus();
             return;
         }
         

@@ -1103,7 +1103,7 @@ columns are skipped — they do not raise a missing-column issue. Spark
 implicit aliases such as ``obj_id s`` are treated as column ``s``.
 
 **Open in Studio** on an entity or relationship closes the dialog and shows that
-item on Context → Setup → Prepare → **Visual**: the canvas is centred on it and
+item on Context → Setup → Initialize → **Mapping**: the canvas is centred on it and
 its mapping panel is open, ready to fix.
 
 ### Source Schema Drift

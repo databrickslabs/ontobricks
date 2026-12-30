@@ -12,10 +12,11 @@ Changes:
    the dialog and hands the item's IRI to the canvas. The button is next to the
    collapsible header, so the details still open and close as before.
 2. src/front/static/mapping/js/mapping-design.js
-   `focusMappingItem(type, uri, label)` opens Prepare -> Visual, opens the
+   `focusMappingItem(type, uri, label)` opens Initialize -> Mapping, opens the
    item's mapping panel and centres the canvas on it. The focus is applied again
    after a redraw (the schema-drift check redraws the canvas) for as long as the
    item's panel is open. An item that is no longer in the ontology is reported.
+   That also works when the ontology has no entities left.
    Panels opened by IRI now look the item up by IRI before name. With only an
    IRI, the lookup used to return the first item without a `localName`.
 3. docs/user-guide.md
@@ -32,7 +33,7 @@ Modified files:
 
 Tests:
 - pytest -q tests/units/front, on Windows with PYTHONUTF8=1, run in parts
-  → 3169 passed, 1 skipped, including 12 new tests that run the real scripts
+  → 3171 passed, 1 skipped, including 13 new tests that run the real scripts
   under node.
 - Checked in a browser with the real scripts, d3 and Bootstrap and sample data,
   not against a live Databricks workspace.

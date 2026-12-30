@@ -53,7 +53,7 @@
 .diag-item-row {
     display: flex;
     align-items: center;
-    background: #fff;
+    background: var(--db-surface-warm);
 }
 
 .diag-item-row .diag-item-header {
