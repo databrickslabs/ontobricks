@@ -834,3 +834,52 @@ class TestRoundtrip:
         parsed = parser.get_axioms()
         equiv = [a for a in parsed if a["type"] == "equivalentClass"]
         assert len(equiv) >= 1
+
+    def test_roundtrip_class_expressions_preserve_named_subject(self):
+        classes = [{"name": n} for n in ("Color", "Party", "Person", "Org", "NonOrg")]
+        expressions = [
+            {"type": "oneOf", "subject": "Color", "individuals": ["Red", "Blue"]},
+            {"type": "unionOf", "subject": "Party", "objects": ["Person", "Org"]},
+            {"type": "complementOf", "subject": "NonOrg", "objects": ["Org"]},
+        ]
+        gen = OntologyGenerator(
+            base_uri="http://test.org/ontology#",
+            ontology_name="TestOntology",
+            classes=classes,
+            properties=[],
+            expressions=expressions,
+            groups=[{"name": "AllParties", "members": ["Person", "Org"]}],
+        )
+        result = OntologyParser(gen.generate()).get_axioms_and_expressions()
+        assert result["axioms"] == []
+        by_type = {e["type"]: e for e in result["expressions"]}
+        assert set(by_type) == {"oneOf", "unionOf", "complementOf"}
+        assert by_type["oneOf"]["subject"] == "Color"
+        assert by_type["oneOf"]["individuals"] == ["Red", "Blue"]
+        assert by_type["unionOf"]["subject"] == "Party"
+        assert by_type["complementOf"]["subject"] == "NonOrg"
+
+    def test_attribute_range_not_duplicated_with_default_string(self):
+        from rdflib.namespace import XSD
+
+        classes = [
+            {
+                "name": "Order",
+                "dataProperties": [{"name": "qty", "range": "xsd:integer"}],
+            }
+        ]
+        properties = [
+            {
+                "name": "qty",
+                "type": "DatatypeProperty",
+                "domain": "Order",
+                "range": "xsd:integer",
+            }
+        ]
+        for props in ([], properties):
+            gen = _make_generator(classes=classes, properties=props)
+            g = Graph()
+            g.parse(data=gen.generate(), format="turtle")
+            ranges = list(g.objects(URIRef("http://test.org/ontology#qty"), RDFS.range))
+            assert ranges == [XSD.integer]
+

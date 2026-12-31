@@ -751,10 +751,16 @@ class OntologyGenerator:
         self.graph.add((prop_uri, RDFS.domain, class_uri))
 
         # Add range (default to xsd:string)
-        prop_type = (
-            data_prop.get("type", "string") if isinstance(data_prop, dict) else "string"
-        )
-        range_uri = self._get_xsd_type(prop_type)
+        raw_range = ""
+        if isinstance(data_prop, dict):
+            raw_range = (
+                data_prop.get("range") or data_prop.get("type") or "string"
+            )
+            if isinstance(raw_range, str) and raw_range.startswith("xsd:"):
+                raw_range = raw_range[4:]
+        else:
+            raw_range = "string"
+        range_uri = self._get_xsd_type(str(raw_range))
         self.graph.add((prop_uri, RDFS.range, range_uri))
 
     def _get_xsd_type(self, type_name: str) -> URIRef:
@@ -869,6 +875,8 @@ class OntologyGenerator:
                 range_uri = self._get_xsd_type(datatype)
             else:
                 range_uri = self._resolve_uri(range_ref)
+            if prop_type == "DatatypeProperty":
+                self.graph.remove((prop_uri, RDFS.range, None))
             self.graph.add((prop_uri, RDFS.range, range_uri))
 
         # Note: Relationship attributes are not supported - relationships are simple ObjectProperties

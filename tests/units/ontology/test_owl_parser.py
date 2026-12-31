@@ -405,3 +405,19 @@ class TestGetAxioms:
         assert "expressions" in result
         assert len(result["axioms"]) == 2
         assert len(result["expressions"]) == 0
+
+    def test_datatype_one_of_not_parsed_as_class_expression(self):
+        ttl = """@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix : <http://test.org/ontology#> .
+
+<http://test.org/ontology> a owl:Ontology .
+:Order a owl:Class .
+:status a owl:DatatypeProperty ;
+    rdfs:domain :Order ;
+    rdfs:range [ a rdfs:Datatype ; owl:oneOf ( "open" "closed" ) ] .
+"""
+        result = OntologyParser(ttl).get_axioms_and_expressions()
+        assert result["axioms"] == []
+        assert result["expressions"] == []
+
