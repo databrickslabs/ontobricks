@@ -1,0 +1,39 @@
+================================================================================
+## Open a Mapping Diagnostics item on the Visual canvas (#212)
+================================================================================
+
+Context: Mapping Diagnostics lists failing entities and relationships, but the
+user then had to close the dialog and look for each one on the canvas.
+
+Changes:
+
+1. src/front/static/mapping/js/mapping-diagnostics.js, mapping-diagnostics.css
+   Each entity and relationship row has an "Open in Studio" button. It closes
+   the dialog and hands the item's IRI to the canvas. The button is next to the
+   collapsible header, so the details still open and close as before.
+2. src/front/static/mapping/js/mapping-design.js
+   `focusMappingItem(type, uri, label)` opens Initialize -> Mapping, opens the
+   item's mapping panel and centres the canvas on it. The focus is applied again
+   after a redraw (the schema-drift check redraws the canvas) for as long as the
+   item's panel is open. An item that is no longer in the ontology is reported.
+   That also works when the ontology has no entities left.
+   Panels opened by IRI now look the item up by IRI before name. With only an
+   IRI, the lookup used to return the first item without a `localName`.
+3. docs/user-guide.md
+   Describes the button.
+
+The "Jump to concept" search box of #212 is not part of this change.
+
+Modified files:
+- src/front/static/mapping/js/mapping-diagnostics.js
+- src/front/static/mapping/js/mapping-design.js
+- src/front/static/mapping/css/mapping-diagnostics.css
+- docs/user-guide.md
+- tests/units/front/test_mapping_diagnostics_jump.py (new)
+
+Tests:
+- pytest -q tests/units/front, on Windows with PYTHONUTF8=1, run in parts
+  → 3171 passed, 1 skipped, including 13 new tests that run the real scripts
+  under node.
+- Checked in a browser with the real scripts, d3 and Bootstrap and sample data,
+  not against a live Databricks workspace.

@@ -21,6 +21,30 @@
         return div.innerHTML;
     }
 
+    /**
+     * Button that opens the item on the Mapping canvas. It sits next to the
+     * collapsible header, not in it, so clicking it never toggles the details.
+     */
+    function _jumpButton(type, uri, label) {
+        if (!uri) return '';
+        return '<button type="button" class="btn btn-sm btn-outline-primary diag-jump-btn"' +
+            ' data-jump-type="' + type + '"' +
+            ' data-jump-uri="' + escapeAttr(uri) + '"' +
+            ' data-jump-label="' + escapeAttr(label || uri) + '"' +
+            ' aria-label="Open ' + escapeAttr(label || uri) + ' in Studio"' +
+            ' title="Show this item on the Mapping canvas">' +
+            '<i class="bi bi-crosshair me-1"></i>Open in Studio</button>';
+    }
+
+    /** Close the dialog, then show the item once it is gone. */
+    function _jumpToItem(btn) {
+        var modalEl = document.getElementById('mappingDiagnosticsModal');
+        modalEl.addEventListener('hidden.bs.modal', function () {
+            window.focusMappingItem(btn.dataset.jumpType, btn.dataset.jumpUri, btn.dataset.jumpLabel);
+        }, { once: true });
+        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    }
+
     function _safeId(prefix, value) {
         return prefix + (value || '' + Math.random()).replace(/[^a-zA-Z0-9_-]/g, '_');
     }
@@ -90,6 +114,7 @@
         if (sourceDisplay.length > 120) sourceDisplay = sourceDisplay.substring(0, 120) + '…';
 
         return '<div class="diag-item diag-item-' + ent.status + '">' +
+            '<div class="diag-item-row">' +
             '<div class="diag-item-header" data-bs-toggle="collapse" data-bs-target="#' + id + '">' +
                 '<span class="diag-item-status">' + _icon(ent.status) + '</span>' +
                 '<span class="diag-item-label">' + _escapeHtml(ent.label) + '</span>' +
@@ -97,6 +122,8 @@
                 _driftBadge(ent.checks) +
                 _countBadge(ent.row_count) +
                 '<i class="bi bi-chevron-down diag-chevron ms-auto"></i>' +
+            '</div>' +
+            _jumpButton('entity', ent.ontology_class, ent.label) +
             '</div>' +
             '<div id="' + id + '" class="collapse diag-item-body">' +
                 '<div class="diag-detail-row"><strong>Entity URI:</strong> ' + _escapeHtml(ent.ontology_class) + '</div>' +
@@ -147,6 +174,7 @@
         var id = _safeId('diag-rel-', rel.property);
 
         return '<div class="diag-item diag-item-' + rel.status + '">' +
+            '<div class="diag-item-row">' +
             '<div class="diag-item-header" data-bs-toggle="collapse" data-bs-target="#' + id + '">' +
                 '<span class="diag-item-status">' + _icon(rel.status) + '</span>' +
                 '<span class="diag-item-label">' + _escapeHtml(rel.label) + '</span>' +
@@ -156,6 +184,8 @@
                 _driftBadge(rel.checks) +
                 _countBadge(rel.row_count) +
                 '<i class="bi bi-chevron-down diag-chevron ms-auto"></i>' +
+            '</div>' +
+            _jumpButton('relationship', rel.property, rel.label) +
             '</div>' +
             '<div id="' + id + '" class="collapse diag-item-body">' +
                 '<div class="diag-detail-row"><strong>Property URI:</strong> ' + _escapeHtml(rel.property) + '</div>' +
@@ -278,6 +308,14 @@
     document.addEventListener('DOMContentLoaded', function () {
         var btn = document.getElementById('runDiagnosticsBtn');
         if (btn) btn.addEventListener('click', runDiagnostics);
+
+        var results = document.getElementById('diagResults');
+        if (results) {
+            results.addEventListener('click', function (e) {
+                var jumpBtn = e.target.closest('.diag-jump-btn');
+                if (jumpBtn) _jumpToItem(jumpBtn);
+            });
+        }
 
         // Run Auto-Map once this popup is fully closed, so the page (not a stacked
         // modal) shows the busy state.

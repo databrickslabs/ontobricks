@@ -227,6 +227,7 @@ async function initMappingDesigner(opts) {
             `;
             showMappingDesignerLoading(false);
             mappingMapInitialized = true;
+            applyMappingFocus();
             return;
         }
         
@@ -993,6 +994,7 @@ async function initMappingDesigner(opts) {
         if (currentPanelType && currentPanelUri) {
             highlightMappingMapSelection(currentPanelType, currentPanelUri, null);
         }
+        applyMappingFocus();
         
         // Bind zoom controls
         document.getElementById('mappingMapZoomIn')?.addEventListener('click', () => {
@@ -1234,6 +1236,16 @@ window.highlightMappingMapSelection = highlightMappingMapSelection;
 window.highlightMappingListSelection = highlightMappingListSelection;
 
 /**
+ * Find a class or property by IRI, falling back to its name. The IRI goes first
+ * because two namespaces can hold the same name.
+ */
+function findOntologyItem(items, ref) {
+    return (ref.uri && items.find(i => i.uri === ref.uri))
+        || (ref.name && items.find(i => i.name === ref.name || i.localName === ref.name))
+        || undefined;
+}
+
+/**
  * Open the right panel for entity mapping
  */
 function openEntityMappingFromDesign(entity) {
@@ -1242,9 +1254,7 @@ function openEntityMappingFromDesign(entity) {
         return;
     }
     
-    const ontologyClass = MappingState.loadedOntology.classes.find(c => 
-        c.name === entity.name || c.localName === entity.name || c.uri === entity.uri
-    );
+    const ontologyClass = findOntologyItem(MappingState.loadedOntology.classes, entity);
     
     if (!ontologyClass) {
         showNotification(`Entity "${entity.name}" not found in ontology`, 'warning');
@@ -1333,9 +1343,7 @@ function openRelationshipMappingFromDesign(rel) {
         return;
     }
     
-    const ontologyProperty = MappingState.loadedOntology.properties.find(p => 
-        p.name === rel.name || p.localName === rel.name || p.uri === rel.uri
-    );
+    const ontologyProperty = findOntologyItem(MappingState.loadedOntology.properties, rel);
     
     if (!ontologyProperty) {
         showNotification(`Relationship "${rel.name}" not found in ontology`, 'warning');
@@ -1521,6 +1529,87 @@ function centerMappingDiagram(animate = false) {
     mappingMapHasCentered = true;
 }
 window.centerMappingDiagram = centerMappingDiagram;
+
+/**
+ * Item the Visual canvas is focused on. It is kept while the item's panel is
+ * open, because every redraw (the one after the schema-drift check, for
+ * example) first fits the whole diagram again.
+ */
+let mappingFocusTarget = null;
+
+/**
+ * Show an entity or relationship on Prepare → Visual: open its panel, select it
+ * and centre the canvas on it.
+ *
+ * @param {string} type - 'entity' or 'relationship'
+ * @param {string} uri - IRI of the ontology item
+ * @param {string} [label] - Text to name it by when it is not in the ontology
+ */
+function focusMappingItem(type, uri, label) {
+    mappingFocusTarget = { type, uri, label: label || uri, opened: false };
+    if (typeof SidebarNav !== 'undefined' && SidebarNav.getActiveSection() !== 'sync') {
+        SidebarNav.switchTo('sync');
+    }
+    // The canvas calls applyMappingFocus() once it is drawn.
+    MappingStudioTabs.show('visual');
+}
+window.focusMappingItem = focusMappingItem;
+
+/**
+ * Apply the pending focus to a canvas that has just been drawn or shown.
+ */
+function applyMappingFocus() {
+    const target = mappingFocusTarget;
+    if (!target || !MappingState.loadedOntology) return;
+
+    if (!target.opened) {
+        const isEntity = target.type === 'entity';
+        const items = MappingState.loadedOntology[isEntity ? 'classes' : 'properties'] || [];
+        const item = items.find(i => i.uri === target.uri);
+        if (!item) {
+            mappingFocusTarget = null;
+            showNotification(`"${target.label}" is no longer in the ontology`, 'warning');
+            return;
+        }
+        target.opened = true;
+        (isEntity ? openEntityMappingFromDesign : openRelationshipMappingFromDesign)({ uri: item.uri });
+    } else if (currentPanelUri !== target.uri) {
+        mappingFocusTarget = null;
+        return;
+    }
+    centerMappingItem(target.type, target.uri);
+}
+
+/**
+ * Pan and zoom the canvas to one entity, or to the middle of a relationship.
+ */
+function centerMappingItem(type, uri) {
+    const container = document.getElementById('mapping-map-container');
+    if (!container || !mappingMapSvg || !mappingMapZoom) return;
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (width <= 0 || height <= 0) return;
+
+    let ends;
+    if (type === 'entity') {
+        ends = [mappingMapNodes.find(n => n.uri === uri)];
+    } else {
+        // Subclasses repeat an inherited relationship: prefer the original link.
+        const links = mappingMapSvg.selectAll('.mapping-map-link-hitarea').data()
+            .filter(d => d.uri === uri);
+        const link = links.find(d => !d.inherited) || links[0];
+        ends = link ? [link.source, link.target] : [];
+    }
+    if (!ends.length || !ends.every(n => n && Number.isFinite(n.x) && Number.isFinite(n.y))) return;
+
+    const scale = 1.2;
+    const midX = ends.reduce((sum, n) => sum + n.x, 0) / ends.length;
+    const midY = ends.reduce((sum, n) => sum + n.y, 0) / ends.length;
+    mappingMapSvg.transition().duration(500).call(
+        mappingMapZoom.transform,
+        d3.zoomIdentity.translate(width / 2 - midX * scale, height / 2 - midY * scale).scale(scale)
+    );
+}
 
 /**
  * Resize the map SVG to fit its container
@@ -4312,6 +4401,7 @@ const MappingStudioTabs = {
                             && typeof highlightMappingMapSelection === 'function') {
                         highlightMappingMapSelection(currentPanelType, currentPanelUri, null);
                     }
+                    applyMappingFocus();
                 }, 80);
             } else if (typeof initMappingDesigner === 'function') {
                 // Always start (and clear) the Visual spinner. Do not require
