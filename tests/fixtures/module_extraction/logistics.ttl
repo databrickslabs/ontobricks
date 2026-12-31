@@ -1,0 +1,67 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix : <http://test.org/logistics#> .
+
+<http://test.org/logistics> a owl:Ontology ;
+    rdfs:label "Logistics" ;
+    rdfs:comment "Written for the module extraction tests." .
+
+# Subclass chain: Van to Asset takes four steps.
+:Asset a owl:Class ; rdfs:label "Asset" .
+:MobileAsset a owl:Class ; rdfs:label "Mobile asset" ; rdfs:subClassOf :Asset .
+:Vehicle a owl:Class ; rdfs:label "Vehicle" ; rdfs:subClassOf :MobileAsset .
+:RoadVehicle a owl:Class ; rdfs:label "Road vehicle" ; rdfs:subClassOf :Vehicle .
+:Van a owl:Class ; rdfs:label "Van" ; rdfs:subClassOf :RoadVehicle .
+:Truck a owl:Class ; rdfs:label "Truck" ; rdfs:subClassOf :RoadVehicle .
+:Ship a owl:Class ; rdfs:label "Ship" ; rdfs:subClassOf :Vehicle .
+:Trailer a owl:Class ; rdfs:label "Trailer" ; rdfs:subClassOf :MobileAsset .
+
+# Equivalence in the middle of a chain: Lorry reaches Vehicle through Truck.
+:Lorry a owl:Class ; rdfs:label "Lorry" ; owl:equivalentClass :Truck .
+:TankerLorry a owl:Class ; rdfs:label "Tanker lorry" ; rdfs:subClassOf :Lorry .
+
+# Two subclass axioms that together make an equivalence.
+:Depot a owl:Class ; rdfs:label "Depot" ; rdfs:subClassOf :Warehouse .
+:Warehouse a owl:Class ; rdfs:label "Warehouse" ; rdfs:subClassOf :Depot , :Site .
+:Site a owl:Class ; rdfs:label "Site" .
+:Port a owl:Class ; rdfs:label "Port" ; rdfs:subClassOf :Site .
+
+:Agent a owl:Class ; rdfs:label "Agent" .
+:Person a owl:Class ; rdfs:label "Person" ; rdfs:subClassOf :Agent .
+:Employee a owl:Class ; rdfs:label "Employee" ; rdfs:subClassOf :Person .
+:Driver a owl:Class ; rdfs:label "Driver" ; rdfs:subClassOf :Employee .
+:Organisation a owl:Class ; rdfs:label "Organisation" ; rdfs:subClassOf :Agent .
+:Carrier a owl:Class ; rdfs:label "Carrier" ; rdfs:subClassOf :Organisation .
+
+# Subproperty chain. Only the top property has a domain and a range.
+:uses a owl:ObjectProperty ; rdfs:label "uses" ;
+    rdfs:domain :Person ; rdfs:range :Vehicle .
+:operates a owl:ObjectProperty ; rdfs:label "operates" ; rdfs:subPropertyOf :uses .
+:drives a owl:ObjectProperty ; rdfs:label "drives" ; rdfs:subPropertyOf :operates .
+
+# Equivalent property with no axioms of its own.
+:steers a owl:ObjectProperty ; rdfs:label "steers" ; owl:equivalentProperty :drives .
+
+# Inverse pair. Only one side has a domain and a range.
+:employs a owl:ObjectProperty ; rdfs:label "employs" ;
+    rdfs:domain :Carrier ; rdfs:range :Employee .
+:worksFor a owl:ObjectProperty ; rdfs:label "works for" ; owl:inverseOf :employs .
+
+:basedAt a owl:ObjectProperty ; rdfs:label "based at" ;
+    rdfs:domain :MobileAsset ; rdfs:range :Depot .
+:payloadKg a owl:DatatypeProperty ; rdfs:label "payload (kg)" ;
+    rdfs:domain :Truck ; rdfs:range xsd:decimal .
+
+# Billing shares nothing with the rest. A module for the classes above should
+# leave it out.
+:Document a owl:Class ; rdfs:label "Document" .
+:Invoice a owl:Class ; rdfs:label "Invoice" ; rdfs:subClassOf :Document .
+:CreditNote a owl:Class ; rdfs:label "Credit note" ; rdfs:subClassOf :Invoice .
+:InvoiceLine a owl:Class ; rdfs:label "Invoice line" .
+:Tariff a owl:Class ; rdfs:label "Tariff" .
+:FuelTariff a owl:Class ; rdfs:label "Fuel tariff" ; rdfs:subClassOf :Tariff .
+:hasLine a owl:ObjectProperty ; rdfs:label "has line" ;
+    rdfs:domain :Invoice ; rdfs:range :InvoiceLine .
+:pricedBy a owl:ObjectProperty ; rdfs:label "priced by" ;
+    rdfs:domain :InvoiceLine ; rdfs:range :Tariff .

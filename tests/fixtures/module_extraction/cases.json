@@ -1,0 +1,35 @@
+{
+  "ontology": "logistics.ttl",
+  "namespace": "http://test.org/logistics#",
+  "schema_cases": [
+    {"id": "subclass_chain", "signature": ["Van", "Asset"],
+     "expected": [["Van", "rdfs:subClassOf", "Asset"]]},
+    {"id": "subclass_through_equivalence", "signature": ["TankerLorry", "Vehicle"],
+     "expected": [["TankerLorry", "rdfs:subClassOf", "Vehicle"]]},
+    {"id": "equivalence_from_mutual_subclass", "signature": ["Depot", "Warehouse"],
+     "expected": [["Depot", "rdfs:subClassOf", "Warehouse"],
+                  ["Warehouse", "rdfs:subClassOf", "Depot"],
+                  ["Depot", "owl:equivalentClass", "Warehouse"],
+                  ["Warehouse", "owl:equivalentClass", "Depot"]]},
+    {"id": "subproperty_chain", "signature": ["drives", "uses"],
+     "expected": [["drives", "rdfs:subPropertyOf", "uses"]]},
+    {"id": "domain_through_subproperty_and_superclass", "signature": ["drives", "Agent"],
+     "expected": [["drives", "rdfs:domain", "Agent"]]},
+    {"id": "range_through_subproperty_and_superclass", "signature": ["drives", "Asset"],
+     "expected": [["drives", "rdfs:range", "Asset"]]},
+    {"id": "domain_and_range_through_equivalent_property",
+     "signature": ["steers", "Person", "Vehicle"],
+     "expected": [["steers", "rdfs:domain", "Person"], ["steers", "rdfs:range", "Vehicle"]]},
+    {"id": "asserted_inverse", "signature": ["worksFor", "employs"],
+     "expected": [["worksFor", "owl:inverseOf", "employs"]]},
+    {"id": "unrelated_terms", "signature": ["Van", "Tariff"], "expected": []}
+  ],
+  "instance_cases": [
+    {"id": "types_through_inverse", "signature": ["worksFor", "Carrier", "Employee"],
+     "instances": [["ann", "worksFor", "acme"]],
+     "expected": [["ann", "rdf:type", "Employee"], ["acme", "rdf:type", "Carrier"]]},
+    {"id": "types_through_inverse_and_superclass", "signature": ["worksFor", "Agent"],
+     "instances": [["ann", "worksFor", "acme"]],
+     "expected": [["ann", "rdf:type", "Agent"], ["acme", "rdf:type", "Agent"]]}
+  ]
+}
