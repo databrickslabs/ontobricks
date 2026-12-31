@@ -1,0 +1,36 @@
+## Reasoning: optional derivation certificates for the OWL 2 RL closure (#374)
+
+Context: `owlrl` returns inferred triples without the steps that led to them,
+so an auditor cannot replay them. This covers the OWL 2 RL part of the first
+item in #374. SHACL-AF rules, PROV-O export and the REST endpoint are not
+included, and no route or UI calls it yet.
+
+Changes:
+
+1. src/back/core/reasoning/ClosureCertifier.py
+   New class. Derives the asserted graph again with `open-ontologies-lite`,
+   writes `rules.tsv`, `asserted.tsv` and `horn.tsv`, and counts which `owlrl`
+   inferences have a derivation.
+2. src/back/core/reasoning/OWLRLReasoner.py
+   Optional `certificate_dir` on both closure methods. Without it nothing
+   changes. The inferred triples are always those of `owlrl`.
+3. pyproject.toml, uv.lock
+   New `certificates` extra. The lock was regenerated with `uv lock`. It adds
+   `open-ontologies-lite` and `pyoxigraph`; no other package version changed.
+4. src/back/core/reasoning/__init__.py
+   Re-exports `ClosureCertifier`.
+
+Modified files:
+- src/back/core/reasoning/ClosureCertifier.py
+- src/back/core/reasoning/__init__.py
+- src/back/core/reasoning/OWLRLReasoner.py
+- tests/units/ontology/test_closure_certifier.py
+- docs/development.md
+- pyproject.toml
+- uv.lock
+- changelogs/v0.11.0/fabio-rovai_2026-12-29.log
+
+Tests: run per directory. The only failures are the same without this change:
+three tests in tests/units/scripts/test_deploy_sp_auth.py need a Databricks CLI
+login, and test_readiness_route_returns_checks in tests/units/api/test_routes.py
+waits for a live SQL warehouse.

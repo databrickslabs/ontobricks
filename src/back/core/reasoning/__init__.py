@@ -13,6 +13,7 @@ from back.core.reasoning.results.RuleViolation import RuleViolation  # noqa: F40
 # ── Core services ────────────────────────────────────────────────────────
 from back.core.reasoning.ReasoningService import ReasoningService  # noqa: F401
 from back.core.reasoning.OWLRLReasoner import OWLRLReasoner  # noqa: F401
+from back.core.reasoning.ClosureCertifier import ClosureCertifier  # noqa: F401
 
 # ── SHACL-AF rule layer (absorbed former IF-THEN lib) ──────────────────────
 from back.core.reasoning.shacl_rules.RuleAtomPartition import (  # noqa: F401
@@ -48,6 +49,7 @@ from back.core.reasoning.rules.SPARQLRuleEngine import SPARQLRuleEngine  # noqa:
 is_builtin = RuleBuiltinRegistry.is_builtin
 
 __all__ = [
+    "ClosureCertifier",
     "InferredTriple",
     "OWLRLReasoner",
     "ReasoningResult",
