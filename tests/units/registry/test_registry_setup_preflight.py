@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from databricks.sdk.errors import PermissionDenied
 from databricks.sdk.service.sql import StatementState
 
 from back.objects.registry import RegistrySetupService
@@ -32,28 +31,9 @@ def _resp(state=StatementState.SUCCEEDED, message="", rows=None):
     )
 
 
-def _acl(*sp_levels):
-    entries = [
-        SimpleNamespace(
-            service_principal_name=sp,
-            user_name=None,
-            group_name=None,
-            all_permissions=[
-                SimpleNamespace(permission_level=SimpleNamespace(value=level))
-            ],
-        )
-        for sp, level in sp_levels
-    ]
-    return SimpleNamespace(access_control_list=entries)
-
-
-def _client(*, acl=None, sql=None):
+def _client(*, sql=None):
     """``sql`` maps a statement prefix to a response; anything else succeeds."""
     w = MagicMock()
-    if isinstance(acl, Exception):
-        w.apps.get_permissions.side_effect = acl
-    else:
-        w.apps.get_permissions.return_value = acl if acl is not None else _acl()
     routes = sql or {}
 
     def execute(statement, **kwargs):
@@ -82,13 +62,12 @@ def test_all_clear_on_a_fresh_install():
         }
     )
     checks = _checks(w)
-    assert {c["status"] for n, c in checks.items() if n != "app.can_manage"} == {"ok"}
+    assert {c["status"] for c in checks.values()} == {"ok"}
 
 
 def test_preflight_changes_nothing():
     w = _client()
     _checks(w)
-    assert not w.apps.update_permissions.called
     statements = [
         c.kwargs["statement"]
         for c in w.statement_execution.execute_statement.call_args_list
@@ -96,22 +75,11 @@ def test_preflight_changes_nothing():
     assert not any(s.startswith(("CREATE", "GRANT")) for s in statements)
 
 
-def test_missing_apps_scope_is_an_error_with_a_manual_fix():
-    checks = _checks(_client(acl=PermissionDenied("insufficient scopes")))
-    assert checks["you.app_permissions"]["status"] == "error"
-    assert "Apps" in checks["you.app_permissions"]["fix"]
-
-
-def test_service_principal_without_can_manage_is_a_warning_setup_fixes():
-    check = _checks(_client(acl=_acl(("someone-else", "CAN_MANAGE"))))["app.can_manage"]
-    assert check["status"] == "warning" and "setup" in check["fix"].lower()
-
-
-def test_service_principal_with_can_manage_is_ok():
-    assert (
-        _checks(_client(acl=_acl((_SP, "CAN_MANAGE"))))["app.can_manage"]["status"]
-        == "ok"
-    )
+def test_preflight_never_calls_the_apps_api_as_the_user():
+    """The manifest has no `apps` user scope, so the user's token can't reach it."""
+    w = _client()
+    _checks(w)
+    assert w.apps.method_calls == []
 
 
 def test_warehouse_failure_skips_the_sql_checks():

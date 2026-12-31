@@ -104,10 +104,6 @@
                             or pick a catalog you own.</li>
                         <li><strong>The schema already exists</strong>: granting on it needs you to own it or have
                             <code>MANAGE</code>. Pick a new schema name if someone else owns it.</li>
-                        <li><strong>Can't read this app's permissions</strong>: the app needs the <code>apps</code>
-                            user scope and you need <em>Can Manage</em> on the app. Without them, add the app's
-                            service principal (on the app's Overview page) under Apps → Permissions →
-                            <em>Can Manage</em> by hand.</li>
                         <li><strong>Can't run SQL on the warehouse</strong>: you need <em>Can use</em> on the SQL
                             warehouse bound to the app. A stopped warehouse starts on the first check, which can take a
                             few minutes.</li>
@@ -115,7 +111,8 @@
                             <code>postgres</code> resource bound to a Lakebase database with <em>Can connect and
                             create</em>. Edit the app's resources, then redeploy.</li>
                         <li><strong>Other users get "access denied"</strong>: they need <em>Can use</em> on the app,
-                            and the app's service principal needs <em>Can Manage</em> on it (setup grants this).</li>
+                            and the app's service principal needs <em>Can Manage</em> on it (Apps → Permissions; granted once at
+                            install, or nobody could open Settings).</li>
                         <li>Still stuck? <strong>Copy diagnostics</strong> and share the JSON with whoever supports
                             this install. It contains check results only, never tokens.</li>
                     </ul>

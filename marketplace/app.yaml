@@ -1,4 +1,4 @@
-# OntoBricks: Databricks Apps config for MARKETPLACE installs (0.10.x).
+# OntoBricks: Databricks Apps config for MARKETPLACE installs (0.11.x).
 #
 # Static: Marketplace runs this file verbatim (no render step). The DAB
 # deploy path uses ../app.yaml.template instead; the two are kept in sync
@@ -51,4 +51,3 @@ authorization:
   user:
     scopes:
       - sql
-      - apps

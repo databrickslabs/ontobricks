@@ -183,18 +183,14 @@ class TestIsAdmin:
         ):
             assert svc.is_admin("a@b.com", "h", "t", "app") is True
 
-    def test_user_token_path_wins_over_sdk(self, svc):
-        """A definitive answer from the user token stops the fallback chain."""
+    def test_the_user_token_never_reads_the_app_acl(self, svc):
+        """No install declares the `apps` user scope, so only the SP reads the ACL."""
         with (
-            patch.object(
-                svc, "_can_manage_principals_rest", return_value=["a@b.com"]
-            ) as rest,
-            patch.object(svc, "_can_manage_principals_sdk") as sdk,
-            patch.object(svc, "_get_user_groups", return_value=[]),
+            patch.object(svc, "_can_manage_principals_rest", return_value=None) as rest,
+            patch.object(svc, "_can_manage_principals_sdk", return_value=None),
         ):
-            assert svc.is_admin("a@b.com", "h", "t", "app", user_token="ut") is True
-            rest.assert_called_once_with("h", "ut", "app")
-            sdk.assert_not_called()
+            svc.is_admin("a@b.com", "h", "t", "app", user_token="ut")
+            assert all(c.args[1] != "ut" for c in rest.call_args_list)
 
     def test_all_paths_fail_is_not_admin(self, svc):
         with (
@@ -202,6 +198,15 @@ class TestIsAdmin:
             patch.object(svc, "_can_manage_principals_sdk", return_value=None),
         ):
             assert svc.is_admin("a@b.com", "h", "t", "app") is False
+
+    def test_an_unreadable_acl_is_not_cached(self, svc):
+        """After the installer grants the SP Can Manage, a reload must see it."""
+        with (
+            patch.object(svc, "_can_manage_principals_rest", return_value=None),
+            patch.object(svc, "_can_manage_principals_sdk", return_value=None),
+        ):
+            svc.is_admin("a@b.com", "h", "t", "app")
+        assert "a@b.com" not in svc._admin_cache
 
 
 class TestExtractCanManage:
@@ -1000,6 +1005,17 @@ class TestAppPrincipalsBootstrap:
             svc.list_app_principals("h", "t", "ontobricks")
         assert svc.is_app_principals_forbidden() is False
 
+    def test_403_result_is_not_cached(self, svc):
+        """The next request re-reads the ACL, so a fresh grant takes effect on reload."""
+        with patch.object(
+            _PS_MOD, "DatabricksClient", return_value=self._FakeClient([], [], 403)
+        ):
+            svc.list_app_principals("h", "t", "ontobricks")
+        fake = self._FakeClient([{"email": "a@b.com"}], [], 200)
+        with patch.object(_PS_MOD, "DatabricksClient", return_value=fake):
+            result = svc.list_app_principals("h", "t", "ontobricks")
+        assert result["users"] == [{"email": "a@b.com"}]
+
     def test_clear_cache_resets_flag(self, svc):
         fake = self._FakeClient([], [], 403)
         with patch.object(_PS_MOD, "DatabricksClient", return_value=fake):
@@ -1060,7 +1076,7 @@ class TestScimMeGroupResolution:
         with (
             patch.object(
                 svc,
-                "_can_manage_principals_rest",
+                "_can_manage_principals_sdk",
                 return_value=["ontobricks-admins"],
             ),
             patch("requests.get", return_value=_Resp()),

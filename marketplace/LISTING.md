@@ -20,8 +20,9 @@ Create a **Lakebase Autoscaling project** (Compute → Lakebase → Create proje
 | Lakebase database (`Can connect and create`) | The OntoBricks registry (domains, versions, settings) |
 
 ## After installing
-1. Open the app as the installer and go to **Settings → Registry → Set up the registry**. Pick a Unity Catalog catalog and a schema name (default `ontobricks`). Using your permissions, OntoBricks creates the schema, gives its service principal access to it and **Can Manage** on the app, and initializes the registry. You need `USE CATALOG` and `CREATE SCHEMA` on that catalog, or must own it.
-2. Grant colleagues `CAN_USE` on the app (Apps → Permissions). Users with `CAN_MANAGE` are OntoBricks admins.
+1. In Databricks, open **Apps → your OntoBricks app → Permissions** and give the app's own service principal (its application ID is on the app's Overview page) **Can Manage**. OntoBricks uses it to read who may use the app; until then everyone, the installer included, sees an access-denied page that shows this step.
+2. Open the app and go to **Settings → Registry → Set up the registry**. Pick a Unity Catalog catalog and a schema name (default `ontobricks`). Using your permissions, OntoBricks creates the schema, gives its service principal access to it, and initializes the registry. You need `USE CATALOG` and `CREATE SCHEMA` on that catalog, or must own it.
+3. Grant colleagues `CAN_USE` on the app (Apps → Permissions). Users with `CAN_MANAGE` are OntoBricks admins.
 
 If setup reports a permission problem, click **Check prerequisites** on the same form. It runs every check as you and as the app, changes nothing, and shows the fix for each problem.
 

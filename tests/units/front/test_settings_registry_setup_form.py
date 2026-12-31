@@ -93,8 +93,27 @@ def test_failed_setup_shows_the_checks_automatically():
     assert "_runSetupChecks(form)" in failure[:400]
 
 
-def test_access_denied_bootstrap_page_covers_marketplace_installs():
+def _bootstrap_block() -> str:
     html = ACCESS_DENIED_HTML.read_text(encoding="utf-8")
-    assert (
-        "Set up the registry" in html and "scripts/bootstrap/app-permissions.sh" in html
-    )
+    start = html.index("{% elif reason == 'bootstrap' %}", html.index("Signed in as"))
+    return html[start : html.index("{% else %}", start)]
+
+
+def test_access_denied_bootstrap_page_covers_both_install_paths():
+    block = _bootstrap_block()
+    assert "Marketplace" in block and "scripts/bootstrap/app-permissions.sh" in block
+
+
+def test_access_denied_bootstrap_page_names_the_service_principal_to_grant():
+    assert "{{ sp_client_id }}" in _bootstrap_block()
+
+
+def test_access_denied_bootstrap_page_does_not_send_installers_to_settings():
+    """Settings is admin-only, and nobody resolves as admin before the grant."""
+    assert "Set up the registry" not in _bootstrap_block()
+
+
+def test_troubleshooting_does_not_rely_on_the_apps_user_scope():
+    help_html = REGISTRY_HTML.read_text(encoding="utf-8")
+    help_html = help_html[help_html.index('id="registrySetupHelp"') :]
+    assert "<code>apps</code>" not in help_html and "setup grants this" not in help_html

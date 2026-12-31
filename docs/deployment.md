@@ -333,8 +333,8 @@ Implications for Layer 2:
   with the caller's forwarded token rather than falling back to the SP
   (requiring a forwarded token up front and turning HTTP 401/403 responses into
   per-page *skipped* / `access_denied` entries), so in Databricks Apps — whose
-  configured user scopes (`sql` in `app.yaml.template`/`databricks.yml`, `sql`
-  and `apps` in `marketplace/manifest.yaml`) cannot include `knowledge` — Genie
+  configured user scopes (`sql` in `app.yaml.template`, `databricks.yml` and
+  `marketplace/manifest.yaml`) cannot include `knowledge` — Genie
   Page grounding is skipped until Knowledge Pages user scopes are supported.
 - **Ontology → Evolve (when an admin turns it on in Settings → Global →
   Experimental features)** runs probes and access checks on-behalf-of the
@@ -1081,18 +1081,22 @@ In **local development mode** (no Databricks App resources), all Settings contro
 A Marketplace install runs the fixed `marketplace/app.yaml` and binds the
 resources in `marketplace/manifest.yaml`: a SQL warehouse and a Lakebase
 database. None of the `make deploy` bootstrap steps run, and there is no
-`REGISTRY_CATALOG` / `REGISTRY_SCHEMA`. Instead, the first admin opens
-**Settings → Registry → Set up the registry** and picks a catalog and schema.
-Acting as that admin (user scopes `sql` and `apps`), OntoBricks then:
+`REGISTRY_CATALOG` / `REGISTRY_SCHEMA`. The installer does two things:
 
-1. gives the app's service principal **Can Manage** on the app, which is what
-   `app-permissions.sh` does on a bundle deploy;
-2. runs `CREATE SCHEMA IF NOT EXISTS` and grants the service principal
+1. **Gives the app's service principal Can Manage on the app** by hand (Apps →
+   the app → Permissions), which is what `app-permissions.sh` does on a bundle
+   deploy. OntoBricks reads its own permissions as that service principal to
+   tell admins from users; until the grant, everyone gets the access-denied
+   page, which names the service principal to add. The manifest deliberately
+   has no `apps` user scope: it would let the app manage every app the
+   signed-in user can manage.
+2. **Opens Settings → Registry → Set up the registry** and picks a catalog and
+   schema. Acting as that admin (user scope `sql`), OntoBricks runs
+   `CREATE SCHEMA IF NOT EXISTS` and grants the service principal
    `USE CATALOG` on the catalog, plus `USE SCHEMA`, `CREATE TABLE`,
    `CREATE VOLUME`, `SELECT`, `MODIFY`, `READ VOLUME` and `WRITE VOLUME` on the
-   schema;
-3. runs Initialize, which stores the location in the Lakebase `registries` row.
-   Later restarts read it from there.
+   schema, then runs Initialize, which stores the location in the Lakebase
+   `registries` row. Later restarts read it from there.
 
 The admin needs `USE CATALOG` and `CREATE SCHEMA` on the catalog, or must own
 it. Listing text and runbook: `marketplace/LISTING.md`, `marketplace/README.md`.

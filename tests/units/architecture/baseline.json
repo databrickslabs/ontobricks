@@ -69,7 +69,7 @@
     "back/objects/domain/settings/graphengine/GraphEngineLakebaseSettings.py::GraphEngineLakebaseSettings": 1107,
     "back/objects/domain/settings/graphengine/GraphEngineSettings.py::GraphEngineSettings": 928,
     "back/objects/mapping/Mapping.py::Mapping": 2045,
-    "back/objects/registry/PermissionService.py::PermissionService": 895,
+    "back/objects/registry/PermissionService.py::PermissionService": 891,
     "back/objects/registry/RegistryService.py::RegistryService": 988,
     "back/objects/session/DomainSession.py::DomainSession": 1247
   },
@@ -188,6 +188,6 @@
     "shared/fastapi/health.py::_check_lakebase_registry_tables": 110,
     "shared/fastapi/health.py::run_diagnostics_checks": 226,
     "shared/fastapi/health.py::run_readiness_checks": 107,
-    "shared/fastapi/main.py::PermissionMiddleware.dispatch": 185
+    "shared/fastapi/main.py::PermissionMiddleware.dispatch": 184
   }
 }

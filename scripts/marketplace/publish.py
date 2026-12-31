@@ -12,8 +12,8 @@ of the remote branch tip. Nothing is checked out and no local branch is
 created, so a dry run leaves the repository untouched. Run it from the commit
 to package (CI checks out the release tag first)::
 
-    python3 scripts/marketplace/publish.py --version v0.10.0-rc1          # dry run
-    python3 scripts/marketplace/publish.py --version v0.10.0-rc1 --push   # publish
+    python3 scripts/marketplace/publish.py --version v0.11.0-rc1          # dry run
+    python3 scripts/marketplace/publish.py --version v0.11.0-rc1 --push   # publish
 
 Standard library only, so CI needs no dependency install.
 """

@@ -7,7 +7,7 @@
 #
 # - A published GitHub release packages its tag automatically.
 # - A manual run packages any ref (e.g. a release branch for a test listing,
-#   labelled v0.10.0-rc1). It is a dry run unless `push` is ticked.
+#   labelled v0.11.0-rc1). It is a dry run unless `push` is ticked.
 #
 # Existing marketplace tags are never moved (listings pin them). All logic is
 # in scripts/marketplace/publish.py, which maintainers can also run locally.

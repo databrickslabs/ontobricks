@@ -57,15 +57,18 @@
                 <p class="mb-2">
                     The app's own service principal needs
                     <code>CAN_MANAGE</code> on this app so the middleware can
-                    resolve who is an admin and who is a regular user.
+                    resolve who is an admin and who is a regular user. Until
+                    then nobody, not even the installer, can sign in.
                 </p>
                 <p class="mb-1 fw-semibold">Installed from Databricks Marketplace?</p>
-                <ul class="mb-2 ps-3">
-                    <li>An admin (anyone with <em>Can Manage</em> on the app) opens the app and runs
-                        <strong>Settings &rarr; Registry &rarr; Set up the registry</strong>, which grants this.</li>
-                    <li>Or, in Databricks, go to <strong>Apps &rarr; this app &rarr; Permissions</strong> and give the
-                        app's service principal (shown on the app's Overview page) <em>Can Manage</em>.</li>
-                </ul>
+                <p class="mb-1">Someone with <em>Can Manage</em> on the app does this once:</p>
+                <ol class="mb-2 ps-3">
+                    <li>In Databricks, open <strong>Apps &rarr; {{ app_name or 'this app' }} &rarr; Permissions</strong>.</li>
+                    <li>Add the app's service principal (application ID
+                        <code class="user-select-all">{{ sp_client_id }}</code>, also on the app's Overview page)
+                        with <em>Can Manage</em>, and save.</li>
+                    <li>Reload this page. Admins then go to <strong>Settings &rarr; Registry</strong> to finish setup.</li>
+                </ol>
                 <p class="mb-1 fw-semibold">Deployed from the repository?</p>
                 <p class="mb-0">
                     Run <code>make bootstrap-perms</code> (or
