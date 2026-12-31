@@ -16,6 +16,7 @@
             refresh: document.getElementById('llmEndpointRefresh'),
             clear: document.getElementById('llmEndpointClear'),
             status: document.getElementById('llmEndpointPickerStatus'),
+            disallowedNotice: document.getElementById('llmEndpointDisallowedNotice'),
             gateway: document.getElementById('llmGatewayList'),
             serving: document.getElementById('llmServingList')
         };
@@ -110,7 +111,23 @@
             endpoints = data.success && Array.isArray(data.endpoints)
                 ? data.endpoints
                 : [];
-            el.status.textContent = `${endpoints.length} available model${endpoints.length === 1 ? '' : 's'}`;
+            const restricted = Boolean(data.restricted);
+            el.status.textContent = `${endpoints.length} available model${endpoints.length === 1 ? '' : 's'}${restricted ? ' (restricted by admin allowlist)' : ''}`;
+            if (el.disallowedNotice) {
+                const currentName = (selected.name || '').trim();
+                const currentKind = (selected.kind || '').trim();
+                const currentAllowed = !currentName || endpoints.some(
+                    (ep) => ep.name === currentName && (!currentKind || ep.kind === currentKind)
+                );
+                if (restricted && currentName && !currentAllowed) {
+                    el.disallowedNotice.textContent =
+                        `The currently configured LLM "${currentName}" is no longer in the admin-approved allowlist. Select an allowed model below or clear the selection.`;
+                    el.disallowedNotice.classList.remove('d-none');
+                } else {
+                    el.disallowedNotice.textContent = '';
+                    el.disallowedNotice.classList.add('d-none');
+                }
+            }
             render();
         } catch (error) {
             endpoints = [];

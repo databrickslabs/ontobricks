@@ -81,6 +81,8 @@ get_delta_databricks_credentials = DatabricksHelpers.get_delta_databricks_creden
 get_triplestore_sql_credentials = DatabricksHelpers.get_triplestore_sql_credentials
 get_databricks_host_and_token = DatabricksHelpers.get_databricks_host_and_token
 require_domain_llm = DatabricksHelpers.require_domain_llm
+resolve_allowed_llm_endpoints = DatabricksHelpers.resolve_allowed_llm_endpoints
+resolve_submitted_llm = DatabricksHelpers.resolve_submitted_llm
 
 __all__ = [
     "DatabricksHelpers",
@@ -114,6 +116,8 @@ __all__ = [
     "make_volume_file_service",
     "get_blocking_pool_stats",
     "require_domain_llm",
+    "resolve_allowed_llm_endpoints",
+    "resolve_submitted_llm",
     "effective_uc_version_path",
     "sql_escape",
     "sql_literal",

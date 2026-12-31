@@ -1828,6 +1828,19 @@ Save the selection on the domain. Ontology generation, Assistant, Auto Icons,
 Business Rules, Mapping Auto-Map and SQL generation, Graph Chat, and Analytics
 Interpret all use that saved target; they do not pick a model independently.
 
+#### Allowed LLMs (admin)
+
+Admins can limit which LLMs are available under **Settings → Global →
+Parameters → Allowed LLMs**: tick **Restrict available LLMs**, then move AI
+Gateway services and Model Serving endpoints from **Available** (left, with a
+filter) to **Allowed** (right) with **Select** and **Unselect**, and save.
+Unticked (the default), every endpoint is available.
+
+The list applies to everyone, admins included: **Browse** shows only allowed
+models, saving a context with another model is rejected, and agents refuse to
+run on it. A context that already uses a model you later remove still opens;
+select an allowed model or **No LLM** before saving its configuration.
+
 #### No LLM mode
 
 Selecting **No LLM** and saving the domain is a strict domain-level opt-out.

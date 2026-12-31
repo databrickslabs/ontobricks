@@ -12,7 +12,10 @@ from back.core.databricks.request_identity import get_request_identity
 from back.core.errors import AuthorizationError, ValidationError
 from back.core.logging import get_logger
 from shared.config.constants import DEFAULT_BASE_URI
-from shared.llm_target import normalize_llm_endpoint_kind
+from shared.llm_target import (
+    is_llm_endpoint_allowed,
+    normalize_llm_endpoint_kind,
+)
 
 logger = get_logger(__name__)
 
@@ -729,12 +732,61 @@ class DatabricksHelpers:
         return _databricks.normalize_host(host), token
 
     @staticmethod
+    def resolve_allowed_llm_endpoints(settings) -> list[dict[str, str]]:
+        """Return the instance-wide LLM allowlist, or ``[]`` when unrestricted.
+
+        Resolved from the app registry, never from the session's domain, so
+        every enforcement point reads the same list.
+        """
+        from back.objects.session import global_config_service
+
+        if settings is None:
+            return []
+        try:
+            host, token, registry_cfg = DatabricksHelpers.resolve_app_registry_context(
+                settings
+            )
+            if not registry_cfg.get("catalog") or not registry_cfg.get("schema"):
+                return []
+            return global_config_service.get_allowed_llm_endpoints(
+                host, token, registry_cfg
+            )
+        except Exception as exc:
+            logger.warning("Could not resolve allowed LLM endpoints: %s", exc)
+            return []
+
+    @staticmethod
+    def require_allowed_llm(endpoint: str, kind: str, settings) -> None:
+        """Raise :class:`ValidationError` when the allowlist excludes the target."""
+        allowed = DatabricksHelpers.resolve_allowed_llm_endpoints(settings)
+        if not is_llm_endpoint_allowed(endpoint, kind, allowed):
+            raise ValidationError(
+                f"LLM endpoint '{endpoint}' is not in the admin-approved allowlist. "
+                "Select an allowed model in Configuration → AI, or clear the selection."
+            )
+
+    @staticmethod
+    def resolve_submitted_llm(data, info, settings) -> tuple[str, str]:
+        """Return the allowed ``(endpoint, kind)`` to save, defaulting to *info*."""
+        endpoint = str(
+            data.get("llm_endpoint", info.get("llm_endpoint", "")) or ""
+        ).strip()
+        if not endpoint:
+            return "", ""
+        kind = normalize_llm_endpoint_kind(
+            endpoint, data.get("llm_endpoint_kind", info.get("llm_endpoint_kind", ""))
+        )
+        DatabricksHelpers.require_allowed_llm(endpoint, kind, settings)
+        return endpoint, kind
+
+    @staticmethod
     def require_domain_llm(domain, settings) -> tuple[str, str, str, str]:
         """Validate the saved domain LLM target and Databricks credentials.
 
         Reads and trims ``domain.info.llm_endpoint`` before resolving
         credentials so an empty endpoint always raises the no-LLM guidance
-        message, even when credentials are missing.
+        message, even when credentials are missing. Also enforces the
+        admin-configured LLM allowlist when non-empty.
 
         Returns ``(host, token, endpoint_name, endpoint_kind)`` or raises
         :class:`ValidationError`.
@@ -751,6 +803,7 @@ class DatabricksHelpers:
         kind = normalize_llm_endpoint_kind(
             endpoint, str(info.get("llm_endpoint_kind") or "")
         )
+        DatabricksHelpers.require_allowed_llm(endpoint, kind, settings)
         return host, token, endpoint, kind
 
 def effective_uc_version_path(domain) -> str:

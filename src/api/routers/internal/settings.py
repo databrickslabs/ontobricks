@@ -1203,6 +1203,36 @@ async def save_patterns_enabled(
     )
 
 
+@router.get("/allowed-llm-endpoints")
+async def get_allowed_llm_endpoints(
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Get the admin-configured allowlist of LLM endpoints (empty = allow all)."""
+    return await run_blocking(
+        WorkspaceUiSettings.get_allowed_llm_endpoints_result, session_mgr, settings
+    )
+
+
+@router.post("/save-allowed-llm-endpoints")
+async def save_allowed_llm_endpoints(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Save the global LLM allowlist (admin only)."""
+    data = await request.json()
+    endpoints = data.get("allowed_llm_endpoints", [])
+    if not isinstance(endpoints, list):
+        raise ValidationError("allowed_llm_endpoints must be a list")
+    email, _display_name, user_token, _user_role, _user_domain_role = (
+        _settings_request_identity(request)
+    )
+    return WorkspaceUiSettings.save_allowed_llm_endpoints_result(
+        endpoints, email, user_token, session_mgr, settings
+    )
+
+
 @router.post("/save-cloud-fetch")
 async def save_cloud_fetch(
     request: Request,

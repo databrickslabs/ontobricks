@@ -1,6 +1,10 @@
 """Structural contracts for the shared LLM endpoint picker."""
 
+import json
+import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -81,3 +85,75 @@ def test_picker_toolbar_stacks_on_mobile():
     assert 'placeholder="Search models or endpoints"' in modal
     assert "@media (max-width: 575.98px)" in css
     assert "flex-direction: column" in css
+
+
+def _open_picker(current: dict, restricted: bool) -> dict:
+    """Open the picker in Node against a stubbed DOM; return the notice state."""
+    script = REPO_ROOT / "src/front/static/global/js/llm-endpoint-picker.js"
+    payload = {
+        "success": True,
+        "restricted": restricted,
+        "endpoints": [{"name": "ep-ok", "kind": "serving"}],
+    }
+    harness = f"""
+const fs = require('fs');
+const vm = require('vm');
+const make = () => {{
+    const classes = new Set(['d-none']);
+    return {{
+        dataset: {{}}, value: '', textContent: '', addEventListener() {{}},
+        replaceChildren() {{}}, appendChild() {{}},
+        classList: {{
+            add: (c) => classes.add(c), remove: (c) => classes.delete(c),
+            contains: (c) => classes.has(c),
+        }},
+    }};
+}};
+const nodes = {{}};
+const context = {{
+    console,
+    document: {{
+        getElementById: (id) => (nodes[id] ||= make()),
+        createElement: make, addEventListener() {{}},
+        querySelectorAll: () => [],
+    }},
+    bootstrap: {{ Modal: {{ getOrCreateInstance: () => ({{ show() {{}}, hide() {{}} }}) }} }},
+    fetch: async () => ({{ ok: true, json: async () => ({json.dumps(payload)}) }}),
+}};
+context.window = context;
+vm.createContext(context);
+vm.runInContext(fs.readFileSync({json.dumps(str(script))}, 'utf8'), context);
+context.openLlmEndpointPicker({json.dumps(current)});
+setTimeout(() => {{
+    const notice = nodes.llmEndpointDisallowedNotice;
+    process.stdout.write(JSON.stringify({{
+        visible: !notice.classList.contains('d-none'),
+        text: notice.textContent,
+        status: nodes.llmEndpointPickerStatus.textContent,
+    }}));
+}}, 20);
+"""
+    result = subprocess.run(
+        ["node", "-e", harness], check=True, capture_output=True, text=True
+    )
+    return json.loads(result.stdout)
+
+
+def test_picker_warns_when_the_current_llm_is_no_longer_allowed():
+    out = _open_picker({"name": "ep-old", "kind": "serving"}, restricted=True)
+    assert out["visible"] is True
+    assert "ep-old" in out["text"]
+    assert "restricted" in out["status"]
+
+
+@pytest.mark.parametrize(
+    ("current", "restricted"),
+    [
+        ({"name": "ep-ok", "kind": "serving"}, True),
+        ({"name": "", "kind": ""}, True),
+        # Not discovered, but no allowlist: the admin did not block it.
+        ({"name": "ep-old", "kind": "serving"}, False),
+    ],
+)
+def test_picker_does_not_warn_otherwise(current, restricted):
+    assert _open_picker(current, restricted)["visible"] is False

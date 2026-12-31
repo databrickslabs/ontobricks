@@ -42,6 +42,7 @@ from back.core.helpers import (
     build_auto_base_uri,
     get_databricks_host_and_token,
     resolve_app_registry_context,
+    resolve_submitted_llm,
     resolve_default_base_uri,
     resolve_warehouse_id,
     run_blocking,
@@ -438,19 +439,8 @@ class Domain:
         else:
             domain_name = self._s.info.get("name", "NewDomain")
 
-        llm_endpoint = data.get(
-            "llm_endpoint", self._s.info.get("llm_endpoint", "")
-        )
-        llm_endpoint_kind = (
-            normalize_llm_endpoint_kind(
-                llm_endpoint,
-                data.get(
-                    "llm_endpoint_kind",
-                    self._s.info.get("llm_endpoint_kind", ""),
-                ),
-            )
-            if llm_endpoint
-            else ""
+        llm_endpoint, llm_endpoint_kind = resolve_submitted_llm(
+            data, self._s.info, self._settings
         )
 
         self._s.info.update(

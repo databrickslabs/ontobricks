@@ -192,6 +192,7 @@ document.addEventListener('DOMContentLoaded', function () {
     loadExplorerPerTypeCap();
     loadAnalyticsJobEnabled();
     loadEvolutionEnabled();
+    window.AllowedLlms?.load();
     loadCommunitiesEnabled();
     loadPatternsEnabled();
     // Preload the Delta warehouse selection + registry location so the Delta
@@ -5261,6 +5262,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 else loadPatternsEnabled();
             } catch (e) { errors.push('Intelligence Patterns: ' + e.message); }
         }
+
+        // 3h. Save the Allowed LLMs list (settings-allowed-llms.js).
+        const allowedLlmsError = await window.AllowedLlms?.save();
+        if (allowedLlmsError) errors.push('Allowed LLMs: ' + allowedLlmsError);
 
         // 4. Graph DB connection config + Delta warehouse (same tab; top Save only)
         if (!graphDbLoaded) {

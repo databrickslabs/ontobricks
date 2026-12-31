@@ -13,6 +13,7 @@ from back.core.helpers import (
     get_data_plane_client,
     get_databricks_client,
     require_domain_llm,
+    resolve_allowed_llm_endpoints,
     resolve_warehouse_id,
     run_blocking,
 )
@@ -462,10 +463,27 @@ async def get_schema_drift(
 async def get_llm_endpoints(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
+    request: Request = None,
+    include_all: bool = False,
 ):
-    """Get available model serving endpoints for SQL generation."""
+    """Get available model serving / AI Gateway endpoints for LLM selection.
+
+    By default, filters against the admin-configured allowlist when non-empty.
+    Passing ``include_all=true`` (admin-only) returns all discovered endpoints
+    unfiltered so the Settings → Global → Allowed LLMs card can manage them.
+    """
     try:
         from back.core.sqlwizard import SQLWizardService
+        from back.objects.domain.settings import SettingsService
+        from shared.llm_target import is_llm_endpoint_allowed
+
+        if include_all:
+            state = getattr(request, "state", None)
+            email = getattr(state, "user_email", "") or ""
+            user_token = getattr(state, "user_token", "") or ""
+            SettingsService.require_admin_error(
+                email, user_token, session_mgr, settings
+            )
 
         domain = get_domain(session_mgr)
         client = get_databricks_client(domain, settings)
@@ -494,7 +512,26 @@ async def get_llm_endpoints(
         ) + sorted(
             serving_endpoints, key=lambda endpoint: endpoint.get("name", "").lower()
         )
-        return {"success": True, "endpoints": endpoints}
+
+        allowed = (
+            []
+            if include_all
+            else resolve_allowed_llm_endpoints(settings)
+        )
+        if allowed:
+            endpoints = [
+                ep
+                for ep in endpoints
+                if is_llm_endpoint_allowed(
+                    ep.get("name", ""), ep.get("kind", ""), allowed
+                )
+            ]
+
+        return {
+            "success": True,
+            "endpoints": endpoints,
+            "restricted": bool(allowed),
+        }
 
     except OntoBricksError:
         raise

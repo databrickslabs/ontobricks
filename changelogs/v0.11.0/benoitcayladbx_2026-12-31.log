@@ -209,3 +209,45 @@ Follow-up decisions on #264: dashboards are attached to ontology classes rather 
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `14745 passed, 339 skipped, 10 deselected` before the `test_mcp_graphless_policy.py` update; `test_mcp_graphless_policy.py` + `test_graph_tools_mirror.py` re-verified `11 passed`.
 - E2E (`ONTOBRICKS_E2E_FAKE_CREDS=1 uv run --frozen pytest -q tests/e2e/dtwin/test_dtwin_api_flows.py -k TestDtwinSyncRead`): `3 passed, 6 skipped`.
 
+---
+
+# 2026-12-31 — Admin-Configurable Allowed LLMs List (#254)
+
+## Context
+Implemented issue #254 so admins can restrict which Databricks LLM endpoints (AI Gateway and Model Serving) are available across OntoBricks. An empty allowlist preserves the default behavior (all workspace endpoints allowed). When non-empty, the allowlist is enforced for all users (including admins) in the picker, when saving a context, and server-side before any agent runs.
+
+## Changes
+1. `src/shared/llm_target.py` — Added `normalize_allowed_llm_endpoints` and `is_llm_endpoint_allowed` helpers.
+2. `src/back/objects/session/GlobalConfigService.py` — Added `get_allowed_llm_endpoints` and `set_allowed_llm_endpoints` backed by `allowed_llm_endpoints` in global config (default `[]`).
+3. `src/back/core/helpers/DatabricksHelpers.py`, `src/back/core/helpers/__init__.py` — Added `resolve_allowed_llm_endpoints`, `require_allowed_llm` and `resolve_submitted_llm`. Agent runs (`require_domain_llm`) and context saves share one check that reads the app-level registry.
+4. `src/back/objects/domain/Domain.py` — Rejected saving a context with a non-empty `llm_endpoint` outside the allowlist while still allowing existing contexts to load.
+5. `src/back/objects/domain/settings/WorkspaceUiSettings.py`, `src/api/routers/internal/settings.py` — Added `GET /settings/allowed-llm-endpoints` and admin-only `POST /settings/save-allowed-llm-endpoints`.
+6. `src/api/routers/internal/mapping.py` — Filtered `GET /mapping/wizard/llm-endpoints` by the allowlist, added `restricted` flag, and added admin-only `?include_all=true` for the Settings picker.
+7. `src/front/templates/settings.html`, `src/front/static/config/js/settings.js` — Added the admin-only **Allowed LLMs** section under Settings → Global → Parameters with restrict toggle, search, refresh, and a filtered **Available** list on the left and the **Allowed** list on the right. The behaviour lives in the new `settings-allowed-llms.js`; the lists use the shared `.ob-transfer` component (`components.css`).
+8. `src/front/templates/partials/layout/llm_endpoint_picker_modal.html`, `src/front/static/global/js/llm-endpoint-picker.js` — Surfaced a warning notice when a context's currently selected LLM is no longer in the admin allowlist.
+9. `tests/units/settings/test_allowed_llm_endpoints.py`, `tests/units/front/test_settings_allowed_llms.py`, `tests/units/front/test_llm_endpoint_picker.py` — Added tests for the helpers, enforcement, context saves, routes and admin gates, the transfer lists, and the picker warning.
+10. `docs/user-guide.md` — Documented **Allowed LLMs (admin)**.
+
+## Modified Files
+- `src/shared/llm_target.py`
+- `src/back/objects/session/GlobalConfigService.py`
+- `src/back/core/helpers/DatabricksHelpers.py`
+- `src/back/objects/domain/Domain.py`
+- `src/back/objects/domain/settings/WorkspaceUiSettings.py`
+- `src/api/routers/internal/settings.py`
+- `src/api/routers/internal/mapping.py`
+- `src/front/templates/settings.html`
+- `src/front/static/config/js/settings.js`
+- `src/front/templates/partials/layout/llm_endpoint_picker_modal.html`
+- `src/front/static/global/js/llm-endpoint-picker.js`
+- `src/back/core/helpers/__init__.py`
+- `src/front/static/config/js/settings-allowed-llms.js`
+- `src/front/static/global/css/components.css`
+- `tests/units/settings/test_allowed_llm_endpoints.py`
+- `tests/units/front/test_settings_allowed_llms.py`
+- `tests/units/front/test_llm_endpoint_picker.py`
+- `docs/user-guide.md`
+
+## Test Result
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `14928 passed, 344 skipped, 10 deselected`.
+- Browser check (Chromium, stubbed endpoint data, 1440px and 390px): select, unselect, filter and double-click work; no page errors or horizontal overflow. Save was not exercised in the browser.

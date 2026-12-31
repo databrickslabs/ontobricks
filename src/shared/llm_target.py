@@ -18,6 +18,54 @@ def normalize_llm_endpoint_kind(endpoint_name: str, endpoint_kind: str = "") -> 
     return AI_GATEWAY if name.count(".") == 2 and "/" not in name else SERVING
 
 
+def normalize_allowed_llm_endpoints(raw: Any) -> list[dict[str, str]]:
+    """Normalize an admin-configured allowlist of ``{name, kind}`` LLM targets.
+
+    Returns a deduplicated list preserving order. Entries with blank names or
+    non-dict items are skipped. An empty list means "allow all endpoints".
+    """
+    if not isinstance(raw, (list, tuple)):
+        return []
+    result: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        kind = normalize_llm_endpoint_kind(name, str(item.get("kind") or ""))
+        key = (name, kind)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append({"name": name, "kind": kind})
+    return result
+
+
+def is_llm_endpoint_allowed(
+    endpoint_name: str,
+    endpoint_kind: str,
+    allowed: list[dict[str, str]] | None,
+) -> bool:
+    """Return True if *(endpoint_name, endpoint_kind)* is permitted by *allowed*.
+
+    An empty or ``None`` allowlist permits every endpoint (backward-compatible
+    default).
+    """
+    normalized_allowed = normalize_allowed_llm_endpoints(allowed)
+    if not normalized_allowed:
+        return True
+    name = str(endpoint_name or "").strip()
+    if not name:
+        return False
+    kind = normalize_llm_endpoint_kind(name, endpoint_kind)
+    return any(
+        entry["name"] == name and entry["kind"] == kind
+        for entry in normalized_allowed
+    )
+
+
 def build_llm_request(
     host: str,
     endpoint_name: str,

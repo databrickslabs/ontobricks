@@ -656,6 +656,49 @@ class WorkspaceUiSettings:
         return {"success": True, "patterns_enabled": enabled}
 
     @staticmethod
+    def get_allowed_llm_endpoints_result(
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Return the admin-configured LLM allowlist (empty = allow all)."""
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        allowed: list[Dict[str, str]] = []
+        try:
+            allowed = _ss.global_config_service.get_allowed_llm_endpoints(
+                host, token, registry_cfg
+            )
+        except Exception as exc:  # noqa: BLE001 - unreadable means unrestricted
+            logger.debug("Allowed LLM endpoints lookup skipped: %s", exc)
+        return {"success": True, "allowed_llm_endpoints": allowed}
+
+    @staticmethod
+    def save_allowed_llm_endpoints_result(
+        endpoints: Any,
+        email: str,
+        user_token: str,
+        session_mgr: SessionManager,
+        settings: Settings,
+    ) -> Dict[str, Any]:
+        """Persist the global LLM allowlist (admin only)."""
+        SettingsService.require_admin_error(email, user_token, session_mgr, settings)
+
+        _, host, token, registry_cfg = SettingsService._resolve_context(
+            session_mgr, settings
+        )
+        ok, msg = _ss.global_config_service.set_allowed_llm_endpoints(
+            host, token, registry_cfg, endpoints
+        )
+        if not ok:
+            raise InfrastructureError(
+                "Failed to save allowed LLM endpoints", detail=msg
+            )
+        return WorkspaceUiSettings.get_allowed_llm_endpoints_result(
+            session_mgr, settings
+        )
+
+    @staticmethod
     def save_use_cloud_fetch_result(
         enabled: bool,
         email: str,

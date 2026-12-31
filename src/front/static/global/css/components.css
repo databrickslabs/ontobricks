@@ -1746,3 +1746,55 @@
     flex: 1 1 auto;
     min-width: 0;
 }
+
+/* ==========================================================================
+   Transfer list — move items between two lists
+   .ob-transfer > .ob-transfer-pane + .ob-transfer-actions + .ob-transfer-pane
+   Each pane: .ob-transfer-head, optional filter, select[multiple].ob-transfer-list
+   ========================================================================== */
+.ob-transfer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 0.75rem;
+}
+
+.ob-transfer-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    height: 22rem;
+}
+
+.ob-transfer-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: var(--db-btn-height);
+}
+
+.ob-transfer-list {
+    flex: 1;
+    min-height: 0;
+}
+
+.ob-transfer-actions {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5rem;
+}
+
+@media (max-width: 767.98px) {
+    .ob-transfer {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ob-transfer-pane {
+        height: 16rem;
+    }
+
+    .ob-transfer-actions {
+        flex-direction: row;
+    }
+}

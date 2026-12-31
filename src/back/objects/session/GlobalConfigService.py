@@ -35,6 +35,7 @@ from back.core.query_limits import (
     set_graph_query_timeout_override,
 )
 from back.objects.registry.registry_cache import set_registry_cache_ttl
+from shared.llm_target import normalize_allowed_llm_endpoints
 
 logger = get_logger(__name__)
 
@@ -811,6 +812,18 @@ class GlobalConfigService:
             host, token, registry_cfg, {"patterns_enabled": bool(enabled)}
         )
 
+    def get_allowed_llm_endpoints(self, host: str, token: str, registry_cfg: Dict[str, str]) -> list:
+        """Return the admin allowlist of ``{name, kind}`` LLMs (empty = allow all)."""
+        data = self.load(host, token, registry_cfg)
+        return normalize_allowed_llm_endpoints(data.get("allowed_llm_endpoints"))
+
+    def set_allowed_llm_endpoints(
+        self, host: str, token: str, registry_cfg: Dict[str, str], endpoints: Any
+    ) -> Tuple[bool, str]:
+        """Persist the admin allowlist of ``{name, kind}`` LLMs."""
+        to_save = normalize_allowed_llm_endpoints(endpoints)
+        return self._save(host, token, registry_cfg, {"allowed_llm_endpoints": to_save})
+
     def get_github_config(
         self, host: str, token: str, registry_cfg: Dict[str, str]
     ) -> Dict[str, Any]:
@@ -864,6 +877,7 @@ class GlobalConfigService:
             "graph_query_timeout_s": 0,
             "graph_chat_result_cap": 0,
             "data_assets_import_limit": 40,
+            "allowed_llm_endpoints": [],
             "graph_engine_config": {},
             "github_config": {},
         }
