@@ -58,6 +58,10 @@
                     app's service principal access to it and to this app, <strong>using your permissions</strong>.
                     You need <code>USE CATALOG</code> and <code>CREATE SCHEMA</code> on the catalog, or must own it.
                 </p>
+                <p class="text-muted small mb-2">
+                    Use a schema, and a Lakebase project, that no other OntoBricks app uses: the registry
+                    belongs to the app that created it.
+                </p>
                 <div class="row g-2">
                     <div class="col-md-6">
                         <label class="form-label small mb-1" for="registrySetupCatalog">Catalog</label>
@@ -110,9 +114,12 @@
                         <li><strong>Lakebase errors</strong> (service principal checks): the app needs its
                             <code>postgres</code> resource bound to a Lakebase database with <em>Can connect and
                             create</em>. Edit the app's resources, then redeploy.</li>
+                        <li><strong>"must be owner" or "permission denied for schema" on Lakebase</strong>: another
+                            OntoBricks app already uses this Lakebase project and owns its registry tables. Point this
+                            app's <code>postgres</code> resource at a new Lakebase project, then redeploy.</li>
                         <li><strong>Other users get "access denied"</strong>: they need <em>Can use</em> on the app,
-                            and the app's service principal needs <em>Can Manage</em> on it (Apps → Permissions; granted once at
-                            install, or nobody could open Settings).</li>
+                            and the app's service principal needs <em>Can Manage</em> on it (the app's
+                            <strong>Share</strong> dialog; granted once at install, or nobody could open Settings).</li>
                         <li>Still stuck? <strong>Copy diagnostics</strong> and share the JSON with whoever supports
                             this install. It contains check results only, never tokens.</li>
                     </ul>

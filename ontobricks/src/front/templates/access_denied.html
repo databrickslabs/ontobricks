@@ -63,12 +63,19 @@
                 <p class="mb-1 fw-semibold">Installed from Databricks Marketplace?</p>
                 <p class="mb-1">Someone with <em>Can Manage</em> on the app does this once:</p>
                 <ol class="mb-2 ps-3">
-                    <li>In Databricks, open <strong>Apps &rarr; {{ app_name or 'this app' }} &rarr; Permissions</strong>.</li>
+                    <li>In Databricks, open <strong>Compute &rarr; Apps &rarr; {{ app_name or 'this app' }}</strong>
+                        and click <strong>Share</strong> (top right).</li>
                     <li>Add the app's service principal (application ID
                         <code class="user-select-all">{{ sp_client_id }}</code>, also on the app's Overview page)
                         with <em>Can Manage</em>, and save.</li>
                     <li>Reload this page. Admins then go to <strong>Settings &rarr; Registry</strong> to finish setup.</li>
                 </ol>
+                <p class="mb-2">
+                    Each OntoBricks app needs its own Lakebase project and its own Unity Catalog schema:
+                    the registry tables belong to the app that created them, so another app cannot reuse them.
+                    If this app shares a Lakebase project with another OntoBricks app, edit its
+                    <code>postgres</code> resource to point at a new project, then redeploy.
+                </p>
                 <p class="mb-1 fw-semibold">Deployed from the repository?</p>
                 <p class="mb-0">
                     Run <code>make bootstrap-perms</code> (or
@@ -80,7 +87,7 @@
             <p class="small text-muted">
                 Ask your Databricks workspace administrator to grant your
                 account a permission on the OntoBricks app (in
-                <strong>Databricks &rarr; Apps &rarr; Permissions</strong>).
+                <strong>Databricks &rarr; Apps &rarr; this app &rarr; Share</strong>).
             </p>
             {% endif %}
         </div>
