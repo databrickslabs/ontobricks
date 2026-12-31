@@ -8,7 +8,10 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from back.objects.ontology.autofix_apply import apply_operations  # noqa: E402
+from back.objects.ontology.autofix_apply import (  # noqa: E402
+    apply_operations,
+    undo_last_autofix,
+)
 from back.objects.ontology.autofix_ops import make_operation  # noqa: E402
 
 BASE = "http://test.org/ontology#"
@@ -388,3 +391,49 @@ def test_sanity_checks_ops_apply_in_order_and_keep_relationship_remaps(
         ],
     )
     assert reversed_order["success"] is False
+
+
+def test_apply_records_audit_trail_and_undo_restores_uris_and_mappings(domain_session):
+    _load_minimal(domain_session)
+    domain_session._data["change_log"] = []
+    op = make_operation(
+        op="rename",
+        target={"kind": "class", "name": "Payment"},
+        params={"new_name": "Payout"},
+        rationale="Disambiguate URI",
+        source="rule",
+        finding_id="DC-E06:class:Payment",
+    )
+    res = apply_operations(domain_session, [op])
+    assert res["success"]
+    assert res["can_undo"] is True
+
+    # Audit trail entry recorded
+    log = domain_session._data.get("change_log", [])
+    assert len(log) == 1
+    assert log[0]["action"] == "autofix_apply"
+    assert log[0]["entity_ref"] == "DC-E06"
+    assert log[0]["source"] == "user"
+    assert log[0]["meta"]["rule"] == "DC-E06"
+    assert log[0]["meta"]["uri_renames"]["classes"] == {
+        BASE + "Payment": BASE + "Payout"
+    }
+
+    # Mapping URI was remapped on apply
+    assert domain_session.get_entity_mappings()[0]["ontology_class"] == BASE + "Payout"
+
+    # Undo restores original class name, URI, and entity mapping
+    undo_res = undo_last_autofix(domain_session)
+    assert undo_res["success"] is True
+    assert undo_res["undone"] == 1
+    assert undo_res["rule"] == "DC-E06"
+    assert any(c["name"] == "Payment" and c["uri"] == BASE + "Payment" for c in domain_session.get_classes())
+    assert domain_session.get_entity_mappings()[0]["ontology_class"] == BASE + "Payment"
+
+    # Undo also records an audit trail entry
+    assert len(domain_session._data["change_log"]) == 2
+    assert domain_session._data["change_log"][1]["action"] == "autofix_undo"
+
+    # Second undo fails cleanly
+    second = undo_last_autofix(domain_session)
+    assert second["success"] is False

@@ -52,7 +52,7 @@ window.DesignChecksModule = {
     // Mirror of backend RULE_PLANNER
     AUTOFIX_RULES: {
         'DC-E01': 'rule', 'DC-E02': 'rule', 'DC-E03': 'rule',
-        'DC-E04': 'rule', 'DC-E05': 'rule', 'DC-E06': 'none',
+        'DC-E04': 'rule', 'DC-E05': 'rule', 'DC-E06': 'rule',
         'DC-W01': 'ai', 'DC-W02': 'ai', 'DC-W03': 'ai',
         'DC-W04': 'ai', 'DC-W05': 'ai',
         'DC-I01': 'ai', 'DC-I02': 'rule', 'DC-I03': 'rule',
@@ -191,9 +191,11 @@ window.DesignChecksModule = {
                     rule: btn.getAttribute('data-dc-rule') || '',
                     kind: btn.getAttribute('data-dc-kind-af') || '',
                     name: btn.getAttribute('data-dc-name-af') || '',
+                    uri: btn.getAttribute('data-dc-uri-af') || '',
                     domain: btn.getAttribute('data-dc-domain-af') || '',
                     member: btn.getAttribute('data-dc-member') || '',
                 };
+                if (!finding.uri) delete finding.uri;
                 if (!finding.domain) delete finding.domain;
                 if (!finding.member) delete finding.member;
                 self._openAutofixModal([finding]);
@@ -218,6 +220,7 @@ window.DesignChecksModule = {
               'data-dc-autofix="1" data-dc-rule="' + escapeHtml(finding.rule || '') + '" ' +
               'data-dc-kind-af="' + escapeHtml(finding.kind || '') + '" ' +
               'data-dc-name-af="' + escapeHtml(finding.name || '') + '" ' +
+              'data-dc-uri-af="' + escapeHtml(finding.uri || '') + '" ' +
               'data-dc-domain-af="' + escapeHtml(finding.domain || '') + '" ' +
               'data-dc-member="' + escapeHtml(finding.member || '') + '">' +
               '<i class="bi bi-magic me-1"></i>Auto-fix</button>'
@@ -496,27 +499,83 @@ window.DesignChecksModule = {
                 if (confirmBtn) confirmBtn.disabled = false;
                 return;
             }
-            if (typeof window.applyStoredUris === 'function') {
-                window.applyStoredUris(data);
-            }
-            // Refresh local OntologyState from session if a helper exists
-            if (typeof window.loadConfigFromSession === 'function') {
-                try { await window.loadConfigFromSession(); } catch (e) { /* ignore */ }
-            }
-            if (typeof autoGenerateOwl === 'function') {
-                try { await autoGenerateOwl(); } catch (e) { /* ignore */ }
-            }
+            await this._reloadOntologyState();
             showNotification(
                 'Applied ' + (data.applied || ops.length) + ' Auto-fix change(s)',
                 'success',
                 2500
             );
+            if (data.can_undo) {
+                this._showUndoBanner(data.applied || ops.length);
+            }
             const modalEl = document.getElementById('dcAutofixModal');
             if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).hide();
             await this.refresh();
         } catch (err) {
             showNotification('Auto-fix failed', 'danger');
             if (confirmBtn) confirmBtn.disabled = false;
+        }
+    },
+
+    // Adopt the server-side ontology before anything saves again: the loader
+    // regenerates the OWL, which posts OntologyState back to the session. A
+    // stale OntologyState would silently revert the change just applied.
+    _reloadOntologyState: async function () {
+        if (typeof loadOntologyFromSession === 'function') {
+            await loadOntologyFromSession();
+        }
+    },
+
+    _showUndoBanner: function (appliedCount) {
+        const host = document.getElementById('dcListError');
+        if (!host || !host.parentElement) return;
+        let banner = document.getElementById('dcAutofixUndoBanner');
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.id = 'dcAutofixUndoBanner';
+            banner.className = 'alert alert-info d-flex align-items-center justify-content-between py-2 px-3 mb-2';
+            host.parentElement.insertBefore(banner, host);
+        }
+        const self = this;
+        banner.innerHTML =
+            '<span class="small">Applied ' + escapeHtml(String(appliedCount)) + ' Auto-fix change(s).</span>' +
+            '<button type="button" class="btn btn-sm btn-outline-primary" id="dcAutofixUndoBtn">Undo last autofix</button>';
+        const btn = document.getElementById('dcAutofixUndoBtn');
+        if (btn) {
+            btn.addEventListener('click', function () {
+                self._undoLastAutofix();
+            });
+        }
+    },
+
+    _hideUndoBanner: function () {
+        const banner = document.getElementById('dcAutofixUndoBanner');
+        if (banner && banner.parentElement) {
+            banner.parentElement.removeChild(banner);
+        }
+    },
+
+    _undoLastAutofix: async function () {
+        const btn = document.getElementById('dcAutofixUndoBtn');
+        if (btn) btn.disabled = true;
+        try {
+            const resp = await fetch('/ontology/design-checks/autofix/undo', {
+                method: 'POST',
+                credentials: 'same-origin',
+            });
+            const data = await resp.json();
+            if (!resp.ok || data.success === false) {
+                showNotification((data && data.error) || 'Undo failed', 'danger');
+                if (btn) btn.disabled = false;
+                return;
+            }
+            await this._reloadOntologyState();
+            this._hideUndoBanner();
+            showNotification('Undid last Auto-fix', 'success', 2500);
+            await this.refresh();
+        } catch (err) {
+            showNotification('Undo failed', 'danger');
+            if (btn) btn.disabled = false;
         }
     },
 };

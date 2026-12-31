@@ -29,11 +29,27 @@ def test_propose_mixed_rules_rejected():
     assert "same rule" in out["error"].lower()
 
 
-def test_propose_e06_rejected():
-    findings = [{"rule": "DC-E06", "kind": "class", "name": "X"}]
+def test_propose_i05_rejected():
+    findings = [{"rule": "DC-I05", "kind": "class", "name": "DeepLeaf"}]
     out = DesignAutofix.propose(findings, [], [], [], llm_available=False)
     assert out["success"] is False
     assert "no auto-fix" in out["error"].lower()
+
+
+def test_propose_e06_rule_path():
+    uri = "http://test.org/ontology#Customer"
+    findings = [{"rule": "DC-E06", "kind": "class", "name": "Customer", "uri": uri}]
+    classes = [
+        {"name": "Customer", "uri": uri},
+        {"name": "Client", "uri": uri},
+    ]
+    out = DesignAutofix.propose(findings, classes, [], [], llm_available=False)
+    assert out["success"]
+    ops = out["plan"]["operations"]
+    assert len(ops) == 1
+    assert ops[0]["op"] == "rename"
+    assert ops[0]["target"]["name"] == "Client"
+    assert ops[0]["params"]["new_name"] == "Client_2"
 
 
 def test_propose_w03_fallback_no_llm():

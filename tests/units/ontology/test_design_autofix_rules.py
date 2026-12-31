@@ -68,6 +68,22 @@ def test_e05_clear_parent_on_cycle():
     assert plan["operations"][0]["target"]["name"] == "A"
 
 
+def test_e06_duplicate_uri_disambiguates_and_avoids_collision():
+    uri = "http://test.org/ontology#Item"
+    finding = {"rule": "DC-E06", "kind": "class", "name": "Item", "uri": uri}
+    classes = [
+        {"name": "Item", "uri": uri},
+        {"name": "Product", "uri": uri},
+        {"name": "Product_2", "uri": "http://test.org/ontology#Product_2"},
+    ]
+    plan = propose_rule_fix(finding, classes, [], [])
+    assert len(plan["operations"]) == 1
+    op = plan["operations"][0]
+    assert op["op"] == "rename"
+    assert op["target"] == {"kind": "class", "name": "Product"}
+    assert op["params"]["new_name"] == "Product_3"
+
+
 def test_i02_pascal_rename():
     finding = {"rule": "DC-I02", "kind": "class", "name": "bad_name"}
     plan = propose_rule_fix(finding, [{"name": "bad_name"}], [], [])

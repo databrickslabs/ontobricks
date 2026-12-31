@@ -37,7 +37,7 @@ RULE_PLANNER: Dict[str, str] = {
     "DC-E03": "rule",
     "DC-E04": "rule",
     "DC-E05": "rule",
-    "DC-E06": "none",
+    "DC-E06": "rule",
     "DC-W01": "ai",
     "DC-W02": "ai",
     "DC-W03": "ai",
@@ -47,6 +47,8 @@ RULE_PLANNER: Dict[str, str] = {
     "DC-I02": "rule",
     "DC-I03": "rule",
     "DC-I04": "ai",
+    # Intentionally manual: flattening a deep class hierarchy is a domain
+    # modeling decision rather than a mechanical rewrite.
     "DC-I05": "none",
 }
 

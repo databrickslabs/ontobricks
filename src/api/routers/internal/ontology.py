@@ -182,6 +182,20 @@ async def apply_design_autofix(
         return JSONResponse(result, status_code=status)
 
 
+@router.post("/design-checks/autofix/undo")
+async def undo_design_autofix(
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Undo the most recently applied Sanity Checks Auto-fix batch."""
+    from fastapi.responses import JSONResponse
+
+    with map_route_errors("Design Autofix undo failed", logger):
+        domain = get_domain(session_mgr)
+        result = DesignAutofix.undo(domain)
+        status = 200 if result.get("success") else 400
+        return JSONResponse(result, status_code=status)
+
+
 @router.post("/save")
 async def save_ontology(
     request: Request, session_mgr: SessionManager = Depends(get_session_manager)

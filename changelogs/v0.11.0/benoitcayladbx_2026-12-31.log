@@ -1,0 +1,83 @@
+# 2026-12-31 — Ontology Sanity Checks: DC-E06 Autofix, Audit Trail, and Single-Step Undo (#258)
+
+## Context
+Completed the remaining items for GitHub issue #258 ("Ontology Sanity Checks: Autofix engine for advisory lints") on top of the 0.10.0 hybrid autofix engine: deterministic `DC-E06` duplicate-URI disambiguation, audit trail recording for applied/undone autofix batches, and single-step undo rollback in both the backend and Studio UI.
+
+## Changes
+1. `src/back/objects/ontology/autofix_ops.py` — Routed `DC-E06` (Duplicate URI) to the `"rule"` planner and documented why `DC-I05` (Deep hierarchy) intentionally remains `"none"`.
+2. `src/back/objects/ontology/autofix_rule_fixers.py` — Added deterministic `_fix_duplicate_uri` handler for `DC-E06` proposing collision-free rename operations for duplicate items sharing a URI.
+3. `src/back/objects/ontology/autofix_apply.py` — Captured a pre-apply snapshot of `(classes, properties, groups, entities, relationships)` in `domain._data["autofix_undo_snapshot"]`, recorded `autofix_apply` / `autofix_undo` audit trail entries via `domain.record_change(...)`, and added `undo_last_autofix(domain)`.
+4. `src/back/objects/ontology/DesignAutofix.py` — Exposed `DesignAutofix.undo(domain)`.
+5. `src/api/routers/internal/ontology.py` — Added `POST /ontology/design-checks/autofix/undo`.
+6. `src/front/static/ontology/js/ontology-design-checks.js` — Enabled `DC-E06` as a `"rule"` autofix in `AUTOFIX_RULES` and added an "Undo last autofix" banner/button after applying an autofix batch.
+7. `tests/units/ontology/test_design_autofix_*.py` & `tests/units/api/test_design_autofix_endpoints.py` — Added unit tests for `DC-E06` disambiguation, audit trail emission, single-step undo rollback (including URI and mapping restoration), and the `/design-checks/autofix/undo` endpoint.
+
+## Modified Files
+- `src/back/objects/ontology/autofix_ops.py`
+- `src/back/objects/ontology/autofix_rule_fixers.py`
+- `src/back/objects/ontology/autofix_apply.py`
+- `src/back/objects/ontology/DesignAutofix.py`
+- `src/api/routers/internal/ontology.py`
+- `src/front/static/ontology/js/ontology-design-checks.js`
+- `tests/units/ontology/test_design_autofix_ops.py`
+- `tests/units/ontology/test_design_autofix_propose.py`
+- `tests/units/ontology/test_design_autofix_rules.py`
+- `tests/units/ontology/test_design_autofix_apply.py`
+- `tests/units/api/test_design_autofix_endpoints.py`
+
+## Test Result
+- Targeted autofix + architecture size-budget tests: `46 passed` (`uv run --frozen pytest -q tests/units/architecture/test_size_budget.py tests/units/ontology/test_design_autofix_*.py tests/units/api/test_design_autofix_endpoints.py`).
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `14694 passed, 336 skipped` (1 unrelated environment failure in `tests/units/api/test_routes.py::TestDigitalTwinAPIRoutes::test_status_without_domain` due to invalid Databricks access token; `test_size_budget.py` fixed and re-verified passing).
+
+---
+
+# 2026-12-31 — Dedicated Unit Tests for #258 (DC-E06, Audit Trail, Single-Step Undo)
+
+## Context
+Added a dedicated unit test module covering edge cases for the #258 autofix additions.
+
+## Changes
+1. `tests/units/ontology/test_design_autofix_e06_audit_undo.py` — Added 9 focused unit tests covering:
+   - `DC-E06` multi-duplicate class disambiguation, property/attribute duplicate URIs, missing/single-item empty plans, and end-to-end `DesignChecks.run` -> `DesignAutofix.propose` -> `DesignAutofix.apply` -> `DesignChecks.run` resolution.
+   - Audit trail `source="agent"` tagging for AI operations and non-mutation of audit log / undo snapshot on atomic apply failure.
+   - Single-step undo restoring groups, entity mappings, and relationship mappings, rolling back only the latest batch, and returning HTTP 400 on `POST /design-checks/autofix/undo` when empty.
+
+## Modified Files
+- `tests/units/ontology/test_design_autofix_e06_audit_undo.py`
+
+## Test Result
+- `uv run --frozen pytest -q tests/units/ontology/test_design_autofix_*.py tests/units/api/test_design_autofix_endpoints.py`: `52 passed`.
+
+---
+
+# 2026-12-31 — UI Fix: Pass `uri` on Sanity Checks Auto-fix Button (#258)
+
+## Context
+During live Playwright UI verification of the `DC-E06` autofix scenario, clicking **Auto-fix** returned HTTP 400 (`Duplicate URI finding is missing the URI.`) because the per-finding button did not serialize `finding.uri`.
+
+## Changes
+1. `src/front/static/ontology/js/ontology-design-checks.js` — Added `data-dc-uri-af` on `.dc-autofix-btn` in `_findingHtml` and forwarded `uri` in the `[data-dc-autofix]` click handler.
+
+## Modified Files
+- `src/front/static/ontology/js/ontology-design-checks.js`
+
+## Test Result
+- Live Playwright E2E against `http://localhost:8000/ontology?section=designchecks`: `DC-E06` detected (`Errors: 1`) → **Auto-fix** modal proposes `Client → Client_2` (200) → **Apply** clears `DC-E06` (`Errors: 0`) and shows **Undo last autofix** banner (200) → **Undo** restores `DC-E06` (`Errors: 1`, 200), 0 page errors.
+
+---
+
+# 2026-12-31 — Fix: Sanity Checks Auto-fix Reverted by the Editor Autosave (#258)
+
+## Context
+On ContactCenter V3, Auto-fix reported success on `DC-E01` ("Parent 'Contactcenterentity' is not an entity in this ontology.") but the finding came back. The backend cleared the parent, then the page posted its stale `OntologyState` to `/ontology/save` and restored it. The UI called `window.loadConfigFromSession`, which does not exist, so the state was never reloaded. Any Auto-fix not covered by the URI remap was affected, as was Undo. The earlier `DC-E06` browser check only read the error badge and missed that the rename itself was reverted.
+
+## Changes
+1. `src/front/static/ontology/js/ontology-design-checks.js` — Added `_reloadOntologyState`, which calls the real loader `loadOntologyFromSession`; apply and undo both use it instead of the missing helper plus a stale `autoGenerateOwl`.
+2. `tests/e2e/ontology/test_design_autofix_flows.py` — Added 3 browser tests reading the ontology back from the server after the autosave: single `DC-E01` fix, Fix all + Undo, `DC-E06` rename + Undo.
+
+## Modified Files
+- `src/front/static/ontology/js/ontology-design-checks.js`
+- `tests/e2e/ontology/test_design_autofix_flows.py`
+
+## Test Result
+- `ONTOBRICKS_E2E_FAKE_CREDS=1 uv run --frozen pytest -q tests/e2e/ontology/test_design_autofix_flows.py`: `3 passed`; the same tests give `3 failed` with the previous reload behaviour.

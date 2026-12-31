@@ -160,5 +160,18 @@ async def test_apply_attach_attribute(monkeypatch):
     payload = json.loads(result.body)
     assert result.status_code == 200
     assert payload["success"]
+    assert payload["can_undo"] is True
     prop = next(p for p in domain.get_properties() if p["name"] == "paymentmethod")
     assert prop["domain"] == "Payment"
+
+    undo_res = await routes.undo_design_autofix(session_mgr=object())
+    undo_payload = json.loads(undo_res.body)
+    assert undo_res.status_code == 200
+    assert undo_payload["success"] is True
+    assert undo_payload["undone"] == 1
+    prop_after = next(p for p in domain.get_properties() if p["name"] == "paymentmethod")
+    assert prop_after["domain"] == ""
+
+    # Second undo has nothing left to restore
+    undo_again = await routes.undo_design_autofix(session_mgr=object())
+    assert undo_again.status_code == 400

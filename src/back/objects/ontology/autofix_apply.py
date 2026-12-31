@@ -37,6 +37,9 @@ def apply_operations(
     old_classes = copy.deepcopy(domain.get_classes())
     old_properties = copy.deepcopy(domain.get_properties())
     old_groups = copy.deepcopy(list(domain.groups or []))
+    snapshot = _capture_undo_snapshot(
+        domain, old_classes, old_properties, old_groups, operations
+    )
 
     classes = copy.deepcopy(old_classes)
     properties = copy.deepcopy(old_properties)
@@ -51,6 +54,7 @@ def apply_operations(
         old_classes, classes, old_properties, properties
     )
 
+    domain._data["autofix_undo_snapshot"] = snapshot
     ont = domain._data.setdefault("ontology", {})
     ont["classes"] = classes
     ont["properties"] = properties
@@ -65,6 +69,9 @@ def apply_operations(
     property_uris = {p.get("uri") for p in properties if p.get("uri")}
     editor.prune_mappings_to_ontology_uris(class_uris, property_uris)
 
+    _record_autofix_audit(
+        domain, snapshot["rule"], operations, class_renames, property_renames
+    )
     if hasattr(domain, "save"):
         domain.save()
 
@@ -80,9 +87,146 @@ def apply_operations(
     return {
         "success": True,
         "applied": len(operations),
+        "can_undo": True,
         "uri_renames": {"classes": class_renames, "properties": property_renames},
         "attribute_uris": ClassModel.attribute_uris(config),
         "findings_remaining_hint": True,
+    }
+
+
+def _capture_undo_snapshot(
+    domain,
+    old_classes: List[Dict[str, Any]],
+    old_properties: List[Dict[str, Any]],
+    old_groups: List[Dict[str, Any]],
+    operations: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Build a pre-apply snapshot of ontology and mappings for single-step undo."""
+    old_entities = (
+        copy.deepcopy(list(domain.get_entity_mappings() or []))
+        if hasattr(domain, "get_entity_mappings")
+        else []
+    )
+    old_relationships = (
+        copy.deepcopy(list(domain.get_relationship_mappings() or []))
+        if hasattr(domain, "get_relationship_mappings")
+        else []
+    )
+    return {
+        "classes": old_classes,
+        "properties": old_properties,
+        "groups": old_groups,
+        "entities": old_entities,
+        "relationships": old_relationships,
+        "rule": _extract_rule(operations),
+        "applied": len(operations),
+    }
+
+
+def _record_autofix_audit(
+    domain,
+    rule: str,
+    operations: List[Dict[str, Any]],
+    class_renames: Dict[str, str],
+    property_renames: Dict[str, str],
+) -> None:
+    """Buffer an audit trail entry for a successful Auto-fix batch."""
+    if not hasattr(domain, "record_change"):
+        return
+    audit_source = (
+        "agent" if any(op.get("source") == "ai" for op in operations) else "user"
+    )
+    summary = (
+        f"Auto-fix ({rule}): applied {len(operations)} operation(s)"
+        if rule
+        else f"Auto-fix: applied {len(operations)} operation(s)"
+    )
+    domain.record_change(
+        "autofix_apply",
+        entity_type="ontology",
+        entity_ref=rule,
+        summary=summary,
+        source=audit_source,
+        meta={
+            "rule": rule,
+            "applied": len(operations),
+            "operations": [
+                {
+                    "op": op.get("op"),
+                    "target": op.get("target") or {},
+                    "params": op.get("params") or {},
+                    "source": op.get("source") or "",
+                    "finding_id": op.get("finding_id") or "",
+                }
+                for op in operations
+            ],
+            "uri_renames": {
+                "classes": class_renames,
+                "properties": property_renames,
+            },
+        },
+    )
+
+
+def _extract_rule(operations: List[Dict[str, Any]]) -> str:
+    """Derive the Sanity Checks rule ID from the first operation's finding_id."""
+    for op in operations:
+        fid = str(op.get("finding_id") or "")
+        if ":" in fid:
+            return fid.split(":", 1)[0]
+    return ""
+
+
+def undo_last_autofix(domain) -> Dict[str, Any]:
+    """Restore the pre-apply snapshot captured by the last ``apply_operations``."""
+    snapshot = domain._data.pop("autofix_undo_snapshot", None)
+    if not snapshot:
+        return {"success": False, "error": "No Auto-fix to undo."}
+
+    ont = domain._data.setdefault("ontology", {})
+    ont["classes"] = copy.deepcopy(snapshot.get("classes") or [])
+    ont["properties"] = copy.deepcopy(snapshot.get("properties") or [])
+    ont["groups"] = copy.deepcopy(snapshot.get("groups") or [])
+
+    asgn = domain._data.setdefault("assignment", {})
+    asgn["entities"] = copy.deepcopy(snapshot.get("entities") or [])
+    asgn["relationships"] = copy.deepcopy(snapshot.get("relationships") or [])
+
+    rule = str(snapshot.get("rule") or "")
+    undone = int(snapshot.get("applied") or 0)
+    if hasattr(domain, "record_change"):
+        summary = (
+            f"Undid Auto-fix ({rule}): restored {undone} operation(s)"
+            if rule
+            else f"Undid Auto-fix: restored {undone} operation(s)"
+        )
+        domain.record_change(
+            "autofix_undo",
+            entity_type="ontology",
+            entity_ref=rule,
+            summary=summary,
+            source="user",
+            meta={"rule": rule, "undone": undone},
+        )
+
+    if hasattr(domain, "save"):
+        domain.save()
+
+    config = {
+        "classes": ont["classes"],
+        "properties": ont["properties"],
+        "groups": ont["groups"],
+        "base_uri": ont.get("base_uri", ""),
+        "name": ont.get("name", ""),
+        "description": ont.get("description", ""),
+    }
+    logger.info("Undid last Auto-fix (%d operation(s))", undone)
+    return {
+        "success": True,
+        "undone": undone,
+        "rule": rule,
+        "can_undo": False,
+        "attribute_uris": ClassModel.attribute_uris(config),
     }
 
 

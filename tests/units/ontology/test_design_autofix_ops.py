@@ -19,7 +19,7 @@ from back.objects.ontology.autofix_ops import (  # noqa: E402
 def test_routing_table():
     assert RULE_PLANNER["DC-E01"] == "rule"
     assert RULE_PLANNER["DC-W03"] == "ai"
-    assert RULE_PLANNER["DC-E06"] == "none"
+    assert RULE_PLANNER["DC-E06"] == "rule"
     assert RULE_PLANNER["DC-I05"] == "none"
 
 

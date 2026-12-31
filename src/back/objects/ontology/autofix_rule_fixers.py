@@ -31,6 +31,7 @@ def propose_rule_fix(
         "DC-E03": _fix_clear_range,
         "DC-E04": _fix_remove_group_member,
         "DC-E05": _fix_clear_parent,
+        "DC-E06": _fix_duplicate_uri,
         "DC-I02": _fix_class_naming,
         "DC-I03": _fix_property_naming,
     }
@@ -204,3 +205,50 @@ def _fix_property_naming(
         ),
         summary=f"Rename '{name}' → '{new_name}'.",
     )
+
+
+def _fix_duplicate_uri(
+    finding: Dict[str, Any],
+    classes: List[Dict[str, Any]],
+    properties: List[Dict[str, Any]],
+    groups: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Disambiguate duplicate URIs by renaming every duplicate after the first."""
+    uri = str(finding.get("uri") or "").strip()
+    kind = finding.get("kind") or ""
+    pool = classes if kind == "class" else properties
+    if not uri:
+        return empty_plan("DC-E06", "Duplicate URI finding is missing the URI.")
+
+    matches = [item for item in pool if str(item.get("uri") or "").strip() == uri]
+    if len(matches) < 2:
+        return empty_plan("DC-E06", f"No duplicate items found for URI '{uri}'.")
+
+    used_names = _existing_names(classes, properties)
+    plan = empty_plan("DC-E06", f"Disambiguate duplicate URI '{uri}'.")
+    fid = finding_id(finding)
+    for dup in matches[1:]:
+        old_name = str(dup.get("name") or "").strip()
+        if not old_name:
+            continue
+        suffix = 2
+        candidate = f"{old_name}_{suffix}"
+        while candidate in used_names:
+            suffix += 1
+            candidate = f"{old_name}_{suffix}"
+        used_names.add(candidate)
+        plan["operations"].append(
+            make_operation(
+                op="rename",
+                target={"kind": kind, "name": old_name},
+                params={"new_name": candidate},
+                rationale=(
+                    f"Rename duplicate '{old_name}' to '{candidate}' so it gets a unique URI."
+                ),
+                source="rule",
+                finding_id=fid,
+            )
+        )
+    if not plan["operations"]:
+        return empty_plan("DC-E06", f"Could not disambiguate duplicate URI '{uri}'.")
+    return plan

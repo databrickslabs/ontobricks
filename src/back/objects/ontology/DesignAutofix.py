@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional
 
 from back.core.logging import get_logger
-from back.objects.ontology.autofix_apply import apply_operations
+from back.objects.ontology.autofix_apply import apply_operations, undo_last_autofix
 from back.objects.ontology.autofix_ops import (
     AI_RULES,
     NO_AUTOFIX_RULES,
@@ -84,6 +84,11 @@ class DesignAutofix:
     def apply(domain, operations: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Apply confirmed operations to the domain session."""
         return apply_operations(domain, operations or [])
+
+    @staticmethod
+    def undo(domain) -> Dict[str, Any]:
+        """Roll back the most recently applied Auto-fix batch."""
+        return undo_last_autofix(domain)
 
     @staticmethod
     def _propose_rule(
