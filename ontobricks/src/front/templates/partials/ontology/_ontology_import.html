@@ -1,0 +1,572 @@
+<!-- JS: /static/ontology/js/ontology-import.js -->
+<!-- Import Section -->
+<div class="content-section">
+    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+        <div class="me-auto">
+            <h4 class="mb-1"><i class="bi bi-box-arrow-in-down me-2"></i>Import</h4>
+            <p class="text-muted mb-0 small">Import ontologies from local files or load industry-standard ontologies.</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-primary onto-discuss-btn"
+                title="Open the ontology discussion" onclick="openOntologyDiscussion()">
+            <i class="bi bi-chat-dots"></i>
+        </button>
+    </div>
+
+    <div class="card h-100">
+    <div class="card-body p-0 ob-tabs-wrap">
+    <!-- Tab Navigation -->
+    <ul class="nav nav-tabs ob-tabs nav-fill" id="importTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="tab-owl" data-bs-toggle="tab" data-bs-target="#pane-owl"
+                    type="button" role="tab" aria-controls="pane-owl" aria-selected="true">
+                <i class="bi bi-file-earmark-code"></i> OWL
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-rdfs" data-bs-toggle="tab" data-bs-target="#pane-rdfs"
+                    type="button" role="tab" aria-controls="pane-rdfs" aria-selected="false">
+                <i class="bi bi-diagram-2"></i> RDFS
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-fibo" data-bs-toggle="tab" data-bs-target="#pane-fibo"
+                    type="button" role="tab" aria-controls="pane-fibo" aria-selected="false">
+                <i class="bi bi-bank2"></i> FIBO
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-cdisc" data-bs-toggle="tab" data-bs-target="#pane-cdisc"
+                    type="button" role="tab" aria-controls="pane-cdisc" aria-selected="false">
+                <i class="bi bi-heart-pulse"></i> CDISC
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-iof" data-bs-toggle="tab" data-bs-target="#pane-iof"
+                    type="button" role="tab" aria-controls="pane-iof" aria-selected="false">
+                <i class="bi bi-gear-wide-connected"></i> IOF
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-fhir" data-bs-toggle="tab" data-bs-target="#pane-fhir"
+                    type="button" role="tab" aria-controls="pane-fhir" aria-selected="false">
+                <i class="bi bi-hospital"></i> FHIR
+            </button>
+        </li>
+    </ul>
+
+    <!-- Tab Content -->
+    <div class="tab-content p-3" id="importTabContent">
+
+        <!-- OWL Tab -->
+        <div class="tab-pane fade show active" id="pane-owl" role="tabpanel" aria-labelledby="tab-owl">
+            <h6 class="mb-2"><i class="bi bi-file-earmark-code"></i> Import OWL Ontology</h6>
+            <p class="text-muted small mb-3">Import an OWL (Web Ontology Language) file to load entities, properties, and relationships.</p>
+
+            <!-- Import mode selector -->
+            <div class="mb-3 d-flex align-items-center gap-3 flex-wrap">
+                <div class="form-check form-check-inline mb-0">
+                    <input class="form-check-input" type="radio" name="owlImportMode" id="owlModeReplace" value="replace" checked>
+                    <label class="form-check-label small" for="owlModeReplace">
+                        <i class="bi bi-arrow-repeat text-warning me-1"></i>Replace
+                        <span class="text-muted">(current behaviour)</span>
+                    </label>
+                </div>
+                <div class="form-check form-check-inline mb-0">
+                    <input class="form-check-input" type="radio" name="owlImportMode" id="owlModeAppend" value="append">
+                    <label class="form-check-label small" for="owlModeAppend">
+                        <i class="bi bi-plus-circle text-success me-1"></i>Append
+                        <span class="text-muted">(merge, detect conflicts)</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 flex-wrap">
+                <button type="button" class="btn btn-sm btn-primary" id="importOwlLocalBtn">
+                    <i class="bi bi-download"></i> Import
+                </button>
+            </div>
+        </div>
+
+        <!-- RDFS Tab -->
+        <div class="tab-pane fade" id="pane-rdfs" role="tabpanel" aria-labelledby="tab-rdfs">
+            <h6 class="mb-2"><i class="bi bi-diagram-2"></i> Import RDFS Schema</h6>
+            <p class="text-muted small mb-3">Import an RDFS (RDF Schema) file to load entity hierarchies and property definitions.</p>
+
+            <!-- Import mode selector -->
+            <div class="mb-3 d-flex align-items-center gap-3 flex-wrap">
+                <div class="form-check form-check-inline mb-0">
+                    <input class="form-check-input" type="radio" name="rdfsImportMode" id="rdfsModeReplace" value="replace" checked>
+                    <label class="form-check-label small" for="rdfsModeReplace">
+                        <i class="bi bi-arrow-repeat text-warning me-1"></i>Replace
+                    </label>
+                </div>
+                <div class="form-check form-check-inline mb-0">
+                    <input class="form-check-input" type="radio" name="rdfsImportMode" id="rdfsModeAppend" value="append">
+                    <label class="form-check-label small" for="rdfsModeAppend">
+                        <i class="bi bi-plus-circle text-success me-1"></i>Append
+                    </label>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 flex-wrap">
+                <button type="button" class="btn btn-sm btn-primary" id="importRdfsLocalBtn">
+                    <i class="bi bi-download"></i> Import
+                </button>
+            </div>
+        </div>
+
+        <!-- FIBO Tab -->
+        <div class="tab-pane fade" id="pane-fibo" role="tabpanel" aria-labelledby="tab-fibo">
+            <h6 class="mb-2">
+                <i class="bi bi-bank2"></i> Import FIBO Ontology
+                <span class="badge bg-warning text-dark ms-2">Financial Industry</span>
+            </h6>
+            <p class="text-muted small mb-2">
+                <a href="https://spec.edmcouncil.org/fibo/" target="_blank" rel="noopener">FIBO</a>
+                (Financial Industry Business Ontology) is the industry-standard ontology
+                for financial services, published by the
+                <a href="https://edmcouncil.org/" target="_blank" rel="noopener">EDM Council</a>.
+                It covers entities, instruments, products, and processes across the
+                financial context.
+            </p>
+            <p class="text-muted small mb-3">
+                Select the context modules you need below. <strong>Foundations (FND)</strong>
+                is always included as it provides core concepts used by all other contexts.
+                Modules are fetched directly from the FIBO specification server and merged
+                automatically.
+            </p>
+
+            <!-- Context checkboxes -->
+            <div class="row g-2 mb-3" id="fiboDomainCheckboxes">
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="fiboDomainFND" value="FND" checked disabled>
+                        <label class="form-check-label" for="fiboDomainFND">
+                            <i class="bi bi-bricks text-secondary"></i> <strong>Foundations (FND)</strong>
+                            <small class="text-muted d-block">Parties, agreements, relations, dates, organizations</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fibo-domain-cb" type="checkbox" id="fiboDomainBE" value="BE">
+                        <label class="form-check-label" for="fiboDomainBE">
+                            <i class="bi bi-building text-primary"></i> <strong>Business Entities (BE)</strong>
+                            <small class="text-muted d-block">Legal entities, corporations, government bodies</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fibo-domain-cb" type="checkbox" id="fiboDomainFBC" value="FBC">
+                        <label class="form-check-label" for="fiboDomainFBC">
+                            <i class="bi bi-bank text-success"></i> <strong>Financial Business (FBC)</strong>
+                            <small class="text-muted d-block">Financial products, services, markets</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fibo-domain-cb" type="checkbox" id="fiboDomainLOAN" value="LOAN">
+                        <label class="form-check-label" for="fiboDomainLOAN">
+                            <i class="bi bi-cash-coin text-warning"></i> <strong>Loans (LOAN)</strong>
+                            <small class="text-muted d-block">Loan products, applications, mortgages</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fibo-domain-cb" type="checkbox" id="fiboDomainSEC" value="SEC">
+                        <label class="form-check-label" for="fiboDomainSEC">
+                            <i class="bi bi-graph-up-arrow text-info"></i> <strong>Securities (SEC)</strong>
+                            <small class="text-muted d-block">Equities, bonds, funds, debt instruments</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fibo-domain-cb" type="checkbox" id="fiboDomainDER" value="DER">
+                        <label class="form-check-label" for="fiboDomainDER">
+                            <i class="bi bi-arrow-left-right text-danger"></i> <strong>Derivatives (DER)</strong>
+                            <small class="text-muted d-block">Options, futures, swaps</small>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Import button -->
+            <button type="button" class="btn btn-sm btn-primary" id="importFiboBtn">
+                <i class="bi bi-download"></i> Import
+            </button>
+
+            <!-- Progress indicator -->
+            <div id="fiboImportProgress" class="d-none mt-3">
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <div class="spinner-border spinner-border-sm text-warning" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <small class="text-muted" id="fiboImportStatus">Fetching FIBO modules from spec.edmcouncil.org...</small>
+                </div>
+                <div class="progress ob-progress-thin">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning w-100"
+                         id="fiboImportProgressBar" role="progressbar"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CDISC Tab -->
+        <div class="tab-pane fade" id="pane-cdisc" role="tabpanel" aria-labelledby="tab-cdisc">
+            <h6 class="mb-2">
+                <i class="bi bi-heart-pulse"></i> Import CDISC Standards
+                <span class="badge bg-danger ms-2">Clinical Data</span>
+            </h6>
+            <p class="text-muted small mb-2">
+                <a href="https://www.cdisc.org/standards/foundational/rdf/cdisc-standards-rdf" target="_blank" rel="noopener">CDISC</a>
+                (Clinical Data Interchange Standards Consortium) foundational standards
+                in RDF, maintained by the
+                <a href="https://github.com/phuse-org/rdf.cdisc.org" target="_blank" rel="noopener">PhUSE Semantic Technology Working Group</a>.
+                Covers clinical trial data models including SDTM, CDASH, SEND, and ADaM.
+            </p>
+            <p class="text-muted small mb-3">
+                Select the standard modules you need below. <strong>Schemas</strong>
+                are always included as they provide the core meta-model (ISO 11179 based)
+                used by all other standards.
+                Modules are fetched directly from GitHub and merged automatically.
+            </p>
+
+            <!-- Context checkboxes -->
+            <div class="row g-2 mb-3" id="cdiscDomainCheckboxes">
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="cdiscDomainSCHEMAS" value="SCHEMAS" checked disabled>
+                        <label class="form-check-label" for="cdiscDomainSCHEMAS">
+                            <i class="bi bi-diagram-3 text-secondary"></i> <strong>Schemas (required)</strong>
+                            <small class="text-muted d-block">Meta-Model, CT Schema, CDISC Schema</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input cdisc-domain-cb" type="checkbox" id="cdiscDomainSDTM" value="SDTM">
+                        <label class="form-check-label" for="cdiscDomainSDTM">
+                            <i class="bi bi-table text-primary"></i> <strong>SDTM</strong>
+                            <small class="text-muted d-block">Study Data Tabulation Model v1.2 & v1.3</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input cdisc-domain-cb" type="checkbox" id="cdiscDomainCDASH" value="CDASH">
+                        <label class="form-check-label" for="cdiscDomainCDASH">
+                            <i class="bi bi-clipboard2-data text-success"></i> <strong>CDASH</strong>
+                            <small class="text-muted d-block">Clinical Data Acquisition Standards v1.1</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input cdisc-domain-cb" type="checkbox" id="cdiscDomainSEND" value="SEND">
+                        <label class="form-check-label" for="cdiscDomainSEND">
+                            <i class="bi bi-virus text-info"></i> <strong>SEND</strong>
+                            <small class="text-muted d-block">Nonclinical Data Exchange IG 3.0</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input cdisc-domain-cb" type="checkbox" id="cdiscDomainADaM" value="ADaM">
+                        <label class="form-check-label" for="cdiscDomainADaM">
+                            <i class="bi bi-bar-chart-line text-warning"></i> <strong>ADaM</strong>
+                            <small class="text-muted d-block">Analysis Data Model v2.1 & IG 1.0</small>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Import button -->
+            <button type="button" class="btn btn-sm btn-primary" id="importCdiscBtn">
+                <i class="bi bi-download"></i> Import
+            </button>
+
+            <!-- Progress indicator -->
+            <div id="cdiscImportProgress" class="d-none mt-3">
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <div class="spinner-border spinner-border-sm text-danger" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <small class="text-muted" id="cdiscImportStatus">Fetching CDISC modules from GitHub...</small>
+                </div>
+                <div class="progress ob-progress-thin">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-danger w-100"
+                         id="cdiscImportProgressBar" role="progressbar"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- IOF Tab -->
+        <div class="tab-pane fade" id="pane-iof" role="tabpanel" aria-labelledby="tab-iof">
+            <h6 class="mb-2">
+                <i class="bi bi-gear-wide-connected"></i> Import IOF Ontology
+                <span class="badge bg-primary ms-2">Manufacturing</span>
+            </h6>
+            <p class="text-muted small mb-2">
+                <a href="https://www.industrialontologies.org/" target="_blank" rel="noopener">IOF</a>
+                (Industrial Ontologies Foundry) is a suite of OWL ontologies for digital
+                manufacturing, published by
+                <a href="https://oagi.org/" target="_blank" rel="noopener">OAGi</a>.
+                Built on BFO (Basic Formal Ontology), it covers manufacturing processes,
+                maintenance, supply chain, and more.
+            </p>
+            <p class="text-muted small mb-3">
+                Select the context modules you need below. <strong>Core</strong>
+                is always included as it provides foundational concepts (agents, processes,
+                capabilities, organizations) used by all other contexts.
+                Modules are fetched directly from
+                <a href="https://github.com/iofoundry/ontology" target="_blank" rel="noopener">GitHub</a>
+                and merged automatically.
+            </p>
+
+            <!-- Context checkboxes -->
+            <div class="row g-2 mb-3" id="iofDomainCheckboxes">
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="iofDomainCORE" value="CORE" checked disabled>
+                        <label class="form-check-label" for="iofDomainCORE">
+                            <i class="bi bi-gear-wide-connected text-primary"></i> <strong>Core (required)</strong>
+                            <small class="text-muted d-block">Agents, processes, capabilities, organizations</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input iof-domain-cb" type="checkbox" id="iofDomainMAINTENANCE" value="MAINTENANCE">
+                        <label class="form-check-label" for="iofDomainMAINTENANCE">
+                            <i class="bi bi-wrench-adjustable text-warning"></i> <strong>Maintenance</strong>
+                            <small class="text-muted d-block">Asset maintenance, failure analysis, FMEA</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input iof-domain-cb" type="checkbox" id="iofDomainSUPPLYCHAIN" value="SUPPLYCHAIN">
+                        <label class="form-check-label" for="iofDomainSUPPLYCHAIN">
+                            <i class="bi bi-truck text-success"></i> <strong>Supply Chain</strong>
+                            <small class="text-muted d-block">Procurement, logistics, distribution</small>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Import button -->
+            <button type="button" class="btn btn-sm btn-primary" id="importIofBtn">
+                <i class="bi bi-download"></i> Import
+            </button>
+
+            <!-- Progress indicator -->
+            <div id="iofImportProgress" class="d-none mt-3">
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <div class="spinner-border spinner-border-sm text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <small class="text-muted" id="iofImportStatus">Fetching IOF modules from GitHub...</small>
+                </div>
+                <div class="progress ob-progress-thin">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary w-100"
+                         id="iofImportProgressBar" role="progressbar"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- FHIR Tab -->
+        <div class="tab-pane fade" id="pane-fhir" role="tabpanel" aria-labelledby="tab-fhir">
+            <h6 class="mb-2">
+                <i class="bi bi-hospital"></i> Import HL7 FHIR Ontology
+                <span class="badge bg-danger ms-2">Healthcare</span>
+            </h6>
+            <p class="text-muted small mb-2">
+                <a href="https://www.hl7.org/fhir/" target="_blank" rel="noopener">HL7 FHIR</a>
+                (Fast Healthcare Interoperability Resources) is the leading standard for
+                healthcare data exchange, published by
+                <a href="https://www.hl7.org/" target="_blank" rel="noopener">HL7 International</a>.
+                It defines 150+ resource types covering clinical, diagnostic, medication,
+                workflow, and financial healthcare concepts.
+            </p>
+            <p class="text-muted small mb-3">
+                Select the resource contexts you need below. <strong>Foundation</strong>
+                is always included as it provides the base Resource and DomainResource types.
+                The ontology is fetched directly from hl7.org as a single Turtle file (~3 MB).
+            </p>
+
+            <!-- Version selector -->
+            <div class="mb-3">
+                <label for="fhirVersionSelect" class="form-label small fw-semibold">
+                    <i class="bi bi-tag me-1"></i>FHIR Version
+                </label>
+                <select class="form-select form-select-sm" id="fhirVersionSelect" style="max-width: 220px;">
+                    <option value="R4">R4 (4.0.1)</option>
+                    <option value="R4B">R4B (4.3.0)</option>
+                    <option value="R5" selected>R5 (5.0.0) — latest</option>
+                </select>
+            </div>
+
+            <!-- Context checkboxes -->
+            <div class="row g-2 mb-3" id="fhirDomainCheckboxes">
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="fhirDomainFOUNDATION" value="FOUNDATION" checked disabled>
+                        <label class="form-check-label" for="fhirDomainFOUNDATION">
+                            <i class="bi bi-layers text-secondary"></i> <strong>Foundation (required)</strong>
+                            <small class="text-muted d-block">Resource, DomainResource, Bundle, CapabilityStatement</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fhir-domain-cb" type="checkbox" id="fhirDomainCLINICAL" value="CLINICAL">
+                        <label class="form-check-label" for="fhirDomainCLINICAL">
+                            <i class="bi bi-person-heart text-danger"></i> <strong>Clinical</strong>
+                            <small class="text-muted d-block">Patient, Encounter, Condition, Procedure, AllergyIntolerance, Device</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fhir-domain-cb" type="checkbox" id="fhirDomainDIAGNOSTICS" value="DIAGNOSTICS">
+                        <label class="form-check-label" for="fhirDomainDIAGNOSTICS">
+                            <i class="bi bi-activity text-info"></i> <strong>Diagnostics</strong>
+                            <small class="text-muted d-block">DiagnosticReport, ImagingStudy, Specimen, Observation, MolecularSequence</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fhir-domain-cb" type="checkbox" id="fhirDomainMEDICATIONS" value="MEDICATIONS">
+                        <label class="form-check-label" for="fhirDomainMEDICATIONS">
+                            <i class="bi bi-capsule text-success"></i> <strong>Medications</strong>
+                            <small class="text-muted d-block">Medication, MedicationRequest, MedicationDispense, Substance</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fhir-domain-cb" type="checkbox" id="fhirDomainWORKFLOW" value="WORKFLOW">
+                        <label class="form-check-label" for="fhirDomainWORKFLOW">
+                            <i class="bi bi-diagram-3 text-primary"></i> <strong>Workflow</strong>
+                            <small class="text-muted d-block">Task, Appointment, Schedule, RequestOrchestration, Transport</small>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input fhir-domain-cb" type="checkbox" id="fhirDomainFINANCIAL" value="FINANCIAL">
+                        <label class="form-check-label" for="fhirDomainFINANCIAL">
+                            <i class="bi bi-currency-dollar text-warning"></i> <strong>Financial</strong>
+                            <small class="text-muted d-block">Claim, Coverage, ExplanationOfBenefit, Invoice, Contract</small>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Import button -->
+            <button type="button" class="btn btn-sm btn-primary" id="importFhirBtn">
+                <i class="bi bi-download"></i> Import
+            </button>
+
+            <!-- Progress indicator -->
+            <div id="fhirImportProgress" class="d-none mt-3">
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <div class="spinner-border spinner-border-sm text-danger" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <small class="text-muted" id="fhirImportStatus">Fetching FHIR ontology from hl7.org... This may take 20-40 seconds.</small>
+                </div>
+                <div class="progress ob-progress-thin">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-danger w-100"
+                         id="fhirImportProgressBar" role="progressbar"></div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    </div>
+    </div>
+
+    <!-- Hidden file inputs -->
+    <input type="file" id="importOwlFileInput" accept=".ttl,.owl,.rdf,.xml" class="d-none">
+    <input type="file" id="importRdfsFileInput" accept=".ttl,.rdf,.xml,.rdfs,.n3,.nt" class="d-none">
+
+    <!-- ================================================================
+         Import Status Panel — persistent in-page feedback for all imports
+         ================================================================ -->
+    <div id="importStatusPanel" class="d-none mt-4">
+        <hr class="my-0 mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="mb-0"><i class="bi bi-activity me-2"></i>Import Status</h6>
+            <button type="button" class="btn-close btn-close-sm" id="importStatusDismiss"
+                    title="Dismiss" aria-label="Close"></button>
+        </div>
+
+        <!-- Step timeline -->
+        <div id="importStatusSteps" class="mb-3"></div>
+
+        <!-- Conflict resolution area (append-mode only) -->
+        <div id="importConflictArea" class="d-none">
+            <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
+                <span class="badge bg-success" id="importBadgeNew"></span>
+                <span class="badge bg-secondary" id="importBadgeDup"></span>
+                <span class="badge bg-warning text-dark" id="importBadgeConflict"></span>
+            </div>
+
+            <!-- No-conflict shortcut -->
+            <div id="importNoConflictMsg" class="alert alert-success py-2 small d-none">
+                <i class="bi bi-check-circle me-1"></i>No conflicts detected — all new items are safe to append.
+            </div>
+
+            <!-- Conflict table -->
+            <div id="importConflictTableWrap" class="d-none">
+                <p class="small text-warning mb-2">
+                    <i class="bi bi-exclamation-triangle me-1"></i>
+                    Choose how to resolve each conflict before proceeding.
+                </p>
+                <div class="ob-filter-bar" role="search" aria-label="Filter conflicts">
+                    <div class="ob-filter-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="search" class="form-control form-control-sm"
+                               id="importConflictSearch" placeholder="Filter conflicts"
+                               aria-label="Filter conflicts by type, ID or definition"
+                               data-ob-filter="#importConflictList" data-ob-count="#importConflictCount"
+                               data-ob-noun="conflict">
+                    </div>
+                    <span class="ob-runs-count" id="importConflictCount" aria-live="polite"></span>
+                </div>
+                <div class="table-responsive" id="importConflictList" style="max-height:360px;overflow-y:auto;">
+                    <table class="table table-hover align-middle ob-runs-table ob-runs-table--sticky ob-runs-table--wrap"
+                           id="importConflictTable" data-ob-sortable>
+                        <thead>
+                            <tr>
+                                <th>Type</th>
+                                <th>ID</th>
+                                <th>Conflict / existing definition</th>
+                                <th data-no-sort>Resolution</th>
+                            </tr>
+                        </thead>
+                        <tbody id="importConflictTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Confirm / Cancel -->
+            <div class="d-flex gap-2 mt-3">
+                <button type="button" class="btn btn-success btn-sm" id="importMergeConfirmBtn">
+                    <i class="bi bi-plus-circle me-1"></i>Confirm &amp; Append
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="importMergeCancelBtn">
+                    Cancel
+                </button>
+            </div>
+        </div>
+
+        <!-- Final result banner -->
+        <div id="importFinalResult" class="d-none"></div>
+    </div>
+</div>

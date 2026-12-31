@@ -1,0 +1,928 @@
+/* =====================================================
+   Graph Chat — embedded chat panel inside the Knowledge Graph page.
+
+   Self-contained stylesheet. Do NOT rely on ontology-assistant.css:
+   that file is only loaded on the ontology page. Everything needed
+   for the Graph Chat layout, bubbles, avatars, input bar, thinking
+   indicator and markdown is defined here.
+   ===================================================== */
+
+
+/* ---------------------------------------------------
+   Root panel
+--------------------------------------------------- */
+
+/* Ensure the chat section fills the sidebar content area so the inner
+   flex layout has a bounded height — otherwise the messages area can't
+   scroll and the whole panel grows to fit its content. */
+#chat-section.sidebar-section.active {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+#chat-section .section-header {
+    flex: 0 0 auto;
+}
+
+/* Top-right actions in the chat section header (e.g. Clear chat) */
+.graph-chat-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    /* Must be able to shrink, otherwise its `flex-wrap` never kicks in and
+       the Discuss button overflows narrow (mobile) viewports. */
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding-top: 0.1rem;
+}
+/* Header action buttons are plain `.btn-sm.btn-outline-danger` — the global
+   button contract owns their palette, radius, hover and focus ring. Only the
+   icon size is chat-specific. */
+.graph-chat-header-actions .btn-outline-danger i.bi {
+    font-size: 0.85rem;
+}
+
+/* Layout only on `.graph-chat-container`. Borderless chrome for the chat
+   panel (same as Graph → Query) is scoped under `#chat-section` so the
+   shared `.card` defaults stay untouched for other pages. */
+.graph-chat-container {
+    --gc-user-start: var(--db-primary);
+    --gc-user-end:   var(--db-primary-dark);
+    --gc-bot-bg:     #ffffff;
+    --gc-bot-border: #e9ecef;
+    --gc-shadow-sm:  0 1px 2px rgba(15, 23, 42, 0.06);
+    --gc-shadow-md:  0 4px 14px rgba(15, 23, 42, 0.08);
+
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;                /* crucial: allow inner overflow:auto */
+    overflow: hidden;
+    position: relative;
+}
+
+#chat-section .graph-chat-container {
+    border: none;
+    background: transparent;
+    box-shadow: none;
+}
+
+
+/* ---------------------------------------------------
+   Messages area (flex column, messages stack top→bottom)
+--------------------------------------------------- */
+
+.graph-chat-messages {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1.25rem 1.25rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    background: transparent;
+    scroll-behavior: smooth;
+}
+
+.graph-chat-messages::-webkit-scrollbar       { width: 8px; }
+.graph-chat-messages::-webkit-scrollbar-track { background: transparent; }
+.graph-chat-messages::-webkit-scrollbar-thumb {
+    background: rgba(15, 23, 42, 0.12);
+    border-radius: 8px;
+}
+.graph-chat-messages::-webkit-scrollbar-thumb:hover {
+    background: rgba(15, 23, 42, 0.22);
+}
+
+
+/* ---------------------------------------------------
+   Welcome screen (shown before first message)
+--------------------------------------------------- */
+
+.graph-chat-messages .assistant-welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 2rem 1rem 1.5rem;
+    color: #475569;
+    flex: 0 0 auto;
+}
+
+.graph-chat-messages .assistant-welcome-icon {
+    width: 64px;
+    height: 64px;
+    margin-bottom: 0.85rem;
+    border-radius: var(--db-radius-control);
+    background: #ffffff;
+    box-shadow: var(--gc-shadow-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.25s ease;
+}
+.graph-chat-messages .assistant-welcome-icon:hover {
+    transform: translateY(-2px) rotate(-3deg);
+}
+.graph-chat-messages .assistant-welcome-icon img {
+    width: 36px;
+    height: 36px;
+}
+
+.graph-chat-messages .assistant-welcome p {
+    max-width: 520px;
+    margin: 0 auto 1rem;
+    font-size: 0.95rem;
+    line-height: 1.55;
+}
+
+.graph-chat-messages .assistant-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: center;
+}
+.graph-chat-messages .assistant-suggestion {
+    font-size: 0.78rem;
+    border-radius: 999px;
+    padding: 0.35rem 0.9rem;
+    background: #ffffff;
+    color: #334155;
+    border: 1px solid #e2e8f0;
+    box-shadow: var(--gc-shadow-sm);
+    transition: all 0.18s ease;
+    cursor: pointer;
+}
+.graph-chat-messages .assistant-suggestion:hover {
+    color: var(--db-primary);
+    border-color: var(--db-primary);
+    transform: translateY(-1px);
+    box-shadow: 0 3px 10px rgba(var(--db-primary-rgb), 0.15);
+    background: var(--db-primary-light);
+}
+
+
+/* ---------------------------------------------------
+   Message rows (avatar + bubble, side by side)
+--------------------------------------------------- */
+
+.graph-chat-messages .assistant-msg {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 0.55rem;
+    max-width: 82%;
+    animation: gcFadeIn 0.2s ease-out;
+}
+
+@keyframes gcFadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* User messages: align to the right, avatar on the right */
+.graph-chat-messages .assistant-msg.user-msg {
+    align-self: flex-end;
+    flex-direction: row-reverse;
+}
+
+/* Bot messages: align to the left, avatar on the left */
+.graph-chat-messages .assistant-msg.bot-msg {
+    align-self: flex-start;
+}
+
+
+/* ---------------------------------------------------
+   Avatars
+--------------------------------------------------- */
+
+.graph-chat-messages .assistant-msg-avatar {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    flex-shrink: 0;
+    overflow: hidden;
+    box-shadow: var(--gc-shadow-sm);
+}
+.graph-chat-messages .assistant-msg-avatar svg,
+.graph-chat-messages .assistant-msg-avatar img {
+    width: 18px;
+    height: 18px;
+}
+
+.graph-chat-messages .user-msg .assistant-msg-avatar {
+    background: linear-gradient(135deg, var(--gc-user-start), var(--gc-user-end));
+    color: #fff;
+}
+.graph-chat-messages .bot-msg .assistant-msg-avatar {
+    background: #1e293b;
+    padding: 4px;
+}
+
+
+/* ---------------------------------------------------
+   Message bubbles
+--------------------------------------------------- */
+
+.graph-chat-messages .assistant-msg-body {
+    padding: 0.65rem 0.95rem;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    border-radius: var(--db-radius-control);
+    box-shadow: var(--gc-shadow-sm);
+    word-break: break-word;
+    /* prevent the bubble from stretching to fill the row */
+    display: inline-block;
+    max-width: 100%;
+}
+
+.graph-chat-messages .user-msg .assistant-msg-body {
+    background: linear-gradient(135deg, var(--gc-user-start), var(--gc-user-end));
+    color: #ffffff;
+    border: none;
+    border-bottom-right-radius: 2px;
+    box-shadow: 0 4px 14px rgba(var(--db-primary-rgb), 0.22);
+}
+.graph-chat-messages .user-msg .assistant-msg-body a {
+    color: #fff;
+    text-decoration: underline;
+}
+
+.graph-chat-messages .bot-msg .assistant-msg-body {
+    background: var(--gc-bot-bg);
+    color: #0f172a;
+    border: 1px solid var(--gc-bot-border);
+    border-bottom-left-radius: 2px;
+}
+
+.graph-chat-messages .assistant-msg.error-msg .assistant-msg-body {
+    background: #fff5f5;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+}
+
+
+/* ---------------------------------------------------
+   Thinking indicator (shown while waiting for reply)
+--------------------------------------------------- */
+
+.graph-chat-messages .assistant-thinking {
+    align-self: flex-start;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.55rem 0.9rem;
+    background: #ffffff;
+    border: 1px solid var(--gc-bot-border);
+    border-radius: var(--db-radius-control);
+    border-bottom-left-radius: 2px;
+    box-shadow: var(--gc-shadow-sm);
+    color: var(--db-text-secondary);
+    font-size: 0.85rem;
+}
+
+.graph-chat-messages .assistant-thinking-dots {
+    display: inline-flex;
+    gap: 4px;
+}
+.graph-chat-messages .assistant-thinking-dots span {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #94a3b8;
+    animation: gcBounce 1.4s ease-in-out infinite;
+}
+.graph-chat-messages .assistant-thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+.graph-chat-messages .assistant-thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes gcBounce {
+    0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
+    40%           { opacity: 1;   transform: scale(1); }
+}
+
+
+/* ---------------------------------------------------
+   Input area (pill-shaped, send button vertically centered)
+--------------------------------------------------- */
+
+.graph-chat-input-area {
+    padding: 0.75rem 1rem 0.85rem;
+    border-top: 1px solid rgba(15, 23, 42, 0.08);
+    background: rgba(255, 255, 255, 0.75);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    flex-shrink: 0;
+}
+
+.graph-chat-input-area .assistant-input-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0.35rem 0.3rem 0.95rem;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    box-shadow: var(--gc-shadow-sm);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.graph-chat-input-area .assistant-input-wrapper:focus-within {
+    border-color: var(--db-primary);
+    box-shadow: var(--db-focus-ring);
+}
+
+.graph-chat-input-area .assistant-input-wrapper textarea {
+    flex: 1 1 auto;
+    min-height: 24px;
+    max-height: 140px;
+    padding: 0.4rem 0;
+    border: none !important;
+    background: transparent;
+    resize: none;
+    font-size: 0.92rem;
+    line-height: 1.45;
+    outline: none;
+    box-shadow: none !important;
+    color: #0f172a;
+}
+.graph-chat-input-area .assistant-input-wrapper textarea::placeholder {
+    color: #94a3b8;
+}
+.graph-chat-input-area .assistant-input-wrapper textarea:focus {
+    box-shadow: none !important;
+    border: none !important;
+}
+
+/* Send button: circular gradient, vertically centered.
+   #craSendBtn is the Complex rule assistant's button (ontology page), which
+   reuses this exact styling. */
+.graph-chat-input-area #chatSendBtn,
+.graph-chat-input-area #craSendBtn {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #fff;
+    background: linear-gradient(135deg, var(--gc-user-start), var(--gc-user-end));
+    box-shadow: 0 3px 10px rgba(var(--db-primary-rgb), 0.30);
+    transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    font-size: 0.95rem;
+    align-self: center;
+}
+.graph-chat-input-area #chatSendBtn:hover:not(:disabled),
+.graph-chat-input-area #craSendBtn:hover:not(:disabled) {
+    transform: translateY(-1px) scale(1.04);
+    box-shadow: 0 6px 16px rgba(var(--db-primary-rgb), 0.40);
+    color: #fff;
+}
+.graph-chat-input-area #chatSendBtn:active:not(:disabled),
+.graph-chat-input-area #craSendBtn:active:not(:disabled) {
+    transform: scale(0.96);
+}
+.graph-chat-input-area #chatSendBtn:disabled,
+.graph-chat-input-area #craSendBtn:disabled {
+    background: #cbd5e1;
+    box-shadow: none;
+    opacity: 0.85;
+    cursor: not-allowed;
+    color: #fff;
+}
+
+/* Hint row below input */
+.graph-chat-input-area .assistant-input-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+    padding: 0 0.35rem;
+    font-size: 0.72rem;
+    color: var(--db-text-secondary);
+    flex-wrap: wrap;
+}
+.graph-chat-input-area .assistant-input-hint kbd {
+    font-size: 0.68rem;
+    padding: 0.08rem 0.35rem;
+    border-radius: 4px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    color: #475569;
+    box-shadow: none;
+    font-family: inherit;
+}
+
+.graph-chat-input-area .graph-chat-hint-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+/* Small "Keep last N turns" selector */
+.graph-chat-input-area .graph-chat-limit {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.72rem;
+    color: var(--db-text-secondary);
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    padding: 0.1rem 0.55rem;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.graph-chat-input-area .graph-chat-limit:hover {
+    border-color: var(--db-primary);
+    color: #0f172a;
+}
+.graph-chat-input-area .graph-chat-limit i.bi {
+    font-size: 0.7rem;
+    color: #94a3b8;
+}
+.graph-chat-input-area .graph-chat-limit label {
+    margin: 0;
+    font-size: 0.72rem;
+    color: inherit;
+    cursor: default;
+}
+.graph-chat-input-area .graph-chat-limit select {
+    width: auto;
+    min-width: 52px;
+    padding: 0 1.25rem 0 0.35rem;
+    margin: 0;
+    font-size: 0.72rem;
+    line-height: 1.4;
+    height: 1.4rem;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: #0f172a;
+    box-shadow: none;
+    cursor: pointer;
+}
+.graph-chat-input-area .graph-chat-limit select:focus {
+    outline: none;
+    border-color: var(--db-primary);
+    box-shadow: 0 0 0 2px rgba(var(--db-primary-rgb), 0.15);
+}
+
+.graph-chat-input-area .assistant-clear-btn {
+    color: var(--db-text-secondary);
+    text-decoration: none;
+    font-size: 0.72rem;
+    padding: 0;
+    white-space: nowrap;
+}
+.graph-chat-input-area .assistant-clear-btn:hover {
+    color: var(--db-primary);
+    text-decoration: underline;
+}
+
+
+/* ---------------------------------------------------
+   Streaming step indicator (live tool-call progress)
+--------------------------------------------------- */
+
+.graph-chat-stream-steps {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.8rem;
+    color: var(--db-text-secondary);
+    padding: 0.1rem 0;
+}
+
+.graph-chat-stream-status {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 240px;
+    color: var(--db-text-secondary);
+    font-style: italic;
+}
+
+
+/* ---------------------------------------------------
+   Tool call trace (collapsible under bot bubble)
+--------------------------------------------------- */
+
+.graph-chat-tools {
+    margin-top: 0.55rem;
+    padding-top: 0.4rem;
+    border-top: 1px dashed #e2e8f0;
+    font-size: 0.72rem;
+    color: var(--db-text-secondary);
+}
+
+.graph-chat-tools-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    background: #ffffff;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.graph-chat-tools-title:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+}
+.graph-chat-tools.open .graph-chat-tools-title {
+    background: #FEE2E2;
+    color: #991B1B;
+}
+
+.graph-chat-tools-list {
+    list-style: none;
+    margin: 0.4rem 0 0;
+    padding: 0;
+    display: none;
+}
+.graph-chat-tools.open .graph-chat-tools-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+.graph-chat-tools-list li {
+    margin: 0;
+    padding: 0.12rem 0.5rem;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+.graph-chat-tools-list code {
+    font-size: 0.7rem;
+    padding: 0;
+    background: transparent;
+    color: #0f172a;
+    font-weight: 500;
+}
+
+/* ---------------------------------------------------
+   Thinking process (full, collapsible agent trace)
+--------------------------------------------------- */
+
+.graph-chat-thinking {
+    margin-bottom: 0.6rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px dashed #e2e8f0;
+    font-size: 0.76rem;
+    color: var(--db-text-secondary);
+}
+
+.graph-chat-thinking-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+}
+.graph-chat-thinking-title::-webkit-details-marker { display: none; }
+.graph-chat-thinking-title:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+}
+.graph-chat-thinking[open] > .graph-chat-thinking-title {
+    background: #EEF2FF;
+    color: #3730A3;
+}
+
+.graph-chat-thinking-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+}
+
+.graph-chat-step {
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #ffffff;
+    overflow: hidden;
+}
+
+.graph-chat-step-title {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.55rem;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    background: #F8FAFC;
+}
+.graph-chat-step-title::-webkit-details-marker { display: none; }
+.graph-chat-step-title:hover { background: #e2e8f0; }
+
+.graph-chat-step-title code {
+    font-size: 0.72rem;
+    padding: 0;
+    background: transparent;
+    color: #0f172a;
+    font-weight: 600;
+}
+
+.graph-chat-step-meta {
+    margin-left: auto;
+    color: var(--db-text-secondary);
+    font-style: italic;
+    white-space: nowrap;
+}
+
+.graph-chat-step-section {
+    padding: 0.35rem 0.55rem 0.45rem;
+    border-top: 1px solid #e2e8f0;
+}
+
+.graph-chat-step-label {
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--db-text-secondary);
+    margin-bottom: 0.2rem;
+}
+
+.graph-chat-step-pre {
+    margin: 0;
+    padding: 0.4rem 0.5rem;
+    max-height: 320px;
+    overflow: auto;
+    font-size: 0.7rem;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 4px;
+}
+
+
+/* ---------------------------------------------------
+   Pending action card (Confirm / Cancel before invoking a UC Action)
+--------------------------------------------------- */
+
+.graph-chat-pending-action {
+    margin-top: 0.65rem;
+    padding: 0.65rem 0.8rem;
+    background: var(--db-light-gray, #F7F7F7);
+    border: 1px solid var(--db-border, #E0E0E0);
+    border-radius: var(--bs-border-radius, 0.375rem);
+    font-size: 0.82rem;
+    color: var(--db-text, #1E1E1E);
+}
+
+.graph-chat-pending-action-header {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 600;
+    color: var(--db-text-secondary, #6B6C6D);
+    margin-bottom: 0.35rem;
+}
+
+.graph-chat-pending-action-name code {
+    font-size: 0.8rem;
+    padding: 0.1em 0.35em;
+    border-radius: var(--bs-border-radius-sm, 0.25rem);
+    background: rgba(var(--db-primary-rgb), 0.08);
+}
+
+.graph-chat-pending-action-desc {
+    margin-top: 0.25rem;
+    color: var(--db-text-muted, #666666);
+}
+
+.graph-chat-pending-action-actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.55rem;
+}
+.graph-chat-pending-action-actions button {
+    font-size: 0.78rem;
+    padding: 0.3rem 0.85rem;
+    border-radius: var(--db-radius-control);
+    border: 1px solid var(--db-border, #E0E0E0);
+    cursor: pointer;
+    transition: var(--db-transition-fast, all 0.15s ease);
+}
+.graph-chat-pending-action-actions button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.graph-chat-pending-action-confirm {
+    background: var(--bs-body-bg, #ffffff);
+    color: var(--db-text, #1E1E1E);
+}
+.graph-chat-pending-action-confirm:hover:not(:disabled) {
+    background: var(--db-border-light, #dee2e6);
+    border-color: var(--db-border, #E0E0E0);
+}
+.graph-chat-pending-action-cancel {
+    background: transparent;
+    color: var(--db-text-muted, #666666);
+}
+.graph-chat-pending-action-cancel:hover:not(:disabled) {
+    background: var(--db-light-gray, #F7F7F7);
+    color: var(--db-text, #1E1E1E);
+}
+
+.graph-chat-pending-action-status {
+    margin-top: 0.4rem;
+    font-size: 0.76rem;
+    font-style: italic;
+    color: var(--db-text-muted, #666666);
+}
+.graph-chat-pending-action-status:empty { display: none; }
+.graph-chat-pending-action-status.is-success { color: var(--db-success-text, #155724); }
+.graph-chat-pending-action-status.is-error { color: var(--db-danger-text, #721C24); }
+
+.graph-chat-pending-action.is-resolved {
+    opacity: 0.9;
+}
+
+
+/* ---------------------------------------------------
+   Entity links: jump to the knowledge-graph viewer
+--------------------------------------------------- */
+
+.graph-chat-messages .graph-chat-entity-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.18rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: rgba(var(--db-primary-rgb), 0.09);
+    color: var(--db-primary);
+    font-weight: 500;
+    text-decoration: none;
+    border: 1px solid rgba(var(--db-primary-rgb), 0.22);
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    white-space: nowrap;
+    font-size: 0.86rem;
+    line-height: 1.3;
+}
+.graph-chat-messages .graph-chat-entity-link:hover {
+    background: var(--db-primary);
+    color: #fff;
+    text-decoration: none;
+    box-shadow: 0 2px 8px rgba(var(--db-primary-rgb), 0.28);
+}
+.graph-chat-messages .graph-chat-entity-link i.bi {
+    font-size: 0.72rem;
+    opacity: 0.75;
+}
+.graph-chat-messages .graph-chat-entity-link:hover i.bi {
+    opacity: 1;
+}
+
+/* Keep entity links readable when they happen to land inside a user
+   bubble (unlikely but defensive) */
+.graph-chat-messages .user-msg .graph-chat-entity-link {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.35);
+}
+.graph-chat-messages .user-msg .graph-chat-entity-link:hover {
+    background: #fff;
+    color: var(--db-primary);
+}
+
+/* Entity links inside tables: don't add rounded pill in cramped cells */
+.graph-chat-messages .bot-msg .assistant-msg-body table .graph-chat-entity-link {
+    padding: 0 0.2rem;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    color: var(--db-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    box-shadow: none;
+}
+.graph-chat-messages .bot-msg .assistant-msg-body table .graph-chat-entity-link:hover {
+    color: var(--db-primary);
+    background: transparent;
+    box-shadow: none;
+}
+
+
+/* ---------------------------------------------------
+   Markdown content inside bot bubbles
+--------------------------------------------------- */
+
+.graph-chat-messages .bot-msg .assistant-msg-body p             { margin: 0 0 0.45em; }
+.graph-chat-messages .bot-msg .assistant-msg-body p:last-child  { margin-bottom: 0; }
+
+.graph-chat-messages .bot-msg .assistant-msg-body ul,
+.graph-chat-messages .bot-msg .assistant-msg-body ol {
+    margin: 0.35em 0;
+    padding-left: 1.4em;
+}
+.graph-chat-messages .bot-msg .assistant-msg-body li {
+    margin-bottom: 0.15em;
+}
+.graph-chat-messages .bot-msg .assistant-msg-body strong { font-weight: 600; }
+
+.graph-chat-messages .bot-msg .assistant-msg-body code {
+    font-size: 0.82rem;
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.06);
+    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+.graph-chat-messages .bot-msg .assistant-msg-body pre {
+    margin: 0.5em 0;
+    padding: 0.6em 0.75em;
+    border-radius: var(--db-radius-control);
+    background: #0f172a;
+    color: #e2e8f0;
+    overflow-x: auto;
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+.graph-chat-messages .bot-msg .assistant-msg-body pre code {
+    background: none;
+    padding: 0;
+    color: inherit;
+}
+
+.graph-chat-messages .bot-msg .assistant-msg-body table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0.5em 0;
+    font-size: 0.82rem;
+}
+.graph-chat-messages .bot-msg .assistant-msg-body th,
+.graph-chat-messages .bot-msg .assistant-msg-body td {
+    padding: 0.35em 0.55em;
+    border: 1px solid #e2e8f0;
+    text-align: left;
+}
+.graph-chat-messages .bot-msg .assistant-msg-body th {
+    background: #ffffff;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.graph-chat-messages .bot-msg .assistant-msg-body blockquote {
+    margin: 0.5em 0;
+    padding: 0.35em 0.7em;
+    border-left: 3px solid #e2e8f0;
+    color: var(--db-text-secondary);
+}
+
+.graph-chat-messages .bot-msg .assistant-msg-body h1,
+.graph-chat-messages .bot-msg .assistant-msg-body h2,
+.graph-chat-messages .bot-msg .assistant-msg-body h3,
+.graph-chat-messages .bot-msg .assistant-msg-body h4 {
+    margin: 0.6em 0 0.25em;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.graph-chat-messages .bot-msg .assistant-msg-body hr {
+    margin: 0.6em 0;
+    border: none;
+    border-top: 1px solid #e2e8f0;
+}
+
+
+/* ---------------------------------------------------
+   Responsive tweaks
+--------------------------------------------------- */
+
+@media (max-width: 768px) {
+    #chat-section.sidebar-section.active {
+        height: auto;
+        overflow: visible;
+    }
+
+    .graph-chat-messages { padding: 0.9rem; }
+    .graph-chat-messages .assistant-msg { max-width: 92%; }
+}

@@ -1,0 +1,149 @@
+/**
+ * OntoBricks - Mapping Diagnostics CSS
+ */
+
+/* KPI tiles now use shared .ob-kpi-tile from components.css */
+
+/* ── Accordion overrides ────────────────── */
+.diag-accordion-item {
+    border: 1px solid #dee2e6;
+    border-radius: 0.5rem !important;
+    margin-bottom: 0.75rem;
+    overflow: hidden;
+}
+.diag-accordion-btn {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #495057;
+    padding: 0.65rem 1rem;
+}
+.diag-accordion-btn:not(.collapsed) {
+    background: #ffffff;
+    color: #212529;
+    box-shadow: none;
+}
+.diag-accordion-btn:focus {
+    box-shadow: none;
+}
+
+/* Collapsible item rows */
+.diag-item {
+    border: 1px solid #e9ecef;
+    border-radius: 0.375rem;
+    margin-bottom: 0.5rem;
+    overflow: hidden;
+    transition: border-color 0.15s;
+}
+
+.diag-item-ok     { border-left: 3px solid #198754; }
+.diag-item-warning { border-left: 3px solid #ffc107; }
+.diag-item-error   { border-left: 3px solid #dc3545; }
+
+.diag-item-header {
+    display: flex;
+    align-items: center;
+    padding: 0.6rem 0.85rem;
+    cursor: pointer;
+    user-select: none;
+    background: #fff;
+    transition: background 0.1s;
+}
+
+.diag-item-header:hover {
+    background: #ffffff;
+}
+
+.diag-item-status {
+    margin-right: 0.6rem;
+    font-size: 1rem;
+}
+
+.diag-item-label {
+    font-weight: 600;
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+
+.diag-item-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+
+/* Row-count badge in the item header */
+.diag-count-badge {
+    flex-shrink: 0;
+    margin: 0 0.6rem;
+    padding: 0.1rem 0.5rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #0d6efd;
+    background: #e7f1ff;
+    border-radius: 0.75rem;
+}
+
+.diag-count-badge.diag-count-empty {
+    color: #856404;
+    background: #fff3cd;
+}
+
+.diag-count-badge i {
+    font-size: 0.7rem;
+    margin-right: 0.15rem;
+}
+
+.diag-chevron {
+    font-size: 0.75rem;
+    transition: transform 0.2s;
+    color: #adb5bd;
+    flex-shrink: 0;
+}
+
+.diag-item-header[aria-expanded="true"] .diag-chevron {
+    transform: rotate(180deg);
+}
+
+/* Body (expanded content) */
+.diag-item-body {
+    padding: 0.75rem 1rem;
+    background: #ffffff;
+    border-top: 1px solid #e9ecef;
+}
+
+.diag-detail-row {
+    margin-bottom: 0.35rem;
+    font-size: 0.85rem;
+    word-break: break-all;
+}
+
+.diag-detail-row code {
+    font-size: 0.8rem;
+    background: #ffffff;
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.25rem;
+}
+
+/* Check rows table */
+.diag-checks-table {
+    width: 100%;
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+    border-collapse: collapse;
+}
+
+.diag-check-row td {
+    padding: 0.3rem 0.5rem;
+    vertical-align: top;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.diag-check-icon { width: 1.5rem; text-align: center; }
+.diag-check-name { width: 10rem; font-weight: 500; color: #495057; }
+.diag-check-detail { color: #6c757d; }
+
+.diag-check-ok .diag-check-detail { color: #198754; }
+.diag-check-warning .diag-check-detail { color: #856404; }
+.diag-check-error .diag-check-detail { color: #dc3545; font-weight: 500; }

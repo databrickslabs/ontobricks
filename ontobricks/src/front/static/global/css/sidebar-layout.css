@@ -1,0 +1,455 @@
+/* ==========================================================================
+   Sidebar Layout - Reusable Component
+   Use this for pages with a left sidebar navigation and main content area
+   ========================================================================== */
+
+/* Full Width Layout - Override base content-wrapper restrictions 
+   Applies automatically when .sidebar-layout is used */
+.content-wrapper:has(.sidebar-layout) {
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+}
+
+.container-fluid:has(.sidebar-layout),
+.sidebar-layout .container-fluid {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+}
+
+/* Fallback for body class approach */
+body.full-width-layout .content-wrapper {
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+}
+
+body.full-width-layout .container-fluid {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+}
+
+body.full-width-layout {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+/* ==========================================================================
+   Sidebar Layout Container
+   ========================================================================== */
+.sidebar-layout {
+    display: flex;
+    height: calc(100vh - var(--ob-chrome-height, 60px));
+    max-height: calc(100vh - var(--ob-chrome-height, 60px));
+    gap: 0.25rem;
+    width: 100%;
+    max-width: 100vw;
+    margin: 0;
+    padding: 0.15rem 0.25rem 0.25rem;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+/* ==========================================================================
+   Sidebar Navigation
+   ========================================================================== */
+/* Sidebar column width shared with the chrome bar (#settingsDomainReturnNav
+   aligns to the content panel). Pages without a sidebar never read it. */
+html:has(.sidebar-layout) {
+    --ob-sidebar-width: 200px;
+}
+
+.sidebar-nav {
+    width: 200px;
+    min-width: 200px;
+    background: transparent;
+    /* Transparent rail with no outer border, matching the L2 second navbar (#obSubnav).
+       The shell owns the 0.25rem outer gutter (padding + gap), so the nav aligns
+       within it with no margin of its own and simply fills the shell height. */
+    margin: 0;
+    height: 100%;
+    border: none;
+    border-radius: 0;
+    padding: 0.25rem 0;
+    flex-shrink: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    transition: width 0.25s ease, min-width 0.25s ease;
+    display: flex;
+    flex-direction: column;
+}
+
+.sidebar-nav .sidebar-title {
+    padding: 0.2rem 0.75rem 0.2rem;
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--db-text-muted);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    transition: opacity 0.2s ease;
+}
+
+.sidebar-nav .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.5rem;
+    margin: 0 0.25rem;
+    color: var(--db-text-secondary);
+    border-radius: var(--db-radius-control);
+    border-left: 3px solid transparent;
+    position: relative;
+    transition: all 0.2s ease;
+    font-size: 0.82rem;
+    text-decoration: none;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.sidebar-nav .nav-link:hover {
+    background: var(--db-hover-indigo);
+    color: var(--db-text);
+}
+
+.sidebar-nav .nav-link.active {
+    background: var(--db-primary-light);
+    color: var(--db-primary-selected-text);
+    font-weight: 650;
+}
+
+.sidebar-nav .nav-link.active::before {
+    content: "";
+    position: absolute;
+    left: -0.35rem;
+    top: 5px;
+    bottom: 5px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--db-gradient-rail);
+}
+
+.sidebar-nav .nav-link.active i {
+    color: var(--db-primary-selected-text);
+}
+
+/* Disabled sidebar items (requires domain saved to UC) */
+.sidebar-nav .nav-link.sidebar-disabled {
+    opacity: 0.4;
+    pointer-events: none;
+    cursor: not-allowed;
+    color: var(--db-text-muted);
+}
+
+/* Sync gating: empty triple store — match prior inline pointer-events/opacity */
+.sidebar-nav .nav-link.sync-requires-ready {
+    pointer-events: none;
+    opacity: 0.45;
+}
+
+.sidebar-nav .nav-link.sidebar-disabled:hover {
+    background: none;
+    color: var(--db-text-muted);
+    border-left-color: transparent;
+    font-weight: 500;
+}
+
+/* A published version reads from its serve backend only: the sections that
+   compute on the prepared graph (Data Quality, Business rules) are disabled. */
+body.version-published .sidebar-nav .nav-link.disabled-when-published {
+    opacity: 0.4;
+    pointer-events: none;
+    cursor: not-allowed;
+    color: var(--db-text-muted);
+}
+
+.sidebar-nav .nav-link i {
+    font-size: 0.95rem;
+    width: 20px;
+    min-width: 20px;
+    text-align: center;
+}
+
+/* ==========================================================================
+   Sidebar Collapsed State
+   The collapse control lives in L2 (``#obSidebarToggle``), left of the
+   Context name — not inside the rail. ``html.ob-sidebar-collapsed`` is set
+   by sidebar-collapse-init.js before first paint so the rail never flashes
+   expanded→collapsed. ``.collapsed`` on the nav is kept in sync by
+   SidebarNav for the same visual rules. Until ``ob-sidebar-ready``, suppress
+   width transitions so preference restore cannot animate.
+   ========================================================================== */
+html:not(.ob-sidebar-ready) .sidebar-nav {
+    transition: none;
+}
+
+html.ob-sidebar-collapsed .sidebar-nav,
+.sidebar-nav.collapsed {
+    width: 40px;
+    min-width: 40px;
+}
+
+html.ob-sidebar-collapsed:has(.sidebar-layout) {
+    --ob-sidebar-width: 40px;
+}
+
+html.ob-sidebar-collapsed .sidebar-nav .sidebar-title,
+.sidebar-nav.collapsed .sidebar-title {
+    opacity: 0;
+    height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin: 0;
+    overflow: hidden;
+}
+
+html.ob-sidebar-collapsed .sidebar-nav .nav-link,
+.sidebar-nav.collapsed .nav-link {
+    justify-content: center;
+    padding: 0.45rem 0;
+    gap: 0;
+}
+
+html.ob-sidebar-collapsed .sidebar-nav .nav-link .nav-label,
+.sidebar-nav.collapsed .nav-link .nav-label {
+    display: none;
+}
+
+html.ob-sidebar-collapsed .sidebar-nav .nav-link .badge,
+.sidebar-nav.collapsed .nav-link .badge {
+    display: none;
+}
+
+/* ==========================================================================
+   Sidebar Content Area
+   ========================================================================== */
+.sidebar-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    /* The shell owns the vertical gutter. Keeping only the horizontal inset
+       aligns each page heading with the top edge of the sidebar card. */
+    padding: 0 0.25rem;
+    overflow-y: auto;
+    overflow-x: hidden;
+    transition: width 0.25s ease;
+}
+
+/* ==========================================================================
+   Section Visibility (for tabbed content within sidebar layout)
+   ========================================================================== */
+.sidebar-section {
+    display: none;
+    width: 100%;
+    height: 100%;
+    position: relative;
+}
+
+/* Databricks-style page panel: title, subtitle and body share one white,
+   bordered surface beside the sidebar. Sections that override padding by ID
+   must reuse --ob-page-padding so every page keeps the same inset. */
+.sidebar-layout {
+    --ob-page-padding: 0.75rem 1rem;
+    --ob-page-panel-radius: 0.5rem;
+}
+
+.sidebar-section.active {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    background: var(--db-surface-warm);
+    border: 1px solid var(--db-border);
+    /* Databricks page panel: only the top-left corner is rounded. */
+    border-radius: var(--ob-page-panel-radius) 0 0 0;
+    padding: var(--ob-page-padding);
+    box-sizing: border-box;
+}
+
+.sidebar-section .card {
+    width: 100%;
+}
+
+/* ==========================================================================
+   Graph Viewer Sections - No scroll, full height
+   ========================================================================== */
+.sidebar-content:has(#sigmagraph-section.active),
+.sidebar-content:has(#graphql-section.active),
+.sidebar-content:has(#dataquality-section.active) {
+    overflow: hidden;
+    padding: 0 0.25rem;
+}
+
+#sigmagraph-section.active,
+#graphql-section.active {
+    overflow: hidden;
+}
+
+/* Logs section fills the viewport so only the console panel scrolls */
+.sidebar-content:has(#logs-section.active) {
+    overflow: hidden;
+    padding: 0;
+}
+
+#logs-section.active {
+    overflow: hidden;
+    padding: var(--ob-page-padding);
+    box-sizing: border-box;
+}
+
+/* Sections that use .content-section wrappers: stretch to fill the parent */
+.sidebar-section > .content-section {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/* Tab content and cards inside content-section fill remaining height and scroll */
+.sidebar-section > .content-section > .ob-tab-content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.sidebar-section > .content-section > .card,
+.sidebar-section > .content-section > form.card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+}
+
+.sidebar-section > .content-section > .card > .card-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* ==========================================================================
+   Query Page Sections - Full height flex layout
+   ========================================================================== */
+.sidebar-content:has(#editor-section.active),
+.sidebar-content:has(#results-section.active),
+.sidebar-content:has(#sql-section.active) {
+    overflow: hidden;
+    padding: 0 0.25rem;
+    display: flex;
+    flex-direction: column;
+}
+
+#editor-section.active,
+#results-section.active,
+#sql-section.active {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+}
+
+/* One shared title/subtitle-to-content rhythm for every sidebar page. This
+   intentionally overrides template-level Bootstrap `mb-4` utilities. */
+.sidebar-layout .section-header {
+    margin-bottom: 0.75rem !important;
+}
+
+/* The page panel padding owns the space above the title. */
+@media (min-width: 769px) {
+    .sidebar-layout .section-header {
+        padding-top: 0;
+    }
+}
+
+/* Read-only mode no longer steals vertical space — the indicator is
+   now a navbar pill (see ``#readOnlyNavBadge``) instead of a sticky
+   banner under the navbar. The sidebar therefore shares the same
+   ``--ob-chrome-height`` as edit mode, so no read-only overrides are
+   needed here. The former Designer read-only viewport-height override
+   is gone: pane sizing now flows from the shared flex chain. */
+
+/* ==========================================================================
+   Mobile — restore natural document flow
+   The fixed-height / overflow-hidden shell only makes sense on desktop where
+   the sidebar sits beside the content. On narrow viewports the sidebar stacks
+   above the content and the page scrolls as a normal document.
+   ========================================================================== */
+@media (max-width: 768px) {
+    .sidebar-layout {
+        flex-direction: column;
+        height: auto;
+        max-height: none;
+        overflow: visible;
+    }
+
+    .sidebar-nav {
+        width: 100%;
+        min-width: 0;
+        height: auto;
+    }
+
+    /* Natural flow must beat the desktop `:has()` overflow overrides. Those
+       carry ID-level specificity via `:has(#…-section.active)`, so plain
+       `.sidebar-content` cannot reach them — the reset replicates each `:has()`
+       selector to match specificity and land later in source order. */
+    .sidebar-content,
+    .sidebar-content:has(#sigmagraph-section.active),
+    .sidebar-content:has(#graphql-section.active),
+    .sidebar-content:has(#dataquality-section.active),
+    .sidebar-content:has(#logs-section.active),
+    .sidebar-content:has(#editor-section.active),
+    .sidebar-content:has(#results-section.active),
+    .sidebar-content:has(#sql-section.active) {
+        flex: none;
+        min-height: 0;
+        max-height: none;
+        overflow: visible;
+        overflow-y: visible;
+    }
+
+    .sidebar-section.active {
+        flex: none;
+        min-height: 0;
+        height: auto;
+        overflow: visible;
+    }
+
+    /* Graph / logs panes drop their fixed height and hidden overflow so the
+       page scrolls as one document. Same-or-higher specificity, later in
+       source, so no `!important` is required here. */
+    #sigmagraph-section.active,
+    #graphql-section.active,
+    #logs-section.active {
+        height: auto;
+        max-height: none;
+        overflow: visible;
+    }
+
+    /* Query panes carry `!important` flex/overflow on desktop, so the mobile
+       reset must also use `!important` to win. */
+    #editor-section.active,
+    #results-section.active,
+    #sql-section.active {
+        flex: none !important;
+        min-height: 0 !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+    }
+}

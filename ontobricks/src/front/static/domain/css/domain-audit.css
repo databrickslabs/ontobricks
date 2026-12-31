@@ -1,0 +1,245 @@
+/* Context → Audit trail: compact ontology / mapping timelines */
+
+.audit-version-filter {
+    width: auto;
+}
+
+#auditTabs .nav-link {
+    text-align: left;
+}
+
+.audit-timeline {
+    position: relative;
+    padding-left: 0.25rem;
+}
+
+.audit-item {
+    position: relative;
+    display: flex;
+    gap: 0.5rem;
+    padding-bottom: 0.4rem;
+}
+
+.audit-item:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 9px;
+    top: 20px;
+    bottom: -2px;
+    width: 2px;
+    background: var(--db-border);
+}
+
+.audit-marker {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.65rem;
+    background: var(--db-canvas-warm);
+    border: 1px solid var(--db-border);
+    color: var(--db-text-muted);
+    z-index: 1;
+}
+
+.audit-marker-review {
+    color: var(--db-on-primary);
+    background: var(--db-primary);
+    border-color: var(--db-primary);
+}
+
+.audit-marker-build {
+    color: var(--db-text);
+    background: var(--db-surface-warm);
+}
+
+.audit-marker-change {
+    color: var(--db-on-primary);
+    background: var(--db-status-info);
+    border-color: var(--db-status-info);
+}
+
+.audit-marker-github {
+    color: var(--db-on-primary);
+    background: var(--db-text);
+    border-color: var(--db-text);
+}
+
+.audit-marker-remove {
+    color: var(--db-status-danger);
+    background: var(--db-status-danger-soft-bg);
+    border-color: var(--db-status-danger);
+}
+
+.audit-content {
+    flex: 1 1 auto;
+    min-width: 0;
+    background: var(--db-canvas-warm);
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-control);
+    padding: 0.15rem 0.5rem;
+}
+
+.audit-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 0.2rem 0.4rem;
+    min-width: 0;
+}
+
+.audit-head .audit-diffs {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.audit-diffs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    text-align: left;
+}
+
+.audit-diff-row {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+}
+
+.audit-asset {
+    font-weight: 600;
+}
+
+.audit-field {
+    color: var(--db-text-muted);
+    font-size: 0.7rem;
+}
+
+.audit-old,
+.audit-new {
+    display: inline-block;
+    padding: 0.05rem 0.4rem;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    line-height: 1.3;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.audit-old {
+    color: var(--db-text-muted);
+    background: rgba(220, 53, 69, 0.08);
+    border: 1px solid rgba(220, 53, 69, 0.25);
+}
+
+.audit-arrow {
+    color: var(--db-text-muted);
+    font-weight: 600;
+}
+
+.audit-new {
+    font-weight: 600;
+    color: var(--db-text);
+    background: rgba(25, 135, 84, 0.08);
+    border: 1px solid rgba(25, 135, 84, 0.28);
+}
+
+.audit-title {
+    font-weight: 600;
+    font-size: 0.78rem;
+    line-height: 1.2;
+}
+
+.audit-timeline .badge {
+    font-size: 0.65rem;
+    font-weight: 500;
+    line-height: 1.2;
+    padding: 0.08em 0.4em;
+    vertical-align: middle;
+}
+
+.audit-chip {
+    font-size: 0.65rem;
+    line-height: 1.2;
+    font-family: var(--bs-font-monospace, monospace);
+    background: var(--db-surface-warm);
+    border: 1px solid var(--db-border);
+    border-radius: 4px;
+    padding: 0 0.3rem;
+    color: var(--db-text-muted);
+}
+
+.audit-time {
+    margin-left: auto;
+    font-size: 0.7rem;
+    color: var(--db-text-muted);
+    white-space: nowrap;
+}
+
+.audit-details {
+    padding: 0.05rem 0.35rem;
+    line-height: 1.2;
+}
+
+.audit-detail {
+    margin-top: 0.1rem;
+    font-size: 0.75rem;
+    line-height: 1.3;
+    color: var(--db-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.audit-comment {
+    margin-top: 0.2rem;
+    font-size: 0.8rem;
+    color: var(--db-text);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.audit-meta {
+    margin-top: 0.1rem;
+    font-size: 0.7rem;
+    color: var(--db-text-muted);
+}
+
+.audit-agent-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.15rem 0;
+    font-size: 0.75rem;
+}
+
+.audit-agent-type {
+    min-width: 6.5rem;
+    color: var(--db-text-muted);
+}
+
+.audit-agent-log {
+    max-height: 260px;
+    overflow-y: auto;
+    background: var(--db-surface-warm);
+}
+
+.audit-action {
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+    margin-right: 0.4rem;
+}

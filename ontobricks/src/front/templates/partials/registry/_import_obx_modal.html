@@ -1,0 +1,62 @@
+<div class="modal fade" id="importObxModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-box-arrow-in-down me-2"></i>Import .obx file</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="importObxStep1">
+          <p class="small text-muted">Select a <code>.obx</code> file to inspect before writing anything to the registry.</p>
+          <input type="file" class="form-control" id="importObxFile" accept=".obx,.json,application/json">
+          <div class="text-center small text-muted my-2">or</div>
+          <button type="button" class="btn btn-outline-secondary w-100" id="btnImportFromGithub">
+            <i class="bi bi-github me-1"></i> Load from GitHub repository
+          </button>
+          <div id="importObxPreviewBusy" class="d-none text-center text-muted small py-3">
+            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+            Listing GitHub repository…
+          </div>
+          <div id="importObxPreviewError" class="small text-danger mt-2 d-none"></div>
+        </div>
+
+        <div id="importObxStep2" class="d-none">
+          <div class="alert alert-info py-2 small mb-3" id="importObxMeta"></div>
+          <div class="ob-filter-bar" role="search" aria-label="Filter contexts">
+            <div class="ob-filter-search">
+              <i class="bi bi-search" aria-hidden="true"></i>
+              <input type="search" class="form-control form-control-sm" id="importObxSearch"
+                     placeholder="Filter contexts" aria-label="Filter contexts by name or status"
+                     data-ob-filter="#importObxTableBody" data-ob-count="#importObxCount"
+                     data-ob-noun="context">
+            </div>
+            <span class="ob-runs-count ms-auto" id="importObxCount" aria-live="polite"></span>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+              <thead>
+                <tr>
+                  <th class="registry-th-import-obx-check text-center">
+                    <input type="checkbox" class="form-check-input" id="importObxSelectAll" checked aria-label="Select all contexts">
+                  </th>
+                  <th>Context</th>
+                  <th class="registry-th-import-obx-name" data-no-sort>Import as</th>
+                  <th class="registry-th-import-obx-versions">Versions</th>
+                  <th class="registry-th-import-obx-status">Status</th>
+                  <th class="registry-th-import-obx-action" data-no-sort>Action</th>
+                </tr>
+              </thead>
+              <tbody id="importObxTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary d-none" id="btnImportObxConfirm">
+          <i class="bi bi-cloud-upload me-1"></i> Import
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

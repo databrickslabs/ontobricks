@@ -1,0 +1,269 @@
+<!-- CSS: /static/query/css/query-sync.css -->
+<!-- JS: /static/query/js/query-sync.js -->
+<!-- Triple Store Sync Section -->
+<div class="content-section sync-content-section">
+
+    <!-- Loading overlay (shown until readiness check completes) -->
+    <div id="syncLoadingOverlay" class="sync-loading-overlay">
+        <div class="ob-loading-spinner">
+            <svg class="ob-spinner-svg" viewBox="0 0 80 80" fill="none">
+                <g class="ob-ring">
+                    <g stroke="#CBD5E1" stroke-width="1.2" opacity="0.5">
+                        <line x1="40" y1="10" x2="61" y2="19"/><line x1="61" y1="19" x2="70" y2="40"/>
+                        <line x1="70" y1="40" x2="61" y2="61"/><line x1="61" y1="61" x2="40" y2="70"/>
+                        <line x1="40" y1="70" x2="19" y2="61"/><line x1="19" y1="61" x2="10" y2="40"/>
+                        <line x1="10" y1="40" x2="19" y2="19"/><line x1="19" y1="19" x2="40" y2="10"/>
+                    </g>
+                    <circle cx="40" cy="10" r="5" fill="#FF3621"/><circle cx="61" cy="19" r="5" fill="#6366F1"/>
+                    <circle cx="70" cy="40" r="5" fill="#4ECDC4"/><circle cx="61" cy="61" r="5" fill="#F59E0B"/>
+                    <circle cx="40" cy="70" r="5" fill="#FF3621"/><circle cx="19" cy="61" r="5" fill="#6366F1"/>
+                    <circle cx="10" cy="40" r="5" fill="#4ECDC4"/><circle cx="19" cy="19" r="5" fill="#F59E0B"/>
+                </g>
+                <g transform="translate(40,40)">
+                    <g class="ob-center">
+                        <path d="M0-12 L10-6 L0 0 L-10-6Z" fill="#FF3621"/>
+                        <path d="M0-5 L10 1 L0 7 L-10 1Z" fill="#FF3621" opacity="0.85"/>
+                        <path d="M0 2 L10 8 L0 14 L-10 8Z" fill="#FF3621" opacity="0.7"/>
+                    </g>
+                </g>
+            </svg>
+            <span class="ob-spinner-label">Loading graph information...</span>
+        </div>
+    </div>
+
+    <!-- Re-Initialize warning (shown when ontology or mapping changed since last initialization) -->
+    <div id="syncRebuildWarning" class="alert alert-warning d-none align-items-start gap-2 mb-3">
+        <i class="bi bi-exclamation-triangle-fill fs-5 mt-1 flex-shrink-0"></i>
+        <div>
+            <strong>Model or mapping changed</strong> since the last initialization.
+            <span class="d-block small text-muted mt-1">
+                The initialized graph may be out of date. Click <strong>Initialize</strong> to refresh it with the latest configuration.
+            </span>
+        </div>
+    </div>
+
+    <!-- Progress -->
+    <div id="syncProgressArea" class="mt-2 mb-2 d-none">
+            <div class="progress mb-2 ob-progress-md">
+            <div class="progress-bar progress-bar-striped progress-bar-animated sync-progress-bar-start" id="syncProgressBar"
+                 role="progressbar">0%</div>
+        </div>
+        <small class="text-muted" id="syncProgressStep"></small>
+    </div>
+
+    <!-- Status Content -->
+    <div id="syncStatusContent">
+
+            <!-- Readiness tiles -->
+            <div id="syncReadinessCard" class="mb-3">
+                <h6 class="mb-2 fw-semibold"><i class="bi bi-clipboard-check me-1"></i> Readiness Status</h6>
+                <div id="syncReadinessStaleIndicators" class="d-flex flex-wrap align-items-center gap-2 mb-2 d-none">
+                    <span class="text-muted small">Out of sync with last build:</span>
+                    <span id="syncBadgeOntologyChanged" class="badge bg-warning bg-opacity-10 text-warning border border-warning d-none"
+                          title="Ontology was modified in this session; run Build to refresh the triple store.">
+                        <i class="bi bi-journal-bookmark me-1"></i>Ontology
+                    </span>
+                    <span id="syncBadgeAssignmentChanged" class="badge bg-info bg-opacity-10 text-info border border-info d-none"
+                          title="Mapping assignments were modified in this session; run Build to refresh the triple store.">
+                        <i class="bi bi-diagram-2 me-1"></i>Mapping
+                    </span>
+                </div>
+                <div id="syncReadinessContent" class="d-none">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <span class="text-muted small"><i class="bi bi-diagram-2 me-1"></i>Mapping</span>
+                        <span id="syncMappingReadyBadge"></span>
+                        {% if _dr not in ('viewer', 'none') %}
+                        <button type="button"
+                           class="btn btn-sm btn-outline-primary py-0 px-2 d-none"
+                           id="syncAutoMapBtn"
+                           data-requires-llm data-automap-run
+                           onclick="if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.runFromPage();"
+                           title="Run Auto-Map to generate the SQL mappings">
+                            <i class="bi bi-lightning-charge me-1"></i>Auto-Map
+                        </button>
+                        {% endif %}
+                        <button type="button"
+                           class="btn btn-sm btn-outline-secondary py-0 px-2 d-none"
+                           id="syncMappingDiagBtn"
+                           onclick="if (typeof MappingDiagnostics !== 'undefined') MappingDiagnostics.open();"
+                           title="Open Mapping Diagnostics">
+                            <i class="bi bi-shield-check me-1"></i>Diagnostics
+                        </button>
+                    </div>
+                    <div class="mapping-prereq-lines mt-1" data-mapping-prereq></div>
+                    <div class="alert alert-warning small mb-0 mt-2 d-none" id="syncNotReadyAlert">
+                        <div class="d-flex align-items-start gap-2">
+                            <i class="bi bi-exclamation-triangle mt-1 flex-shrink-0"></i>
+                            <div>
+                                <strong>Mapping must be ready before you can build.</strong>
+                                <ol class="mb-0 ps-3 mt-1">
+                                    <li>
+                                        Run <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" data-automap-run onclick="if (typeof AutoAssignModule !== 'undefined') AutoAssignModule.runFromPage();">Auto-Map</button>
+                                        (or map manually in the
+                                        <a href="/dtwin/?section=sync&amp;tab=visual">Mapping</a> tab)
+                                        so Mapping shows Ready.
+                                    </li>
+                                    <li>
+                                        View <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none fw-semibold" onclick="if (typeof MappingDiagnostics !== 'undefined') MappingDiagnostics.open();">Diagnostics</button>
+                                        to inspect mapping issues or schema drift.
+                                    </li>
+                                    <li>Click <strong>Build</strong> to materialize the graph.</li>
+                                </ol>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Knowledge Graph Target -->
+            <div class="card mb-3">
+                <div class="card-body">
+                    <label class="form-label fw-semibold mb-2" id="syncTargetLabel">
+                        <i class="bi bi-lightning-charge me-1"></i>Graph
+                    </label>
+                    <input type="hidden" id="syncTriplestoreTable">
+
+                    <!-- Global info row -->
+                    <div id="dtGlobalInfo" class="d-none">
+                        <div class="small mb-3">
+                            <div class="d-flex align-items-center gap-1 mb-1">
+                                <i class="bi bi-clock-history text-muted"></i>
+                                <strong class="text-muted">Last Built</strong>
+                                <span id="dtLastBuilt" class="ms-1 text-muted">&mdash;</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-1">
+                                <i class="bi bi-pencil-square text-muted"></i>
+                                <strong class="text-muted">Last Updated</strong>
+                                <span id="dtLastUpdate" class="ms-1 text-muted">&mdash;</span>
+                            </div>
+                        </div>
+                        <div id="tripleStoreStatusArea" class="d-none"></div>
+                    </div>
+
+                    <!-- Architecture diagram: Triple-Store Gateway → Sync → Graph DB (Lakebase) -->
+                    <div id="dtColumnsArea" class="d-none">
+                        <div class="dt-arch-diagram">
+
+                            <!-- Card 1: Triple-Store Gateway (Unity Catalog VIEW) -->
+                            <div class="dt-arch-node" id="dtZeroCopyCard">
+                                <div class="dt-arch-header">
+                                    <i class="bi bi-database fs-4 dt-arch-icon-triplestore flex-shrink-0"></i>
+                                    <span class="dt-arch-title">Triple-Store Gateway</span>
+                                    <span class="dt-arch-badge" id="dtExistView"></span>
+                                </div>
+                                <code class="dt-arch-name" id="dtViewName">N/A</code>
+                            </div>
+
+                            <!-- Engine-specific bridge + Graph DB. The middle bridge card
+                                 differs by engine: Lakebase Sync (persistent UC-synced table)
+                                 vs Neo4j Bolt writer (transient Cypher UNWIND/MERGE at build time). -->
+                            <div id="dtLakebaseDetails" class="d-none dt-arch-lakebase-section">
+
+                                <!-- Arrow: Triple-Store Gateway → Bridge -->
+                                <div class="dt-arch-connector">
+                                    <i class="bi bi-arrow-right"></i>
+                                </div>
+
+                                <!-- Card 2a: UC Sync Object (Lakebase engine) -->
+                                <div class="dt-arch-node" id="dtLakebaseSyncedUcRow">
+                                    <div class="dt-arch-header">
+                                        <i class="bi bi-arrow-repeat fs-4 dt-arch-icon-sync-lg flex-shrink-0"></i>
+                                        <span class="dt-arch-title">Sync</span>
+                                        <span class="dt-arch-badge" id="dtLakebaseSyncedUcExists"></span>
+                                    </div>
+                                    <code class="dt-arch-name" id="dtLakebaseSyncedUc">—</code>
+                                </div>
+
+                                <!-- Card 2b: Bolt writer (Neo4j engine) — hidden by default; JS shows it -->
+                                <div class="dt-arch-node d-none" id="dtNeo4jBoltCard">
+                                    <div class="dt-arch-header">
+                                        <i class="bi bi-lightning-charge-fill fs-4 dt-arch-icon-sync-lg flex-shrink-0" style="color:#018BFF;"></i>
+                                        <span class="dt-arch-title">Bolt</span>
+                                        <span class="dt-arch-badge"><span class="badge bg-info bg-opacity-10 text-info border border-info" style="font-size:.65rem;"><i class="bi bi-broadcast me-1"></i>UNWIND · MERGE</span></span>
+                                    </div>
+                                    <code class="dt-arch-name">Cypher write at build time</code>
+                                </div>
+
+                                <!-- Arrow: Bridge → Graph DB -->
+                                <div class="dt-arch-connector">
+                                    <i class="bi bi-arrow-right"></i>
+                                </div>
+
+                                <!-- Card 3: Graph DB (engine-aware) -->
+                                <div class="dt-arch-node" id="dtGraphCard">
+                                    <div class="dt-arch-header">
+                                        <i id="dtGraphBackendIcon" class="ob-brand-icon ob-icon-postgresql dt-arch-icon-lakebase-img flex-shrink-0" aria-hidden="true"></i>
+                                        <span class="dt-arch-title" id="dtGraphBackendTitle">Graph DB (Lakebase)</span>
+                                        <span class="dt-arch-badge" id="dtLakebaseTableExists"></span>
+                                    </div>
+                                    <code class="dt-arch-name" id="dtLakebaseFullName">—</code>
+                                </div>
+
+                            </div>
+
+                            <!-- Build note: spans full width below ALL arch cards -->
+                            <div class="dt-arch-build-note w-100 d-none" id="dtLakebaseBuildNote">
+                                <i class="bi bi-info-circle me-1"></i>
+                                Build writes graph triples to Lakebase
+                                (<code id="fnLkDatabase2">…</code>.<code id="fnLkSchema2">…</code>.<code id="fnLkTable2">…</code>)<span id="fnLkSyncNote" class="d-none"> and registers a Lakeflow synced table as <code id="fnLkSyncedUc2"></code></span>.
+                            </div>
+
+                            <!-- Neo4j build note (engine=neo4j; JS toggles vs the Lakebase one) -->
+                            <div class="dt-arch-build-note w-100 d-none" id="dtNeo4jBuildNote">
+                                <i class="bi bi-info-circle me-1"></i>
+                                Build writes a typed property graph to Neo4j over Bolt — nodes
+                                (keyed on entity URI), <code>rdf:type</code> labels, and relationships —
+                                into database <code id="fnNeo4jDatabase">neo4j</code> under marker label
+                                <code id="fnNeo4jLabel">…</code>. No SQL view or UC-synced table is used on this path.
+                            </div>
+
+                            <!-- Hidden: individual fields + compat elements -->
+                            <code id="dtLakebaseDatabase" class="d-none"></code>
+                            <code id="dtLakebaseSchema" class="d-none"></code>
+                            <code id="dtLakebaseTable" class="d-none"></code>
+                            <span class="d-none" id="dtExistLocal"></span>
+                            <span class="d-none" id="dtGraphStorageSubtitle"></span>
+                            <span class="d-none" id="dtGraphPrimaryRow"><code id="dtLocalPath"></code></span>
+
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Building Knowledge Graph (live build log) -->
+            <div class="card d-none mb-3 timed-task-log-card" id="syncBuildLogCard">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="card-title mb-0">
+                            <i class="bi bi-list-check me-1"></i>Building Graph
+                            <span id="syncBuildLogBadge" class="badge bg-primary ms-1 d-none"></span>
+                        </h6>
+                        <div class="d-flex align-items-center gap-2">
+                            <small class="text-muted" id="syncBuildLogTotal"></small>
+                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2"
+                                    id="syncBuildLogExport" title="Download the build log as a text file" disabled>
+                                <i class="bi bi-download me-1"></i>Export
+                            </button>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-muted"
+                                    id="syncBuildLogHide" title="Hide log">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <p class="text-muted small mb-2" id="syncBuildLogIntro">
+                        Live progress of the build. Each row is one stage; details appear under the running stage.
+                    </p>
+                    <div id="syncBuildLogList" class="sync-build-log"></div>
+                </div>
+            </div>
+
+            <!-- Last Sync Result -->
+            <div class="card d-none" id="syncResultCard">
+                <div class="card-body">
+                    <h6 class="card-title"><i class="bi bi-check-circle text-success me-1"></i>Sync Result</h6>
+                    <div id="syncResultContent"></div>
+                </div>
+            </div>
+    </div>
+</div>

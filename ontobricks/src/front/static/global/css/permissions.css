@@ -1,0 +1,469 @@
+/*
+ * permissions.css — declarative role / version gates
+ *
+ * This stylesheet replaces dozens of imperative ``element.style.display = …``
+ * and ``element.disabled = true`` snippets that used to live in
+ * ``navbar.js`` / ``version-check.js``. Permissions and read-only state are
+ * now expressed *declaratively* on the DOM and the rules below do the
+ * gating in the cascade, which means:
+ *
+ *   - markup stays self-documenting (a "needs admin" button literally
+ *     carries ``data-requires-app="admin"`` instead of being toggled by
+ *     someone else's JS),
+ *   - there is no flicker between page paint and JS deciding to hide a
+ *     control (no extra round-trip, no race against
+ *     ``DOMContentLoaded``),
+ *   - role-aware UI is reachable for any markup we add later — no need
+ *     to remember to call ``showAdminNavItems()`` again.
+ *
+ * Inputs (all set by the backend / server-rendered ``base.html``):
+ *
+ *   ``<body data-app-role="…" data-domain-role="…" data-app-mode="…">``
+ *     written from the Jinja globals ``get_user_role``,
+ *     ``get_user_domain_role``, ``is_app_mode``. Mirrors the backend
+ *     authorisation hierarchy (admin > builder > editor > viewer >
+ *     none) and matches ``window.OB.permissions``.
+ *
+ *   ``body.read-only-version``
+ *     added by ``version-check.js`` when the loaded domain version is
+ *     not the active one. The read-only state is determined
+ *     asynchronously after the version-status round-trip.
+ *
+ *   ``body.role-viewer``
+ *     added by ``permissions.js`` synchronously at parse time when a
+ *     non-admin caller has a viewer role on the loaded domain. Re-uses
+ *     the same gates as ``read-only-version``: a viewer should see
+ *     exactly the same UI as someone reading an older version. The
+ *     only differences are the tooltip copy on the navbar READ-ONLY
+ *     pill (see ``base.html`` → ``#readOnlyNavBadge``) and the body
+ *     class — the selectors below match either class via ``:is(...)``.
+ *
+ *   ``body.read-only-locked``
+ *     added by ``edit-lock.js`` when another user holds the
+ *     single-editor lock on the loaded DRAFT version (or the lock was
+ *     taken over mid-session). Re-uses the very same gates as
+ *     ``read-only-version`` so a locked viewer sees the identical
+ *     lockdown — no per-control edits needed.
+ *
+ * Conventions for new gates:
+ *
+ *   ``[data-requires-app="admin"]``   visible only for app-role admin
+ *   ``[data-requires="builder"]``     interactive only for domain-role >= builder
+ *   ``[data-requires="editor"]``      interactive only for domain-role >= editor
+ *
+ * Admins always satisfy the domain-role gates so the cascade matches
+ * the backend ``require(scope='domain')`` dependency, which falls back
+ * to the app role when no per-domain entry is set.
+ */
+
+/* ==========================================================================
+   App-role gates
+   ========================================================================== */
+
+[data-requires-app="admin"] {
+    display: none !important;
+}
+
+body[data-app-role="admin"] [data-requires-app="admin"] {
+    display: revert !important;
+}
+
+/*
+ * ``display: revert`` above falls back to the user-agent default (e.g.
+ * ``inline`` for ``<a>``), bypassing every author rule — including
+ * Bootstrap's ``.dropdown-item { display: block }`` and our own
+ * ``.sidebar-nav .nav-link { display: flex }``. Restore the right display
+ * for admin-gated entries on the surfaces where the natural ``<a>`` /
+ * ``<button>`` ``inline`` would break the layout. Fixes "Teams icon not
+ * aligned with the others" in the retractable sidebar (the Teams entry
+ * is the only ``data-requires-app="admin"`` nav-link, so it loses
+ * ``display: flex`` for admins and the icon falls back to inline
+ * positioning, ignoring ``gap`` and ``align-items``). Dropdown and
+ * workspace-home admin rows need the same flex restore so icon + label
+ * stay aligned.
+ */
+body[data-app-role="admin"] .sidebar-nav .nav-link[data-requires-app="admin"] {
+    display: flex !important;
+}
+
+body[data-app-role="admin"] .dropdown-item[data-requires-app="admin"] {
+    display: flex !important;
+}
+
+body[data-app-role="admin"] .ob-workspace-home-tile[data-requires-app="admin"] {
+    display: flex !important;
+}
+
+/* ==========================================================================
+   Context-role gates (builder / editor)
+   ========================================================================== */
+
+[data-requires="builder"],
+[data-requires="editor"] {
+    pointer-events: none !important;
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+}
+
+body[data-app-role="admin"] [data-requires="builder"],
+body[data-app-role="admin"] [data-requires="editor"],
+body[data-domain-role="builder"] [data-requires="builder"],
+body[data-domain-role="builder"] [data-requires="editor"],
+body[data-domain-role="editor"] [data-requires="editor"] {
+    pointer-events: auto !important;
+    opacity: 1 !important;
+    cursor: auto !important;
+}
+
+/* ==========================================================================
+   Older-version (inactive version) read-only mode
+
+   When ``checkVersionStatus`` finds the loaded version is no longer
+   active, it adds ``read-only-version`` to <body>. The rules below
+   collectively replace ``disableEditingForInactiveVersion`` and its
+   13 helpers. New write surfaces should be added to one of the lists
+   below rather than to a JS query-selector sweep.
+   ========================================================================== */
+
+/* --- Context > Metadata: every write button + ``data-meta-action`` write. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #loadMetadataBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #removeTablesBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #updateMetadataBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #importSelectedBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #updateMappingsBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-meta-action="clear-metadata"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-meta-action="open-ds-modal"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-meta-action="table-details"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-meta-action="update-from-uc"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-meta-action="remove-selected-tables"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-meta-action="update-mappings"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-meta-action="show-load-modal"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) button[onclick*="saveTableDetails"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) button[onclick*="saveTableComment"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) button[onclick*="clearMetadata"],
+/* --- Context > Documents: dropzone + delete-file in dynamically rendered list. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #docDropZone,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #docUploadBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #docClearQueueBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #docFileInput,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #docFileList button[onclick*="deleteFile"],
+/* --- Ontology > Import: every "import from …" trigger + module checkboxes. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #importOwlLocalBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #importRdfsLocalBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #importFiboBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #importCdiscBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #importIofBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #importOwlFileInput,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #importRdfsFileInput,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .fibo-domain-cb,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .cdisc-domain-cb,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .iof-domain-cb,
+/* --- Graph → Management → Mapping: R2RML import. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #mappingImportR2RMLBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #mappingStudioImportR2rmlFileInput,
+/* --- Graph → Management → Mapping / List: reset, auto-map, save, bulk
+       exclude/include. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #resetPanelBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #autoMapPanelBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #savePanelBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #manualResetBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #manualAutoMapBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #manualSavePanelBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #mappingAutoExclude,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #mappingIncludeExcluded,
+/* --- Graph → Management → Mapping: Unmap all. Kept visible (not
+       hidden via ``.ontology-edit-btn``) so the operator sees the control
+       is unavailable rather than wondering where it went. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #resetMappingsDesignBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #openAutoAssignModalBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #openAutoAssignModalManualBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #startAutoAssignBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #reassignAttrsBtn,
+/* --- Ontology > Studio: Business View delete control. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #studioDeleteViewBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .studio-view-rename,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #newAssistantBtn,
+/* --- Ontology > Studio: Groups toolbar dropdown. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #studioGroupsBtn,
+/* --- Ontology > Data Quality: every per-rule action button. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) .dq-shape-card .btn-group button,
+/* Pattern Saved: keep Open (read navigation) clickable; Delete stays blocked.
+   Exempt .dm-version-card so version lifecycle buttons (Load, Return to Draft)
+   stay clickable when the loaded version is IN-REVIEW or PUBLISHED. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) .ob-rule-card:not(.dm-version-card) .btn-group button:not([data-pat-open]),
+body:is(.read-only-version, .role-viewer, .read-only-locked) .ob-rule-card .btn-group button[data-pat-delete],
+body:is(.read-only-version, .role-viewer, .read-only-locked) .pat-cert-btn,
+/* --- Save Context navbar item: still rendered, but neutralised. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #menuSaveDomain {
+    pointer-events: none !important;
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+}
+
+/* --- Knowledge Graph data refresh: Build and reasoning materialisation
+       remain available to builders on IN-REVIEW / PUBLISHED versions. Only
+       role-viewer and active edit-lock view mode block these operations. */
+body:is(.role-viewer, .read-only-locked) #syncStartBtn,
+body:is(.role-viewer, .read-only-locked) #runMaterializeBtn {
+    pointer-events: none !important;
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+}
+
+/* --- Cohorts: a read-only domain blocks creating, editing and
+       materialising cohort rules. Unlike most write surfaces these gates
+       must also fire on the Knowledge Graph run page (which is otherwise
+       exempt from the generic form-field rule below), because the
+       Materialise / Configure-outputs actions persist into the domain.
+       The saved-rules picker and the read-only Preview / Trace / Explain
+       actions stay interactive so a locked version remains inspectable.
+       Several of these controls are rendered dynamically by
+       ``query-cohorts.js`` (``.cohort-*`` classes) — class gates cover
+       them regardless of when they are inserted. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #cohortNewBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #cohortSaveBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #cohortAddPathBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #cohortAddConstraintBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #cohortOutputsBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #cohortMaterializeBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #cohortMaterializeNowBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .cohort-link-del,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .cohort-hop-add,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .cohort-hop-del,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .cohort-hop-where-add,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .cohort-hop-where-del,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .cohort-hop-where-sample,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .cohort-row-del,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .cohort-sample {
+    pointer-events: none !important;
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+}
+
+/* --- Intelligence writes: Detect / Materialize / Clear (Communities),
+       New Detect (Patterns), New scenario. Preview, Refresh, Explorer and
+       How it works stay interactive so a locked version remains
+       inspectable. These gates also cover the async edit-lock flip
+       (``body.read-only-locked``) that lands after page JS has already
+       run its initial ``_canEdit`` sync. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) #commDetectBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #commMaterializeBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #commClearBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #patDetectBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #patDetectRunBtn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #simNewBtn {
+    pointer-events: none !important;
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+}
+
+/* --- Cosmetic toggles: hide rather than just neutralise. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) .ontology-edit-btn,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #mapToggleAssistant,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #mapAutoAssignIcons,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #designModeToggle,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .view-mode-hidden {
+    display: none !important;
+}
+
+/* --- Generic form-field disabling on ontology/mapping pages.
+   Search/filter/query inputs stay interactive (viewers must still be
+   able to find things). The exception list also covers every input
+   used purely for navigation, not for mutating content:
+
+     - ``#domainVersionSelect``                    switch to a newer/older version
+     - ``#switchVersionSelect``                    navbar Switch-version modal
+       (L2 subnav → Switch). Readers on an IN-REVIEW / PUBLISHED version must
+       still be able to pick another version to load.
+     - ``#loadDomainSelect`` / ``#loadVersionSelect`` Load-Context modal
+       (navbar → Load Context). Viewers must still be able to navigate
+       between domains and pick a version to load — without this, the
+       Load button stays disabled because the select can't be focused.
+     - ``#auditVersionFilter`` version filter on Context → Audit trail.
+       This only filters the read-only timeline by version; a reader on
+       an IN-REVIEW / PUBLISHED version must still be able to switch the
+       filter. (The ``[id*="filter"]`` input exemption above is
+       case-sensitive and would not match the capital-F id, so it is
+       listed explicitly.)
+     - ``textarea[data-rm-comment]`` the review-workflow comment box
+       (ReviewModals.promptComment). Every status switch — including the
+       admin "Back to Draft" / Publish on an IN-REVIEW or PUBLISHED
+       version — opens this modal to capture an audit note, so the box
+       must stay editable precisely when the domain is read-only.
+     - ``.new-domain-field`` fields in the New Context modal. Creating a
+       separate domain is independent of the currently loaded domain's
+       lifecycle status or edit lock.
+     - ``.ob-confirm-check`` the optional checkbox on ``showConfirmDialog``
+       (e.g. "Also delete this domain from GitHub"). The dialog is appended
+       to ``body`` and can open from Registry Browse while a PUBLISHED /
+       IN-REVIEW domain is loaded; the confirm is not a domain-design edit.
+     - ``[data-collab]`` the discussion offcanvas fields (comment /
+       reply boxes, task title / assignee / due-date — see
+       ``comments-panel.js``). Comments and tasks are collaboration, not
+       domain editing: their ``/comments`` + ``/tasks`` endpoints are
+       neither domain-role- nor lifecycle-status-gated server-side, so a
+       viewer, a reader on an older/published version, or someone locked
+       out of a DRAFT by another editor must still be able to discuss and
+       assign work.
+
+   Any future "navigation" select / input should be added here rather
+   than to a per-page override.
+
+   The Knowledge Graph page (``body[data-page="digitaltwin"]``) and the
+   Settings page (``body[data-page="settings"]``) are excluded wholesale.
+   The Knowledge Graph page is a read / analysis surface (SPARQL/insights,
+   graph exploration + filter/search, data quality, reasoning, cohort
+   discovery) that never edits the domain *design*. Its filter controls
+   are a mix of <select> / checkbox / mixed-case ``sgFilterValue`` inputs
+   that the per-input exemptions above can't reliably catch, and a
+   PUBLISHED/IN-REVIEW domain must stay fully queryable.
+   The Settings page configures application-global options (warehouse,
+   Lakebase engine, base URI, etc.) that are entirely independent of any
+   domain version's lifecycle status; its endpoints are never status-gated.
+   Real mutations are still enforced server-side by ``PermissionMiddleware``. */
+body:is(.read-only-version, .role-viewer, .read-only-locked):not([data-page="digitaltwin"]):not([data-page="settings"]) input:not([type="search"]):not([id*="search"]):not([id*="filter"]):not([id*="query"]):not(#domainVersionSelect):not(.new-domain-field):not(.ob-confirm-check):not([data-collab]):not(#evolve-section *),
+body:is(.read-only-version, .role-viewer, .read-only-locked):not([data-page="digitaltwin"]):not([data-page="settings"]) textarea:not([data-rm-comment]):not(.new-domain-field):not([data-collab]):not(#evolve-section *),
+body:is(.read-only-version, .role-viewer, .read-only-locked):not([data-page="digitaltwin"]):not([data-page="settings"]) select:not(#domainVersionSelect):not(#switchVersionSelect):not(#loadDomainSelect):not(#loadVersionSelect):not(#auditVersionFilter):not(.new-domain-field):not([data-collab]):not(#evolve-section *) {
+    pointer-events: none !important;
+    background-color: #e9ecef !important;
+    opacity: 0.7 !important;
+    cursor: not-allowed !important;
+}
+
+/* --- Ontology › Evaluate (#evolve-section):
+   Evaluate reads a parent version of any status (including PUBLISHED and
+   IN-REVIEW) and never edits it — Accept creates a new DRAFT version.
+   Its form controls stay interactive for builders/admins on read-only
+   versions, while Viewers (blocked server-side by ``_builder_only``) still
+   see them disabled. */
+body.role-viewer #evolve-section :is(input, textarea, select) {
+    pointer-events: none !important;
+    background-color: #e9ecef !important;
+    opacity: 0.7 !important;
+    cursor: not-allowed !important;
+}
+
+/* --- MCP policy controls (Context → General → MCP).
+   Their ids are derived from the tool / context-feature name
+   (``#mcpTool_<tool>`` / ``#mcpContext_<feature>``), so the tool named
+   ``query_graphql`` yields ``#mcpTool_query_graphql`` and slips through the
+   ``[id*="query"]`` exemption above — an exemption meant for query editors,
+   not for a checkbox that rewrites the domain's published tool set. The same
+   trap waits for any future tool whose name contains "search" or "filter".
+   Gate them by class so the lockdown never depends on what a tool is called.
+   The policy is a property of the domain, so editing it is a domain write:
+   readers, viewers and editors locked out of a DRAFT must all see it frozen. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) .js-mcp-tool,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .js-mcp-context,
+body:is(.read-only-version, .role-viewer, .read-only-locked) #mcpToolsSelectAll {
+    pointer-events: none !important;
+    background-color: #e9ecef !important;
+    opacity: 0.7 !important;
+    cursor: not-allowed !important;
+}
+
+/* The READ-ONLY indicator is now a navbar pill (see
+   ``base.html`` → ``#readOnlyNavBadge``) instead of a banner under
+   the navbar, so no extra ``margin-top`` is needed on the content
+   wrapper. */
+
+body:is(.read-only-version, .role-viewer, .read-only-locked) .btn:disabled,
+body:is(.read-only-version, .role-viewer, .read-only-locked) .btn.disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* --- Ontology > Generate wizard, Stage 2 (Review) / Stage 3 (Complete):
+   every draft-mutating control. The generic form-field rule above already
+   covers the dynamically-rendered `input`/`textarea`/`select` elements in
+   this pane (candidate include checkboxes, canonical-label/description/
+   type-hint fields, the alternate-label chip input, the add-candidate
+   form) — none of their ids/classes match its exemption list. Buttons are
+   not covered by that generic rule anywhere in the app, so every wizard
+   button that actually mutates the durable draft (or discards/re-runs
+   detection) needs its own entry here. The view itself (locked anchors,
+   candidate list, completion checklist) stays fully visible — only the
+   controls are neutralised, per the shared read-only contract. */
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-review-add-candidate-toggle"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-review-add-candidate-submit"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-review-remove-candidate"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-review-remove-alt-label"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-review-add-evidence"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-review-remove-evidence"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-review-discard"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-review-continue"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-review-restart"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-complete-retry"],
+body:is(.read-only-version, .role-viewer, .read-only-locked) [data-action="wizard-complete-discard"] {
+    pointer-events: none !important;
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+}
+
+/* ==========================================================================
+   Navbar role badge
+
+   The badge ships hidden and ``permissions.js`` flips ``.is-visible`` on
+   ``#roleNavBadgeItem`` once it has resolved an effective role. The
+   colour / sizing live here (rule §4: no inline CSS in templates).
+   ========================================================================== */
+
+/* Role badge hidden — role info is now shown in the sidebar user footer. */
+#roleNavBadgeItem,
+#roleNavBadgeItem.is-visible {
+    display: none !important;
+}
+
+#roleNavBadge {
+    background-color: #343a40;
+    color: #fff;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+}
+
+/* ==========================================================================
+   Edit-lock banner
+
+   A dismissible top banner injected by ``edit-lock.js`` when another user
+   holds the single-editor lock on the loaded DRAFT version. Sits above the
+   page content; styling lives here per rule §4 (no inline CSS in JS).
+   ========================================================================== */
+
+#editLockBanner {
+    position: sticky;
+    top: 0;
+    z-index: 1040;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 1rem;
+    background-color: #fff3cd;
+    color: #664d03;
+    border-bottom: 1px solid #ffe69c;
+    font-size: 0.85rem;
+}
+
+#editLockBanner .edit-lock-msg {
+    flex: 1 1 auto;
+}
+
+#editLockBanner .edit-lock-actions {
+    display: flex;
+    gap: 0.4rem;
+    flex: 0 0 auto;
+}
+
+/* ==========================================================================
+   LLM availability gate
+
+   Keep this block after every role, version, and edit-lock rule. Authorized
+   role selectors use equal specificity and !important declarations, so source
+   order makes the independent fail-closed availability state deterministic.
+   The capture-phase controller in permissions.js owns interaction and ARIA.
+   ========================================================================== */
+
+body.llm-unconfigured [data-requires-llm] {
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+}

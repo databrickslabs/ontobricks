@@ -1,0 +1,382 @@
+<!-- Ontology Wizard Section -->
+<!-- CSS: /static/ontology/css/ontology-wizard.css -->
+<!-- JS:  /static/ontology/js/ontology-wizard.js, /static/ontology/js/ontology-wizard-review.js -->
+<div class="content-section">
+<div class="section-header d-flex justify-content-between align-items-center mb-4">
+    <div class="me-auto">
+        <h4 class="mb-1"><i class="bi bi-magic me-2"></i>Generate Ontology</h4>
+        <p class="text-muted mb-0 small">Detect candidate entities from your data assets, review them, then complete relations, attributes, and axioms.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary onto-discuss-btn"
+                title="Open the ontology discussion" aria-label="Open the ontology discussion"
+                onclick="openOntologyDiscussion()">
+            <i class="bi bi-chat-dots"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-primary" id="wizardTopGenerateBtn"
+                data-action="wizard-generate" data-requires-llm
+                title="Detect candidate entities from the configured sources">
+            <i class="bi bi-magic me-1"></i> Detect Entities
+        </button>
+    </div>
+</div>
+
+<!-- Stage stepper: Configure/Detect -> Review Entities -> Complete -->
+<div id="wizardStepperRow" class="wizard-stepper-row mb-3">
+    <nav class="wizard-stepper" aria-label="Generate ontology steps">
+        <ol class="wizard-stepper-list">
+            <li class="wizard-step active" id="wizardStepConfigure" data-wizard-step="configure" aria-current="step">
+                <span class="wizard-step-icon"><i class="bi bi-1-circle-fill" aria-hidden="true"></i></span>
+                <span class="wizard-step-label">Configure &amp; Detect</span>
+            </li>
+            <li class="wizard-step" id="wizardStepReview" data-wizard-step="review">
+                <span class="wizard-step-icon"><i class="bi bi-2-circle-fill" aria-hidden="true"></i></span>
+                <span class="wizard-step-label">Review Entities</span>
+            </li>
+            <li class="wizard-step" id="wizardStepComplete" data-wizard-step="complete">
+                <span class="wizard-step-icon"><i class="bi bi-3-circle-fill" aria-hidden="true"></i></span>
+                <span class="wizard-step-label">Complete</span>
+            </li>
+        </ol>
+    </nav>
+    <div id="wizardReviewActions" class="wizard-stepper-actions ob-hidden">
+        <button type="button" class="btn btn-sm btn-outline-danger" data-action="wizard-review-discard">
+            <i class="bi bi-trash me-1"></i>Discard Draft &amp; Start Over
+        </button>
+        <button type="button" class="btn btn-sm btn-primary" id="wizardReviewContinueBtn"
+                data-action="wizard-review-continue" data-requires-llm disabled>
+            Continue to Complete <i class="bi bi-arrow-right ms-1"></i>
+        </button>
+    </div>
+</div>
+
+<!-- ============================================================ -->
+<!-- STAGE 1: Configure & Detect                                   -->
+<!-- ============================================================ -->
+<div id="wizardConfigurePane" class="wizard-stage-pane">
+    <h2 id="wizardConfigureHeading" class="visually-hidden" tabindex="-1">Configure &amp; Detect</h2>
+    <div class="card h-100">
+        <div class="card-body p-0 ob-tabs-wrap">
+        <!-- Tab Navigation -->
+        <ul class="nav nav-tabs ob-tabs nav-fill" id="wizardTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="wizard-tab-metadata" data-bs-toggle="tab" data-bs-target="#wizard-pane-metadata"
+                        type="button" role="tab" aria-controls="wizard-pane-metadata" aria-selected="true">
+                    <i class="ob-brand-icon ob-icon-unity-catalog" aria-hidden="true"></i> Unity Catalog Assets
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="wizard-tab-documents" data-bs-toggle="tab" data-bs-target="#wizard-pane-documents"
+                        type="button" role="tab" aria-controls="wizard-pane-documents" aria-selected="false">
+                    <i class="bi bi-file-earmark-text"></i> Documents
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="wizard-tab-pages" data-bs-toggle="tab" data-bs-target="#wizard-pane-pages"
+                        type="button" role="tab" aria-controls="wizard-pane-pages" aria-selected="false">
+                    <i class="ob-brand-icon ob-icon-genie" aria-hidden="true"></i> Genie Pages
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="wizard-tab-guidelines" data-bs-toggle="tab" data-bs-target="#wizard-pane-guidelines"
+                        type="button" role="tab" aria-controls="wizard-pane-guidelines" aria-selected="false">
+                    <i class="bi bi-lightbulb"></i> Guidelines
+                </button>
+            </li>
+        </ul>
+
+        <!-- Tab Content -->
+        <div class="tab-content p-3" id="wizardTabContent">
+
+            <!-- Data Sources Tab -->
+            <div class="tab-pane fade show active" id="wizard-pane-metadata" role="tabpanel" aria-labelledby="wizard-tab-metadata">
+                <h6 class="mb-2"><i class="ob-brand-icon ob-icon-unity-catalog" aria-hidden="true"></i> Unity Catalog Assets</h6>
+                    <p class="text-muted small mb-3">Select the tables, views, and metric views whose schema will be sent to the AI model for entity detection.</p>
+                <div id="wizardMetadataStatus">
+                    <div class="d-flex align-items-center text-muted">
+                        <div class="spinner-border spinner-border-sm me-2" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        Checking data assets...
+                    </div>
+                </div>
+                <div id="wizardMetadataPreview" class="mt-3 ob-hidden">
+                    <p class="small text-muted mb-2">Select tables to include in entity detection:</p>
+                    <div class="ob-filter-bar" role="search" aria-label="Filter tables">
+                        <div class="ob-filter-search">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" class="form-control form-control-sm"
+                                   id="wizardMetadataSearch" placeholder="Filter tables"
+                                   aria-label="Filter tables by name or description"
+                                   data-ob-filter="#wizardMetadataTableBody" data-ob-count="#wizardMetadataCount"
+                                   data-ob-noun="table">
+                        </div>
+                        <span class="ob-runs-count" id="wizardMetadataCount" aria-live="polite"></span>
+                        <div class="btn-group btn-group-sm ms-auto">
+                            <button type="button" class="btn btn-outline-secondary" data-action="wizard-tables-bulk" data-select-all="true">
+                                <i class="bi bi-check-all me-1"></i>Select All
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" data-action="wizard-tables-bulk" data-select-all="false">
+                                <i class="bi bi-x me-1"></i>Select None
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-responsive wizard-metadata-table-wrap">
+                        <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap" data-ob-sortable>
+                            <thead>
+                                <tr>
+                                    <th class="wizard-metadata-th-check text-center">
+                                        <input type="checkbox" class="form-check-input" id="wizardSelectAllCheckbox"
+                                               checked title="Select / deselect all tables"
+                                               aria-label="Select or deselect all tables">
+                                    </th>
+                                    <th>Table</th>
+                                    <th class="wizard-metadata-th-cols text-center">Columns</th>
+                                    <th>Description</th>
+                                </tr>
+                            </thead>
+                            <tbody id="wizardMetadataTableBody">
+                            </tbody>
+                        </table>
+                    </div>
+                    <div id="wizardSelectedCount" class="mt-2 small text-muted"></div>
+                </div>
+                <div id="wizardNoMetadata" class="alert alert-info mt-3 ob-hidden">
+                    <i class="bi bi-info-circle me-2"></i>
+                    No data assets loaded. You can still detect entities from documents or guidelines alone, or load Unity Catalog assets in <a href="/domain/#metadata">Unity Catalog Assets</a>.
+                </div>
+            </div>
+
+            <!-- Documents Tab -->
+            <div class="tab-pane fade" id="wizard-pane-documents" role="tabpanel" aria-labelledby="wizard-tab-documents">
+                <h6 class="mb-2"><i class="bi bi-file-earmark-text"></i> Documents</h6>
+                <p class="text-muted small mb-3">Select documents from the context's documents to include as additional context for entity detection.</p>
+                <div id="wizardDocsStatus">
+                    <div class="d-flex align-items-center text-muted">
+                        <div class="spinner-border spinner-border-sm me-2" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        Checking documents...
+                    </div>
+                </div>
+                <div id="wizardDocsPreview" class="mt-3 ob-hidden">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small text-muted">Select documents to include as context for entity detection:</span>
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-secondary" data-action="wizard-docs-bulk" data-select-all="true">
+                                <i class="bi bi-check-all me-1"></i>Select All
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" data-action="wizard-docs-bulk" data-select-all="false">
+                                <i class="bi bi-x me-1"></i>Select None
+                            </button>
+                        </div>
+                    </div>
+                    <div class="wizard-docs-list-scroll">
+                        <div id="wizardDocsList"></div>
+                    </div>
+                    <div id="wizardDocsSelectedCount" class="mt-2 small text-muted"></div>
+                </div>
+                <div id="wizardNoDocs" class="mt-3 ob-hidden">
+                    <div class="text-muted small fst-italic">
+                        <i class="bi bi-info-circle me-1"></i>No documents uploaded. You can upload documents in <a href="/domain/?section=documents">Context &gt; Documents</a>.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Genie Pages Tab (from Context → Pages selection) -->
+            <div class="tab-pane fade" id="wizard-pane-pages" role="tabpanel" aria-labelledby="wizard-tab-pages">
+                <h6 class="mb-2"><i class="ob-brand-icon ob-icon-genie" aria-hidden="true"></i> Genie Pages</h6>
+                <p class="text-muted small mb-3">
+                    These Unity Catalog Knowledge Pages were curated under
+                    <a href="/domain/?section=pages">Context &gt; Pages</a>.
+                    Included pages are sent to the agent as additional documentation for entity detection.
+                    Uncheck any page you want to skip for this run.
+                </p>
+                <div id="wizardPagesStatus">
+                    <div class="d-flex align-items-center text-muted">
+                        <div class="spinner-border spinner-border-sm me-2" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        Checking Genie Pages…
+                    </div>
+                </div>
+                <div id="wizardPagesPreview" class="mt-3 ob-hidden">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small text-muted">Include as additional documentation:</span>
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-secondary" data-action="wizard-pages-bulk" data-select-all="true">
+                                <i class="bi bi-check-all me-1"></i>Select All
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" data-action="wizard-pages-bulk" data-select-all="false">
+                                <i class="bi bi-x me-1"></i>Select None
+                            </button>
+                        </div>
+                    </div>
+                    <div class="wizard-docs-list-scroll">
+                        <div id="wizardPagesList"></div>
+                    </div>
+                    <div id="wizardPagesSelectedCount" class="mt-2 small text-muted"></div>
+                </div>
+                <div id="wizardNoPages" class="mt-3 ob-hidden">
+                    <div class="text-muted small fst-italic">
+                        <i class="bi bi-info-circle me-1"></i>No Genie Pages selected yet.
+                        Curate them in <a href="/domain/?section=pages">Context &gt; Pages</a>.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Guidelines Tab -->
+            <div class="tab-pane fade" id="wizard-pane-guidelines" role="tabpanel" aria-labelledby="wizard-tab-guidelines">
+                <h6 class="mb-2"><i class="bi bi-lightbulb"></i> Ontology Guidelines</h6>
+                <p class="text-muted small mb-3">
+                    Provide guidelines and instructions for detecting entities. Be specific about the context,
+                    entity naming conventions, and any business rules to consider.
+                </p>
+                <textarea id="wizardGuidelines" class="form-control" rows="8" placeholder="Example guidelines:
+
+- Detect entities for a customer relationship management (CRM) context
+- Use CamelCase for entity names (e.g., Customer, SalesOrder, Product)
+- Consider that customers can have multiple orders
+- Products belong to categories
+- Focus on the main business entities"></textarea>
+
+                <div class="mt-3">
+                    <label class="form-label small text-muted">Quick Templates:</label>
+                    <div class="btn-group btn-group-sm" role="group" id="wizardTemplateButtons">
+                        <!-- Buttons are rendered dynamically from backend templates -->
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Info note -->
+        <div class="text-muted small mb-3 mt-3 px-3">
+            <i class="bi bi-info-circle me-1"></i>
+            Detection only identifies entities. Relationships and attributes are inferred after entity review.
+        </div>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================ -->
+<!-- STAGE 2: Review Entities                                      -->
+<!-- ============================================================ -->
+<div id="wizardReviewPane" class="wizard-stage-pane ob-hidden">
+    <h2 id="wizardReviewHeading" class="visually-hidden" tabindex="-1">Review Entities</h2>
+
+    <div id="wizardStaleBanner" class="alert alert-warning d-flex align-items-center justify-content-between ob-hidden" role="alert">
+        <span><i class="bi bi-exclamation-triangle me-2"></i>The data assets or ontology changed since detection. Re-run detection to refresh candidates.</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-action="wizard-review-restart">
+            <i class="bi bi-arrow-repeat me-1"></i>Re-detect
+        </button>
+    </div>
+
+    <div id="wizardReviewValidation" class="alert alert-danger ob-hidden" role="alert" aria-live="polite"></div>
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <h6 class="mb-2"><i class="bi bi-lock-fill me-2"></i>Existing Entities <span class="text-muted small">(locked)</span></h6>
+            <p class="text-muted small mb-3">Already part of your ontology. Their identity can't be changed here — completion may relate to or enrich them, never rename or delete them.</p>
+            <div id="wizardLockedAnchorsList" class="wizard-entity-list wizard-locked-grid"></div>
+            <div id="wizardNoLockedAnchors" class="text-muted small fst-italic ob-hidden">No existing entities yet — this will be a brand-new ontology.</div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="mb-0"><i class="bi bi-stars me-2"></i>Candidate Entities</h6>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="wizard-review-add-candidate-toggle">
+                    <i class="bi bi-plus-circle me-1"></i>Add Entity
+                </button>
+            </div>
+            <p class="text-muted small mb-3">Detected candidates are included by default. Exclude, remove, or edit them before completing.</p>
+
+            <div id="wizardAddCandidateForm" class="wizard-add-candidate-form ob-hidden">
+                <div class="row g-2">
+                    <div class="col-12">
+                        <label class="form-label small text-muted" for="wizardNewCandidateLabel">Canonical label</label>
+                        <input type="text" class="form-control form-control-sm" id="wizardNewCandidateLabel" placeholder="e.g. Carrier">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small text-muted" for="wizardNewCandidateDescription">Description</label>
+                        <textarea class="form-control form-control-sm" id="wizardNewCandidateDescription" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="d-flex gap-2 mt-2">
+                    <button type="button" class="btn btn-sm btn-primary" data-action="wizard-review-add-candidate-submit">
+                        <i class="bi bi-check-lg me-1"></i>Add
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="wizard-review-add-candidate-cancel">Cancel</button>
+                </div>
+            </div>
+
+            <div id="wizardCandidatesList" class="wizard-entity-list wizard-candidate-grid"></div>
+            <div id="wizardNoCandidates" class="text-muted small fst-italic ob-hidden">No candidate entities. Add one manually or re-run detection.</div>
+        </div>
+    </div>
+
+</div>
+
+<!-- ============================================================ -->
+<!-- STAGE 3: Complete (relations -> attributes -> axioms -> merge) -->
+<!-- ============================================================ -->
+<div id="wizardCompletePane" class="wizard-stage-pane ob-hidden">
+    <div class="card">
+        <div class="card-body">
+            <h6 id="wizardCompleteHeading" class="mb-3" tabindex="-1"><i class="bi bi-check2-square me-2"></i>Completing Ontology Generate</h6>
+            <ul id="wizardCompleteChecklist" class="list-group list-group-flush mb-3">
+                <li class="list-group-item bg-transparent px-0 wizard-complete-step" data-substage="relations">
+                    <span class="wizard-complete-step-icon"><i class="bi bi-circle text-muted" aria-hidden="true"></i></span>
+                    <span class="wizard-complete-step-label">Inferring relations</span>
+                </li>
+                <li class="list-group-item bg-transparent px-0 wizard-complete-step" data-substage="attributes">
+                    <span class="wizard-complete-step-icon"><i class="bi bi-circle text-muted" aria-hidden="true"></i></span>
+                    <span class="wizard-complete-step-label">Inferring attributes</span>
+                </li>
+                <li class="list-group-item bg-transparent px-0 wizard-complete-step" data-substage="axioms">
+                    <span class="wizard-complete-step-icon"><i class="bi bi-circle text-muted" aria-hidden="true"></i></span>
+                    <span class="wizard-complete-step-label">Inferring axioms</span>
+                </li>
+                <li class="list-group-item bg-transparent px-0 wizard-complete-step" data-substage="merge">
+                    <span class="wizard-complete-step-icon"><i class="bi bi-circle text-muted" aria-hidden="true"></i></span>
+                    <span class="wizard-complete-step-label">Merging into ontology</span>
+                </li>
+            </ul>
+            <div id="wizardCompleteSummary" class="ob-hidden mb-3"></div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-primary ob-hidden" id="wizardCompleteRetryBtn"
+                        data-action="wizard-complete-retry" data-requires-llm>
+                    <i class="bi bi-arrow-clockwise me-1"></i>Retry
+                </button>
+                <button type="button" class="btn btn-outline-danger" id="wizardCompleteDiscardBtn"
+                        data-action="wizard-complete-discard">
+                    <i class="bi bi-trash me-1"></i>Start Over
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+    <!-- Progress overlay is dynamically created by JavaScript -->
+</div>
+
+<!-- Genie Page preview (Markdown → HTML); sibling of content-section stretch root -->
+<div class="modal fade" id="wizardPagesPreviewModal" tabindex="-1"
+     aria-labelledby="wizardPagesPreviewModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="wizardPagesPreviewModalLabel">Page preview</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="wizardPagesPreviewBody">
+                <p class="text-muted small">Loading…</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>

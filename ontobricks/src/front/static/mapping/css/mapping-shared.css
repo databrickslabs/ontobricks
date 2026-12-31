@@ -1,0 +1,55 @@
+/**
+ * OntoBricks - mapping-shared.css
+ * Extracted from mapping templates per code_instructions.txt
+ */
+
+/* ── Mapping information loading overlay ─────── */
+.mapping-loading-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(255, 255, 255, 0.95);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+}
+
+/* Summary tiles now use shared .ob-kpi-tile from components.css */
+
+/* SQL Wizard Table Selection Styles */
+.wizard-table-item {
+    padding: 2px 0;
+    transition: opacity 0.2s;
+}
+.wizard-table-item.text-muted {
+    opacity: 0.6;
+}
+.wizard-table-item .form-check-label {
+    cursor: pointer;
+    width: 100%;
+}
+.wizard-table-item:hover {
+    background-color: rgba(0,0,0,0.02);
+}
+
+.autoassign-card-body-scroll {
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.autoassign-progress-tall {
+    height: 24px;
+}
+
+.autoassign-report-table-wrap {
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.autoassign-th-status {
+    width: 40px;
+}

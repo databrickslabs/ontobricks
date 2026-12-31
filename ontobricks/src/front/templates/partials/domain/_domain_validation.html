@@ -1,0 +1,483 @@
+<!-- JS: /static/domain/js/domain-validation.js -->
+<!-- CSS: /static/domain/css/domain-validation.css -->
+<!-- Context validation section -->
+<div class="content-section validation-section-wrapper">
+
+    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1"><i class="bi bi-compass me-2"></i>General</h4>
+            <p class="text-muted mb-0 small">Overall health and readiness of your context</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="validationRefreshBtn" title="Refresh context health">
+            <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+        </button>
+    </div>
+
+    <div class="card">
+    <div class="card-body">
+
+    <!-- Overall Project Health Banner — paints as soon as overview arrives -->
+    <div id="domainHealthBanner" class="validation-health-banner mb-3 health-loading">
+        <span id="domainHealthBannerSpinner" class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+        <div>Checking context health…</div>
+    </div>
+
+    <!-- Project Assets & Versions Row -->
+    <div class="row g-3 mb-3" id="validationAssetsRow">
+        <!-- Data Sources -->
+        <div class="col">
+            <div class="validation-tile tile-muted" id="metadataTile">
+                <div class="validation-tile-icon" id="metadataTileIcon">
+                    <i class="bi bi-database"></i>
+                </div>
+                <div class="validation-tile-body">
+                    <div class="validation-tile-label">Data Assets</div>
+                    <div class="validation-tile-status" id="metadataTileStatus">
+                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- Documents -->
+        <div class="col">
+            <div class="validation-tile tile-muted" id="documentsTile">
+                <div class="validation-tile-icon" id="documentsTileIcon">
+                    <i class="bi bi-file-earmark-text"></i>
+                </div>
+                <div class="validation-tile-body">
+                    <div class="validation-tile-label">Documents</div>
+                    <div class="validation-tile-status" id="documentsTileStatus">
+                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- Versions -->
+        <div class="col">
+            <div class="validation-tile tile-muted" id="versionsTile">
+                <div class="validation-tile-icon">
+                    <i class="bi bi-clock-history"></i>
+                </div>
+                <div class="validation-tile-body">
+                    <div class="validation-tile-label">Versions</div>
+                    <div class="validation-tile-status" id="versionsTileStatus">
+                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- Current Version -->
+        <div class="col">
+            <div class="validation-tile tile-muted" id="currentVersionTile">
+                <div class="validation-tile-icon">
+                    <i class="bi bi-tag"></i>
+                </div>
+                <div class="validation-tile-body">
+                    <div class="validation-tile-label">Current Version</div>
+                    <div class="validation-tile-status" id="currentVersionTileStatus">
+                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- Active Version -->
+        <div class="col">
+            <div class="validation-tile tile-muted" id="activeVersionTile">
+                <div class="validation-tile-icon">
+                    <i class="bi bi-check-circle"></i>
+                </div>
+                <div class="validation-tile-body">
+                    <div class="validation-tile-label">Active Version</div>
+                    <div class="validation-tile-status" id="activeVersionTileStatus">
+                        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ontology & Mapping Detail Cards -->
+    <div class="row g-3 mb-3">
+        <!-- Ontology Detail Cards -->
+        <div class="col" id="ontologyValidationCard">
+            <div class="card review-card validation-detail-card h-100">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-diagram-3 me-2"></i>Entities</h6>
+                        <span id="ontologyValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
+                    </div>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="ontologyEntitiesSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                        <div id="ontologyEntitiesContent" class="d-none">
+                            <div class="text-center" id="ontologyStats">
+                                <div class="cockpit-ontology-value" id="ontologyClassCount">-</div>
+                                <div class="validation-metric-label">Ontology Entities</div>
+                            </div>
+                            <div id="ontologyIssues" class="mb-1"></div>
+                            <div id="ontologyWarnings"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card review-card validation-detail-card h-100" id="ontologyRelCard">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-diagram-3 me-2"></i>Relationships</h6>
+                        <span id="ontologyRelValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
+                    </div>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="ontologyRelSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                        <div id="ontologyRelContent" class="d-none">
+                            <div class="text-center">
+                                <div class="cockpit-ontology-value" id="ontologyPropertyCount">-</div>
+                                <div class="validation-metric-label">Ontology Relationships</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mapping Detail Cards (gauges) -->
+        <div class="col" id="mappingValidationCard">
+            <div class="card review-card validation-detail-card h-100">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-link-45deg me-2"></i>Mapping — Entities</h6>
+                        <span id="mappingValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
+                    </div>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="mappingEntitiesSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                        <div id="mappingEntitiesContent" class="d-none">
+                            <div class="text-center">
+                                <canvas id="gaugeMappingEntities" width="130" height="72"></canvas>
+                                <div class="small text-muted mt-1"><span id="mappedEntitiesCount">-</span> / <span id="totalEntitiesCount">-</span> mapped</div>
+                                <span id="ignoredEntitiesLabel" class="badge bg-secondary-subtle text-secondary-emphasis border mt-1 ob-badge-ignored-tight d-none"><i class="bi bi-eye-slash me-1"></i></span>
+                            </div>
+                            <div id="mappingIssues" class="mb-1"></div>
+                            <div id="mappingWarnings"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card review-card validation-detail-card h-100" id="mappingRelCard">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-link-45deg me-2"></i>Mapping — Rel.</h6>
+                        <span id="mappingRelValidationBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
+                    </div>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="mappingRelSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                        <div id="mappingRelContent" class="d-none">
+                            <div class="text-center">
+                                <canvas id="gaugeMappingRels" width="130" height="72"></canvas>
+                                <div class="small text-muted mt-1"><span id="mappedRelationshipsCount">-</span> / <span id="totalRelationshipsCount">-</span> mapped</div>
+                                <span id="ignoredRelationshipsLabel" class="badge bg-secondary-subtle text-secondary-emphasis border mt-1 ob-badge-ignored-tight d-none"><i class="bi bi-eye-slash me-1"></i></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card review-card validation-detail-card h-100" id="mappingCompletionCard">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="card-title mb-0"><i class="bi bi-check2-circle me-2"></i>Completion</h6>
+                        <span id="mappingCompletionBadge" class="badge bg-transparent text-secondary"><span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span></span>
+                    </div>
+                    <div class="flex-grow-1 d-flex flex-column justify-content-center">
+                        <div id="mappingCompletionSpinner" class="text-center py-3">
+                            <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                        </div>
+                        <div id="mappingCompletionContent" class="d-none">
+                            <div class="text-center">
+                                <canvas id="gaugeMappingCompletion" width="130" height="72"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Context Stage & Status + Missing Items -->
+    <div class="row g-3">
+    <div class="col-12">
+    <div class="card review-card review-flow-card validation-detail-card" id="contextStageCard">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <h6 class="card-title mb-0"><i class="bi bi-layers me-2"></i>Context Stage</h6>
+                <span id="contextStageBadge" class="badge bg-transparent text-secondary">
+                    <span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>
+                </span>
+            </div>
+
+            <!-- Stage workflow strip (shared Lifecycle visual grammar) -->
+            <div class="review-flow mb-3" id="contextStagePipeline" role="list" aria-label="Context lifecycle stages">
+                <div class="review-stage is-todo tone-draft" id="stageStepDesign" role="listitem">
+                    <span class="review-stage-badge" id="stageStepDesignBadge"></span>
+                    <div class="review-stage-head">
+                        <span class="review-stage-icon"><i class="bi bi-bezier2"></i></span>
+                        <span class="review-stage-label">Design</span>
+                        <span class="review-stage-now d-none" id="stageStepDesignNow">you are here</span>
+                    </div>
+                    <div class="review-stage-desc">Ontology, DQ, Rules</div>
+                    <div class="review-stage-foot">
+                        <div class="review-stage-line">
+                            <span class="review-stage-state" id="stageStepDesignState">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="review-arrow" id="stageArrowPrepare" aria-hidden="true">
+                    <i class="bi bi-arrow-right"></i>
+                    <span class="review-arrow-label">Initialize</span>
+                </div>
+
+                <div class="review-stage is-todo tone-draft" id="stageStepPrepare" role="listitem">
+                    <span class="review-stage-badge" id="stageStepPrepareBadge"></span>
+                    <div class="review-stage-head">
+                        <span class="review-stage-icon"><i class="bi bi-node-plus"></i></span>
+                        <span class="review-stage-label">Initialize</span>
+                        <span class="review-stage-now d-none" id="stageStepPrepareNow">you are here</span>
+                    </div>
+                    <div class="review-stage-desc">Map your data, Apply rules</div>
+                    <div class="review-stage-foot">
+                        <div class="review-stage-line">
+                            <span class="review-stage-state" id="stageStepPrepareState">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="review-arrow" id="stageArrowPublish" aria-hidden="true">
+                    <i class="bi bi-arrow-right"></i>
+                    <span class="review-arrow-label">Publish</span>
+                </div>
+
+                <div class="review-stage is-todo tone-inreview" id="stageStepPublication" role="listitem">
+                    <span class="review-stage-badge" id="stageStepPublicationBadge"></span>
+                    <div class="review-stage-head">
+                        <span class="review-stage-icon"><i class="bi bi-patch-check"></i></span>
+                        <span class="review-stage-label">Publication process</span>
+                        <span class="review-stage-now d-none" id="stageStepPublicationNow">you are here</span>
+                    </div>
+                    <div class="review-stage-desc">Review &amp; sign-off</div>
+                    <div class="pub-mini-flow" id="stagePubMiniFlow" role="list" aria-label="Publication process statuses">
+                        <div class="pub-mini-stage is-todo tone-draft" id="stagePubMiniDraft" role="listitem">
+                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                            <span>Draft</span>
+                        </div>
+                        <i class="bi bi-chevron-right pub-mini-arrow" id="stagePubMiniArrowReview" aria-hidden="true"></i>
+                        <div class="pub-mini-stage is-todo tone-inreview" id="stagePubMiniInReview" role="listitem">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
+                            <span>In Review</span>
+                        </div>
+                        <i class="bi bi-chevron-right pub-mini-arrow" id="stagePubMiniArrowPublish" aria-hidden="true"></i>
+                        <div class="pub-mini-stage is-todo tone-published" id="stagePubMiniPublished" role="listitem">
+                            <i class="bi bi-broadcast" aria-hidden="true"></i>
+                            <span>Published</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="review-arrow" id="stageArrowServe" aria-hidden="true">
+                    <i class="bi bi-arrow-right"></i>
+                    <span class="review-arrow-label">Serve</span>
+                </div>
+
+                <div class="review-stage is-todo tone-published" id="stageStepServed" role="listitem">
+                    <span class="review-stage-badge" id="stageStepServedBadge"></span>
+                    <div class="review-stage-head">
+                        <span class="review-stage-icon"><i id="stageStepServedIcon" class="ob-brand-icon ob-icon-postgresql" aria-hidden="true"></i></span>
+                        <span class="review-stage-label">Published Graph</span>
+                        <span class="review-stage-now d-none" id="stageStepServedNow">you are here</span>
+                    </div>
+                    <div class="review-stage-desc">Served backend graph</div>
+                    <div class="review-stage-foot">
+                        <div class="review-stage-line">
+                            <span class="review-stage-state" id="stageStepServedState">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Three full-width accordion rows: Versions | Prepare | Published Graph -->
+            <div class="accordion stage-accordion" id="contextStageAccordion">
+                <!-- Row 1: Versions -->
+                <div class="accordion-item" id="stageVersionsCard">
+                    <h2 class="accordion-header" id="stageVersionsHeading">
+                        <div class="accordion-button collapsed" role="button" tabindex="0"
+                             data-bs-toggle="collapse" data-bs-target="#stageVersionsCollapse"
+                             aria-expanded="false" aria-controls="stageVersionsCollapse">
+                            <span class="stage-acc-head">
+                                <span class="stage-acc-lead">
+                                    <span class="stage-acc-icon"><i class="bi bi-clock-history"></i></span>
+                                    <span class="stage-acc-copy">
+                                        <span class="stage-acc-title">Versions</span>
+                                        <span class="stage-acc-sub">Saved versions and lifecycle status</span>
+                                    </span>
+                                </span>
+                                <span class="stage-acc-right">
+                                    <a href="/domain/?section=versions" class="btn btn-outline-secondary btn-sm stage-link-btn">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>Versions
+                                    </a>
+                                    <span id="stageVersionsCount" class="badge bg-transparent text-secondary stage-acc-badge">
+                                        <span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>
+                                    </span>
+                                </span>
+                            </span>
+                        </div>
+                    </h2>
+                    <div id="stageVersionsCollapse" class="accordion-collapse collapse"
+                         aria-labelledby="stageVersionsHeading">
+                        <div class="accordion-body">
+                            <div id="stageVersionsSpinner" class="text-center py-3">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                                <span class="small text-muted ms-2">Loading versions…</span>
+                            </div>
+                            <div id="stageVersionsContent" class="d-none"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 2: Prepare status -->
+                <div class="accordion-item" id="stagePrepareCard">
+                    <h2 class="accordion-header" id="stagePrepareHeading">
+                        <div class="accordion-button collapsed" role="button" tabindex="0"
+                             data-bs-toggle="collapse" data-bs-target="#stagePrepareCollapse"
+                             aria-expanded="false" aria-controls="stagePrepareCollapse">
+                            <span class="stage-acc-head">
+                                <span class="stage-acc-lead">
+                                    <span class="stage-acc-icon"><i class="bi bi-node-plus"></i></span>
+                                    <span class="stage-acc-copy">
+                                        <span class="stage-acc-title">Initialize</span>
+                                        <span class="stage-acc-sub">Lakehouse views, tables and materialized inferences</span>
+                                    </span>
+                                </span>
+                                <span class="stage-acc-right">
+                                    <a href="/dtwin/?section=sync&amp;tab=build" class="btn btn-outline-secondary btn-sm stage-link-btn">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>Initialize
+                                    </a>
+                                    <span id="stagePrepareBadge" class="badge bg-transparent text-secondary stage-acc-badge">
+                                        <span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>
+                                    </span>
+                                </span>
+                            </span>
+                        </div>
+                    </h2>
+                    <div id="stagePrepareCollapse" class="accordion-collapse collapse"
+                         aria-labelledby="stagePrepareHeading">
+                        <div class="accordion-body">
+                            <div id="stagePrepareMeta" class="small text-muted mb-2"></div>
+                            <div id="stagePrepareSpinner" class="text-center py-3">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                                <span class="small text-muted ms-2">Checking initialized objects…</span>
+                            </div>
+                            <div id="stagePrepareContent" class="d-none">
+                                <div id="stagePrepareRebuildWarning" class="alert alert-warning d-none align-items-start gap-2 mb-2 py-1 px-2 small">
+                                    <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1"></i>
+                                    <div>Ontology or mapping changed since last initialization.</div>
+                                </div>
+                                <ul id="stagePrepareObjects" class="list-unstyled stage-obj-list mb-2"></ul>
+                                <div class="small text-muted border-top pt-2 mt-2"
+                                     title="Generated companion triples from reasoning and cohorts">
+                                    <i class="bi bi-lightning me-1"></i>Materialized inferences:
+                                    <strong id="psDtMaterializedInferenceCount" data-materialized-inference-count>—</strong>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 3: Published Graph -->
+                <div class="accordion-item" id="stagePublishedCard">
+                    <h2 class="accordion-header" id="stagePublishedHeading">
+                        <div class="accordion-button collapsed" role="button" tabindex="0"
+                             data-bs-toggle="collapse" data-bs-target="#stagePublishedCollapse"
+                             aria-expanded="false" aria-controls="stagePublishedCollapse">
+                            <span class="stage-acc-head">
+                                <span class="stage-acc-lead">
+                                    <span class="stage-acc-icon">
+                                        <i id="stagePublishedBackendIcon" class="ob-brand-icon ob-icon-postgresql me-1" aria-hidden="true"></i>
+                                    </span>
+                                    <span class="stage-acc-copy">
+                                        <span class="stage-acc-title">Published Graph</span>
+                                        <span class="stage-acc-sub">Configured backend, serve status and target objects</span>
+                                    </span>
+                                </span>
+                                <span class="stage-acc-right">
+                                    <a href="/domain/?section=serve" class="btn btn-outline-secondary btn-sm stage-link-btn">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>Backend
+                                    </a>
+                                    <a href="/domain/?section=review" class="btn btn-outline-secondary btn-sm stage-link-btn">
+                                        <i class="bi bi-patch-check me-1"></i>Publication
+                                    </a>
+                                    <span id="stagePublishedBadge" class="badge bg-transparent text-secondary stage-acc-badge">
+                                        <span class="spinner-border spinner-border-sm validation-badge-spinner" role="status" aria-hidden="true"></span>
+                                    </span>
+                                </span>
+                            </span>
+                        </div>
+                    </h2>
+                    <div id="stagePublishedCollapse" class="accordion-collapse collapse"
+                         aria-labelledby="stagePublishedHeading">
+                        <div class="accordion-body">
+                            <div id="stagePublishedSpinner" class="text-center py-3">
+                                <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+                                <span class="small text-muted ms-2">Checking published graph…</span>
+                            </div>
+                            <div id="stagePublishedContent" class="d-none"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    </div>
+
+    <!-- Missing Items Detail -->
+    <div class="col-12">
+    <div class="card review-card validation-detail-card h-100 ob-hidden" id="missingItemsCard">
+        <div class="card-body">
+            <h6 class="card-title"><i class="bi bi-exclamation-triangle text-warning me-2"></i>Missing Assignments</h6>
+            <div class="row">
+                <div class="col-md-6">
+                    <h6 class="text-muted small fw-semibold mb-2"><i class="bi bi-box me-1"></i> Unassigned Entities</h6>
+                    <ul id="unmappedEntitiesList" class="list-group list-group-flush small">
+                        <li class="list-group-item text-muted">Loading...</li>
+                    </ul>
+                </div>
+                <div class="col-md-6">
+                    <h6 class="text-muted small fw-semibold mb-2"><i class="bi bi-arrow-left-right me-1"></i> Unassigned Relationships</h6>
+                    <ul id="unmappedRelationshipsList" class="list-group list-group-flush small">
+                        <li class="list-group-item text-muted">Loading...</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+    </div>
+    </div>
+
+    </div><!-- /.card-body -->
+    </div><!-- /.card -->
+</div>

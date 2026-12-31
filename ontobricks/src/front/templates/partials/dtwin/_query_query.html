@@ -1,0 +1,76 @@
+<div class="section-header d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h4 class="mb-1">
+            <i class="bi bi-braces-asterisk me-2"></i>Query
+            {% include "partials/dtwin/_kg_status_indicator.html" %}
+        </h4>
+        <p class="text-muted mb-0 small">
+            Query the current graph with GraphQL or SPARQL
+        </p>
+    </div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        {% with select_id="queryGraphSource" %}
+        {% include "partials/dtwin/_kg_graph_source.html" %}
+        {% endwith %}
+        <button type="button"
+                class="btn btn-sm btn-outline-primary"
+                data-query-action="ontology"
+                title="View ontology model">
+            <i class="bi bi-bezier2"></i> Ontology
+        </button>
+        <button type="button"
+                class="btn btn-sm btn-outline-primary onto-discuss-btn"
+                data-query-action="discussion"
+                title="Open the Graph discussion">
+            <i class="bi bi-chat-dots"></i>
+        </button>
+    </div>
+</div>
+
+<div class="card query-card-fill">
+    <div class="card-body d-flex flex-column p-0">
+
+        <ul class="nav nav-tabs ob-tabs nav-fill flex-shrink-0 query-language-tabs"
+            id="queryLanguageTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active"
+                        id="queryGraphqlTab"
+                        data-bs-toggle="tab"
+                        data-bs-target="#queryGraphqlPane"
+                        type="button" role="tab"
+                        aria-controls="queryGraphqlPane"
+                        aria-selected="true">
+                    <i class="bi bi-diagram-3 me-1"></i>GraphQL
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link"
+                        id="querySparqlTab"
+                        data-bs-toggle="tab"
+                        data-bs-target="#querySparqlPane"
+                        type="button" role="tab"
+                        aria-controls="querySparqlPane"
+                        aria-selected="false">
+                    <i class="bi bi-braces me-1"></i>SPARQL
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content flex-grow-1 overflow-auto query-language-content"
+             id="queryLanguagePanes">
+            <div class="tab-pane fade show active p-3"
+                 id="queryGraphqlPane"
+                 role="tabpanel"
+                 aria-labelledby="queryGraphqlTab">
+                {% include "partials/dtwin/_query_graphql.html" %}
+            </div>
+            <div class="tab-pane fade p-3"
+                 id="querySparqlPane"
+                 role="tabpanel"
+                 aria-labelledby="querySparqlTab">
+                {% include "partials/dtwin/_query_sparql.html" %}
+            </div>
+        </div>
+
+    </div>
+</div>

@@ -1,0 +1,104 @@
+<!-- JS: /static/domain/js/domain-audit.js -->
+<!-- Context Audit Trail Section -->
+<div class="content-section">
+    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1"><i class="bi bi-journal-text me-2"></i>Audit trail</h4>
+            <p class="text-muted mb-0 small">
+                Ontology and mapping edits recorded for this context, newest first.
+            </p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <select class="form-select form-select-sm audit-version-filter" id="auditVersionFilter"
+                    title="Filter by version" aria-label="Filter by version">
+                <option value="">All versions</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnReloadAudit"
+                    title="Reload audit trail from the registry">
+                <i class="bi bi-arrow-counterclockwise me-1"></i> Refresh
+            </button>
+        </div>
+    </div>
+
+    <div class="alert alert-info d-flex align-items-start gap-2 py-2 px-3 small mb-3" role="note">
+        <i class="bi bi-info-circle-fill mt-1"></i>
+        <div>
+            Edits appear here after you <strong>Save the context to the registry</strong>.
+            Each row names the asset; edits show the previous value and the new value.
+        </div>
+    </div>
+
+    <div class="card h-100">
+        <div class="card-body p-0 ob-tabs-wrap">
+            <ul class="nav nav-tabs ob-tabs nav-fill" id="auditTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="audit-tab-ontology"
+                            data-bs-toggle="tab" data-bs-target="#audit-pane-ontology"
+                            type="button" role="tab"
+                            aria-controls="audit-pane-ontology" aria-selected="true">
+                        <i class="bi bi-bezier2 me-1"></i>Ontology
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="audit-tab-mapping"
+                            data-bs-toggle="tab" data-bs-target="#audit-pane-mapping"
+                            type="button" role="tab"
+                            aria-controls="audit-pane-mapping" aria-selected="false">
+                        <i class="bi bi-shuffle me-1"></i>Mapping
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="audit-tab-review"
+                            data-bs-toggle="tab" data-bs-target="#audit-pane-review"
+                            type="button" role="tab"
+                            aria-controls="audit-pane-review" aria-selected="false">
+                        <i class="bi bi-chat-left-text me-1"></i>Status
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="audit-tab-publication"
+                            data-bs-toggle="tab" data-bs-target="#audit-pane-publication"
+                            type="button" role="tab"
+                            aria-controls="audit-pane-publication" aria-selected="false">
+                        <i class="bi bi-broadcast me-1"></i>Publication
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="audit-tab-github"
+                            data-bs-toggle="tab" data-bs-target="#audit-pane-github"
+                            type="button" role="tab"
+                            aria-controls="audit-pane-github" aria-selected="false">
+                        <i class="bi bi-github me-1"></i>GitHub
+                    </button>
+                </li>
+            </ul>
+            <div class="tab-content p-3" id="auditTabContent">
+                <div class="tab-pane fade show active" id="audit-pane-ontology"
+                     role="tabpanel" aria-labelledby="audit-tab-ontology">
+                    <div id="auditOntologyBody">
+                        <div class="text-center text-muted small py-5">
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            Loading audit trail&hellip;
+                        </div>
+                    </div>
+                </div>
+                <div class="tab-pane fade" id="audit-pane-mapping"
+                     role="tabpanel" aria-labelledby="audit-tab-mapping">
+                    <div id="auditMappingBody"></div>
+                </div>
+                <div class="tab-pane fade" id="audit-pane-review"
+                     role="tabpanel" aria-labelledby="audit-tab-review">
+                    <div id="auditReviewBody"></div>
+                </div>
+                <div class="tab-pane fade" id="audit-pane-publication"
+                     role="tabpanel" aria-labelledby="audit-tab-publication">
+                    <div id="auditPublicationBody"></div>
+                </div>
+                <div class="tab-pane fade" id="audit-pane-github"
+                     role="tabpanel" aria-labelledby="audit-tab-github">
+                    <div id="auditGithubBody"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

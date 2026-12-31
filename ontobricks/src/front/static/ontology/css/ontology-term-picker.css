@@ -1,0 +1,34 @@
+/* OntologyTermPicker (ontology-term-picker.js): a results list under a search input.
+   Skeleton: .term-picker > input + .list-group.term-picker-menu > .term-picker-option */
+
+.term-picker {
+    position: relative;
+}
+
+.term-picker-menu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 1060;
+    max-height: 18rem;
+    overflow-y: auto;
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-card);
+    background: var(--bs-body-bg);
+}
+
+.term-picker-option .term-picker-iri,
+.term-picker-option .term-picker-meta {
+    color: var(--db-text-muted);
+}
+
+.term-picker-option.active .term-picker-iri,
+.term-picker-option.active .term-picker-meta {
+    color: inherit;
+}
+
+/* The global code style paints a light surface: keep the IRI readable on the active row. */
+.term-picker-option.active .term-picker-iri {
+    background: transparent;
+}

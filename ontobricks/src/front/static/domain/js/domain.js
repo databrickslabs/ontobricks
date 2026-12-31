@@ -1,0 +1,540 @@
+/**
+ * OntoBricks - domain.js
+ * Extracted from domain templates per code_instructions.txt
+ */
+
+document.body.classList.add('full-width-layout');
+
+let _defaultBaseUriDomain = '';
+let _baseUriAutoMode = true;
+
+/**
+ * Strip non-alphanumeric chars and force CamelCase on the domain name.
+ * Each "word" (sequence of letters/digits after a non-alnum char or at the
+ * start) gets its first letter uppercased.
+ */
+function enforceCamelCase(value) {
+    const stripped = value.replace(/[^a-zA-Z0-9]/g, ' ');
+    return stripped
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+        .join('');
+}
+
+// Configure sidebar navigation
+window.SIDEBAR_NAV_MANUAL_INIT = true;
+document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('.js-domain-apply').forEach(function(btn) {
+        btn.addEventListener('click', function() { applyDomainChanges(btn); });
+    });
+
+    // Overlay restore for open/create/validate is handled by the early
+    // sessionStorage script in base.html (ob_domain_loading). Keep a
+    // belt-and-suspenders re-show if navbar.js already defined the helper.
+    if (typeof showDomainLoading === 'function') {
+        try {
+            const raw = sessionStorage.getItem('ob_domain_loading');
+            if (raw) {
+                const data = JSON.parse(raw);
+                if (data && data.t && (Date.now() - data.t) <= 90000) {
+                    showDomainLoading(data.label || 'Loading context...');
+                }
+            }
+        } catch (e) {}
+    }
+
+    // Check URL for section parameter
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialSection = urlParams.get('section');
+    
+    SidebarNav.init({
+        onSectionChange: function(section, targetSection) {
+            // Load metadata when switching to metadata section
+            if (section === 'metadata' && typeof initMetadataSection === 'function') {
+                initMetadataSection();
+            }
+            // Configuration form fields (name, LLM, …) hydrate on demand.
+            if (section === 'information') {
+                loadDomainInfo();
+                if (typeof window.hydrateInformationSection === 'function') {
+                    window.hydrateInformationSection();
+                }
+            }
+            // Load validation details when switching to validation section
+            if (section === 'validation') {
+                loadValidationDetails();
+            }
+            // Load review/validation workflow when switching to review section
+            if (section === 'review' && typeof window.loadDomainReview === 'function') {
+                window.loadDomainReview();
+            }
+            // Load versions when switching to versions section
+            if (section === 'versions' && typeof loadVersionsList === 'function') {
+                loadVersionsList();
+            }
+            // Load the unified audit trail when switching to audit section
+            if (section === 'audit' && typeof window.loadDomainAudit === 'function') {
+                window.loadDomainAudit();
+            }
+        }
+    });
+
+    initMcpPolicyTab();
+
+    // Configuration-only fetches: skip on Context → Home so open feels snappy.
+    if ((initialSection || 'home') === 'information') {
+        loadDomainInfo();
+    }
+
+    var domainFileInput = document.getElementById('domainFileInput');
+    if (domainFileInput) {
+        domainFileInput.addEventListener('change', function () {
+            handleDomainFileUpload(domainFileInput);
+        });
+    }
+    
+    // If section parameter was passed, navigate to that section
+    if (initialSection) {
+        const link = document.querySelector(`[data-section="${initialSection}"]`);
+        if (link) {
+            link.click();
+        } else if (typeof SidebarNav !== 'undefined' && typeof SidebarNav.switchTo === 'function') {
+            SidebarNav.switchTo(initialSection);
+        }
+    }
+});
+
+async function loadDomainInfo() {
+    try {
+        const data = await fetchOnce('/domain/info');
+        
+        if (data.success && data.info) {
+            const nameEl = document.getElementById('domainName');
+            const descEl = document.getElementById('domainDescription');
+            const authorEl = document.getElementById('domainAuthor');
+            const quorumEl = document.getElementById('domainReviewQuorum');
+            const baseUriEl = document.getElementById('domainBaseUri');
+            const autoToggle = document.getElementById('baseUriCustomToggle');
+            
+            if (nameEl) nameEl.value = data.info.name || 'NewDomain';
+            if (descEl) descEl.value = data.info.description || '';
+            if (authorEl) authorEl.value = data.info.author || '';
+            if (quorumEl) quorumEl.value = data.info.review_quorum || 1;
+            applyMcpPolicy(data.info.mcp_policy);
+            
+            if (authorEl && !authorEl.value) {
+                loadCurrentUserAsAuthor(authorEl);
+            }
+            
+            await loadDefaultBaseUriDomain();
+            
+            // Determine auto/manual mode:
+            // - explicit flag wins
+            // - missing flag + existing base_uri → manual (preserve user value)
+            // - missing flag + empty base_uri → auto
+            if (data.info.base_uri_auto !== undefined) {
+                _baseUriAutoMode = data.info.base_uri_auto !== false;
+            } else {
+                _baseUriAutoMode = !data.info.base_uri;
+            }
+            
+            if (autoToggle) autoToggle.checked = !_baseUriAutoMode;
+            
+            if (_baseUriAutoMode) {
+                updateAutoBaseUri();
+            } else if (baseUriEl && data.info.base_uri) {
+                baseUriEl.value = data.info.base_uri;
+            }
+            
+            applyBaseUriMode();
+            
+            if (nameEl) {
+                let _nameCheckTimer = null;
+                nameEl.addEventListener('input', function() {
+                    const pos = nameEl.selectionStart;
+                    const cleaned = enforceCamelCase(nameEl.value);
+                    if (cleaned !== nameEl.value) {
+                        nameEl.value = cleaned;
+                        nameEl.setSelectionRange(
+                            Math.min(pos, cleaned.length),
+                            Math.min(pos, cleaned.length)
+                        );
+                    }
+                    if (_baseUriAutoMode) updateAutoBaseUri();
+                    clearTimeout(_nameCheckTimer);
+                    _nameCheckTimer = setTimeout(() => checkDomainNameAvailability(nameEl), 500);
+                });
+            }
+        }
+    } catch (error) {
+        console.error('Error loading context info:', error);
+    }
+}
+
+/**
+ * Fetch the default base URI domain from Settings (cached in _defaultBaseUriDomain).
+ */
+async function loadDefaultBaseUriDomain() {
+    try {
+        const response = await fetch('/settings/get-base-uri', { credentials: 'same-origin' });
+        const result = await response.json();
+        if (result.success && result.base_uri) {
+            _defaultBaseUriDomain = result.base_uri.trim();
+        }
+    } catch (error) {
+        console.log('Could not load default base URI context:', error);
+    }
+}
+
+/**
+ * Auto-fill the Author field with the current Databricks user email (fire-and-forget).
+ */
+function loadCurrentUserAsAuthor(authorEl) {
+    fetch('/domain/current-user', { credentials: 'same-origin' })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success && data.email && !authorEl.value) {
+                authorEl.value = data.email;
+            }
+        })
+        .catch(() => {});
+}
+
+/**
+ * Compute and set the Base URI from the default domain and domain name.
+ * Format: {defaultDomain}/{DomainName}#
+ */
+function updateAutoBaseUri() {
+    if (!_baseUriAutoMode) return;
+    const baseUriEl = document.getElementById('domainBaseUri');
+    const nameEl = document.getElementById('domainName');
+    if (!baseUriEl || !_defaultBaseUriDomain) return;
+    
+    let defaultDomain = _defaultBaseUriDomain.replace(/[/#]+$/, '');
+    const domainName = (nameEl ? nameEl.value.trim() : '') || 'MyDomain';
+    baseUriEl.value = defaultDomain + '/' + domainName + '#';
+}
+
+/**
+ * Toggle the Base URI field between auto (readonly, computed) and manual (editable).
+ * Called when the "Custom" checkbox changes and after version-status UI updates.
+ */
+function applyBaseUriMode() {
+    const baseUriEl = document.getElementById('domainBaseUri');
+    const autoToggle = document.getElementById('baseUriCustomToggle');
+    const hintEl = document.getElementById('baseUriHint');
+    if (!baseUriEl) return;
+    
+    _baseUriAutoMode = autoToggle ? !autoToggle.checked : true;
+    
+    if (_baseUriAutoMode) {
+        baseUriEl.readOnly = true;
+        baseUriEl.style.backgroundColor = '#e9ecef';
+        updateAutoBaseUri();
+        if (hintEl) hintEl.innerHTML = 'Auto-generated from <a href="/settings">Settings</a> default Base URI and context name.';
+    } else {
+        baseUriEl.readOnly = false;
+        baseUriEl.style.backgroundColor = '';
+        if (hintEl) hintEl.innerHTML = 'Enter a custom base URI for all ontology entities.';
+    }
+}
+
+/**
+ * Check whether the domain name is already taken in the registry.
+ * Adds/removes an .is-invalid class and a small hint beneath the input.
+ */
+async function checkDomainNameAvailability(nameEl) {
+    const name = (nameEl ? nameEl.value.trim() : '');
+    const hintId = 'domainNameDuplicateHint';
+    let hint = document.getElementById(hintId);
+    if (!name) {
+        if (nameEl) nameEl.classList.remove('is-invalid');
+        if (hint) hint.remove();
+        return;
+    }
+    try {
+        const resp = await fetch(`/domain/check-name?name=${encodeURIComponent(name)}`, { credentials: 'same-origin' });
+        const data = await resp.json();
+        if (data.success && data.available === false) {
+            nameEl.classList.add('is-invalid');
+            if (!hint) {
+                hint = document.createElement('div');
+                hint.id = hintId;
+                hint.className = 'invalid-feedback';
+                hint.style.display = 'block';
+                nameEl.parentNode.appendChild(hint);
+            }
+            hint.textContent = `A context named "${data.folder}" already exists in the registry.`;
+        } else {
+            nameEl.classList.remove('is-invalid');
+            if (hint) hint.remove();
+        }
+    } catch (_) {
+        if (nameEl) nameEl.classList.remove('is-invalid');
+        if (hint) hint.remove();
+    }
+}
+
+async function saveDomainInfo() {
+    const nameEl = document.getElementById('domainName');
+    const descEl = document.getElementById('domainDescription');
+    const authorEl = document.getElementById('domainAuthor');
+    const quorumEl = document.getElementById('domainReviewQuorum');
+    const versionEl = document.getElementById('domainVersionSelect');
+    const baseUriEl = document.getElementById('domainBaseUri');
+    const llmEndpointEl = document.getElementById('domainLlmEndpoint');
+    const llmEndpointKindEl = document.getElementById('domainLlmEndpointKind');
+    const graphBackendEl = document.getElementById('domainGraphBackend');
+    const neo4jDbEl = document.getElementById('domainNeo4jDatabase');
+    const materializationEl = document.getElementById('domainLakehouseMaterialization');
+
+    if (!nameEl || !descEl || !authorEl) {
+        showNotification('Form fields not found', 'error');
+        return false;
+    }
+
+    const domainName = nameEl.value.trim();
+    if (!domainName) {
+        showNotification('Context name is required', 'warning');
+        return false;
+    }
+    if (!/^[A-Z][a-zA-Z0-9]*$/.test(domainName)) {
+        showNotification('Context Name must be CamelCase and alphanumeric only', 'warning');
+        return false;
+    }
+
+    if (typeof validateDomainInfoForm === 'function' && !validateDomainInfoForm()) {
+        return false;
+    }
+
+    // Shared with the pre-UC-save auto-save in navbar.js so both paths always
+    // send the same field set.
+    const domainInfoPayload = typeof buildDomainInfoPayload === 'function'
+        ? buildDomainInfoPayload()
+        : {
+            name: domainName,
+            version: versionEl ? versionEl.value : '1',
+            description: descEl.value.trim(),
+            author: authorEl.value.trim(),
+            base_uri: baseUriEl ? baseUriEl.value.trim() : '',
+            base_uri_auto: _baseUriAutoMode,
+            llm_endpoint: llmEndpointEl ? llmEndpointEl.value : '',
+            llm_endpoint_kind: llmEndpointKindEl ? llmEndpointKindEl.value : '',
+            review_quorum: quorumEl ? Math.max(1, parseInt(quorumEl.value, 10) || 1) : 1,
+            graph_backend: graphBackendEl ? graphBackendEl.value : 'lakebase',
+            neo4j_connection: (graphBackendEl && graphBackendEl.value === 'neo4j' && neo4jDbEl)
+                ? neo4jDbEl.value : '',
+            lakehouse_materialization: (graphBackendEl && graphBackendEl.value === 'databricks' && materializationEl)
+                ? materializationEl.value : 'view',
+            build_mode: (graphBackendEl && graphBackendEl.value === 'none') ? 'none' : 'view',
+            graph_cache_enabled: (graphBackendEl && (graphBackendEl.value === 'databricks' || graphBackendEl.value === 'lakebase'))
+                ? ((document.getElementById('domainGraphCacheEnabled') || {}).checked !== false)
+                : undefined,
+            identity_scope: (document.getElementById('domainIdentityScope') || {}).value || undefined,
+        };
+    
+    try {
+        showNotification('Saving context info...', 'info', 1000);
+        
+        const response = await fetch('/domain/info', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(domainInfoPayload),
+            credentials: 'same-origin'
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            showNotification('Context info saved successfully!', 'success');
+            window.OB?.updateLlmAvailability(
+                Boolean((data.info?.llm_endpoint || '').trim())
+            );
+            // Keep the selector's baseline in step so a later refresh of the
+            // Settings connection list re-selects what was just persisted.
+            if (neo4jDbEl) {
+                neo4jDbEl.dataset.savedValue = domainInfoPayload.neo4j_connection;
+            }
+            if (materializationEl) {
+                materializationEl.dataset.savedValue = domainInfoPayload.lakehouse_materialization;
+            }
+            // ``refreshNavbarIndicators`` invalidates ``/navbar/state``
+            // and ``/domain/info`` then re-fetches — no separate
+            // ``invalidateDomainCaches`` call (would double-invalidate).
+            if (typeof refreshNavbarIndicators === 'function') {
+                refreshNavbarIndicators();
+            } else if (typeof invalidateDomainCaches === 'function') {
+                invalidateDomainCaches();
+                const currentDomainNameEl = document.getElementById('currentDomainName');
+                if (currentDomainNameEl) {
+                    currentDomainNameEl.textContent = domainInfoPayload.name || 'Context';
+                }
+            } else {
+                const currentDomainNameEl = document.getElementById('currentDomainName');
+                if (currentDomainNameEl) {
+                    currentDomainNameEl.textContent = domainInfoPayload.name || 'Context';
+                }
+            }
+            return true;
+        }
+        showNotification('Error: ' + (data.message || 'Failed to save'), 'error');
+        return false;
+    } catch (error) {
+        console.error('Save error:', error);
+        showNotification('Failed to save: ' + error.message, 'error');
+        return false;
+    }
+}
+
+/**
+ * "Apply" button of the Configuration and Context Backend pages: push the form
+ * (shared by both pages) to the context without the registry save of the
+ * top-bar Save, then refresh the serve state shown on the Context Backend page.
+ */
+async function applyDomainChanges(btn) {
+    if (btn) btn.disabled = true;
+    try {
+        const applied = await saveDomainInfo();
+        if (applied && window.ServePage && typeof window.ServePage.load === 'function') {
+            window.ServePage.load(true);
+        }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+window.applyDomainChanges = applyDomainChanges;
+
+// Note: save-to-local helpers live in domain template partials when present.
+
+async function handleDomainFileUpload(input) {
+    const file = input.files[0];
+    if (!file) return;
+    
+    if (typeof showDomainLoading === 'function') showDomainLoading('Loading context...');
+    try {
+        const formData = new FormData();
+        formData.append('file', file);
+        
+        const response = await fetch('/domain/import', {
+            method: 'POST',
+            body: formData,
+            credentials: 'same-origin'
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            showNotification('Context loaded successfully!', 'success');
+            if (typeof invalidateDomainCaches === 'function') invalidateDomainCaches();
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            if (typeof hideDomainLoading === 'function') hideDomainLoading();
+            showNotification('Error: ' + data.message, 'error');
+        }
+    } catch (error) {
+        if (typeof hideDomainLoading === 'function') hideDomainLoading();
+        showNotification('Failed to load: ' + error.message, 'error');
+    }
+    
+    input.value = '';
+}
+
+async function newDomain() {
+    const confirmed = await showConfirmDialog({
+        title: 'New Context',
+        message: 'Start a new context? This will clear all current data.',
+        confirmText: 'Start New',
+        confirmClass: 'btn-warning',
+        icon: 'file-earmark-plus'
+    });
+    if (!confirmed) return;
+    
+    try {
+        const response = await fetch('/domain/clear', {
+            method: 'POST',
+            credentials: 'same-origin'
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            showNotification('New context started!', 'success');
+            if (typeof invalidateDomainCaches === 'function') invalidateDomainCaches();
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            showNotification('Error: ' + data.message, 'error');
+        }
+    } catch (error) {
+        showNotification('Failed: ' + error.message, 'error');
+    }
+}
+
+/**
+ * Wire the MCP tab's "select all" checkbox to the per-tool checkboxes.
+ *
+ * The checkboxes themselves are rendered server-side from the catalog in
+ * back/core/mcp_tools.py; only the tri-state summary is computed here.
+ */
+function initMcpPolicyTab() {
+    const selectAll = document.getElementById('mcpToolsSelectAll');
+    const tools = Array.from(document.querySelectorAll('.js-mcp-tool'));
+    if (!selectAll || !tools.length) return;
+
+    selectAll.addEventListener('change', () => {
+        // Never re-check a locked tool (graph tools on a "No Backend" domain).
+        tools.forEach(el => { if (!el.disabled) el.checked = selectAll.checked; });
+        selectAll.indeterminate = false;
+    });
+    tools.forEach(el => el.addEventListener('change', syncMcpSelectAll));
+    syncMcpSelectAll();
+}
+
+/** Refresh the "select all" tri-state from the individual tool checkboxes. */
+function syncMcpSelectAll() {
+    const selectAll = document.getElementById('mcpToolsSelectAll');
+    const tools = Array.from(document.querySelectorAll('.js-mcp-tool'));
+    if (!selectAll || !tools.length) return;
+    const checked = tools.filter(el => el.checked).length;
+    selectAll.checked = checked === tools.length;
+    selectAll.indeterminate = checked > 0 && checked < tools.length;
+}
+
+/**
+ * Render a persisted MCP policy into the tab.
+ *
+ * Keeps the tab in sync with the session domain after /domain/info reloads
+ * (e.g. switching domains), which would otherwise leave the server-rendered
+ * markup showing the previous domain's policy.
+ */
+function applyMcpPolicy(policy) {
+    const disabled = (policy && policy.disabled_tools) || [];
+    const context = (policy && policy.context) || {};
+    document.querySelectorAll('.js-mcp-tool').forEach(el => {
+        el.checked = !disabled.includes(el.dataset.toolName);
+    });
+    document.querySelectorAll('.js-mcp-context').forEach(el => {
+        el.value = context[el.dataset.featureName] || 'normal';
+    });
+    // Re-lock the graph tools when the reloaded domain is ontology-only.
+    if (typeof applyGraphlessConstraints === 'function') {
+        applyGraphlessConstraints();
+    } else {
+        syncMcpSelectAll();
+    }
+}
+
+/**
+ * Validate URI format
+ */
+function isValidUri(uri) {
+    try {
+        // Check basic URI patterns
+        if (!uri.match(/^https?:\/\//i) && !uri.match(/^urn:/i)) {
+            return false;
+        }
+        return true;
+    } catch (e) {
+        return false;
+    }
+}

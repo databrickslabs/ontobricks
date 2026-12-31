@@ -1,0 +1,1063 @@
+"""
+Registry Service for OntoBricks.
+
+Centralises all domain-registry management (config resolution, path
+construction, domain CRUD, version management) behind a single
+``RegistryService`` class and a lightweight ``RegistryCfg`` dataclass.
+
+The registry is **Lakebase-only**: JSON-shaped registry data (domains,
+versions, permissions, schedules, global config) lives in the Postgres
+schema named by ``lakebase_schema``. The Unity Catalog Volume triplet
+(``catalog``/``schema``/``volume``) is kept around solely for
+domain-scoped binary artefacts — the ``documents/`` uploads imported by
+the ontology designer. The historical JSON-on-Volume backend was
+removed in v0.4.0; existing deployments must run
+``scripts/migrate-registry-to-lakebase.sh`` once to copy their data
+into Lakebase.
+
+New registries store domain folders under ``/domains/``.  For backward
+compatibility, if the new folder does not exist but the legacy
+``/projects/`` folder does, the service transparently falls back to it
+when reading binaries.
+
+Usage in a route handler::
+
+    from back.objects.registry import RegistryCfg, RegistryService
+
+    cfg  = RegistryCfg.from_domain(domain, settings)
+    svc  = RegistryService.from_context(domain, settings)
+    ok, names, msg = svc.list_domains()
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from back.core.errors import InfrastructureError
+from back.core.logging import get_logger
+from back.core.databricks import VolumeFileService
+from back.objects.registry.registry_cache import (
+    get_cached_registry_details,
+    set_cached_registry_details,
+    get_cached_registry_names,
+    set_cached_registry_names,
+    get_cached_published_domain,
+    set_cached_published_domain,
+    invalidate_registry_cache,
+)
+from back.objects.registry.ontology_links import (
+    extract_domain_links,
+    restrict_to_published,
+)
+from back.objects.registry.PublishExclusivity import PublishExclusivity
+from back.objects.registry.mcp_domains import list_mcp_domain_entries
+from back.objects.registry.RegistryCfg import RegistryCfg
+
+logger = get_logger(__name__)
+
+_SCHEME_RE = re.compile(r"^https?:/[^/]")
+_DOMAINS_FOLDER = "domains"
+_LEGACY_DOMAINS_FOLDER = "projects"
+
+
+# ------------------------------------------------------------------
+# RegistryCfg — lightweight value object
+# ------------------------------------------------------------------
+
+
+# ------------------------------------------------------------------
+# RegistryService — all I/O operations
+# ------------------------------------------------------------------
+
+
+class RegistryService:
+    """Encapsulates every registry operation.
+
+    JSON-shaped data (domains, versions, permissions, schedules,
+    global config) is routed through the Lakebase
+    :class:`RegistryStore`. Domain-scoped binary artefacts (the
+    ``documents/`` uploads imported by the ontology designer) stay on
+    the Unity Catalog Volume and are managed via :attr:`uc`.
+    """
+
+    def __init__(
+        self,
+        cfg: RegistryCfg,
+        uc: VolumeFileService,
+        store=None,
+    ):
+        self._cfg = cfg
+        self._uc = uc
+        self._resolved_domains_folder: Optional[str] = None
+        self._store = store or self._build_store(cfg, uc)
+
+    # -- factory -----------------------------------------------------
+
+    @classmethod
+    def from_context(
+        cls,
+        domain,
+        settings,
+        *,
+        prefer_volume_binding: bool = False,
+    ) -> RegistryService:
+        """One-call factory: resolve config + build VolumeFileService + store.
+
+        ``prefer_volume_binding`` (Initialize path only) is forwarded to
+        :meth:`RegistryCfg.from_domain` — see that docstring for why it
+        matters when re-running Initialize against a re-bound app.
+        """
+        from back.core.helpers import get_databricks_host_and_token
+
+        cfg = RegistryCfg.from_domain(
+            domain, settings, prefer_volume_binding=prefer_volume_binding
+        )
+        host, token = get_databricks_host_and_token(domain, settings)
+        uc = VolumeFileService(host=host, token=token)
+        return cls(cfg, uc)
+
+    @staticmethod
+    def _build_store(cfg: RegistryCfg, uc: VolumeFileService):
+        """Build the Lakebase :class:`RegistryStore`.
+
+        ``uc`` is accepted for parity with the constructor signature
+        but unused — registry rows live entirely in Postgres. We route
+        through :class:`RegistryFactory` and forward both the schema
+        *and the database override* (``cfg.lakebase_database``).
+        Forgetting the latter would silently fall back to the bound
+        ``PGDATABASE`` even when the admin picked a different database
+        in Settings.
+        """
+        from back.objects.registry.store import RegistryFactory
+
+        return RegistryFactory.lakebase(
+            registry_cfg=cfg,
+            schema=cfg.lakebase_schema,
+            database=cfg.lakebase_database,
+        )
+
+    # -- properties --------------------------------------------------
+
+    @property
+    def cfg(self) -> RegistryCfg:
+        return self._cfg
+
+    @property
+    def uc(self) -> VolumeFileService:
+        """Expose the underlying VolumeFileService for callers that need it."""
+        return self._uc
+
+    @property
+    def store(self):
+        """Underlying :class:`RegistryStore` (for advanced callers)."""
+        return self._store
+
+    @property
+    def cache_key(self) -> str:
+        """Cache key bound to the Lakebase store identity."""
+        return self._store.cache_key
+
+    # -- path builders (Unity Catalog Volume side) -------------------
+    #
+    # Domain-scoped binary artefacts (the ``documents/`` uploads
+    # imported by the ontology designer) live on the Unity Catalog
+    # Volume regardless of where the JSON registry rows live (now
+    # always Lakebase). The path builders below produce those Volume
+    # paths and are intentionally store-agnostic — they
+    # talk to :class:`VolumeFileService` directly via :attr:`uc`.
+
+    def volume_root(self) -> str:
+        c = self._cfg
+        return f"/Volumes/{c.catalog}/{c.schema}/{c.volume}"
+
+    def _resolve_domains_folder(self) -> str:
+        """Return the actual domains sub-folder name inside the volume.
+
+        New registries use ``domains/``.  If that folder does not exist
+        but the legacy ``projects/`` folder does, fall back transparently
+        so that existing registries keep working.
+        """
+        if self._resolved_domains_folder is not None:
+            return self._resolved_domains_folder
+
+        root = self.volume_root()
+        new_path = f"{root}/{_DOMAINS_FOLDER}"
+        ok, _, _ = self._uc.list_directory(new_path, dirs_only=True)
+        if ok:
+            self._resolved_domains_folder = _DOMAINS_FOLDER
+            return _DOMAINS_FOLDER
+
+        legacy_path = f"{root}/{_LEGACY_DOMAINS_FOLDER}"
+        ok_legacy, _, _ = self._uc.list_directory(legacy_path, dirs_only=True)
+        if ok_legacy:
+            logger.info(
+                "Using legacy '%s/' folder in registry volume", _LEGACY_DOMAINS_FOLDER
+            )
+            self._resolved_domains_folder = _LEGACY_DOMAINS_FOLDER
+            return _LEGACY_DOMAINS_FOLDER
+
+        self._resolved_domains_folder = _DOMAINS_FOLDER
+        return _DOMAINS_FOLDER
+
+    def domains_path(self) -> str:
+        return f"{self.volume_root()}/{self._resolve_domains_folder()}"
+
+    def domain_path(self, folder: str) -> str:
+        return f"{self.domains_path()}/{folder}"
+
+    def version_path(self, folder: str, version: str) -> str:
+        """Return the version directory: ``.../domains/{folder}/V{version}``."""
+        return f"{self.domain_path(folder)}/V{version}"
+
+    # -- registry lifecycle ------------------------------------------
+
+    def is_initialized(self) -> bool:
+        """Return ``True`` when the Lakebase store reports a usable registry."""
+        return self._store.is_initialized()
+
+    def initialize(self, client) -> Tuple[bool, str]:
+        """Bring the registry up to a usable state (idempotent).
+
+        *client* is a ``DatabricksClient`` used to ensure the UC Volume
+        for domain-scoped binary artefacts (the ``documents/`` uploads)
+        exists. Registry rows live in Lakebase Postgres.
+
+        Callers should construct this service with
+        ``RegistryService.from_context(..., prefer_volume_binding
+        =True)`` so :attr:`cfg` reflects the *current* Volume binding
+        rather than the (potentially stale) Lakebase ``registries``
+        row. Without that flag, re-running Initialize after re-binding
+        the Volume resource silently re-upserts the old triplet.
+        """
+        c = self._cfg
+        # Ensure the binary volume exists. Failures here are surfaced
+        # to the caller (instead of being swallowed as a warning) so
+        # the admin sees exactly what went wrong if the service
+        # principal lacks ``CREATE VOLUME`` on the target schema. The
+        # store's ``initialize`` still runs after a creation failure
+        # so the schema/tables come up regardless — the Volume can be
+        # granted/created out-of-band and a re-run will be a no-op on
+        # the schema side.
+        volume_msg = ""
+        if client is not None and c.catalog and c.schema and c.volume:
+            try:
+                volumes = client.list_volumes(c.catalog, c.schema)
+                if c.volume not in volumes:
+                    if client.create_volume(c.catalog, c.schema, c.volume):
+                        volume_msg = (
+                            f" Created binary volume "
+                            f"{c.catalog}.{c.schema}.{c.volume}."
+                        )
+                        logger.info(
+                            "Created binary volume %s.%s.%s",
+                            c.catalog,
+                            c.schema,
+                            c.volume,
+                        )
+                    else:
+                        volume_msg = (
+                            f" WARNING: could not create binary volume "
+                            f"{c.catalog}.{c.schema}.{c.volume} — check "
+                            f"the app service principal's CREATE VOLUME "
+                            f"privilege on {c.catalog}.{c.schema}."
+                        )
+                        logger.warning(
+                            "Failed to create binary volume %s.%s.%s",
+                            c.catalog,
+                            c.schema,
+                            c.volume,
+                        )
+                else:
+                    volume_msg = (
+                        f" Binary volume "
+                        f"{c.catalog}.{c.schema}.{c.volume} already exists."
+                    )
+            except Exception as exc:  # noqa: BLE001
+                volume_msg = (
+                    f" WARNING: volume probe failed for "
+                    f"{c.catalog}.{c.schema}.{c.volume}: {exc}"
+                )
+                logger.warning(
+                    "Could not ensure binary volume exists: %s", exc
+                )
+
+        ok, store_msg = self._store.initialize()
+        return ok, (store_msg + volume_msg).strip()
+
+    # -- domain CRUD -------------------------------------------------
+
+    def list_domains(self) -> Tuple[bool, List[str], str]:
+        """Return sorted domain folder names (hidden dirs excluded)."""
+        return self._store.list_domain_folders()
+
+    def list_domains_cached(self) -> Tuple[bool, List[str], str]:
+        """Like :meth:`list_domains` but with an in-memory TTL cache."""
+        cached = get_cached_registry_names(self.cache_key)
+        if cached is not None:
+            return True, cached, ""
+        ok, names, msg = self.list_domains()
+        if ok:
+            set_cached_registry_names(self.cache_key, names)
+        return ok, names, msg
+
+    def domain_exists(self, folder: str) -> bool:
+        """Check whether a domain folder already exists in the registry."""
+        return self._store.domain_exists(folder)
+
+    def list_domain_details(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """List domains with name, URI, description and enriched version list.
+
+        Each entry in ``versions`` is a dict::
+
+            {"version": "2", "active": True,
+             "last_update": "2025-…", "last_build": "2025-…"}
+        """
+        return self._store.list_domains_with_metadata()
+
+    def list_domain_details_cached(self) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """Like :meth:`list_domain_details` but with an in-memory TTL cache."""
+        cached = get_cached_registry_details(self.cache_key)
+        if cached is not None:
+            return True, cached, ""
+        ok, details, msg = self.list_domain_details()
+        if ok:
+            set_cached_registry_details(self.cache_key, details)
+        return ok, details, msg
+
+    @staticmethod
+    def normalize_entity_uri(raw: str) -> str:
+        """Restore double-slash after scheme when proxies collapse it."""
+        if _SCHEME_RE.match(raw):
+            return raw.replace(":/", "://", 1)
+        return raw
+
+    async def resolve_uri_to_domain(
+        self,
+        entity_uri: str,
+        current_domain_name: str,
+        current_folder: str,
+        current_base_uri: str,
+    ) -> Optional[str]:
+        """Find the registry domain whose base URI longest-prefix matches *entity_uri*.
+
+        Returns the domain folder name to bridge to, or ``None`` when the URI
+        already belongs to the current domain (no switch needed) or when no
+        match is found. *current_base_uri* should be normalized with
+        ``rstrip('/')`` by the caller.
+        """
+        from back.core.helpers import run_blocking
+
+        current_name = current_domain_name.strip().lower()
+        current_folder_l = current_folder.strip().lower()
+        current_base = current_base_uri.rstrip("/")
+
+        try:
+            ok, details, msg = await run_blocking(self.list_domain_details)
+            if not ok:
+                logger.warning(
+                    "Could not list registry contexts for URI resolution: %s",
+                    msg,
+                )
+                return None
+
+            best_match: Optional[str] = None
+            best_len = 0
+
+            for p in details:
+                base = (p.get("base_uri") or "").rstrip("/")
+                if not base:
+                    continue
+                if entity_uri.startswith(base) and len(base) > best_len:
+                    best_match = p["name"]
+                    best_len = len(base)
+
+            if not best_match:
+                logger.debug("No registry domain matches URI %s", entity_uri)
+                return None
+
+            if best_match.strip().lower() in (current_name, current_folder_l):
+                logger.debug(
+                    "URI %s belongs to the current context; no switch needed",
+                    entity_uri,
+                )
+                return None
+
+            if current_base and entity_uri.startswith(current_base):
+                logger.debug(
+                    "URI %s matches current context base URI; no switch needed",
+                    entity_uri,
+                )
+                return None
+
+            logger.info("URI %s resolved to domain '%s'", entity_uri, best_match)
+            return best_match
+
+        except Exception as exc:
+            logger.warning("Error resolving domain for URI %s: %s", entity_uri, exc)
+            return None
+
+    @staticmethod
+    def _extract_latest_ontology(doc: Dict[str, Any]) -> Dict[str, Any]:
+        """Return the ontology dict from the latest version in a domain document."""
+        versions = doc.get("versions")
+        if versions:
+            latest = max(versions, key=RegistryService._version_sort_key)
+            return versions[latest].get("ontology", {})
+        return doc.get("ontology", {})
+
+    def list_mcp_domains(
+        self, require_ontology: bool = False, published_only: bool = False
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """List domains that have at least one registry version.
+
+        Returns ``(ok, domains, message)``; each domain carries its name,
+        description, MCP policy, graph backend, graph availability and
+        ``published_version``. *published_only* keeps the PUBLISHED contexts
+        only (the MCP surface); *require_ontology* keeps those whose served
+        version declares a class. See :mod:`back.objects.registry.mcp_domains`.
+        """
+        ok, details, msg = self.list_domain_details_cached()
+        if not ok:
+            return False, [], msg
+        entries = list_mcp_domain_entries(
+            self,
+            details,
+            published_only=published_only,
+            require_ontology=require_ontology,
+        )
+        return True, entries, ""
+
+    def delete_domain(self, folder: str) -> List[str]:
+        """Delete a domain (rows + binary directory) and return any errors."""
+        errors: List[str] = list(self._store.delete_domain(folder))
+        # Always wipe the binary directory (documents/ uploads live on
+        # the Unity Catalog Volume).
+        try:
+            errors.extend(self.recursive_delete(self.domain_path(folder)))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(str(exc))
+        invalidate_registry_cache(self.cache_key)
+        return errors
+
+    def recursive_delete(self, dir_path: str) -> List[str]:
+        """Recursively delete all files and then empty directories."""
+        dir_path = dir_path.rstrip("/")
+        errors: List[str] = []
+
+        logger.info("recursive_delete: listing %s", dir_path)
+        ok, items, msg = self._uc.list_directory(dir_path)
+        if not ok:
+            # Directory doesn't exist — nothing to delete, not an error.
+            if "not found" in msg.lower() or "404" in msg:
+                logger.info("recursive_delete: %s does not exist, skipping", dir_path)
+                return errors
+            logger.warning("recursive_delete: cannot list %s: %s", dir_path, msg)
+            errors.append(f"Cannot list {dir_path}: {msg}")
+            return errors
+
+        logger.info("recursive_delete: found %d items in %s", len(items), dir_path)
+        for item in items:
+            item_path = item["path"].rstrip("/")
+            if item.get("is_directory", False):
+                logger.info("recursive_delete: descending into %s", item_path)
+                errors.extend(self.recursive_delete(item_path))
+            else:
+                logger.info("recursive_delete: deleting file %s", item_path)
+                d_ok, d_msg = self._uc.delete_file(item_path)
+                if d_ok:
+                    logger.info("recursive_delete: deleted %s", item_path)
+                else:
+                    errors.append(d_msg)
+                    logger.warning("recursive_delete: FAILED %s: %s", item_path, d_msg)
+
+        d_ok, d_msg = self._uc.delete_directory(dir_path)
+        if d_ok:
+            logger.info("recursive_delete: removed directory %s", dir_path)
+        else:
+            errors.append(d_msg)
+            logger.warning(
+                "recursive_delete: could not remove directory %s: %s", dir_path, d_msg
+            )
+
+        return errors
+
+    # -- version management ------------------------------------------
+
+    def list_versions(self, folder: str) -> Tuple[bool, List[str], str]:
+        """Return version strings (e.g. ``['2', '1']``) for a domain folder."""
+        return self._store.list_versions(folder)
+
+    @staticmethod
+    def _version_sort_key(v: Any) -> List[int]:
+        """Numeric sort key for a version string or a version dict.
+
+        Tolerates malformed versions (returns ``[0]``) so a hand-edited row
+        can never break the listing.
+        """
+        raw = v.get("version", "0") if isinstance(v, dict) else v
+        try:
+            return [int(x) for x in str(raw).split(".")]
+        except (ValueError, AttributeError):
+            return [0]
+
+    def list_versions_sorted(self, folder: str, *, reverse: bool = True) -> List[str]:
+        """Convenience: sorted version list (empty on failure)."""
+        ok, versions, _ = self.list_versions(folder)
+        if not ok:
+            return []
+        versions.sort(key=self._version_sort_key, reverse=reverse)
+        return versions
+
+    def get_latest_version(self, folder: str) -> Optional[str]:
+        """Return the highest version string, or ``None``."""
+        vs = self.list_versions_sorted(folder)
+        return vs[0] if vs else None
+
+    def read_version(self, folder: str, version: str, include_simulations: bool = True) -> Tuple[bool, dict, str]:
+        """Read and parse a version document from Lakebase."""
+        return self._store.read_version(folder, version, include_simulations=include_simulations)
+
+    @staticmethod
+    def version_document_has_ontology(
+        data: Dict[str, Any], version: str = ""
+    ) -> bool:
+        """True when a version document declares at least one ontology class.
+
+        Tolerates both document shapes seen across stores: a top-level
+        ``ontology`` block and the ``versions[<v>].ontology`` nesting used by
+        :meth:`find_published_version`. Any non-dict node (from a hand-edited
+        or corrupt row) reads as "no ontology" rather than raising.
+        """
+
+        def _classes(node: Any) -> list:
+            ont = node.get("ontology") if isinstance(node, dict) else None
+            cls = ont.get("classes") if isinstance(ont, dict) else None
+            return cls if isinstance(cls, list) else []
+
+        if not isinstance(data, dict):
+            return False
+        classes = _classes(data)
+        if not classes and version:
+            versions = data.get("versions")
+            vdata = versions.get(version) if isinstance(versions, dict) else None
+            classes = _classes(vdata)
+        return bool(classes)
+
+    def write_version(self, folder: str, version: str, data: str) -> Tuple[bool, str]:
+        """Persist a version document.
+
+        ``data`` is accepted as either a JSON string (legacy) or a
+        ``dict`` (new). The store always receives a parsed dict.
+        """
+        if isinstance(data, str):
+            try:
+                payload = json.loads(data) if data else {}
+            except json.JSONDecodeError as exc:
+                return False, f"Invalid JSON: {exc}"
+        else:
+            payload = data
+        ok, msg = self._store.write_version(folder, version, payload)
+        if ok:
+            invalidate_registry_cache(self.cache_key)
+        return ok, msg
+
+    def delete_version(self, folder: str, version: str) -> Tuple[bool, str]:
+        """Delete a version (rows + Knowledge Store documents + binary dir)."""
+        ok, msg = self._store.delete_version(folder, version)
+        if not ok:
+            return False, msg
+        # Purge the version's Knowledge Store documents (Lakebase). Rows are
+        # keyed by (domain_id, version) with no version FK, so an explicit
+        # purge is needed — the domain-level FK cascade only fires on a full
+        # domain delete.
+        try:
+            doc_rows = self._store.list_documents(folder, version, strict=True)
+            filenames = [r.get("filename") for r in doc_rows if r.get("filename")]
+            if filenames:
+                errors = self._store.delete_documents(folder, version, filenames)
+                if errors:
+                    raise InfrastructureError(
+                        "Registry version metadata was deleted, but Knowledge "
+                        "Store cleanup failed",
+                        detail="; ".join(errors),
+                    )
+        except InfrastructureError:
+            raise
+        except Exception as exc:
+            logger.exception(
+                "Knowledge Store cleanup raised for %s/V%s", folder, version
+            )
+            raise InfrastructureError(
+                "Registry version metadata was deleted, but Knowledge Store "
+                "cleanup failed",
+                detail=str(exc),
+            ) from exc
+        # Also remove any legacy binary version dir on the Volume. Errors are
+        # non-fatal — Lakebase is the source of truth.
+        try:
+            errors = self.recursive_delete(self.version_path(folder, version))
+            if errors:
+                logger.warning(
+                    "Volume cleanup for %s/V%s left errors: %s",
+                    folder,
+                    version,
+                    "; ".join(errors),
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Volume cleanup raised for %s/V%s: %s", folder, version, exc
+            )
+        invalidate_registry_cache(self.cache_key)
+        return True, ""
+
+    # -- build-run trace (analytics) ---------------------------------
+
+    def record_build_run(self, folder: str, entry: dict) -> None:
+        """Persist a build-run trace row for *folder* (best-effort).
+
+        Never raises — a failed trace must not break a build. See
+        :meth:`RegistryStore.record_build_run`.
+        """
+        try:
+            self._store.record_build_run(folder, entry)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("record_build_run(%s) raised: %s", folder, exc)
+
+    def load_build_runs(
+        self, folder: str, *, version: Optional[str] = None, limit: int = 100
+    ) -> list:
+        """Newest-first build runs for *folder* (optionally one version)."""
+        return self._store.load_build_runs(folder, version=version, limit=limit)
+
+    def build_analytics(
+        self, folder: str, *, version: Optional[str] = None
+    ) -> dict:
+        """Aggregate build statistics for *folder* (optionally one version)."""
+        return self._store.build_analytics(folder, version=version)
+
+    def load_all_build_runs(
+        self,
+        *,
+        folder: Optional[str] = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> Tuple[list, int]:
+        """One newest-first page of build runs across the whole registry.
+
+        Returns ``(page_rows, total)``. ``folder=None`` spans every domain.
+        See :meth:`RegistryStore.load_all_build_runs`.
+        """
+        try:
+            return self._store.load_all_build_runs(
+                folder=folder, limit=limit, offset=offset
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("load_all_build_runs(folder=%s) raised: %s", folder, exc)
+            return [], 0
+
+    # -- graph analytics cache (last result per folder/version) ------
+
+    def save_graph_analytics(
+        self, folder: str, version: str, entry: dict
+    ) -> None:
+        """UPSERT the latest KG analytics result for *folder*/*version*.
+
+        Never raises — a failed cache write must not break the background
+        analytics task. See :meth:`RegistryStore.save_graph_analytics`.
+        """
+        try:
+            self._store.save_graph_analytics(folder, version, entry)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("save_graph_analytics(%s) raised: %s", folder, exc)
+
+    def load_graph_analytics(self, folder: str, version: str) -> Optional[dict]:
+        """Return the stored KG analytics result for *folder*/*version*
+        (or ``None`` when none exists). Never raises.
+        """
+        try:
+            return self._store.load_graph_analytics(folder, version)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("load_graph_analytics(%s) raised: %s", folder, exc)
+            return None
+
+    def record_graph_analytics_run(
+        self, folder: str, version: str, entry: dict
+    ) -> None:
+        """Append an analytics run-history row for *folder*/*version*.
+
+        Never raises — history is best-effort. See
+        :meth:`RegistryStore.record_graph_analytics_run`.
+        """
+        try:
+            self._store.record_graph_analytics_run(folder, version, entry)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("record_graph_analytics_run(%s) raised: %s", folder, exc)
+
+    def load_graph_analytics_runs(
+        self, folder: str, version: Optional[str] = None, *, limit: int = 100
+    ) -> list:
+        """Newest-first analytics run history for *folder*.
+
+        Spans every version unless *version* is given, in which case
+        the history is scoped to that version only.
+        """
+        try:
+            return self._store.load_graph_analytics_runs(
+                folder, version, limit=limit
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("load_graph_analytics_runs(%s) raised: %s", folder, exc)
+            return []
+
+    def load_all_graph_analytics_runs(
+        self,
+        *,
+        folder: Optional[str] = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> Tuple[list, int]:
+        """One newest-first page of analytics runs across the registry.
+
+        Returns ``(page_rows, total)``. ``folder=None`` spans every domain.
+        See :meth:`RegistryStore.load_all_graph_analytics_runs`.
+        """
+        try:
+            return self._store.load_all_graph_analytics_runs(
+                folder=folder, limit=limit, offset=offset
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(
+                "load_all_graph_analytics_runs(folder=%s) raised: %s", folder, exc
+            )
+            return [], 0
+
+    # -- load domain from registry (stateless) -----------------------
+
+    def load_latest_domain_data(self, folder: str) -> Tuple[bool, dict, str, str]:
+        """Load the latest version for *folder*.
+
+        Returns ``(ok, data_dict, version_str, error_msg)``.
+        """
+        latest = self.get_latest_version(folder)
+        if not latest:
+            return False, {}, "", f'No versions found for context "{folder}"'
+        ok, data, msg = self.read_version(folder, latest)
+        if not ok:
+            return False, {}, latest, msg
+        return True, data, latest, ""
+
+    def find_published_version(self, folder: str) -> Tuple[Optional[str], dict]:
+        """Find the numeric-latest ``PUBLISHED`` version for *folder*.
+
+        The API/MCP surface serves the highest-numbered version whose
+        lifecycle ``status`` is ``PUBLISHED`` (at most one per context, see
+        :class:`PublishExclusivity`; legacy data holding several: latest wins).
+
+        Returns ``(version_str, data_dict)`` or ``(None, {})`` when no
+        version is PUBLISHED.
+        """
+        for ver in self.list_versions_sorted(folder):
+            ok, data, _ = self.read_version(folder, ver)
+            if not ok:
+                continue
+            if data.get("info", {}).get("status") == "PUBLISHED":
+                return ver, data
+        return None, {}
+
+    # Backwards-compatible alias. The old "MCP-enabled" flag has been
+    # replaced by the lifecycle ``status``; "the MCP version" now means
+    # "the latest PUBLISHED version".
+    def find_mcp_version(self, folder: str) -> Tuple[Optional[str], dict]:
+        return self.find_published_version(folder)
+
+    def load_published_domain_data(
+        self, folder: str
+    ) -> Tuple[bool, dict, str, str]:
+        """Load the numeric-latest PUBLISHED version for *folder*.
+
+        Unlike :meth:`load_latest_domain_data` there is **no fallback** to
+        a non-PUBLISHED version. The API/MCP default path uses
+        :meth:`load_latest_domain_data` instead.
+
+        Returns ``(ok, data_dict, version_str, error_msg)``.
+        """
+        ver, data = self.find_published_version(folder)
+        if ver:
+            return True, data, ver, ""
+        return (
+            False,
+            {},
+            "",
+            f'No PUBLISHED version available for context "{folder}"',
+        )
+
+    def load_published_domain_data_cached(
+        self, folder: str
+    ) -> Tuple[bool, dict, str, str]:
+        """Like :meth:`load_published_domain_data` but memoised (TTL).
+
+        Read-only API/MCP surfaces resolve the same PUBLISHED document on
+        every call. Caching it removes the newest→oldest ``read_version``
+        scan from the hot path. The cache is invalidated on any version
+        write / status change via :func:`invalidate_registry_cache`.
+        """
+        cached = get_cached_published_domain(self.cache_key, folder)
+        if cached is not None:
+            ver, data = cached
+            return True, data, ver, ""
+        ok, data, ver, err = self.load_published_domain_data(folder)
+        if ok:
+            set_cached_published_domain(self.cache_key, folder, ver, data)
+        return ok, data, ver, err
+
+    def set_version_status(
+        self, folder: str, version: str, status: str
+    ) -> Tuple[bool, str]:
+        """Set a version's lifecycle ``status`` (PUBLISHED is exclusive per context)."""
+        ok, msg = PublishExclusivity.set_status(self, folder, version, status)
+        if ok:
+            invalidate_registry_cache(self.cache_key)
+        return ok, msg
+
+    def get_version_status(
+        self, folder: str, version: str
+    ) -> Optional[str]:
+        """Live lifecycle status of one version (``None`` when absent)."""
+        return self._store.get_version_status(folder, version)
+
+    # -- review / validation audit log -------------------------------
+
+    def record_review_event(
+        self,
+        folder: str,
+        version: str,
+        actor: str,
+        action: str,
+        *,
+        from_status: str = "",
+        to_status: str = "",
+        comment: str = "",
+        meta: Optional[dict] = None,
+    ) -> Tuple[bool, str]:
+        """Append a review-audit row for ``(folder, version)`` (best-effort)."""
+        return self._store.record_review_event(
+            folder,
+            version,
+            actor,
+            action,
+            from_status=from_status,
+            to_status=to_status,
+            comment=comment,
+            meta=meta,
+        )
+
+    def list_review_events(
+        self, folder: str, version: Optional[str] = None
+    ) -> list:
+        """Oldest-first review events for *folder* (optionally one version)."""
+        return self._store.list_review_events(folder, version)
+
+    def list_all_review_events(self) -> list:
+        """All review events across the registry (oldest-first)."""
+        return self._store.list_all_review_events()
+
+    # -- ontology / mapping change audit log -------------------------
+
+    def record_change_events(
+        self,
+        folder: str,
+        version: str,
+        actor: str,
+        events: list,
+    ) -> Tuple[bool, str]:
+        """Append a batch of ontology/mapping change rows (best-effort)."""
+        return self._store.record_change_events(folder, version, actor, events)
+
+    def list_change_events(
+        self, folder: str, version: Optional[str] = None, limit: int = 500
+    ) -> list:
+        """Oldest-first change events for *folder* (optionally one version)."""
+        return self._store.list_change_events(folder, version, limit)
+
+    # -- collaborative comments + tasks ------------------------------
+
+    def insert_comment(
+        self,
+        folder: str,
+        version: str,
+        *,
+        author: str,
+        body: str,
+        parent_id: Optional[str] = None,
+    ) -> Optional[dict]:
+        """Append a discussion comment; return the created row or None."""
+        return self._store.insert_comment(
+            folder,
+            version,
+            author=author,
+            body=body,
+            parent_id=parent_id,
+        )
+
+    def list_comments(
+        self,
+        folder: str,
+        version: Optional[str] = None,
+        *,
+        include_resolved: bool = True,
+    ) -> list:
+        """Oldest-first comments for *folder* (optionally scoped to version)."""
+        return self._store.list_comments(
+            folder,
+            version,
+            include_resolved=include_resolved,
+        )
+
+    def resolve_comment(
+        self, folder: str, comment_id: str, *, resolved: bool = True
+    ) -> Tuple[bool, str]:
+        """Flip a comment's ``resolved`` flag."""
+        return self._store.resolve_comment(folder, comment_id, resolved=resolved)
+
+    def insert_task(
+        self,
+        folder: str,
+        version: str,
+        *,
+        assignee: str,
+        created_by: str,
+        title: str,
+        description: str = "",
+        due_date: Optional[str] = None,
+        comment_id: Optional[str] = None,
+    ) -> Optional[dict]:
+        """Create a task; return the created row or None."""
+        return self._store.insert_task(
+            folder,
+            version,
+            assignee=assignee,
+            created_by=created_by,
+            title=title,
+            description=description,
+            due_date=due_date,
+            comment_id=comment_id,
+        )
+
+    def list_tasks(self, folder: str, version: Optional[str] = None) -> list:
+        """Newest-first tasks for *folder* (optionally one *version*)."""
+        return self._store.list_tasks(folder, version)
+
+    def list_tasks_for_assignee(self, assignee: str) -> list:
+        """All tasks across the registry assigned to *assignee*."""
+        return self._store.list_tasks_for_assignee(assignee)
+
+    def update_task_status(
+        self, folder: str, task_id: str, status: str
+    ) -> Tuple[bool, str]:
+        """Set a task's ``status``."""
+        return self._store.update_task_status(folder, task_id, status)
+
+    # -- document operations -------------------------------------------
+
+    def copy_version_documents(
+        self,
+        folder: str,
+        src_version: str,
+        dst_version: str,
+    ) -> Tuple[int, List[str]]:
+        """Carry the Knowledge Store corpus forward to a new version.
+
+        Copies the parsed document rows (text, not the transient bytes) from
+        ``src_version`` to ``dst_version`` in Lakebase — no UC Volume I/O.
+        Returns ``(copied_count, error_messages)``.
+        """
+        before = self._store.count_documents(folder, dst_version)
+        ok, msg = self._store.copy_documents_to_version(
+            folder, src_version, dst_version
+        )
+        if not ok:
+            return 0, [msg or "Document copy failed"]
+        after = self._store.count_documents(folder, dst_version)
+        return max(after - before, 0), []
+
+    # -- bridge aggregation ---------------------------------------------
+
+    def list_all_bridges(
+        self,
+        domains: Optional[Sequence[str]] = None,
+        *,
+        published_only: bool = False,
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """Collect the bridges and virtual links of the domains in the registry.
+
+        *domains* limits the read to those folders (default: every domain).
+        When *published_only* is True, only bridges and virtual links between
+        PUBLISHED contexts are kept (unpublished contexts remain listed with
+        empty link lists).
+
+        Reads the latest PUBLISHED ontology of every domain (numeric-latest
+        for a never-published one) in one store call
+        (:meth:`RegistryStore.list_latest_ontologies`) and extracts
+        bridges from ``ontology.classes[].bridges`` and virtual links from
+        the reference classes (``reference`` + ``importedFrom.domain``).
+
+        Returns ``(ok, domains, error_msg)`` where each entry has ``name``,
+        ``base_uri``, ``bridges`` (list of bridge dicts with ``source_class``,
+        ``source_class_uri``, ``source_emoji``, ``target_domain``,
+        ``target_class_name``, ``target_class_uri``, ``label``) and
+        ``virtual_links`` (list of dicts with ``class``, ``class_uri``,
+        ``emoji``, ``source_domain``, ``source_class_name``,
+        ``source_class_uri``). Every domain with a version is listed, links
+        or not.
+        """
+        ok, rows, msg = self._store.list_latest_ontologies(folders=domains)
+        if not ok:
+            return False, [], msg
+
+        entries = [
+            e
+            for row in sorted(rows, key=lambda r: r["name"])
+            if not row["name"].startswith(".")
+            and (
+                e := self._domain_links_entry(
+                    row["name"],
+                    row["ontology"],
+                    row.get("graph_backend", ""),
+                    row.get("version", ""),
+                    row.get("status", ""),
+                )
+            )
+            is not None
+        ]
+        if published_only:
+            restrict_to_published(entries)
+        return True, entries, ""
+
+    @staticmethod
+    def _domain_links_entry(
+        name: str,
+        ontology: Dict[str, Any],
+        graph_backend: str = "",
+        version: str = "",
+        status: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        """Bridges and virtual links of one domain (``None`` if unreadable)."""
+        from back.core.graphdb.GraphDBFactory import normalize_graph_backend
+
+        try:
+            bridges, virtual_links = extract_domain_links(ontology)
+            return {
+                "name": name,
+                "version": version,
+                "status": status,
+                "base_uri": ontology.get("base_uri", ""),
+                "graph_backend": normalize_graph_backend(graph_backend),
+                "bridges": bridges,
+                "virtual_links": virtual_links,
+            }
+        except Exception:
+            logger.debug("Could not read bridges for domain %s", name)
+            return None
+

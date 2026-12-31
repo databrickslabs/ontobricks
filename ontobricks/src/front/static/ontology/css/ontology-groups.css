@@ -1,0 +1,99 @@
+/* Entity Groups section styles */
+
+.group-card {
+    border-left: 4px solid var(--group-color, #4A90D9);
+    transition: box-shadow 0.15s ease;
+}
+.group-card:hover {
+    box-shadow: 0 2px 8px rgba(0,0,0,.12);
+}
+
+.group-color-dot {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin-right: 6px;
+    vertical-align: middle;
+}
+
+.group-member-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    margin: 2px;
+    border-radius: 12px;
+    font-size: 0.8rem;
+    background-color: #ffffff;
+    color: #333;
+    border: 1px solid #ddd;
+}
+
+.group-members-grid .form-check {
+    padding: 4px 8px 4px 28px;
+    border-radius: 4px;
+    transition: background-color 0.1s ease;
+}
+.group-members-grid .form-check:hover {
+    background-color: #ffffff;
+}
+
+.group-members-grid .form-check-input:checked + .form-check-label {
+    font-weight: 600;
+}
+
+/* Entities already in another group — visible, no checkbox. */
+.group-members-grid .group-member-locked {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.25rem;
+    padding: 4px 8px 4px 28px;
+    border-radius: 4px;
+    color: var(--db-text-muted, #6F6B65);
+    opacity: 0.75;
+    cursor: not-allowed;
+    user-select: none;
+}
+
+.group-members-grid .group-member-locked-label {
+    pointer-events: none;
+}
+
+.group-icon-preview-sized {
+    font-size: 1.2rem;
+}
+
+.group-members-list-scroll {
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+/* Studio toolbar Groups dropdown — single line layout */
+#studioGroupsMenu {
+    min-width: 220px;
+    max-width: 320px;
+}
+
+.studio-group-menu-item {
+    white-space: nowrap !important;
+    overflow: hidden;
+}
+
+.studio-group-menu-item .group-color-dot {
+    margin-right: 8px;
+}
+
+.studio-group-menu-item .studio-group-icon {
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.studio-group-menu-item .studio-group-name {
+    min-width: 0;
+}
+
+.studio-group-menu-item .bi-pencil {
+    margin-left: auto;
+    margin-right: 0.5rem;
+}
+

@@ -1,0 +1,670 @@
+/**
+ * OntoBricks - query-sigmagraph.css
+ * Sigma.js Graph Viewer view layout
+ */
+
+/* Strip padding from the sidebar-content wrapper so the graph fills it edge-to-edge */
+.sidebar-content:has(#sigmagraph-section.active) {
+    padding: 0;
+    overflow: hidden;
+}
+
+#sigmagraph-section.active {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: var(--ob-page-padding);
+}
+
+#sigmagraph-section > .visualization-layout {
+    flex: 1;
+    display: flex;
+    gap: 0.5rem;
+    overflow: hidden;
+    min-height: 0;
+}
+
+#sigmagraph-section .graph-wrapper {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+    min-width: 300px;
+}
+
+#sigmagraph-section .graph-panel {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 200px;
+}
+
+#sigmagraph-section .graph-panel .card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+    margin-bottom: 0;
+}
+
+#sigmagraph-section .card-header {
+    flex-shrink: 0;
+}
+
+#sigmagraph-section .graph-panel .card-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+}
+
+#sgContainer {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+}
+
+.sg-loading-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: var(--db-surface-warm);
+    pointer-events: auto;
+}
+
+.sg-loading-overlay.is-active {
+    display: flex;
+}
+
+#sgContainer[aria-busy="true"] {
+    visibility: hidden;
+}
+
+.sg-search-timing {
+    position: absolute;
+    left: 0.5rem;
+    bottom: 0.5rem;
+    z-index: 5;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.3rem 0.55rem;
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-control);
+    background: var(--db-text);
+    color: var(--db-surface-warm);
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.sg-search-timing:hover {
+    background: var(--db-primary-darker);
+}
+
+.sg-search-timing:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--db-focus-ring);
+}
+
+.sg-search-timing-details {
+    position: absolute;
+    left: 0.5rem;
+    bottom: 2.6rem;
+    z-index: 6;
+    width: min(15rem, calc(100% - 1rem));
+    padding: 0.75rem;
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-card);
+    background: var(--db-surface-warm);
+    color: var(--db-text);
+    box-shadow: var(--db-shadow-md);
+}
+
+.sg-search-timing-details[hidden] {
+    display: none;
+}
+
+.sg-search-timing-heading {
+    margin-bottom: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.sg-search-timing-details dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.4rem 0.75rem;
+    margin: 0;
+    font-size: 0.75rem;
+}
+
+.sg-search-timing-details dt,
+.sg-search-timing-details dd {
+    margin: 0;
+}
+
+.sg-search-timing-details dt {
+    color: var(--db-text-secondary);
+    font-weight: 400;
+}
+
+.sg-search-timing-details dd {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.sg-compact-select {
+    width: auto;
+    font-size: 0.78rem;
+}
+
+.sg-sim-select {
+    min-width: 14rem;
+    max-width: 22rem;
+}
+
+.sg-seed-table-check-col {
+    width: 36px;
+}
+
+/* Details panel */
+#sigmagraph-section .details-panel {
+    width: 320px;
+    min-width: 200px;
+    max-width: 50%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+#sigmagraph-section .details-panel .card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+    margin-bottom: 0;
+}
+
+#sigmagraph-section .details-panel .card-body {
+    flex: 1;
+    overflow: hidden;
+    font-size: 0.85rem;
+    min-height: 0;
+}
+
+/* The shared compact tab rail owns all visual states.
+   Inset with horizontal padding so the first tab (Details) has breathing
+   room from the panel edge, aligning with the p-3 body content below. */
+#sigmagraph-section .sg-panel-tabs,
+.sg-panel-tabs {
+    flex-shrink: 0;
+    padding: 0 1rem;
+}
+
+.sg-tab-content {
+    height: 100%;
+    overflow: hidden;
+}
+
+.sg-tab-pane {
+    height: 100%;
+}
+
+.sg-tab-inner {
+    height: 100%;
+    overflow-y: auto;
+}
+
+#sigmagraph-section .entity-details-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: #adb5bd;
+}
+
+#sigmagraph-section .entity-details-placeholder i {
+    font-size: 3rem;
+    margin-bottom: 0.5rem;
+}
+
+/* Resize handle — same thin divider as Ontology / Mapping Studio:
+   1px track, 0.5px grip, half-gutter overlap, wider invisible hit area. */
+#sigmagraph-section .resize-handle {
+    position: relative;
+    width: 1px;
+    margin-left: -0.25rem;
+    margin-right: -0.25rem;
+    cursor: col-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    z-index: 1;
+    user-select: none;
+}
+
+#sigmagraph-section .resize-handle::before {
+    content: "";
+    position: absolute;
+    inset: 0 -4px;
+}
+
+#sigmagraph-section .resize-handle .resize-handle-bar {
+    width: 0.5px;
+    height: 40px;
+    background: var(--db-border);
+    border-radius: 1px;
+    transition: background 0.15s ease;
+}
+
+#sigmagraph-section .resize-handle:hover .resize-handle-bar,
+#sigmagraph-section .resize-handle.active .resize-handle-bar {
+    background: var(--db-primary);
+}
+
+/* Filter pane */
+.sg-filter-pane {
+    flex-shrink: 0;
+}
+
+.sg-filter-pane .card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    margin-bottom: 0;
+}
+
+.sg-filter-pane .card-header {
+    padding: 0.4rem 0.75rem;
+    background: #ffffff;
+}
+
+.sg-filter-pane .card-body {
+    padding: 0.5rem 0.75rem;
+}
+
+.sg-filter-pane .search-field {
+    min-width: 100px;
+}
+
+.sg-filter-pane .search-field.flex-grow-1 {
+    min-width: 150px;
+}
+
+/* Sigma.js hover tooltip */
+.sg-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: rgba(0, 0, 0, 0.8);
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    z-index: 100;
+    display: none;
+}
+
+/* Find-in-graph info banner */
+#sgSearchInfo .text-info {
+    color: var(--db-primary) !important;
+}
+
+/* Floating info bubble for right-click expand outcomes (no-op cases) */
+.sg-info-bubble {
+    position: fixed;
+    pointer-events: none;
+    background: #0d6efd;
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 0.82rem;
+    line-height: 1.2;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    z-index: 2000;
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 160ms ease, transform 160ms ease;
+    max-width: 320px;
+    white-space: normal;
+}
+
+.sg-info-bubble.show {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.sg-info-bubble .bi-info-circle {
+    font-size: 0.95rem;
+    vertical-align: -2px;
+}
+
+/* Seed preview modal */
+.sg-seed-table-wrap {
+    max-height: 55vh;
+    overflow-y: auto;
+}
+
+.sg-type-badge {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.15rem 0.5rem;
+    border-radius: 10px;
+    color: #fff;
+    white-space: nowrap;
+}
+
+#sgSeedPreviewModal .modal-body {
+    padding: 0;
+}
+
+#sgSeedPreviewModal .modal-footer {
+    background: #ffffff;
+}
+
+/* Data cluster panel */
+.sg-cluster-controls {
+    padding: 0.25rem 0;
+}
+
+.sg-cluster-slider {
+    height: 0.4rem;
+}
+
+.sg-cluster-list {
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.sg-cluster-chip {
+    padding: 0.25rem 0.4rem;
+    border: 1px solid #e9ecef;
+    border-radius: 6px;
+    background: #ffffff;
+    transition: background 0.15s;
+}
+
+.sg-cluster-chip:hover {
+    background: #ffffff;
+}
+
+.sg-cluster-dot {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    min-width: 12px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+/* Context menu (sigma canvas) */
+#sgContextMenu {
+    position: fixed;
+    z-index: 9999;
+    min-width: 170px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.18);
+    padding: 4px 0;
+    font-size: 0.85rem;
+    display: none;
+}
+
+#sgContextMenu .ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    cursor: pointer;
+    color: #212529;
+    white-space: nowrap;
+    transition: background .12s;
+}
+
+#sgContextMenu .ctx-item:hover {
+    background: #e8f4fd;
+    color: #1a73e8;
+}
+
+#sgContextMenu .ctx-item:hover i {
+    color: #1a73e8;
+}
+
+#sgContextMenu .ctx-item i {
+    width: 16px;
+    text-align: center;
+    color: #6c757d;
+}
+
+/* Canvas floating popups (Find, Groups) */
+.sg-canvas-popup {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 200;
+    width: 320px;
+    max-height: 70%;
+    background: #fff;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    box-shadow: 0 4px 20px rgba(0,0,0,.15);
+    display: flex;
+    flex-direction: column;
+}
+
+.sg-find-popup-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.sg-find-popup-header .btn-close-sm {
+    width: .6em;
+    height: .6em;
+    padding: .15em;
+}
+
+.sg-find-popup-body {
+    padding: 10px 12px;
+    overflow-y: auto;
+}
+
+#sgContextMenu .ctx-divider,
+#sgNodeContextMenu .ctx-divider {
+    height: 1px;
+    background: #dee2e6;
+    margin: 4px 0;
+}
+
+#sgNodeContextMenu {
+    position: fixed;
+    z-index: 9999;
+    min-width: 200px;
+    max-width: 340px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.18);
+    padding: 4px 0;
+    font-size: 0.85rem;
+    display: none;
+}
+
+#sgNodeContextMenu .ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    cursor: pointer;
+    color: #212529;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background .12s;
+}
+
+#sgNodeContextMenu .ctx-item:hover {
+    background: #e8f4fd;
+    color: #1a73e8;
+}
+
+#sgNodeContextMenu .ctx-item:hover i {
+    color: #1a73e8;
+}
+
+#sgNodeContextMenu .ctx-item i {
+    width: 16px;
+    text-align: center;
+    color: #6c757d;
+    flex-shrink: 0;
+}
+
+#sgNodeContextMenu .ctx-header {
+    padding: 4px 14px 2px;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    color: #6c757d;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+/* Find Path typeahead (modal) */
+.sg-find-path-picker {
+    position: relative;
+}
+
+.sg-find-path-suggest {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin-top: 2px;
+    max-height: 220px;
+    overflow-y: auto;
+    z-index: 1060;
+    background: var(--db-surface-warm);
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-control);
+    box-shadow: var(--db-shadow-md);
+}
+
+.sg-find-path-suggest-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    padding: 0.4rem 0.75rem;
+    color: var(--db-text);
+    border-radius: 0;
+}
+
+.sg-find-path-suggest-item:hover,
+.sg-find-path-suggest-item.active {
+    background: var(--db-hover-indigo);
+}
+
+.sg-find-path-suggest-type {
+    display: block;
+    color: var(--db-text-muted);
+    font-size: 0.75rem;
+}
+
+.sg-find-path-picked {
+    margin-top: 0.35rem;
+    padding: 0.25rem 0.6rem;
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-chip);
+    background: var(--db-primary-light);
+    color: var(--db-primary-darker);
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.sg-find-path-picked-label {
+    min-width: 0;
+    flex: 1;
+}
+
+.sg-find-path-picked .btn-close {
+    width: 0.5em;
+    height: 0.5em;
+    padding: 0.2em;
+}
+
+@media (max-width: 768px) {
+    .sidebar-content:has(#sigmagraph-section.active),
+    #sigmagraph-section.active {
+        overflow: visible;
+    }
+
+    #sigmagraph-section.active {
+        flex: none;
+    }
+
+    #sigmagraph-section > .visualization-layout {
+        flex: none;
+        flex-direction: column;
+        overflow: visible;
+    }
+
+    #sigmagraph-section .graph-wrapper {
+        min-width: 0;
+        overflow: visible;
+    }
+
+    #sigmagraph-section .graph-panel,
+    #sgContainer {
+        min-height: 400px;
+    }
+
+    #sigmagraph-section .resize-handle {
+        display: none;
+    }
+
+    #sigmagraph-section .details-panel {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        min-height: 320px;
+    }
+}
+
+/* A published version reads from its serve backend only: the data-quality
+   rings (SHACL checks run on the prepared graph) are not offered. */
+body.version-published .form-check:has(#sgShowQualityRings) {
+    display: none;
+}
+
+/* A published version always reads its overridden serve graph: the Graph
+   source picker (original graph, sandboxes) is not offered. */
+body.version-published .kg-graph-source-wrap {
+    display: none !important;
+}

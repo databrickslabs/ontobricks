@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+
+{% block title %}{{ brand_page_title('About') }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1><i class="bi bi-info-circle"></i> About OntoBricks</h1>
+    <p>Knowledge Graph Builder for Databricks &mdash; from Unity Catalog to a queryable graph viewer in four clicks</p>
+</div>
+
+<div class="row">
+    <div class="col-lg-8">
+        <div class="card mb-4">
+            <div class="card-header">
+                <i class="bi bi-diagram-3"></i> What is OntoBricks?
+            </div>
+            <div class="card-body">
+                <p>
+                    OntoBricks transforms Databricks tables into a materialized graph viewer. Design ontologies
+                    (OWL/RDFS/SHACL/JSON-LD), map them to Unity Catalog tables via R2RML, materialize triples into a
+                    Delta-backed triple store with a Lakebase Postgres graph engine, reason over the graph, and query it through an
+                    auto-generated GraphQL API &mdash; all from a single web application running as a
+                    Databricks App.
+                </p>
+                <p class="mb-0">
+                    LLM-powered automation drives the full pipeline: import metadata, generate the ontology,
+                    auto-map entities and relationships, then synchronize the Knowledge Graph.
+                </p>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <i class="bi bi-stars"></i> Core Capabilities
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-bezier2"></i> Ontology Management</h6>
+                        <ul class="small">
+                            <li>OWL / RDFS / SHACL / JSON-LD import &amp; export</li>
+                            <li>Visual Ontology Studio design canvas</li>
+                            <li>Industry ontologies (FIBO, CDISC, IOF)</li>
+                            <li>URI management &amp; namespaces</li>
+                        </ul>
+                        <h6><i class="bi bi-arrow-left-right"></i> Mapping</h6>
+                        <ul class="small">
+                            <li>Entity &amp; relationship mapping</li>
+                            <li>R2RML generation and parsing</li>
+                            <li>SQL validation &amp; preview</li>
+                            <li>LLM-assisted auto-assign</li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-share"></i> Graph</h6>
+                        <ul class="small">
+                            <li>Full graph viewer build via Lakeflow</li>
+                            <li>SPARQL endpoint &amp; GraphQL API</li>
+                            <li>Interactive graph visualization</li>
+                            <li>Community detection &amp; clustering</li>
+                        </ul>
+                        <h6><i class="bi bi-lightbulb"></i> Reasoning &amp; Quality</h6>
+                        <ul class="small">
+                            <li>OWL 2 RL inference</li>
+                            <li>IF-THEN rules &amp; SPARQL CONSTRUCT</li>
+                            <li>SHACL validation &amp; data quality checks</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <i class="bi bi-mouse"></i> The 4-Click Pipeline
+            </div>
+            <div class="card-body">
+                <ol class="mb-0">
+                    <li><strong>Import Metadata</strong> &mdash; fetch tables and columns from Unity Catalog.</li>
+                    <li><strong>Generate Ontology</strong> &mdash; the LLM designs entities, relationships, and attributes.</li>
+                    <li><strong>Auto-Map</strong> &mdash; the LLM produces SQL mappings for every entity and relationship.</li>
+                    <li><strong>Synchronize</strong> &mdash; execute mappings and populate the triple store.</li>
+                </ol>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-book"></i> Technology Stack
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6>Backend</h6>
+                        <ul class="small">
+                            <li>Python 3.10+ &amp; FastAPI</li>
+                            <li>RDFLib &amp; OWL-RL</li>
+                            <li>Strawberry GraphQL</li>
+                            <li>Databricks SQL Connector &amp; SDK</li>
+                            <li>Lakebase (Postgres) graph engine</li>
+                            <li>Model Context Protocol (MCP) server</li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h6>Frontend</h6>
+                        <ul class="small">
+                            <li>Jinja2 templates</li>
+                            <li>Bootstrap 5.3 &amp; Bootstrap Icons</li>
+                            <li>Vanilla JavaScript (no framework)</li>
+                            <li>Graphology &amp; Sigma.js visualizations</li>
+                        </ul>
+                        <h6>Platform</h6>
+                        <ul class="small">
+                            <li>Databricks Apps deployment</li>
+                            <li>Unity Catalog (metadata &amp; Delta triples)</li>
+                            <li>SQL Warehouse query engine</li>
+                            <li>UC Volume-backed context registry</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card mb-4">
+            <div class="card-header">
+                <i class="bi bi-info-circle"></i> Version
+            </div>
+            <div class="card-body">
+                <p><strong>Version:</strong> {{ app_version }}</p>
+                <p><strong>Status:</strong> <span class="badge bg-success">Active</span></p>
+                <p class="mb-0"><strong>License:</strong> <a href="https://github.com/databrickslabs/ontobricks/blob/master/LICENSE.txt" target="_blank" rel="noopener" class="text-decoration-none">Databricks License</a></p>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <i class="bi bi-robot"></i> LLM Agents
+            </div>
+            <div class="card-body">
+                <ul class="small mb-0">
+                    <li>OWL generator (metadata &rarr; ontology)</li>
+                    <li>Auto-assign (entity &amp; relationship mappings)</li>
+                    <li>Icon assign (visual ontology styling)</li>
+                    <li>AI Assistant (natural-language ontology editing)</li>
+                    <li>SQL Wizard (text-to-SQL pipeline)</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <i class="bi bi-plug"></i> MCP Integration
+            </div>
+            <div class="card-body">
+                <p class="small mb-0">
+                    The companion <code>mcp-ontobricks</code> server exposes the graph viewer to LLM
+                    agents via the Model Context Protocol &mdash; usable from Cursor, Claude Desktop, or
+                    the Databricks Playground.
+                </p>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-link-45deg"></i> Resources
+            </div>
+            <div class="card-body">
+                <ul class="list-unstyled mb-0">
+                    <li class="mb-2">
+                        <a href="https://www.w3.org/TR/r2rml/" target="_blank" rel="noopener" class="text-decoration-none">
+                            <i class="bi bi-box-arrow-up-right"></i> R2RML Specification
+                        </a>
+                    </li>
+                    <li class="mb-2">
+                        <a href="https://www.w3.org/TR/owl2-overview/" target="_blank" rel="noopener" class="text-decoration-none">
+                            <i class="bi bi-box-arrow-up-right"></i> OWL 2 Overview
+                        </a>
+                    </li>
+                    <li class="mb-2">
+                        <a href="https://www.w3.org/TR/json-ld11/" target="_blank" rel="noopener" class="text-decoration-none">
+                            <i class="bi bi-box-arrow-up-right"></i> JSON-LD 1.1
+                        </a>
+                    </li>
+                    <li class="mb-2">
+                        <a href="https://www.w3.org/TR/shacl/" target="_blank" rel="noopener" class="text-decoration-none">
+                            <i class="bi bi-box-arrow-up-right"></i> SHACL Specification
+                        </a>
+                    </li>
+                    <li class="mb-2">
+                        <a href="https://docs.databricks.com/" target="_blank" rel="noopener" class="text-decoration-none">
+                            <i class="bi bi-box-arrow-up-right"></i> Databricks Documentation
+                        </a>
+                    </li>
+                    <li class="mb-2">
+                        <a href="https://modelcontextprotocol.io/" target="_blank" rel="noopener" class="text-decoration-none">
+                            <i class="bi bi-box-arrow-up-right"></i> Model Context Protocol
+                        </a>
+                    </li>
+                    <li>
+                        <a href="https://rdflib.readthedocs.io/" target="_blank" rel="noopener" class="text-decoration-none">
+                            <i class="bi bi-box-arrow-up-right"></i> RDFLib Documentation
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

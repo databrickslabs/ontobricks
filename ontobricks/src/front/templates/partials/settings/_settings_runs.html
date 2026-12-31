@@ -1,0 +1,506 @@
+<!-- JS: /static/config/js/settings-runs.js -->
+<!-- Settings → Automation → Runs: build, analytics, community, pattern and simulation history
+     across EVERY domain in the registry (admin only). Same tab layout as
+     Graph → Build → Runs and Intelligence → Analytics → Runs, plus a
+     Simulation tab (moved from Intelligence → Simulation → Runs), a Context
+     column, a Context filter whose default is every domain, and server-side
+     pagination — cross-domain history has no natural bound the way one
+     domain's does. The per-tab search box and column sorting act on the
+     rows of the current page only.
+
+     Element ids are prefixed `sr` so a grep for a Runs id is never ambiguous
+     between this page and the per-domain one. Each tab owns its own loading /
+     empty / error / pagination elements: a failure fetching one must never
+     blank the other. -->
+<div class="content-section">
+    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1"><i class="bi bi-list-check me-2"></i>Runs</h4>
+            <p class="text-muted mb-0 small">
+                Build, analytics, community, pattern and simulation history across every context (newest first)
+            </p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnReloadSettingsRuns"
+                    title="Reload runs from the registry">
+                <i class="bi bi-arrow-counterclockwise me-1"></i> Refresh
+            </button>
+        </div>
+    </div>
+
+    <div class="card h-100">
+        <div class="card-body p-0 ob-tabs-wrap">
+            <div class="px-3 pt-3">
+                <div class="row g-2 mb-3">
+                    <div class="col-sm-6 col-md-4">
+                        <label for="settingsRunsDomain" class="form-label fw-semibold small mb-1">Context</label>
+                        <select class="form-select form-select-sm" id="settingsRunsDomain">
+                            <option value="">All contexts</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <ul class="nav nav-tabs ob-tabs nav-fill" id="settingsRunsTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="srtab-btn-build" data-bs-toggle="tab"
+                            data-bs-target="#srtab-build" type="button" role="tab"
+                            aria-controls="srtab-build" aria-selected="true">
+                        <i class="bi bi-hammer me-1"></i>Build runs
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="srtab-btn-analytics" data-bs-toggle="tab"
+                            data-bs-target="#srtab-analytics" type="button" role="tab"
+                            aria-controls="srtab-analytics" aria-selected="false">
+                        <i class="bi bi-graph-up-arrow me-1"></i>Analytics runs
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="srtab-btn-community" data-bs-toggle="tab"
+                            data-bs-target="#srtab-community" type="button" role="tab"
+                            aria-controls="srtab-community" aria-selected="false">
+                        <i class="bi bi-diagram-3 me-1"></i>Community runs
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="srtab-btn-pattern" data-bs-toggle="tab"
+                            data-bs-target="#srtab-pattern" type="button" role="tab"
+                            aria-controls="srtab-pattern" aria-selected="false">
+                        <i class="bi bi-puzzle me-1"></i>Pattern runs
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="srtab-btn-simulation" data-bs-toggle="tab"
+                            data-bs-target="#srtab-simulation" type="button" role="tab"
+                            aria-controls="srtab-simulation" aria-selected="false">
+                        <i class="bi bi-sliders2-vertical me-1"></i>Simulation runs
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content p-3" id="settingsRunsTabContent">
+
+                <!-- ── TAB: Build runs ── -->
+                <div class="tab-pane fade show active" id="srtab-build" role="tabpanel"
+                     aria-labelledby="srtab-btn-build">
+
+                    <div class="ob-filter-bar" role="search" aria-label="Filter build runs">
+                        <div class="ob-filter-search">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" class="form-control form-control-sm"
+                                   id="srBuildSearch" placeholder="Filter runs"
+                                   aria-label="Filter build runs on this page"
+                                   data-ob-filter="#srBuildTableWrapper" data-ob-count="#srBuildCount"
+                                   data-ob-noun="run">
+                        </div>
+                        <span class="ob-runs-count ms-auto" id="srBuildCount" aria-live="polite"></span>
+                    </div>
+
+                    <div id="srBuildLoading" class="text-center py-5" style="display:none;">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="text-muted mt-2 small">Loading build runs from registry&hellip;</p>
+                    </div>
+
+                    <div id="srBuildEmpty" class="text-center py-5" style="display:none;">
+                        <i class="bi bi-list-check text-muted fs-1"></i>
+                        <p class="text-muted mt-2 mb-1">No build runs recorded</p>
+                        <p class="text-muted small" id="srBuildEmptyScope"></p>
+                    </div>
+
+                    <div id="srBuildError" class="alert alert-warning m-3" role="alert" style="display:none;">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        <span id="srBuildErrorMessage"></span>
+                    </div>
+
+                    <div id="srBuildTableWrapper" style="display:none;">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                                <thead>
+                                    <tr>
+                                        <th>Start time</th>
+                                        <th>Context</th>
+                                        <th>Run ID</th>
+                                        <th>Version</th>
+                                        <th>Duration</th>
+                                        <th>Status</th>
+                                        <th class="text-end">Triples</th>
+                                        <th class="text-end" data-no-sort><span class="visually-hidden">Details</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="srBuildTableBody">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Hidden via `d-none`, not an inline style: Bootstrap's
+                         `.d-flex` is `display: flex !important` and would win. -->
+                    <div class="d-flex d-none justify-content-between align-items-center mt-3 flex-wrap gap-2"
+                         id="srBuildPagination">
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="srBuildPageSize" class="text-muted small mb-0">Rows</label>
+                            <select class="form-select form-select-sm w-auto" id="srBuildPageSize">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                        <!-- Page label + Prev/Next hide on their own when the result
+                             fits one page, so the Rows selector above stays reachable. -->
+                        <div class="d-flex d-none align-items-center gap-2" id="srBuildPagingControls">
+                            <span class="text-muted small" id="srBuildPageInfo"></span>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Build runs pagination">
+                                <button type="button" class="btn btn-outline-secondary" id="srBuildPrev">
+                                    <i class="bi bi-chevron-left"></i> Prev
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" id="srBuildNext">
+                                    Next <i class="bi bi-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ── TAB: Analytics runs ── -->
+                <div class="tab-pane fade" id="srtab-analytics" role="tabpanel"
+                     aria-labelledby="srtab-btn-analytics">
+
+                    <div class="ob-filter-bar" role="search" aria-label="Filter analytics runs">
+                        <div class="ob-filter-search">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" class="form-control form-control-sm"
+                                   id="srAnalyticsSearch" placeholder="Filter runs"
+                                   aria-label="Filter analytics runs on this page"
+                                   data-ob-filter="#srAnalyticsTableWrapper" data-ob-count="#srAnalyticsCount"
+                                   data-ob-noun="run">
+                        </div>
+                        <span class="ob-runs-count ms-auto" id="srAnalyticsCount" aria-live="polite"></span>
+                    </div>
+
+                    <div id="srAnalyticsLoading" class="text-center py-5" style="display:none;">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="text-muted mt-2 small">Loading analytics runs from registry&hellip;</p>
+                    </div>
+
+                    <div id="srAnalyticsEmpty" class="text-center py-5" style="display:none;">
+                        <i class="bi bi-graph-up-arrow text-muted fs-1"></i>
+                        <p class="text-muted mt-2 mb-1">No analytics runs recorded</p>
+                        <p class="text-muted small" id="srAnalyticsEmptyScope"></p>
+                    </div>
+
+                    <div id="srAnalyticsError" class="alert alert-warning m-3" role="alert" style="display:none;">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        <span id="srAnalyticsErrorMessage"></span>
+                    </div>
+
+                    <div id="srAnalyticsTableWrapper" style="display:none;">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                                <thead>
+                                    <tr>
+                                        <th>Start time</th>
+                                        <th>Context</th>
+                                        <th>Scope</th>
+                                        <th>Version</th>
+                                        <th>Status</th>
+                                        <th class="text-end">Nodes</th>
+                                        <th class="text-end">Edges</th>
+                                        <th class="text-end">Components</th>
+                                        <th class="text-end">Avg degree</th>
+                                        <th class="text-end">Density</th>
+                                        <th class="text-end">Duration</th>
+                                        <th class="text-end" data-no-sort><span class="visually-hidden">Details</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="srAnalyticsTableBody">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- See the note on #srBuildPagination above. -->
+                    <div class="d-flex d-none justify-content-between align-items-center mt-3 flex-wrap gap-2"
+                         id="srAnalyticsPagination">
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="srAnalyticsPageSize" class="text-muted small mb-0">Rows</label>
+                            <select class="form-select form-select-sm w-auto" id="srAnalyticsPageSize">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                        <!-- See the note on #srBuildPagingControls above. -->
+                        <div class="d-flex d-none align-items-center gap-2" id="srAnalyticsPagingControls">
+                            <span class="text-muted small" id="srAnalyticsPageInfo"></span>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Analytics runs pagination">
+                                <button type="button" class="btn btn-outline-secondary" id="srAnalyticsPrev">
+                                    <i class="bi bi-chevron-left"></i> Prev
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" id="srAnalyticsNext">
+                                    Next <i class="bi bi-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ── TAB: Community runs ── -->
+                <div class="tab-pane fade" id="srtab-community" role="tabpanel"
+                     aria-labelledby="srtab-btn-community">
+
+                    <div class="ob-filter-bar" role="search" aria-label="Filter community runs">
+                        <div class="ob-filter-search">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" class="form-control form-control-sm"
+                                   id="srCommunitySearch" placeholder="Filter runs"
+                                   aria-label="Filter community runs on this page"
+                                   data-ob-filter="#srCommunityTableWrapper" data-ob-count="#srCommunityCount"
+                                   data-ob-noun="run">
+                        </div>
+                        <span class="ob-runs-count ms-auto" id="srCommunityCount" aria-live="polite"></span>
+                    </div>
+
+                    <div id="srCommunityLoading" class="text-center py-5" style="display:none;">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="text-muted mt-2 small">Loading community runs from registry&hellip;</p>
+                    </div>
+
+                    <div id="srCommunityEmpty" class="text-center py-5" style="display:none;">
+                        <i class="bi bi-diagram-3 text-muted fs-1"></i>
+                        <p class="text-muted mt-2 mb-1">No community runs recorded</p>
+                        <p class="text-muted small" id="srCommunityEmptyScope"></p>
+                    </div>
+
+                    <div id="srCommunityError" class="alert alert-warning m-3" role="alert" style="display:none;">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        <span id="srCommunityErrorMessage"></span>
+                    </div>
+
+                    <div id="srCommunityTableWrapper" style="display:none;">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                                <thead>
+                                    <tr>
+                                        <th>Start time</th>
+                                        <th>Context</th>
+                                        <th>Scope</th>
+                                        <th>Version</th>
+                                        <th>Status</th>
+                                        <th class="text-end">Nodes</th>
+                                        <th class="text-end">Communities</th>
+                                        <th>Converged</th>
+                                        <th class="text-end">Duration</th>
+                                        <th class="text-end" data-no-sort><span class="visually-hidden">Details</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="srCommunityTableBody">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- See the note on #srBuildPagination above. -->
+                    <div class="d-flex d-none justify-content-between align-items-center mt-3 flex-wrap gap-2"
+                         id="srCommunityPagination">
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="srCommunityPageSize" class="text-muted small mb-0">Rows</label>
+                            <select class="form-select form-select-sm w-auto" id="srCommunityPageSize">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                        <div class="d-flex d-none align-items-center gap-2" id="srCommunityPagingControls">
+                            <span class="text-muted small" id="srCommunityPageInfo"></span>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Community runs pagination">
+                                <button type="button" class="btn btn-outline-secondary" id="srCommunityPrev">
+                                    <i class="bi bi-chevron-left"></i> Prev
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" id="srCommunityNext">
+                                    Next <i class="bi bi-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ── TAB: Pattern runs ── -->
+                <div class="tab-pane fade" id="srtab-pattern" role="tabpanel"
+                     aria-labelledby="srtab-btn-pattern">
+
+                    <div class="ob-filter-bar" role="search" aria-label="Filter pattern runs">
+                        <div class="ob-filter-search">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" class="form-control form-control-sm"
+                                   id="srPatternSearch" placeholder="Filter runs"
+                                   aria-label="Filter pattern runs on this page"
+                                   data-ob-filter="#srPatternTableWrapper" data-ob-count="#srPatternCount"
+                                   data-ob-noun="run">
+                        </div>
+                        <span class="ob-runs-count ms-auto" id="srPatternCount" aria-live="polite"></span>
+                    </div>
+
+                    <div id="srPatternLoading" class="text-center py-5" style="display:none;">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="text-muted mt-2 small">Loading pattern runs from registry&hellip;</p>
+                    </div>
+
+                    <div id="srPatternEmpty" class="text-center py-5" style="display:none;">
+                        <i class="bi bi-puzzle text-muted fs-1"></i>
+                        <p class="text-muted mt-2 mb-1">No pattern runs recorded</p>
+                        <p class="text-muted small" id="srPatternEmptyScope"></p>
+                    </div>
+
+                    <div id="srPatternError" class="alert alert-warning m-3" role="alert" style="display:none;">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        <span id="srPatternErrorMessage"></span>
+                    </div>
+
+                    <div id="srPatternTableWrapper" style="display:none;">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                                <thead>
+                                    <tr>
+                                        <th>Start time</th>
+                                        <th>Context</th>
+                                        <th>Anchor type</th>
+                                        <th>Version</th>
+                                        <th>Status</th>
+                                        <th class="text-end">Anchors</th>
+                                        <th class="text-end">Patterns</th>
+                                        <th class="text-end">Hops</th>
+                                        <th class="text-end">Min support</th>
+                                        <th class="text-end">Duration</th>
+                                        <th class="text-end" data-no-sort><span class="visually-hidden">Details</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="srPatternTableBody">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- See the note on #srBuildPagination above. -->
+                    <div class="d-flex d-none justify-content-between align-items-center mt-3 flex-wrap gap-2"
+                         id="srPatternPagination">
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="srPatternPageSize" class="text-muted small mb-0">Rows</label>
+                            <select class="form-select form-select-sm w-auto" id="srPatternPageSize">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                        <div class="d-flex d-none align-items-center gap-2" id="srPatternPagingControls">
+                            <span class="text-muted small" id="srPatternPageInfo"></span>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Pattern runs pagination">
+                                <button type="button" class="btn btn-outline-secondary" id="srPatternPrev">
+                                    <i class="bi bi-chevron-left"></i> Prev
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" id="srPatternNext">
+                                    Next <i class="bi bi-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ── TAB: Simulation runs ── -->
+                <div class="tab-pane fade" id="srtab-simulation" role="tabpanel"
+                     aria-labelledby="srtab-btn-simulation">
+
+                    <div class="ob-filter-bar" role="search" aria-label="Filter simulation runs">
+                        <div class="ob-filter-search">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" class="form-control form-control-sm"
+                                   id="srSimSearch" placeholder="Filter runs"
+                                   aria-label="Filter simulation runs on this page"
+                                   data-ob-filter="#srSimTableWrapper" data-ob-count="#srSimCount"
+                                   data-ob-noun="run">
+                        </div>
+                        <span class="ob-runs-count ms-auto" id="srSimCount" aria-live="polite"></span>
+                    </div>
+
+                    <div id="srSimLoading" class="text-center py-5" style="display:none;">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="text-muted mt-2 small">Loading simulation runs from registry&hellip;</p>
+                    </div>
+
+                    <div id="srSimEmpty" class="text-center py-5" style="display:none;">
+                        <i class="bi bi-sliders2-vertical text-muted fs-1"></i>
+                        <p class="text-muted mt-2 mb-1">No simulation runs recorded</p>
+                        <p class="text-muted small" id="srSimEmptyScope"></p>
+                    </div>
+
+                    <div id="srSimError" class="alert alert-warning m-3" role="alert" style="display:none;">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        <span id="srSimErrorMessage"></span>
+                    </div>
+
+                    <div id="srSimTableWrapper" style="display:none;">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                                <thead>
+                                    <tr>
+                                        <th>Start time</th>
+                                        <th>Context</th>
+                                        <th>Version</th>
+                                        <th>Scenario</th>
+                                        <th>Status</th>
+                                        <th>Outcome</th>
+                                        <th class="text-end">Duration</th>
+                                        <th class="text-end" data-no-sort><span class="visually-hidden">Details</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="srSimTableBody">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- See the note on #srBuildPagination above. -->
+                    <div class="d-flex d-none justify-content-between align-items-center mt-3 flex-wrap gap-2"
+                         id="srSimPagination">
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="srSimPageSize" class="text-muted small mb-0">Rows</label>
+                            <select class="form-select form-select-sm w-auto" id="srSimPageSize">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                        <div class="d-flex d-none align-items-center gap-2" id="srSimPagingControls">
+                            <span class="text-muted small" id="srSimPageInfo"></span>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Simulation runs pagination">
+                                <button type="button" class="btn btn-outline-secondary" id="srSimPrev">
+                                    <i class="bi bi-chevron-left"></i> Prev
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" id="srSimNext">
+                                    Next <i class="bi bi-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- NOTE: run-details modals are rendered at page level in settings.html
+     so they work from any section (a modal inside a hidden .sidebar-section
+     shows its backdrop but leaves the dialog invisible). -->

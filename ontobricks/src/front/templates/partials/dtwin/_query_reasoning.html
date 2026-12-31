@@ -1,0 +1,259 @@
+<!-- Inference Section - OWL + IF-THEN + Graph + Business Rules inference -->
+<div class="content-section">
+    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+        <div class="me-auto">
+            <h4 class="mb-1"><i class="bi bi-lightning me-2"></i>Business rules{% include "partials/dtwin/_kg_status_indicator.html" %}</h4>
+            <p class="text-muted mb-0 small">OWL 2 RL inference, Simple &amp; Complex rules, and graph reasoning</p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <button class="btn btn-sm btn-primary" onclick="ReasoningModule.runReasoning()" id="runReasoningBtn">
+                <i class="bi bi-play-fill me-1"></i> Run
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-primary onto-discuss-btn"
+                    title="Open the Graph discussion" onclick="openTwinDiscussion()">
+                <i class="bi bi-chat-dots"></i>
+            </button>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-body d-flex flex-column p-0">
+
+            <!-- Tabs -->
+            <ul class="nav nav-tabs ob-tabs nav-fill flex-shrink-0" id="reasoningTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="tab-options" data-bs-toggle="tab"
+                            data-bs-target="#pane-options" type="button" role="tab"
+                            aria-controls="pane-options" aria-selected="true">
+                        <i class="bi bi-gear me-1"></i>Options
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="tab-report" data-bs-toggle="tab"
+                            data-bs-target="#pane-report" type="button" role="tab"
+                            aria-controls="pane-report" aria-selected="false">
+                        <i class="bi bi-clipboard-data me-1"></i>Report
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="tab-inferred" data-bs-toggle="tab"
+                            data-bs-target="#pane-inferred" type="button" role="tab"
+                            aria-controls="pane-inferred" aria-selected="false">
+                        <i class="bi bi-plus-circle me-1"></i>Inferred
+                        <span class="badge bg-success bg-opacity-75 ms-1 query-reasoning-fs-tiny" id="tabBadgeInferred"></span>
+                        <span class="badge bg-danger bg-opacity-75 ms-1 query-reasoning-fs-tiny" id="tabBadgeRemoved" title="Triples hidden when adding overrides"></span>
+                    </button>
+                </li>
+            </ul>
+
+            <!-- Progress area (visible across all tabs) -->
+            <div id="reasoningProgressArea" class="flex-shrink-0 d-none">
+                <div class="card bg-light border border-top-0 rounded-0 mx-3 mb-0">
+                    <div class="card-body py-3">
+                        <div class="d-flex align-items-center justify-content-center mb-3">
+                            <div class="ob-loading-spinner">
+                                <svg class="ob-spinner-svg query-reasoning-spinner-svg" viewBox="0 0 80 80" fill="none">
+                                    <g class="ob-ring">
+                                        <g stroke="#CBD5E1" stroke-width="1.2" opacity="0.5">
+                                            <line x1="40" y1="10" x2="61" y2="19"/><line x1="61" y1="19" x2="70" y2="40"/>
+                                            <line x1="70" y1="40" x2="61" y2="61"/><line x1="61" y1="61" x2="40" y2="70"/>
+                                            <line x1="40" y1="70" x2="19" y2="61"/><line x1="19" y1="61" x2="10" y2="40"/>
+                                            <line x1="10" y1="40" x2="19" y2="19"/><line x1="19" y1="19" x2="40" y2="10"/>
+                                        </g>
+                                        <circle cx="40" cy="10" r="5" fill="#FF3621"/><circle cx="61" cy="19" r="5" fill="#6366F1"/>
+                                        <circle cx="70" cy="40" r="5" fill="#4ECDC4"/><circle cx="61" cy="61" r="5" fill="#F59E0B"/>
+                                        <circle cx="40" cy="70" r="5" fill="#FF3621"/><circle cx="19" cy="61" r="5" fill="#6366F1"/>
+                                        <circle cx="10" cy="40" r="5" fill="#4ECDC4"/><circle cx="19" cy="19" r="5" fill="#F59E0B"/>
+                                    </g>
+                                    <g transform="translate(40,40)">
+                                        <g class="ob-center">
+                                            <path d="M0-12 L10-6 L0 0 L-10-6Z" fill="#FF3621"/>
+                                            <path d="M0-5 L10 1 L0 7 L-10 1Z" fill="#FF3621" opacity="0.85"/>
+                                            <path d="M0 2 L10 8 L0 14 L-10 8Z" fill="#FF3621" opacity="0.7"/>
+                                        </g>
+                                    </g>
+                                </svg>
+                            </div>
+                        </div>
+                        <div class="text-center mb-2">
+                            <strong id="reasoningProgressStep" class="text-muted">Starting inference...</strong>
+                        </div>
+                        <div class="progress query-reasoning-progress-track">
+                            <div id="reasoningProgressBar" class="progress-bar progress-bar-striped progress-bar-animated"
+                                 role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab panes (scrollable area) -->
+            <div class="tab-content flex-grow-1 overflow-auto query-reasoning-panes-scroll" id="reasoningPanes">
+
+                <!-- Options pane -->
+                <div class="tab-pane fade show active p-3" id="pane-options" role="tabpanel" aria-labelledby="tab-options">
+                    <p class="text-muted small mb-2">Phases run top to bottom. Expand a rule phase to pick individual rules.</p>
+                    {% with tree_id="reasoningPhaseTree", tree_ctx=reasoning_ctx,
+                            tree_ids={"tbox": "reasoningTbox", "if_then": "reasoningIfThen",
+                                      "graph": "reasoningGraph", "sparql_rules": "reasoningSparqlRules"},
+                            tree_checked=["tbox", "if_then", "graph", "sparql_rules"], tree_lock_tbox=false %}
+                    {% include "partials/layout/_inference_phase_tree.html" %}
+                    {% endwith %}
+                </div>
+
+                <!-- Execution Report pane -->
+                <div class="tab-pane fade p-3" id="pane-report" role="tabpanel" aria-labelledby="tab-report">
+                    <div id="reasoningInitMessage" class="text-center text-muted py-3">
+                        <i class="bi bi-lightning fs-3 d-block mb-2"></i>
+                        <small>Run inference to see the execution report here.</small>
+                    </div>
+                    <div id="reasoningReportContent" class="d-none">
+                        <div id="reasoningStats" class="small text-muted mb-2"></div>
+                        <table class="table table-hover align-middle ob-runs-table ob-runs-table--wrap">
+                            <thead>
+                                <tr>
+                                    <th class="reasoning-report-th-phase">Phase</th>
+                                    <th class="reasoning-report-th-status">Status</th>
+                                    <th class="reasoning-report-th-duration">Duration</th>
+                                    <th>Details</th>
+                                </tr>
+                            </thead>
+                            <tbody id="reasoningReportBody"></tbody>
+                            <tfoot>
+                                <tr class="border-top">
+                                    <td class="fw-bold">Total</td>
+                                    <td id="reportTotalStatus"></td>
+                                    <td id="reportTotalDuration" class="fw-bold"></td>
+                                    <td id="reportTotalDetails" class="text-muted"></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                        <div id="reportTimestamp" class="text-end text-muted mt-1 query-reasoning-fs-caption"></div>
+
+                        <!-- Add overrides panel (shown after inference completes with results) -->
+                        <div id="materializePanel" class="card border-dashed mt-3 d-none">
+                            <div class="card-body py-2 px-3">
+                                <div class="d-flex align-items-center mb-1">
+                                    <i class="bi bi-database-add me-2 text-warning"></i>
+                                    <span class="fw-semibold small">Add overrides</span>
+                                </div>
+                                <p class="small text-muted mb-2">
+                                    Running reasoning only previews inferred and removed triples — nothing has been written yet.
+                                    <strong>Add overrides</strong> saves these derived triples (additions and removals) into the
+                                    <strong>Playground overrides</strong> layer of this version&rsquo;s initialized graph so you can
+                                    explore and query them immediately here (and optionally exports them to a Delta table).
+                                    Playground overrides are <strong>not</strong> pushed on publication: to apply rules to the
+                                    published graph, select them under <em>Context &rarr; Publication Workflow &rarr; Rules applied on serve</em>.
+                                    You can clear Playground overrides anytime from <em>Initialize &rarr; &vellip; &rarr; Purge overrides</em>.
+                                </p>
+                                <p id="materializeRemovalNote" class="small text-muted mb-2 d-none"></p>
+                                <div class="form-check mb-2" id="materializeDeltaOption">
+                                    <input class="form-check-input" type="checkbox" id="materializeDelta"
+                                           onchange="ReasoningModule._syncDeltaInput()">
+                                    <label class="form-check-label small" for="materializeDelta">
+                                        <i class="bi bi-table me-1 text-primary"></i>Write to Delta table
+                                    </label>
+                                </div>
+                                <div id="materializeDeltaGroup" class="ms-4 mb-2 d-none">
+                                    <input type="text" class="form-control form-control-sm" id="materializeTableName"
+                                           value="{{ reasoning_ctx.materialize_table }}"
+                                           placeholder="catalog.schema.table">
+                                    <div class="form-text query-reasoning-fs-micro">
+                                        Fully-qualified name (catalog.schema.table). Created automatically if it does not exist.
+                                    </div>
+                                </div>
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" id="materializeGraph" checked>
+                                    <label class="form-check-label small" for="materializeGraph">
+                                        <i class="bi bi-diagram-3 me-1 text-info"></i>Append to graph database (Graph DB)
+                                    </label>
+                                </div>
+                                <button class="btn btn-sm btn-warning" id="runMaterializeBtn"
+                                        onclick="ReasoningModule.runMaterialize()">
+                                    <i class="bi bi-database-add me-1"></i>Add overrides
+                                </button>
+                                <div id="materializeResultArea" class="mt-2 d-none"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Inferred Triples pane -->
+                <div class="tab-pane fade p-3" id="pane-inferred" role="tabpanel" aria-labelledby="tab-inferred">
+                    <div id="inferredTriplesEmpty" class="text-center text-muted py-3">
+                        <i class="bi bi-check-circle fs-4 d-block mb-1"></i>
+                        <small>No inferred or removed triples.</small>
+                    </div>
+                    <div id="inferredTriplesTable" class="d-none">
+                        <div class="ob-filter-bar" role="search" aria-label="Filter inferred triples">
+                            <div class="ob-filter-search">
+                                <i class="bi bi-search" aria-hidden="true"></i>
+                                <input type="search" class="form-control form-control-sm"
+                                       id="inferredTriplesSearch" placeholder="Filter triples"
+                                       aria-label="Filter inferred triples by subject, predicate, object or provenance">
+                            </div>
+
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm ob-filter-btn dropdown-toggle"
+                                        id="inferredTriplesStatusFilter" data-bs-toggle="dropdown"
+                                        aria-expanded="false" data-value="">
+                                    Status<span class="ob-filter-value"></span>
+                                </button>
+                                <ul class="dropdown-menu" aria-labelledby="inferredTriplesStatusFilter">
+                                    <li><button type="button" class="dropdown-item active" data-value="">All</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="inferred">Inferred</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="removed">Removed</button></li>
+                                </ul>
+                            </div>
+
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm ob-filter-btn dropdown-toggle"
+                                        id="inferredTriplesProvenanceFilter" data-bs-toggle="dropdown"
+                                        aria-expanded="false" data-value="">
+                                    Provenance<span class="ob-filter-value"></span>
+                                </button>
+                                <ul class="dropdown-menu" aria-labelledby="inferredTriplesProvenanceFilter">
+                                    <li><button type="button" class="dropdown-item active" data-value="">All</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="if_then">Simple</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="sparql">Complex</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="graph">Graph</button></li>
+                                    <li><button type="button" class="dropdown-item" data-value="owlrl">T-Box</button></li>
+                                </ul>
+                            </div>
+
+                            <span class="ob-runs-count ms-auto" id="inferredTriplesCount" aria-live="polite"></span>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle ob-runs-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="subject">Subject<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="predicate">Predicate<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="object">Object<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="provenance">Provenance<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                        <th scope="col" aria-sort="none"><button type="button" class="ob-sort-btn" data-sort-key="status">Status<i class="bi bi-arrow-down-up ob-sort-icon" aria-hidden="true"></i></button></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="inferredTriplesBody"></tbody>
+                            </table>
+                        </div>
+                        <div id="inferredTriplesNoMatch" class="text-center text-muted small py-3 d-none">
+                            No triples match the current filters.
+                        </div>
+                        <nav id="inferredPaginationNav" class="d-flex align-items-center justify-content-between mt-2 d-none">
+                            <small class="text-muted" id="inferredPageInfo"></small>
+                            <ul class="pagination pagination-sm mb-0">
+                                <li class="page-item" id="inferredPrevLi">
+                                    <a class="page-link" href="#" onclick="ReasoningModule.pageInferred(-1);return false;">&laquo;</a>
+                                </li>
+                                <li class="page-item" id="inferredNextLi">
+                                    <a class="page-link" href="#" onclick="ReasoningModule.pageInferred(1);return false;">&raquo;</a>
+                                </li>
+                            </ul>
+                        </nav>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,130 @@
+/**
+ * OntoBricks - domain-metadata.css
+ * Extracted from domain templates per code_instructions.txt
+ */
+
+.table-comment-cell {
+    cursor: text;
+    min-height: 30px;
+}
+.table-comment-cell:hover {
+    background-color: rgba(0, 123, 255, 0.05);
+}
+.column-comment-input {
+    font-size: 0.85rem;
+}
+
+/* Table details modal - column name styling */
+#tableDetailsModal code {
+    background-color: transparent;
+    color: inherit;
+    padding: 0;
+}
+
+.dm-progress-tall {
+    height: 25px;
+}
+
+.dm-progress-bar-full {
+    width: 100%;
+}
+
+.dm-table-scroll {
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.dm-list-wrap {
+    min-height: 4rem;
+}
+
+.dm-list-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.72);
+    border-radius: 0.25rem;
+}
+
+.dm-list-overlay.d-none {
+    display: none !important;
+}
+
+.dm-details-scroll {
+    max-height: 350px;
+}
+
+.dm-th-select {
+    width: 5%;
+}
+
+.dm-th-table {
+    width: 20%;
+}
+
+.dm-th-datasource {
+    width: 18%;
+}
+
+.dm-th-cols {
+    width: 6%;
+}
+
+.dm-th-select-perm {
+    width: 7%;
+    text-align: center;
+}
+
+.dm-th-desc {
+    width: 44%;
+}
+
+.dm-th-import-name {
+    width: 75%;
+}
+
+.dm-th-import-status {
+    width: 20%;
+}
+
+.dm-th-col-name {
+    width: 25%;
+}
+
+.dm-th-col-type {
+    width: 15%;
+}
+
+.dm-th-col-comment {
+    width: 60%;
+}
+
+.dm-th-version-col {
+    width: 100px;
+}
+
+.dm-th-mcp-col {
+    width: 130px;
+}
+
+.dm-th-author-col {
+    width: 160px;
+}
+
+.dm-th-actions-col {
+    width: 100px;
+}
+
+.meta-cursor-pointer {
+    cursor: pointer;
+}
+
+/* Chart.js sets the gauge canvas to display:block, which breaks text-center;
+   center it explicitly within the card body. */
+.dm-gauge {
+    display: block;
+    margin-inline: auto;
+}

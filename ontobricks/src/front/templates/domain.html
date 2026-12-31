@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+
+{% block title %}{{ brand_page_title('Configuration') }}{% endblock %}
+
+{% block extra_css %}
+<!-- Context module styles (extracted from partials) -->
+<link rel="stylesheet" href="{{ url_for('static', filename='query/css/query-sync.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='query/css/query-reasoning.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-information.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-metadata.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-validation.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-review.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-versions.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-audit.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-collaboration.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='domain/css/domain-pages.css') }}?v={{ asset_version }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='global/css/config.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <div class="sidebar-layout">
+        <!-- Left Sidebar Menu (driven by menu_config.json) -->
+        <div class="sidebar-nav">
+            {% set sidebar_menu = get_menu('domain') %}
+            {% include "partials/layout/_sidebar_nav.html" %}
+        </div>
+        
+        <!-- Right Content Area -->
+        <div class="sidebar-content">
+            <div id="home-section" class="sidebar-section active">
+                {% set workspace_home_menu = get_menu('domain') %}
+                {% include "partials/layout/_workspace_home.html" %}
+            </div>
+
+            <!-- Configuration section (id remains information) -->
+            <div id="information-section" class="sidebar-section">
+                {% include "partials/domain/_domain_information.html" %}
+            </div>
+            
+            <!-- Serve Section: graph backend, search cache, serve state -->
+            <div id="serve-section" class="sidebar-section">
+                {% include "partials/domain/_domain_serve.html" %}
+            </div>
+
+            <!-- Data Sources Section -->
+            <div id="metadata-section" class="sidebar-section">
+                {% include "partials/domain/_domain_metadata.html" %}
+            </div>
+            
+            <!-- Validation Section -->
+            <div id="validation-section" class="sidebar-section">
+                {% include "partials/domain/_domain_validation.html" %}
+            </div>
+
+            <!-- Review / Validation workflow Section -->
+            <div id="review-section" class="sidebar-section">
+                {% include "partials/domain/_domain_review.html" %}
+            </div>
+
+            <!-- Collaboration: My Tasks Section -->
+            <div id="mytasks-section" class="sidebar-section">
+                {% include "partials/domain/_domain_mytasks.html" %}
+            </div>
+
+            <!-- Collaboration: Discussions timeline Section -->
+            <div id="discussions-section" class="sidebar-section">
+                {% include "partials/domain/_domain_discussions.html" %}
+            </div>
+            
+            <!-- Versions Section -->
+            <div id="versions-section" class="sidebar-section">
+                {% include "partials/domain/_domain_versions.html" %}
+            </div>
+
+            <!-- Documents Section -->
+            <div id="documents-section" class="sidebar-section">
+                {% include "partials/domain/_domain_documents.html" %}
+            </div>
+
+            <!-- UC Knowledge Pages Section -->
+            <div id="pages-section" class="sidebar-section">
+                {% include "partials/domain/_domain_pages.html" %}
+            </div>
+
+            <!-- Build / Sync Section -->
+            <div id="sync-section" class="sidebar-section">
+                {% include "partials/dtwin/_query_sync.html" %}
+            </div>
+
+            <!-- Audit trail (review + build activity) Section -->
+            <div id="audit-section" class="sidebar-section">
+                {% include "partials/domain/_domain_audit.html" %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Run details modal (page-level so it can open from Runs and Audit trail
+     sections alike; must stay outside any .sidebar-section). -->
+<div class="modal fade" id="runDetailsModal" tabindex="-1" aria-labelledby="runDetailsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="runDetailsModalLabel">
+                    <i class="bi bi-info-circle me-2"></i>Build Run Details
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="runDetailsBody">
+                <!-- Populated by JS -->
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Hidden file input for loading domains from file -->
+<input type="file" id="domainFileInput" accept=".json" class="file-input-hidden" aria-label="Load context JSON file">
+
+<!-- Triplestore config injected from session for Build section -->
+<script id="triplestore-config" type="application/json">
+{
+    "view_table": "{{ view_table|default('', true) }}",
+    "graph_name": "{{ graph_name|default('', true) }}",
+    "graph_engine": "{{ graph_engine|default('lakebase', true) }}",
+    "cache": {{ triplestore_cache|default({})|tojson }}
+}
+</script>
+
+<!-- Context page JavaScript (extracted from templates) -->
+<script src="{{ url_for('static', filename='domain/js/domain.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-information.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-metadata.js') }}?v={{ asset_version }}"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-validation.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='global/js/phase-tree.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-review-serve.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-serve.js') }}?v={{ asset_version }}"></script>
+<!-- Objects tab of the Publication Workflow; before domain-review.js so its tab listener exists first -->
+<script src="{{ url_for('static', filename='domain/js/domain-review-objects.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-review-checklist.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-review.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-actions.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-versions.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='global/js/runs-render.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='global/js/list-filter.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-runs.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-audit.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-collaboration.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-documents.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='domain/js/domain-pages.js') }}?v={{ asset_version }}"></script>
+<!-- Build section (sync): parse injected JSON before query-sync -->
+<script src="{{ url_for('static', filename='domain/js/domain_init.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='query/js/timed-task-log.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='query/js/query-sync.js') }}?v={{ asset_version }}"></script>
+{% endblock %}

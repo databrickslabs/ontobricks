@@ -1,0 +1,417 @@
+/**
+ * OntoBricks - domain-validation.css
+ * Styles for Context → General (aligned with Context → Publication Workflow).
+ */
+
+.validation-badge-spinner {
+    width: 0.7rem;
+    height: 0.7rem;
+}
+
+/* ── Health banner ───────────────────────────── */
+.validation-health-banner {
+    border-radius: var(--db-radius-card);
+    padding: 0.7rem 0.95rem;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.85rem;
+    border: 1px solid var(--db-border);
+    background: var(--db-surface-warm);
+    color: var(--db-text);
+}
+.validation-health-banner .health-icon {
+    font-size: 1.1rem;
+    flex-shrink: 0;
+}
+.validation-health-banner.health-loading {
+    background: var(--db-canvas-warm);
+    border-color: var(--db-border);
+    color: var(--db-text-secondary);
+}
+.validation-health-banner.health-ready {
+    background: var(--db-status-success-soft-bg);
+    border-color: rgba(14, 159, 110, 0.3);
+    color: var(--db-success-text);
+}
+.validation-health-banner.health-warning {
+    background: var(--db-status-warning-soft-bg);
+    border-color: rgba(180, 83, 9, 0.3);
+    color: var(--db-status-warning);
+}
+.validation-health-banner.health-error {
+    background: var(--db-status-danger-soft-bg);
+    border-color: rgba(220, 38, 38, 0.3);
+    color: var(--db-danger-text);
+}
+
+/* ── Status tiles ────────────────────────────── */
+.validation-tile {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: var(--db-radius-card);
+    border: 1px solid var(--db-border);
+    background: var(--db-surface-warm);
+    height: 100%;
+}
+.validation-tile-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--db-radius-control);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.9rem;
+    flex-shrink: 0;
+    background: var(--db-canvas-warm);
+    color: var(--db-text-secondary);
+}
+.validation-tile-body {
+    min-width: 0;
+}
+.validation-tile-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--db-text-muted);
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.validation-tile-status {
+    font-size: 0.84rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--db-text);
+}
+
+/* Tile state variants — icon & text carry semantic tint; card stays flat */
+.validation-tile.tile-success .validation-tile-icon {
+    background: var(--db-status-success-soft-bg);
+    color: var(--db-status-success);
+}
+.validation-tile.tile-success .validation-tile-status {
+    color: var(--db-success-text);
+}
+
+.validation-tile.tile-danger .validation-tile-icon {
+    background: var(--db-status-danger-soft-bg);
+    color: var(--db-status-danger);
+}
+.validation-tile.tile-danger .validation-tile-status {
+    color: var(--db-danger-text);
+}
+
+.validation-tile.tile-warning .validation-tile-icon {
+    background: var(--db-status-warning-soft-bg);
+    color: var(--db-status-warning);
+}
+.validation-tile.tile-warning .validation-tile-status {
+    color: var(--db-status-warning);
+}
+
+.validation-tile.tile-muted .validation-tile-icon {
+    background: var(--db-canvas-warm);
+    color: var(--db-text-muted);
+}
+.validation-tile.tile-muted .validation-tile-status {
+    color: var(--db-text-muted);
+}
+
+/* ── Cockpit ontology counters ──────────────── */
+.cockpit-ontology-value {
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--db-text);
+}
+
+/* ── Cockpit gauges ─────────────────────────── */
+.validation-detail-card canvas {
+    display: block;
+    margin: 0 auto;
+}
+
+/* ── Detail cards (aligned with .review-card) ─ */
+.validation-detail-card {
+    border-radius: var(--db-radius-card);
+    border: 1px solid var(--db-border);
+    background: var(--db-surface-warm);
+    box-shadow: none;
+}
+.validation-detail-card .card-body {
+    padding: 0.9rem 1rem;
+}
+.validation-detail-card .card-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--db-text);
+    white-space: nowrap;
+}
+
+/* ── Metric blocks inside cards ──────────────── */
+.validation-metric-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--db-text-muted);
+    margin-top: 0.2rem;
+}
+
+.ob-badge-ignored-tight {
+    font-size: 0.7rem;
+}
+
+/* ── Context Stage workflow state line ───────── */
+#contextStagePipeline .review-stage-state {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--db-text-muted);
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#contextStagePipeline .review-stage.is-done .review-stage-state,
+#contextStagePipeline .review-stage.is-current .review-stage-state {
+    color: var(--stage-fg);
+}
+
+#stageStepServed .review-stage-icon,
+#stagePublishedCard .stage-acc-icon {
+    background: transparent;
+    border-color: transparent;
+}
+
+/* ── Publication process mini status boxes ───── */
+#stageStepPublication {
+    flex: 1.55 1 0;
+}
+.pub-mini-flow {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-wrap: nowrap;
+}
+.pub-mini-stage {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.28rem 0.35rem;
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-control);
+    background: #fff;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.15;
+    color: var(--db-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: border-color .15s, background-color .15s, opacity .15s;
+}
+.pub-mini-stage i {
+    font-size: 0.68rem;
+    flex-shrink: 0;
+}
+.pub-mini-stage.tone-draft {
+    --stage: #ffc107;
+    --stage-bg: rgba(255, 193, 7, 0.14);
+    --stage-fg: #997404;
+}
+.pub-mini-stage.tone-inreview {
+    --stage: #0dcaf0;
+    --stage-bg: rgba(13, 202, 240, 0.14);
+    --stage-fg: #055160;
+}
+.pub-mini-stage.tone-published {
+    --stage: #198754;
+    --stage-bg: rgba(25, 135, 84, 0.14);
+    --stage-fg: #0a3622;
+}
+.pub-mini-stage.is-todo {
+    opacity: 0.55;
+}
+.pub-mini-stage.is-done {
+    border-color: var(--stage);
+    background: var(--stage-bg);
+    color: var(--stage-fg);
+}
+.pub-mini-stage.is-current {
+    border-color: var(--stage);
+    border-width: 1.5px;
+    background: var(--stage-bg);
+    color: var(--stage-fg);
+    font-weight: 700;
+    box-shadow: 0 0 0 2px var(--stage-bg);
+}
+.pub-mini-arrow {
+    font-size: 0.62rem;
+    color: var(--db-text-muted);
+    opacity: 0.45;
+    flex-shrink: 0;
+}
+.pub-mini-arrow.is-active {
+    color: var(--db-text);
+    opacity: 0.85;
+}
+
+/* ── Context Stage accordion rows ────────────── */
+.stage-accordion {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.stage-accordion .accordion-item {
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-card) !important;
+    overflow: hidden;
+    background: var(--db-surface-warm);
+    box-shadow: none;
+}
+.stage-accordion .accordion-button {
+    min-height: 3.4rem;
+    padding: 0.7rem 0.95rem;
+    background: var(--db-surface-warm);
+    color: var(--db-text);
+    box-shadow: none;
+    cursor: pointer;
+    transition: background-color var(--db-transition-fast);
+}
+.stage-accordion .accordion-button:hover {
+    background: var(--db-canvas-warm);
+}
+.stage-accordion .accordion-button:not(.collapsed) {
+    background: var(--db-canvas-warm);
+    color: var(--db-text);
+    box-shadow: inset 0 -1px 0 var(--db-border);
+}
+.stage-acc-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+.stage-accordion .accordion-body {
+    padding: 0.85rem 1rem;
+    background: var(--db-surface-warm);
+}
+.stage-acc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    margin-right: 0.75rem;
+    gap: 0.75rem;
+}
+.stage-acc-lead {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+}
+.stage-acc-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--db-radius-control);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    flex-shrink: 0;
+    background: var(--db-canvas-warm);
+    color: var(--db-text-secondary);
+    border: 1px solid var(--db-border);
+}
+.stage-acc-icon .me-1 {
+    margin-right: 0 !important;
+}
+.stage-acc-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 0.08rem;
+}
+.stage-acc-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--db-text);
+}
+.stage-acc-sub {
+    font-size: 0.75rem;
+    color: var(--db-text-muted);
+    line-height: 1.25;
+}
+.stage-acc-badge {
+    font-size: 0.72rem;
+    padding: 0.3em 0.55em;
+    flex-shrink: 0;
+}
+.stage-link-btn {
+    font-size: 0.72rem;
+}
+.stage-version-list {
+    max-height: 18rem;
+    overflow-y: auto;
+}
+.stage-version-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--db-border-light);
+    font-size: 0.8rem;
+}
+.stage-version-row:last-child { border-bottom: none; }
+.stage-obj-list {
+    max-height: 18rem;
+    overflow-y: auto;
+}
+.stage-obj-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--db-border-light);
+    font-size: 0.78rem;
+}
+.stage-obj-item:last-child { border-bottom: none; }
+.stage-obj-main {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.stage-obj-label {
+    font-weight: 600;
+    color: var(--db-text);
+}
+.stage-obj-fqn {
+    display: block;
+    font-size: 0.71rem;
+    color: var(--db-text-muted);
+    word-break: break-all;
+}
+.stage-obj-status {
+    flex-shrink: 0;
+    text-align: right;
+}
+
+@media (max-width: 767.98px) {
+    .stage-acc-head {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+    .stage-acc-lead {
+        flex: 1 1 100%;
+    }
+    .stage-acc-right {
+        flex-wrap: wrap;
+        padding-left: calc(26px + 0.65rem);
+    }
+}

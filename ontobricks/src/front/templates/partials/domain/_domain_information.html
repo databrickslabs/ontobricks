@@ -1,0 +1,285 @@
+<!-- JS: /static/domain/js/domain-information.js -->
+<!-- Context information section -->
+<div class="content-section">
+    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1"><i class="bi bi-sliders me-2"></i>Configuration</h4>
+            <p class="text-muted mb-0 small">Define your context details</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary domain-editable js-domain-apply"
+                title="Apply the modifications to the context">
+            <i class="bi bi-check2-circle me-1"></i>Apply
+        </button>
+    </div>
+
+    <form id="domainForm" class="card h-100 ob-tabs-wrap">
+    <div class="card-body p-0 ob-tabs-wrap">
+    <!-- Tab navigation -->
+    <ul class="nav nav-tabs ob-tabs nav-fill" id="domainInfoTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="tab-global" data-bs-toggle="tab" data-bs-target="#panel-global"
+                    type="button" role="tab" aria-controls="panel-global" aria-selected="true">
+                <i class="bi bi-globe2 me-1"></i> Global
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-llm" data-bs-toggle="tab" data-bs-target="#panel-llm"
+                    type="button" role="tab" aria-controls="panel-llm" aria-selected="false">
+                <i class="bi bi-robot me-1"></i> AI
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-triplestore" data-bs-toggle="tab" data-bs-target="#panel-triplestore"
+                    type="button" role="tab" aria-controls="panel-triplestore" aria-selected="false">
+                <i class="bi bi-diagram-3 me-1"></i> Identity
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-mcp" data-bs-toggle="tab" data-bs-target="#panel-mcp"
+                    type="button" role="tab" aria-controls="panel-mcp" aria-selected="false">
+                <i class="bi bi-plug me-1"></i> MCP
+            </button>
+        </li>
+    </ul>
+
+                <div class="tab-content p-3" id="domainInfoTabContent">
+
+                    <!-- ======== Global Tab ======== -->
+                    <div class="tab-pane fade show active" id="panel-global" role="tabpanel" aria-labelledby="tab-global">
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="domainName" class="form-label">
+                                    <i class="bi bi-tag"></i> Context Name
+                                </label>
+                                <input type="text" class="form-control domain-editable" id="domainName" 
+                                       placeholder="NewDomain" 
+                                       value="{{ domain.name or '' }}">
+                                <small class="text-muted" id="domainNameHint">
+                                    CamelCase, alphanumeric only (e.g. MyOntologyDomain)
+                                </small>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label for="domainVersionDisplay" class="form-label d-flex align-items-center gap-2">
+                                    <span><i class="bi bi-hash"></i> Version</span>
+                                    <span class="js-version-status-badge badge border bg-warning-subtle text-dark border-warning"
+                                          style="font-size:0.65rem;">Draft</span>
+                                </label>
+                                <input type="text" class="form-control ob-form-readonly-muted" id="domainVersionDisplay"
+                                       value="v{{ domain.version or '1' }}" readonly>
+                                <input type="hidden" id="domainVersionSelect" value="{{ domain.version or '1' }}">
+                            </div>
+                        </div>
+                        
+                        {% if domain.registry and domain.registry.get('catalog') and domain.domain_folder %}
+                        <div class="row mb-3" id="ucLocationRow">
+                            <div class="col-md-8">
+                                <label class="form-label">
+                                    <i class="bi bi-archive"></i> Registry Location
+                                </label>
+                                <div class="form-control-plaintext bg-light p-2 rounded font-monospace small" id="registryLocationDisplay">
+                                    {{ domain.registry.get('catalog', '') }}.{{ domain.registry.get('schema', '') }}.{{ domain.registry.get('volume', '') }}/domains/{{ domain.domain_folder }}
+                                </div>
+                                <small class="text-muted"><i class="bi bi-info-circle"></i> Context location in the registry Volume</small>
+                            </div>
+                        </div>
+                        {% endif %}
+                        
+                        <div class="mb-3">
+                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                <label for="domainBaseUri" class="form-label mb-0">
+                                    <i class="bi bi-link-45deg"></i> Base URI <span class="text-danger">*</span>
+                                </label>
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" id="baseUriCustomToggle"
+                                           onchange="applyBaseUriMode()">
+                                    <label class="form-check-label small text-muted" for="baseUriCustomToggle">Custom</label>
+                                </div>
+                            </div>
+                            <input type="text" class="form-control domain-editable ob-form-readonly-muted" id="domainBaseUri" 
+                                   placeholder="https://example.org/ontology#" 
+                                   value="{{ domain.base_uri or '' }}"
+                                   readonly>
+                            <small class="text-muted">
+                                <span id="baseUriHint">Auto-generated from <a href="/settings">Settings</a> default Base URI and context name.</span>
+                            </small>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="domainDescription" class="form-label">
+                                <i class="bi bi-card-text"></i> Description
+                            </label>
+                            <textarea class="form-control domain-editable" id="domainDescription" rows="4" 
+                                      placeholder="Describe your context, its purpose, and scope...">{{ domain.description or '' }}</textarea>
+                        </div>
+                        
+                        <div class="row">
+                            <div class="col-md-8 mb-3">
+                                <label for="domainAuthor" class="form-label">
+                                    <i class="bi bi-person"></i> Author
+                                </label>
+                                <input type="text" class="form-control domain-editable" id="domainAuthor" 
+                                       placeholder="Your name or organization" 
+                                       value="{{ domain.author or '' }}">
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label for="domainReviewQuorum" class="form-label">
+                                    <i class="bi bi-patch-check"></i> Sign-off quorum
+                                </label>
+                                <input type="number" min="1" step="1"
+                                       class="form-control domain-editable" id="domainReviewQuorum"
+                                       value="{{ domain.review_quorum or 1 }}">
+                                <small class="text-muted">Distinct approvals required before a version can be published.</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ======== LLM Tab ======== -->
+                    <div class="tab-pane fade" id="panel-llm" role="tabpanel" aria-labelledby="tab-llm">
+                        <div class="mb-3">
+                            <label for="domainLlmEndpointDisplay" class="form-label">
+                                <i class="bi bi-robot"></i> LLM <small class="text-muted">(for OntoBricks Agents)</small>
+                            </label>
+                            <div class="input-group">
+                                <input type="hidden" class="domain-editable" id="domainLlmEndpoint"
+                                       value="{{ domain.llm_endpoint or '' }}"
+                                       data-saved-value="{{ domain.llm_endpoint or '' }}">
+                                <input type="hidden" class="domain-editable" id="domainLlmEndpointKind"
+                                       value="{{ domain.llm_endpoint_kind or '' }}"
+                                       data-saved-value="{{ domain.llm_endpoint_kind or '' }}">
+                                <input type="text" class="form-control" id="domainLlmEndpointDisplay"
+                                       value="{{ domain.llm_endpoint or '' }}" readonly
+                                       placeholder="No LLM selected">
+                                <button type="button" class="btn btn-outline-secondary domain-editable"
+                                        id="domainLlmBrowse">
+                                    <i class="bi bi-search me-1"></i>Browse
+                                </button>
+                            </div>
+                            <small class="text-muted">Select an AI Gateway model service or legacy Model Serving endpoint.</small>
+                        </div>
+                        <div class="alert alert-light border small mt-4">
+                            <i class="bi bi-info-circle me-1"></i>
+                            OntoBricks agents (OWL generation, auto-mapping, icon mapping) use this endpoint
+                            to interact with a Foundation Model. AI Gateway services are listed first and
+                            require <code>USE CATALOG</code>, <code>USE SCHEMA</code>, and <code>EXECUTE</code>.
+                        </div>
+                    </div>
+
+                    <!-- ======== Triple Store Tab ======== -->
+                    <div class="tab-pane fade" id="panel-triplestore" role="tabpanel" aria-labelledby="tab-triplestore">
+
+                        <!-- Instance IRI scope (issue #228) -->
+                        <div class="mb-4" id="identityScopeSection">
+                            <label for="domainIdentityScope" class="form-label fw-semibold">
+                                <i class="bi bi-diagram-3 me-1"></i> Instance IRI scope
+                            </label>
+                            <select class="form-select domain-editable" id="domainIdentityScope"
+                                    data-saved-value="{{ domain.identity_scope or 'class' }}">
+                                <option value="class" {% if (domain.identity_scope or 'class') != 'hierarchy' %}selected{% endif %}>Per class &mdash; one node per mapped class</option>
+                                <option value="hierarchy" {% if domain.identity_scope == 'hierarchy' %}selected{% endif %}>Per hierarchy &mdash; subclasses share their root class node</option>
+                            </select>
+                            <small class="text-muted d-block">
+                                <i class="bi bi-info-circle me-1"></i>
+                                <strong>Per hierarchy</strong> builds instance URIs from the root class, so a
+                                parent and a subclass mapped with the same ID become one node carrying both
+                                types and all their relationships. Sibling subclasses must then use distinct IDs.
+                            </small>
+                            <div class="alert alert-warning border small mt-2 py-2 mb-0">
+                                <i class="bi bi-exclamation-triangle me-1"></i>
+                                Changing the scope requires rebuilding the Knowledge Graph.
+                            </div>
+                        </div>
+
+
+                        <div class="alert alert-light border small mb-0">
+                            <i class="bi bi-info-circle me-1"></i>
+                            The graph backend and the search cache moved to the
+                            <a href="/domain/?section=serve">Context Backend</a> page.
+                        </div>
+                    </div>
+
+                    <!-- ======== MCP Tab ======== -->
+                    <div class="tab-pane fade" id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp">
+
+                        <div class="alert alert-light border small mb-4">
+                            <i class="bi bi-info-circle me-1"></i>
+                            Controls what an MCP client (Databricks Playground, Claude, an agent) sees
+                            when it selects this context. Settings apply as soon as the client calls
+                            <code>select_domain</code> &mdash; no MCP server restart. They have no effect
+                            on this authoring UI, which always shows the full ontology.
+                        </div>
+
+                        <!-- Exposed tools -->
+                        <div class="mb-4">
+                            <div class="d-flex align-items-center justify-content-between mb-2">
+                                <label class="form-label fw-semibold mb-0">
+                                    <i class="bi bi-tools me-1"></i> Exposed Tools
+                                </label>
+                                <div class="form-check mb-0">
+                                    <input class="form-check-input domain-editable" type="checkbox" id="mcpToolsSelectAll">
+                                    <label class="form-check-label small text-muted" for="mcpToolsSelectAll">Select all</label>
+                                </div>
+                            </div>
+                            <div class="row" id="mcpToolsList">
+                                {% for tool in domain.mcp_domain_tools %}
+                                <div class="col-md-6 mb-2">
+                                    <div class="form-check">
+                                        <input class="form-check-input domain-editable js-mcp-tool" type="checkbox"
+                                               id="mcpTool_{{ tool.name }}" data-tool-name="{{ tool.name }}"
+                                               data-requires-graph="{{ 'true' if tool.requires_graph else 'false' }}"
+                                               {% if tool.name not in (domain.mcp_policy.get('disabled_tools') or []) %}checked{% endif %}>
+                                        <label class="form-check-label" for="mcpTool_{{ tool.name }}">
+                                            {{ tool.label }}
+                                            <code class="small text-muted ms-1">{{ tool.name }}</code>
+                                            <span class="d-block small text-muted">{{ tool.description }}</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            <small class="text-muted d-block mt-2">
+                                <i class="bi bi-shield-lock me-1"></i>Always exposed (they run before a context
+                                is selected, so no per-context policy can hide them):
+                                {% for name in domain.mcp_registry_tools %}<code>{{ name }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
+                            </small>
+                        </div>
+
+                        <!-- Ontology context -->
+                        <div class="mb-2">
+                            <label class="form-label fw-semibold">
+                                <i class="bi bi-diagram-3 me-1"></i> Ontology Context
+                            </label>
+                            <p class="small text-muted">
+                                How the ontology attachments are surfaced to the model.
+                                <strong>Preferred</strong> turns the hint into a directive instruction;
+                                <strong>Disabled</strong> withholds the element from every MCP response.
+                            </p>
+                            {% for feature in domain.mcp_context_features %}
+                            <div class="row align-items-center mb-2">
+                                <div class="col-md-8">
+                                    <label class="form-label mb-0" for="mcpContext_{{ feature.name }}">{{ feature.label }}</label>
+                                    <span class="d-block small text-muted">{{ feature.description }}</span>
+                                </div>
+                                <div class="col-md-4">
+                                    {% set mode = (domain.mcp_policy.get('context') or {}).get(feature.name, 'normal') %}
+                                    <select class="form-select form-select-sm domain-editable js-mcp-context"
+                                            id="mcpContext_{{ feature.name }}" data-feature-name="{{ feature.name }}">
+                                        <option value="preferred" {% if mode == 'preferred' %}selected{% endif %}>Preferred</option>
+                                        <option value="normal" {% if mode == 'normal' %}selected{% endif %}>Normal</option>
+                                        <option value="disabled" {% if mode == 'disabled' %}selected{% endif %}>Disabled</option>
+                                    </select>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="alert alert-warning border small mt-3 py-2 mb-0">
+                            <i class="bi bi-exclamation-triangle me-1"></i>
+                            Disabling <strong>Actions</strong> also refuses <code>invoke_entity_action</code>
+                            calls, even when that tool stays checked above.
+                        </div>
+                    </div>
+
+                </div>
+    </div>
+    </form>
+</div>

@@ -1,0 +1,913 @@
+/**
+ * OntoBricks - ontology-map.css
+ * Extracted from ontology templates per code_instructions.txt
+ */
+
+/* Map section: full-height canvas, no page scroll. Insets mirror the Knowledge
+   Graph Explorer (query-sigmagraph.css) through the shared page padding. */
+.sidebar-content:has(#map-section.active) {
+    overflow: hidden;
+    padding: 0;
+}
+
+#map-section.active {
+    overflow: hidden;
+    padding: var(--ob-page-padding);
+}
+
+#map-section .section-header {
+    margin-bottom: 0.5rem !important;
+    flex-shrink: 0;
+}
+
+#map-section > .card {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+#map-section > .card > .card-body {
+    flex: 1;
+    min-height: 0;
+}
+
+/* Ontology Designer Styles - Matching Query Visualization */
+#ontology-map-container {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--db-surface-warm);
+    position: relative;
+}
+
+/* Viewport-fixed dotted grid for the Ontology Studio canvas (24px / 1px dots). */
+#ontology-map-container.map-grid-visible {
+    background-image: radial-gradient(
+        circle at 1px 1px,
+        color-mix(in srgb, var(--db-text) 18%, transparent) 1px,
+        transparent 0
+    );
+    background-size: 24px 24px;
+}
+
+#ontology-map-container svg {
+    width: 100%;
+    height: 100%;
+}
+
+#ontology-map-container.map-select-mode {
+    cursor: crosshair;
+}
+
+#ontology-map-container.map-select-mode .map-node {
+    cursor: pointer;
+}
+
+/* Studio Business View dropdown (toolbar toggle + rich menu) */
+.studio-view-toggle {
+    min-width: 140px;
+    max-width: 220px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+}
+
+.studio-view-toggle-name {
+    display: inline-block;
+    max-width: 180px;
+    min-width: 0;
+    text-align: left;
+    margin-right: 0.25rem;
+}
+
+#studioViewMenu {
+    min-width: 220px;
+    max-width: 320px;
+}
+
+.studio-view-item,
+.studio-view-row-pick {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.studio-view-check {
+    visibility: hidden;
+}
+
+.studio-view-item.is-current .studio-view-check,
+.studio-view-row-pick.is-current .studio-view-check {
+    visibility: visible;
+}
+
+.studio-view-row {
+    display: flex;
+    align-items: center;
+}
+
+.studio-view-rename {
+    flex-shrink: 0;
+    padding: 0 0.5rem !important;
+    margin-right: 0.5rem;
+}
+
+.studio-view-rename .bi-pencil {
+    margin-right: 0.5rem;
+}
+
+/* Collapse/expand control on entity and group nodes.
+   Circle fill is set inline to the ontology group color. */
+.studio-group-toggle {
+    pointer-events: all;
+}
+
+.studio-group-toggle-bg {
+    stroke: rgba(255, 255, 255, 0.9);
+    stroke-width: 1.25px;
+}
+
+.studio-group-toggle-icon {
+    font-size: 11px;
+    font-weight: 700;
+    fill: #ffffff;
+    pointer-events: none;
+    text-anchor: middle;
+    dominant-baseline: central;
+    alignment-baseline: middle;
+}
+
+.studio-group-toggle:hover .studio-group-toggle-bg {
+    stroke: #ffffff;
+    stroke-width: 1.75px;
+    filter: brightness(1.08);
+}
+
+.map-group-node .map-group-circle {
+    stroke: rgba(255, 255, 255, 0.85);
+    stroke-width: 2px;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
+}
+
+.map-group-node.selected .map-group-circle {
+    stroke: var(--db-primary);
+    stroke-width: 3px;
+    filter: drop-shadow(0 0 10px rgba(var(--db-primary-rgb), 0.55));
+}
+
+.map-node.dimmed .map-group-circle {
+    opacity: 0.25;
+}
+
+.map-group-node .map-node-icon {
+    font-size: 22px;
+}
+
+/* Entity nodes - icon only, no circles */
+.map-node {
+    cursor: grab;
+}
+
+.map-node:active {
+    cursor: grabbing;
+}
+
+.map-node-icon {
+    font-size: 32px;
+    text-anchor: middle;
+    dominant-baseline: central;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
+    pointer-events: none;
+}
+
+.map-node-label {
+    font-size: 12px;
+    fill: #1e293b;
+    font-weight: 600;
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+/* Badge shown on entities that have a Dashboard, Dataset, Actions, or
+   Bridges configured under the entity panel's "References" tab. */
+.map-node-external-badge-bg {
+    fill: #333333;
+    stroke: #ffffff;
+    stroke-width: 2px;
+    pointer-events: none;
+}
+
+.map-node-reference-badge-bg {
+    fill: #ffffff;
+    stroke: #333333;
+    stroke-width: 1.5px;
+    pointer-events: none;
+}
+
+.map-node-reference-badge-icon {
+    font-size: 12px;
+    font-weight: 700;
+    fill: #333333;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+}
+
+/* Badge shown on entities that have behaviours (actions and IF-THEN rules).
+   Shared with the Explorer ontology viewer (ontology-entity-info.js). */
+.map-node-behaviour-badge-bg {
+    fill: #ffffff;
+    stroke: var(--db-primary);
+    stroke-width: 1.5px;
+    pointer-events: none;
+}
+
+.map-node-behaviour-badge-icon {
+    font-family: "bootstrap-icons" !important;
+    font-size: 11px;
+    fill: var(--db-primary);
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+}
+
+/* Hover card (OntologyEntityInfo.attachTooltip). Fixed-positioned on <body>
+   so it stays above the fullscreen viewer modal and never captures the pointer. */
+.ob-entity-info {
+    position: fixed;
+    z-index: 1090;
+    width: 300px;
+    max-width: calc(100vw - 16px);
+    max-height: min(70vh, 480px);
+    overflow-y: auto;
+    padding: 10px 12px;
+    background: #ffffff;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+    font-size: 12px;
+    color: #212529;
+    pointer-events: none;
+}
+
+.ob-entity-info[hidden] {
+    display: none;
+}
+
+.ob-entity-info-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid #e9ecef;
+}
+
+.ob-entity-info-emoji {
+    font-size: 18px;
+    line-height: 1;
+}
+
+.ob-entity-info-title {
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.ob-entity-info-sub {
+    font-family: monospace;
+    font-size: 11px;
+    color: #6c757d;
+}
+
+.ob-entity-info-section {
+    margin-top: 8px;
+}
+
+.ob-entity-info-heading {
+    font-weight: 600;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #495057;
+    margin-bottom: 4px;
+}
+
+.ob-entity-info-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 2px;
+}
+
+.ob-entity-info-label {
+    color: #6c757d;
+}
+
+.ob-entity-info-value {
+    font-weight: 500;
+    text-align: right;
+    word-break: break-word;
+}
+
+.ob-entity-info-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.ob-entity-info-list li {
+    padding: 1px 0;
+    word-break: break-word;
+}
+
+.ob-entity-info-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 4px;
+}
+
+.ob-entity-info-chip {
+    display: inline-block;
+    max-width: 100%;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #f1f3f5;
+    color: #212529;
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ob-entity-info-chip--more {
+    background: transparent;
+    color: #6c757d;
+    font-style: italic;
+    padding-left: 2px;
+}
+
+.ob-entity-info-more,
+.ob-entity-info-empty {
+    color: #6c757d;
+    font-style: italic;
+}
+
+.ob-entity-info-tag {
+    display: inline-block;
+    min-width: 46px;
+    padding: 0 4px;
+    margin-right: 4px;
+    border-radius: 4px;
+    background: var(--db-primary-light);
+    color: var(--db-primary);
+    font-size: 10px;
+    text-align: center;
+}
+
+.map-node-external-badge-icon {
+    font-family: "bootstrap-icons" !important;
+    font-size: 12px;
+    fill: #ffc107;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+}
+
+.map-node-hitarea {
+    fill: transparent;
+    stroke: none;
+    cursor: inherit;
+}
+
+.map-node.selected .map-node-hitarea {
+    fill: rgba(var(--db-primary-rgb), 0.18);
+    stroke: var(--db-primary);
+    stroke-width: 2px;
+}
+
+.map-node:hover .map-node-icon {
+    filter: drop-shadow(0 0 8px rgba(73, 80, 87, 0.6));
+}
+
+.map-node.selected .map-node-icon {
+    filter: drop-shadow(0 0 12px rgba(var(--db-primary-rgb), 0.9));
+}
+
+.map-selection-marquee {
+    fill: var(--db-primary-light);
+    stroke: var(--db-primary);
+    stroke-width: 1px;
+    pointer-events: none;
+}
+
+/* Relationship links */
+.map-link {
+    fill: none;
+    stroke: #6c757d;
+    stroke-opacity: 0.8;
+    stroke-width: 2px;
+    marker-end: url(#map-arrow);
+}
+
+.map-link:hover {
+    stroke: #495057;
+    stroke-opacity: 1;
+    stroke-width: 3px;
+}
+
+/* Reverse-direction relationships — arrow at the source end, not the target end */
+.map-link.reverse {
+    marker-end: none;
+    marker-start: url(#map-arrow-start);
+}
+
+/* Self-loop relationships */
+.map-link.self-loop {
+    stroke: #495057;
+    stroke-width: 2.5px;
+    marker-end: url(#map-arrow-self);
+}
+
+/* Link hitarea dots at midpoint */
+.map-link-hitarea {
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.map-link-hitarea:hover {
+    fill: #dee2e6 !important;
+    stroke: #495057 !important;
+    stroke-width: 2.5px !important;
+}
+
+/* Inheritance links (dashed) */
+.map-link.inheritance {
+    stroke: #adb5bd;
+    stroke-dasharray: 5, 5;
+    stroke-width: 2px;
+    marker-end: url(#map-arrow-inheritance);
+}
+
+.map-link.inherited {
+    stroke: var(--db-text-muted, #6c757d);
+    stroke-dasharray: 4, 4;
+    stroke-width: 1.5px;
+    opacity: 0.85;
+}
+
+/* Link labels */
+.map-link-label {
+    font-size: 11px;
+    fill: #495057;
+    font-weight: 500;
+    pointer-events: none;
+    dominant-baseline: middle;
+    text-anchor: middle;
+}
+
+/* Self-loop labels positioned outside the loop */
+.map-link-label.self-loop-label {
+    font-size: 10px;
+}
+
+/* Legend */
+.map-legend {
+    position: absolute;
+    bottom: 15px;
+    left: 15px;
+    background: rgba(255,255,255,0.95);
+    border-radius: var(--db-radius-control);
+    padding: 10px 14px;
+    font-size: 11px;
+    color: #495057;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    border: 1px solid #e9ecef;
+}
+
+.map-legend-title {
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: #1e293b;
+}
+
+.map-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+}
+
+.map-legend-line {
+    width: 24px;
+    height: 2px;
+    background: #6c757d;
+}
+
+.map-legend-line.inheritance {
+    background: #adb5bd;
+    background: repeating-linear-gradient(
+        90deg,
+        #adb5bd 0px,
+        #adb5bd 5px,
+        transparent 5px,
+        transparent 10px
+    );
+}
+
+.map-legend-line.inherited {
+    background: repeating-linear-gradient(
+        90deg,
+        #6c757d 0px,
+        #6c757d 4px,
+        transparent 4px,
+        transparent 8px
+    );
+}
+
+/* Context Menu */
+.map-context-menu {
+    position: absolute;
+    background: white;
+    border-radius: var(--db-radius-card);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+    border: 1px solid #e9ecef;
+    min-width: 180px;
+    z-index: 1000;
+    overflow: visible;
+    animation: mapContextFadeIn 0.15s ease;
+}
+
+@keyframes mapContextFadeIn {
+    from {
+        opacity: 0;
+        transform: scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+.map-context-header {
+    padding: 10px 14px;
+    background: #ffffff;
+    border-bottom: 1px solid #e9ecef;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.map-context-icon {
+    font-size: 18px;
+}
+
+.map-context-title {
+    font-weight: 600;
+    font-size: 13px;
+    color: #1e293b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 140px;
+}
+
+.map-context-divider {
+    height: 1px;
+    background: #e9ecef;
+}
+
+.map-context-item {
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    color: #495057;
+    transition: background 0.15s ease;
+}
+
+.map-context-item:hover {
+    background: #e8f4fd;
+    color: #1a73e8;
+}
+
+.map-context-item:hover i {
+    color: #1a73e8;
+}
+
+.map-context-item i {
+    font-size: 14px;
+    width: 16px;
+    text-align: center;
+}
+
+.map-context-item.map-context-danger {
+    color: #dc3545;
+}
+
+.map-context-item.map-context-danger:hover {
+    background: #fff5f5;
+}
+
+.map-context-has-submenu {
+    position: relative;
+}
+
+.map-context-chevron {
+    margin-left: auto;
+    font-size: 11px;
+    opacity: 0.65;
+}
+
+.map-context-submenu {
+    display: none;
+    position: absolute;
+    left: calc(100% - 4px);
+    top: -4px;
+    min-width: 200px;
+    max-width: 280px;
+    max-height: 280px;
+    overflow-y: auto;
+    background: #ffffff;
+    border: 1px solid var(--db-border, #e9ecef);
+    border-radius: var(--db-radius-card);
+    box-shadow: var(--db-shadow-md, 0 4px 20px rgba(0, 0, 0, 0.15));
+    z-index: 1001;
+    padding: 4px 0;
+}
+
+.map-context-submenu-left {
+    left: auto;
+    right: calc(100% - 4px);
+}
+
+.map-context-has-submenu:hover > .map-context-submenu,
+.map-context-has-submenu:focus-within > .map-context-submenu {
+    display: block;
+}
+
+.map-context-submenu-hint {
+    padding: 6px 14px 4px;
+    font-size: 11px;
+    color: var(--db-text-muted, #6F6B65);
+    white-space: nowrap;
+}
+
+.map-context-subitem {
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    color: #495057;
+    white-space: nowrap;
+}
+
+.map-context-subitem:hover {
+    background: #e8f4fd;
+    color: #1a73e8;
+}
+
+.map-context-subitem-disabled {
+    cursor: default;
+    color: var(--db-text-muted, #6F6B65);
+    font-style: italic;
+}
+
+.map-context-subitem-disabled:hover {
+    background: transparent;
+    color: var(--db-text-muted, #6F6B65);
+}
+
+.map-context-group-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.map-context-group-icon {
+    flex-shrink: 0;
+    line-height: 1;
+}
+
+.map-context-group-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ─── Neighborhood highlight (on node click) ─── */
+
+/* Dim everything that is not selected/neighbor/highlighted */
+.map-node.dimmed .map-node-icon {
+    opacity: 0.15;
+    filter: none;
+}
+.map-node.dimmed .map-node-label {
+    opacity: 0.15;
+}
+.map-node.dimmed .map-node-reference-badge-bg,
+.map-node.dimmed .map-node-reference-badge-icon,
+.map-node.dimmed .map-node-behaviour-badge-bg,
+.map-node.dimmed .map-node-behaviour-badge-icon,
+.map-node.dimmed .map-node-external-badge-bg,
+.map-node.dimmed .map-node-external-badge-icon {
+    opacity: 0.15;
+}
+
+/* Neighbor nodes get a soft glow ring — same indigo as the selection, one
+   step lighter so the selected node still reads as the focus. */
+.map-node.neighbor .map-node-hitarea {
+    fill: rgba(var(--db-primary-rgb), 0.08);
+    stroke: rgba(var(--db-primary-rgb), 0.35);
+    stroke-width: 2px;
+}
+.map-node.neighbor .map-node-icon {
+    filter: drop-shadow(0 0 8px rgba(var(--db-primary-rgb), 0.5));
+}
+
+/* Highlighted links (connected to selected node) */
+.map-link.highlighted {
+    stroke: var(--db-primary);
+    stroke-opacity: 1;
+    stroke-width: 2.5px;
+}
+.map-link.highlighted.inheritance {
+    stroke: #6f42c1;
+    stroke-dasharray: 5, 5;
+}
+.map-link.dimmed {
+    stroke-opacity: 0.08;
+}
+
+/* Link labels */
+.map-link-label.highlighted {
+    fill: var(--db-primary);
+    font-weight: 700;
+    opacity: 1;
+}
+.map-link-label.dimmed {
+    opacity: 0.08;
+}
+
+/* Hitarea dots */
+.map-link-hitarea.highlighted {
+    fill: rgba(var(--db-primary-rgb), 0.2) !important;
+    stroke: var(--db-primary) !important;
+    stroke-width: 2px !important;
+}
+.map-link-hitarea.dimmed {
+    opacity: 0.12;
+}
+.map-connecting {
+    cursor: crosshair !important;
+}
+
+.map-connecting .map-node {
+    cursor: crosshair !important;
+}
+
+.map-connection-line {
+    stroke: var(--db-primary);
+    stroke-width: 3px;
+    stroke-dasharray: 8, 4;
+    stroke-linecap: round;
+    pointer-events: none;
+    animation: mapConnectionDash 0.5s linear infinite;
+}
+
+@keyframes mapConnectionDash {
+    to {
+        stroke-dashoffset: -12;
+    }
+}
+
+.map-node.connection-source .map-node-hitarea {
+    fill: rgba(var(--db-primary-rgb), 0.2);
+    stroke: var(--db-primary);
+    stroke-width: 3px;
+}
+
+.map-node.connection-source .map-node-icon {
+    filter: drop-shadow(0 0 12px rgba(var(--db-primary-rgb), 0.8));
+}
+
+.map-node.connection-target .map-node-hitarea {
+    fill: rgba(25, 135, 84, 0.2);
+    stroke: #198754;
+    stroke-width: 3px;
+}
+
+.map-node.connection-target .map-node-icon {
+    filter: drop-shadow(0 0 12px rgba(25, 135, 84, 0.8));
+}
+
+.map-connection-tooltip {
+    position: absolute;
+    top: 15px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(33, 37, 41, 0.9);
+    color: white;
+    padding: 10px 16px;
+    border-radius: var(--db-radius-control);
+    font-size: 13px;
+    z-index: 100;
+    white-space: nowrap;
+    animation: mapTooltipFadeIn 0.2s ease;
+}
+
+@keyframes mapTooltipFadeIn {
+    from {
+        opacity: 0;
+        transform: translateX(-50%) translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+    }
+}
+
+/* Inheritance Connection Mode Styles */
+.map-inheritance-line {
+    stroke: #6f42c1;
+    stroke-width: 3px;
+    stroke-dasharray: 5, 5;
+}
+
+.map-connecting-inheritance {
+    cursor: crosshair !important;
+}
+
+.map-node.inheritance-source .map-node-hitarea {
+    fill: rgba(111, 66, 193, 0.2);
+    stroke: #6f42c1;
+    stroke-width: 3px;
+}
+
+.map-node.inheritance-source .map-node-icon {
+    filter: drop-shadow(0 0 12px rgba(111, 66, 193, 0.8));
+}
+
+.map-node.inheritance-target .map-node-hitarea {
+    fill: rgba(253, 126, 20, 0.2);
+    stroke: #fd7e14;
+    stroke-width: 3px;
+}
+
+.map-node.inheritance-target .map-node-icon {
+    filter: drop-shadow(0 0 12px rgba(253, 126, 20, 0.8));
+}
+
+/* ── Entity Search Popup ─────────────────────────────────────── */
+.map-search-popup {
+    position: absolute;
+    top: 56px;
+    right: 12px;
+    width: 240px;
+    background: #fff;
+    border: 1px solid #dee2e6;
+    border-radius: var(--db-radius-card);
+    box-shadow: 0 6px 24px rgba(0,0,0,.12);
+    z-index: 900;
+    animation: mapContextFadeIn 0.15s ease;
+}
+
+.map-search-popup--hidden {
+    display: none;
+}
+
+.map-search-popup-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #1e293b;
+    border-bottom: 1px solid #e9ecef;
+}
+
+.map-search-popup-body {
+    padding: 12px 14px 14px;
+}
+
+@media (max-width: 768px) {
+    .sidebar-content:has(#map-section.active),
+    #map-section.active {
+        overflow: visible;
+    }
+}
+
+/* Studio "Import entity" modal: both columns scroll independently. */
+#entityImportModal .entity-import-list {
+    max-height: 22rem;
+    overflow-y: auto;
+}
