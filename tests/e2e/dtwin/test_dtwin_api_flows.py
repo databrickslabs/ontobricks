@@ -70,23 +70,28 @@ class TestDtwinSyncRead:
         return page.request.get(f"{live_server}{path}")
 
     def test_sync_status_route_mounted(self, page, live_server):
+        _skip_if_fake_databricks()
         resp = self._get(page, live_server, "/dtwin/sync/status")
         assert resp.status != 404, "/dtwin/sync/status is not mounted"
 
     def test_sync_status_is_json(self, page, live_server):
+        _skip_if_fake_databricks()
         resp = self._get(page, live_server, "/dtwin/sync/status")
         assert isinstance(_json(resp), (dict, list))
 
     def test_sync_status_no_5xx(self, page, live_server):
+        _skip_if_fake_databricks()
         resp = self._get(page, live_server, "/dtwin/sync/status")
         assert resp.status < 500, f"sync/status 5xx: {resp.text()}"
 
     def test_sync_stats_route_mounted(self, page, live_server):
+        _skip_if_fake_databricks()
         resp = self._get(page, live_server, "/dtwin/sync/stats")
         assert resp.status != 404, "/dtwin/sync/stats is not mounted"
 
     def test_sync_stats_contract(self, page, live_server):
         """502 is acceptable: graph backend not configured in test harness."""
+        _skip_if_fake_databricks()
         resp = self._get(page, live_server, "/dtwin/sync/stats")
         assert resp.status in _CONTRACT_STATUSES, f"sync/stats unexpected status: {resp.text()}"
 

@@ -326,7 +326,9 @@ Implementation: `OntologyRdfExtras` (`CONSUMED_PREDICATES` +
 - **Class actions and virtual attributes** take exactly one parameter: the
   entity local ID extracted from the instance URI.
 - **Dashboard parameters** may bind to `__ID__` (local ID) or to a class
-  attribute.
+  attribute. Attribute values are matched case-insensitively, ignoring `_` and
+  `-`; a parameter with no value is left out. The embed URL is built on the
+  server for both the UI and the external API (see [Dashboards](api.md#dashboards)).
 
 ---
 

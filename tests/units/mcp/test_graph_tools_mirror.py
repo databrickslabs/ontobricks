@@ -39,16 +39,18 @@ def test_registry_tools_mirror_matches_catalog(mirrors):
     assert set(registry_tools) == set(MCP_REGISTRY_TOOLS)
 
 
-def test_graph_tools_are_domain_tools_minus_describe_ontology(mirrors):
+def test_graph_tools_match_requires_graph_catalog(mirrors):
     _, graph_tools = mirrors
-    from back.core.mcp_tools import MCP_DOMAIN_TOOL_NAMES
+    from back.core.mcp_tools import MCP_DOMAIN_TOOLS
 
-    assert set(graph_tools) == set(MCP_DOMAIN_TOOL_NAMES) - {"describe_ontology"}
+    expected = {t["name"] for t in MCP_DOMAIN_TOOLS if t.get("requires_graph")}
+    assert set(graph_tools) == expected
 
 
-def test_describe_ontology_is_not_a_graph_tool(mirrors):
+def test_ontology_only_domain_tools_are_not_graph_tools(mirrors):
     _, graph_tools = mirrors
 
-    # It is the sole domain tool an ontology-only domain keeps, so it must never
-    # be part of the set hidden when a domain has no built graph.
+    # Ontology-only domains have no built graph, so tools that only inspect the
+    # ontology/class metadata must never be hidden.
     assert "describe_ontology" not in graph_tools
+    assert "list_dashboards" not in graph_tools

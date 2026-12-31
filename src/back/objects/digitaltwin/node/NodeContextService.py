@@ -29,6 +29,7 @@ from back.objects.digitaltwin.node.NodeBusinessRuleService import (
     BUSINESS_RULES_FEATURE,
     NodeBusinessRuleService,
 )
+from back.objects.digitaltwin.node.NodeDashboardService import NodeDashboardService
 from back.objects.digitaltwin.node.NodeDatasetService import NodeDatasetService
 from back.objects.digitaltwin.node.NodeShaclService import NodeShaclService
 from back.objects.digitaltwin.node.VirtualAttributeService import (
@@ -418,6 +419,7 @@ class NodeContextService:
         follow_bridges: bool = False,
         bridge_depth: int = 1,
         compute_virtual_attributes: bool = False,
+        include_dashboard: bool = False,
         registry_catalog: Optional[str] = None,
         registry_schema: Optional[str] = None,
         registry_volume: Optional[str] = None,
@@ -507,17 +509,14 @@ class NodeContextService:
         bridges_out: List[Dict[str, Any]] = []
         if not disabled(context_policy, "bridges"):
             bridges_out = await NodeContextService._resolve_bridges(
-                matched_cls=matched_cls,
-                raw_bridges=raw_bridges,
-                local_id=local_id,
-                follow_bridges=follow_bridges,
-                bridge_depth=bridge_depth,
-                session_mgr=session_mgr,
-                settings=settings,
-                registry_catalog=registry_catalog,
-                registry_schema=registry_schema,
-                registry_volume=registry_volume,
+                matched_cls=matched_cls, raw_bridges=raw_bridges,
+                local_id=local_id, follow_bridges=follow_bridges,
+                bridge_depth=bridge_depth, session_mgr=session_mgr,
+                settings=settings, registry_catalog=registry_catalog,
+                registry_schema=registry_schema, registry_volume=registry_volume,
             )
+
+        dashboard_out = await NodeDashboardService.resolve(domain, settings, matched_cls, entity_uri) if include_dashboard else None
 
         logger.info(
             "nodes/context: entity=%s class=%s domain=%s datasets=%d bridges=%d "
@@ -537,6 +536,7 @@ class NodeContextService:
             "actions": actions_out or None,
             "business_rules": business_rules_out or None,
             "virtual_attributes": virtual_out or None,
+            "dashboard": dashboard_out,
             "shacl_shape_count": NodeShaclService.count_applicable(domain, class_name),
             "message": fetch_error,
         }

@@ -88,6 +88,11 @@ EXTERNAL_OPENAPI_TAGS: List[Dict[str, str]] = [
         "configuration and `has_graph` availability metadata.",
     },
     {
+        "name": "Dashboards",
+        "description": "**Dashboards API** — Databricks AI/BI dashboards linked to ontology "
+        "classes, including embed URLs, parameter bindings, and linked datasets.",
+    },
+    {
         "name": "Knowledge Graph",
         "description": "**Knowledge Graph API** — Registry discovery, triple store "
         "status, build trigger, and triple retrieval. Pass ``simulation_id`` "

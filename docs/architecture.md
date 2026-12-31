@@ -2225,6 +2225,8 @@ OntoBricks provides a stateless REST API at `/api/v1/` for external applications
 | `/api/v1/domain/ontology` | GET | Get domain OWL ontology (Turtle) |
 | `/api/v1/domain/r2rml` | GET | Get R2RML mapping (Turtle) |
 | `/api/v1/domain/sparksql` | GET | Get generated Spark SQL |
+| `/api/v1/domain/dashboards` | GET | Databricks dashboards linked to the context's classes (`domain_name` required) |
+| `/api/v1/dashboards/{dashboard_id}` | GET | Detail of a dashboard linked to a class of the context (`domain_name` required) |
 
 **Knowledge Graph API** (`/api/v1/digitaltwin/`):
 
@@ -3016,7 +3018,8 @@ traffic. Data-plane routes are fail-closed when no user identity is forwarded.
 | `select_domain` | `GET /api/v1/digitaltwin/status` + `GET /api/v1/domain/classes` | REST | MaterializedStore status (Spark SQL) or GraphDB status; class attachments cached for `[Context]` blocks |
 | `list_entity_types` | `GET /api/v1/digitaltwin/stats` | REST | **Spark SQL** GROUP BY on the triple view (Delta) or GraphDB MATCH counts |
 | `describe_entity` | `GET /api/v1/digitaltwin/triples/find` | REST | SPARQL-style BFS internally → **Spark SQL** (Delta) or **Cypher** (GraphDB) |
-| `get_entity_context` | `GET /api/v1/digitaltwin/nodes/context` | REST | Class resolution + optional **Spark SQL** dataset read and bridge traversal |
+| `get_entity_context` | `GET /api/v1/digitaltwin/nodes/context` | REST | Class resolution + optional **Spark SQL** dataset read, bridge traversal and entity-bound dashboard URL (`include_dashboard`) |
+| `list_dashboards` | `GET /api/v1/domain/dashboards` | REST | Dashboards linked to the domain's classes, with embed URLs and parameters |
 | `compute_virtual_attributes` | `GET /api/v1/digitaltwin/nodes/virtual-attributes` | REST | **Unity Catalog function** call for declared virtual attributes |
 | `invoke_entity_action` | `POST /api/v1/digitaltwin/nodes/action` | REST | **Unity Catalog function** via SQL warehouse, or Databricks Job `run_now` (`job:<id>`) tracked in TaskManager |
 | `run_entity_business_rule` | `POST /api/v1/digitaltwin/nodes/business-rule` | REST | IF-THEN rule → entity-scoped **Spark SQL** inference + insert into the graph (Builder role required) |

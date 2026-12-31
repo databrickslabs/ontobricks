@@ -67,7 +67,8 @@ LLM picks it automatically.
 | `describe_ontology` | Returns the selected domain's ontology **structure** — a class inventory (with dataset/bridge/action/virtual-attribute tags) plus the raw OWL document in **JSON-LD** that carries the full attribute and relationship (domain/range) detail. Reads the ontology schema only, so it works without a built graph and is the sole domain tool an ontology-only domain exposes |
 | `list_entity_types` | Returns a human-readable overview of the selected domain's graph viewer: total triples, distinct entities, every entity type with instance count, and predicate usage breakdown |
 | `describe_entity` | Searches for an entity by name/type and returns a **full-text description** — identity, attributes, relationships, and related entities discovered hop-by-hop (BFS traversal). Pages with `limit` (default 100, max 500 triples) and `offset`; the matching entities come first, then neighbours by hop |
-| `get_entity_context` | Returns a node's external context: linked Unity Catalog dataset (optionally with rows), cross-domain bridges, the Unity Catalog function **actions** configured on its class, and its **virtual attributes** (declared always; values via `compute_virtual_attributes` or the inline `compute_virtual_attributes=True` flag) |
+| `get_entity_context` | Returns a node's external context: linked Unity Catalog dataset (optionally with rows), cross-domain bridges, the Unity Catalog function **actions** configured on its class, and its **virtual attributes** (declared always; values via `compute_virtual_attributes` or the inline `compute_virtual_attributes=True` flag). With `include_dashboard=True`, also the entity-bound embed URL of its class's dashboard |
+| `list_dashboards` | Lists the Databricks AI/BI dashboards linked to the domain's classes, with their embed URLs, parameters and linked datasets. Uses [`GET /api/v1/domain/dashboards`](api.md#dashboards) |
 | `compute_virtual_attributes` | Runs the Unity Catalog functions that compute an entity's **virtual attributes** and returns their live values. Call this when the user asks about a virtual attribute — those values are not stored in the graph. Only functions declared on the entity's class can be invoked |
 | `invoke_entity_action` | Runs a class action: a Unity Catalog function (one argument: the entity ID) or a Databricks Job (`job:<job_id>`, must declare `entity_id`). Jobs start asynchronously and are tracked in Background Tasks. Only actions declared on the entity's ontology class can be invoked |
 | `run_entity_business_rule` | Runs one of the IF-THEN **business rules** attached to the entity's class, scoped to that entity, and materialises the inferred triples into the graph (no confirmation step). Requires the Builder role on the domain; only rules declared on the class can be run. On Neo4j-backed domains it currently infers nothing |
@@ -77,7 +78,7 @@ LLM picks it automatically.
 | `query_graphql` | Executes a GraphQL query against the selected domain's graph viewer with structured, nested results |
 
 The first four tools are **registry-level**: they run before a domain is
-resolved, so they are always exposed. The other nine are **domain-scoped**
+resolved, so they are always exposed. The other tools are **domain-scoped**
 and can be switched off per domain — see [Per-domain MCP policy](#per-domain-mcp-policy).
 A domain published with an ontology but no Knowledge Graph build exposes only
 `describe_ontology` among the domain-scoped tools — see

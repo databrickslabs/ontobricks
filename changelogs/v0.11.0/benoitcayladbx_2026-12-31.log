@@ -81,3 +81,131 @@ On ContactCenter V3, Auto-fix reported success on `DC-E01` ("Parent 'Contactcent
 
 ## Test Result
 - `ONTOBRICKS_E2E_FAKE_CREDS=1 uv run --frozen pytest -q tests/e2e/ontology/test_design_autofix_flows.py`: `3 passed`; the same tests give `3 failed` with the previous reload behaviour.
+
+---
+
+# 2026-12-31 — External API & MCP: Dashboards Endpoints (#264)
+
+## Context
+Implemented the remaining dashboard exposure scope for GitHub issue #264 ("External API & MCP: Dashboards, actions and datasets endpoints") on `/api/v1` and the MCP server, allowing external clients and AI agents to list linked Databricks AI/BI dashboards and retrieve entity-bound embed URLs without a UI session.
+
+## Changes
+1. `src/back/core/databricks/DashboardService.py` — Added pure static methods `build_embed_url(base_url, entity_id, param_values)` (ported 1:1 from JS `buildDashboardUrl`) and `extract_dashboard_id(url)`; promoted `datasets` to a top-level key in `get_dashboard_parameters` while keeping `debug` intact.
+2. `src/api/routers/domains.py` — Exposed `dashboard` and `dashboardParams` on `ClassActionsItem` in `GET /api/v1/domain/classes`.
+3. `src/api/routers/dashboards.py`, `src/api/external_app.py`, `src/api/constants.py` — Added external router with `GET /api/v1/domain/dashboards` and `GET /api/v1/dashboards/{dashboard_id}` (both requiring `domain_name` and enforcing context-scoped dashboard access) and registered the `Dashboards` OpenAPI tag.
+4. `src/back/objects/digitaltwin/node/NodeContextService.py`, `src/api/routers/digitaltwin.py` — Added `include_dashboard: bool = False` on `GET /api/v1/digitaltwin/nodes/context` returning an entity-bound `dashboard` object with `embed_url`.
+5. `src/mcp-server/server/constants.py`, `src/mcp-server/server/tools.py`, `src/mcp-server/server/formatting.py`, `src/back/core/mcp_tools.py` — Added `API_V1_DOMAIN_DASHBOARDS`, `list_dashboards` MCP tool, `include_dashboard` flag on `get_entity_context`, and dashboard rendering in `_format_class_context_block` and `_format_node_context_response`.
+6. `tests/units/core/test_dashboard_service.py`, `tests/units/api/test_dashboards_endpoint.py`, `tests/contract/test_openapi_contract.py` — Added table-driven unit tests for `build_embed_url`/`extract_dashboard_id`, endpoint tests (including required `domain_name`, non-PUBLISHED rejection, unlinked dashboard 404, and entity-bound context), and OpenAPI contract path assertions.
+
+## Modified Files
+- `src/back/core/databricks/DashboardService.py`
+- `src/api/routers/domains.py`
+- `src/api/routers/dashboards.py`
+- `src/api/external_app.py`
+- `src/api/constants.py`
+- `src/back/objects/digitaltwin/node/NodeContextService.py`
+- `src/api/routers/digitaltwin.py`
+- `src/back/core/mcp_tools.py`
+- `src/mcp-server/server/constants.py`
+- `src/mcp-server/server/tools.py`
+- `src/mcp-server/server/formatting.py`
+- `tests/units/core/test_dashboard_service.py`
+- `tests/units/api/test_dashboards_endpoint.py`
+- `tests/contract/test_openapi_contract.py`
+
+## Test Result
+- Targeted dashboard, OpenAPI contract, MCP policy, and architecture guard tests: `118 passed`.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `14720 passed, 339 skipped` on the initial run; all 7 architecture/MCP-policy guard failures fixed and re-verified green (`118 passed`).
+
+---
+
+# 2026-12-31 — Fix Dashboard Parameter Binding and Add Dedicated Tests (#264)
+
+## Context
+The first #264 implementation bound every dashboard parameter to the entity ID and ignored the attribute mapped in `dashboardParams`, so a `region` filter received the entity ID. The earlier tests only mapped the ID and missed it.
+
+## Changes
+1. `src/back/objects/digitaltwin/node/NodeDashboardService.py` — New service replacing `_resolve_node_dashboard`: binds each parameter to its mapped attribute (`__ID__` for the entity ID), reads the graph only when needed, and drops unresolved parameters. Unlike the front end, it refuses substring matches on attribute names.
+2. `src/back/objects/digitaltwin/node/NodeContextService.py`, `src/back/objects/digitaltwin/node/__init__.py` — Call and re-export the service.
+3. `tests/units/dtwin/test_node_dashboard_service.py` — Binding, legacy mappings, and graph/Databricks failures.
+4. `tests/units/front/test_dashboard_url_parity.py` — Runs the real JS `buildDashboardUrl` in Node and compares it with the Python builder.
+5. `tests/mcp/integration/test_dashboard_tools.py` — `list_dashboards`, `include_dashboard` forwarding, and rendering.
+6. `tests/units/api/test_dashboards_endpoint.py` — Fixture now uses the real `__ID__` marker.
+7. Not listed in the previous entry: `src/mcp-server/server/dashboard_tools.py` (home of `list_dashboards`), `src/mcp-server/server/factory.py`, `resources/examples/mcp_client.py`, `tests/units/core/test_mcp_tools_policy.py`, `tests/units/examples/test_mcp_client_example.py`.
+
+## Remaining for #264
+- ~~The front end still uses the JS `buildDashboardUrl`; `docs/` is not updated.~~ Superseded: see the front-end migration and docs section below.
+
+## Modified Files
+- `src/back/objects/digitaltwin/node/NodeDashboardService.py`
+- `src/back/objects/digitaltwin/node/NodeContextService.py`
+- `src/back/objects/digitaltwin/node/__init__.py`
+- `tests/units/dtwin/test_node_dashboard_service.py`
+- `tests/units/front/test_dashboard_url_parity.py`
+- `tests/mcp/integration/test_dashboard_tools.py`
+- `tests/units/api/test_dashboards_endpoint.py`
+
+## Test Result
+- `uv run --frozen pytest -q -m "not scenario"`: `14752 passed, 339 skipped`.
+
+---
+
+# 2026-12-31 — Dashboards Front-End Migration to the Server URL Builder and Docs (#264)
+
+## Context
+Completes the #264 dashboard scope. The browser no longer builds Databricks embed URLs itself: the "View Dashboard" action (entity panel, Knowledge Graph node details, and node context menu) asks the server for the entity-bound URL through `GET /api/v1/digitaltwin/nodes/context?include_dashboard=true`, which reuses `NodeDashboardService` and `DashboardService.build_embed_url`. There is now one URL implementation (Python), so the UI and the external API return the same URL. The JS parity test is replaced by a guard that the JS builder is gone. Documentation covers the new endpoints, `include_dashboard`, the `list_dashboards` MCP tool, and the parameter binding rules.
+
+## Changes
+1. `src/front/static/query/js/query-dashboard.js` — Removed `buildDashboardUrl`. Added `openEntityDashboard(el)`, which reads `data-uri`, `data-class` and `data-id`, fetches `nodes/context?include_dashboard=true`, and opens the returned `dashboard.embed_url` through the existing `openDashboardModal`. On failure it shows a warning notification (or logs to the console).
+2. `src/front/static/query/js/query-entity-details.js` — The dashboard section is a `View Dashboard` button calling `openEntityDashboard(this)`. The client-side `dashboardParams` handling is removed.
+3. `src/front/static/query/js/query-sigmagraph.js` — Node details use the same button. `_resolveNodeMeta` no longer returns `dashboardParams`. The `dashboard` context-menu item (`data-sg-node-action="dashboard"`) calls `openEntityDashboard`.
+4. `tests/units/front/test_dashboard_entity_frontend.py` — New (4 tests): runs `openEntityDashboard` in Node with stubs (success, missing URI, fetch failure), asserts `buildDashboardUrl` is absent from `src/front/static`, and checks the call sites.
+5. `tests/units/front/test_dashboard_url_parity.py` — Deleted (it compared the JS and Python builders, which no longer both exist).
+6. `docs/api.md` — New "Dashboards" section (both `/api/v1` routes, the `domain_name` requirement, PUBLISHED-only rule, 404 case, and the binding rules). Documented `dashboard`/`dashboardParams` on class attachments and `include_dashboard` on `nodes/context`.
+7. `docs/mcp.md` — Added the `list_dashboards` row, `include_dashboard` on `get_entity_context`, and replaced the stale "other nine" wording.
+8. `docs/architecture.md` — Added the two dashboard routes to the Domain API table and the `list_dashboards` row to the MCP tool mapping.
+9. `docs/advanced_features.md` — Dashboard parameter binding now documents case/separator-insensitive matching, the omission of unresolved parameters, and the shared server-side URL builder.
+
+## Modified Files
+- `src/front/static/query/js/query-dashboard.js`
+- `src/front/static/query/js/query-entity-details.js`
+- `src/front/static/query/js/query-sigmagraph.js`
+- `tests/units/front/test_dashboard_entity_frontend.py` (new)
+- `tests/units/front/test_dashboard_url_parity.py` (deleted)
+- `docs/api.md`
+- `docs/mcp.md`
+- `docs/architecture.md`
+- `docs/advanced_features.md`
+
+## Test Result
+- `node --check` on the three JS files: pass.
+- Dashboard unit and front tests (`test_dashboard_*`, `test_node_dashboard_service.py`, `test_dashboards_endpoint.py`, `test_dashboard_entity_frontend.py`): `45 passed`.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `14746 passed, 339 skipped, 10 deselected`.
+- E2E (`ONTOBRICKS_E2E_FAKE_CREDS=1 uv run --frozen pytest -q tests/e2e/dtwin tests/e2e/domain/test_domain_flows.py`): `28 passed, 1 skipped, 5 failed`. The 5 failures are all in `TestDtwinSyncRead` (`/dtwin/sync/status` and `/dtwin/sync/stats`, 30 s timeouts). They are environmental, not caused by this change: the same tests pass on a clean `HEAD` without a `.env`, and fail on clean `HEAD` with the worktree's git-ignored `.env` copied in (`DATABRICKS_HOST`, token and SQL warehouse set). With that `.env`, the server tries a live SQL call to an unresolvable host and retries until the timeout.
+- Not verified: the UI in a real browser against a real Databricks dashboard.
+
+---
+
+# 2026-12-31 — Expose `list_dashboards` on Ontology-Only Domains and Guard Fake-Creds Sync E2E (#264)
+
+## Context
+Follow-up decisions on #264: dashboards are attached to ontology classes rather than graph data, so `list_dashboards` should remain available on ontology-only ("No Backend") domains. Also guarded the 5 Databricks-backed sync read E2E tests in `TestDtwinSyncRead` with `_skip_if_fake_databricks()` so they do not hang when a local `.env` is present under `ONTOBRICKS_E2E_FAKE_CREDS=1`.
+
+## Changes
+1. `src/back/core/mcp_tools.py` — Set `requires_graph: False` on `list_dashboards`.
+2. `src/mcp-server/server/constants.py` — Removed `"list_dashboards"` from `GRAPH_TOOLS` and updated the comment.
+3. `tests/units/mcp/test_graph_tools_mirror.py`, `tests/units/core/test_mcp_graphless_policy.py` — Updated mirror and graphless policy tests to reflect that both `describe_ontology` and `list_dashboards` are ontology-only domain tools.
+4. `tests/e2e/dtwin/test_dtwin_api_flows.py` — Added `_skip_if_fake_databricks()` to the 5 `/dtwin/sync/status` and `/dtwin/sync/stats` tests in `TestDtwinSyncRead`.
+
+## Modified Files
+- `src/back/core/mcp_tools.py`
+- `src/mcp-server/server/constants.py`
+- `tests/units/mcp/test_graph_tools_mirror.py`
+- `tests/units/core/test_mcp_graphless_policy.py`
+- `tests/e2e/dtwin/test_dtwin_api_flows.py`
+
+## Test Result
+- Targeted MCP policy, mirror, gating, and dashboard tests (`test_mcp_tools_policy.py`, `test_mcp_graphless_policy.py`, `test_graph_tools_mirror.py`, `test_domain_policy_gating.py`, `test_dashboard_tools.py`): `74 passed`.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `14745 passed, 339 skipped, 10 deselected` before the `test_mcp_graphless_policy.py` update; `test_mcp_graphless_policy.py` + `test_graph_tools_mirror.py` re-verified `11 passed`.
+- E2E (`ONTOBRICKS_E2E_FAKE_CREDS=1 uv run --frozen pytest -q tests/e2e/dtwin/test_dtwin_api_flows.py -k TestDtwinSyncRead`): `3 passed, 6 skipped`.
+

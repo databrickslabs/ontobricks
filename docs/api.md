@@ -683,6 +683,10 @@ build its `[Context]` blocks. Only non-empty values are included, and virtual
 attributes are declarations only — their values come from
 [`/nodes/context`](#get-apiv1digitaltwinnodescontext).
 
+A class bound to a Databricks dashboard also carries `dashboard` (its base embed URL)
+and `dashboardParams` (each dashboard parameter → `__ID__` or an attribute). See
+[Dashboards](#dashboards).
+
 **Parameters:**
 - `domain_name` (query, optional): Domain name in the registry (session domain if omitted)
 - `domain_version` (query, optional): Version to load (latest if omitted)
@@ -724,6 +728,70 @@ attributes are declarations only — their values come from
 > and `virtualAttributes` come back empty. Bridges are additionally filtered to
 > targets that are themselves API/MCP-visible. The authoring UI does not go
 > through this endpoint and always sees the full ontology.
+
+---
+
+### Dashboards
+
+Databricks AI/BI dashboards linked to the ontology classes of a context. Both
+routes need an explicit `domain_name`: without it, the session context could be
+returned, and an explicit `domain_version` that is not PUBLISHED is refused. Dashboard parameters are
+bound to the entity through the class's `dashboardParams`; the embed URL the
+browser opens is built on the server, so the UI and external callers get the same URL.
+
+#### `GET /api/v1/domain/dashboards`
+
+Lists every class of the context that has a dashboard.
+
+**Parameters:**
+- `domain_name` (query, **required**): Context name in the registry
+- `domain_version` (query, optional): Version to load (latest if omitted)
+- `registry_catalog` / `registry_schema` / `registry_volume` (query, optional): Registry overrides
+
+**Response:**
+```json
+{
+    "success": true,
+    "domain_name": "customer360",
+    "dashboards": [
+        {
+            "class_name": "Customer",
+            "class_uri": "https://ontobricks.com/ontology#Customer",
+            "dashboard_id": "01ef5a2b3c4d",
+            "base_url": "https://adb-123.azuredatabricks.net/embed/dashboardsv3/01ef5a2b3c4d?o=123",
+            "embed_url": "https://adb-123.azuredatabricks.net/embed/dashboardsv3/01ef5a2b3c4d?o=123",
+            "name": "Customer 360",
+            "parameters": [{"keyword": "customer_id", "name": "Customer ID", "pageId": "p1", "widgetId": "w1"}],
+            "dashboardParams": {"customer_id": {"attribute": "__ID__", "pageId": "p1", "widgetId": "w1"}},
+            "datasets": [{"name": "customers_gold", "displayName": "Customers Gold"}]
+        }
+    ]
+}
+```
+
+`embed_url` is the base URL with no entity bound. For the URL of one entity, use
+[`/nodes/context`](#get-apiv1digitaltwinnodescontext) with `include_dashboard=true`.
+`name`, `parameters` and `datasets` come from one Databricks call per dashboard; if
+that call fails they are left empty and the list is still returned.
+
+#### `GET /api/v1/dashboards/{dashboard_id}`
+
+Detail of one dashboard, only when it is linked to a class of the context.
+
+**Parameters:**
+- `dashboard_id` (path, required): Databricks dashboard ID
+- `domain_name` (query, **required**): Context that links the dashboard
+- `domain_version` (query, optional) and registry overrides, as above
+
+**Response:** `success`, `id`, `name`, `path`, `embed_url`, `parameters`, `datasets`.
+
+Returns `404` when the dashboard is not linked to a class of the context.
+
+**Parameter binding.** A `dashboardParams` value of `__ID__` binds the entity's
+local ID. An attribute name is matched against the entity's attributes
+case-insensitively, ignoring `_` and `-` (`first_name` matches `FirstName`). It is
+never matched by substring, so a filter cannot receive another attribute's value.
+A parameter with no value is left out of the URL.
 
 ---
 
@@ -895,6 +963,13 @@ Unity Catalog function actions declared on the class, and its virtual attributes
 - `follow_bridges` (query, optional): Traverse bridge target domains
 - `compute_virtual_attributes` (query, optional): Run the class's virtual
   attribute functions and return their values
+- `include_dashboard` (query, optional): Resolve the class's dashboard with an embed URL bound to this entity
+
+**Dashboard.** With `include_dashboard=true`, `dashboard` carries `id`, `name`,
+`base_url`, `embed_url` (bound to this entity through `dashboardParams`),
+`parameters` and `datasets`. The key is absent when the class has no dashboard.
+The embed URL does not need Databricks; `name`, `parameters` and `datasets` do, so
+the default (`false`) keeps the call cost unchanged.
 
 **Virtual attributes.** Declarations always ride along, so a caller knows what
 is available for the cost of the class lookup. Each function costs a warehouse

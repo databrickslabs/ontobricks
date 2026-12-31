@@ -313,6 +313,7 @@ class NodeContextResponse(BaseModel):
     actions: Optional[List[NodeContextAction]] = None
     business_rules: Optional[List[NodeContextBusinessRule]] = None
     virtual_attributes: Optional[List[NodeContextVirtualAttributeGroup]] = None
+    dashboard: Optional[Dict[str, Any]] = None
     shacl_shape_count: Optional[int] = None
     message: Optional[str] = None
 
@@ -1870,6 +1871,11 @@ async def dt_nodes_context(
         description="Run the class's virtual attribute functions and return "
         "their values. Declarations are returned either way.",
     ),
+    include_dashboard: bool = Query(
+        False,
+        description="Resolve the class's linked Databricks AI/BI dashboard "
+        "with an entity-bound embed URL.",
+    ),
     registry_catalog: Optional[str] = Query(None),
     registry_schema: Optional[str] = Query(None),
     registry_volume: Optional[str] = Query(None),
@@ -1892,6 +1898,7 @@ async def dt_nodes_context(
         follow_bridges=follow_bridges,
         bridge_depth=bridge_depth,
         compute_virtual_attributes=compute_virtual_attributes,
+        include_dashboard=include_dashboard,
         registry_catalog=registry_catalog,
         registry_schema=registry_schema,
         registry_volume=registry_volume,

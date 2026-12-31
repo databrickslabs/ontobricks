@@ -1878,7 +1878,6 @@ var SigmaGraph = (function () {
         var actualIdValue = entity.instanceId;
         var actualLabelValue = entity.label;
         var dashboardUrl = (entityMapping && entityMapping.dashboard) || (classInfo && classInfo.dashboard) || null;
-        var dashboardParams = (entityMapping && entityMapping.dashboardParams) || (classInfo && classInfo.dashboardParams) || {};
 
         if (entityMapping) {
             if (entityMapping.idColumn) {
@@ -1991,18 +1990,9 @@ var SigmaGraph = (function () {
                 renderShaclFacetSection(entity.id, shaclCount));
         }
 
-        if (dashboardUrl && typeof buildDashboardUrl === 'function') {
-            var paramValues = {};
-            Object.entries(dashboardParams).forEach(function (kv) {
-                var paramKeyword = kv[0], mapping = kv[1];
-                var attrName = (typeof mapping === 'object') ? mapping.attribute : mapping;
-                var pageId = (typeof mapping === 'object') ? (mapping.pageId || '') : '';
-                var widgetId = (typeof mapping === 'object') ? (mapping.widgetId || '') : '';
-                var value = (attrName === '__ID__') ? actualIdValue : _findAttrValue(allAttributes, attrName);
-                if (value) paramValues[paramKeyword] = { value: value, pageId: pageId, widgetId: widgetId };
-            });
-            var dashUrl = buildDashboardUrl(dashboardUrl, actualIdValue, paramValues);
-            var dashBody = '<div class="entity-detail-item"><button onclick="openDashboardModal(\'' + esc(dashUrl) + '\', \'' + esc(ontologyTypeName) + '\', \'' + esc(actualIdValue || '') + '\')" ' +
+        if (dashboardUrl) {
+            var dashBody = '<div class="entity-detail-item"><button onclick="openEntityDashboard(this)" ' +
+                'data-uri="' + esc(entity.id) + '" data-class="' + esc(ontologyTypeName) + '" data-id="' + esc(actualIdValue || '') + '" ' +
                 'class="btn btn-sm btn-outline-info w-100" title="Open dashboard"><i class="bi bi-speedometer2 me-1"></i>View Dashboard</button></div>';
             html += _sec('bi bi-speedometer2', 'Dashboard', dashBody);
         }
@@ -2821,9 +2811,9 @@ var SigmaGraph = (function () {
     // Context menu + Find popup
     // -----------------------------------------------------------
     function _resolveNodeMeta(nodeId) {
-        if (!_graph) return { bridges: [], dashboardUrl: null, dashboardParams: {}, dataset: null, actions: [], entity: {}, actualIdValue: '' };
+        if (!_graph) return { bridges: [], dashboardUrl: null, dataset: null, actions: [], entity: {}, actualIdValue: '' };
         var attrs = _graph.getNodeAttributes(nodeId);
-        if (attrs._isGroup || attrs._isClusterNode || attrs._isTypeGroup) return { bridges: [], dashboardUrl: null, dashboardParams: {}, dataset: null, actions: [], entity: {}, actualIdValue: '' };
+        if (attrs._isGroup || attrs._isClusterNode || attrs._isTypeGroup) return { bridges: [], dashboardUrl: null, dataset: null, actions: [], entity: {}, actualIdValue: '' };
         var entity = attrs._data || {};
 
         var entityMapping = null;
@@ -2854,7 +2844,6 @@ var SigmaGraph = (function () {
 
         var bridges = (entityMapping && entityMapping.bridges) || (classInfo && classInfo.bridges) || [];
         var dashboardUrl = (entityMapping && entityMapping.dashboard) || (classInfo && classInfo.dashboard) || null;
-        var dashboardParams = (entityMapping && entityMapping.dashboardParams) || (classInfo && classInfo.dashboardParams) || {};
         var datasets = (entityMapping && entityMapping.datasets)
             || (classInfo && classInfo.datasets)
             || null;
@@ -2868,7 +2857,7 @@ var SigmaGraph = (function () {
         var virtualAttributes = (entityMapping && entityMapping.virtualAttributes) || (classInfo && classInfo.virtualAttributes) || [];
         var shaclShapeCount = (classInfo && classInfo.shaclShapeCount) || 0;
 
-        return { bridges: bridges, dashboardUrl: dashboardUrl, dashboardParams: dashboardParams, datasets: datasets, dataset: dataset, actions: actions, businessRules: businessRules, virtualAttributes: virtualAttributes, shaclShapeCount: shaclShapeCount, entity: entity, actualIdValue: actualIdValue, classInfo: classInfo, entityMapping: entityMapping };
+        return { bridges: bridges, dashboardUrl: dashboardUrl, datasets: datasets, dataset: dataset, actions: actions, businessRules: businessRules, virtualAttributes: virtualAttributes, shaclShapeCount: shaclShapeCount, entity: entity, actualIdValue: actualIdValue, classInfo: classInfo, entityMapping: entityMapping };
     }
 
     // Link that opens a virtual entity's context at the version it is pinned to,
@@ -2904,22 +2893,10 @@ var SigmaGraph = (function () {
         }
 
         if (meta.dashboardUrl) {
-            var allAttributes = {};
-            if (meta.entity.attributes) Object.entries(meta.entity.attributes).forEach(function (kv) { if (kv[1]) allAttributes[kv[0]] = kv[1]; });
-            var paramValues = {};
-            Object.entries(meta.dashboardParams).forEach(function (kv) {
-                var paramKeyword = kv[0], mapping = kv[1];
-                var attrName = (typeof mapping === 'object') ? mapping.attribute : mapping;
-                var pageId = (typeof mapping === 'object') ? (mapping.pageId || '') : '';
-                var widgetId = (typeof mapping === 'object') ? (mapping.widgetId || '') : '';
-                var value = (attrName === '__ID__') ? meta.actualIdValue : _findAttrValue(allAttributes, attrName);
-                if (value) paramValues[paramKeyword] = { value: value, pageId: pageId, widgetId: widgetId };
-            });
-            var dashUrl = (typeof buildDashboardUrl === 'function') ? buildDashboardUrl(meta.dashboardUrl, meta.actualIdValue, paramValues) : meta.dashboardUrl;
             var className = (meta.classInfo && (meta.classInfo.label || meta.classInfo.name)) || (meta.entityMapping && meta.entityMapping.className) || '';
             if (items) items += '<div class="ctx-divider"></div>';
             items += '<div class="ctx-header">Dashboard</div>';
-            items += '<div class="ctx-item" data-sg-node-action="dashboard" data-url="' + esc(dashUrl) + '" data-class="' + esc(className) + '" data-id="' + esc(meta.actualIdValue || '') + '">' +
+            items += '<div class="ctx-item" data-sg-node-action="dashboard" data-uri="' + esc(meta.entity.id) + '" data-class="' + esc(className) + '" data-id="' + esc(meta.actualIdValue || '') + '">' +
                 '<i class="bi bi-speedometer2"></i> View Dashboard</div>';
         }
 
@@ -4476,10 +4453,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     showNotification('No graph entity selected for expansion.', 'warning');
                 }
             } else if (action === 'dashboard') {
-                var url = nodeItem.getAttribute('data-url');
-                var cls = nodeItem.getAttribute('data-class');
-                var id = nodeItem.getAttribute('data-id');
-                if (url && typeof openDashboardModal === 'function') openDashboardModal(url, cls, id);
+                if (typeof openEntityDashboard === 'function') openEntityDashboard(nodeItem);
             } else if (action === 'dataset-preview') {
                 var dsUri = nodeItem.getAttribute('data-uri');
                 var dsCls = nodeItem.getAttribute('data-class');

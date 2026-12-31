@@ -740,6 +740,7 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
         dataset_row_limit: int = 5,
         follow_bridges: bool = False,
         compute_virtual_attributes: bool = False,
+        include_dashboard: bool = False,
         domain_name: Optional[str] = None,
     ) -> str:
         """Return complete context for an entity node: linked dataset rows,
@@ -801,17 +802,14 @@ def register_tools(mcp: FastMCP, session: MCPServerSession) -> None:
             if blocked:
                 return blocked
 
-        params = session.domain_params(
-            {
-                "entity_uri": entity_uri,
-                "fetch_dataset_rows": str(fetch_dataset_rows).lower(),
-                "dataset_row_limit": min(max(dataset_row_limit, 1), 20),
-                "follow_bridges": str(follow_bridges).lower(),
-                "compute_virtual_attributes": str(
-                    compute_virtual_attributes
-                ).lower(),
-            }
-        )
+        params = session.domain_params({
+            "entity_uri": entity_uri,
+            "fetch_dataset_rows": str(fetch_dataset_rows).lower(),
+            "dataset_row_limit": min(max(dataset_row_limit, 1), 20),
+            "follow_bridges": str(follow_bridges).lower(),
+            "compute_virtual_attributes": str(compute_virtual_attributes).lower(),
+            "include_dashboard": str(include_dashboard).lower(),
+        })
 
         async with session.client() as client:
             data = await _http._get(client, API_V1_DT_NODE_CONTEXT, params=params)

@@ -157,6 +157,8 @@ class ClassActionsItem(BaseModel):
     business_rules: List[dict] = Field(default_factory=list)
     virtualAttributes: List[dict] = Field(default_factory=list)
     shacl_shape_count: int = 0
+    dashboard: Optional[str] = None
+    dashboardParams: Optional[dict] = None
     # Virtual entity (reference class): True, and its source {domain, version}.
     reference: bool = False
     importedFrom: Optional[dict] = None
@@ -535,13 +537,8 @@ async def get_domain_classes(
     settings: Settings = Depends(get_settings),
 ):
     domain = DigitalTwin.resolve_domain(
-        domain_name,
-        session_mgr,
-        settings,
-        registry_catalog,
-        registry_schema,
-        registry_volume,
-        domain_version,
+        domain_name, session_mgr, settings,
+        registry_catalog, registry_schema, registry_volume, domain_version,
     )
     _raw_dname = domain.domain_folder or (domain.info or {}).get("name", "")
     dname = _raw_dname if isinstance(_raw_dname, str) else ""
@@ -611,6 +608,8 @@ async def get_domain_classes(
                 business_rules=business_rules,
                 virtualAttributes=virtual_attributes,
                 shacl_shape_count=NodeShaclService.count_applicable(domain, name),
+                dashboard=cls.get("dashboard") or None,
+                dashboardParams=cls.get("dashboardParams") or None,
                 **_virtual_fields(cls),
             )
         )

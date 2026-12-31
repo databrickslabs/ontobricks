@@ -17,6 +17,7 @@ from server import http_client as _http
 from server.resources import register_resources
 from server.session import MCPServerSession
 from server.session_scope import SessionScopeMiddleware
+from server.dashboard_tools import register_dashboard_tools
 from server.simulation_tools import register_simulation_tools
 from server.tools import register_tools
 
@@ -107,6 +108,7 @@ def create_mcp_server(mode: str = "standalone") -> FastMCP:
 
     register_tools(mcp, session)
     register_simulation_tools(mcp, session)
+    register_dashboard_tools(mcp, session)
     register_resources(mcp, session)
 
     return mcp

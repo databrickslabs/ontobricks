@@ -58,6 +58,13 @@ MCP_DOMAIN_TOOLS: tuple[Dict[str, Any], ...] = (
         "requires_graph": False,
     },
     {
+        "name": "list_dashboards",
+        "label": "List dashboards",
+        "description": "List Databricks AI/BI dashboards linked to ontology "
+        "classes in the domain, with embed URLs, parameters, and datasets.",
+        "requires_graph": False,
+    },
+    {
         "name": "list_entity_types",
         "label": "List entity types",
         "description": "Graph overview: entity types with instance counts and "

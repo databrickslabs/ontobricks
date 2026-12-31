@@ -46,6 +46,7 @@ def create_external_api_app() -> FastAPI:
     register_exception_handlers(app)
 
     from api.routers.v1 import router as api_v1_router
+    from api.routers.dashboards import router as dashboards_router
     from api.routers.digitaltwin import router as dt_api_router
     from api.routers.domains import router as domains_router
     from api.routers.simulation import router as simulations_router
@@ -53,6 +54,7 @@ def create_external_api_app() -> FastAPI:
 
     app.include_router(api_v1_router, prefix=API_V1_PREFIX, tags=["API v1"])
     app.include_router(domains_router, prefix=API_V1_PREFIX, tags=["Context"])
+    app.include_router(dashboards_router, prefix=API_V1_PREFIX, tags=["Dashboards"])
     app.include_router(
         dt_api_router, prefix=API_DIGITALTWIN_PREFIX, tags=["Knowledge Graph"]
     )

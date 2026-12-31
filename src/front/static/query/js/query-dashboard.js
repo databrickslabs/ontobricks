@@ -10,105 +10,37 @@
 // =====================================================
 
 /**
- * Build dashboard URL with parameters
- * 
- * For Databricks dashboards, use the EMBED URL from the Share dialog:
- * https://xxx.cloud.databricks.com/embed/dashboardsv3/{dashboardId}?o={workspaceId}
- * 
- * Parameters are passed based on the mappings configured in the ontology.
- * 
- * @param {string} baseUrl - The base dashboard URL
- * @param {string} entityId - The entity ID (fallback if no specific mapping)
- * @param {Object} paramValues - Mapped parameter values { paramName: value }
+ * Open the dashboard of an entity. The embed URL is bound to the entity's
+ * parameter values by the server (GET /api/v1/digitaltwin/nodes/context with
+ * include_dashboard=true), so the URL format lives in one place only.
+ *
+ * @param {HTMLElement} el - Element carrying data-uri, data-class and data-id
  */
-function buildDashboardUrl(baseUrl, entityId, paramValues = {}) {
-    if (!baseUrl) return baseUrl;
-    
+async function openEntityDashboard(el) {
+    const entityUri = el && el.dataset.uri;
+    if (!entityUri) return;
+    const entityType = el.dataset.class || '';
+    const entityId = el.dataset.id || '';
     try {
-        let url = new URL(baseUrl);
-        
-        // If URL already has embed format, use it as-is
-        // The user should save the complete embed URL from Databricks Share dialog
-        if (url.pathname.includes('/embed/')) {
-            console.log('[Dashboard] Using embed URL as-is');
-        } else {
-            // For non-embed URLs, try to convert to embed format
-            // Note: This may not work without the workspace ID (o= parameter)
-            let pathname = url.pathname;
-            
-            if (pathname.includes('/sql/dashboards/')) {
-                pathname = pathname.replace('/sql/dashboards/', '/embed/dashboardsv3/');
-                console.log('[Dashboard] Converted SQL dashboard to embed format');
-            } else if (pathname.match(/\/dashboards\/[a-f0-9]+/)) {
-                pathname = pathname.replace(/\/dashboards\//, '/embed/dashboardsv3/');
-                console.log('[Dashboard] Converted dashboard to embed format');
-            }
-            
-            url.pathname = pathname;
+        const params = new URLSearchParams({
+            entity_uri: entityUri,
+            include_dashboard: 'true',
+        });
+        const resp = await fetch(
+            `/api/v1/digitaltwin/nodes/context?${params.toString()}`,
+            { credentials: 'same-origin' }
+        );
+        const data = resp.ok ? await resp.json() : null;
+        const embedUrl = data && data.success && data.dashboard && data.dashboard.embed_url;
+        if (!embedUrl) {
+            const message = (data && data.message) || `Could not open the dashboard (${resp.status}).`;
+            if (typeof showNotification === 'function') showNotification(message, 'warning');
+            else console.warn('[Dashboard]', message);
+            return;
         }
-        
-        // Add mapped parameter values
-        // Databricks AI/BI embedded dashboard format: f_{pageId}~{widgetId}=value
-        if (Object.keys(paramValues).length > 0) {
-            console.log('[Dashboard] Adding mapped parameters:', paramValues);
-            for (const [paramKeyword, paramInfo] of Object.entries(paramValues)) {
-                // Handle both old format (just value) and new format (object with IDs)
-                let value, pageId, widgetId;
-                if (typeof paramInfo === 'object' && paramInfo !== null) {
-                    value = paramInfo.value;
-                    pageId = paramInfo.pageId;
-                    widgetId = paramInfo.widgetId;
-                } else {
-                    value = paramInfo;
-                    pageId = '';
-                    widgetId = '';
-                }
-                
-                if (value) {
-                    if (pageId && widgetId) {
-                        // Databricks embed format: f_{pageId}~{widgetId}=value
-                        const filterParamName = `f_${pageId}~${widgetId}`;
-                        url.searchParams.set(filterParamName, value);
-                        console.log(`[Dashboard] Added Databricks param: ${filterParamName}=${value}`);
-                    } else {
-                        // Fallback to simple format
-                        url.searchParams.set(paramKeyword, value);
-                        console.log(`[Dashboard] Added simple param: ${paramKeyword}=${value}`);
-                    }
-                }
-            }
-        } else if (entityId) {
-            // Fallback: add ID as a generic parameter if no specific mappings
-            url.searchParams.set('ID', entityId);
-            console.log('[Dashboard] Added fallback ID parameter:', entityId);
-        }
-        
-        console.log('[Dashboard] Final URL:', url.toString());
-        return url.toString();
-    } catch (e) {
-        console.error('[Dashboard] URL parsing error:', e);
-        // If URL parsing fails, try simple append
-        const params = [];
-        for (const [paramKeyword, paramInfo] of Object.entries(paramValues)) {
-            const value = typeof paramInfo === 'object' ? paramInfo.value : paramInfo;
-            const pageId = typeof paramInfo === 'object' ? paramInfo.pageId : '';
-            const widgetId = typeof paramInfo === 'object' ? paramInfo.widgetId : '';
-            if (value) {
-                if (pageId && widgetId) {
-                    params.push(`f_${pageId}~${widgetId}=${encodeURIComponent(value)}`);
-                } else {
-                    params.push(`${paramKeyword}=${encodeURIComponent(value)}`);
-                }
-            }
-        }
-        if (params.length === 0 && entityId) {
-            params.push(`ID=${encodeURIComponent(entityId)}`);
-        }
-        if (params.length > 0) {
-            const separator = baseUrl.includes('?') ? '&' : '?';
-            return `${baseUrl}${separator}${params.join('&')}`;
-        }
-        return baseUrl;
+        openDashboardModal(embedUrl, entityType, entityId);
+    } catch (err) {
+        console.error('[Dashboard] Could not resolve the embed URL:', err);
     }
 }
 

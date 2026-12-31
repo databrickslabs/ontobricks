@@ -72,6 +72,8 @@ class TestMCPContractPaths:
         ("/api/v1/domains", "/v1/domains"),
         ("/api/v1/domain/versions", "/v1/domain/versions"),
         ("/api/v1/domain/design-status", "/v1/domain/design-status"),
+        ("/api/v1/domain/dashboards", "/v1/domain/dashboards"),
+        ("/api/v1/dashboards/{dashboard_id}", "/v1/dashboards/{dashboard_id}"),
     ]
 
     @pytest.mark.parametrize("absolute,relative", EXPECTED_PATHS)

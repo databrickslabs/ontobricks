@@ -17,14 +17,15 @@ MCP_SRC = Path(__file__).resolve().parents[3] / "src" / "mcp-server"
 
 
 def _server_tool_names() -> set[str]:
-    tree = ast.parse((MCP_SRC / "server" / "tools.py").read_text(encoding="utf-8"))
     names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for deco in node.decorator_list:
-                target = deco.func if isinstance(deco, ast.Call) else deco
-                if isinstance(target, ast.Attribute) and target.attr == "tool":
-                    names.add(node.name)
+    for fname in ("tools.py", "dashboard_tools.py"):
+        tree = ast.parse((MCP_SRC / "server" / fname).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for deco in node.decorator_list:
+                    target = deco.func if isinstance(deco, ast.Call) else deco
+                    if isinstance(target, ast.Attribute) and target.attr == "tool":
+                        names.add(node.name)
     return names
 
 

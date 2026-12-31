@@ -120,6 +120,9 @@ class TestGetDashboardParameters:
         assert out["id"] == "dash-1"
         assert out["embed_url"] == "https://h.com/embed/dashboardsv3/dash-1"
         assert len(out["parameters"]) >= 1
+        assert len(out["datasets"]) == 1
+        assert out["datasets"][0]["name"] == "ds"
+        assert out["debug"]["datasets"] == out["datasets"]
         keywords = {p.get("keyword") for p in out["parameters"]}
         assert "kw" in keywords
 
@@ -188,3 +191,62 @@ class TestLinkFilterWidgets:
         DashboardService._link_filter_widgets(dash_def, parameters)
         assert parameters[0].get("pageId") == "PageA"
         assert parameters[0].get("widgetId") == "filterW"
+
+
+class TestBuildEmbedUrl:
+    @pytest.mark.parametrize(
+        "base_url,entity_id,param_values,expected",
+        [
+            ("", "C-1", {}, ""),
+            (
+                "https://adb.databricks.com/embed/dashboardsv3/01ef?o=123",
+                "C-1042",
+                {"cid": {"value": "C-1042", "pageId": "p1", "widgetId": "w1"}},
+                "https://adb.databricks.com/embed/dashboardsv3/01ef?o=123&f_p1~w1=C-1042",
+            ),
+            (
+                "https://adb.databricks.com/sql/dashboards/01ef?o=123",
+                "C-1042",
+                {"cid": {"value": "C-1042", "pageId": "", "widgetId": ""}},
+                "https://adb.databricks.com/embed/dashboardsv3/01ef?o=123&cid=C-1042",
+            ),
+            (
+                "https://adb.databricks.com/dashboards/01ef5a2b",
+                "C-1042",
+                {},
+                "https://adb.databricks.com/embed/dashboardsv3/01ef5a2b?ID=C-1042",
+            ),
+            (
+                "https://adb.databricks.com/embed/dashboardsv3/01ef?o=123",
+                "",
+                {},
+                "https://adb.databricks.com/embed/dashboardsv3/01ef?o=123",
+            ),
+            (
+                "https://adb.databricks.com/embed/dashboardsv3/01ef?o=123",
+                "C-1",
+                {"region": "EMEA"},
+                "https://adb.databricks.com/embed/dashboardsv3/01ef?o=123&region=EMEA",
+            ),
+        ],
+    )
+    def test_build_embed_url_table(self, base_url, entity_id, param_values, expected):
+        assert (
+            DashboardService.build_embed_url(base_url, entity_id, param_values)
+            == expected
+        )
+
+
+class TestExtractDashboardId:
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            ("https://adb.databricks.com/embed/dashboardsv3/01ef5a?o=123", "01ef5a"),
+            ("https://adb.databricks.com/dashboardsv3/01ef5a", "01ef5a"),
+            ("https://adb.databricks.com/sql/dashboards/abc-123/", "abc-123"),
+            ("https://adb.databricks.com/dashboards/01ef5a2b", "01ef5a2b"),
+            ("", ""),
+        ],
+    )
+    def test_extract_dashboard_id(self, url, expected):
+        assert DashboardService.extract_dashboard_id(url) == expected

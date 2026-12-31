@@ -258,15 +258,11 @@ async function showEntityDetails(entity) {
     let actualIdValue = entity.instanceId;
     let actualLabelValue = entity.label;
     let dashboardUrl = entityMapping?.dashboard || classInfo?.dashboard || null;
-    let dashboardParams = entityMapping?.dashboardParams || classInfo?.dashboardParams || {};
     
     console.log('[Dashboard] Source check:');
     console.log('  entityMapping?.dashboard:', entityMapping?.dashboard);
-    console.log('  entityMapping?.dashboardParams:', JSON.stringify(entityMapping?.dashboardParams));
     console.log('  classInfo?.dashboard:', classInfo?.dashboard);
-    console.log('  classInfo?.dashboardParams:', JSON.stringify(classInfo?.dashboardParams));
     console.log('  Final dashboardUrl:', dashboardUrl);
-    console.log('  Final dashboardParams:', JSON.stringify(dashboardParams));
     
     if (entityMapping) {
         if (entityMapping.idColumn) {
@@ -383,48 +379,16 @@ async function showEntityDetails(entity) {
         `;
     }
     
-    // Dashboard section (separate, at the bottom of attributes area)
+    // Dashboard section: the entity-bound embed URL is resolved on click.
     if (dashboardUrl) {
-        console.log('[Dashboard] Building URL with params:', { dashboardUrl, dashboardParams, actualIdValue });
-        
-        // Build parameter values from entity attributes
-        // dashboardParams format: { paramKeyword: { attribute, datasetId, pageId, widgetId } }
-        const paramValues = {};
-        for (const [paramKeyword, mapping] of Object.entries(dashboardParams)) {
-            // Handle both old and new format
-            const attrName = typeof mapping === 'object' ? mapping.attribute : mapping;
-            const pageId = typeof mapping === 'object' ? mapping.pageId : '';
-            const widgetId = typeof mapping === 'object' ? mapping.widgetId : '';
-            
-            let value = null;
-            if (attrName === '__ID__') {
-                value = actualIdValue;
-                console.log(`[Dashboard] Param ${paramKeyword} = ID value: ${actualIdValue}`);
-            } else {
-                // Find attribute value
-                value = findAttributeValue(allAttributes, attrName);
-                console.log(`[Dashboard] Param ${paramKeyword} = attribute ${attrName}: ${value}`);
-            }
-            
-            if (value) {
-                paramValues[paramKeyword] = {
-                    value: value,
-                    pageId: pageId,
-                    widgetId: widgetId
-                };
-            }
-        }
-        
-        console.log('[Dashboard] Final paramValues:', JSON.stringify(paramValues));
-        
-        // Build dashboard URL with mapped parameters
-        const dashboardUrlWithParams = buildDashboardUrl(dashboardUrl, actualIdValue, paramValues);
-        
         html += `
             <div class="entity-detail-section">
                 <h6><i class="bi bi-speedometer2"></i> Dashboard</h6>
                 <div class="entity-detail-item">
-                    <button onclick="openDashboardModal('${escapeHtml(dashboardUrlWithParams)}', '${escapeHtml(ontologyTypeName)}', '${escapeHtml(actualIdValue || '')}')" 
+                    <button onclick="openEntityDashboard(this)"
+                            data-uri="${escapeHtml(entity.id)}"
+                            data-class="${escapeHtml(ontologyTypeName)}"
+                            data-id="${escapeHtml(actualIdValue || '')}"
                             class="btn btn-sm btn-outline-info w-100" title="Open dashboard">
                         <i class="bi bi-speedometer2 me-1"></i>View Dashboard
                     </button>

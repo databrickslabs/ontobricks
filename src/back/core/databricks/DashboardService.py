@@ -5,7 +5,9 @@ the Databricks client surface area.
 """
 
 import json
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from back.core.logging import get_logger
 from .constants import (
@@ -187,6 +189,7 @@ class DashboardService:
                 "name": dashboard.get("display_name", dashboard.get("name", "")),
                 "path": dashboard.get("path", ""),
                 "parameters": parameters,
+                "datasets": debug_info.get("datasets", []),
                 "embed_url": f"{host}/embed/dashboardsv3/{dashboard_id}",
                 "debug": debug_info,
             }
@@ -271,3 +274,75 @@ class DashboardService:
             if kw in mappings:
                 param["pageId"] = mappings[kw]["pageId"]
                 param["widgetId"] = mappings[kw]["widgetId"]
+
+    @staticmethod
+    def extract_dashboard_id(url: str) -> str:
+        """Extract the Databricks dashboard ID from a dashboard or embed URL."""
+        if not url:
+            return ""
+        path = urlsplit(url).path.rstrip("/")
+        match = re.search(
+            r"/(?:embed/dashboardsv3|dashboardsv3|sql/dashboards|dashboards)/([^/?#]+)",
+            path,
+        )
+        return match.group(1) if match else ""
+
+    @staticmethod
+    def build_embed_url(
+        base_url: str,
+        entity_id: str = "",
+        param_values: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        """Build a Databricks AI/BI embed URL with entity parameter bindings.
+
+        Pure function and the only implementation of the URL format: the UI
+        obtains the URL from ``/api/v1/digitaltwin/nodes/context`` (see
+        ``openEntityDashboard`` in ``query-dashboard.js``).
+        - Passes through URLs already containing ``/embed/``.
+        - Rewrites ``/sql/dashboards/`` and ``/dashboards/<hex>`` to
+          ``/embed/dashboardsv3/``.
+        - Emits ``f_{pageId}~{widgetId}=value`` when ``pageId`` and
+          ``widgetId`` are present on the parameter entry, otherwise
+          ``keyword=value``.
+        - Falls back to ``ID={entity_id}`` when *param_values* is empty and
+          *entity_id* is provided.
+        """
+        if not base_url:
+            return base_url
+
+        parsed = urlsplit(base_url)
+        pathname = parsed.path
+
+        if "/embed/" not in pathname:
+            if "/sql/dashboards/" in pathname:
+                pathname = pathname.replace("/sql/dashboards/", "/embed/dashboardsv3/", 1)
+            elif re.search(r"/dashboards/[a-f0-9]+", pathname):
+                pathname = pathname.replace("/dashboards/", "/embed/dashboardsv3/", 1)
+
+        query_items = dict(parse_qsl(parsed.query, keep_blank_values=True))
+
+        if param_values:
+            for param_keyword, param_info in param_values.items():
+                if isinstance(param_info, dict):
+                    value = param_info.get("value")
+                    page_id = param_info.get("pageId") or ""
+                    widget_id = param_info.get("widgetId") or ""
+                else:
+                    value = param_info
+                    page_id = ""
+                    widget_id = ""
+
+                if value:
+                    key = (
+                        f"f_{page_id}~{widget_id}"
+                        if (page_id and widget_id)
+                        else param_keyword
+                    )
+                    query_items[key] = str(value)
+        elif entity_id:
+            query_items["ID"] = str(entity_id)
+
+        new_query = urlencode(query_items, safe="~")
+        return urlunsplit(
+            (parsed.scheme, parsed.netloc, pathname, new_query, parsed.fragment)
+        )

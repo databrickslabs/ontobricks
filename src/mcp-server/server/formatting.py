@@ -171,9 +171,11 @@ def _format_class_context_block(
     business_rules = cls_actions.get("business_rules") or []
     virtual = cls_actions.get("virtualAttributes") or []
     shacl_count = cls_actions.get("shacl_shape_count") or 0
+    dashboard = (cls_actions.get("dashboard") or "").strip()
     is_virtual = bool(cls_actions.get("reference"))
     if not (
-        is_virtual or datasets or bridges or actions or business_rules or virtual or shacl_count
+        is_virtual or datasets or bridges or actions or business_rules
+        or virtual or shacl_count or dashboard
     ):
         return ""
 
@@ -246,7 +248,19 @@ def _format_class_context_block(
     if shacl_count:
         lines.extend(_shacl_hint_lines(shacl_count, "  "))
 
+    if dashboard:
+        lines.extend(_class_dashboard_lines(dashboard))
+
     return "\n".join(lines)
+
+
+def _class_dashboard_lines(dashboard: str) -> list[str]:
+    """Render a class's linked dashboard URL and follow-up hint."""
+    return [
+        f"  Dashboard: {dashboard}",
+        "    → call get_entity_context(include_dashboard=True) for an "
+        "entity-bound embed URL",
+    ]
 
 
 def _class_virtual_lines(virtual: list, context_policy: Optional[dict]) -> list[str]:
@@ -359,6 +373,16 @@ def _format_node_context_response(
     shacl_count = data.get("shacl_shape_count") or 0
     if shacl_count:
         lines.extend(_shacl_hint_lines(shacl_count, ""))
+        lines.append("")
+
+    dashboard = data.get("dashboard")
+    if isinstance(dashboard, dict) and (
+        dashboard.get("embed_url") or dashboard.get("base_url")
+    ):
+        dash_label = dashboard.get("name") or dashboard.get("id") or "Dashboard"
+        embed = dashboard.get("embed_url") or dashboard.get("base_url") or ""
+        lines.append(f"Dashboard: {dash_label}")
+        lines.append(f"  Embed URL: {embed}")
         lines.append("")
 
     return "\n".join(lines)

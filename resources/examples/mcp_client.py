@@ -54,6 +54,10 @@ DBRX_HOST  = os.environ.get("DATABRICKS_HOST", "")
 # concise action-oriented one-liners.  Reduces token use on every LLM call
 # without losing routing accuracy.
 _TOOL_DESCRIPTIONS: dict[str, str] = {
+    "list_dashboards": (
+        "List Databricks AI/BI dashboards linked to ontology classes in the "
+        "domain, with embed URLs, parameters, and linked datasets."
+    ),
     "list_domains":
         "List all published knowledge-graph domains. Call once at start.",
     "select_domain":

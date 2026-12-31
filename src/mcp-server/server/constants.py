@@ -15,8 +15,9 @@ REGISTRY_TOOLS = frozenset(
 )
 
 # Domain-scoped tools that need a built graph. A domain published with only an
-# ontology (no build) hides every one of these and exposes ``describe_ontology``
-# alone. Mirrors ``MCP_DOMAIN_TOOLS`` minus ``describe_ontology`` in
+# ontology (no build) hides every one of these and keeps ontology-only tools
+# (e.g. ``describe_ontology``, ``list_dashboards``). Mirrors
+# ``MCP_DOMAIN_TOOLS`` entries with ``requires_graph=True`` in
 # ``back/core/mcp_tools.py`` — this process cannot import the app package.
 GRAPH_TOOLS = frozenset(
     {
@@ -56,6 +57,7 @@ API_V1_DT_STATS = "/api/v1/digitaltwin/stats"
 API_V1_DT_TRIPLES_FIND = "/api/v1/digitaltwin/triples/find"
 API_V1_SIMULATIONS = "/api/v1/simulations"
 API_V1_DOMAIN_CLASSES = "/api/v1/domain/classes"
+API_V1_DOMAIN_DASHBOARDS = "/api/v1/domain/dashboards"
 API_V1_DOMAIN_ONTOLOGY = "/api/v1/domain/ontology"
 API_V1_DT_NODE_CONTEXT = "/api/v1/digitaltwin/nodes/context"
 API_V1_DT_NODE_ACTION = "/api/v1/digitaltwin/nodes/action"

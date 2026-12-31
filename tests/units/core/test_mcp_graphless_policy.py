@@ -20,15 +20,19 @@ from back.core.mcp_tools import (
 pytestmark = pytest.mark.unit
 
 
-def test_graph_tool_names_are_every_domain_tool_but_describe_ontology():
-    assert MCP_GRAPH_TOOL_NAMES == MCP_DOMAIN_TOOL_NAMES - {"describe_ontology"}
+def test_graph_tool_names_are_every_domain_tool_but_ontology_only_tools():
+    assert MCP_GRAPH_TOOL_NAMES == MCP_DOMAIN_TOOL_NAMES - {
+        "describe_ontology",
+        "list_dashboards",
+    }
 
 
 def test_every_tool_declares_whether_it_needs_a_graph():
     for tool in MCP_DOMAIN_TOOLS:
         assert isinstance(tool["requires_graph"], bool)
-    describe = next(t for t in MCP_DOMAIN_TOOLS if t["name"] == "describe_ontology")
-    assert describe["requires_graph"] is False
+    for name in ("describe_ontology", "list_dashboards"):
+        entry = next(t for t in MCP_DOMAIN_TOOLS if t["name"] == name)
+        assert entry["requires_graph"] is False
 
 
 def test_force_graphless_disables_every_graph_tool():
@@ -36,9 +40,10 @@ def test_force_graphless_disables_every_graph_tool():
     assert set(policy["disabled_tools"]) == set(MCP_GRAPH_TOOL_NAMES)
 
 
-def test_force_graphless_keeps_describe_ontology_enabled():
+def test_force_graphless_keeps_ontology_only_tools_enabled():
     policy = force_graphless_policy({})
     assert "describe_ontology" not in policy["disabled_tools"]
+    assert "list_dashboards" not in policy["disabled_tools"]
 
 
 def test_force_graphless_preserves_other_settings():
