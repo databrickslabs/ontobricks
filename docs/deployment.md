@@ -1084,7 +1084,7 @@ database. None of the `make deploy` bootstrap steps run, and there is no
 `REGISTRY_CATALOG` / `REGISTRY_SCHEMA`. The installer does two things:
 
 1. **Gives the app's service principal Can Manage on the app** by hand (Apps →
-   the app → Permissions), which is what `app-permissions.sh` does on a bundle
+   the app → Share), which is what `app-permissions.sh` does on a bundle
    deploy. OntoBricks reads its own permissions as that service principal to
    tell admins from users; until the grant, everyone gets the access-denied
    page, which names the service principal to add. The manifest deliberately

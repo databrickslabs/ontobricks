@@ -48,7 +48,7 @@ principal has to create and own the `ontobricks_registry` schema, and it can't
 take over one another principal created.
 
 Then check:
-1. The app starts, and `/health` does not report `status: error`. Opening it shows the access-denied page with the service principal's application ID; grant it Can Manage under Apps → Permissions (LISTING step 1) and reload.
+1. The app starts, and `/health` does not report `status: error`. Opening it shows the access-denied page with the service principal's application ID; grant it Can Manage in the app's Share dialog (LISTING step 1) and reload.
 2. **Settings → Registry → Check prerequisites** reports nothing blocking, then **Set up the registry** succeeds as you (an admin), and readiness shows 0 errors.
 3. A second, **non-admin** user with `CAN_USE` can open the app.
 4. `POST /settings/save` with `{"token": "x"}` returns 400. The app never accepts a PAT in Apps mode.

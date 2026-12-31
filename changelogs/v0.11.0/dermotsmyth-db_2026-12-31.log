@@ -90,3 +90,44 @@ the installer lands on the bootstrap page naming the service principal; after
 the manual Can Manage grant a reload 18 s later resolves them as admin;
 Check prerequisites is all ok; Set up the registry succeeds; readiness shows
 0 errors (2 expected warnings). Recorded in marketplace/README.md.
+
+## Marketplace: install guidance from the first real listing install
+
+Context: The first install from the dogfood Marketplace listing (app
+`ontobricks`, tag marketplace-v0.11.0-rc1) worked, but showed two gaps in the
+in-app guidance. The app page has a Share button, not a Permissions tab, so
+"Apps → app → Permissions" sent the installer looking for the wrong control.
+The installer also picked a Lakebase project already used by another
+OntoBricks app; that app's service principal owns the registry tables there,
+so a second app cannot initialize it. Nothing told the installer to use one
+project and one UC schema per app.
+
+Changes:
+
+1. src/front/templates/access_denied.html — bootstrap step 1 now says
+   Compute → Apps → app → Share (top right); adds a paragraph that each
+   OntoBricks app needs its own Lakebase project and UC schema, and how to
+   repoint the `postgres` resource. The generic "no permission" hint also
+   says Share.
+2. src/front/templates/partials/registry/_registry_configuration.html — the
+   setup form says to use a schema and Lakebase project no other OntoBricks
+   app uses; Troubleshooting gains a "must be owner / permission denied for
+   schema" entry for a shared Lakebase project; the access-denied entry says
+   Share.
+3. marketplace/LISTING.md — "Before installing" asks for one Lakebase project
+   per app; post-install steps say Share and a schema no other app uses.
+4. marketplace/README.md, docs/deployment.md — Permissions → Share wording.
+5. tests/units/front/test_settings_registry_setup_form.py — the bootstrap page
+   points to the Share dialog; the setup form warns against sharing a project.
+
+Modified files:
+- src/front/templates/access_denied.html
+- src/front/templates/partials/registry/_registry_configuration.html
+- marketplace/LISTING.md
+- marketplace/README.md
+- docs/deployment.md
+- tests/units/front/test_settings_registry_setup_form.py
+
+Tests: uv run --frozen pytest -q tests/units/front/test_settings_registry_setup_form.py tests/units/architecture → 28 passed;
+uv run --frozen pytest -q -m "not scenario" tests/units/front tests/units/registry tests/units/auth tests/units/scripts → 4965 passed, 1 skipped.
+Published as marketplace-v0.11.0-rc2.

@@ -117,3 +117,15 @@ def test_troubleshooting_does_not_rely_on_the_apps_user_scope():
     help_html = REGISTRY_HTML.read_text(encoding="utf-8")
     help_html = help_html[help_html.index('id="registrySetupHelp"') :]
     assert "<code>apps</code>" not in help_html and "setup grants this" not in help_html
+
+
+def test_access_denied_bootstrap_page_points_to_the_share_dialog():
+    """The app page has a Share button, not a Permissions tab."""
+    assert "<strong>Share</strong>" in _bootstrap_block()
+
+
+def test_setup_form_warns_against_sharing_a_lakebase_project():
+    """A second app cannot take over the registry tables another app created."""
+    form = REGISTRY_HTML.read_text(encoding="utf-8")
+    form = form[form.index('id="registrySetupForm"') : form.index("</form>")]
+    assert "no other OntoBricks app uses" in form
