@@ -71,6 +71,15 @@ Then check:
 - **Startup fix.** 0.10.0 imports `httpx` at runtime but only listed it in the dev group. This branch moves it to the runtime dependencies (`pyproject.toml` + two lines in `uv.lock`; no download URLs changed).
   - Re-run `uv lock --no-config --default-index https://pypi.org/simple` somewhere with network before merging, to regenerate the lock properly.
 
+### Results: E2 dogfood, 2026-12-31 (`ontobricks-mp-test-016`, no `apps` scope, on 0.11.0)
+
+Fresh install with the warehouse and Lakebase bound, user scope `sql` only (effective: `sql` + the two `iam` defaults), no bootstrap scripts, no self-grant.
+
+- **Before the grant:** the installer (Can Manage) resolves as `none` and lands on `/access-denied?reason=bootstrap`, which names the app and the service principal's application ID.
+- **Manual grant (LISTING step 1):** Can Manage for the service principal under Apps → Permissions. A reload 18 s later resolves the installer as `admin` and `/settings` returns 200, so the undetermined result was not cached.
+- **Check prerequisites:** warehouse, catalog and schema all ok; no Apps API call as the user.
+- **Set up the registry** (`dermot_smyth` / `ontobricks_mp_test_016`) succeeds with no warnings. Readiness: 0 errors, 2 expected warnings (no graph built yet; Accelerated Sync is not available in dogfood).
+
 ### Results: E2 dogfood, 2026-11-24 (`ontobricks-mp-test-013`, first-run registry setup)
 
 Fresh install with the warehouse and Lakebase bound, user scopes `sql` + `apps`, no bootstrap scripts, no registry env vars.

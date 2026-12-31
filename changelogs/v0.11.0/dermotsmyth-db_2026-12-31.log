@@ -84,5 +84,9 @@ Modified files:
 Tests: uv run --frozen pytest -q -m "not scenario" (rebased on 0.11.0) → 14707 passed, 340 skipped, 10 deselected in 990s.
 Publish dry run from the rebased tree, --version v0.11.0-rc1: builds the
 marketplace commit with a manifest requesting `sql` only; nothing pushed, no
-local tag or branch left. Not yet verified on a live dogfood install (CLI
-login expired).
+local tag or branch left.
+Live, E2 dogfood (ontobricks-mp-test-016, scope `sql` only, no self-grant):
+the installer lands on the bootstrap page naming the service principal; after
+the manual Can Manage grant a reload 18 s later resolves them as admin;
+Check prerequisites is all ok; Set up the registry succeeds; readiness shows
+0 errors (2 expected warnings). Recorded in marketplace/README.md.
