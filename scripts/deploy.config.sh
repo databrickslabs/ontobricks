@@ -36,7 +36,7 @@
 # Lowercase alphanumeric + hyphens only (becomes part of the app name
 # and the DAB target: ``dev-lakebase-<id>``).
 # Env-overridable: ``DEFAULT_INSTANCE_ID=080 make deploy``.
-DEFAULT_INSTANCE_ID="${DEFAULT_INSTANCE_ID:-10x}"
+DEFAULT_INSTANCE_ID="${DEFAULT_INSTANCE_ID:-11x}"
 
 # Optional: force a DAB target instead of the auto ``ontobricks-<id>``.
 # Use only to keep managing a pre-INSTANCE_ID deploy whose local state
@@ -62,19 +62,19 @@ DEFAULT_BIND_SQL_WAREHOUSE="true"
 # Unity Catalog
 DEFAULT_REGISTRY_CATALOG="benoit_cayla"
 # UC schema for the registry Delta objects (Knowledge Graph builds)
-DEFAULT_REGISTRY_SCHEMA="ontobricks_demo_10_repository"
+DEFAULT_REGISTRY_SCHEMA="ontobricks_demo_11_repository"
 
 # Lakebase Autoscaling project + branch
-DEFAULT_LAKEBASE_PROJECT="ontobricks-demo-10-registry"
+DEFAULT_LAKEBASE_PROJECT="ontobricks-demo-11-registry"
 DEFAULT_LAKEBASE_BRANCH="production"
 # Postgres database (datname) on the shared Lakebase instance — the value of
 # status.postgres_database from list-databases (underscores OK). Do NOT copy the
 # hyphenated database_id from the resource path name; those differ when the
 # datname contains underscores (API uses hyphens only in database_id / RFC-1123).
 # Each app gets its own SCHEMA inside this database.
-DEFAULT_LAKEBASE_DATABASE="ontobricks_demo_10_registry_db"
+DEFAULT_LAKEBASE_DATABASE="ontobricks_demo_11_registry_db"
 # Postgres schema inside the Lakebase database, Each instance should have its own schema for isolation.
-DEFAULT_LAKEBASE_SCHEMA="ontobricks_demo_10_registry_sc"
+DEFAULT_LAKEBASE_SCHEMA="ontobricks_demo_11_registry_sc"
 # Example — reuse existing schema: DEFAULT_LAKEBASE_SCHEMA="ontobricks_demo"
 
 # Private Python package repository (Artifactory, Nexus, …) for workspaces
