@@ -152,6 +152,34 @@ class Enumeration:
         return shapes
 
     @staticmethod
+    def without_derived(
+        shapes: List[Dict[str, Any]], ontology: Any
+    ) -> List[Dict[str, Any]]:
+        """Drop imported shapes that only restate an attribute's allowed values.
+
+        Exported SHACL contains the derived shapes; storing them on re-import
+        would freeze a copy that no longer follows the attribute.
+        """
+        if not isinstance(ontology, dict):
+            return shapes
+
+        def _key(shape: Dict[str, Any]) -> tuple:
+            params = shape.get("parameters") or {}
+            return (
+                shape.get("target_class_uri"),
+                shape.get("property_uri"),
+                tuple(params.get("sh:in") or ()),
+                len(params),
+            )
+
+        derived = {_key(s) for s in Enumeration.derived_shapes(ontology)}
+        return [
+            s
+            for s in shapes
+            if s.get("shacl_type") != "sh:in" or _key(s) not in derived
+        ]
+
+    @staticmethod
     def effective_shapes(
         domain: Any, *, include_inherited: bool = True
     ) -> List[Dict[str, Any]]:

@@ -127,6 +127,16 @@ class SQLHelpers:
         return rewrite_collapsed_uc_fqn(sql)
 
     @staticmethod
+    def probe_source(sql: str) -> str:
+        """*sql* made safe to wrap in a probe subquery, without a trailing LIMIT."""
+        return re.sub(
+            r"\s+LIMIT\s+\d+\s*$",
+            "",
+            SQLHelpers.rewrite_collapsed_uc_fqn(sql).strip().rstrip(";"),
+            flags=re.IGNORECASE,
+        ).strip()
+
+    @staticmethod
     def collapsed_uc_fqn_check(sql: str) -> dict | None:
         """Diagnostic row when *sql* wraps a three-level name in one backtick pair."""
         hits = SQLHelpers.find_collapsed_uc_fqn(sql)

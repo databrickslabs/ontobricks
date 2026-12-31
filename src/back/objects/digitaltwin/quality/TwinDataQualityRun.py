@@ -17,6 +17,7 @@ from back.core.w3c.shacl.constants import (
     IF_THEN_ID_PREFIX,
     rule_check_id,
 )
+from back.objects.ontology.Enumeration import Enumeration
 
 
 @dataclass
@@ -74,7 +75,7 @@ class TwinDataQualityRun:
         if violation_limit <= 0:
             violation_limit = None
 
-        shapes = domain.shacl_shapes
+        shapes = Enumeration.effective_shapes(domain)
         if shape_ids:
             shape_ids_set = set(shape_ids)
             shapes = [s for s in shapes if s.get("id") in shape_ids_set]

@@ -9,11 +9,12 @@ from collections import defaultdict
 from typing import Dict, List, Optional
 
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
+from rdflib.collection import Collection
 from rdflib.namespace import RDF, RDFS, XSD
 
 from back.core.logging import get_logger
 from back.core.w3c.rdf_utils import uri_local_name
-from back.core.w3c.shacl import ShapeConditions
+from back.core.w3c.shacl import AllowedValues, ShapeConditions
 from back.core.w3c.shacl.constants import DATATYPE_MAP, SEVERITY_MAP, SH
 
 logger = get_logger(__name__)
@@ -181,11 +182,9 @@ class SHACLGenerator:
             "sh:datatype": (SH.datatype, self._datatype_uri),
         }
         if param == "sh:in":
-            lst_node = BNode()
-            g.add((lst_node, RDF.type, RDF.List))
-            self._build_rdf_list(
-                g, lst_node, value if isinstance(value, list) else [value]
-            )
+            members = [Literal(item) for item in AllowedValues.values({param: value})]
+            if members:
+                g.add((ps, SH["in"], Collection(g, BNode(), members).uri))
             return
 
         entry = mapping.get(param)
@@ -197,17 +196,6 @@ class SHACLGenerator:
                 logger.warning("Cannot set SHACL param %s=%s: %s", param, value, exc)
         else:
             logger.debug("Unknown SHACL parameter %s, skipping", param)
-
-    def _build_rdf_list(self, g: Graph, head: BNode, items: list) -> None:
-        current = head
-        for i, item in enumerate(items):
-            g.add((current, RDF.first, Literal(item)))
-            if i < len(items) - 1:
-                nxt = BNode()
-                g.add((current, RDF.rest, nxt))
-                current = nxt
-            else:
-                g.add((current, RDF.rest, RDF.nil))
 
     def _add_sparql_constraint(self, g: Graph, node_shape: URIRef, shape: Dict) -> None:
         params = shape.get("parameters", {})

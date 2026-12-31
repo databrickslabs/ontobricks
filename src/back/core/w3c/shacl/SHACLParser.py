@@ -10,6 +10,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from rdflib import Graph
+from rdflib.collection import Collection
 from rdflib.namespace import RDF, XSD
 
 from back.core.logging import get_logger
@@ -182,6 +183,7 @@ class SHACLParser:
             (SH["class"], "sh:class", str),
             (SH.node, "sh:node", str),
             (SH.datatype, "sh:datatype", self._datatype_name),
+            (SH["in"], "sh:in", lambda head: [str(v) for v in Collection(g, head)]),
         ]
 
         for pred, key, conv in param_predicates:

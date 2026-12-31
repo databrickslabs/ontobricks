@@ -21,7 +21,7 @@ from back.core.w3c.shacl.constants import (
     RDFS_LABEL,
     XSD_TO_SPARK_TYPE,
 )
-from back.core.w3c.shacl import ShapeConditions
+from back.core.w3c.shacl import AllowedValues, ShapeConditions
 from back.core.w3c.shacl.SHACLGenerator import SHACLGenerator
 from back.core.w3c.shacl.SHACLParser import SHACLParser
 
@@ -49,7 +49,7 @@ BOUND_COMPARATORS = {
 #: A shape outside this set is reported as not evaluated rather than passing —
 #: an engine that cannot run a rule must not vouch for the data.
 IN_MEMORY_TYPES = frozenset(
-    {"sh:minCount", "sh:maxCount", "sh:pattern", "sh:hasValue", "sh:class"}
+    {"sh:minCount", "sh:maxCount", "sh:pattern", "sh:hasValue", "sh:class", "sh:in"}
     | set(RANGE_OPS)
     | set(LENGTH_OPS)
 )
@@ -1289,28 +1289,15 @@ class SHACLService:
         )
 
     @staticmethod
-    def _numeric_bounds(params: Dict) -> List[Tuple[str, float]]:
+    def _bounds(params: Dict, ops: Dict[str, str], convert: Callable) -> List[Tuple]:
         """The ``(operator, limit)`` pairs a value must satisfy, in a stable order."""
-        bounds: List[Tuple[str, float]] = []
-        for key, op in RANGE_OPS.items():
+        bounds: List[Tuple] = []
+        for key, op in ops.items():
             raw = params.get(key)
             if raw is None or raw == "":
                 continue
             try:
-                bounds.append((op, float(raw)))
-            except (TypeError, ValueError):
-                continue
-        return bounds
-
-    @staticmethod
-    def _length_bounds(params: Dict) -> List[Tuple[str, int]]:
-        bounds: List[Tuple[str, int]] = []
-        for key, op in LENGTH_OPS.items():
-            raw = params.get(key)
-            if raw is None or raw == "":
-                continue
-            try:
-                bounds.append((op, int(raw)))
+                bounds.append((op, convert(raw)))
             except (TypeError, ValueError):
                 continue
         return bounds
@@ -1522,7 +1509,7 @@ class SHACLService:
                 table,
                 cls_uri,
                 prop_uri,
-                SHACLService._numeric_bounds(params),
+                SHACLService._bounds(params, RANGE_OPS, float),
                 "TRY_CAST(t2.object AS DOUBLE)",
                 RDF_TYPE,
                 esc,
@@ -1533,7 +1520,7 @@ class SHACLService:
                 table,
                 cls_uri,
                 prop_uri,
-                SHACLService._length_bounds(params),
+                SHACLService._bounds(params, LENGTH_OPS, int),
                 "LENGTH(t2.object)",
                 RDF_TYPE,
                 esc,
@@ -1571,8 +1558,8 @@ class SHACLService:
                 table, cls_uri, prop_uri, params, RDF_TYPE, esc
             )
 
-        if shacl_type == "sh:closed":
-            return None
+        if shacl_type == "sh:in":
+            return AllowedValues.violation_sql(table, cls_uri, prop_uri, params)
 
         if shacl_type == "sh:sparql":
             return SHACLService._sql_sparql_wellknown(table, params, RDF_TYPE, esc)
@@ -1661,8 +1648,6 @@ class SHACLService:
             )
 
         if shacl_type == "sh:pattern":
-            import re as _re
-
             pattern = params.get("sh:pattern", "")
             if not pattern or not cls_uri or not prop_uri:
                 return []
@@ -1670,10 +1655,10 @@ class SHACLService:
             prop_vals = subj_by_pred.get(prop_uri, {})
             violations = []
             try:
-                regex = _re.compile(
-                    pattern, _re.IGNORECASE if params.get("sh:flags", "") == "i" else 0
+                regex = re.compile(
+                    pattern, re.IGNORECASE if params.get("sh:flags", "") == "i" else 0
                 )
-            except _re.error:
+            except re.error:
                 return []
             for s in instances:
                 for val in prop_vals.get(s, []):
@@ -1685,7 +1670,7 @@ class SHACLService:
             return SHACLService._mem_bounded(
                 cls_uri,
                 prop_uri,
-                SHACLService._numeric_bounds(params),
+                SHACLService._bounds(params, RANGE_OPS, float),
                 SHACLService._as_number,
                 _class_instances,
                 subj_by_pred,
@@ -1695,7 +1680,7 @@ class SHACLService:
             return SHACLService._mem_bounded(
                 cls_uri,
                 prop_uri,
-                SHACLService._length_bounds(params),
+                SHACLService._bounds(params, LENGTH_OPS, int),
                 len,
                 _class_instances,
                 subj_by_pred,
@@ -1705,9 +1690,17 @@ class SHACLService:
             expected = str(params.get("sh:hasValue", ""))
             if not expected or not cls_uri or not prop_uri:
                 return []
-            instances = _class_instances(cls_uri)
             prop_vals = subj_by_pred.get(prop_uri, {})
-            return [{"s": s} for s in instances if expected not in prop_vals.get(s, [])]
+            return [
+                {"s": s}
+                for s in _class_instances(cls_uri)
+                if expected not in prop_vals.get(s, [])
+            ]
+
+        if shacl_type == "sh:in":
+            return AllowedValues.violations(
+                cls_uri, prop_uri, params, _class_instances, subj_by_pred
+            )
 
         if shacl_type == "sh:class":
             target_type = str(params.get("sh:class", ""))

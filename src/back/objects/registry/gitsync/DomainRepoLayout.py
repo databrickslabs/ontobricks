@@ -235,7 +235,12 @@ class DomainRepoLayout:
                 )
                 errors.append(f"R2RML generation failed: {exc}")
 
-        shapes = ontology.get("shacl_shapes") or []
+        from back.objects.ontology.Enumeration import Enumeration
+
+        shapes = [
+            *(ontology.get("shacl_shapes") or []),
+            *Enumeration.derived_shapes(ontology, include_inherited=False),
+        ]
         if shapes:
             try:
                 from back.core.w3c import SHACLGenerator

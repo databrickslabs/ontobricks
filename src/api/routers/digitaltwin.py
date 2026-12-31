@@ -54,6 +54,7 @@ from back.objects.digitaltwin import (
     VirtualEntityService,
 )
 from back.objects.digitaltwin.TwinGraphAccess import TwinGraphAccess
+from back.objects.ontology.Enumeration import Enumeration
 
 # Tests may patch ``api.routers.digitaltwin`` for registry resolution helpers.
 _resolve_registry = DigitalTwin.resolve_registry
@@ -1151,7 +1152,7 @@ async def dt_dataquality_start(
         domain_version,
     )
 
-    shapes = domain.shacl_shapes
+    shapes = Enumeration.effective_shapes(domain)
     if body.category:
         shapes = [s for s in shapes if s.get("category") == body.category]
     shapes = [s for s in shapes if s.get("enabled", True)]

@@ -20,7 +20,13 @@ from back.core.errors import (
 )
 from back.objects.session import SessionManager, get_session_manager
 from shared.config.settings import get_settings, Settings
-from back.objects.ontology import DesignAutofix, DesignChecks, Ontology, Rules
+from back.objects.ontology import (
+    DesignAutofix,
+    DesignChecks,
+    Enumeration,
+    Ontology,
+    Rules,
+)
 from back.objects.ontology.generate import GenerateWorkflow
 from back.objects.session import get_domain
 from back.core.graphdb import get_graphdb
@@ -616,16 +622,24 @@ async def list_shapes(
     ``rules`` carries the non-SHACL families a data quality run also executes
     (IF-THEN rules) so they can be selected one
     by one like a shape. They are kept out of ``shapes`` because the ontology
-    editor manages actual shapes only.
+    editor manages actual shapes only. ``derived_shapes`` are the read-only
+    rules implied by enumeration attributes; they are never stored.
     """
     domain = get_domain(session_mgr)
     domain.deduplicate_shacl_shapes()
     shapes = domain.shacl_shapes
     rules = _selectable_rule_families(domain)
+    derived = Enumeration.derived_shapes(domain.ontology)
     if category:
         shapes = [s for s in shapes if s.get("category") == category]
+        derived = [s for s in derived if s.get("category") == category]
         rules = [r for r in rules if r.get("category") == category]
-    return {"success": True, "shapes": shapes, "rules": rules}
+    return {
+        "success": True,
+        "shapes": shapes,
+        "derived_shapes": derived,
+        "rules": rules,
+    }
 
 
 @router.post("/dataquality/save")
@@ -712,7 +726,7 @@ async def get_shacl_turtle(session_mgr: SessionManager = Depends(get_session_man
     with map_route_errors("SHACL Turtle generation failed", logger):
         domain = get_domain(session_mgr)
         turtle = Ontology.generate_shacl(
-            domain.shacl_shapes,
+            Enumeration.effective_shapes(domain, include_inherited=False),
             domain.ontology.get("base_uri", ""),
         )
         return {"success": True, "turtle": turtle}
@@ -735,6 +749,7 @@ async def import_shacl(
             raise ValidationError("No valid shapes found in the provided Turtle")
 
         domain = get_domain(session_mgr)
+        imported = Enumeration.without_derived(imported, domain.ontology)
         shapes = list(domain.shacl_shapes)
         shapes.extend(imported)
         domain.shacl_shapes = shapes
@@ -759,7 +774,7 @@ async def export_shacl(session_mgr: SessionManager = Depends(get_session_manager
 
     domain = get_domain(session_mgr)
     turtle = Ontology.generate_shacl(
-        domain.shacl_shapes,
+        Enumeration.effective_shapes(domain, include_inherited=False),
         domain.ontology.get("base_uri", ""),
     )
     export_name = (

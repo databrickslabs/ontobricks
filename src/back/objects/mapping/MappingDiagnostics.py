@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 
 from back.core.helpers.SQLHelpers import SQLHelpers
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from back.core.w3c.rdf_utils import uri_local_name
+from back.objects.mapping.AllowedValueProbe import AllowedValueProbe
 from back.objects.ontology.ReferenceClass import ReferenceClass
 
 if TYPE_CHECKING:
@@ -101,6 +101,11 @@ class MappingDiagnostics:
             entity_results,
             lambda ent: self._mapping._entity_drift_checks(ent, live_columns),
         )
+        AllowedValueProbe(self._mapping._domain.ontology or {}).apply(
+            client, active_entities, entity_results
+        )
+        for result in entity_results:
+            result["status"] = self._aggregate_status(result["checks"])
         self._apply_item_probes(
             client,
             active_rels,
@@ -182,12 +187,7 @@ class MappingDiagnostics:
     ) -> Tuple[Dict[str, str], Optional[int]]:
         """Run ``COUNT(*)`` over *sql_query* and report row presence + count."""
         try:
-            probe = re.sub(
-                r"\s+LIMIT\s+\d+\s*$",
-                "",
-                SQLHelpers.rewrite_collapsed_uc_fqn(sql_query).strip().rstrip(";"),
-                flags=re.IGNORECASE,
-            ).strip()
+            probe = SQLHelpers.probe_source(sql_query)
             rows = client.execute_query(
                 f"SELECT COUNT(*) AS cnt FROM ({probe}) AS _diag_count"
             )

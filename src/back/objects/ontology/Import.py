@@ -18,6 +18,7 @@ from back.core.logging import get_logger
 from back.core.w3c.owl import ConflictReport, OntologyConflictDetector
 from shared.config.constants import DEFAULT_BASE_URI
 from back.objects.ontology.ClassModel import ClassModel
+from back.objects.ontology.Enumeration import Enumeration
 from back.objects.ontology.Owl import Owl
 
 if TYPE_CHECKING:
@@ -193,6 +194,7 @@ class Import:
             imported = svc.import_shapes(content)
             if not imported:
                 return None
+            imported = Enumeration.without_derived(imported, self._domain.ontology)
             existing = list(self._domain.shacl_shapes or [])
             # Merge: replace shapes with same id, append new ones
             existing_ids = {s.get("id") for s in existing}

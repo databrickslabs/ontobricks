@@ -26,6 +26,7 @@ from back.core.w3c.shacl.SHACLService import SHACLService
 from back.objects.digitaltwin.DigitalTwin import DigitalTwin
 from back.objects.digitaltwin.quality.SqlQualityChecks import SqlQualityChecks
 from back.objects.digitaltwin.TwinGraphAccess import TwinGraphAccess
+from back.objects.ontology.Enumeration import Enumeration
 from back.objects.ontology.Rules import Rules
 
 logger = get_logger(__name__)
@@ -112,8 +113,8 @@ class NodeShaclService:
         """Number of shapes the facet check would report for *class_name*."""
         if not class_name:
             return 0
-        shapes = getattr(domain, "shacl_shapes", None)
-        if not isinstance(shapes, list):
+        shapes = Enumeration.effective_shapes(domain, include_inherited=False)
+        if not shapes:
             return 0
         classes = domain.get_classes() or []
         return len(NodeShaclService.applicable_shapes(shapes, classes, [class_name]))
@@ -218,7 +219,9 @@ class NodeShaclService:
             entity_uri, objects_by_pred, classes
         )
         selected = NodeShaclService.applicable_shapes(
-            getattr(domain, "shacl_shapes", None) or [], classes, own_names
+            Enumeration.effective_shapes(domain, include_inherited=False),
+            classes,
+            own_names,
         )
         labels = objects_by_pred.get(RDFS_LABEL) or []
         payload: Dict[str, Any] = {
