@@ -1,0 +1,32 @@
+================================================================================
+## One super-node per ontology group in the Explorer (#388)
+================================================================================
+
+Context: a collapsed ontology group was split into one super-node per connected
+component ("Group #1", "Group #2", ...), so a group with many unlinked entities
+still filled the canvas.
+
+Changes:
+
+1. src/front/static/query/js/query-sigmagraph.js
+   A collapsed group is one super-node across the whole view, labelled with the
+   group name and member count. The union-find step is gone.
+   Double-clicking a member of an expanded group collapses the whole group. It
+   used to follow links, which would now leave the unlinked members behind.
+   Expanded members without links start where their group was. The position is
+   looked up by group name, so names that contain "__" work too.
+   The details panel says "Expand this group" instead of "Expand this cluster".
+2. docs/user-guide.md
+   Describes the collapsed group and how to expand and collapse it.
+
+Modified files:
+- src/front/static/query/js/query-sigmagraph.js
+- docs/user-guide.md
+- tests/units/front/test_explorer_group_super_nodes.py (new)
+
+Tests:
+- pytest -q tests/units/front, on Windows with PYTHONUTF8=1, run in parts
+  → 3163 passed, 1 skipped, including 5 new tests that run the real script
+  under node.
+- Checked in a browser with the real panel, script, graphology and sigma and
+  sample data, not against a live Databricks workspace.
