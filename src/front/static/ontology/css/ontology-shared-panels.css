@@ -532,6 +532,42 @@
     font-style: italic;
 }
 
+/* Allowed values of an enumeration attribute */
+.shared-detail-panel .panel-enum {
+    padding: 0.25rem 0 0.5rem 1.4rem;
+    font-size: 0.75rem;
+}
+
+.shared-detail-panel .panel-enum-hint {
+    color: var(--db-text-muted);
+    margin-bottom: 0.3rem;
+}
+
+.shared-detail-panel .panel-enum-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 0.25rem;
+    padding-bottom: 0.4rem;
+    margin-bottom: 0.4rem;
+    border-bottom: 1px solid var(--db-border-light);
+}
+
+.shared-detail-panel .panel-enum-row .form-control {
+    min-width: 0;
+    padding: 0.15rem 0.35rem;
+    font-size: 0.75rem;
+}
+
+/* The definition is the longest text: it also takes the button column. */
+.shared-detail-panel .panel-enum-row .form-control:last-child {
+    grid-column: 2 / -1;
+}
+
+.shared-detail-panel .panel-enum-view {
+    padding: 0.1rem 0;
+    overflow-wrap: anywhere;
+}
+
 /* Inherited relationships under "Inherits from" */
 .shared-detail-panel .panel-inherited:not(:empty) {
     margin-top: 0.5rem;

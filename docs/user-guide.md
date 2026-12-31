@@ -231,6 +231,23 @@ Each entity supports:
 - **Auto-Map Icons**: In the **Model** view, click the smiley face button (😊) in the toolbar to automatically assign emoji icons to all entities that still have the default icon. This uses the LLM saved in **Context → Configuration → AI**. With **No LLM** selected, the control stays visible but unavailable.
 - **Description**: Click the description button (📝) to add notes
 - **Attributes**: Add data properties directly on the entity
+- **Allowed values**: Turn a text attribute into an enumeration, see below
+
+#### Allowed Values (Enumerations)
+
+A text attribute can be limited to a list of values, for example `open`, `shipped`, `closed`:
+
+1. Open the entity and go to the **Attrs.** tab
+2. Click the list button next to the attribute. It shows the number of values once there are some
+3. Enter each **value**, and optionally a **label**, a **notation** and a **definition**
+
+How the list is used:
+
+- Values are compared exactly, so `Open` and `open` are different. An empty value is not a violation; add a completeness rule if the attribute is required.
+- Child entities follow the list of the entity that declares the attribute. They show it read-only.
+- **Data Quality** checks it with a rule that follows the attribute, so there is no rule to create.
+- **Mapping Diagnostics** lists the source values that are not in the list.
+- The OWL export writes it as an `owl:oneOf` datatype, and import reads it back. Only text values are supported: a list of numbers or dates in an imported file is ignored, and the attribute is imported without it.
 
 #### Creating Relationships
 
@@ -614,7 +631,7 @@ Click **Expr. & Axioms** in the sidebar to define OWL class expressions and axio
 
 Open **Ontology → Sanity Checks** (last entry of the **Design** sidebar group) to lint the schema itself (not instance data). Checks are **advisory**: they never block save, mapping, Knowledge Graph build, or publish. Click **Refresh** after edits. Click a finding to jump to the entity, relationship, or group. Attribute findings open the owning entity when they have a domain. Orphaned attributes (no domain) are not listed under Relationships.
 
-**Auto-fix.** Most findings show an **Auto-fix** button (and **Fix all** when a rule has two or more fixable findings). Clicking it opens a confirmation modal that explains the proposed change(s), offers ranked alternatives when a decision is needed (for orphan attributes: attach to an entity or remove), and applies only after you confirm. Mechanical rules (broken refs, naming) are fixed deterministically; judgement rules (descriptions, orphan ownership, near-duplicates) use the domain LLM when one is selected in **Context → Configuration → AI**. With **No LLM**, Auto-fix still works for mechanical rules, missing labels (humanised ID), and orphan attributes (entity picker + Remove). Duplicate URI (DC-E06) and deep hierarchy (DC-I05) have no Auto-fix — they need a manual decision.
+**Auto-fix.** Most findings show an **Auto-fix** button (and **Fix all** when a rule has two or more fixable findings). Clicking it opens a confirmation modal that explains the proposed change(s), offers ranked alternatives when a decision is needed (for orphan attributes: attach to an entity or remove), and applies only after you confirm. Mechanical rules (broken refs, naming) are fixed deterministically; judgement rules (descriptions, orphan ownership, near-duplicates) use the domain LLM when one is selected in **Context → Configuration → AI**. With **No LLM**, Auto-fix still works for mechanical rules, missing labels (humanised ID), and orphan attributes (entity picker + Remove). Conflicting allowed values (DC-W06) and deep hierarchy (DC-I05) have no Auto-fix: they need a manual decision.
 
 | ID | Severity | What it flags |
 |----|----------|----------------|
@@ -629,6 +646,7 @@ Open **Ontology → Sanity Checks** (last entry of the **Design** sidebar group)
 | DC-W03 | warning | Property with no domain |
 | DC-W04 | warning | Property with no range |
 | DC-W05 | warning | Duplicate normalized name |
+| DC-W06 | warning | Conflicting allowed values: the same attribute URI has different lists on several entities |
 | DC-I01 | info | Missing description |
 | DC-I02 | info | Class local name is not PascalCase |
 | DC-I03 | info | Property local name is not camelCase |
@@ -687,6 +705,8 @@ Each condition is a property, an operator and a value. The **All / Any** toggle 
 the rows with AND or OR. Conditions may reference any attribute of the target
 entity, or a relationship with the `exists` / `does not exist` operators. A rule
 with no conditions applies to every instance, exactly as before.
+
+**Rules from attributes**: an attribute with [allowed values](#allowed-values-enumerations) adds a conformance rule marked **From the attribute**. It is read-only here: edit the list on the attribute in Studio. The rule runs with the others, can be selected on its own, and is part of the SHACL export. Importing that export back does not duplicate it.
 
 **Import/Export**: Shapes can be exported as W3C-compliant SHACL Turtle and imported from existing SHACL files. A guarded rule is exported as its own node shape with a SHACL-AF `sh:target [ a sh:SPARQLTarget ]`. Conditions are not reconstructed on import: the constraint comes back unguarded and the import result reports how many rules lost their conditions.
 
@@ -814,7 +834,7 @@ each section does:
 | Tab | Contains |
 |-----|----------|
 | **General** | Name, label, icon, description, group |
-| **Attrs.** | Mapped attributes (data properties), then **Virtual attributes** (computed when viewed) |
+| **Attrs.** | Mapped attributes (data properties) with their allowed values, then **Virtual attributes** (computed when viewed) |
 | **Model** | Inherits from, inherited relationships, equivalent to, disjoint with, bridges to other domains |
 | **Behaviour** | What the Knowledge Graph can run on one entity, each section tagged with its effect: **Functions** (return a result), **Jobs** (run in background), **Inference rules (IF-THEN)** (write to the graph) |
 | **Links** | Dashboard and datasets |
@@ -3561,6 +3581,7 @@ After import you can:
 - **Relationship Direction**: Control forward, reverse, or bidirectional relationships with visual indicators.
 - **R2RML Generation**: Automatic generation of W3C-compliant R2RML mappings from visual configuration. Excluded attributes are never emitted as `rr:predicateObjectMap` triples.
 - **Unmap all**: Clear every entity and relationship mapping from **Context → Setup → Initialize → Mapping / Status** via a shared confirmation dialog (`Unmap all`). Hidden (excluded) entities and relationships and excluded attributes are **kept**: only the mappings are deleted, so hidden items stay grey instead of turning red ("not mapped"). The same holds when you unmap a single entity or relationship — an excluded item stays excluded.
+- **Allowed values in Diagnostics**: an *Allowed values* warning lists up to 20 source values that the attribute does not allow. Correct them in the mapping SQL, or add them to the attribute.
 - **Mapping Diagnostics**: **Context → Setup → Initialize → Diagnostics** lists only warnings and errors. Queries that return rows are informational (row count badge), not failures. Excluded attributes and relationship ID columns are not reported as missing, including Spark implicit aliases (`obj_id s` → `s`).
 
 ### Intelligence

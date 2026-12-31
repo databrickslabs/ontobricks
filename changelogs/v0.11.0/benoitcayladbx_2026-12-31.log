@@ -251,3 +251,46 @@ Implemented issue #254 so admins can restrict which Databricks LLM endpoints (AI
 ## Test Result
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `14928 passed, 344 skipped, 10 deselected`.
 - Browser check (Chromium, stubbed endpoint data, 1440px and 390px): select, unselect, filter and double-click work; no page errors or horizontal overflow. Save was not exercised in the browser.
+
+---
+
+# 2026-12-31 — Enumeration Attributes: Allowed Values from Studio to Data Quality (#261)
+
+## Context
+GitHub issue #261 asks for a first-class enumeration attribute type. Scope of this change: text values only. Other datatypes are left to a follow-up. `Enumeration.allowed_values` is the single place #364 can extend for shared vocabularies.
+
+## Changes
+1. `src/back/core/w3c/owl/OntologyParser.py`, `OntologyGenerator.py` — Fixed two round-trip bugs: anonymous class expressions no longer import as a blank-node subject with a false `equivalentClass`, and typed attributes no longer export two ranges. Split the axiom extraction into small methods.
+2. `src/back/core/w3c/enum_values.py`, `src/back/core/w3c/owl/OntologyEnumRdf.py` — New `enumValues` model (value, label, notation, definition), written and read as an `owl:oneOf` datatype range. A list of non-text values is ignored on import with a warning in the log.
+3. `src/back/objects/ontology/Enumeration.py` — Resolves the list from the declaring class, validates it, and derives read-only `sh:in` shapes that are never stored.
+4. `src/back/objects/ontology/ClassModel.py`, `Editor.py`, `EntityImport.py`, `autofix_apply.py`, `Import.py` — Carry and validate the values.
+5. `src/back/objects/ontology/DesignChecks.py`, `autofix_ops.py`, `ontology-design-checks.js` — New `DC-W06` check: conflicting allowed values on one attribute URI.
+6. `src/back/core/w3c/shacl/` — Fixed `sh:in`: the list was never linked to its shape on export, and was ignored on import. Added SQL and in-memory evaluation (`AllowedValues.py`).
+7. `TwinDataQualityRun.py`, `NodeShaclService.py`, `DomainRepoLayout.py`, `api/routers/digitaltwin.py`, `api/routers/internal/ontology.py` — Use the derived shapes in runs, entity checks, SHACL export and git sync. `/ontology/dataquality/list` returns them as `derived_shapes`. Importing an exported file does not store them.
+8. `src/back/objects/mapping/AllowedValueProbe.py`, `MappingDiagnostics.py`, `SQLHelpers.py` — Diagnostics list up to 20 source values that are not allowed.
+9. `src/front/static/ontology/js/ontology-enum-values.js`, `ontology-shared-panels.js`, `ontology-shared-panels.css`, `ontology.html` — Allowed values editor in the Attrs. tab. Attribute fields such as the range are no longer lost when an entity is saved.
+10. `ontology-information.js`, `ontology-dataquality.js`, `query-dataquality.js`, `mapping-diagnostics.js` — Keep the list on OWL import, show derived rules read-only, make them selectable, readable check name.
+11. `docs/user-guide.md`, `help_modal.html`, `.cursor/13-entity-panel-matrix.mdc` — Documentation.
+
+## Modified Files
+- `src/back/core/helpers/SQLHelpers.py`
+- `src/back/core/w3c/enum_values.py` (new)
+- `src/back/core/w3c/owl/OntologyEnumRdf.py` (new), `OntologyGenerator.py`, `OntologyParser.py`, `__init__.py`
+- `src/back/core/w3c/shacl/AllowedValues.py` (new), `SHACLGenerator.py`, `SHACLParser.py`, `SHACLService.py`
+- `src/back/objects/ontology/Enumeration.py` (new), `ClassModel.py`, `DesignChecks.py`, `Editor.py`, `EntityImport.py`, `Import.py`, `autofix_apply.py`, `autofix_ops.py`, `__init__.py`
+- `src/back/objects/mapping/AllowedValueProbe.py` (new), `MappingDiagnostics.py`, `__init__.py`
+- `src/back/objects/digitaltwin/quality/TwinDataQualityRun.py`, `node/NodeShaclService.py`
+- `src/back/objects/registry/gitsync/DomainRepoLayout.py`
+- `src/api/routers/digitaltwin.py`, `src/api/routers/internal/ontology.py`
+- `src/front/static/ontology/js/ontology-enum-values.js` (new), `ontology-shared-panels.js`, `ontology-information.js`, `ontology-dataquality.js`, `ontology-design-checks.js`
+- `src/front/static/ontology/css/ontology-shared-panels.css`
+- `src/front/static/query/js/query-dataquality.js`, `src/front/static/mapping/js/mapping-diagnostics.js`
+- `src/front/templates/ontology.html`, `partials/layout/help_modal.html`
+- `docs/user-guide.md`, `.cursor/13-entity-panel-matrix.mdc`
+- `tests/units/ontology/test_enumeration_model.py` (new), `test_enumeration_quality.py` (new), `test_owl_parser.py`, `test_owl_generator.py`
+- `tests/units/front/test_enumeration_ui.py` (new), `test_virtual_entity_source_view_ui.py`
+- `tests/units/architecture/baseline.json`
+
+## Test Result
+- Feature tests (`uv run --frozen pytest -q tests/units/ontology/test_enumeration_model.py tests/units/ontology/test_enumeration_quality.py tests/units/front/test_enumeration_ui.py`): `70 passed`.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15003 passed, 344 skipped`.

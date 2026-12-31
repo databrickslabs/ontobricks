@@ -954,14 +954,16 @@ function getSharedInheritedProperties(parentName, visited = new Set()) {
     const ownAttrs = parentEntity.reference && sharedPanelVirtualAncestorAttrs.has(parentName)
         ? sharedPanelVirtualAncestorAttrs.get(parentName)
         : (parentEntity.dataProperties || []);
-    const parentProps = ownAttrs.map(p => ({
-        name: p.name || p.localName || p,
-        inheritedFrom: parentName
-    }));
-    
     const grandparentProps = getSharedInheritedProperties(parentEntity.parent, visited);
+    const inheritedByParent = new Set(grandparentProps.map(p => p.name));
+    // A copy the parent itself inherits is already listed by its declaring ancestor.
+    const parentProps = ownAttrs
+        .map(p => EnumValues.toPanel(p))
+        .filter(p => !(p.inherited && inheritedByParent.has(p.name)))
+        .map(p => ({ name: p.name, inheritedFrom: parentName, enumValues: p.enumValues }));
+    const redefined = new Set(parentProps.map(p => p.name));
     
-    return [...grandparentProps, ...parentProps];
+    return [...grandparentProps.filter(p => !redefined.has(p.name)), ...parentProps];
 }
 
 // =====================================================
@@ -1068,7 +1070,7 @@ async function openEntityPanelForEdit(idx, options = {}) {
     sharedPanelInheritedAttributes = getSharedInheritedProperties(cls.parent);
     const inheritedNames = new Set(sharedPanelInheritedAttributes.map(a => a.name));
     sharedPanelOwnAttributes = (cls.dataProperties || [])
-        .map(p => ({ name: p.name || p.localName || p }))
+        .map(p => EnumValues.toPanel(p))
         .filter(a => !inheritedNames.has(a.name));
     
     // Jump straight to a specific tab (e.g. Designer context-menu shortcuts)
@@ -1143,7 +1145,7 @@ async function openEntityPanelForView(idx, options = {}) {
     sharedPanelInheritedAttributes = getSharedInheritedProperties(cls.parent);
     const inheritedNames = new Set(sharedPanelInheritedAttributes.map(a => a.name));
     sharedPanelOwnAttributes = (cls.dataProperties || [])
-        .map(p => ({ name: p.name || p.localName || p }))
+        .map(p => EnumValues.toPanel(p))
         .filter(a => !inheritedNames.has(a.name));
     
     // Jump straight to a specific tab (e.g. Designer context-menu shortcuts)
@@ -1484,18 +1486,20 @@ function renderSharedEntityAttributes(viewOnly = false) {
         container.innerHTML = panelEmptyState('No mapped attributes yet.', 'Add an attribute', 'addSharedEntityAttribute()', viewOnly);
         return;
     }
-    const inheritedHtml = inherited.map(attr => `
+    const inheritedHtml = inherited.map((attr, idx) => `
         <div class="panel-attr-row panel-attr-row--inherited">
             <i class="bi bi-lock panel-item-icon" aria-hidden="true"></i>
             <span class="panel-attr-name">${escapeHtml(attr.name || '')}</span>
+            ${EnumValues.toggleHtml(attr, 'inherited', idx, true)}
             <span class="panel-attr-origin">inherited</span>
-        </div>`).join('');
+        </div>${EnumValues.bodyHtml(attr, idx, true)}`).join('');
     const ownHtml = own.map((attr, idx) => `
         <div class="panel-attr-row">
             <i class="bi bi-tag panel-item-icon" aria-hidden="true"></i>
             <input type="text" class="form-control form-control-sm panel-inline-field" value="${escapeHtml(attr.name || '')}" ${viewOnly ? 'disabled' : ''} placeholder="Attribute ID" aria-label="Attribute ID" onchange="updateSharedEntityAttribute(${idx}, this.value)">
+            ${EnumValues.toggleHtml(attr, 'own', idx, viewOnly)}
             ${!viewOnly ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeSharedEntityAttribute(${idx})" title="Remove attribute" aria-label="Remove attribute"><i class="bi bi-x"></i></button>` : ''}
-        </div>`).join('');
+        </div>${EnumValues.bodyHtml(attr, idx, viewOnly)}`).join('');
     container.innerHTML = `<div class="panel-list">${inheritedHtml}${ownHtml}</div>`;
 }
 
@@ -1522,7 +1526,7 @@ function commitOpenEntityAttributesToConfig(persist) {
     if (!cls) return;
     cls.dataProperties = sharedPanelOwnAttributes
         .filter(a => a.name && a.name.trim())
-        .map(a => ({ name: a.name.trim(), localName: a.name.trim() }));
+        .map(a => EnumValues.toStored(a));
     if (persist && typeof window.saveConfigToSession === 'function') {
         window.saveConfigToSession();
     }
@@ -1540,7 +1544,7 @@ function addSharedEntityAttribute() {
 }
 
 function updateSharedEntityAttribute(idx, value) {
-    if (sharedPanelOwnAttributes[idx]) sharedPanelOwnAttributes[idx].name = value.trim();
+    if (sharedPanelOwnAttributes[idx]) EnumValues.rename(sharedPanelOwnAttributes[idx], value.trim());
     markPanelDirty();
     // Rename typed by the user: mirror into config immediately, and persist so
     // the session reflects it even if the user navigates right after.
@@ -1554,6 +1558,50 @@ function removeSharedEntityAttribute(idx) {
     // attribute from a stale OntologyState.config after we leave the page.
     commitOpenEntityAttributesToConfig(true);
     renderSharedEntityAttributes(false);
+}
+
+function toggleSharedAttributeValues(kind, idx) {
+    const attr = (kind === 'own' ? sharedPanelOwnAttributes : sharedPanelInheritedAttributes)[idx];
+    if (!attr) return;
+    attr.enumOpen = !attr.enumOpen;
+    if (attr.enumOpen && kind === 'own' && !sharedPanelViewOnly && !(attr.enumValues || []).length) {
+        attr.enumValues = [{ value: '' }];
+    }
+    renderSharedEntityAttributes(sharedPanelViewOnly);
+}
+
+/** Mirror a change to the allowed values, like any other attribute edit. */
+function _commitSharedAttributeValues(persist) {
+    markPanelDirty();
+    commitOpenEntityAttributesToConfig(persist);
+    renderSharedEntityAttributes(false);
+}
+
+function addSharedAttributeValue(idx) {
+    const attr = sharedPanelOwnAttributes[idx];
+    if (!attr || !_canEditOntologyPanel()) return;
+    attr.enumValues = [...(attr.enumValues || []), { value: '' }];
+    _commitSharedAttributeValues(false);
+}
+
+function updateSharedAttributeValue(idx, valueIdx, field, text) {
+    const attr = sharedPanelOwnAttributes[idx];
+    const row = attr?.enumValues?.[valueIdx];
+    if (!row || !_canEditOntologyPanel()) return;
+    row[field] = text.trim();
+    markPanelDirty();
+    // No re-render: it would take the focus away while tabbing between fields.
+    commitOpenEntityAttributesToConfig(true);
+    if (field === 'value' && EnumValues.duplicate(attr.enumValues) !== null) {
+        showNotification(`"${row.value}" is already in the list`, 'warning');
+    }
+}
+
+function removeSharedAttributeValue(idx, valueIdx) {
+    const attr = sharedPanelOwnAttributes[idx];
+    if (!attr?.enumValues || !_canEditOntologyPanel()) return;
+    attr.enumValues.splice(valueIdx, 1);
+    _commitSharedAttributeValues(true);
 }
 
 function renderSharedInheritedRelations(cls) {
@@ -3957,7 +4005,12 @@ async function saveSharedEntity(options = {}) {
         && (OntologyState.config.classes || []).some((c, i) => c.name === name && i !== sharedPanelEditIndex);
     if (duplicateEntity) { showNotification(`An entity with ID "${name}" already exists`, 'warning'); return; }
     
-    const validAttributes = sharedPanelOwnAttributes.filter(a => a.name?.trim()).map(a => ({ name: a.name.trim(), localName: a.name.trim() }));
+    const repeated = sharedPanelOwnAttributes.find(a => EnumValues.duplicate(a.enumValues) !== null);
+    // Warn but keep saving: refusing here would lose the other edits on close.
+    if (repeated) {
+        showNotification(`"${EnumValues.duplicate(repeated.enumValues)}" was listed twice in the allowed values of "${repeated.name}" and is saved once`, 'warning');
+    }
+    const validAttributes = sharedPanelOwnAttributes.filter(a => a.name?.trim()).map(a => EnumValues.toStored(a));
     
     console.log('[SharedPanel] Saving - sharedPanelDashboardParams:', JSON.stringify(sharedPanelDashboardParams));
     

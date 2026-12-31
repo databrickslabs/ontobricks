@@ -95,7 +95,7 @@
                 : _icon(c.status);
             var name = drift
                 ? c.check.replace('schema_drift:', '') + ' (schema drift)'
-                : c.check;
+                : (c.check || '').replace(/^enum_values:/, 'Allowed values: ');
             return '<tr class="diag-check-row diag-check-' + c.status +
                     (drift ? ' diag-check-drift' : '') + '">' +
                 '<td class="diag-check-icon">' + icon + '</td>' +

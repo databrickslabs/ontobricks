@@ -70,7 +70,7 @@ window.DQExecModule = {
             // Simple (IF-THEN) rules run alongside the shapes, so they get a
             // checkbox of their own or picking a few rules would still run
             // every one of them.
-            this._shapesCache = [...(data.shapes || []), ...(data.rules || [])];
+            this._shapesCache = [...(data.shapes || []), ...(data.derived_shapes || []), ...(data.rules || [])];
             this._renderShapeCheckboxes();
         } catch (e) {
             console.error('[DQExec] Failed to load shapes:', e);

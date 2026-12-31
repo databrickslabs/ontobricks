@@ -332,7 +332,8 @@ async function parseAndLoadOwl(content, filename) {
                         localName: attr.localName || name,
                         label: attr.label || name,
                         description: attr.description || attr.comment || '',
-                        range: attr.range || 'string'
+                        range: attr.range || 'string',
+                        ...EnumValues.carried(attr)
                     });
                 }
                 return {
@@ -730,7 +731,8 @@ async function parseAndLoadRdfs(content, filename) {
                         localName: attr.localName || name,
                         label: attr.label || name,
                         description: attr.description || attr.comment || '',
-                        range: attr.range || 'string'
+                        range: attr.range || 'string',
+                        ...EnumValues.carried(attr)
                     });
                 }
                 return {

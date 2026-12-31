@@ -4,6 +4,8 @@
  */
 window.DataQualityModule = {
     shapes: [],
+    /** Read-only rules implied by enumeration attributes; never saved. */
+    derivedShapes: [],
     ontologyClasses: [],
     ontologyProperties: [],
     _suggestions: [],
@@ -153,6 +155,7 @@ window.DataQualityModule = {
             const data = await resp.json();
             if (data.success) {
                 this.shapes = data.shapes || [];
+                this.derivedShapes = data.derived_shapes || [];
                 this.renderAll();
             }
         } catch (e) {
@@ -177,7 +180,7 @@ window.DataQualityModule = {
         const counts = {};
         this.CATEGORIES.forEach(c => { counts[c.id] = 0; });
 
-        this.shapes.forEach(s => {
+        [...this.shapes, ...this.derivedShapes].forEach(s => {
             const cat = s.category || 'conformance';
             if (counts[cat] !== undefined) counts[cat]++;
         });
@@ -188,13 +191,28 @@ window.DataQualityModule = {
             const list = document.getElementById('dqList' + c.id.charAt(0).toUpperCase() + c.id.slice(1));
             if (list) {
                 const catShapes = this.shapes.filter(s => s.category === c.id);
-                if (catShapes.length) {
-                    list.innerHTML = catShapes.map(s => this._renderShapeCard(s)).join('');
+                const derived = this.derivedShapes.filter(s => s.category === c.id);
+                if (catShapes.length || derived.length) {
+                    list.innerHTML = catShapes.map(s => this._renderShapeCard(s)).join('')
+                        + derived.map(s => this._renderDerivedCard(s)).join('');
                 } else {
                     list.innerHTML = `<div class="text-muted small text-center py-3">No ${c.label.toLowerCase()} rules</div>`;
                 }
             }
         });
+    },
+
+    /** Rule that follows an attribute: it is changed in the Studio, not here. */
+    _renderDerivedCard(shape) {
+        return `
+        <div class="ob-rule-card dq-shape-card mb-2" data-derived-shape="${this._escHtml(shape.id)}">
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <span class="badge bg-secondary bg-opacity-25 text-body-secondary"><i class="bi bi-lock me-1"></i>From the attribute</span>
+                <span class="text-muted small">${this._escHtml(shape.target_class)} · ${this._escHtml(shape.property_path)}</span>
+            </div>
+            <div class="small fw-medium">${this._escHtml(shape.label || shape.message)}</div>
+            <div class="text-muted small mt-1">Edit the allowed values on the attribute in Studio.</div>
+        </div>`;
     },
 
     _renderShapeCard(shape) {

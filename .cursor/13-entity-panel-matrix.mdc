@@ -29,7 +29,7 @@ under `tests/units/front/` green.
 | Tab | Holds | Editable state |
 |-----|-------|----------------|
 | General | Icon and ID, label, description, parent | Editable |
-| Attrs. | Mapped attributes, virtual attributes | Editable |
+| Attrs. | Mapped attributes with their allowed values (`ontology-enum-values.js`; inherited lists are read-only), virtual attributes | Editable |
 | Model | Inherits from, equivalent / disjoint axioms, **Bridges** (manual bridges, derived bridge rows) | Editable |
 | Behaviour | Functions, jobs, IF-THEN rules | Editable |
 | Links | Dashboard, Datasets | Editable |

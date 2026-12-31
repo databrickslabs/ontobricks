@@ -105,7 +105,9 @@ def test_changing_the_parent_prefetches_the_new_virtual_ancestors():
 @needs_node
 def test_child_of_a_virtual_entity_inherits_the_source_attributes():
     js = _js()
+    helper = PANELS_JS.with_name("ontology-enum-values.js").read_text(encoding="utf-8")
     script = (
+        "global.window = global;\n" + helper + "\n"
         "let OntologyState = { config: { classes: ["
         "{ name: 'Person', parent: '', dataProperties: [{ name: 'fullName' }] },"
         "{ name: 'Customer', parent: 'Person', reference: true, dataProperties: [] },"
