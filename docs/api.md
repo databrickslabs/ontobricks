@@ -1856,6 +1856,53 @@ Backs the Studio **Add Entity** modal ([Virtual entities](user-guide.md#virtual-
 latest registry version of another context; the loaded context is refused.
 
 ```http
+GET /ontology/entity-import/sources
+```
+
+Lists the standard vocabularies (SKOS, DCTERMS, PROV-O). It does not use the registry. Only this metadata
+ships with OntoBricks: `available` tells whether the user loaded the file in this session, and `verified`
+whether that file has the expected `sha256`.
+
+**Response:**
+```json
+{
+  "success": true,
+  "sources": [
+    {"id": "provo", "kind": "vocabulary", "label": "PROV-O", "title": "The PROV Ontology",
+     "description": "…", "namespace": "http://www.w3.org/ns/prov#", "prefix": "prov",
+     "version": "2013-04-30", "source_url": "https://www.w3.org/ns/prov-o.ttl",
+     "sha256": "7d203989…", "license": "W3C Document License (2023)",
+     "license_url": "https://www.w3.org/copyright/document-license-2023/",
+     "available": false, "verified": false, "read_only": true, "versioned": false}
+  ]
+}
+```
+
+```http
+POST /ontology/entity-import/vocabularies/{vocabulary_id}/upload
+POST /ontology/entity-import/vocabularies/{vocabulary_id}/fetch
+```
+
+Load the vocabulary file into the session; both return `{"success": true, "source": {…}}` with the
+updated metadata. `vocabulary_id` is `skos`, `dcterms` or `provo` (unknown id → 404).
+
+- `upload` takes a multipart `file`: Turtle or RDF/XML, UTF-8, at most 2 MB. A file that cannot be read
+  or that defines no term of the vocabulary is refused (400). A file whose checksum is not the official
+  one is accepted with `verified: false`, and its `version` is then `sha256:<first 12 digits>`.
+- `fetch` takes no body. The server downloads `source_url` and keeps the file only if its SHA-256 matches;
+  a download failure or a mismatch is a 502.
+
+```http
+GET /ontology/entity-import/vocabularies/{vocabulary_id}/catalog
+```
+
+The vocabulary must be loaded first (400 otherwise).
+Returns the same `entities` and `relationships` as a context catalog, each entity with its `uri` and
+`curie`, plus `properties` (every property of the vocabulary with `kind` = `object`, `datatype`,
+`annotation` or `unspecified`, `importable` (object properties only), `domain`/`range`, the
+`domain_includes`/`range_includes` hints, and the `exists` / `name_taken` flags), `prefixes` and `source`.
+
+```http
 GET /ontology/entity-import/domains/{domain_name}/catalog
 ```
 
@@ -1889,6 +1936,11 @@ POST /ontology/entity-import
   "renames": {"Contract": "CustomerContract"}
 }
 ```
+
+To copy from a loaded vocabulary, send `vocabulary` instead of `domain`:
+`{"vocabulary": "provo", "entities": ["Activity"], "properties": ["wasGeneratedBy"]}`. Terms
+keep their official IRIs. `links` and `renames` are refused (400), as are properties that are not
+object properties.
 
 `entities` are copied (mapped in this context); `links` become virtual entities
 (`reference: true` plus an `importedFrom` snapshot). An entity cannot be in both

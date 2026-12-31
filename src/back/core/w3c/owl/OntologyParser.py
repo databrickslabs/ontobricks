@@ -2,7 +2,7 @@
 
 import json
 from rdflib import Graph, RDF, RDFS, OWL, BNode
-from rdflib.namespace import SKOS
+from rdflib.namespace import PROV, SKOS
 from typing import Any, Dict, List
 
 from back.core.logging import get_logger
@@ -27,6 +27,26 @@ def _if_then_rule_nodes(graph: Graph) -> Dict[Any, None]:
     """
     rule_classes = (ONTOBRICKS_NS.IfThenRule, ONTOBRICKS_NS["SWRLRule"])
     return dict.fromkeys(s for c in rule_classes for s in graph.subjects(RDF.type, c))
+
+
+# Read in this order when a term has no ``rdfs:comment``.
+_DEFINITION_PREDICATES = (SKOS.definition, PROV.definition, PROV.editorsDefinition)
+# PROV-O terms without a definition of their own point at the term that has it.
+_DEFINITION_LINKS = (PROV.sharesDefinitionWith, PROV.qualifiedForm)
+
+
+def _description(graph: Graph, term: Any) -> tuple[str, str | None]:
+    """``(text, language)`` of a term: its ``rdfs:comment``, else its published definition."""
+    linked = [t for link in _DEFINITION_LINKS for t in graph.objects(term, link)]
+    for subject, predicates in (
+        (term, (RDFS.comment, *_DEFINITION_PREDICATES)),
+        *((t, _DEFINITION_PREDICATES) for t in linked),
+    ):
+        for predicate in predicates:
+            value = next(graph.objects(subject, predicate), None)
+            if value is not None:
+                return str(value), getattr(value, "language", None)
+    return "", None
 
 
 _OWL_TERMINATORS = (".", "]", ">", "}")
@@ -265,12 +285,7 @@ class OntologyParser:
             )
 
             # Get comment
-            comment = None
-            comment_lang = None
-            for cmt in self.graph.objects(cls, RDFS.comment):
-                comment = str(cmt)
-                comment_lang = getattr(cmt, "language", None)
-                break
+            comment, comment_lang = _description(self.graph, cls)
 
             # Get emoji/icon from OntoBricks custom property
             emoji = None
@@ -362,7 +377,7 @@ class OntologyParser:
                     "label": label or name,
                     "label_lang": label_lang,
                     "alternate_labels": alternate_labels,
-                    "comment": comment or "",
+                    "comment": comment,
                     "comment_lang": comment_lang,
                     "emoji": emoji or "",
                     "parent": parent or "",
@@ -566,12 +581,7 @@ class OntologyParser:
                     break
 
                 # Get comment
-                comment = None
-                comment_lang = None
-                for cmt in self.graph.objects(prop, RDFS.comment):
-                    comment = str(cmt)
-                    comment_lang = getattr(cmt, "language", None)
-                    break
+                comment, comment_lang = _description(self.graph, prop)
 
                 # Get domain - extract local name
                 domain = None
@@ -595,7 +605,7 @@ class OntologyParser:
                         "name": name,
                         "label": label or name,
                         "label_lang": label_lang,
-                        "comment": comment or "",
+                        "comment": comment,
                         "comment_lang": comment_lang,
                         "type": prop_type,
                         "domain": domain or "",

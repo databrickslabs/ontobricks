@@ -604,7 +604,7 @@ form-based panels.
 | Canvas | `src/front/static/ontology/js/ontology-map.js`, `src/front/static/ontology/css/ontology-map.css` | `initOntologyMap()` draws entities (nodes), relationships and inheritance links; zoom, pan, auto-layout, dot grid, entity search, multi-select, context menus |
 | Template | `src/front/templates/partials/ontology/_ontology_map.html` | Toolbar (Business View filter, groups, zoom/layout, Select, search, icons, assistant, discussion), canvas container, floating AI Assistant |
 | Groups | `src/front/static/ontology/js/ontology-groups.js`, `partials/ontology/_ontology_groups.html` | Group create/edit modal opened from the Studio toolbar or right-click menu (`/ontology/groups/list`, `/save`, `/members`, `/delete`) |
-| Entity import | `src/front/static/ontology/js/ontology-entity-import.js`, `partials/ontology/_ontology_entity_import_modal.html` | Copy or link entities from another context (see [Virtual entities](#virtual-entities-reference-classes)) |
+| Entity import | `src/front/static/ontology/js/ontology-entity-import.js`, `partials/ontology/_ontology_entity_import_modal.html` | Copy or link entities from another context (see [Virtual entities](#virtual-entities-reference-classes)), or copy terms from the standard vocabularies (SKOS, DCTERMS, PROV-O) |
 | Shared state | `src/front/static/global/js/ontology-core.js`, `ontology-persistence.js` | `saveConfigToSession()` (`POST /ontology/save`) and the registry auto-save (`POST /domain/save-to-uc`) |
 
 Canvas behaviour:
@@ -765,6 +765,10 @@ Copied entities also carry `importedFrom` (`domain`, `version`, `uri`) but no
 |-------|------|
 | `GET /ontology/entity-import/domains/{domain_name}/catalog` | `EntityImport.build_catalog` — source entities/relationships from the latest registry version, flagged `exists` and `existing_mapped` (the same-named local class already has an active entity mapping) |
 | `POST /ontology/entity-import` | `EntityImport.import_entities(source, names, renames, links=…)` — `entities` are copied, `links` become reference classes (a same-named local class is converted and takes the source class IRI, with every reference to the old IRI rewritten and returned as `uri_renames`; otherwise one is created); source relationships are imported when both endpoints resolve here and at least one is created by this import. An entity cannot be copied and linked at once, and linked entities cannot be renamed |
+| `GET /ontology/entity-import/sources` | `VocabularyCatalogService.sources(loaded)` — metadata of the standard vocabularies, without parsing them or using the registry |
+| `POST /ontology/entity-import/vocabularies/{vocabulary_id}/upload`, `…/fetch` | `VocabularyStore.upload` / `.fetch` — the files are not redistributed: the user uploads the official file, or the server downloads it from the catalog URL and checks its SHA-256. The text is kept in the user session under `vocabulary_files`, outside the domain data (never exported or saved to the registry) |
+| `GET /ontology/entity-import/vocabularies/{vocabulary_id}/catalog` | `VocabularyCatalogService.catalog(id, content, ontology, assignment)` — parses the loaded file, cached by content (OWL parser for SKOS and PROV-O, RDFS parser for DCTERMS), keeps only terms in the vocabulary namespace under their local names, and classifies every property from the graph |
+| `POST /ontology/entity-import` with `vocabulary` | `VocabularyImport.import_terms(id, content, entities, properties)` — copy only, through `EntityImport.import_entities`, then object properties bound by IRI only; provenance is `importedFrom.vocabulary` |
 | `POST /ontology/entity-import/unlink` | `EntityImport.unlink_reference(name)` — drops `reference`, keeps `importedFrom`, so the class becomes local and mappable |
 
 Importing from the currently loaded context is refused.
