@@ -287,23 +287,33 @@
                         <div class="sg-tab-inner p-3">
                             <span class="small fw-semibold"><i class="bi bi-search"></i> Search</span>
                             <p class="text-muted small mt-1 mb-2">Search entities and load them onto the graph viewer.</p>
-                            <label class="form-label small mb-1" for="sgFilterEntityType">Entity</label>
-                            <select class="form-select form-select-sm mb-2" id="sgFilterEntityType" title="Restrict the search to a single entity type (All searches every type)">
-                                <option value="">All</option>
-                            </select>
-                            <label class="form-label small mb-1" for="sgFilterMatchType">Match</label>
-                            <select class="form-select form-select-sm mb-2" id="sgFilterMatchType">
-                                <option value="starts">Starts with</option>
-                                <option value="contains" selected>Contains</option>
-                                <option value="exact">Exact</option>
-                                <option value="ends">Ends with</option>
-                            </select>
-                            <label class="form-label small mb-1" for="sgFilterValue">Search Value</label>
+                            <label class="visually-hidden" for="sgFilterValue">Search entities</label>
                             <div class="input-group input-group-sm mb-2">
-                                <input type="text" class="form-control" id="sgFilterValue" placeholder="Enter search term..." data-sg-keyenter="executeGraphFilter">
+                                <input type="text" class="form-control" id="sgFilterValue" placeholder="Name, type, synonym or URI" data-sg-keyenter="executeGraphFilter">
                                 <button type="button" class="btn btn-outline-primary" data-sg-action="highlightFilterValue" title="Locate matching entities" aria-label="Locate matching entities">
                                     <i class="bi bi-geo-alt" aria-hidden="true"></i>
                                 </button>
+                            </div>
+                            <details class="sg-advanced-filters mb-2" id="sgAdvancedFilters">
+                                <summary class="small">Advanced filters</summary>
+                                <label class="form-label small mb-1" for="sgFilterEntityType">Entity</label>
+                                <select class="form-select form-select-sm mb-2" id="sgFilterEntityType" title="Restrict the search to a single entity type (All searches every type)" data-sg-change="updateActiveFilters">
+                                    <option value="">All</option>
+                                </select>
+                                <label class="form-label small mb-1" for="sgFilterMatchType">Match</label>
+                                <select class="form-select form-select-sm mb-2" id="sgFilterMatchType" data-sg-change="updateActiveFilters">
+                                    <option value="starts">Starts with</option>
+                                    <option value="contains" selected>Contains</option>
+                                    <option value="exact">Exact</option>
+                                    <option value="ends">Ends with</option>
+                                </select>
+                            </details>
+                            <!-- Shown while the section is closed, so a filter never applies unnoticed -->
+                            <div class="sg-active-filters small mb-2 d-none" id="sgActiveFilters">
+                                <i class="bi bi-funnel-fill text-primary" aria-hidden="true"></i>
+                                <span class="visually-hidden">Active filters:</span>
+                                <span id="sgActiveFiltersText"></span>
+                                <button type="button" class="btn btn-link btn-sm p-0 ms-1" data-sg-action="resetSearchFilters">Reset</button>
                             </div>
                             <label class="form-label small mb-1" for="sgFilterDepth">Depth: <span id="sgFilterDepthValue">2</span></label>
                             <input type="range" class="form-range form-range-sm mb-2" id="sgFilterDepth" min="1" max="10" value="2" title="Number of relationship levels to traverse" data-sg-input="updateFilterDepthLabel">
