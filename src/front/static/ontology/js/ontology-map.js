@@ -613,7 +613,7 @@ async function openStudioGroupPanel(groupName) {
 
     setSharedPanelHeader(
         panel,
-        `${escapeHtml(g.icon || '📁')} <span id="sharedPanelItemName">${escapeHtml(g.label || g.name)}</span>`,
+        `${escapeHtml(g.icon || '📁')} <span id="sharedPanelItemName" data-i18n-skip>${escapeHtml(g.label || g.name)}</span>`,
         ''
     );
 

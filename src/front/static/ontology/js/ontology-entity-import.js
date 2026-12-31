@@ -208,8 +208,8 @@
             : `v${version}`;
         return `
             <div class="d-flex align-items-center justify-content-between gap-2 py-1" data-match-row>
-                <span class="small d-flex align-items-center flex-wrap gap-1">${escapeHtml(m.emoji || '📦')} <strong>${entityName}</strong>
-                    <span>in <strong>${domain}</strong></span> ${versionControl}
+                <span class="small d-flex align-items-center flex-wrap gap-1">${escapeHtml(m.emoji || '📦')} <strong data-i18n-skip>${entityName}</strong>
+                    <span>in <strong data-i18n-skip>${domain}</strong></span> ${versionControl}
                     <span>· <span data-match-attrs>${m.attributes}</span> attr.</span></span>
                 <span class="btn-group btn-group-sm" role="group" aria-label="Reuse ${entityName} from ${domain}">
                     <button type="button" class="btn btn-outline-secondary" data-match-action="copy"
@@ -296,8 +296,8 @@
             return;
         }
         const verdict = OntologyTermPicker.classReuse(entry, OntologyState.config);
-        const label = `<strong>${escapeHtml(entry.label)}</strong>`;
-        const localName = `<strong>${escapeHtml(entry.localName)}</strong>`;
+        const label = `<strong data-i18n-skip>${escapeHtml(entry.label)}</strong>`;
+        const localName = `<strong data-i18n-skip>${escapeHtml(entry.localName)}</strong>`;
         const iri = `<code class="d-block small text-break mt-1">${escapeHtml(entry.iri)}</code>`;
         const messages = {
             existing: `${label} is already an entity in this ontology. Open it, or use it as the parent class of the new entity.`,
@@ -314,7 +314,7 @@
         const parent = state.parent;
         box.classList.toggle('d-none', !parent);
         box.innerHTML = parent
-            ? `Parent class: <strong>${escapeHtml(parent.name)}</strong>
+            ? `Parent class: <strong data-i18n-skip>${escapeHtml(parent.name)}</strong>
                <code class="text-break">${escapeHtml(parent.iri)}</code>
                <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" data-clear-parent>Remove</button>`
             : '';
@@ -452,7 +452,11 @@
                 showError('No other context in the registry.');
                 return;
             }
-            domains.forEach(d => select.add(new Option(d.name, d.name)));
+            domains.forEach(d => {
+                const option = new Option(d.name, d.name);
+                option.setAttribute('data-i18n-skip', '');
+                select.add(option);
+            });
         } catch (err) {
             showError(err.message);
         }
@@ -573,7 +577,7 @@
                 <div class="form-check mb-0">
                     <input class="form-check-input" type="checkbox" id="ei-${name}" data-entity="${name}" ${checked ? 'checked' : ''}>
                     <label class="form-check-label" for="ei-${name}">
-                        ${escapeHtml(e.emoji || '📦')} ${escapeHtml(e.label || e.name)}
+                        <span data-i18n-skip>${escapeHtml(e.emoji || '📦')} ${escapeHtml(e.label || e.name)}</span>
                         <span class="text-muted small">· ${e.attributes} attr.</span>${exists}
                     </label>
                 </div>${checked ? choiceControls(e) : ''}
@@ -588,13 +592,13 @@
                     <input class="form-check-input" type="checkbox" id="${id}" data-entity="${escapeHtml(r.name)}"
                            ${state.selected.has(r.name) ? 'checked' : ''}>
                     <label class="form-check-label small" for="${id}">
-                        ${ARROWS[r.direction]} ${escapeHtml(r.relation)} <strong>${escapeHtml(r.name)}</strong>
+                        <span data-i18n-skip>${ARROWS[r.direction]} ${escapeHtml(r.relation)} <strong>${escapeHtml(r.name)}</strong></span>
                     </label>
                 </div>`;
         }).join('');
         return `
             <div class="mb-3">
-                <div class="fw-semibold small mb-1">${escapeHtml(name)}</div>
+                <div class="fw-semibold small mb-1" data-i18n-skip>${escapeHtml(name)}</div>
                 ${rows || '<p class="text-muted small mb-0">No related entities.</p>'}
             </div>`;
     }

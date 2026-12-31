@@ -130,7 +130,7 @@ const OntologyEntityInfo = (() => {
 
     function _chips(items, total) {
         const shown = items.slice(0, ATTR_LIMIT)
-            .map(item => `<span class="ob-entity-info-chip">${item}</span>`).join('');
+            .map(item => `<span class="ob-entity-info-chip" data-i18n-skip>${item}</span>`).join('');
         const more = total > ATTR_LIMIT
             ? `<span class="ob-entity-info-chip ob-entity-info-chip--more">+${total - ATTR_LIMIT} more</span>`
             : '';
@@ -141,7 +141,7 @@ const OntologyEntityInfo = (() => {
         const origin = cls.importedFrom || {};
         const version = origin.version ? `v${escapeHtml(String(origin.version))}` : '<span class="text-muted">not recorded</span>';
         return _section('<i class="bi bi-link-45deg"></i> Target context',
-            _row('Context', escapeHtml(origin.domain || '—')) + _row('Version', version));
+            _row('Context', `<span data-i18n-skip>${escapeHtml(origin.domain || '—')}</span>`) + _row('Version', version));
     }
 
     function _attributesSection(cls) {
@@ -159,11 +159,11 @@ const OntologyEntityInfo = (() => {
     function _behavioursSection(cls) {
         const actions = (cls.actions || []).map(a => {
             const name = a.job_name || a.function || a.fullName || 'action';
-            return `<span class="ob-entity-info-tag">Action</span> ${escapeHtml(name)}`;
+            return `<span class="ob-entity-info-tag">Action</span> <span data-i18n-skip>${escapeHtml(name)}</span>`;
         });
         const rules = (cls.business_rules || [])
             .filter(ref => ref && ref.name)
-            .map(ref => `<span class="ob-entity-info-tag">Rule</span> ${escapeHtml(ref.name)}`);
+            .map(ref => `<span class="ob-entity-info-tag">Rule</span> <span data-i18n-skip>${escapeHtml(ref.name)}</span>`);
         const all = actions.concat(rules);
         const body = all.length
             ? _list(all, all.length)
@@ -179,12 +179,12 @@ const OntologyEntityInfo = (() => {
     function buildHtml(cls) {
         const label = cls.label || cls.name || '';
         const subtitle = cls.name && cls.name !== label
-            ? `<div class="ob-entity-info-sub">${escapeHtml(cls.name)}</div>` : '';
+            ? `<div class="ob-entity-info-sub" data-i18n-skip>${escapeHtml(cls.name)}</div>` : '';
         const virtual = isVirtual(cls);
         return `<div class="ob-entity-info-header">
                 <span class="ob-entity-info-emoji">${escapeHtml(cls.emoji || '📦')}</span>
                 <div>
-                    <div class="ob-entity-info-title">${escapeHtml(label)}</div>
+                    <div class="ob-entity-info-title" data-i18n-skip>${escapeHtml(label)}</div>
                     ${subtitle}
                 </div>
             </div>

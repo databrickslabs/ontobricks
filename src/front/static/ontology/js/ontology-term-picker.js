@@ -253,18 +253,18 @@
     }
 
     function entryRow(entry, i, active) {
-        const curie = entry.curie ? `<span class="term-picker-meta">${esc(entry.curie)}</span>` : '';
+        const curie = entry.curie ? `<span class="term-picker-meta" data-i18n-skip>${esc(entry.curie)}</span>` : '';
         const ambiguous = entry.ambiguous
             ? '<span class="small text-warning-emphasis"><i class="bi bi-exclamation-triangle me-1"></i>Same name as another term: check the IRI</span>'
             : '';
         const endpoints = entry.kind === 'relationship' && (entry.domain || entry.range)
-            ? `<span class="small term-picker-meta">${esc(entry.domain || '?')} → ${esc(entry.range || '?')}</span>`
+            ? `<span class="small term-picker-meta" data-i18n-skip>${esc(entry.domain || '?')} → ${esc(entry.range || '?')}</span>`
             : '';
         return `
             <button type="button" class="list-group-item list-group-item-action term-picker-option${active ? ' active' : ''}"
                     role="option" id="__ID__-opt-${i}" data-term-option="${i}" aria-selected="${active}">
                 <span class="d-flex align-items-center gap-2 flex-wrap">
-                    <strong>${esc(entry.label)}</strong>
+                    <strong data-i18n-skip>${esc(entry.label)}</strong>
                     <span class="badge text-bg-secondary">${KIND_LABELS[entry.kind] || entry.kind}</span>
                     ${sourceBadge(entry)} ${curie} ${endpoints}
                 </span>

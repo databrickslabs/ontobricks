@@ -304,8 +304,8 @@
         });
         const rows = Array.from(groups.values()).map((g) => {
             const ctxLabel = g.source_version
-                ? escapeHtml(g.source_domain) + ' <span class="text-muted">v' + escapeHtml(g.source_version) + '</span>'
-                : escapeHtml(g.source_domain);
+                ? '<span data-i18n-skip>' + escapeHtml(g.source_domain) + '</span> <span class="text-muted">v' + escapeHtml(g.source_version) + '</span>'
+                : '<span data-i18n-skip>' + escapeHtml(g.source_domain) + '</span>';
             const badge = g.is_published
                 ? '<span class="badge border bg-success-subtle text-success-emphasis border-success">' +
                   '<i class="bi bi-check-circle-fill me-1"></i>Published</span>'

@@ -46,7 +46,7 @@
             {% if feature_enabled('patterns') %}
             <!-- Patterns — experimental, on by default; hide in Settings → Global -->
             <div id="patterns-section" class="sidebar-section">
-                <div id="patPatternsList" class="content-section">
+                <div data-i18n-skip id="patPatternsList" class="content-section">
                     {% include "partials/intelligence/_intel_patterns_saved.html" %}
                 </div>
                 <div id="patPatternsDetails" class="content-section d-none">
@@ -59,7 +59,7 @@
             {% endif %}
 
             <div id="scenarios-section" class="sidebar-section">
-                <div id="simScenariosList" class="content-section">
+                <div data-i18n-skip id="simScenariosList" class="content-section">
                     {% include "partials/intelligence/_sim_scenarios.html" %}
                 </div>
                 <div id="simScenariosEditor" class="content-section d-none">
