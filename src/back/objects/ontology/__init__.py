@@ -11,6 +11,7 @@ from back.objects.ontology.ClassModel import ClassModel
 from back.objects.ontology.DesignChecks import DesignChecks
 from back.objects.ontology.DesignAutofix import DesignAutofix
 from back.objects.ontology.Editor import Editor
+from back.objects.ontology.Enumeration import Enumeration
 from back.objects.ontology.Groups import Groups
 from back.objects.ontology.Import import Import
 from back.objects.ontology.EntityImport import EntityImport
@@ -40,6 +41,7 @@ __all__ = [
     "DesignChecks",
     "DesignAutofix",
     "Editor",
+    "Enumeration",
     "Groups",
     "Import",
     "EntityImport",

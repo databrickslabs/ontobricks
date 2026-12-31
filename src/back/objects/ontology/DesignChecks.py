@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from back.core.w3c.enum_values import ENUM_KEY, enum_literals
+
 _CLASS_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 _PROP_NAME_RE = re.compile(r"^[a-z][A-Za-z0-9]*$")
 _STRIP_CHARS = str.maketrans("", "", "_- ")
@@ -47,6 +49,7 @@ RULE_META: Dict[str, Dict[str, str]] = {
     "DC-W03": {"severity": SEVERITY_WARNING, "title": "Missing entity"},
     "DC-W04": {"severity": SEVERITY_WARNING, "title": "Missing range"},
     "DC-W05": {"severity": SEVERITY_WARNING, "title": "Duplicate name"},
+    "DC-W06": {"severity": SEVERITY_WARNING, "title": "Conflicting allowed values"},
     "DC-I01": {"severity": SEVERITY_INFO, "title": "Missing description"},
     "DC-I02": {"severity": SEVERITY_INFO, "title": "Entity naming"},
     "DC-I03": {"severity": SEVERITY_INFO, "title": "Attribute / relationship naming"},
@@ -84,6 +87,7 @@ class DesignChecks:
         DesignChecks._check_missing_descriptions(properties, KIND_PROPERTY, findings)
         DesignChecks._check_duplicate_names(classes, KIND_CLASS, findings)
         DesignChecks._check_duplicate_names(properties, KIND_PROPERTY, findings)
+        DesignChecks._check_conflicting_enums(classes, findings)
         DesignChecks._check_class_naming(classes, findings)
         DesignChecks._check_property_naming(properties, findings)
         DesignChecks._check_near_duplicates(classes, KIND_CLASS, findings)
@@ -364,6 +368,38 @@ class DesignChecks:
                     kind,
                     group[0],
                     f"Normalized name '{norm}' is shared by {_plural(kind, group)}: {names}.",
+                )
+            )
+
+    @staticmethod
+    def _check_conflicting_enums(
+        classes: List[Dict[str, Any]],
+        findings: List[Dict[str, Any]],
+    ) -> None:
+        """Same attribute IRI, different allowed values: OWL can hold only one list."""
+        buckets: Dict[str, List[Tuple[str, Dict[str, Any], frozenset]]] = {}
+        for cls in classes:
+            for attr in cls.get("dataProperties") or []:
+                if not isinstance(attr, dict) or attr.get("inherited"):
+                    continue
+                # Without a stored URI the attribute is minted from its name.
+                key = _text(attr.get("uri")) or _display_name(attr)
+                if key:
+                    buckets.setdefault(key, []).append(
+                        (_display_name(cls), attr, frozenset(enum_literals(attr.get(ENUM_KEY))))
+                    )
+        for owners in buckets.values():
+            if len({values for _, _, values in owners}) < 2:
+                continue
+            names = ", ".join(owner for owner, _, _ in owners)
+            first_owner, attr, _ = owners[0]
+            findings.append(
+                _finding(
+                    "DC-W06",
+                    KIND_ATTRIBUTE,
+                    {**attr, "domain": first_owner},
+                    f"Attribute '{_display_name(attr)}' has the same URI on {names} but "
+                    "different allowed values. OWL export keeps only the first list.",
                 )
             )
 

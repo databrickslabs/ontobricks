@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 from back.core.errors import NotFoundError, ValidationError
 from back.core.logging import get_logger
 from back.objects.ontology.ClassModel import ClassModel
+from back.objects.ontology.Enumeration import Enumeration
 from back.objects.ontology.Owl import Owl
 from back.objects.ontology.ReferenceClass import ReferenceClass
 
@@ -126,6 +127,7 @@ class Editor:
         old_classes = list(s.get_classes())
         old_props = list(s.get_properties())
         ontology_config = raw_body.get("config", raw_body)
+        Enumeration.validate_classes(ontology_config.get("classes", []))
         ontology_config = ClassModel.ensure_uris(ontology_config)
 
         def _on_replace(prop: Dict[str, Any], field: str, old: Any, new: Any) -> None:
@@ -151,6 +153,8 @@ class Editor:
                 "Pruned %d orphaned datatype property(ies) removed in the editor",
                 orphaned_props,
             )
+
+        ClassModel.mirror_enum_values(ontology_config)
 
         class_renames, property_renames = self._rewrite_and_remap_uris(
             old_classes, old_props, ontology_config
@@ -646,6 +650,7 @@ class Editor:
         s = self._domain
         classes = list(s.get_classes())
         new_class = ClassModel.build_class_from_data(data)
+        Enumeration.validate_classes([new_class])
         if any(c.get("uri") == new_class["uri"] for c in classes):
             raise ValidationError("Class with this URI already exists")
         if self._name_taken(classes, new_class["name"]):
@@ -674,7 +679,9 @@ class Editor:
                     if self._name_taken(classes[:i] + classes[i + 1:], new_name):
                         raise ValidationError("Class with this name already exists")
                 old_cls = dict(cls)
-                classes[i] = ClassModel.build_class_from_data(data, cls)
+                updated = ClassModel.build_class_from_data(data, cls)
+                Enumeration.validate_classes([updated])
+                classes[i] = updated
                 s.ontology["classes"] = classes
                 old_name = old_cls.get("name") or ""
                 updated_name = classes[i].get("name") or ""

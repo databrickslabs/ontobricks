@@ -1,12 +1,13 @@
 """OWL ontology parser."""
 
 import json
-from rdflib import Graph, RDF, RDFS, OWL, BNode
+from rdflib import Graph, RDF, RDFS, OWL, BNode, URIRef
 from rdflib.namespace import PROV, SKOS
 from typing import Any, Dict, List
 
 from back.core.logging import get_logger
 from back.core.errors import ValidationError
+from back.core.w3c.owl.OntologyEnumRdf import OntologyEnumRdf
 from back.core.w3c.owl.OntologyRdfExtras import OntologyRdfExtras
 from shared.config.constants import DEFAULT_BASE_URI, ONTOBRICKS_NS
 
@@ -418,6 +419,7 @@ class OntologyParser:
                 "localName": prop_local_name,
                 "label": prop_label or prop_local_name,
                 "uri": prop_uri,
+                **OntologyEnumRdf(self.graph).read(prop),
             }
 
             for domain in self.graph.objects(prop, RDFS.domain):
@@ -456,6 +458,7 @@ class OntologyParser:
                         "localName": prop_local_name,
                         "label": prop_label or prop_local_name,
                         "uri": prop_uri,
+                        **OntologyEnumRdf(self.graph).read(URIRef(prop_uri)),
                     },
                 )
 
@@ -473,8 +476,6 @@ class OntologyParser:
         existing.append(prop_entry)
 
     def _is_datatype_property_uri(self, prop_uri: str) -> bool:
-        from rdflib import URIRef
-
         prop_ref = URIRef(prop_uri)
         return (prop_ref, RDF.type, OWL.DatatypeProperty) in self.graph
 
@@ -506,7 +507,9 @@ class OntologyParser:
 
         For each class that declares a ``parent``, the parent's own and
         inherited ``dataProperties`` are appended (marked with
-        ``inherited: true`` and ``inheritedFrom``).  Properties already
+        ``inherited: true`` and ``inheritedFrom``). Copies leave out
+        ``enumValues``: the list is read from the declaring class, so editing
+        the parent cannot leave a stale one behind. Properties already
         declared directly on the child (same ``name``) are not duplicated.
         Multi-level inheritance is handled by processing parents before
         children.
@@ -594,12 +597,7 @@ class OntologyParser:
                     break
 
                 # Get range - extract local name
-                range_val = None
-                range_uri = ""
-                for rng in self.graph.objects(prop, RDFS.range):
-                    range_uri = str(rng)
-                    range_val = self._extract_local_name(range_uri)
-                    break
+                range_uri = OntologyEnumRdf(self.graph).range_uri(prop)
 
                 properties.append(
                     {
@@ -612,8 +610,9 @@ class OntologyParser:
                         "type": prop_type,
                         "domain": domain or "",
                         "domain_uri": domain_uri,
-                        "range": range_val or "",
+                        "range": self._extract_local_name(range_uri),
                         "range_uri": range_uri,
+                        **OntologyEnumRdf(self.graph).read(prop),
                     }
                 )
 
@@ -783,33 +782,19 @@ class OntologyParser:
                         }
                     )
 
-                # Check for allValuesFrom
-                for val_class in self.graph.objects(restriction, OWL.allValuesFrom):
-                    if not isinstance(val_class, BNode):
-                        val_class_uri = str(val_class)
+                # Check for allValuesFrom / someValuesFrom
+                for kind in ("allValuesFrom", "someValuesFrom"):
+                    for val_class in self.graph.objects(restriction, OWL[kind]):
+                        if isinstance(val_class, BNode):
+                            continue
                         constraints.append(
                             {
-                                "type": "allValuesFrom",
+                                "type": kind,
                                 "property": prop_name,
                                 "propertyUri": prop_uri,
                                 "className": cls_name,
                                 "classUri": cls_uri,
-                                "valueClass": self._extract_local_name(val_class_uri),
-                            }
-                        )
-
-                # Check for someValuesFrom
-                for val_class in self.graph.objects(restriction, OWL.someValuesFrom):
-                    if not isinstance(val_class, BNode):
-                        val_class_uri = str(val_class)
-                        constraints.append(
-                            {
-                                "type": "someValuesFrom",
-                                "property": prop_name,
-                                "propertyUri": prop_uri,
-                                "className": cls_name,
-                                "classUri": cls_uri,
-                                "valueClass": self._extract_local_name(val_class_uri),
+                                "valueClass": self._extract_local_name(str(val_class)),
                             }
                         )
 
@@ -932,197 +917,83 @@ class OntologyParser:
             ]
         return [] if str(subj) in group_uris else [subj]
 
+    def _named_objects(self, subj, predicate) -> List[str]:
+        """Local names of the non-anonymous objects of one predicate."""
+        return [
+            self._extract_local_name(str(obj))
+            for obj in self.graph.objects(subj, predicate)
+            if not isinstance(obj, BNode)
+        ]
+
+    def _pairwise_axioms(self, predicate, axiom_type: str) -> List[Dict]:
+        """Axioms stated directly between two named terms."""
+        axioms = []
+        for subj in dict.fromkeys(self.graph.subjects(predicate, None)):
+            if isinstance(subj, BNode):
+                continue
+            objects = self._named_objects(subj, predicate)
+            if objects:
+                axioms.append(
+                    {
+                        "type": axiom_type,
+                        "subject": self._extract_local_name(str(subj)),
+                        "subjectUri": str(subj),
+                        "objects": objects,
+                    }
+                )
+        return axioms
+
+    def _property_chains(self) -> List[Dict]:
+        axioms = []
+        for subj, chain_node in self.graph.subject_objects(OWL.propertyChainAxiom):
+            chain = self._parse_rdf_list(chain_node)
+            if isinstance(subj, BNode) or len(chain) < 2:
+                continue
+            axioms.append(
+                {
+                    "type": "propertyChain",
+                    "resultProperty": self._extract_local_name(str(subj)),
+                    "resultPropertyUri": str(subj),
+                    "chain": [self._extract_local_name(p) for p in chain],
+                }
+            )
+        return axioms
+
+    def _class_expressions(self, expression_type: str, group_uris: set) -> List[Dict]:
+        """Class expressions of one type, attached to the class that owns them."""
+        predicate = OWL[expression_type]
+        members_key = "individuals" if expression_type == "oneOf" else "objects"
+        axioms = []
+        for subj, node in self.graph.subject_objects(predicate):
+            if expression_type == "complementOf":
+                refs = [] if isinstance(node, BNode) else [str(node)]
+            else:
+                refs = self._parse_rdf_list(node)
+            if not refs:
+                continue
+            for owner in self._resolve_expression_subjects(subj, group_uris):
+                axioms.append(
+                    {
+                        "type": expression_type,
+                        "subject": self._extract_local_name(str(owner)),
+                        "subjectUri": str(owner),
+                        members_key: [self._extract_local_name(r) for r in refs],
+                    }
+                )
+        return axioms
+
     def _get_all_axiom_items(self) -> List[Dict]:
         """Internal: extract all axiom-like items (axioms + expressions) from the graph."""
-        axioms = []
+        axioms = [
+            *self._pairwise_axioms(OWL.equivalentClass, "equivalentClass"),
+            *self._pairwise_axioms(OWL.disjointWith, "disjointWith"),
+            *self._pairwise_axioms(OWL.inverseOf, "inverseOf"),
+            *self._pairwise_axioms(OWL.propertyDisjointWith, "disjointProperties"),
+            *self._property_chains(),
+        ]
         group_uris = self._get_group_class_uris()
-
-        # Extract equivalentClass axioms
-        for subj in self.graph.subjects(OWL.equivalentClass, None):
-            if isinstance(subj, BNode):
-                continue
-            subj_uri = str(subj)
-
-            objects = []
-            for obj in self.graph.objects(subj, OWL.equivalentClass):
-                if not isinstance(obj, BNode):
-                    objects.append(self._extract_local_name(str(obj)))
-
-            if objects:
-                axioms.append(
-                    {
-                        "type": "equivalentClass",
-                        "subject": self._extract_local_name(subj_uri),
-                        "subjectUri": subj_uri,
-                        "objects": objects,
-                    }
-                )
-
-        # Extract disjointWith axioms
-        for subj in self.graph.subjects(OWL.disjointWith, None):
-            if isinstance(subj, BNode):
-                continue
-            subj_uri = str(subj)
-
-            objects = []
-            for obj in self.graph.objects(subj, OWL.disjointWith):
-                if not isinstance(obj, BNode):
-                    objects.append(self._extract_local_name(str(obj)))
-
-            if objects:
-                axioms.append(
-                    {
-                        "type": "disjointWith",
-                        "subject": self._extract_local_name(subj_uri),
-                        "subjectUri": subj_uri,
-                        "objects": objects,
-                    }
-                )
-
-        # Extract inverseOf axioms
-        for subj in self.graph.subjects(OWL.inverseOf, None):
-            if isinstance(subj, BNode):
-                continue
-            subj_uri = str(subj)
-
-            objects = []
-            for obj in self.graph.objects(subj, OWL.inverseOf):
-                if not isinstance(obj, BNode):
-                    objects.append(self._extract_local_name(str(obj)))
-
-            if objects:
-                axioms.append(
-                    {
-                        "type": "inverseOf",
-                        "subject": self._extract_local_name(subj_uri),
-                        "subjectUri": subj_uri,
-                        "objects": objects,
-                    }
-                )
-
-        # Extract propertyDisjointWith axioms
-        for subj in self.graph.subjects(OWL.propertyDisjointWith, None):
-            if isinstance(subj, BNode):
-                continue
-            subj_uri = str(subj)
-
-            objects = []
-            for obj in self.graph.objects(subj, OWL.propertyDisjointWith):
-                if not isinstance(obj, BNode):
-                    objects.append(self._extract_local_name(str(obj)))
-
-            if objects:
-                axioms.append(
-                    {
-                        "type": "disjointProperties",
-                        "subject": self._extract_local_name(subj_uri),
-                        "subjectUri": subj_uri,
-                        "objects": objects,
-                    }
-                )
-
-        # Extract propertyChainAxiom
-        for subj in self.graph.subjects(OWL.propertyChainAxiom, None):
-            if isinstance(subj, BNode):
-                continue
-            subj_uri = str(subj)
-
-            for chain_node in self.graph.objects(subj, OWL.propertyChainAxiom):
-                # Parse RDF list
-                chain = self._parse_rdf_list(chain_node)
-                if len(chain) >= 2:
-                    axioms.append(
-                        {
-                            "type": "propertyChain",
-                            "resultProperty": self._extract_local_name(subj_uri),
-                            "resultPropertyUri": subj_uri,
-                            "chain": [self._extract_local_name(p) for p in chain],
-                        }
-                    )
-
-        # Extract unionOf
-        for subj in self.graph.subjects(OWL.unionOf, None):
-            owners = self._resolve_expression_subjects(subj, group_uris)
-            if not owners:
-                continue
-
-            for list_node in self.graph.objects(subj, OWL.unionOf):
-                members = self._parse_rdf_list(list_node)
-                if members:
-                    member_names = [self._extract_local_name(m) for m in members]
-                    for owner in owners:
-                        owner_uri = str(owner)
-                        axioms.append(
-                            {
-                                "type": "unionOf",
-                                "subject": self._extract_local_name(owner_uri),
-                                "subjectUri": owner_uri,
-                                "objects": list(member_names),
-                            }
-                        )
-
-        # Extract intersectionOf
-        for subj in self.graph.subjects(OWL.intersectionOf, None):
-            owners = self._resolve_expression_subjects(subj, group_uris)
-            if not owners:
-                continue
-
-            for list_node in self.graph.objects(subj, OWL.intersectionOf):
-                members = self._parse_rdf_list(list_node)
-                if members:
-                    member_names = [self._extract_local_name(m) for m in members]
-                    for owner in owners:
-                        owner_uri = str(owner)
-                        axioms.append(
-                            {
-                                "type": "intersectionOf",
-                                "subject": self._extract_local_name(owner_uri),
-                                "subjectUri": owner_uri,
-                                "objects": list(member_names),
-                            }
-                        )
-
-        # Extract complementOf
-        for subj in self.graph.subjects(OWL.complementOf, None):
-            owners = self._resolve_expression_subjects(subj, group_uris)
-            if not owners:
-                continue
-
-            for obj in self.graph.objects(subj, OWL.complementOf):
-                if not isinstance(obj, BNode):
-                    obj_name = self._extract_local_name(str(obj))
-                    for owner in owners:
-                        owner_uri = str(owner)
-                        axioms.append(
-                            {
-                                "type": "complementOf",
-                                "subject": self._extract_local_name(owner_uri),
-                                "subjectUri": owner_uri,
-                                "objects": [obj_name],
-                            }
-                        )
-
-        # Extract oneOf (class enumeration of individuals)
-        for subj in self.graph.subjects(OWL.oneOf, None):
-            owners = self._resolve_expression_subjects(subj, group_uris)
-            if not owners:
-                continue
-
-            for list_node in self.graph.objects(subj, OWL.oneOf):
-                individuals = self._parse_rdf_list(list_node)
-                if individuals:
-                    ind_names = [self._extract_local_name(i) for i in individuals]
-                    for owner in owners:
-                        owner_uri = str(owner)
-                        axioms.append(
-                            {
-                                "type": "oneOf",
-                                "subject": self._extract_local_name(owner_uri),
-                                "subjectUri": owner_uri,
-                                "individuals": list(ind_names),
-                            }
-                        )
-
+        for expression_type in ("unionOf", "intersectionOf", "complementOf", "oneOf"):
+            axioms.extend(self._class_expressions(expression_type, group_uris))
         return axioms
 
     def _parse_rdf_list_nodes(self, node) -> List:

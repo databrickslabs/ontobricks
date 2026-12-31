@@ -423,6 +423,8 @@ class EntityImport:
                     "uri": prop.get("uri", ""),
                     "inherited": True,
                     "inheritedFrom": virtual["name"],
+                    # The local virtual class holds no list to resolve from.
+                    **ClassModel.enum_fields(prop),
                 })
         return added
 

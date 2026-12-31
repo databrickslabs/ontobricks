@@ -43,6 +43,7 @@ RULE_PLANNER: Dict[str, str] = {
     "DC-W03": "ai",
     "DC-W04": "ai",
     "DC-W05": "ai",
+    "DC-W06": "none",
     "DC-I01": "ai",
     "DC-I02": "rule",
     "DC-I03": "rule",

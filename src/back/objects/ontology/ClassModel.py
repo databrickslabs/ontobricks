@@ -5,7 +5,10 @@ Fowler Extract Class. ``Ontology`` keeps one-line delegators.
 
 from __future__ import annotations
 
+import copy
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+
+from back.core.w3c.enum_values import ENUM_KEY
 
 class ClassModel:
     """URI hygiene, class/property builders, completeness checks."""
@@ -218,8 +221,31 @@ class ClassModel:
                     "localName": prop.get("localName", pname),
                     "label": prop.get("label", pname),
                     "uri": prop.get("uri", ""),
+                    **ClassModel.enum_fields(prop),
                 }
             )
+
+    @staticmethod
+    def enum_fields(attribute: Dict[str, Any]) -> Dict[str, Any]:
+        """The allowed values of *attribute*, ready to merge into a copy of it."""
+        values = attribute.get(ENUM_KEY)
+        return {ENUM_KEY: copy.deepcopy(values)} if values else {}
+
+    @staticmethod
+    def mirror_enum_values(config: Dict[str, Any]) -> None:
+        """Copy allowed values from each class attribute to its property mirror."""
+        owned = {
+            (cls.get("name"), attr.get("name")): attr
+            for cls in config.get("classes") or []
+            for attr in cls.get("dataProperties") or []
+            if isinstance(attr, dict) and not attr.get("inherited")
+        }
+        for prop in config.get("properties") or []:
+            attr = owned.get((prop.get("domain"), prop.get("name")))
+            if attr is None or prop.get("type") == "ObjectProperty":
+                continue
+            prop.pop(ENUM_KEY, None)
+            prop.update(ClassModel.enum_fields(attr))
 
     @staticmethod
     def finalize_class_attributes(config: Dict[str, Any]) -> None:
@@ -451,6 +477,7 @@ class ClassModel:
         """
         existing = existing or {}
         return {
+            **ClassModel.enum_fields(data if ENUM_KEY in data else existing),
             "uri": data.get("uri", existing.get("uri", "")),
             "name": data.get("name", existing.get("name", "")),
             "label": data.get("label", data.get("name", existing.get("label", ""))),

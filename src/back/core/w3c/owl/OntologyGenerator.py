@@ -8,6 +8,7 @@ from rdflib.namespace import RDF, RDFS, OWL, SKOS, XSD
 from typing import List, Dict
 
 from back.core.logging import get_logger
+from back.core.w3c.owl.OntologyEnumRdf import OntologyEnumRdf
 from back.core.w3c.owl.OntologyRdfExtras import OntologyRdfExtras
 from back.core.w3c.owl.iri import serialize_graph
 from shared.config.constants import ONTOBRICKS_NS
@@ -20,6 +21,25 @@ def _normalize_datasets(cls: Dict) -> List:
     from back.objects.ontology.ClassModel import ClassModel
 
     return ClassModel.normalize_datasets(cls)
+
+
+_XSD_TYPES = {
+    "string": XSD.string,
+    "text": XSD.string,
+    "integer": XSD.integer,
+    "int": XSD.integer,
+    "number": XSD.decimal,
+    "decimal": XSD.decimal,
+    "float": XSD.float,
+    "double": XSD.double,
+    "boolean": XSD.boolean,
+    "bool": XSD.boolean,
+    "date": XSD.date,
+    "datetime": XSD.dateTime,
+    "time": XSD.time,
+    "uri": XSD.anyURI,
+    "url": XSD.anyURI,
+}
 
 
 class OntologyGenerator:
@@ -109,6 +129,12 @@ class OntologyGenerator:
         # Add classes and their data properties (attributes)
         for cls in self.classes:
             self._add_class(cls)
+        # Inherited copies come last, so the owning class declares them first.
+        for cls in self.classes:
+            name = (cls.get("name") or "").strip()
+            if name:
+                uri = self._effective_uri(name, str(cls.get("uri") or ""))
+                self._add_class_attributes(cls, uri, inherited=True)
 
         # Add properties (object properties and explicit datatype properties)
         for prop in self.properties:
@@ -679,9 +705,14 @@ class OntologyGenerator:
             self.graph.add((class_uri, RDFS.subClassOf, parent_uri))
 
         # Add data properties (attributes) for this class
-        data_props = cls.get("dataProperties", [])
-        for data_prop in data_props:
-            self._add_data_property_for_class(data_prop, class_uri)
+        self._add_class_attributes(cls, class_uri, inherited=False)
+
+    def _add_class_attributes(self, cls: Dict, class_uri: URIRef, inherited: bool):
+        """Add the own, or the inherited, attributes of one class."""
+        for data_prop in cls.get("dataProperties") or []:
+            is_copy = isinstance(data_prop, dict) and bool(data_prop.get("inherited"))
+            if is_copy == inherited:
+                self._add_data_property_for_class(data_prop, class_uri)
 
     def _sanitize_name(self, name: str) -> str:
         """Sanitize a name to be URI-safe.
@@ -750,17 +781,13 @@ class OntologyGenerator:
         # Add domain (the class this property belongs to)
         self.graph.add((prop_uri, RDFS.domain, class_uri))
 
+        attribute = data_prop if isinstance(data_prop, dict) else {}
+        if OntologyEnumRdf(self.graph).write(prop_uri, attribute):
+            return
+
         # Add range (default to xsd:string)
-        raw_range = ""
-        if isinstance(data_prop, dict):
-            raw_range = (
-                data_prop.get("range") or data_prop.get("type") or "string"
-            )
-            if isinstance(raw_range, str) and raw_range.startswith("xsd:"):
-                raw_range = raw_range[4:]
-        else:
-            raw_range = "string"
-        range_uri = self._get_xsd_type(str(raw_range))
+        raw_range = str(attribute.get("range") or attribute.get("type") or "string")
+        range_uri = self._get_xsd_type(raw_range.removeprefix("xsd:"))
         self.graph.add((prop_uri, RDFS.range, range_uri))
 
     def _get_xsd_type(self, type_name: str) -> URIRef:
@@ -772,24 +799,15 @@ class OntologyGenerator:
         Returns:
             XSD URI for the type
         """
-        type_mapping = {
-            "string": XSD.string,
-            "text": XSD.string,
-            "integer": XSD.integer,
-            "int": XSD.integer,
-            "number": XSD.decimal,
-            "decimal": XSD.decimal,
-            "float": XSD.float,
-            "double": XSD.double,
-            "boolean": XSD.boolean,
-            "bool": XSD.boolean,
-            "date": XSD.date,
-            "datetime": XSD.dateTime,
-            "time": XSD.time,
-            "uri": XSD.anyURI,
-            "url": XSD.anyURI,
-        }
-        return type_mapping.get(type_name.lower(), XSD.string)
+        return _XSD_TYPES.get(type_name.lower(), XSD.string)
+
+    def _current_ref(self, name: str, stored_uri) -> str:
+        """The stored URI while it still matches *name*, else *name* itself."""
+        uri = str(stored_uri or "").strip()
+        is_current = uri.startswith(("http://", "https://")) and (
+            self._local_name(uri) == self._local_name(name)
+        )
+        return uri if is_current else name
 
     def _add_property(self, prop: Dict):
         """Add a property to the ontology.
@@ -820,6 +838,8 @@ class OntologyGenerator:
 
         prop_uri = self._effective_uri(prop_name, str(prop.get("uri") or ""))
 
+        # Classes are written first and own their attributes' allowed values.
+        declared_by_class = (prop_uri, RDF.type, OWL.DatatypeProperty) in self.graph
         if prop_type == "DatatypeProperty":
             self.graph.add((prop_uri, RDF.type, OWL.DatatypeProperty))
         else:
@@ -844,30 +864,21 @@ class OntologyGenerator:
 
         # Add domain
         domain = prop.get("domain", "")
-        stored_domain_uri = str(prop.get("domain_uri") or "").strip()
-        domain_ref = (
-            stored_domain_uri
-            if (
-                stored_domain_uri.startswith(("http://", "https://"))
-                and self._local_name(stored_domain_uri) == self._local_name(domain)
-            )
-            else domain
-        )
+        domain_ref = self._current_ref(domain, prop.get("domain_uri"))
         if domain_ref:
             domain_uri = self._resolve_uri(domain_ref)
             self.graph.add((prop_uri, RDFS.domain, domain_uri))
 
+        if prop_type == "DatatypeProperty":
+            enum_rdf = OntologyEnumRdf(self.graph)
+            if enum_rdf.has_range(prop_uri):
+                return
+            if not declared_by_class and enum_rdf.write(prop_uri, prop):
+                return
+
         # Add range
         range_val = prop.get("range", "")
-        stored_range_uri = str(prop.get("range_uri") or "").strip()
-        range_ref = (
-            stored_range_uri
-            if (
-                stored_range_uri.startswith(("http://", "https://"))
-                and self._local_name(stored_range_uri) == self._local_name(range_val)
-            )
-            else range_val
-        )
+        range_ref = self._current_ref(range_val, prop.get("range_uri"))
         if range_ref:
             if range_ref.startswith("xsd:"):
                 # Handle XSD datatypes

@@ -380,6 +380,7 @@ def _sync_attribute_owner(
             "localName": name,
             "label": prop.get("label") or name,
             "uri": prop.get("uri") or "",
+            **ClassModel.enum_fields(prop),
         }
     )
     cls["dataProperties"] = attrs
@@ -449,6 +450,7 @@ def _op_attach_attribute(op, classes, properties, groups) -> None:
             "localName": name,
             "label": prop.get("label") or name,
             "uri": prop.get("uri") or "",
+            **ClassModel.enum_fields(prop),
         }
     )
     cls["dataProperties"] = attrs
