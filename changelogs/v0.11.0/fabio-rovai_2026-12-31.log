@@ -1,0 +1,33 @@
+## Tests: golden cases for ontology module extraction (#378)
+
+Context: #378 needs an independent check that an extracted module keeps every
+entailment over the requested IRIs. The expected statements were not generated
+by a reasoner, so they depend on neither the extraction code nor `owlrl`. No
+application code changes.
+
+Changes:
+
+1. tests/fixtures/module_extraction/logistics.ttl
+   Small ontology written for these tests: subclass, domain, range,
+   subproperty, inverse and equivalence axioms, plus an unrelated billing part
+   that a module should leave out.
+2. tests/fixtures/module_extraction/cases.json
+   Eleven signatures with their expected statements. Two of them need instance
+   triples.
+3. tests/fixtures/module_preservation.py
+   Loads the cases. `lost_entailments(module_turtle, case)` returns the expected
+   statements that no longer follow from a module.
+4. tests/units/ontology/test_module_preservation_cases.py
+   Checks the cases against the full ontology, and checks that a one-hop slice
+   and a module without its inverse axiom are both reported.
+
+Modified files:
+- tests/fixtures/module_extraction/logistics.ttl
+- tests/fixtures/module_extraction/cases.json
+- tests/fixtures/module_preservation.py
+- tests/units/ontology/test_module_preservation_cases.py
+- changelogs/v0.11.0/fabio-rovai_2026-12-31.log
+
+Tests: uv run --frozen pytest -q -m "not scenario" -k "not
+readiness_route_returns_checks", run in parts: 14,728 passed, 323 skipped,
+0 failed. The excluded test waits for a live SQL warehouse.
