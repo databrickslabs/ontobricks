@@ -50,9 +50,20 @@ class TestNormalize:
         assert uris[0] != uris[1]
         assert uris[1].endswith("/S_2")
 
-    def test_base_without_separator_gets_a_slash(self):
-        out = CodeList.normalize({"label": "Y"}, base_uri="http://test.org/onto")
-        assert out["uri"] == "http://test.org/onto/CodeList/Y"
+    def test_base_without_separator_gets_a_hash_like_the_classes(self):
+        # Same namespace as the ontology's classes (issue #364 bug report):
+        # https://e2e.test/Cust360Auto#Contract and ...#CodeList/Contract_Status
+        out = CodeList.normalize({"label": "Contract Status"}, base_uri="https://e2e.test/Cust360Auto")
+        assert out["uri"] == "https://e2e.test/Cust360Auto#CodeList/Contract_Status"
+        assert out["concepts"] == []
+
+    def test_concepts_of_a_minted_list_share_the_hash_namespace(self):
+        raw = {
+            "label": "Contract Status",
+            "concepts": [{"label": "Active", "notation": "A"}],
+        }
+        out = CodeList.normalize(raw, base_uri="https://e2e.test/Cust360Auto")
+        assert out["concepts"][0]["uri"] == "https://e2e.test/Cust360Auto#CodeList/Contract_Status/A"
 
     def test_strips_text_and_drops_empty_and_duplicate_alt_labels(self):
         raw = {

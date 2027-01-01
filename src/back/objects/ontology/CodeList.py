@@ -39,10 +39,16 @@ def _is_http_uri(value: str) -> bool:
 
 
 def _namespace(base_uri: str) -> str:
+    """Namespace of the context's terms, with the same separator as the classes.
+
+    A base without a trailing ``#`` or ``/`` gets ``#``, as ``ClassModel`` and
+    ``Enumeration`` do: ``https://x/Onto`` gives ``https://x/Onto#Class`` and
+    ``https://x/Onto#CodeList/Status``, never ``https://x/Onto/CodeList/Status``.
+    """
     base = _text(base_uri)
     if not base:
         return ""
-    return base if base.endswith(("#", "/")) else base + "/"
+    return base if base.endswith(("#", "/")) else base + "#"
 
 
 class CodeList:

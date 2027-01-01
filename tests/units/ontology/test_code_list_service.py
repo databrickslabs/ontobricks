@@ -72,6 +72,13 @@ class TestSave:
         reloaded = DomainSession(mock_session_mgr)
         assert [e["label"] for e in reloaded.code_lists] == ["Order status", "Colours"]
 
+    def test_a_base_without_separator_mints_the_same_namespace_as_the_classes(self, domain, mock_session_mgr):
+        # Reported on #364: base https://e2e.test/Cust360Auto gave ".../Cust360Auto/CodeList/..."
+        domain.ontology.update({"base_uri": "https://e2e.test/Cust360Auto"})
+        entry = _service(domain).save({"label": "Contract Status", "concepts": [{"label": "Active", "notation": "A"}]})
+        assert entry["uri"] == "https://e2e.test/Cust360Auto#CodeList/Contract_Status"
+        assert entry["concepts"][0]["uri"] == "https://e2e.test/Cust360Auto#CodeList/Contract_Status/A"
+
     def test_creating_a_list_that_already_exists_is_refused(self, domain):
         with pytest.raises(ConflictError):
             _service(domain).save({"label": "Order status"})

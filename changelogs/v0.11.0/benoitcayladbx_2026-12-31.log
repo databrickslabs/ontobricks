@@ -425,3 +425,23 @@ Last commit of #364. The Studio gets a **Code lists** section under Ontology →
 - Front contracts touched by the new template (`test_sidebar_content_stretch_contract.py`, `test_worklist_style_contract.py`): first run failed on the missing `codelists` inventory entry and on a table without `ob-runs-table`; both fixed, re-run green.
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15138 passed, 345 skipped, 10 deselected`.
 - Not run: browser (Playwright / devloop) check of the section and the picker; e2e scenarios (opt-in).
+
+# 2026-12-31 — Code Lists: Minted URIs Follow the Ontology Namespace (#364, fix)
+
+## Context
+Reported on #364: with base URI `https://e2e.test/Cust360Auto`, a list created in the Studio got `https://e2e.test/Cust360Auto/CodeList/Contract_Status`, while the classes of the same ontology use `https://e2e.test/Cust360Auto#...`. `CodeList._namespace` appended `/` to a base without a trailing separator, whereas `ClassModel` and `Enumeration` append `#`. The bug only hit bases without a separator; the existing tests used `#` bases and did not catch it.
+
+## Changes
+1. `src/back/objects/ontology/CodeList.py` — `_namespace` appends `#` (same rule as `ClassModel` and `Enumeration._base`). Minted list URIs become `<base>#CodeList/<slug>` and concept URIs `<base>#CodeList/<slug>/<key>`.
+2. `tests/units/ontology/test_code_list_model.py` — The old test pinned the `/` separator; it now checks the `#` namespace with the reported IRI, and that concepts share it.
+3. `tests/units/ontology/test_code_list_service.py` — Regression test: saving a list with base `https://e2e.test/Cust360Auto` mints the list and concept URIs under `#`.
+
+## Modified Files
+- `src/back/objects/ontology/CodeList.py`
+- `tests/units/ontology/test_code_list_model.py`
+- `tests/units/ontology/test_code_list_service.py`
+
+## Test Result
+- Code list unit and API tests (`uv run --frozen pytest -q tests/units/ontology/test_code_list_model.py tests/units/ontology/test_code_list_service.py tests/units/ontology/test_code_list_persistence.py tests/units/ontology/test_code_list_attributes.py tests/units/ontology/test_skos_code_lists.py tests/units/api/test_code_lists_endpoint.py`): `101 passed`.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15140 passed, 345 skipped, 10 deselected`.
+- Migration: none. Lists created before this fix with a `/CodeList/` URI keep it; delete and recreate them, since 0.11.0 is not released.
