@@ -241,6 +241,8 @@ A text attribute can be limited to a list of values, for example `open`, `shippe
 2. Click the list button next to the attribute. It shows the number of values once there are some
 3. Enter each **value**, and optionally a **label**, a **notation** and a **definition**
 
+The source of the values is either **Own values** (the list above) or **Code list** (a shared list, see below). One attribute uses one of the two.
+
 How the list is used:
 
 - Values are compared exactly, so `Open` and `open` are different. An empty value is not a violation; add a completeness rule if the attribute is required.
@@ -248,6 +250,23 @@ How the list is used:
 - **Data Quality** checks it with a rule that follows the attribute, so there is no rule to create.
 - **Mapping Diagnostics** lists the source values that are not in the list.
 - The OWL export writes it as an `owl:oneOf` datatype, and import reads it back. Only text values are supported: a list of numbers or dates in an imported file is ignored, and the attribute is imported without it.
+
+#### Code Lists (Shared Value Lists)
+
+A code list is a named set of values that several attributes can share, for example an *Order status* list used by `Order.status` and `Invoice.status`. Changing the list updates every attribute that uses it.
+
+Open **Ontology → Model → Code lists** to manage them:
+
+1. Click **New list**, enter a **name**, then add concepts. Each concept has a **label**, a **notation** and an optional **definition**. A concept needs a label or a notation.
+2. On an attribute, open the list button, choose **Code list**, then pick the list and whether the attribute reads the **Notation** or the **Label** of each concept. A preview shows the values it accepts.
+3. **Edit** changes a list. **Delete** is refused while an attribute still uses the list; the row shows which attributes use it.
+
+Import and export use SKOS (`skos:ConceptScheme` and `skos:Concept`). **Import SKOS** merges a file into the context: lists with the same URI are updated, others are added, nothing is deleted. **Export** downloads every list in Turtle, RDF/XML or JSON-LD. Lists are local to the context; a list is not shared with another context.
+
+Notes:
+
+- The hierarchy of a SKOS file (`skos:broader`) is kept in the data but not shown in the editor.
+- Code lists hold text values only, like the own values above.
 
 #### Creating Relationships
 

@@ -1,0 +1,74 @@
+<!-- Code list editor and SKOS import modals (#364). Kept at page level so Bootstrap can stack them. -->
+
+<div class="modal fade" id="codeListModal" tabindex="-1" aria-labelledby="codeListModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="codeListModalTitle">Code list</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="codeListError" class="alert alert-danger small py-2" role="alert" hidden></div>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="codeListLabel">Name <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="codeListLabel" placeholder="e.g. Order status">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="codeListDescription">Description</label>
+                        <input type="text" class="form-control" id="codeListDescription">
+                    </div>
+                </div>
+                <label class="form-label">Concepts</label>
+                <div class="table-responsive">
+                    <table class="table align-middle ob-runs-table">
+                        <thead>
+                            <tr>
+                                <th>Label</th>
+                                <th>Notation</th>
+                                <th>Definition</th>
+                                <th><span class="visually-hidden">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="codeListConcepts"></tbody>
+                    </table>
+                </div>
+                <button type="button" class="btn btn-link btn-sm p-0" id="codeListAddConcept">
+                    <i class="bi bi-plus"></i> Add a concept
+                </button>
+                <div class="form-text">
+                    Each concept needs a label or a notation. Attributes that read notations store the notation.
+                    Hierarchy (broader concepts) is kept when the list comes from a SKOS file, but is not shown here.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="codeListSave">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="codeListImportModal" tabindex="-1" aria-labelledby="codeListImportTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="codeListImportTitle">Import SKOS code lists</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted">
+                    Each <code>skos:ConceptScheme</code> becomes a code list; its <code>skos:Concept</code> entries become the values.
+                    Lists with the same URI are updated, others are added. Nothing is deleted.
+                </p>
+                <input type="file" class="form-control" id="codeListFile"
+                       accept=".ttl,.rdf,.xml,.jsonld,.json,.nt,.n3" aria-label="SKOS file">
+                <div id="codeListImportReport" class="alert small mt-3 mb-0" role="status" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary" id="codeListImportRun">Import</button>
+            </div>
+        </div>
+    </div>
+</div>

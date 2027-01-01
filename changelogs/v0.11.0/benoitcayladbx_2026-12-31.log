@@ -381,3 +381,47 @@ Third commit of #364. Adds the service that owns the context's code lists and ex
 - Service and API (`uv run --frozen pytest -q tests/units/ontology/test_code_list_service.py tests/units/api/test_code_lists_endpoint.py`): `27 passed`.
 - Architecture (`tests/units/architecture`): all pass after exporting `CodeListService` from the package.
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15102 passed, 344 skipped`.
+
+# 2026-12-31 — Code Lists: Studio Section and Attribute Picker (#364, commit 4/4)
+
+## Context
+Last commit of #364. The Studio gets a **Code lists** section under Ontology → Model, where a context's lists are created, edited, deleted, imported from SKOS and exported. The attribute panel can now take its allowed values from a shared list, with a choice of notation or label, and a preview of the accepted values. Write controls follow the same gate as the rest of the Studio; the server checks again. Browser check not run: coverage is node contract tests with a stubbed DOM.
+
+## Changes
+1. `src/front/static/ontology/js/ontology-code-lists.js` (new) — `window.CodeLists` (cache, `ensureLoaded` shared between concurrent callers, `values(list, field)` mirroring the server, `invalidate`) and `window.CodeListsModule` (table, New/Edit/Delete with 409 messages shown, SKOS import with a per-file report, export in Turtle, RDF/XML or JSON-LD).
+2. `src/front/templates/partials/ontology/_ontology_code_lists.html` (new) — Section with export format, Import SKOS, New list, filter bar and Work-List table.
+3. `src/front/templates/partials/ontology/_ontology_code_list_modals.html` (new) — Editor modal (name, description, concepts) and SKOS import modal, included at page level.
+4. `src/front/templates/ontology.html` — `codelists-section` sidebar section, modal include, script include.
+5. `src/front/config/menu_config.json` — `codelists` item "Code lists" (`bi-tags`) under the Model group.
+6. `src/front/static/ontology/js/ontology-init.js` — `_initSectionByName` branch for `codelists`.
+7. `src/front/static/ontology/js/ontology-enum-values.js` — `refs(attr)` and `codeListValues(attr)`; `carried` keeps the reference and drops inline values when a list is set; `toStored` never stores inline values next to a list; picker markup (`Own values` / `Code list` switch, list select, Notation/Label select, preview; read-only view for inherited attributes); `toggleHtml` counts the list's values.
+8. `src/front/static/ontology/js/ontology-shared-panels.js` — `setSharedAttributeSource`, `setSharedAttributeCodeList`, `setSharedAttributeCodeListField` (exclusive source; view-only users refused); `toggleSharedAttributeValues` does not create inline values for a list attribute; `renderSharedEntityAttributes` loads the lists once when a list attribute is shown; inherited copies keep the reference (`EnumValues.refs`), which a mutation test showed was otherwise lost.
+9. `tests/units/front/test_code_lists_ui.py` (new) — 30 node contract tests: lookup and cache, reference handling (`refs`, `carried`, `toStored`), picker (source switch, field change, inherited copy, read-only gate, missing list), section (usage, disabled delete, read-only gate, name check, payload without URI for new lists, URI and concept fields kept on edit, server messages, import format by extension).
+10. `tests/units/front/test_sidebar_content_stretch_contract.py` — `codelists` added to the ontology sidebar inventory.
+11. `tests/e2e/ontology/test_sidebar_flows.py` — `codelists` added to the sidebar click test (opt-in e2e, not run).
+12. `docs/user-guide.md` — "Code Lists (Shared Value Lists)" subsection and the source choice in "Allowed Values".
+13. `docs/getting-started.md` — Code lists row in the sidebar table.
+14. `src/front/templates/partials/layout/help_modal.html` — sentence on sharing a list between attributes.
+15. `.cursor/13-entity-panel-matrix.mdc` — Attrs tab source rule and a Code lists section table.
+
+## Modified Files
+- `src/front/static/ontology/js/ontology-code-lists.js` (new)
+- `src/front/static/ontology/js/ontology-enum-values.js`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `src/front/static/ontology/js/ontology-init.js`
+- `src/front/templates/ontology.html`
+- `src/front/templates/partials/ontology/_ontology_code_lists.html` (new)
+- `src/front/templates/partials/ontology/_ontology_code_list_modals.html` (new)
+- `src/front/templates/partials/layout/help_modal.html`
+- `src/front/config/menu_config.json`
+- `tests/units/front/test_code_lists_ui.py` (new)
+- `tests/units/front/test_sidebar_content_stretch_contract.py`
+- `tests/e2e/ontology/test_sidebar_flows.py`
+- `docs/user-guide.md`, `docs/getting-started.md`
+- `.cursor/13-entity-panel-matrix.mdc`
+
+## Test Result
+- Front contracts (`uv run --frozen pytest -q tests/units/front/test_code_lists_ui.py tests/units/front/test_enumeration_ui.py`): `49 passed`. A mutation that drops `EnumValues.refs(p)` from the inherited copy makes `test_an_inherited_code_list_attribute_keeps_its_reference` fail; restored afterwards.
+- Front contracts touched by the new template (`test_sidebar_content_stretch_contract.py`, `test_worklist_style_contract.py`): first run failed on the missing `codelists` inventory entry and on a table without `ob-runs-table`; both fixed, re-run green.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15138 passed, 345 skipped, 10 deselected`.
+- Not run: browser (Playwright / devloop) check of the section and the picker; e2e scenarios (opt-in).

@@ -1,0 +1,61 @@
+<!-- Code lists Section (#364) -->
+<!-- JS: /static/ontology/js/ontology-code-lists.js -->
+<div class="content-section">
+<div class="section-header d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h4 class="mb-1"><i class="bi bi-tags me-2"></i>Code lists</h4>
+        <p class="text-muted mb-0 small">Reusable lists of allowed values. One list can back several attributes, and a change to the list applies to all of them.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <select class="form-select form-select-sm w-auto" id="codeListExportFormat" aria-label="Export format">
+            <option value="turtle">Turtle</option>
+            <option value="xml">RDF/XML</option>
+            <option value="json-ld">JSON-LD</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="CodeListsModule.exportLists()">
+            <i class="bi bi-download me-1"></i> Export
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary ontology-edit-btn" id="codeListImportBtn" onclick="CodeListsModule.openImport()">
+            <i class="bi bi-upload me-1"></i> Import SKOS
+        </button>
+        <button type="button" class="btn btn-sm btn-primary ontology-edit-btn" id="codeListNewBtn" onclick="CodeListsModule.openNew()">
+            <i class="bi bi-plus-lg me-1"></i> New list
+        </button>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <div id="codeListTableWrap">
+            <div class="ob-filter-bar" role="search" aria-label="Filter code lists">
+                <div class="ob-filter-search">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search" class="form-control form-control-sm" id="codeListSearch"
+                           placeholder="Filter code lists" aria-label="Filter code lists by name"
+                           data-ob-filter="#codeListTableWrap" data-ob-count="#codeListCount"
+                           data-ob-noun="code list">
+                </div>
+                <span class="ob-runs-count ms-auto" id="codeListCount" aria-live="polite"></span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle ob-runs-table" data-ob-sortable>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Concepts</th>
+                            <th>Used by</th>
+                            <th class="text-end" data-no-sort>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="codeListRows"></tbody>
+                </table>
+            </div>
+        </div>
+        <div id="codeListEmpty" class="text-center py-4 text-muted" hidden>
+            <i class="bi bi-tags fs-4"></i>
+            <p class="mt-2 mb-0 small">No code list yet</p>
+            <small>Create one, or import a SKOS concept scheme. Attributes can then read their allowed values from it.</small>
+        </div>
+    </div>
+</div>
+</div>

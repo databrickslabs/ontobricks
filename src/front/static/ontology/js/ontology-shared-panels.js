@@ -960,7 +960,7 @@ function getSharedInheritedProperties(parentName, visited = new Set()) {
     const parentProps = ownAttrs
         .map(p => EnumValues.toPanel(p))
         .filter(p => !(p.inherited && inheritedByParent.has(p.name)))
-        .map(p => ({ name: p.name, inheritedFrom: parentName, enumValues: p.enumValues }));
+        .map(p => ({ name: p.name, inheritedFrom: parentName, enumValues: p.enumValues, ...EnumValues.refs(p) }));
     const redefined = new Set(parentProps.map(p => p.name));
     
     return [...grandparentProps.filter(p => !redefined.has(p.name)), ...parentProps];
@@ -1481,6 +1481,10 @@ function renderSharedEntityAttributes(viewOnly = false) {
     if (!container) return;
     const inherited = sharedPanelInheritedAttributes;
     const own = sharedPanelOwnAttributes;
+    // Code-list attributes show the list's values: fetch the lists once, then redraw.
+    if (typeof CodeLists !== 'undefined' && !CodeLists.loaded && [...inherited, ...own].some(a => a.codeListUri)) {
+        CodeLists.ensureLoaded().then(() => renderSharedEntityAttributes(viewOnly), () => {});
+    }
     _updatePanelSection('sharedEntityAttributes', { count: inherited.length + own.length });
     if (!inherited.length && !own.length) {
         container.innerHTML = panelEmptyState('No mapped attributes yet.', 'Add an attribute', 'addSharedEntityAttribute()', viewOnly);
@@ -1564,10 +1568,49 @@ function toggleSharedAttributeValues(kind, idx) {
     const attr = (kind === 'own' ? sharedPanelOwnAttributes : sharedPanelInheritedAttributes)[idx];
     if (!attr) return;
     attr.enumOpen = !attr.enumOpen;
-    if (attr.enumOpen && kind === 'own' && !sharedPanelViewOnly && !(attr.enumValues || []).length) {
+    if (attr.enumOpen && kind === 'own' && !sharedPanelViewOnly && !attr.codeListUri && !(attr.enumValues || []).length) {
         attr.enumValues = [{ value: '' }];
     }
     renderSharedEntityAttributes(sharedPanelViewOnly);
+}
+
+/**
+ * Switch an own attribute between its own allowed values and a code list (#364).
+ * The two are exclusive: choosing a list drops the inline values, and the reverse.
+ */
+async function setSharedAttributeSource(idx, source) {
+    const attr = sharedPanelOwnAttributes[idx];
+    if (!attr || !_canEditOntologyPanel()) return;
+    if (source === 'codelist') {
+        await CodeLists.ensureLoaded().catch(() => {});
+        const first = CodeLists.cached()[0];
+        if (!first) {
+            showNotification('No code list yet: create one in Model > Code lists first', 'warning');
+            return;
+        }
+        delete attr.enumValues;
+        attr.codeListUri = first.uri;
+        attr.codeListValueField = attr.codeListValueField === 'label' ? 'label' : 'notation';
+    } else {
+        delete attr.codeListUri;
+        delete attr.codeListValueField;
+        attr.enumValues = [{ value: '' }];
+    }
+    _commitSharedAttributeValues(true);
+}
+
+function setSharedAttributeCodeList(idx, uri) {
+    const attr = sharedPanelOwnAttributes[idx];
+    if (!attr?.codeListUri || !_canEditOntologyPanel() || !CodeLists.find(uri)) return;
+    attr.codeListUri = uri;
+    _commitSharedAttributeValues(true);
+}
+
+function setSharedAttributeCodeListField(idx, field) {
+    const attr = sharedPanelOwnAttributes[idx];
+    if (!attr?.codeListUri || !_canEditOntologyPanel()) return;
+    attr.codeListValueField = field === 'label' ? 'label' : 'notation';
+    _commitSharedAttributeValues(true);
 }
 
 /** Mirror a change to the allowed values, like any other attribute edit. */

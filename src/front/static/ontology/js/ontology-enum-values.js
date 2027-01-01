@@ -61,8 +61,24 @@ window.EnumValues = {
         stored.name = attr.name.trim();
         stored.localName = stored.name;
         const values = this.clean(enumValues);
-        if (values.length) stored.enumValues = values;
+        // A code list replaces the inline values: the server refuses both at once.
+        if (values.length && !stored.codeListUri) stored.enumValues = values;
         return stored;
+    },
+
+    /** Code-list reference of an attribute, or {} when it uses its own values (#364). */
+    refs(attr) {
+        if (!attr || !attr.codeListUri) return {};
+        return {
+            codeListUri: attr.codeListUri,
+            codeListValueField: attr.codeListValueField === 'label' ? 'label' : 'notation',
+        };
+    },
+
+    /** Values of a code-list attribute, read through its chosen field. */
+    codeListValues(attr) {
+        if (!attr || !attr.codeListUri || typeof CodeLists === 'undefined') return [];
+        return CodeLists.values(CodeLists.find(attr.codeListUri), attr.codeListValueField);
     },
 
     /** Rename in the buffer. The URI and label belonged to the old name. */
@@ -75,9 +91,9 @@ window.EnumValues = {
 
     /** Fields an imported attribute must keep besides its name and range. */
     carried(attr) {
-        const kept = {};
+        const kept = { ...this.refs(attr) };
         const values = this.clean(attr.enumValues);
-        if (values.length) kept.enumValues = values;
+        if (!kept.codeListUri && values.length) kept.enumValues = values;
         if (attr.inherited) {
             kept.inherited = true;
             if (attr.inheritedFrom) kept.inheritedFrom = attr.inheritedFrom;
@@ -85,10 +101,15 @@ window.EnumValues = {
         return kept;
     },
 
+    /** Number of allowed values an attribute row shows: its list's, or its own. */
+    _count(attr) {
+        return attr.codeListUri ? this.codeListValues(attr).length : this.clean(attr.enumValues).length;
+    },
+
     /** Button that opens the values of one attribute row. */
     toggleHtml(attr, kind, idx, readOnly) {
-        const count = this.clean(attr.enumValues).length;
-        if (!count && (readOnly || !this.supported(attr))) return '';
+        const count = this._count(attr);
+        if (!count && !attr.codeListUri && (readOnly || !this.supported(attr))) return '';
         const title = count ? `Allowed values (${count})` : 'Restrict to a list of allowed values';
         return `<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 panel-enum-toggle" onclick="toggleSharedAttributeValues('${kind}', ${idx})" title="${title}" aria-label="${title}" aria-expanded="${!!attr.enumOpen}" data-panel-passive><i class="bi bi-list-check"></i>${count ? ` ${count}` : ''}</button>`;
     },
@@ -96,12 +117,57 @@ window.EnumValues = {
     /** Values block shown under an open attribute row. */
     bodyHtml(attr, idx, readOnly) {
         if (!attr.enumOpen) return '';
+        if (attr.codeListUri) {
+            return `<div class="panel-enum">${this._sourceHtml(attr, idx, readOnly)}${this._codeListHtml(attr, idx, readOnly)}</div>`;
+        }
         const rows = attr.enumValues || [];
         return `<div class="panel-enum">${readOnly
             ? rows.map(row => this._readOnlyRow(row)).join('')
-            : `<div class="panel-enum-hint">Only these values are valid. Upper and lower case matter.</div>
+            : `${this._sourceHtml(attr, idx, readOnly)}<div class="panel-enum-hint">Only these values are valid. Upper and lower case matter.</div>
                ${rows.map((row, valueIdx) => this._editRow(row, idx, valueIdx)).join('')}
                <button type="button" class="btn btn-link btn-sm p-0" onclick="addSharedAttributeValue(${idx})"><i class="bi bi-plus"></i> Add a value</button>`}</div>`;
+    },
+
+    /** Switch between the attribute's own values and a shared code list (editable, text attributes). */
+    _sourceHtml(attr, idx, readOnly) {
+        if (readOnly || !(this.supported(attr) || attr.codeListUri)) return '';
+        const isCode = !!attr.codeListUri;
+        return `<div class="btn-group btn-group-sm panel-enum-source mb-2" role="group" aria-label="Source of allowed values">
+            <button type="button" class="btn btn-outline-secondary${isCode ? '' : ' active'}" aria-pressed="${!isCode}" onclick="setSharedAttributeSource(${idx}, 'inline')">Own values</button>
+            <button type="button" class="btn btn-outline-secondary${isCode ? ' active' : ''}" aria-pressed="${isCode}" onclick="setSharedAttributeSource(${idx}, 'codelist')">Code list</button>
+        </div>`;
+    },
+
+    /** List picker, notation/label picker and preview of a code-list attribute. */
+    _codeListHtml(attr, idx, readOnly) {
+        const list = CodeLists.find(attr.codeListUri);
+        const field = attr.codeListValueField === 'label' ? 'label' : 'notation';
+        const values = this.codeListValues(attr);
+        if (readOnly) {
+            const name = list ? list.label : attr.codeListUri;
+            return `<div class="panel-enum-view">Code list <strong>${escapeHtml(name)}</strong>, read as ${field}</div>${this._previewHtml(values, list)}`;
+        }
+        const options = CodeLists.cached().map(entry =>
+            `<option value="${escapeHtml(entry.uri)}" ${entry.uri === attr.codeListUri ? 'selected' : ''}>${escapeHtml(entry.label || entry.uri)}</option>`);
+        if (!list) {
+            options.unshift(`<option value="${escapeHtml(attr.codeListUri)}" selected>Missing list: ${escapeHtml(attr.codeListUri)}</option>`);
+        }
+        return `<div class="panel-enum-codelist">
+            <select class="form-select form-select-sm mb-1" aria-label="Code list" onchange="setSharedAttributeCodeList(${idx}, this.value)">${options.join('')}</select>
+            <select class="form-select form-select-sm mb-2" aria-label="Value read from" onchange="setSharedAttributeCodeListField(${idx}, this.value)">
+                <option value="notation" ${field === 'notation' ? 'selected' : ''}>Notation</option>
+                <option value="label" ${field === 'label' ? 'selected' : ''}>Label</option>
+            </select>
+            ${this._previewHtml(values, list)}
+        </div>`;
+    },
+
+    /** The values a code-list attribute accepts, as read-only chips. */
+    _previewHtml(values, list) {
+        if (!list) return '<div class="panel-enum-hint">This list is not defined in this context.</div>';
+        if (!values.length) return '<div class="panel-enum-hint">This list has no values for the chosen field.</div>';
+        return `<div class="panel-enum-hint">${values.length} allowed value(s):</div>
+            <div class="panel-enum-view">${values.map(value => `<code>${escapeHtml(value)}</code>`).join(' ')}</div>`;
     },
 
     _readOnlyRow(row) {

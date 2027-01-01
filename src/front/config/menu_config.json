@@ -293,6 +293,16 @@
                             "description": "Create and edit entity types, attributes, and how entities connect to each other.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
+                        },
+                        {
+                            "id": "codelists",
+                            "label": "Code lists",
+                            "icon": "bi-tags",
+                            "default": false,
+                            "requires": null,
+                            "description": "Reusable lists of allowed values that several attributes can share.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
                         }
                     ]
                 },

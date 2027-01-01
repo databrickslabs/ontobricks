@@ -451,6 +451,7 @@ other graph backends retain their native or iterative traversal.
 | **Data Quality** | SHACL shape-based data quality rules |
 | **Business Rules** | Define IF-THEN inference rules (graphical D3 editor) |
 | **Expr. & Axioms** | OWL class expressions and axioms |
+| **Code lists** | Reusable lists of allowed values that several attributes can share (Model group) |
 
 > **Tip**: The **Generate** wizard provides domain-specific quick templates (CRM, E-Commerce, IoT, Healthcare, Energy). These are defined in `src/shared/config/constants.py` and can be customised or extended.
 

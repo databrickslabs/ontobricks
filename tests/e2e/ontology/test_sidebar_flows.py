@@ -28,6 +28,7 @@ class TestOntologySidebar:
             "dataquality",
             "if-then",
             "axioms",
+            "codelists",
         ],
     )
     def test_sidebar_switches_section(self, page, live_server, section):
