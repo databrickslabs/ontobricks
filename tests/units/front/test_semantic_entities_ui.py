@@ -60,14 +60,15 @@ def test_nodes_stay_on_the_canvas_and_never_overlap(count):
         f"""
         const list = Array.from({{ length: {count} }}, (_, i) => entity('e' + i, i % 5 ? [contexts[i % 3].name] : ['a', 'b']));
         const map = EntityConstellation.layout(contexts, list);
+        // Footprints: the circle plus its name, so the names never collide either.
         let nodeOverlaps = 0;
         map.nodes.forEach((a, i) => map.nodes.slice(i + 1).forEach(b => {{
-            if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r) nodeOverlaps++;
+            if (Math.abs(a.x - b.x) < a.hw + b.hw && Math.abs(a.y - b.y) < a.h + b.h) nodeOverlaps++;
         }}));
         let hubOverlaps = 0;
         const halfW = map.hubWidth / 2;
         map.nodes.forEach(n => map.hubs.forEach(h => {{
-            if (Math.abs(n.x - h.x) < halfW + n.r && Math.abs(n.y - h.y) < 20 + n.r) hubOverlaps++;
+            if (Math.abs(n.x - h.x) < halfW + n.hw && Math.abs(n.y - h.y) < 20 + n.h) hubOverlaps++;
         }}));
         emit({{
             nodeOverlaps,
@@ -77,6 +78,24 @@ def test_nodes_stay_on_the_canvas_and_never_overlap(count):
         """
     )
     assert result == {"nodeOverlaps": 0, "hubOverlaps": 0, "inside": True}
+
+
+def test_long_names_do_not_collide_under_their_circles():
+    result = _run(
+        """
+        const names = ['tfeIntegration1.Parameter', 'tfeIntegration1.Term', 'totLPDC1.Term', 'Customerjourneyevent', 'Financial Document', 'Energy Asset'];
+        const list = names.concat(Array.from({ length: 30 }, (_, i) => 'Entity number ' + i))
+            .map((name, i) => entity(name, i % 2 ? ['a', 'b'] : [contexts[i % 3].name]));
+        const map = EntityConstellation.layout(contexts, list);
+        let collisions = 0;
+        map.nodes.forEach((a, i) => map.nodes.slice(i + 1).forEach(b => {
+            if (Math.abs(a.x - b.x) < a.hw + b.hw && Math.abs(a.y - b.y) < a.h + b.h) collisions++;
+        }));
+        emit({ collisions, widest: Math.max(...map.nodes.map(n => n.hw)) });
+        """
+    )
+    assert result["collisions"] == 0
+    assert result["widest"] <= 80
 
 
 def test_layout_is_stable_between_two_loads():

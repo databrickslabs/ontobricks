@@ -400,3 +400,30 @@ Modified files:
 Tests:
 uv run --frozen pytest -q -m "not scenario"
 15201 passed, 344 skipped, 10 deselected
+
+================================================================================
+Constellation: entity names no longer overlap
+================================================================================
+
+Context:
+The constellation kept entity circles apart but not their names, so long names
+(for example "tfeIntegration1.Parameter") could draw over each other. Each node
+now occupies its circle plus its name, and the layout separates those footprints.
+
+Changes:
+1. src/front/static/semantic/js/semantic-entities.js - EntityConstellation gives
+   each node a footprint (hw, h) from the circle and the name under it, estimated
+   from the name length (labelWidth); _separate pushes footprints apart and keeps
+   them clear of the context boxes; the relaxation runs up to 1000 passes.
+2. tests/units/front/test_semantic_entities_ui.py - overlap tests use the
+   footprints; new test with long names and many entities.
+
+Modified files:
+- src/front/static/semantic/js/semantic-entities.js
+- tests/units/front/test_semantic_entities_ui.py
+- changelogs/v0.11.0/benoitcayladbx_2027-01-01.log
+
+Tests:
+- uv run --frozen pytest -q tests/units/front/test_semantic_entities_ui.py: 20 passed
+- Browser check (Constellation, version All): 25 drawn entities, 0 overlaps
+  between names, circles and context boxes.

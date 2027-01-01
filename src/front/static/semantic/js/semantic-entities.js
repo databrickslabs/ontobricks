@@ -14,6 +14,14 @@ window.EntityConstellation = {
         return Math.min(28, 11 + 4 * (entity.contexts.length - 1));
     },
 
+    /**
+     * Rough width of the name drawn under a node (11px text, at most 18 characters
+     * as the map shortens it). Used to keep neighbouring names apart.
+     */
+    labelWidth(entity) {
+        return Math.min(Array.from(entity.label).length, 18) * 6.6 + 4;
+    },
+
     /** Positions for `contexts` and `entities`; the canvas grows with the number of entities. */
     layout(contexts, entities) {
         const minScaleForHubs = contexts.length > 6
@@ -48,9 +56,14 @@ window.EntityConstellation = {
             const rank = clusters.get(signature) || 0;
             clusters.set(signature, rank + 1);
             const spread = 32 * Math.sqrt(rank);
+            const r = this.radius(entity);
             return {
                 entity,
-                r: this.radius(entity),
+                r,
+                // Footprint = circle + name: half width, and half height from the top of
+                // the circle to the bottom of the name (r + 14), so centred 7px below the node.
+                hw: Math.max(r, this.labelWidth(entity) / 2),
+                h: r + 7,
                 x: cx + (mean('x') - cx) * pull + spread * Math.cos(rank * this.GOLDEN_ANGLE),
                 y: cy + (mean('y') - cy) * pull + spread * Math.sin(rank * this.GOLDEN_ANGLE),
             };
@@ -61,34 +74,34 @@ window.EntityConstellation = {
         return { width, height, cx, cy, rx, ry, hubWidth, hubs, nodes };
     },
 
-    /** Push overlapping nodes apart and keep them clear of every context box. */
+    /**
+     * Push overlapping footprints apart (circle + name) and keep them clear of every
+     * context box. Each push goes along the axis where the two footprints overlap least.
+     */
     _separate(nodes, hubs, hubWidth, cx, cy, rx, ry) {
-        const gap = 22;
+        const gap = 10;
         const halfW = hubWidth / 2;
         const halfH = 20;
-        for (let pass = 0; pass < 160; pass++) {
+        for (let pass = 0; pass < 1000; pass++) {
             let moved = false;
             for (let i = 0; i < nodes.length; i++) {
                 for (let j = i + 1; j < nodes.length; j++) {
                     const a = nodes[i];
                     const b = nodes[j];
-                    let dx = b.x - a.x;
-                    let dy = b.y - a.y;
-                    const wanted = a.r + b.r + gap;
-                    if (Math.abs(dx) >= wanted || Math.abs(dy) >= wanted) continue;
-                    let distance = Math.hypot(dx, dy);
-                    if (distance >= wanted) continue;
-                    if (distance < 0.01) {
-                        // Same spot: pick a direction that depends on the rank, so a reload looks the same.
-                        dx = Math.cos(j * this.GOLDEN_ANGLE);
-                        dy = Math.sin(j * this.GOLDEN_ANGLE);
-                        distance = 1;
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const overX = a.hw + b.hw + gap - Math.abs(dx);
+                    const overY = a.h + b.h + gap - Math.abs(dy);
+                    if (overX <= 0 || overY <= 0) continue;
+                    if (overX < overY) {
+                        const push = overX / 2 * (dx >= 0 ? 1 : -1);
+                        a.x -= push;
+                        b.x += push;
+                    } else {
+                        const push = overY / 2 * (dy >= 0 ? 1 : -1);
+                        a.y -= push;
+                        b.y += push;
                     }
-                    const push = (wanted - distance) / 2 / distance;
-                    a.x -= dx * push;
-                    a.y -= dy * push;
-                    b.x += dx * push;
-                    b.y += dy * push;
                     moved = true;
                 }
             }
@@ -99,8 +112,8 @@ window.EntityConstellation = {
                     node.y = cy + (node.y - cy) / reach;
                     moved = true;
                 }
-                const padX = halfW + node.r + 10;
-                const padY = halfH + node.r + 16;
+                const padX = halfW + node.hw + 10;
+                const padY = halfH + node.h + 10;
                 hubs.forEach(hub => {
                     const dx = node.x - hub.x;
                     const dy = node.y - hub.y;
