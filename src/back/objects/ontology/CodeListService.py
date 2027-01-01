@@ -6,7 +6,7 @@ does not know about HTTP; the internal API maps its errors to status codes.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from back.core.errors import ConflictError, NotFoundError, ValidationError
 from back.core.w3c.skos import SkosCodeListGenerator, SkosCodeListParser
@@ -29,15 +29,23 @@ class CodeListService:
             for entry in self._domain.code_lists
         ]
 
-    def save(self, raw: Any) -> Dict[str, Any]:
+    def save(
+        self,
+        raw: Any,
+        *,
+        base_uri: str = "",
+        create: Optional[bool] = None,
+    ) -> Dict[str, Any]:
         """Create or update one code list and return it.
 
-        A payload without a ``uri`` creates a list; its URI is minted from the
-        label. Creating a list whose minted URI already exists is refused, so a
-        new list can never overwrite an existing one.
+        When *raw* has no ``uri``, one is minted from *base_uri* (falling back
+        to the context ontology ``base_uri``). Creating a list whose URI
+        already exists is refused with 409 so a new list can never overwrite an
+        existing one.
         """
-        base = self._domain.ontology.get("base_uri") or ""
-        creating = not (isinstance(raw, dict) and str(raw.get("uri") or "").strip())
+        base = base_uri or self._domain.ontology.get("base_uri") or ""
+        has_uri = isinstance(raw, dict) and bool(str(raw.get("uri") or "").strip())
+        creating = (not has_uri) if create is None else bool(create)
         entry = CodeList.normalize(raw, base_uri=base)
         current = self._domain.code_lists
         if creating and CodeList.find(current, entry["uri"]) is not None:

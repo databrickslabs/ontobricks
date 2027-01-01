@@ -10,6 +10,7 @@ from shared.fastapi.main import app
 pytestmark = pytest.mark.unit
 
 BASE = "http://test.org/ontology#"
+GLOBAL_BASE = "https://global.example.org"
 STATUS = BASE + "CodeList/Order_status"
 
 
@@ -43,6 +44,7 @@ def session(monkeypatch, domain_session):
         )
     ]
     monkeypatch.setattr(module, "get_domain", lambda _mgr: domain_session)
+    monkeypatch.setattr(module, "resolve_default_base_uri", lambda _d, _s: GLOBAL_BASE)
     return domain_session
 
 
@@ -52,18 +54,34 @@ def test_list_reports_usage(client, session):
     assert body["code_lists"][0]["used_by"] == ["Order.status"]
 
 
-def test_save_creates_a_list(client, session):
+def test_save_creates_a_list_from_global_base_uri(client, session):
     resp = client.post(
         "/ontology/code-lists/save",
         json={"code_list": {"label": "Colours", "concepts": [{"label": "Red", "notation": "R"}]}},
     )
     assert resp.status_code == 200
-    assert resp.json()["code_list"]["uri"] == BASE + "CodeList/Colours"
+    assert resp.json()["code_list"]["uri"] == GLOBAL_BASE + "#CodeList/Colours"
     assert len(session.code_lists) == 2
 
 
+def test_save_creates_a_list_with_custom_uri_and_rejects_duplicate(client, session):
+    custom = "https://custom.example.org/lists/priority"
+    first = client.post(
+        "/ontology/code-lists/save",
+        json={"code_list": {"uri": custom, "label": "Priority"}, "create": True},
+    )
+    assert first.status_code == 200
+    assert first.json()["code_list"]["uri"] == custom
+    dup = client.post(
+        "/ontology/code-lists/save",
+        json={"code_list": {"uri": custom, "label": "Priority 2"}, "create": True},
+    )
+    assert dup.status_code == 409
+
+
 def test_saving_a_duplicate_new_list_is_a_conflict(client, session):
-    resp = client.post("/ontology/code-lists/save", json={"code_list": {"label": "Order status"}})
+    client.post("/ontology/code-lists/save", json={"code_list": {"label": "Colours"}})
+    resp = client.post("/ontology/code-lists/save", json={"code_list": {"label": "Colours"}})
     assert resp.status_code == 409
 
 
@@ -82,8 +100,9 @@ def test_delete_in_use_is_refused_with_409(client, session):
 
 
 def test_delete_unused_list_succeeds(client, session):
-    client.post("/ontology/code-lists/save", json={"code_list": {"label": "Colours"}})
-    resp = client.post("/ontology/code-lists/delete", json={"uri": BASE + "CodeList/Colours"})
+    created = client.post("/ontology/code-lists/save", json={"code_list": {"label": "Colours"}})
+    uri = created.json()["code_list"]["uri"]
+    resp = client.post("/ontology/code-lists/delete", json={"uri": uri})
     assert resp.status_code == 200
     assert [e["uri"] for e in resp.json()["code_lists"]] == [STATUS]
 

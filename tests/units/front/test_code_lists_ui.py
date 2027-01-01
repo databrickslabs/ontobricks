@@ -369,8 +369,30 @@ class TestSection:
         )
         code_list = out["code_list"]
         assert "uri" not in code_list
+        assert out["create"] is True
         assert code_list["label"] == "Priority"
         assert code_list["concepts"] == [{"label": "High", "notation": "H", "definition": ""}]
+
+    def test_a_new_list_defaults_uri_from_global_base_and_allows_override(self):
+        out = _studio(
+            """CodeListsModule._defaultBaseUri = 'https://global.example.org';
+            CodeListsModule.openNew();
+            CodeListsModule.draft.label = 'Contract Status';
+            CodeListsModule._syncAutoUri();
+            const autoUri = elements.codeListUri.value;
+            const editableOnNew = !elements.codeListUri.readOnly;
+            CodeListsModule._uriCustomized = true;
+            CodeListsModule.draft.uri = 'https://custom.example.org/ContractStatus';
+            await CodeListsModule.save();
+            CodeListsModule.openEdit('%s');
+            const readonlyOnEdit = !!elements.codeListUri.readOnly;
+            emit({ autoUri, editableOnNew, readonlyOnEdit, post: calls.filter(c => c.method === 'POST')[0].body });""" % LIST_URI
+        )
+        assert out["autoUri"] == "https://global.example.org#CodeList/Contract_Status"
+        assert out["editableOnNew"] is True
+        assert out["readonlyOnEdit"] is True
+        assert out["post"]["create"] is True
+        assert out["post"]["code_list"]["uri"] == "https://custom.example.org/ContractStatus"
 
     def test_an_existing_list_keeps_its_uri_and_concept_fields(self):
         out = _studio(

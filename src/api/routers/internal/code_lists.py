@@ -7,10 +7,12 @@ Thin HTTP layer over :class:`back.objects.ontology.CodeListService`.
 from fastapi import APIRouter, Depends, Request
 
 from api.routers.internal._helpers import map_route_errors
+from back.core.helpers import resolve_default_base_uri
 from back.objects.ontology.CodeListService import CodeListService
 from back.objects.session import SessionManager, get_session_manager
 from back.objects.session import get_domain
 from back.core.logging import get_logger
+from shared.config.settings import Settings, get_settings
 
 logger = get_logger(__name__)
 
@@ -26,17 +28,25 @@ async def list_code_lists(session_mgr: SessionManager = Depends(get_session_mana
 
 @router.post("/save")
 async def save_code_list(
-    request: Request, session_mgr: SessionManager = Depends(get_session_manager)
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
 ):
     """Create or update a code list.
 
-    Body: ``{ "code_list": { "uri"?, "label", "description", "concepts": [...] } }``.
-    Omit ``uri`` to create a list; its URI is minted from the label.
+    Body: ``{ "code_list": { "uri"?, "label", "description", "concepts": [...] }, "create"?: bool }``.
+    Omit ``uri`` to mint it from the global default Base URI and the label.
     """
     data = await request.json()
-    service = CodeListService(get_domain(session_mgr))
+    domain = get_domain(session_mgr)
+    service = CodeListService(domain)
+    default_base = resolve_default_base_uri(domain, settings)
     with map_route_errors("Code list save failed", logger):
-        entry = service.save(data.get("code_list") or {})
+        entry = service.save(
+            data.get("code_list") or {},
+            base_uri=default_base,
+            create=data.get("create"),
+        )
         return {"success": True, "message": "Code list saved", "code_list": entry}
 
 

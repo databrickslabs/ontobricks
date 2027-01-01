@@ -18,6 +18,14 @@
                         <label class="form-label" for="codeListDescription">Description</label>
                         <input type="text" class="form-control" id="codeListDescription">
                     </div>
+                    <div class="col-12">
+                        <label class="form-label" for="codeListUri">IRI</label>
+                        <input type="url" class="form-control font-monospace" id="codeListUri"
+                               placeholder="https://databricks-ontology.com#CodeList/Order_status">
+                        <div class="form-text" id="codeListUriHint">
+                            Defaults to the global Base URI (Settings) and the name; you can edit it before saving.
+                        </div>
+                    </div>
                 </div>
                 <label class="form-label">Concepts</label>
                 <div class="table-responsive">

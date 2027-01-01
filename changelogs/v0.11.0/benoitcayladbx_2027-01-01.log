@@ -16,3 +16,28 @@
 ## Test Result
 - Code lists UI contract tests (`uv run --frozen pytest -q tests/units/front/test_code_lists_ui.py`): `31 passed`.
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15141 passed, 345 skipped, 10 deselected`.
+
+# 2027-01-01 — Code Lists: Default IRI from Global Settings & Editable in Modal (#364)
+
+## Context
+Code list creation previously minted IRIs from the context ontology's `base_uri` with no way to edit the IRI in the modal. Now a new code list defaults to the **Global IRI** setting (`Settings → Default Base URI`, via `resolve_default_base_uri` / `GET /settings/get-base-uri`) and exposes an editable **IRI** field in the modal before saving (read-only when editing an existing list so attribute references stay intact).
+
+## Changes
+1. `src/back/objects/ontology/CodeListService.py` — `save(raw, *, base_uri="", create=None)` accepts an explicit `base_uri` (falling back to the context ontology `base_uri`) and an explicit `create` flag so creating a list with a custom URI still rejects duplicates with 409.
+2. `src/api/routers/internal/code_lists.py` — `POST /ontology/code-lists/save` resolves the global default Base URI via `resolve_default_base_uri(domain, settings)` and forwards `base_uri` and `create` to `CodeListService.save`.
+3. `src/front/templates/partials/ontology/_ontology_code_list_modals.html` — Added the `#codeListUri` input and hint inside `#codeListModal`.
+4. `src/front/static/ontology/js/ontology-code-lists.js` — Fetches `/settings/get-base-uri` to auto-populate `#codeListUri` as the Name is typed (until the user edits the IRI manually), sends `uri` and `create` on save, and marks `#codeListUri` read-only when editing an existing list.
+5. `tests/units/api/test_code_lists_endpoint.py` — Updated to assert global Base URI minting and added custom URI + duplicate-create 409 coverage.
+6. `tests/units/front/test_code_lists_ui.py` — Added `test_a_new_list_defaults_uri_from_global_base_and_allows_override`.
+
+## Modified Files
+- `src/back/objects/ontology/CodeListService.py`
+- `src/api/routers/internal/code_lists.py`
+- `src/front/templates/partials/ontology/_ontology_code_list_modals.html`
+- `src/front/static/ontology/js/ontology-code-lists.js`
+- `tests/units/api/test_code_lists_endpoint.py`
+- `tests/units/front/test_code_lists_ui.py`
+
+## Test Result
+- Targeted code list tests (`uv run --frozen pytest -q tests/units/ontology/test_code_list_service.py tests/units/api/test_code_lists_endpoint.py tests/units/front/test_code_lists_ui.py`): `61 passed`.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15143 passed, 345 skipped, 10 deselected`.

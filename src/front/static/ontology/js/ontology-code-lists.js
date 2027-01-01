@@ -68,11 +68,46 @@ window.CodeListsModule = {
     /** List being edited in the modal: a deep copy, saved on confirm. */
     draft: null,
     draftIsNew: false,
+    /** Global default Base URI from Settings (`GET /settings/get-base-uri`). */
+    _defaultBaseUri: '',
+    _uriCustomized: false,
 
     init() {
         this._bindOnce();
         this.applyWriteGate();
+        this._loadDefaultBaseUri();
         this.refresh();
+    },
+
+    async _loadDefaultBaseUri() {
+        try {
+            const resp = await fetch('/settings/get-base-uri', { credentials: 'same-origin' });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data.success && data.base_uri) {
+                this._defaultBaseUri = String(data.base_uri).trim();
+                if (this.draft && this.draftIsNew && !this._uriCustomized) {
+                    this._syncAutoUri();
+                }
+            }
+        } catch (_) {
+            // Non-blocking: server still mints from the global default when URI is left blank.
+        }
+    },
+
+    _mintDefaultUri(label) {
+        const base = (this._defaultBaseUri || '').trim();
+        const slug = String(label || '').trim().replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+        if (!base || !slug) return '';
+        const ns = (base.endsWith('#') || base.endsWith('/')) ? base : `${base}#`;
+        return `${ns}CodeList/${slug}`;
+    },
+
+    _syncAutoUri() {
+        if (!this.draft || !this.draftIsNew || this._uriCustomized) return;
+        const minted = this._mintDefaultUri(this.draft.label);
+        this.draft.uri = minted;
+        const input = document.getElementById('codeListUri');
+        if (input) input.value = minted;
     },
 
     /** Same rule as the entity panels (`_canEditOntologyPanel`); the server checks it again. */
@@ -124,10 +159,17 @@ window.CodeListsModule = {
             });
         }
         document.getElementById('codeListLabel')?.addEventListener('input', event => {
-            if (this.draft) this.draft.label = event.target.value;
+            if (!this.draft) return;
+            this.draft.label = event.target.value;
+            this._syncAutoUri();
         });
         document.getElementById('codeListDescription')?.addEventListener('input', event => {
             if (this.draft) this.draft.description = event.target.value;
+        });
+        document.getElementById('codeListUri')?.addEventListener('input', event => {
+            if (!this.draft || !this.draftIsNew) return;
+            this._uriCustomized = true;
+            this.draft.uri = event.target.value;
         });
         document.getElementById('codeListAddConcept')?.addEventListener('click', () => {
             if (!this.draft) return;
@@ -185,11 +227,13 @@ window.CodeListsModule = {
         if (search && search.value) search.dispatchEvent(new Event('input'));
     },
 
-    /** Create a list: the draft has no URI yet, the server mints one from the label. */
+    /** Create a list: IRI defaults to the global Base URI + name, editable in the modal. */
     openNew() {
         if (!this._canEdit()) return;
-        this.draft = { label: '', description: '', concepts: [] };
+        this.draft = { uri: '', label: '', description: '', concepts: [] };
         this.draftIsNew = true;
+        this._uriCustomized = false;
+        if (!this._defaultBaseUri) this._loadDefaultBaseUri();
         this._openModal('New code list');
     },
 
@@ -198,6 +242,7 @@ window.CodeListsModule = {
         if (!entry || !this._canEdit()) return;
         this.draft = JSON.parse(JSON.stringify(entry));
         this.draftIsNew = false;
+        this._uriCustomized = true;
         this._openModal(`Edit ${entry.label || 'code list'}`);
     },
 
@@ -205,6 +250,17 @@ window.CodeListsModule = {
         document.getElementById('codeListModalTitle').textContent = title;
         document.getElementById('codeListLabel').value = this.draft.label || '';
         document.getElementById('codeListDescription').value = this.draft.description || '';
+        const uriInput = document.getElementById('codeListUri');
+        if (uriInput) {
+            uriInput.value = this.draft.uri || '';
+            uriInput.readOnly = !this.draftIsNew;
+        }
+        const uriHint = document.getElementById('codeListUriHint');
+        if (uriHint) {
+            uriHint.textContent = this.draftIsNew
+                ? 'Defaults to the global Base URI (Settings) and the name; you can edit it before saving.'
+                : 'IRI cannot be changed after creation so attribute references stay intact.';
+        }
         this._showError('');
         this.renderDraftConcepts();
         bootstrap.Modal.getOrCreateInstance(document.getElementById('codeListModal')).show();
@@ -246,8 +302,12 @@ window.CodeListsModule = {
             description: (this.draft.description || '').trim(),
             concepts: this.draft.concepts,
         };
-        if (!this.draftIsNew) payload.uri = this.draft.uri;
-        const result = await this._post('/ontology/code-lists/save', { code_list: payload });
+        const uri = (this.draft.uri || '').trim();
+        if (uri) payload.uri = uri;
+        const result = await this._post('/ontology/code-lists/save', {
+            code_list: payload,
+            create: this.draftIsNew,
+        });
         if (!result.ok) {
             this._showError(result.message);
             return;
