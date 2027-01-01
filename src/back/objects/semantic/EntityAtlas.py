@@ -39,25 +39,41 @@ class EntityAtlas:
         rows = sorted(contexts, key=lambda row: str(row["name"]).lower())
         visible = {row["name"] for row in rows}
         groups: Dict[str, List[Dict[str, Any]]] = {}
-        context_views: List[Dict[str, Any]] = []
+        context_map: Dict[str, Dict[str, Any]] = {}
+        context_keys: Dict[str, set[str]] = {}
         for row in rows:
             classes = [
                 cls
                 for cls in (row.get("ontology") or {}).get("classes") or []
                 if cls.get("name")
             ]
-            context_views.append(
+            version = str(row.get("version") or "")
+            status = row.get("status") or ""
+            entry = context_map.setdefault(
+                row["name"],
                 {
                     "name": row["name"],
-                    "version": str(row.get("version") or ""),
-                    "status": row.get("status") or "",
-                    "entity_count": len(classes),
-                }
+                    "version": version,
+                    "status": status,
+                    "entity_count": 0,
+                    "version_count": 0,
+                    "versions": [],
+                },
             )
+            entry["versions"].append(
+                {"version": version, "status": status, "entity_count": len(classes)}
+            )
+            entry["version_count"] = len(entry["versions"])
+            seen_keys = context_keys.setdefault(row["name"], set())
             for cls in classes:
-                groups.setdefault(EntityAtlas.key(cls["name"]), []).append(
-                    EntityAtlas._occurrence(row["name"], cls)
+                key = EntityAtlas.key(cls["name"])
+                seen_keys.add(key)
+                groups.setdefault(key, []).append(
+                    EntityAtlas._occurrence(row["name"], cls, version, status)
                 )
+            entry["entity_count"] = len(seen_keys)
+
+        context_views = list(context_map.values())
 
         entities = [EntityAtlas._entity(key, found, visible) for key, found in groups.items()]
         entities.sort(key=lambda e: (-len(e["contexts"]), e["label"].lower()))
@@ -79,7 +95,9 @@ class EntityAtlas:
         return "".join(char for char in lowered if char.isalnum()) or lowered
 
     @staticmethod
-    def _occurrence(context: str, cls: Dict[str, Any]) -> Dict[str, Any]:
+    def _occurrence(
+        context: str, cls: Dict[str, Any], version: str = "", status: str = ""
+    ) -> Dict[str, Any]:
         imported = cls.get("importedFrom") or {}
         source = imported.get("domain") or ""
         role = ROLE_DEFINED
@@ -87,6 +105,8 @@ class EntityAtlas:
             role = ROLE_LINKED if cls.get("reference") else ROLE_COPIED
         return {
             "context": context,
+            "version": version,
+            "status": status,
             "name": cls["name"],
             "label": cls.get("label") or cls["name"],
             "emoji": cls.get("emoji") or DEFAULT_EMOJI,

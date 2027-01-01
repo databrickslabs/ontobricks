@@ -663,8 +663,8 @@ The UI uses a consistent **sidebar layout** across all main pages:
   (`#obAppSwitcher` — Context / Ontology / Graph / Intelligence), and
   Close → Save actions (Save shows a dirty dot while registry writes are
   unsaved). The old segmented workspace dropdown rail is removed.
-- **Settings override in same L2 slot:** when `body[data-page="settings"]`
-  and a domain is loaded, `#obSubnav` swaps to a single return control
+- **Settings override in same L2 slot:** when `body[data-page]` is
+  `settings`, `semantic` or `home` and a domain is loaded, `#obSubnav` swaps to a single return control
   (`#settingsDomainReturnLink`) under `#settingsDomainReturnNav`; domain
   chrome (`[data-subnav-domain-chrome]`, including the app switcher, Open,
   Close and Save) is hidden.
@@ -675,7 +675,7 @@ The UI uses a consistent **sidebar layout** across all main pages:
 - **Unloaded session:** Domain, Ontology, Mapping, and Knowledge Graph HTML
   routes (`front/routes/{domain,ontology,mapping,dtwin}.py`) 303-redirect to
   `/` when `WorkspacePresence.is_loaded()` is false, matching `domainIsLoaded`
-  in `navbar.js`. Home, Settings, and About do not require a domain.
+  in `navbar.js`. Home, Settings, Semantic, and About do not require a domain.
 - **Active workspace:** `navbar.js` marks the current app-switcher tile with
   `.is-current` / `aria-current="page"`.
 - **Responsive behavior:** below `768px`, labels are visually hidden and the

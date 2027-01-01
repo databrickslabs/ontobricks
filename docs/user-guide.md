@@ -253,10 +253,10 @@ How the list is used:
 
 #### Entities across contexts
 
-Open **Semantic → Across contexts → Entities** from the app switcher to see the entities of every context you can open. The page reads the latest published version of each context, or its latest version when none is published, so unsaved changes do not appear. Entities whose names differ only by case or separators (`Order_Item`, `OrderItem`) count as the same entity.
+Administrators open **Semantic** from the user menu (under **My Tasks**), then **Across contexts → Entities**, to see the entities of every context. The **Version** filter picks what is read: the latest **Published version** of each context (default; contexts never published are left out), its **Latest version** whatever the status, or **All** versions grouped by context. Unsaved changes do not appear. Entities whose names differ only by case or separators (`Order_Item`, `OrderItem`) count as the same entity.
 
 - **Constellation**: contexts sit on the outer ring and each entity is pulled towards the contexts that use it. Click an entity to compare its definitions and attributes, or a context to list its entities. Above 60 entities, those used in a single context are not drawn; each context shows how many it has.
-- **Matrix**: one row per entity and one column per context, showing where it is defined, copied or linked.
+- **Matrix**: one row per entity and one column per context, showing how each context uses the entity. The entity names and the headers stay in view while you scroll.
 
 | Type | Meaning |
 |------|---------|
@@ -265,11 +265,23 @@ Open **Semantic → Across contexts → Entities** from the app switcher to see 
 | **Same name only** | Each context defines it on its own: check that it means the same thing |
 | **One context** | No other context has an entity with this name |
 
+Each context uses an entity in one of these ways. The links of the Constellation, the cells of the Matrix and the **Contexts** tab of the details use the same names:
+
+| Usage | Meaning |
+|-------|---------|
+| **One context** | Defined here, with no exact namesake elsewhere |
+| **Shared by IRI** | Own definition, tied to another context by a common IRI or because another context refers to it |
+| **Virtual entity** | Read from another context, nothing is stored here |
+| **Bridge** | Own definition, with a bridge to an entity of another context |
+| **Copied** | Imported from another context, then independent |
+| **Full duplicate** | Same name (ignoring case) and same attributes as in another context, with nothing tying them |
+| **Simple duplicate** | Same name (ignoring case) but different attributes, with nothing tying them |
+
 #### Code Lists (Shared Value Lists)
 
 A code list is a named set of values that several attributes can share, for example an *Order status* list used by `Order.status` and `Invoice.status`. Changing the list updates every attribute that uses it.
 
-Open **Semantic → Vocabularies → Code lists** from the app switcher to manage them:
+Administrators manage them with a context open, in **Semantic → Vocabularies → Code lists** (user menu, under **My Tasks**):
 
 1. Click **New list** and enter a **name**. The **IRI** is filled in from the global Base URI (Settings) and the name; you can change it until the list is saved. Then add concepts. Each concept has a **label**, a **notation** and an optional **definition**. A concept needs a label or a notation.
 2. On an attribute, open the list button, choose **Code list**, then pick the list and whether the attribute reads the **Notation** or the **Label** of each concept. A preview shows the values it accepts.

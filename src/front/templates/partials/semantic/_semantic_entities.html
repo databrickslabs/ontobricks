@@ -25,6 +25,17 @@
                        data-ob-noun="row">
             </div>
             <div class="dropdown">
+                <button type="button" class="btn btn-sm ob-filter-btn dropdown-toggle is-active"
+                        id="semEntVersion" data-bs-toggle="dropdown" aria-expanded="false" data-value="published">
+                    Version<span class="ob-filter-value">: Published version</span>
+                </button>
+                <ul class="dropdown-menu" id="semEntVersionMenu" aria-labelledby="semEntVersion">
+                    <li><button type="button" class="dropdown-item active" data-value="published">Published version</button></li>
+                    <li><button type="button" class="dropdown-item" data-value="latest">Latest version</button></li>
+                    <li><button type="button" class="dropdown-item" data-value="all">All</button></li>
+                </ul>
+            </div>
+            <div class="dropdown">
                 <button type="button" class="btn btn-sm ob-filter-btn dropdown-toggle"
                         id="semEntKind" data-bs-toggle="dropdown" aria-expanded="false" data-value="">
                     Type<span class="ob-filter-value"></span>
@@ -49,8 +60,8 @@
             <p class="mt-2 mb-0 small" id="semEntEmptyText"></p>
         </div>
 
-        <div id="semEntBody" class="sem-ent-body" hidden>
-            <div class="sem-ent-main">
+        <div id="semEntBody" class="sem-ent-body ob-split-shell" hidden>
+            <div class="sem-ent-main ob-split-pane">
                 <ul class="nav nav-tabs ob-tabs" id="semEntTabs" role="tablist">
                     <li class="nav-item" role="presentation">
                         <button class="nav-link active" id="sem-ent-map-tab" data-bs-toggle="tab"
@@ -70,29 +81,58 @@
                 <div class="tab-content sem-ent-tab-content">
                     <div class="tab-pane fade show active" id="sem-ent-pane-map" role="tabpanel"
                          aria-labelledby="sem-ent-map-tab">
-                        <div class="sem-ent-legend small text-muted">
-                            <span><i class="sem-ent-key is-shared" aria-hidden="true"></i>Shared</span>
-                            <span><i class="sem-ent-key is-partial" aria-hidden="true"></i>Partly shared</span>
-                            <span><i class="sem-ent-key is-homonym" aria-hidden="true"></i>Same name only</span>
-                            <span><i class="sem-ent-key is-unique" aria-hidden="true"></i>One context</span>
-                            <span class="ms-auto">The closer to the centre, the more widely used</span>
-                        </div>
                         <p class="small text-muted mb-1" id="semEntMapNote"></p>
-                        <div id="semEntMap" class="sem-ent-map"></div>
+                        <div class="sem-ent-map-stage">
+                            <div id="semEntMap" class="sem-ent-map"></div>
+                            <div class="sem-ent-legend sem-ent-legend--map text-muted" aria-label="Map legend">
+                                <div class="sem-ent-legend-col">
+                                    <span class="sem-ent-legend-title">Entities</span>
+                                    <span><i class="sem-ent-key is-shared" aria-hidden="true"></i>Shared</span>
+                                    <span><i class="sem-ent-key is-partial" aria-hidden="true"></i>Partly shared</span>
+                                    <span><i class="sem-ent-key is-homonym" aria-hidden="true"></i>Same name only</span>
+                                    <span><i class="sem-ent-key is-unique" aria-hidden="true"></i>One context</span>
+                                </div>
+                                <div class="sem-ent-legend-col">
+                                    <span class="sem-ent-legend-title">Links</span>
+                                    <span><i class="sem-ent-line-key is-one_context" aria-hidden="true"></i>One context</span>
+                                    <span><i class="sem-ent-line-key" aria-hidden="true"></i>Shared by IRI</span>
+                                    <span><i class="sem-ent-line-key is-virtual" aria-hidden="true"></i>Virtual entity</span>
+                                    <span><i class="sem-ent-line-key is-bridge" aria-hidden="true"></i>Bridge</span>
+                                    <span><i class="sem-ent-line-key is-copied" aria-hidden="true"></i>Copied</span>
+                                    <span><i class="sem-ent-line-key is-full_duplicate" aria-hidden="true"></i>Full duplicate</span>
+                                    <span><i class="sem-ent-line-key is-simple_duplicate" aria-hidden="true"></i>Simple duplicate</span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     <div class="tab-pane fade" id="sem-ent-pane-matrix" role="tabpanel"
                          aria-labelledby="sem-ent-matrix-tab">
                         <div class="sem-ent-legend small text-muted">
-                            <span><i class="bi bi-circle-fill me-1" aria-hidden="true"></i>Defined</span>
+                            <span><i class="bi bi-circle me-1" aria-hidden="true"></i>One context</span>
+                            <span class="sem-ent-usage is-shared_iri"><i class="bi bi-circle-fill me-1" aria-hidden="true"></i>Shared by IRI</span>
+                            <span class="sem-ent-usage is-virtual"><i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Virtual entity</span>
+                            <span class="sem-ent-usage is-bridge"><i class="bi bi-signpost-split me-1" aria-hidden="true"></i>Bridge</span>
                             <span><i class="bi bi-copy me-1" aria-hidden="true"></i>Copied</span>
-                            <span><i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Linked</span>
+                            <span class="sem-ent-usage is-full_duplicate"><i class="bi bi-exclamation-diamond-fill me-1" aria-hidden="true"></i>Full duplicate</span>
+                            <span class="sem-ent-usage is-simple_duplicate"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Simple duplicate</span>
                             <span class="ob-runs-count ms-auto" id="semEntCount" aria-live="polite"></span>
                         </div>
                         <div id="semEntMatrix" class="table-responsive"></div>
                     </div>
                 </div>
             </div>
-            <aside class="sem-ent-detail" id="semEntDetail" aria-live="polite" aria-label="Entity details"></aside>
+            <div class="detail-panel-resize-handle" id="semEntResizeHandle"
+                 role="separator" aria-orientation="vertical" aria-label="Resize details panel">
+                <div class="resize-handle-bar"></div>
+            </div>
+            <aside class="shared-detail-panel sem-ent-detail" id="semEntDetail" aria-live="polite" aria-label="Entity details">
+                <div class="panel-header">
+                    <div class="panel-header-identity">
+                        <h6 class="mb-0" id="semEntDetailTitle">Select Item</h6>
+                    </div>
+                </div>
+                <div class="panel-body" id="semEntDetailBody"></div>
+            </aside>
         </div>
     </div>
 </div>

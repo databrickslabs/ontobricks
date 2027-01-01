@@ -23,12 +23,38 @@
     flex: 1;
     flex-direction: column;
     min-width: 0;
+    overflow: hidden;
+    padding: 0.75rem;
 }
 
 .sem-ent-tab-content {
     flex: 1;
     min-height: 0;
+    min-width: 0;
     overflow: auto;
+}
+
+#sem-ent-pane-map.active {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.sem-ent-map-stage {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    position: relative;
+}
+
+/* The left padding is the legend's column: it must never cover a context. */
+.sem-ent-map {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding-left: 8.5rem;
 }
 
 .sem-ent-legend {
@@ -36,6 +62,38 @@
     flex-wrap: wrap;
     gap: 0.25rem 1rem;
     padding: 0.5rem 0;
+}
+
+.sem-ent-legend--map {
+    background: var(--db-surface-warm);
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-sm, 4px);
+    bottom: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    font-size: 0.7rem;
+    gap: 0.4rem;
+    left: 0;
+    line-height: 1.35;
+    opacity: 0.92;
+    padding: 0.4rem 0.55rem;
+    pointer-events: none;
+    position: absolute;
+    z-index: 2;
+}
+
+.sem-ent-legend-col {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    white-space: nowrap;
+}
+
+.sem-ent-legend-title {
+    color: var(--db-text);
+    font-weight: 600;
+    margin-bottom: 0.1rem;
 }
 
 .sem-ent-key {
@@ -63,6 +121,62 @@
     border-style: dashed;
 }
 
+.sem-ent-line-key {
+    border-top: 2px solid var(--db-primary);
+    display: inline-block;
+    margin-right: 0.35rem;
+    vertical-align: 0.25rem;
+    width: 1.1rem;
+}
+
+.sem-ent-line-key.is-one_context {
+    border-top-color: var(--db-text-muted);
+}
+
+.sem-ent-line-key.is-virtual {
+    border-top-color: var(--db-status-info);
+    border-top-style: dotted;
+}
+
+.sem-ent-line-key.is-bridge {
+    border-top-color: var(--db-status-success);
+    border-top-style: dashed;
+}
+
+.sem-ent-line-key.is-copied {
+    border-top-style: dashed;
+}
+
+.sem-ent-line-key.is-full_duplicate {
+    border-top-color: var(--db-status-danger);
+    border-top-style: dashed;
+}
+
+.sem-ent-line-key.is-simple_duplicate {
+    border-top-color: var(--db-status-warning);
+    border-top-style: dashed;
+}
+
+.sem-ent-usage.is-shared_iri {
+    color: var(--db-primary);
+}
+
+.sem-ent-usage.is-virtual {
+    color: var(--db-status-info);
+}
+
+.sem-ent-usage.is-bridge {
+    color: var(--db-status-success);
+}
+
+.sem-ent-usage.is-full_duplicate {
+    color: var(--db-status-danger);
+}
+
+.sem-ent-usage.is-simple_duplicate {
+    color: var(--db-status-warning);
+}
+
 /* ---- constellation ---- */
 
 .sem-ent-map svg {
@@ -81,16 +195,40 @@
 
 .sem-ent-link {
     stroke: var(--db-primary);
-    stroke-opacity: 0.12;
+    stroke-opacity: 0;
+    transition: stroke-opacity var(--db-transition-fast);
 }
 
-.sem-ent-link.is-homonym {
+.sem-ent-link.usage-one_context {
+    stroke: var(--db-text-muted);
+}
+
+.sem-ent-link.usage-virtual {
+    stroke: var(--db-status-info);
+    stroke-dasharray: 2 3;
+}
+
+.sem-ent-link.usage-bridge {
+    stroke: var(--db-status-success);
+    stroke-dasharray: 6 3;
+}
+
+.sem-ent-link.usage-copied {
+    stroke-dasharray: 6 3;
+}
+
+.sem-ent-link.usage-full_duplicate {
+    stroke: var(--db-status-danger);
+    stroke-dasharray: 4 3;
+}
+
+.sem-ent-link.usage-simple_duplicate {
     stroke: var(--db-status-warning);
-    stroke-dasharray: 4 4;
+    stroke-dasharray: 4 3;
 }
 
 .sem-ent-link.is-on {
-    stroke-opacity: 0.85;
+    stroke-opacity: 0.9;
     stroke-width: 2;
 }
 
@@ -180,6 +318,54 @@
 
 /* ---- matrix ---- */
 
+/* The matrix is the scroller, both ways, so its horizontal scrollbar stays at
+   the bottom of the pane instead of under the last row. */
+#sem-ent-pane-matrix.active {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+#semEntMatrix {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+/* Styled bars stay visible where the system hides them until you scroll (macOS). */
+#semEntMatrix::-webkit-scrollbar {
+    height: 12px;
+    width: 12px;
+}
+
+#semEntMatrix::-webkit-scrollbar-track {
+    background: var(--db-bg-secondary);
+}
+
+#semEntMatrix::-webkit-scrollbar-thumb {
+    background: var(--db-text-muted);
+    border: 3px solid var(--db-bg-secondary);
+    border-radius: 6px;
+}
+
+#semEntMatrix table {
+    min-width: 100%;
+    width: max-content;
+}
+
+/* Keep the entity name in view while scrolling to the contexts on the right. */
+#semEntMatrix :is(th, td):first-child {
+    background: var(--db-surface-warm);
+    left: 0;
+    position: sticky;
+    z-index: 1;
+}
+
+#semEntMatrix th:first-child {
+    z-index: 2;
+}
+
 .sem-ent-open {
     background: none;
     border: 0;
@@ -194,22 +380,31 @@
 
 /* ---- details ---- */
 
-.sem-ent-detail {
-    border: 1px solid var(--db-border);
-    border-radius: var(--db-radius-card);
-    flex: 0 0 340px;
-    min-width: 0;
+.sem-ent-detail .panel-body {
+    flex: 1;
+    min-height: 0;
     overflow: auto;
     padding: 0.75rem;
 }
 
-.sem-ent-detail h5 {
-    font-size: 1rem;
+.sem-ent-detail .panel-body h6 {
+    font-size: 0.8125rem;
+    margin-top: 0.75rem;
 }
 
-.sem-ent-detail h6 {
-    font-size: 0.8125rem;
-    margin-top: 1rem;
+/* The panel body is a flex column: without this, long content squeezes the
+   scrollable tab rail to nothing. Sticky keeps it in view while scrolling. */
+.sem-ent-detail .sem-ent-detail-tabs {
+    background: var(--db-surface-warm);
+    flex-shrink: 0;
+    margin-bottom: 0.75rem;
+    position: sticky;
+    top: -0.75rem;
+    z-index: 1;
+}
+
+.sem-ent-group + .sem-ent-group {
+    margin-top: 1.25rem;
 }
 
 .sem-ent-occurrence {
@@ -222,17 +417,23 @@
 }
 
 .sem-ent-attribute {
-    align-items: center;
-    display: flex;
-    gap: 0.5rem;
-    justify-content: space-between;
-    padding: 0.15rem 0;
+    border-top: 1px solid var(--db-border-light);
+    padding: 0.4rem 0;
 }
 
-.sem-ent-dots {
-    color: var(--db-primary);
-    flex-shrink: 0;
-    letter-spacing: 2px;
+.sem-ent-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+}
+
+.sem-ent-chip {
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-chip);
+    color: var(--db-text-secondary);
+    overflow-wrap: anywhere;
+    padding: 0 0.35rem;
 }
 
 @media (max-width: 991.98px) {
@@ -240,7 +441,25 @@
         flex-direction: column;
     }
 
+    #semEntResizeHandle {
+        display: none;
+    }
+
+    #semEntMatrix {
+        max-height: 70vh;
+    }
+
+    .sem-ent-map {
+        padding-left: 0;
+    }
+
+    .sem-ent-legend--map {
+        flex-direction: row;
+        position: static;
+    }
+
     .sem-ent-detail {
-        flex: none;
+        max-width: none;
+        width: 100% !important;
     }
 }

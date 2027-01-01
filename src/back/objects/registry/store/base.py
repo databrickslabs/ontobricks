@@ -361,6 +361,17 @@ class RegistryStore(VersionPublishing, EvolutionStoreDefaults, ABC):
         that only need a few must not pull every ontology of the registry).
         """
 
+    def list_ontologies(
+        self,
+        version_mode: str = "published",
+        folders: Optional[Sequence[str]] = None,
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """List ontologies filtered by *version_mode*: ``published`` (latest
+        published per domain), ``latest`` (numeric-latest per domain), or
+        ``all`` (every version of every domain).
+        """
+        return self.list_latest_ontologies(folders=folders)
+
     @abstractmethod
     def domain_exists(self, folder: str) -> bool: ...
 

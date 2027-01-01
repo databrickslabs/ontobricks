@@ -85,8 +85,8 @@ def test_workspace_home_partial_groups_by_menu_sections():
 def test_app_switcher_always_opens_workspace_home():
     html = _read(BASE_HTML)
     menu = html[html.index("ob-app-switcher-list") : html.index("userMenuDropdown")]
-    assert menu.count("?section=home") == 4
-    for ns in ("semantic_m", "domain_m", "ontology_m", "kg_m"):
+    assert menu.count("?section=home") == 3
+    for ns in ("domain_m", "ontology_m", "kg_m"):
         assert f"{ns}.v.route" in menu
     assert "intel_m" not in menu
     assert "settings_m.v.route" not in menu
@@ -100,8 +100,8 @@ def test_settings_is_admin_only_in_menu_and_user_dropdown():
     menu = html[html.index("ob-user-menu") : html.index("</ul>", html.index("ob-user-menu"))]
     assert 'id="navSettingsLink"' in menu
     assert "settings_m.v.route" in menu
-    # Settings link and its trailing divider are admin-gated in the user dropdown.
-    assert menu.count('data-requires-app="admin"') == 2
+    # Semantic, Settings and the trailing divider are admin-gated in the user dropdown.
+    assert menu.count('data-requires-app="admin"') == 3
     switcher = html[html.index("ob-app-switcher-list") : html.index("userMenuDropdown")]
     assert "settings_m.v.route" not in switcher
     css = _read(REPO_ROOT / "src/front/static/global/css/permissions.css")

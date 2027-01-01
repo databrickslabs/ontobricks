@@ -768,6 +768,14 @@ class TestSemanticPage:
         assert any("ontology-code-lists.js" in src for src in _script_srcs(html))
         assert any("semantic-init.js" in src for src in _script_srcs(html))
 
+    def test_opens_without_a_context_like_settings(self, client):
+        resp = client.get("/semantic/", follow_redirects=False)
+        assert resp.status_code == 200
+        tags = _tags(resp.text)
+        assert _find(tags, id_="semEntMap") is not None
+        assert _find(tags, id_="codeListNoContext") is not None
+        assert _find(tags, id_="codeListRows") is None
+
     def test_ontology_keeps_the_lookup_but_not_the_section(self, client):
         html = _html(client, "/ontology/")
         assert _find(_tags(html), id_="codelists-section") is None

@@ -27,5 +27,6 @@ def test_semantic_never_imports_another_domain_package():
         assert set(imported) <= {"semantic"}, path.name
 
 
-def test_semantic_page_is_scoped_to_the_context_role():
-    assert "/semantic/" in main._DOMAIN_SCOPED_PREFIXES
+def test_semantic_page_is_admin_only_like_settings():
+    assert "/semantic" in main._PERM_ADMIN_ONLY_PREFIXES
+    assert "/semantic/" not in main._DOMAIN_SCOPED_PREFIXES

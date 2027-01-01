@@ -110,3 +110,14 @@ def test_my_tasks_lives_in_user_dropdown_before_settings():
     domain_js = (REPO / "src/front/static/domain/js/domain.js").read_text(encoding="utf-8")
     assert "SidebarNav.switchTo(initialSection)" in domain_js
 
+
+def test_semantic_lives_under_my_tasks_for_admins_only():
+    html = BASE.read_text(encoding="utf-8")
+    menu = html[html.index("ob-user-menu") : html.index("</ul>", html.index("ob-user-menu"))]
+    assert (
+        menu.index('id="navMyTasksLink"')
+        < menu.index('id="navSemanticLink"')
+        < menu.index('id="navSettingsLink"')
+    )
+    link = menu[menu.index('id="navSemanticLink"') :].split(">")[0]
+    assert 'data-requires-app="admin"' in link

@@ -21,6 +21,8 @@
             "description": "Explore entities across contexts and manage code lists",
             "icon": "bi-tags",
             "route": "/semantic/",
+            "admin_only": true,
+            "navbar_hidden": true,
             "requires_domain_saved": false,
             "status_indicator": null,
             "navbar_actions": [],

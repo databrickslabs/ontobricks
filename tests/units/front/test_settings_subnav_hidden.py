@@ -89,7 +89,7 @@ def test_subnav_visibility_is_driven_by_the_four_state_combinations():
 
 def test_is_context_return_page_flag_is_computed_once_at_function_top():
     body = _update_domain_menu_visibility_body()
-    assert "const isContextReturnPage = page === 'settings' || page === 'home';" in body
+    assert "const isContextReturnPage = page === 'settings' || page === 'semantic' || page === 'home';" in body
 
 
 def test_settings_return_link_aligned_on_right_before_activity():

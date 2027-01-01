@@ -560,13 +560,13 @@ L2 are merged; do not restore a second top nav.
 - Domain chrome toggles via `updateDomainMenuVisibility(hasDomain)` in
   `navbar.js` (elements marked `data-subnav-domain-chrome`):
   - **Workspace page + loaded domain:** show Context crumb, Open, Close, Save, app switcher.
-  - **Settings/Home + loaded domain:** show `#settingsDomainReturnLink` only
+  - **Settings/Semantic/Home + loaded domain:** show `#settingsDomainReturnLink` only
     (hide workspace domain chrome).
   - **No loaded domain:** hide domain chrome and the settings return.
 - User control is a Databricks-style initials avatar (`.ob-user-avatar`), not
-  `bi-person-circle`. Settings (admin-only, `#navSettingsLink` with a separator
-  underneath), Help, and Report an issue live inside the user dropdown. No gear
-  in chrome and no Settings row in `#obAppSwitcher`.
+  `bi-person-circle`. Semantic (admin-only, `#navSemanticLink`, under My Tasks),
+  Settings (admin-only, `#navSettingsLink` with a separator underneath), Help, and Report an issue live inside the user dropdown. No gear
+  in chrome and no Settings or Semantic row in `#obAppSwitcher`.
 - Visual contract: transparent bar over the canvas grey (no bottom border),
   dark text, indigo hover/active emphasis.
 

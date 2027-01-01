@@ -136,14 +136,23 @@ class Catalog:
     def list_latest_ontologies(
         self, folders: Optional[Sequence[str]] = None
     ) -> Tuple[bool, List[Dict[str, Any]], str]:
+        return self.list_ontologies(version_mode="published_or_latest", folders=folders)
+
+    def list_ontologies(
+        self,
+        version_mode: str = "published",
+        folders: Optional[Sequence[str]] = None,
+    ) -> Tuple[bool, List[Dict[str, Any]], str]:
         only = list(folders) if folders is not None else None
+        distinct = "" if version_mode == "all" else "DISTINCT ON (d.folder) "
+        status_filter = " AND v.status = 'PUBLISHED'" if version_mode == "published" else ""
+        prefer_pub = "(v.status = 'PUBLISHED') DESC, " if version_mode == "published_or_latest" else ""
         try:
             psycopg, dict_row = _require_psycopg()
             with self._connect() as conn, conn.cursor(row_factory=dict_row) as cur:
                 cur.execute(
                     f"""
-                    SELECT DISTINCT ON (d.folder)
-                           d.folder,
+                    SELECT {distinct}d.folder,
                            v.version,
                            v.status,
                            COALESCE(NULLIF(v.ontology->>'base_uri', ''), d.base_uri, '')
@@ -152,10 +161,9 @@ class Catalog:
                            v.info AS info
                     FROM {self._q(self._schema)}.domain_versions v
                     JOIN {self._q(self._schema)}.domains d ON d.id = v.domain_id
-                    WHERE d.registry_id = %s{"" if only is None else " AND d.folder = ANY(%s)"}
+                    WHERE d.registry_id = %s{status_filter}{"" if only is None else " AND d.folder = ANY(%s)"}
                     ORDER BY d.folder,
-                             (v.status = 'PUBLISHED') DESC,
-                             string_to_array(v.version, '.')::int[] DESC
+                             {prefer_pub}string_to_array(v.version, '.')::int[] DESC
                     """,
                     (self._registry(),) if only is None else (self._registry(), only),
                 )

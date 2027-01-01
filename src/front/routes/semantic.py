@@ -1,10 +1,11 @@
-"""Frontend HTML route -- Semantic page (shared vocabularies & code lists)."""
+"""Frontend HTML route -- Semantic page (entities across contexts, code lists)."""
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
-from back.objects.session import SessionManager, get_session_manager, get_domain
-from front.fastapi.dependencies import home_redirect_if_unloaded, templates
+from back.objects.domain import WorkspacePresence
+from back.objects.session import SessionManager, get_domain, get_session_manager
+from front.fastapi.dependencies import templates
 
 router = APIRouter(prefix="/semantic", tags=["Semantic"])
 
@@ -14,17 +15,13 @@ async def semantic_page(
     request: Request,
     session_mgr: SessionManager = Depends(get_session_manager),
 ):
-    """Semantic workspace page (Home + Entities + Code lists)."""
-    domain_session = get_domain(session_mgr)
-    redirect = home_redirect_if_unloaded(domain_session)
-    if redirect is not None:
-        return redirect
+    """Semantic page (Home + Entities + Code lists).
 
+    Admin-only (``PermissionMiddleware``) and, like Settings, reachable without
+    a loaded context. Code lists belong to a context, so that section asks for one.
+    """
     return templates.TemplateResponse(
         request,
         "semantic.html",
-        {
-            "domain_name": (domain_session.info or {}).get("name", "NewDomain"),
-            "current_version": domain_session.current_version or "1",
-        },
+        {"context_loaded": WorkspacePresence.is_loaded(get_domain(session_mgr))},
     )

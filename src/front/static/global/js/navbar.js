@@ -628,12 +628,12 @@ function enableMenusAfterSave() {
  *
  * The bar (#obSubnav) is always visible. Domain chrome (Context + Open/Save +
  * app switcher) shows on workspace pages with a loaded domain. The
- * "Back to context" return control shows on Settings and Home when a domain
- * is open in session.
+ * "Back to context" return control shows on Settings, Semantic and Home when a
+ * domain is open in session.
  */
 function updateDomainMenuVisibility(hasDomain) {
     const page = document.body.dataset.page;
-    const isContextReturnPage = page === 'settings' || page === 'home';
+    const isContextReturnPage = page === 'settings' || page === 'semantic' || page === 'home';
     const showSettingsReturn = isContextReturnPage && hasDomain;
     const showWorkspaceRail = !isContextReturnPage && hasDomain;
 

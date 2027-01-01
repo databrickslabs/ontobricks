@@ -1585,7 +1585,7 @@ async function setSharedAttributeSource(idx, source) {
         await CodeLists.ensureLoaded().catch(() => {});
         const first = CodeLists.cached()[0];
         if (!first) {
-            showNotification('No code list yet: create one in Semantic > Code lists first', 'warning');
+            showNotification('No code list yet: an administrator can create one in Semantic > Code lists', 'warning');
             return;
         }
         delete attr.enumValues;

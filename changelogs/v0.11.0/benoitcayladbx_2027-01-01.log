@@ -121,6 +121,63 @@ No page showed which entities are used across contexts, nor whether two entities
 - Checked in Chromium on the local app (25 contexts, 648 entities), desktop and mobile widths: no console error.
 
 
+# Semantic > Entities: show context links on click with role styles
+
+## Context
+In the Semantic > Entities constellation, links were shown faintly at rest for multi-context entities only, and single-context entities had no link when clicked. Links now appear on selection for every drawn entity (including single-context ones), styled by how each context uses the entity (defined, copied, linked), while each context remains displayed once on the outer ring.
+
+## Changes
+1. `src/front/static/semantic/js/semantic-entities.js` - Emitted links for all drawn entities with `role-defined` / `role-copied` / `role-linked` classes; toggled links on only for the selected entity or context.
+2. `src/front/static/semantic/css/semantic-entities.css` - Hid links at rest (`stroke-opacity: 0`), revealed them on `.is-on`, and styled `role-copied` (dashed) and `role-linked` (dotted).
+3. `tests/units/front/test_semantic_entities_ui.py` - Added `test_every_entity_has_links_to_its_contexts_and_hubs_appear_once`.
+
+## Modified Files
+- `src/front/static/semantic/js/semantic-entities.js`
+- `src/front/static/semantic/css/semantic-entities.css`
+- `tests/units/front/test_semantic_entities_ui.py`
+
+## Test Result
+- Semantic unit + UI + API tests (`uv run --frozen pytest -q tests/units/front/test_semantic_entities_ui.py tests/units/semantic tests/units/api/test_semantic_entities_endpoint.py`): `120 passed`.
+
+
+# Semantic > Entities: distinguish virtual entities, bridges, copies, and duplicates
+
+## Context
+When an entity appears in several contexts, users need to see at a glance whether each context uses it as a virtual entity, via a bridge, as a copy, or as an independent duplicate.
+
+## Changes
+1. `src/front/static/semantic/js/semantic-entities.js` - Added `_usage(entity, occ)` and `USAGES` (`defined`, `virtual`, `bridge`, `copied`, `duplicate`) and applied them consistently to constellation links, matrix cells, and the details panel.
+2. `src/front/static/semantic/css/semantic-entities.css` - Styled each usage with distinct line patterns and `--db-status-*` tokens (`info` dotted for virtual entity, `success` dashed for bridge, `warning` dashed for duplicate, `primary` solid/dashed for defined/copied), plus legend swatches.
+3. `src/front/templates/partials/semantic/_semantic_entities.html` - Added the link usage legend in the Constellation tab and updated the Matrix legend to match.
+4. `tests/units/front/test_semantic_entities_ui.py` - Verified `usage-virtual`, `usage-bridge`, and `usage-duplicate` link classes.
+
+## Modified Files
+- `src/front/static/semantic/js/semantic-entities.js`
+- `src/front/static/semantic/css/semantic-entities.css`
+- `src/front/templates/partials/semantic/_semantic_entities.html`
+- `tests/units/front/test_semantic_entities_ui.py`
+
+## Test Result
+- Semantic unit + UI + API tests (`uv run --frozen pytest -q tests/units/front/test_semantic_entities_ui.py tests/units/semantic tests/units/api/test_semantic_entities_endpoint.py`): `120 passed`.
+
+
+# Semantic > Entities: context boxes show their entity count
+
+## Context
+The context boxes of the constellation displayed "N only here" (entities used by no other context), which was hard to read. They now show the number of entities in the context, as the details panel already does.
+
+## Changes
+1. `src/front/static/semantic/js/semantic-entities.js` - The context box label and its tooltip show `N entities` (`context.entity_count`). Removed the now unused `alone` count.
+2. `tests/units/front/test_semantic_entities_ui.py` - Updated the label assertions.
+
+## Modified Files
+- `src/front/static/semantic/js/semantic-entities.js`
+- `tests/units/front/test_semantic_entities_ui.py`
+
+## Test Result
+- Semantic unit + UI + API tests (`uv run --frozen pytest -q tests/units/front/test_semantic_entities_ui.py tests/units/semantic tests/units/api/test_semantic_entities_endpoint.py`): `120 passed`.
+
+
 # Context / Version Delete: spinner and frozen confirmation modal while deleting
 
 ## Context
@@ -138,3 +195,208 @@ Deleting a context (or its last version) closed the confirmation modal immediate
 
 ## Test Result
 - Full non-scenario test suite (`uv run --frozen pytest -q -m "not scenario"`): `15182 passed, 344 skipped, 10 deselected`.
+
+
+# Semantic > Entities: Ontology Studio split panel & tabbed entity details
+
+## Context
+The right details pane in Semantic > Entities used a fixed-width sidebar with all sections stacked vertically. It now matches the Ontology Studio split-panel pattern (resizable drag handle, shared panel header/body) and splits entity details into three compact tabs: Definition, Contexts, and Attributes.
+
+## Changes
+1. `src/front/templates/semantic.html` - Loaded `ontology/css/ontology-shared-panels.css` so Semantic > Entities shares the exact split-panel and resize-handle styles.
+2. `src/front/templates/partials/semantic/_semantic_entities.html` - Wrapped the workspace in `.ob-split-shell` / `.ob-split-pane`, added `#semEntResizeHandle` (`.detail-panel-resize-handle`), and switched `#semEntDetail` to `.shared-detail-panel` with `.panel-header` (`#semEntDetailTitle`) and `.panel-body` (`#semEntDetailBody`).
+3. `src/front/static/semantic/js/semantic-entities.js` - Split `entityHtml()` into three `.ob-tabs.ob-tabs--compact` tabs (`Definition`, `Contexts (N)`, `Attributes (M)`), updated `_paint()` to populate the header and body separately, and added `_setupResize()` (`200px`–`900px` clamp).
+4. `src/front/static/semantic/css/semantic-entities.css` - Adapted pane padding, panel body scroll, and mobile stacking (hiding the drag handle below `992px`).
+5. `tests/units/front/test_semantic_entities_ui.py` - Added `test_entity_details_are_split_into_definition_contexts_and_attributes_tabs`.
+
+## Modified Files
+- `src/front/templates/semantic.html`
+- `src/front/templates/partials/semantic/_semantic_entities.html`
+- `src/front/static/semantic/js/semantic-entities.js`
+- `src/front/static/semantic/css/semantic-entities.css`
+- `tests/units/front/test_semantic_entities_ui.py`
+
+## Test Result
+- Semantic unit + UI + API + rendering + stretch contracts: `339 passed`.
+
+
+# Semantic > Entities: contexts grouped by usage, readable attributes, tab bar fix
+
+## Context
+The Contexts tab mixed every usage in one list, the Attributes tab used dots whose position had to be matched with a list of contexts, and long content squeezed the tab bar to zero height.
+
+## Changes
+1. `src/front/static/semantic/js/semantic-entities.js` - Contexts tab grouped by usage (Defined, Virtual entity, Bridge, Copied, Duplicate), each with a count and a short explanation. Attributes tab grouped into "In every context", "In several contexts" and "In one context", with the names of the contexts that have each attribute.
+2. `src/front/static/semantic/css/semantic-entities.css` - Group and context name styles. The tab bar no longer shrinks and stays visible while scrolling.
+3. `tests/units/front/test_semantic_entities_ui.py` - Tests for the three points.
+
+## Modified Files
+- `src/front/static/semantic/js/semantic-entities.js`
+- `src/front/static/semantic/css/semantic-entities.css`
+- `tests/units/front/test_semantic_entities_ui.py`
+
+## Test Result
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15187 passed, 344 skipped, 10 deselected`.
+- Checked in Chromium on the local app.
+
+
+# Semantic > Entities: Full duplicate vs Simple duplicate
+
+## Context
+Distinguish untied duplicate occurrences by checking exact name equality (case-insensitive) and exact attribute set equality: same name and same attributes is a Full duplicate, same name with different attributes is a Simple duplicate.
+
+## Changes
+1. `src/front/static/semantic/js/semantic-entities.js` - Split `duplicate` usage into `full_duplicate` (exact same name case-insensitive and exact same attributes) and `simple_duplicate` (exact same name case-insensitive, different attributes). Untied occurrences whose names differ (e.g. only matching after stripping separators) stay `defined`.
+2. `src/front/static/semantic/css/semantic-entities.css` - Added `--db-status-danger` styling for `full_duplicate` and kept `--db-status-warning` for `simple_duplicate` across links, legends, and detail groups.
+3. `src/front/templates/partials/semantic/_semantic_entities.html` - Updated Constellation and Matrix legends to show Full duplicate and Simple duplicate.
+4. `tests/units/front/test_semantic_entities_ui.py` - Updated existing duplicate assertions and added `test_duplicate_distinguishes_full_simple_and_different_names`.
+
+## Modified Files
+- `src/front/static/semantic/js/semantic-entities.js`
+- `src/front/static/semantic/css/semantic-entities.css`
+- `src/front/templates/partials/semantic/_semantic_entities.html`
+- `tests/units/front/test_semantic_entities_ui.py`
+
+## Test Result
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15188 passed, 344 skipped, 10 deselected`.
+
+
+# Semantic > Entities: replace Defined with One context and Shared by IRI
+
+## Context
+The "Defined" usage label was ambiguous because it covered both single-context entities and multi-context definitions tied by a common IRI (or referenced by another context).
+
+## Changes
+1. `src/front/static/semantic/js/semantic-entities.js` - Replaced `defined` in `USAGES` and `_usage()` with `one_context` ("One context") and `shared_iri` ("Shared by IRI").
+2. `src/front/static/semantic/css/semantic-entities.css` - Added muted link/legend styling for `one_context` and primary usage styling for `shared_iri`.
+3. `src/front/templates/partials/semantic/_semantic_entities.html` - Updated Constellation and Matrix legends to show "One context" and "Shared by IRI".
+4. `tests/units/front/test_semantic_entities_ui.py` - Updated `test_duplicate_distinguishes_full_simple_and_different_names` to cover `one_context` and `shared_iri`.
+
+## Modified Files
+- `src/front/static/semantic/js/semantic-entities.js`
+- `src/front/static/semantic/css/semantic-entities.css`
+- `src/front/templates/partials/semantic/_semantic_entities.html`
+- `tests/units/front/test_semantic_entities_ui.py`
+
+## Test Result
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15188 passed, 344 skipped, 10 deselected`.
+
+
+# Semantic > Entities: clip links to edges and add Version filter
+
+## Context
+Constellation links previously ran to the centre of entity circles and context boxes, and the endpoint only returned one version per context without a filter.
+
+## Changes
+1. `src/front/static/semantic/js/semantic-entities.js` - Clipped constellation links to start at the entity circle perimeter and stop at the context box border; added the Version filter (`published` default, `latest`, `all`) and grouped multi-version occurrences by context in the map, matrix, and details panel.
+2. `src/front/templates/partials/semantic/_semantic_entities.html` - Added the `Version` filter dropdown (`Published version`, `Latest version`, `All`) defaulting to `Published version`.
+3. `src/back/objects/registry/store/base.py` & `src/back/objects/registry/store/lakebase/Catalog.py` - Added `list_ontologies(version_mode=..., folders=...)` supporting `published`, `latest`, `all`, and `published_or_latest` (reused by `list_latest_ontologies`).
+4. `src/back/objects/semantic/EntityAtlas.py` - Included `version` and `status` on occurrences and grouped `contexts` entries by context name with `versions` and `version_count`.
+5. `src/api/routers/internal/semantic.py` - Added `version` query parameter (`published`, `latest`, `all`) to `GET /semantic/entities`.
+6. `tests/units/api/test_semantic_entities_endpoint.py` & `tests/units/front/test_semantic_entities_ui.py` - Added tests for link edge clipping, version filter validation, and context grouping under `version=all`.
+
+## Modified Files
+- `src/back/objects/registry/store/base.py`
+- `src/back/objects/registry/store/lakebase/Catalog.py`
+- `src/back/objects/semantic/EntityAtlas.py`
+- `src/api/routers/internal/semantic.py`
+- `src/front/templates/partials/semantic/_semantic_entities.html`
+- `src/front/static/semantic/js/semantic-entities.js`
+- `tests/units/api/test_semantic_entities_endpoint.py`
+- `tests/units/front/test_semantic_entities_ui.py`
+
+## Test Result
+- Semantic UI + API + package tests: `26 passed`.
+- Architecture size budget test (`tests/units/architecture/test_size_budget.py`): `3 passed` (after deduplicating `Catalog.list_ontologies`).
+- Full non-scenario suite prior to the `Catalog.py` dedup: `15191 passed, 1 failed (size budget), 344 skipped, 10 deselected`.
+
+
+# Semantic > Entities: zero overlaps in Constellation layout
+
+## Context
+Entity circles, labels, and context boxes could overlap on dense or many-context constellations.
+
+## Changes
+1. `src/front/static/semantic/js/semantic-entities.js` - Scaled the constellation canvas to guarantee non-overlapping hub boxes on both axes, increased inner safe ellipse margins, increased node-to-node separation (including label clearance), and added explicit node-vs-hub box repulsion in `EntityConstellation._separate()`.
+2. `tests/units/front/test_semantic_entities_ui.py` - Tightened `test_nodes_stay_on_the_canvas_and_never_overlap` to assert zero node-vs-node and zero node-vs-hub overlaps for 1, 40, and 400 entities.
+
+## Modified Files
+- `src/front/static/semantic/js/semantic-entities.js`
+- `tests/units/front/test_semantic_entities_ui.py`
+
+## Test Result
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15192 passed, 344 skipped, 10 deselected`.
+
+
+# Semantic > Entities: compact bottom-left legend and Matrix horizontal scroll
+
+## Context
+The Constellation legend took full width above the map, and the Matrix table lacked a horizontal scrollbar when many contexts were displayed.
+
+## Changes
+1. `src/front/templates/partials/semantic/_semantic_entities.html` - Moved the Constellation legend inside a `.sem-ent-map-stage` wrapper as a compact two-column box (Entities / Links).
+2. `src/front/static/semantic/css/semantic-entities.css` - Positioned `.sem-ent-legend--map` as a small floating box at the bottom-left (`0.7rem`, `pointer-events: none`), constrained `.sem-ent-main` / `.sem-ent-tab-content` width, and set `#semEntMatrix` `overflow-x: auto` with `table { width: max-content; min-width: 100%; }`.
+
+## Modified Files
+- `src/front/templates/partials/semantic/_semantic_entities.html`
+- `src/front/static/semantic/css/semantic-entities.css`
+
+## Test Result
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15192 passed, 344 skipped, 10 deselected`.
+
+
+# Semantic > Entities: pin legend to bottom-left of Constellation pane
+
+## Context
+The legend was positioned relative to the SVG wrapper height rather than the full Constellation pane, so it did not stick to the bottom-left corner.
+
+## Changes
+1. `src/front/static/semantic/css/semantic-entities.css` - Made `#sem-ent-pane-map.active` and `.sem-ent-map-stage` fill 100% of the tab pane height and moved scrolling into `.sem-ent-map`, so `.sem-ent-legend--map` stays pinned at `bottom: 0.5rem; left: 0.5rem`.
+
+## Modified Files
+- `src/front/static/semantic/css/semantic-entities.css`
+
+## Test Result
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15192 passed, 344 skipped, 10 deselected`.
+
+================================================================================
+Semantic moved to the user menu (admin only) and Matrix scrolling
+================================================================================
+
+Context:
+Semantic covers every context, so it now works like Settings: opened from the
+user menu, for administrators only, with its own side menu. The Matrix also hid
+its horizontal scrollbar below the last row, so the contexts on the right could
+not be reached.
+
+Changes:
+1. src/front/templates/base.html, src/front/config/menu_config.json - Semantic
+   removed from the app switcher; admin-gated link added under My Tasks.
+2. src/front/static/global/js/navbar.js, src/front/templates/semantic.html,
+   src/front/routes/semantic.py - Semantic uses the Settings navigation and opens
+   without a context; Code lists then asks to open one.
+3. src/shared/fastapi/main.py - /semantic is admin-only on the server; the 403
+   message no longer names Settings.
+4. src/front/static/ontology/js/ontology-shared-panels.js - the "no code list"
+   notice says that an administrator creates them.
+5. src/front/static/semantic/css/semantic-entities.css,
+   src/front/static/semantic/js/semantic-entities.js - the Matrix scrolls inside
+   its pane with visible scrollbars, sticky headers and entity names; the
+   Constellation legend has its own column at the bottom left.
+6. docs/user-guide.md, docs/architecture.md, docs/development.md,
+   .cursor/11-frontend-design.mdc - navigation, version filter and usages.
+
+Modified files:
+- The files above
+- tests/units/api/test_ui_rendering.py
+- tests/units/auth/test_permission_middleware.py
+- tests/units/front/test_app_switcher_contract.py
+- tests/units/front/test_semantic_entities_ui.py
+- tests/units/front/test_settings_subnav_hidden.py
+- tests/units/front/test_user_menu_contract.py
+- tests/units/front/test_workspace_home_contract.py
+- tests/units/semantic/test_semantic_package.py
+
+Tests:
+uv run --frozen pytest -q -m "not scenario"
+15201 passed, 344 skipped, 10 deselected

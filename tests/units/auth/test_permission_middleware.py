@@ -335,6 +335,15 @@ class TestAdminOnlyPaths:
         assert resp.status_code in (302, 403)
         assert not result.get("passed")
 
+    @pytest.mark.parametrize("path", ["/semantic/", "/semantic/entities"])
+    @pytest.mark.parametrize("domain_role", [ROLE_NONE, ROLE_EDITOR, ROLE_BUILDER])
+    def test_semantic_is_admin_only_whatever_the_context_role(self, path, domain_role):
+        _, resp, result = _dispatch_with_roles(ROLE_APP_USER, domain_role, path=path)
+        assert resp.status_code in (302, 403)
+        assert not result.get("passed")
+        _, _, allowed = _dispatch_with_roles(ROLE_ADMIN, ROLE_ADMIN, path=path)
+        assert allowed.get("passed")
+
     @pytest.mark.parametrize(
         "path,method",
         [

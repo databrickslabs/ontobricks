@@ -204,6 +204,7 @@ _VIEWER_READ_ONLY_POSTS = frozenset(
 
 _PERM_ADMIN_ONLY_PREFIXES = (
     "/settings",
+    "/semantic",
 )
 
 # Endpoints under an admin-only prefix that non-admins must still be
@@ -242,7 +243,6 @@ _PERM_ADMIN_ONLY_PREFIX_EXCEPTIONS = {
 # to access these.
 _DOMAIN_SCOPED_PREFIXES = (
     "/domain/",
-    "/semantic/",
     "/ontology/",
     "/mapping/",
     "/dtwin/",
@@ -398,7 +398,7 @@ class PermissionMiddleware(BaseHTTPMiddleware):
       routes but not writes, except POST to the exact paths in
       :data:`_VIEWER_READ_ONLY_POSTS` (Explorer filter, Graph Chat, and
       GraphQL execute).
-    - **Admin-only prefix** (`/settings`) is gated to admins even for
+    - **Admin-only prefixes** (`/settings`, `/semantic`) are gated to admins even for
       app users. A small allow-list (see
       :data:`_PERM_ADMIN_ONLY_EXCEPTIONS` and
       :data:`_PERM_ADMIN_ONLY_PREFIX_EXCEPTIONS`) keeps the read-only
@@ -559,7 +559,7 @@ class PermissionMiddleware(BaseHTTPMiddleware):
             if is_admin_only:
                 if self._wants_json(request):
                     return self._forbidden_json(
-                        request, "Only administrators can access settings"
+                        request, "Only administrators can access this page"
                     )
                 return RedirectResponse("/", status_code=302)
 
