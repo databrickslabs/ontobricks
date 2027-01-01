@@ -16,6 +16,11 @@ from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 from back.core.errors import ValidationError
+from back.core.w3c.enum_values import (
+    CODE_LIST_FIELDS,
+    CODE_LIST_KEY,
+    DEFAULT_CODE_LIST_FIELD,
+)
 
 _SLUG_RE = re.compile(r"[^A-Za-z0-9]+")
 
@@ -189,3 +194,58 @@ class CodeList:
     def remove(lists: List[Dict[str, Any]], uri: str) -> List[Dict[str, Any]]:
         """Return a new list without the code list *uri*."""
         return [dict(item) for item in lists if item.get("uri") != uri]
+
+    @staticmethod
+    def merge(
+        existing: Iterable[Dict[str, Any]], incoming: Iterable[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """Return *existing* with each *incoming* list upserted by URI.
+
+        Importing never deletes a code list the context already has; a list
+        with the same URI is replaced by the imported one.
+        """
+        merged = [dict(item) for item in existing]
+        for entry in incoming:
+            merged = CodeList.upsert(merged, entry)
+        return merged
+
+    # ------------------------------------------------------------------
+    # Resolution and usage
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def values(
+        code_lists: Iterable[Dict[str, Any]], uri: str, field: Optional[str]
+    ) -> List[str]:
+        """Allowed values read from the list *uri*, through its notation or label.
+
+        Concepts without the chosen field are left out. An unknown list gives
+        no values, so the attribute is unconstrained until the reference is fixed.
+        """
+        entry = CodeList.find(code_lists, uri)
+        if entry is None:
+            return []
+        key = field if field in CODE_LIST_FIELDS else DEFAULT_CODE_LIST_FIELD
+        values: List[str] = []
+        for concept in entry.get("concepts") or []:
+            value = _text(concept.get(key))
+            if value and value not in values:
+                values.append(value)
+        return values
+
+    @staticmethod
+    def where_used(ontology: Dict[str, Any], uri: str) -> List[str]:
+        """Names ``Class.attribute`` of the own attributes that reference *uri*.
+
+        Inherited copies are skipped: the declaring class is the one listed.
+        """
+        used: List[str] = []
+        for cls in ontology.get("classes") or []:
+            if not isinstance(cls, dict):
+                continue
+            for attr in cls.get("dataProperties") or []:
+                if not isinstance(attr, dict) or attr.get("inherited"):
+                    continue
+                if attr.get(CODE_LIST_KEY) == uri:
+                    used.append(f"{cls.get('name', '')}.{attr.get('name', '')}")
+        return used

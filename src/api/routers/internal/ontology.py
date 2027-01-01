@@ -118,7 +118,10 @@ async def get_design_checks(
     """Run advisory ontology design checks on the session ontology."""
     domain = get_domain(session_mgr)
     report = DesignChecks.run(
-        domain.get_classes(), domain.get_properties(), domain.groups
+        domain.get_classes(),
+        domain.get_properties(),
+        domain.groups,
+        code_lists=domain.code_lists,
     )
     return {"success": True, **report}
 

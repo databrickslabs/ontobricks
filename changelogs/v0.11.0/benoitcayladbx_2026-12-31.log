@@ -325,3 +325,37 @@ Not changed on purpose: `Editor.py` bulk save uses `ontology.update({...})` (mer
 - Feature tests (`uv run --frozen pytest -q tests/units/ontology/test_code_list_model.py tests/units/ontology/test_skos_code_lists.py tests/units/ontology/test_code_list_persistence.py`): `43 passed`.
 - Architecture and session tests (`tests/units/architecture`, `tests/units/domain/test_domain_session.py`): `79 passed` after extracting `_export_ontology`. The first run failed the size budget (`DomainSession` 1247 → 1258), which was fixed by the extraction.
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15046 passed, 344 skipped`.
+
+# 2026-12-31 — Code Lists: Attributes Bound to a Shared List (#364, commit 2/4)
+
+## Context
+Second commit of #364. An attribute can now take its allowed values from a context code list instead of an inline `enumValues` list. One list backs several attributes, and a change to the list is seen by Data Quality, SHACL export and diagnostics, because they all resolve values through `Enumeration.allowed_values`. The OWL file carries the list as SKOS, so export → import is stable.
+
+## Changes
+1. `src/back/core/w3c/enum_values.py` — Attribute keys `codeListUri` and `codeListValueField` (`notation` by default, or `label`), `code_list_ref` and `code_list_ref_error`. An attribute takes either an inline list or a code list, never both.
+2. `src/back/objects/ontology/CodeList.py` — `values` (notation or label, concepts without the chosen field are left out, unknown list means unconstrained), `where_used` (own attributes only, inherited copies skipped), `merge` (imports upsert by URI and never delete).
+3. `src/back/objects/ontology/Enumeration.py` — `allowed_values` resolves the code list from the ontology; `validate_classes` rejects mixed or invalid references.
+4. `src/back/objects/ontology/ClassModel.py` — The reference is carried on copies, mirrored onto properties and kept when an attribute is built from a request.
+5. `src/back/objects/ontology/DesignChecks.py` — `run(..., code_lists=...)`; new `DC-E07` (error) for an attribute whose list is not defined in the context; `DC-W06` now compares resolved values. Callers in `HomeService.py` and `src/api/routers/internal/ontology.py` pass `domain.code_lists`.
+6. `src/back/core/w3c/owl/OntologyEnumRdf.py` — `write` annotates `ontobricks:codeListUri` and `ontobricks:codeListValueField` on the property without an `owl:oneOf` range (the datatype stays), and `read` restores the reference.
+7. `src/back/core/w3c/skos/SkosCodeListParser.py`, `SkosCodeListGenerator.py` — `parse_graph` and `add_to_graph` work on an existing graph.
+8. `src/back/objects/ontology/Owl.py` — `generate_owl` writes `data["code_lists"]` as SKOS triples into the same file; new `parse_code_lists(content)`.
+9. `src/back/objects/ontology/Import.py` — OWL replace and merge import read the file's code lists and merge them by URI (existing lists are kept). `merge_parsed_owl_to_domain` tail extracted into `_merge_payload` to stay within the function budget.
+
+Not changed: the `OntologyRdfExtras` rule only keeps triples about ontology, class and property subjects, so the SKOS triples are not copied into `rdf_extras`.
+
+Known and pre-existing (not caused by this change, not fixed here): re-exporting an imported OWL adds `ontobricks:direction "forward"` to every plain attribute. Tests therefore check that the second re-export is a fixed point, not that the first one is.
+
+## Modified Files
+- `src/back/core/w3c/enum_values.py`
+- `src/back/core/w3c/owl/OntologyEnumRdf.py`
+- `src/back/core/w3c/skos/SkosCodeListParser.py`, `src/back/core/w3c/skos/SkosCodeListGenerator.py`
+- `src/back/objects/ontology/CodeList.py`, `Enumeration.py`, `ClassModel.py`, `DesignChecks.py`, `Owl.py`, `Import.py`
+- `src/back/objects/domain/HomeService.py`
+- `src/api/routers/internal/ontology.py`
+- `tests/units/ontology/test_code_list_attributes.py` (new)
+
+## Test Result
+- Focused set (`uv run --frozen pytest -q tests/units/ontology/test_code_list_attributes.py tests/units/ontology/test_code_list_model.py tests/units/ontology/test_skos_code_lists.py tests/units/ontology/test_code_list_persistence.py tests/units/ontology/test_enumeration_model.py tests/units/ontology/test_enumeration_quality.py tests/units/ontology/test_design_checks.py`): `160 passed`.
+- Architecture and ontology (`tests/units/architecture tests/units/ontology`): `1907 passed, 5 skipped`. The first run failed the size budget (`OntologyGenerator` +8 lines, `merge_parsed_owl_to_domain` +3 lines); fixed by moving the wiring into `Owl.generate_owl` and `OntologyEnumRdf.write`, and by extracting `_merge_payload`. No baseline was edited.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15075 passed, 344 skipped`.

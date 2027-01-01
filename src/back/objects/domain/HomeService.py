@@ -523,7 +523,10 @@ class HomeService:
         from back.objects.ontology.DesignChecks import DesignChecks
 
         return DesignChecks.run(
-            domain.get_classes(), domain.get_properties(), domain.groups
+            domain.get_classes(),
+            domain.get_properties(),
+            domain.groups,
+            code_lists=domain.code_lists,
         )["summary"]
 
     @staticmethod

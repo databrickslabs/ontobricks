@@ -11,8 +11,11 @@ from rdflib.namespace import OWL, RDF, RDFS, XSD
 
 from back.core.logging import get_logger
 from back.core.w3c.enum_values import (
+    CODE_LIST_FIELD_KEY,
+    CODE_LIST_KEY,
     ENUM_KEY,
     ENUM_METADATA_FIELDS,
+    code_list_ref,
     normalize_enum_values,
 )
 from shared.config.constants import ONTOBRICKS_NS
@@ -21,10 +24,28 @@ logger = get_logger(__name__)
 
 
 class OntologyEnumRdf:
-    """Map ``enumValues`` to and from RDF on one graph."""
+    """Map an attribute's allowed values, inline or from a code list, to and from RDF."""
 
     def __init__(self, graph: Graph) -> None:
         self.graph = graph
+
+    def write_code_list_ref(self, prop_uri: URIRef, attribute: Dict[str, Any]) -> bool:
+        """Annotate *prop_uri* with the code list it reads its values from (#364).
+
+        The range stays the plain datatype; the values travel as SKOS triples
+        of the same file and are read back through this annotation.
+
+        Returns:
+            True when *attribute* references a code list and was annotated.
+        """
+        ref = code_list_ref(attribute)
+        if not ref:
+            return False
+        self.graph.add((prop_uri, ONTOBRICKS_NS[CODE_LIST_KEY], Literal(ref[CODE_LIST_KEY])))
+        self.graph.add(
+            (prop_uri, ONTOBRICKS_NS[CODE_LIST_FIELD_KEY], Literal(ref[CODE_LIST_FIELD_KEY]))
+        )
+        return True
 
     def write(self, prop_uri: URIRef, attribute: Dict[str, Any]) -> bool:
         """Write the allowed values of *attribute* as the range of *prop_uri*.
@@ -32,9 +53,13 @@ class OntologyEnumRdf:
         ``owl:oneOf`` can only hold the values, so labels, notations and
         definitions travel in an OntoBricks JSON annotation next to it.
 
+        A code-list reference is annotated as well (see :meth:`write_code_list_ref`),
+        but it is not an enumeration range, so the caller keeps the datatype.
+
         Returns:
             True when *attribute* is an enumeration and its range was written.
         """
+        self.write_code_list_ref(prop_uri, attribute)
         entries = normalize_enum_values(attribute.get(ENUM_KEY))
         if not entries:
             return False
@@ -52,8 +77,12 @@ class OntologyEnumRdf:
         """Whether *prop_uri* already carries an enumeration range."""
         return self._members(prop_uri) is not None
 
-    def read(self, prop: Any) -> Dict[str, List[Dict[str, str]]]:
-        """``{"enumValues": [...]}`` for a text enumeration, else an empty dict."""
+    def read(self, prop: Any) -> Dict[str, Any]:
+        """Allowed-value fields of *prop*: a code-list reference, an inline
+        ``{"enumValues": [...]}`` text enumeration, or an empty dict."""
+        ref = self._code_list_ref(prop)
+        if ref:
+            return ref
         nodes = self._members(prop)
         if not nodes:
             return {}
@@ -88,6 +117,15 @@ class OntologyEnumRdf:
                 ):
                     return nodes
         return None
+
+    def _code_list_ref(self, prop: Any) -> Dict[str, str]:
+        uri = next(self.graph.objects(prop, ONTOBRICKS_NS[CODE_LIST_KEY]), None)
+        if uri is None:
+            return {}
+        field = next(self.graph.objects(prop, ONTOBRICKS_NS[CODE_LIST_FIELD_KEY]), None)
+        return code_list_ref(
+            {CODE_LIST_KEY: str(uri), CODE_LIST_FIELD_KEY: str(field or "")}
+        )
 
     def _metadata(self, prop: Any) -> Dict[str, Dict[str, str]]:
         raw = next(self.graph.objects(prop, ONTOBRICKS_NS[ENUM_KEY]), None)

@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from back.core.logging import get_logger
+from back.core.w3c.skos import SkosCodeListGenerator
 # Import from the OWL submodule, not the back.core.w3c barrel: the barrel
 # re-exports these while its own __init__ is still running, and a top-level
 # import from the barrel re-enters that incomplete package.
@@ -82,7 +83,19 @@ class Owl:
             groups=groups,
             rdf_extras=data.get("rdf_extras"),
         )
+        # Code lists travel in the same file so a re-import restores the values
+        # that attributes refer to (#364).
+        SkosCodeListGenerator.add_to_graph(generator.graph, data.get("code_lists"))
         return generator.generate(output_format=output_format)
+
+    @staticmethod
+    def parse_code_lists(content):
+        """Return the code lists (SKOS concept schemes) carried by OWL *content* (#364)."""
+        from back.core.w3c.rdf_utils import parse_rdf_flexible
+        from back.core.w3c.skos import SkosCodeListParser
+
+        code_lists, _ = SkosCodeListParser.parse_graph(parse_rdf_flexible(content))
+        return code_lists
 
     @staticmethod
     def parse_owl(content, extract_advanced=True):

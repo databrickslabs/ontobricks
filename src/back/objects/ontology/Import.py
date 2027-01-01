@@ -18,6 +18,7 @@ from back.core.logging import get_logger
 from back.core.w3c.owl import ConflictReport, OntologyConflictDetector
 from shared.config.constants import DEFAULT_BASE_URI
 from back.objects.ontology.ClassModel import ClassModel
+from back.objects.ontology.CodeList import CodeList
 from back.objects.ontology.Enumeration import Enumeration
 from back.objects.ontology.Owl import Owl
 
@@ -115,6 +116,7 @@ class Import:
             expressions,
             groups=groups,
             name_fallback_to_domain=name_fallback_to_domain,
+            code_lists=Owl.parse_code_lists(owl_content),
         )
 
         if outcome == "parse":
@@ -436,12 +438,19 @@ class Import:
         ont["expressions"] = self._apply_resolutions(
             "expression", ont.get("expressions") or [], report, resolutions
         )
+        ont["code_lists"] = CodeList.merge(
+            ont.get("code_lists") or [], Owl.parse_code_lists(owl_content)
+        )
 
         ClassModel.sync_class_data_properties(ont)
         ClassModel.finalize_class_attributes(ont)
         self._domain.clear_generated_content()
         self._domain.save()
+        return self._merge_payload(ont, report)
 
+    @staticmethod
+    def _merge_payload(ont: Dict[str, Any], report: Any) -> Dict[str, Any]:
+        """Log and build the response of a saved OWL merge."""
         all_classes = ont.get("classes") or []
         all_props = ont.get("properties") or []
         added = len([i for i in report.new_items])
@@ -704,8 +713,12 @@ class Import:
         *,
         groups: list = None,
         name_fallback_to_domain: bool = True,
+        code_lists: list = None,
     ) -> str:
-        """Write parse result into self._domain.ontology and save. Returns resolved ontology name."""
+        """Write parse result into self._domain.ontology and save. Returns resolved ontology name.
+
+        Imported code lists are merged by URI: lists the context already has are kept.
+        """
         file_name = ontology_info.get("label") or ontology_info.get("name") or ""
         if name_fallback_to_domain:
             default_name = self._domain.info.get("name", "")
@@ -736,6 +749,9 @@ class Import:
                 "expressions": expressions or [],
                 "groups": groups or [],
             }
+        )
+        self._domain.ontology["code_lists"] = CodeList.merge(
+            self._domain.ontology.get("code_lists") or [], code_lists or []
         )
         ClassModel.sync_class_data_properties(self._domain.ontology)
         ClassModel.finalize_class_attributes(self._domain.ontology)

@@ -1,6 +1,10 @@
-"""Shape of an attribute's ``enumValues`` list, shared by the model and OWL layers.
+"""Allowed values of an attribute, shared by the model and OWL layers.
 
-An entry is ``{"value": str, "label"?: str, "notation"?: str, "definition"?: str}``.
+An attribute takes its allowed values either inline, as an ``enumValues`` list
+(an entry is ``{"value": str, "label"?: str, "notation"?: str, "definition"?: str}``),
+or from a reusable code list (#364) referenced by ``codeListUri`` and read through
+``codeListValueField`` (``notation`` or ``label``). Never both.
+
 Values are plain text, compared exactly and case-sensitively.
 """
 
@@ -10,6 +14,11 @@ from typing import Any, Dict, List
 
 ENUM_KEY = "enumValues"
 ENUM_METADATA_FIELDS = ("label", "notation", "definition")
+
+CODE_LIST_KEY = "codeListUri"
+CODE_LIST_FIELD_KEY = "codeListValueField"
+CODE_LIST_FIELDS = ("notation", "label")
+DEFAULT_CODE_LIST_FIELD = "notation"
 
 
 def normalize_enum_values(raw: Any) -> List[Dict[str, str]]:
@@ -53,4 +62,29 @@ def enum_values_error(raw: Any) -> str:
         if value in seen:
             return f"allowed value '{value}' is listed twice"
         seen.add(value)
+    return ""
+
+
+def code_list_ref(raw: Any) -> Dict[str, str]:
+    """Return the code-list reference of an attribute, or ``{}`` when it has none."""
+    if not isinstance(raw, dict):
+        return {}
+    uri = str(raw.get(CODE_LIST_KEY) or "").strip()
+    if not uri:
+        return {}
+    field = str(raw.get(CODE_LIST_FIELD_KEY) or "").strip()
+    if field not in CODE_LIST_FIELDS:
+        field = DEFAULT_CODE_LIST_FIELD
+    return {CODE_LIST_KEY: uri, CODE_LIST_FIELD_KEY: field}
+
+
+def code_list_ref_error(raw: Any) -> str:
+    """Return why the attribute mixes inline values and a code list, else ``""``."""
+    if not isinstance(raw, dict) or not raw.get(CODE_LIST_KEY):
+        return ""
+    if raw.get(ENUM_KEY):
+        return "an attribute takes either an allowed-value list or a code list, not both"
+    field = raw.get(CODE_LIST_FIELD_KEY)
+    if field is not None and field not in CODE_LIST_FIELDS:
+        return "the code list value must be 'notation' or 'label'"
     return ""

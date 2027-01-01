@@ -26,10 +26,15 @@ class SkosCodeListGenerator:
             raise ValidationError(f"Unsupported SKOS format: {fmt}")
         graph = Graph()
         graph.bind("skos", SKOS)
-        for entry in code_lists:
-            SkosCodeListGenerator._add_scheme(graph, entry)
+        SkosCodeListGenerator.add_to_graph(graph, code_lists)
         output = graph.serialize(format=fmt)
         return output.decode("utf-8") if isinstance(output, bytes) else output
+
+    @staticmethod
+    def add_to_graph(graph: Graph, code_lists: Iterable[Dict[str, Any]]) -> None:
+        """Add the SKOS triples of *code_lists* to an existing *graph*."""
+        for entry in code_lists or []:
+            SkosCodeListGenerator._add_scheme(graph, entry)
 
     @staticmethod
     def _add_scheme(graph: Graph, entry: Dict[str, Any]) -> None:

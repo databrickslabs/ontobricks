@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from back.core.w3c.enum_values import ENUM_KEY, enum_literals
+from back.core.w3c.enum_values import CODE_LIST_KEY
+from back.objects.ontology.Enumeration import Enumeration
 
 _CLASS_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 _PROP_NAME_RE = re.compile(r"^[a-z][A-Za-z0-9]*$")
@@ -49,6 +50,7 @@ RULE_META: Dict[str, Dict[str, str]] = {
     "DC-W03": {"severity": SEVERITY_WARNING, "title": "Missing entity"},
     "DC-W04": {"severity": SEVERITY_WARNING, "title": "Missing range"},
     "DC-W05": {"severity": SEVERITY_WARNING, "title": "Duplicate name"},
+    "DC-E07": {"severity": SEVERITY_ERROR, "title": "Broken code list reference"},
     "DC-W06": {"severity": SEVERITY_WARNING, "title": "Conflicting allowed values"},
     "DC-I01": {"severity": SEVERITY_INFO, "title": "Missing description"},
     "DC-I02": {"severity": SEVERITY_INFO, "title": "Entity naming"},
@@ -66,11 +68,13 @@ class DesignChecks:
         classes: Optional[List[Dict[str, Any]]] = None,
         properties: Optional[List[Dict[str, Any]]] = None,
         groups: Optional[List[Dict[str, Any]]] = None,
+        code_lists: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Return ``{"findings": [...], "summary": {error, warning, info}}``."""
         classes = list(classes or [])
         properties = list(properties or [])
         groups = list(groups or [])
+        code_lists = list(code_lists or [])
         findings: List[Dict[str, Any]] = []
         index = _ClassIndex(classes)
 
@@ -87,7 +91,8 @@ class DesignChecks:
         DesignChecks._check_missing_descriptions(properties, KIND_PROPERTY, findings)
         DesignChecks._check_duplicate_names(classes, KIND_CLASS, findings)
         DesignChecks._check_duplicate_names(properties, KIND_PROPERTY, findings)
-        DesignChecks._check_conflicting_enums(classes, findings)
+        DesignChecks._check_conflicting_enums(classes, code_lists, findings)
+        DesignChecks._check_code_list_refs(classes, code_lists, findings)
         DesignChecks._check_class_naming(classes, findings)
         DesignChecks._check_property_naming(properties, findings)
         DesignChecks._check_near_duplicates(classes, KIND_CLASS, findings)
@@ -374,9 +379,11 @@ class DesignChecks:
     @staticmethod
     def _check_conflicting_enums(
         classes: List[Dict[str, Any]],
+        code_lists: List[Dict[str, Any]],
         findings: List[Dict[str, Any]],
     ) -> None:
         """Same attribute IRI, different allowed values: OWL can hold only one list."""
+        ontology = {"code_lists": code_lists}
         buckets: Dict[str, List[Tuple[str, Dict[str, Any], frozenset]]] = {}
         for cls in classes:
             for attr in cls.get("dataProperties") or []:
@@ -385,8 +392,9 @@ class DesignChecks:
                 # Without a stored URI the attribute is minted from its name.
                 key = _text(attr.get("uri")) or _display_name(attr)
                 if key:
+                    values = frozenset(Enumeration.allowed_values(attr, ontology))
                     buckets.setdefault(key, []).append(
-                        (_display_name(cls), attr, frozenset(enum_literals(attr.get(ENUM_KEY))))
+                        (_display_name(cls), attr, values)
                     )
         for owners in buckets.values():
             if len({values for _, _, values in owners}) < 2:
@@ -402,6 +410,30 @@ class DesignChecks:
                     "different allowed values. OWL export keeps only the first list.",
                 )
             )
+
+    @staticmethod
+    def _check_code_list_refs(
+        classes: List[Dict[str, Any]],
+        code_lists: List[Dict[str, Any]],
+        findings: List[Dict[str, Any]],
+    ) -> None:
+        """An attribute must point to a code list that exists in this context."""
+        known = {entry.get("uri") for entry in code_lists}
+        for cls in classes:
+            for attr in cls.get("dataProperties") or []:
+                if not isinstance(attr, dict) or attr.get("inherited"):
+                    continue
+                uri = _text(attr.get(CODE_LIST_KEY))
+                if uri and uri not in known:
+                    findings.append(
+                        _finding(
+                            "DC-E07",
+                            KIND_ATTRIBUTE,
+                            {**attr, "domain": _display_name(cls)},
+                            f"Attribute '{_display_name(attr)}' uses the code list {uri}, "
+                            "which is not defined in this context.",
+                        )
+                    )
 
     @staticmethod
     def _check_class_naming(

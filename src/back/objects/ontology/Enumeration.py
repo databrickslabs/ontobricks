@@ -11,8 +11,16 @@ import re
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional
 
 from back.core.errors import ValidationError
-from back.core.w3c.enum_values import ENUM_KEY, enum_literals, enum_values_error
+from back.core.w3c.enum_values import (
+    CODE_LIST_FIELD_KEY,
+    CODE_LIST_KEY,
+    ENUM_KEY,
+    code_list_ref_error,
+    enum_literals,
+    enum_values_error,
+)
 from back.objects.ontology.ClassModel import ClassModel
+from back.objects.ontology.CodeList import CodeList
 from shared.config.constants import DEFAULT_BASE_URI
 
 _MESSAGE_VALUES = 5
@@ -37,11 +45,15 @@ class Enumeration:
     ) -> List[str]:
         """Allowed text values of *attribute*; empty when it is unconstrained.
 
-        *ontology* is unused for inline lists. It is part of the signature so
-        shared vocabularies (#364) can be resolved here without changing callers.
+        An attribute with a ``codeListUri`` reads its values from that code list
+        in *ontology* (#364). Inline lists do not need *ontology*.
         """
         if not isinstance(attribute, dict):
             return []
+        uri = attribute.get(CODE_LIST_KEY)
+        if uri:
+            code_lists = (ontology or {}).get("code_lists") or []
+            return CodeList.values(code_lists, uri, attribute.get(CODE_LIST_FIELD_KEY))
         return enum_literals(attribute.get(ENUM_KEY))
 
     @staticmethod
@@ -51,7 +63,9 @@ class Enumeration:
             for attribute in cls.get("dataProperties") or []:
                 if not isinstance(attribute, dict):
                     continue
-                error = enum_values_error(attribute.get(ENUM_KEY))
+                error = code_list_ref_error(attribute) or enum_values_error(
+                    attribute.get(ENUM_KEY)
+                )
                 if error:
                     raise ValidationError(
                         f"{cls.get('name', '')}.{attribute.get('name', '')}: {error}"

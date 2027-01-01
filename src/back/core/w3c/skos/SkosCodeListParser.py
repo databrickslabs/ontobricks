@@ -79,7 +79,11 @@ class SkosCodeListParser:
             graph.parse(data=content, format=fmt)
         except Exception as exc:
             raise ValidationError(f"Invalid SKOS {fmt} content: {exc}") from exc
+        return SkosCodeListParser.parse_graph(graph)
 
+    @staticmethod
+    def parse_graph(graph: Graph) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+        """Return ``(code_lists, report)`` from an already parsed *graph*."""
         report = {"code_lists": 0, "concepts": 0, "skipped_concepts": 0}
         code_lists: List[Dict[str, Any]] = []
         schemes = sorted(
