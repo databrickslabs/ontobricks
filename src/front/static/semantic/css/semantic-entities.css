@@ -1,0 +1,246 @@
+/* Semantic > Entities: constellation, matrix and details of the entities of every context. */
+
+.sem-ent {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/* `hidden` must win over the flex display of the same element. */
+.sem-ent [hidden] {
+    display: none;
+}
+
+.sem-ent-body {
+    display: flex;
+    flex: 1;
+    gap: 0.5rem;
+    min-height: 0;
+}
+
+.sem-ent-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.sem-ent-tab-content {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+.sem-ent-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    padding: 0.5rem 0;
+}
+
+.sem-ent-key {
+    border: 2px solid var(--db-text-muted);
+    border-radius: 50%;
+    display: inline-block;
+    height: 0.75rem;
+    margin-right: 0.35rem;
+    vertical-align: -0.1rem;
+    width: 0.75rem;
+}
+
+.sem-ent-key.is-shared {
+    background: var(--db-primary-soft);
+    border-color: var(--db-primary);
+}
+
+.sem-ent-key.is-partial {
+    border-color: var(--db-primary);
+    border-style: dashed;
+}
+
+.sem-ent-key.is-homonym {
+    border-color: var(--db-status-warning);
+    border-style: dashed;
+}
+
+/* ---- constellation ---- */
+
+.sem-ent-map svg {
+    display: block;
+    height: auto;
+    margin: 0 auto;
+    max-height: 70vh;
+    width: 100%;
+}
+
+.sem-ent-orbit {
+    fill: none;
+    stroke: var(--db-border);
+    stroke-dasharray: 2 6;
+}
+
+.sem-ent-link {
+    stroke: var(--db-primary);
+    stroke-opacity: 0.12;
+}
+
+.sem-ent-link.is-homonym {
+    stroke: var(--db-status-warning);
+    stroke-dasharray: 4 4;
+}
+
+.sem-ent-link.is-on {
+    stroke-opacity: 0.85;
+    stroke-width: 2;
+}
+
+.sem-ent-hub,
+.sem-ent-node {
+    cursor: pointer;
+    outline: none;
+    transition: opacity var(--db-transition-fast);
+}
+
+.sem-ent-hub rect {
+    fill: var(--db-surface-warm);
+    stroke: var(--db-text-secondary);
+}
+
+.sem-ent-hub.is-current rect {
+    stroke: var(--db-primary);
+    stroke-width: 2.5;
+}
+
+.sem-ent-hub text {
+    fill: var(--db-text);
+    font-size: 13px;
+    font-weight: 600;
+    text-anchor: middle;
+}
+
+.sem-ent-hub .sem-ent-hub-meta {
+    fill: var(--db-text-muted);
+    font-size: 11px;
+    font-weight: 400;
+}
+
+.sem-ent-node circle {
+    fill: var(--db-surface-warm);
+    stroke: var(--db-text-muted);
+    stroke-width: 1.5;
+}
+
+.sem-ent-node.is-shared circle {
+    fill: var(--db-primary-light);
+    stroke: var(--db-primary);
+    stroke-width: 2.5;
+}
+
+.sem-ent-node.is-partial circle {
+    stroke: var(--db-primary);
+    stroke-dasharray: 4 3;
+    stroke-width: 2.5;
+}
+
+.sem-ent-node.is-homonym circle {
+    stroke: var(--db-status-warning);
+    stroke-dasharray: 4 3;
+    stroke-width: 2.5;
+}
+
+.sem-ent-node text {
+    dominant-baseline: central;
+    pointer-events: none;
+    text-anchor: middle;
+}
+
+.sem-ent-node .sem-ent-name {
+    dominant-baseline: auto;
+    fill: var(--db-text);
+    font-size: 11px;
+    paint-order: stroke;
+    stroke: var(--db-surface-warm);
+    stroke-width: 3px;
+}
+
+.sem-ent-node:is(:hover, .is-selected) circle,
+.sem-ent-hub:is(:hover, .is-selected) rect {
+    fill: var(--db-primary-soft-hover);
+}
+
+.sem-ent-node:focus-visible circle,
+.sem-ent-hub:focus-visible rect {
+    stroke: var(--db-primary);
+    stroke-width: 4;
+}
+
+.sem-ent-map .is-dim {
+    opacity: 0.15;
+}
+
+/* ---- matrix ---- */
+
+.sem-ent-open {
+    background: none;
+    border: 0;
+    color: var(--db-link);
+    padding: 0;
+    text-align: left;
+}
+
+.sem-ent-open:focus-visible {
+    box-shadow: var(--db-focus-ring);
+}
+
+/* ---- details ---- */
+
+.sem-ent-detail {
+    border: 1px solid var(--db-border);
+    border-radius: var(--db-radius-card);
+    flex: 0 0 340px;
+    min-width: 0;
+    overflow: auto;
+    padding: 0.75rem;
+}
+
+.sem-ent-detail h5 {
+    font-size: 1rem;
+}
+
+.sem-ent-detail h6 {
+    font-size: 0.8125rem;
+    margin-top: 1rem;
+}
+
+.sem-ent-occurrence {
+    border-top: 1px solid var(--db-border-light);
+    padding: 0.5rem 0;
+}
+
+.sem-ent-uri {
+    overflow-wrap: anywhere;
+}
+
+.sem-ent-attribute {
+    align-items: center;
+    display: flex;
+    gap: 0.5rem;
+    justify-content: space-between;
+    padding: 0.15rem 0;
+}
+
+.sem-ent-dots {
+    color: var(--db-primary);
+    flex-shrink: 0;
+    letter-spacing: 2px;
+}
+
+@media (max-width: 991.98px) {
+    .sem-ent-body {
+        flex-direction: column;
+    }
+
+    .sem-ent-detail {
+        flex: none;
+    }
+}

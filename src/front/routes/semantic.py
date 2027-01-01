@@ -14,7 +14,7 @@ async def semantic_page(
     request: Request,
     session_mgr: SessionManager = Depends(get_session_manager),
 ):
-    """Semantic workspace page (Home + Code lists)."""
+    """Semantic workspace page (Home + Entities + Code lists)."""
     domain_session = get_domain(session_mgr)
     redirect = home_redirect_if_unloaded(domain_session)
     if redirect is not None:

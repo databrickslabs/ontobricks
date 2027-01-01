@@ -512,7 +512,7 @@ src/
 │   │       └── SQLWizardService.py
 │   │
 │   └── objects/                        # Domain objects (business logic layer)
-│       ├── semantic/                   # Shared vocabularies (CodeList, CodeListService)
+│       ├── semantic/                   # Shared vocabularies (CodeList, CodeListService) + EntityAtlas
 │       ├── ontology/                   # Ontology domain (Ontology*.py, json_views.py)
 │       │   └── generate/               # GenerateWorkflow, GenerateDraft(+Store), draft errors
 │       ├── mapping/                    # Mapping domain (mapping.py, json_views.py)

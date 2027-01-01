@@ -251,6 +251,20 @@ How the list is used:
 - **Mapping Diagnostics** lists the source values that are not in the list.
 - The OWL export writes it as an `owl:oneOf` datatype, and import reads it back. Only text values are supported: a list of numbers or dates in an imported file is ignored, and the attribute is imported without it.
 
+#### Entities across contexts
+
+Open **Semantic → Across contexts → Entities** from the app switcher to see the entities of every context you can open. The page reads the latest published version of each context, or its latest version when none is published, so unsaved changes do not appear. Entities whose names differ only by case or separators (`Order_Item`, `OrderItem`) count as the same entity.
+
+- **Constellation**: contexts sit on the outer ring and each entity is pulled towards the contexts that use it. Click an entity to compare its definitions and attributes, or a context to list its entities. Above 60 entities, those used in a single context are not drawn; each context shows how many it has.
+- **Matrix**: one row per entity and one column per context, showing where it is defined, copied or linked.
+
+| Type | Meaning |
+|------|---------|
+| **Shared** | A link, a copy, a bridge or a common IRI ties all its contexts together |
+| **Partly shared** | Some contexts are tied together, others define it on their own |
+| **Same name only** | Each context defines it on its own: check that it means the same thing |
+| **One context** | No other context has an entity with this name |
+
 #### Code Lists (Shared Value Lists)
 
 A code list is a named set of values that several attributes can share, for example an *Order status* list used by `Order.status` and `Invoice.status`. Changing the list updates every attribute that uses it.

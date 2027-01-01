@@ -763,7 +763,7 @@ class TestSemanticPage:
     def test_hosts_home_and_code_lists(self, client):
         html = _html(client, "/semantic/")
         tags = _tags(html)
-        for id_ in ("home-section", "codelists-section", "codeListModal", "codeListImportModal"):
+        for id_ in ("home-section", "entities-section", "semEntMap", "codelists-section", "codeListModal", "codeListImportModal"):
             assert _find(tags, id_=id_) is not None, id_
         assert any("ontology-code-lists.js" in src for src in _script_srcs(html))
         assert any("semantic-init.js" in src for src in _script_srcs(html))

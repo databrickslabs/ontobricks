@@ -47,7 +47,7 @@ back/objects/
 ├── registry/         <- Domain registry (Volume or Lakebase+Volume hybrid via store/), permissions, scheduled builds
 ├── session/          <- HTTP session storage, domain state, instance config
 ├── domain/           <- Session-scoped UC/metadata/layout operations
-├── semantic/         <- Shared vocabularies: CodeList, CodeListService (never imports ontology/)
+├── semantic/         <- Shared vocabularies and cross-context entities: CodeList, CodeListService, EntityAtlas (never imports ontology/)
 ├── ontology/         <- Ontology domain class
 ├── mapping/          <- Mapping domain class
 └── digitaltwin/      <- Knowledge Graph domain class

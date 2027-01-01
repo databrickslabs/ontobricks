@@ -18,7 +18,7 @@
         {
             "id": "semantic",
             "label": "Semantic",
-            "description": "Manage shared vocabularies and reusable code lists",
+            "description": "Explore entities across contexts and manage code lists",
             "icon": "bi-tags",
             "route": "/semantic/",
             "requires_domain_saved": false,
@@ -36,6 +36,23 @@
                             "icon": "bi-house",
                             "default": true,
                             "requires": null
+                        }
+                    ]
+                },
+                {
+                    "id": "semantic-explore",
+                    "title": "Across contexts",
+                    "icon": "bi-list-nested",
+                    "items": [
+                        {
+                            "id": "entities",
+                            "label": "Entities",
+                            "icon": "bi-list-nested",
+                            "default": false,
+                            "requires": null,
+                            "description": "See the entities of every context, which ones are shared, and how their definitions differ.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
                         }
                     ]
                 },

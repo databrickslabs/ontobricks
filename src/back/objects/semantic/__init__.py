@@ -1,6 +1,7 @@
-"""Semantic domain: reusable vocabularies shared by the attributes of a context."""
+"""Semantic domain: reusable vocabularies, and the entities shared across contexts."""
 
 from back.objects.semantic.CodeList import CodeList
 from back.objects.semantic.CodeListService import CodeListService
+from back.objects.semantic.EntityAtlas import EntityAtlas
 
-__all__ = ["CodeList", "CodeListService"]
+__all__ = ["CodeList", "CodeListService", "EntityAtlas"]

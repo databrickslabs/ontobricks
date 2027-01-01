@@ -12,10 +12,10 @@ pytestmark = pytest.mark.unit
 PACKAGE = Path(__file__).resolve().parents[3] / "src/back/objects/semantic"
 
 
-def test_package_exports_the_code_list_classes():
+def test_package_exports_its_domain_classes():
     from back.objects import ontology, semantic
 
-    assert set(semantic.__all__) == {"CodeList", "CodeListService"}
+    assert set(semantic.__all__) == {"CodeList", "CodeListService", "EntityAtlas"}
     assert "CodeList" not in ontology.__all__
     assert "CodeListService" not in ontology.__all__
 

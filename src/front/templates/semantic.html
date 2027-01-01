@@ -2,6 +2,10 @@
 
 {% block title %}{{ brand_page_title('Semantic') }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='semantic/css/semantic-entities.css') }}?v={{ asset_version }}">
+{% endblock %}
+
 {% block content %}
 <div class="container-fluid px-0">
     <div class="sidebar-layout">
@@ -18,6 +22,10 @@
                 {% include "partials/layout/_workspace_home.html" %}
             </div>
 
+            <div id="entities-section" class="sidebar-section">
+                {% include "partials/semantic/_semantic_entities.html" %}
+            </div>
+
             <!-- Code Lists Section (#364) -->
             <div id="codelists-section" class="sidebar-section">
                 {% include "partials/ontology/_ontology_code_lists.html" %}
@@ -29,5 +37,6 @@
 {% include "partials/ontology/_ontology_code_list_modals.html" %}
 
 <script src="{{ url_for('static', filename='ontology/js/ontology-code-lists.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='semantic/js/semantic-entities.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='semantic/js/semantic-init.js') }}?v={{ asset_version }}"></script>
 {% endblock %}

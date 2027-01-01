@@ -1,0 +1,99 @@
+<!-- Entities of every context -->
+<!-- JS: /static/semantic/js/semantic-entities.js -->
+<div class="content-section">
+<div class="section-header d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h4 class="mb-1"><i class="bi bi-list-nested me-2"></i>Entities</h4>
+        <p class="text-muted mb-0 small">Every entity of every context: what is shared, what only has the same name, and what exists in one place</p>
+    </div>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="semEntRefresh"
+                title="Refresh" aria-label="Refresh the entities">
+            <i class="bi bi-arrow-clockwise"></i>
+        </button>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body sem-ent">
+        <div class="ob-filter-bar" role="search" aria-label="Filter entities">
+            <div class="ob-filter-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" class="form-control form-control-sm" id="semEntSearch"
+                       placeholder="Filter entities" aria-label="Filter entities by name"
+                       data-ob-filter="#semEntMatrix" data-ob-count="#semEntCount"
+                       data-ob-noun="row">
+            </div>
+            <div class="dropdown">
+                <button type="button" class="btn btn-sm ob-filter-btn dropdown-toggle"
+                        id="semEntKind" data-bs-toggle="dropdown" aria-expanded="false" data-value="">
+                    Type<span class="ob-filter-value"></span>
+                </button>
+                <ul class="dropdown-menu" id="semEntKindMenu" aria-labelledby="semEntKind">
+                    <li><button type="button" class="dropdown-item active" data-value="">All</button></li>
+                    <li><button type="button" class="dropdown-item" data-value="shared">Shared</button></li>
+                    <li><button type="button" class="dropdown-item" data-value="partial">Partly shared</button></li>
+                    <li><button type="button" class="dropdown-item" data-value="homonym">Same name only</button></li>
+                    <li><button type="button" class="dropdown-item" data-value="unique">One context</button></li>
+                </ul>
+            </div>
+            <span class="ob-runs-count ms-auto" id="semEntSummary" aria-live="polite"></span>
+        </div>
+
+        <div id="semEntLoading" class="text-center py-5 text-muted">
+            <div class="spinner-border" role="status" aria-hidden="true"></div>
+            <p class="mt-2 mb-0 small">Reading the contexts</p>
+        </div>
+        <div id="semEntEmpty" class="text-center py-5 text-muted" hidden>
+            <i class="bi bi-list-nested fs-4" aria-hidden="true"></i>
+            <p class="mt-2 mb-0 small" id="semEntEmptyText"></p>
+        </div>
+
+        <div id="semEntBody" class="sem-ent-body" hidden>
+            <div class="sem-ent-main">
+                <ul class="nav nav-tabs ob-tabs" id="semEntTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="sem-ent-map-tab" data-bs-toggle="tab"
+                                data-bs-target="#sem-ent-pane-map" type="button" role="tab"
+                                aria-controls="sem-ent-pane-map" aria-selected="true">
+                            <i class="bi bi-stars me-1"></i>Constellation
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="sem-ent-matrix-tab" data-bs-toggle="tab"
+                                data-bs-target="#sem-ent-pane-matrix" type="button" role="tab"
+                                aria-controls="sem-ent-pane-matrix" aria-selected="false">
+                            <i class="bi bi-grid-3x3 me-1"></i>Matrix
+                        </button>
+                    </li>
+                </ul>
+                <div class="tab-content sem-ent-tab-content">
+                    <div class="tab-pane fade show active" id="sem-ent-pane-map" role="tabpanel"
+                         aria-labelledby="sem-ent-map-tab">
+                        <div class="sem-ent-legend small text-muted">
+                            <span><i class="sem-ent-key is-shared" aria-hidden="true"></i>Shared</span>
+                            <span><i class="sem-ent-key is-partial" aria-hidden="true"></i>Partly shared</span>
+                            <span><i class="sem-ent-key is-homonym" aria-hidden="true"></i>Same name only</span>
+                            <span><i class="sem-ent-key is-unique" aria-hidden="true"></i>One context</span>
+                            <span class="ms-auto">The closer to the centre, the more widely used</span>
+                        </div>
+                        <p class="small text-muted mb-1" id="semEntMapNote"></p>
+                        <div id="semEntMap" class="sem-ent-map"></div>
+                    </div>
+                    <div class="tab-pane fade" id="sem-ent-pane-matrix" role="tabpanel"
+                         aria-labelledby="sem-ent-matrix-tab">
+                        <div class="sem-ent-legend small text-muted">
+                            <span><i class="bi bi-circle-fill me-1" aria-hidden="true"></i>Defined</span>
+                            <span><i class="bi bi-copy me-1" aria-hidden="true"></i>Copied</span>
+                            <span><i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Linked</span>
+                            <span class="ob-runs-count ms-auto" id="semEntCount" aria-live="polite"></span>
+                        </div>
+                        <div id="semEntMatrix" class="table-responsive"></div>
+                    </div>
+                </div>
+            </div>
+            <aside class="sem-ent-detail" id="semEntDetail" aria-live="polite" aria-label="Entity details"></aside>
+        </div>
+    </div>
+</div>
+</div>

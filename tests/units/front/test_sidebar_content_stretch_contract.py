@@ -54,6 +54,7 @@ SECTION_INVENTORY = {
     },
     "semantic.html": {
         "home",
+        "entities",
         "codelists",
     },
     "dtwin.html": {
