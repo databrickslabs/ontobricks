@@ -1,0 +1,18 @@
+# 2027-01-01 — Code Lists: Use App Confirmation Dialog on Delete (#364, fix)
+
+## Context
+`CodeListsModule.remove` used the native browser `window.confirm()` popup instead of the application's `showConfirmDialog()` helper (`global/js/utils.js`), which violates `.cursor/11-frontend-design.mdc § Dialogs & Notifications`.
+
+## Changes
+1. `src/front/static/ontology/js/ontology-code-lists.js` — Replaced `window.confirm(...)` in `CodeListsModule.remove` with `await showConfirmDialog({ title, message, confirmText: 'Delete', confirmClass: 'btn-danger', icon: 'trash' })`.
+2. `tests/units/front/test_code_lists_ui.py` — Updated the delete test to verify `showConfirmDialog` options and added `test_cancelling_the_delete_dialog_does_not_post`.
+3. `.claude/skills/frontend-design/SKILL.md` — Added an explicit reminder in step 5 not to use native browser popups (`alert()`, `confirm()`, `prompt()`), pointing to `.cursor/11-frontend-design.mdc`.
+
+## Modified Files
+- `src/front/static/ontology/js/ontology-code-lists.js`
+- `tests/units/front/test_code_lists_ui.py`
+- `.claude/skills/frontend-design/SKILL.md`
+
+## Test Result
+- Code lists UI contract tests (`uv run --frozen pytest -q tests/units/front/test_code_lists_ui.py`): `31 passed`.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15141 passed, 345 skipped, 10 deselected`.

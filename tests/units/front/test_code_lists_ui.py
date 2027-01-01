@@ -398,12 +398,23 @@ class TestSection:
 
     def test_a_refused_delete_shows_the_server_message(self):
         out = _studio(
-            """global.confirm = () => true;
+            """let dialogOpts = null;
+            global.showConfirmDialog = async opts => { dialogOpts = opts; return true; };
             replies.other = { success: false, message: 'Code list is used by Order.status', __status: 409 };
             await CodeListsModule.remove('%s');
-            emit(notes);""" % LIST_URI
+            emit({ dialog: dialogOpts, notes });""" % LIST_URI
         )
-        assert out[-1] == {"text": "Code list is used by Order.status", "kind": "error"}
+        assert out["dialog"]["title"] == "Delete code list"
+        assert out["dialog"]["confirmClass"] == "btn-danger"
+        assert out["notes"][-1] == {"text": "Code list is used by Order.status", "kind": "error"}
+
+    def test_cancelling_the_delete_dialog_does_not_post(self):
+        out = _studio(
+            """global.showConfirmDialog = async () => false;
+            await CodeListsModule.remove('%s');
+            emit(calls.filter(c => c.method === 'POST').length);""" % LIST_URI
+        )
+        assert out == 0
 
     @pytest.mark.parametrize(
         ("name", "expected"),

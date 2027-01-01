@@ -261,7 +261,14 @@ window.CodeListsModule = {
     async remove(uri) {
         const entry = CodeLists.find(uri);
         if (!entry || !this._canEdit()) return;
-        if (!window.confirm(`Delete the code list "${entry.label || uri}"?`)) return;
+        const confirmed = await showConfirmDialog({
+            title: 'Delete code list',
+            message: `Delete the code list "${entry.label || uri}"?`,
+            confirmText: 'Delete',
+            confirmClass: 'btn-danger',
+            icon: 'trash',
+        });
+        if (!confirmed) return;
         const result = await this._post('/ontology/code-lists/delete', { uri });
         if (!result.ok) {
             showNotification(result.message, 'error');

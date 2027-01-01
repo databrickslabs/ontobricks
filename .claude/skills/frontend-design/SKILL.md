@@ -28,6 +28,10 @@ the work; it does not restate the visual rules.
    ~10 rows. Never use `table-sm` / `table-striped` / `table-bordered` /
    `table-light`, and never write a custom sort or filter — use
    `ObListFilter` (`global/js/list-filter.js`).
+   Never use native browser popups (`alert()`, `confirm()`, `prompt()`):
+   always use `showNotification`, `showConfirmDialog` / `showDeleteConfirm`
+   (`global/js/utils.js`), or a Bootstrap modal (`.cursor/11` → *Dialogs &
+   Notifications*).
 6. Browser-test the changed page against the reference at desktop and mobile
    widths, including keyboard focus, overflow, and console or network errors.
 7. Run `uv run --frozen pytest -q -m "not scenario"`.
