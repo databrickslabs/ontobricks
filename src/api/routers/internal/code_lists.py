@@ -1,0 +1,81 @@
+"""
+Internal API -- reusable code lists (#364).
+
+Thin HTTP layer over :class:`back.objects.ontology.CodeListService`.
+"""
+
+from fastapi import APIRouter, Depends, Request
+
+from api.routers.internal._helpers import map_route_errors
+from back.objects.ontology.CodeListService import CodeListService
+from back.objects.session import SessionManager, get_session_manager
+from back.objects.session import get_domain
+from back.core.logging import get_logger
+
+logger = get_logger(__name__)
+
+router = APIRouter(prefix="/ontology/code-lists", tags=["Ontology"])
+
+
+@router.get("/list")
+async def list_code_lists(session_mgr: SessionManager = Depends(get_session_manager)):
+    """Code lists of the context, each with the attributes that use it."""
+    service = CodeListService(get_domain(session_mgr))
+    return {"success": True, "code_lists": service.list()}
+
+
+@router.post("/save")
+async def save_code_list(
+    request: Request, session_mgr: SessionManager = Depends(get_session_manager)
+):
+    """Create or update a code list.
+
+    Body: ``{ "code_list": { "uri"?, "label", "description", "concepts": [...] } }``.
+    Omit ``uri`` to create a list; its URI is minted from the label.
+    """
+    data = await request.json()
+    service = CodeListService(get_domain(session_mgr))
+    with map_route_errors("Code list save failed", logger):
+        entry = service.save(data.get("code_list") or {})
+        return {"success": True, "message": "Code list saved", "code_list": entry}
+
+
+@router.post("/delete")
+async def delete_code_list(
+    request: Request, session_mgr: SessionManager = Depends(get_session_manager)
+):
+    """Delete a code list. Refused with 409 while an attribute still uses it."""
+    data = await request.json()
+    service = CodeListService(get_domain(session_mgr))
+    with map_route_errors("Code list delete failed", logger):
+        code_lists = service.delete(str(data.get("uri") or ""))
+        return {"success": True, "message": "Code list deleted", "code_lists": code_lists}
+
+
+@router.post("/import")
+async def import_code_lists(
+    request: Request, session_mgr: SessionManager = Depends(get_session_manager)
+):
+    """Merge SKOS concept schemes into the context.
+
+    Body: ``{ "content": "<SKOS text>", "format": "turtle" | "xml" | "n3" | "nt" | "json-ld" }``.
+    """
+    data = await request.json()
+    service = CodeListService(get_domain(session_mgr))
+    with map_route_errors("Code list import failed", logger):
+        report = service.import_skos(
+            str(data.get("content") or ""), str(data.get("format") or "turtle")
+        )
+        return {"success": True, "message": "Code lists imported", "report": report}
+
+
+@router.get("/export")
+async def export_code_lists(
+    format: str = "turtle",
+    session_mgr: SessionManager = Depends(get_session_manager),
+):
+    """Serialise every code list of the context as SKOS."""
+    service = CodeListService(get_domain(session_mgr))
+    with map_route_errors("Code list export failed", logger):
+        content = service.export_skos(format)
+        return {"success": True, "content": content, "format": format}

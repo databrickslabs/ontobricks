@@ -359,3 +359,25 @@ Known and pre-existing (not caused by this change, not fixed here): re-exporting
 - Focused set (`uv run --frozen pytest -q tests/units/ontology/test_code_list_attributes.py tests/units/ontology/test_code_list_model.py tests/units/ontology/test_skos_code_lists.py tests/units/ontology/test_code_list_persistence.py tests/units/ontology/test_enumeration_model.py tests/units/ontology/test_enumeration_quality.py tests/units/ontology/test_design_checks.py`): `160 passed`.
 - Architecture and ontology (`tests/units/architecture tests/units/ontology`): `1907 passed, 5 skipped`. The first run failed the size budget (`OntologyGenerator` +8 lines, `merge_parsed_owl_to_domain` +3 lines); fixed by moving the wiring into `Owl.generate_owl` and `OntologyEnumRdf.write`, and by extracting `_merge_payload`. No baseline was edited.
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15075 passed, 344 skipped`.
+
+# 2026-12-31 — Code Lists: Internal API and Service (#364, commit 3/4)
+
+## Context
+Third commit of #364. Adds the service that owns the context's code lists and exposes it on the internal API under `/ontology/code-lists`. Deleting a list in use is refused with 409 and names the attributes that use it. Import and export use SKOS Turtle or RDF/XML. The Studio screen comes in commit 4.
+
+## Changes
+1. `src/back/objects/ontology/CodeListService.py` (new) — `list` (with `used_by`), `save` (creating a list whose minted URI already exists is a 409, so it never overwrites; updates are validated as a whole before saving), `delete` (404 when unknown, 409 when in use), `import_skos` (merge by URI, 5 MB limit, refuses a file without a concept scheme), `export_skos`.
+2. `src/back/objects/ontology/__init__.py` — Export `CodeListService`.
+3. `src/api/routers/internal/code_lists.py` (new) — Thin router: `GET /ontology/code-lists/list`, `POST /ontology/code-lists/save`, `POST /ontology/code-lists/delete`, `POST /ontology/code-lists/import`, `GET /ontology/code-lists/export?format=`. Kept in its own module; `internal/ontology.py` is already over 3 400 lines.
+4. `src/api/routers/internal/__init__.py` — Register the router.
+
+## Modified Files
+- `src/back/objects/ontology/CodeListService.py` (new), `__init__.py`
+- `src/api/routers/internal/code_lists.py` (new), `__init__.py`
+- `tests/units/ontology/test_code_list_service.py` (new)
+- `tests/units/api/test_code_lists_endpoint.py` (new)
+
+## Test Result
+- Service and API (`uv run --frozen pytest -q tests/units/ontology/test_code_list_service.py tests/units/api/test_code_lists_endpoint.py`): `27 passed`.
+- Architecture (`tests/units/architecture`): all pass after exporting `CodeListService` from the package.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15102 passed, 344 skipped`.
