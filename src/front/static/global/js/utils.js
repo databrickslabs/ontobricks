@@ -562,10 +562,12 @@ function showStackedModal(modalEl) {
  * @param {string} options.headerClass - Optional Bootstrap class for the header, e.g. 'bg-danger text-white'
  * @param {string} options.checkboxLabel - Optional checkbox shown under the message
  * @param {boolean} options.checkboxChecked - Initial checkbox state; updated on confirm
+ * @param {Function} options.onConfirm - Optional async callback executed while the modal stays open and frozen with a spinner
+ * @param {string} options.confirmLoadingText - Optional confirm button label while `onConfirm` is running (default: 'Working…')
  * @returns {Promise<boolean>} Resolves to true if confirmed, false if cancelled
  */
 function showConfirmDialog(options = {}) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const {
             title = 'Confirm',
             message = 'Are you sure?',
@@ -580,7 +582,9 @@ function showConfirmDialog(options = {}) {
             checkboxLabel = '',
             checkboxChecked = false,
             checkboxes = [],
-            hideCancel = false
+            hideCancel = false,
+            onConfirm = null,
+            confirmLoadingText = 'Working…'
         } = options;
 
         const modalId = 'confirmDialog_' + Date.now();
@@ -637,10 +641,21 @@ function showConfirmDialog(options = {}) {
         document.body.insertAdjacentHTML('beforeend', modalHtml);
 
         const modalEl = document.getElementById(modalId);
+        const confirmBtn = document.getElementById(`${modalId}_confirm`);
+        const cancelBtn = document.getElementById(`${modalId}_cancel`);
+        const closeBtn = modalEl.querySelector('.btn-close');
 
         let resolved = false;
+        let busy = false;
 
-        document.getElementById(`${modalId}_confirm`).addEventListener('click', () => {
+        modalEl.addEventListener('hide.bs.modal', (e) => {
+            if (busy) {
+                e.preventDefault();
+            }
+        });
+
+        confirmBtn.addEventListener('click', async () => {
+            if (busy) return;
             const box = document.getElementById(`${modalId}_check`);
             if (box) options.checkboxChecked = box.checked;
             if (Array.isArray(options.checkboxes)) {
@@ -649,6 +664,32 @@ function showConfirmDialog(options = {}) {
                     if (el) cb.checked = el.checked;
                 });
             }
+
+            if (typeof onConfirm === 'function') {
+                busy = true;
+                confirmBtn.disabled = true;
+                if (cancelBtn) cancelBtn.disabled = true;
+                if (closeBtn) closeBtn.disabled = true;
+                modalEl.querySelectorAll('input, select, textarea').forEach(el => {
+                    el.disabled = true;
+                });
+                confirmBtn.innerHTML =
+                    `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>${escapeHtml(confirmLoadingText)}`;
+                try {
+                    await onConfirm(options);
+                    resolved = true;
+                    busy = false;
+                    modal.hide();
+                    resolve(true);
+                } catch (err) {
+                    resolved = true;
+                    busy = false;
+                    modal.hide();
+                    reject(err);
+                }
+                return;
+            }
+
             resolved = true;
             modal.hide();
             resolve(true);

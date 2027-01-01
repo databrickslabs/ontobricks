@@ -379,27 +379,34 @@ async function deleteVersionFromList(domainFolder, version, triggerButton = null
         ...githubDomainDeleteExtras(deletesDomain && versionsGithubEnabled),
         ...buildVersionGraphObjectExtras(graphObjects)
     };
+    let ran = false;
+    const runDelete = async () => {
+        ran = true;
+        const response = await fetch(
+            '/domain/versions/' + encodeURIComponent(version) + deleteGithubQuery(options),
+            { method: 'DELETE', credentials: 'same-origin' }
+        );
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            if (response.status === 409) await loadVersionsList();
+            throw new Error(data.message || 'Version deletion failed');
+        }
+        showNotification(data.message, 'success');
+        if (data.domain_deleted) {
+            window.location.href = '/';
+            return;
+        }
+        await loadVersionsList();
+    };
+    options.confirmLoadingText = 'Deleting…';
+    options.onConfirm = runDelete;
+
     const confirmed = await showConfirmDialog(options);
     if (!confirmed) {
         restoreVersionActionFocus(triggerButton);
         return;
     }
-
-    const response = await fetch(
-        '/domain/versions/' + encodeURIComponent(version) + deleteGithubQuery(options),
-        { method: 'DELETE', credentials: 'same-origin' }
-    );
-    const data = await response.json();
-    if (!response.ok || !data.success) {
-        if (response.status === 409) await loadVersionsList();
-        throw new Error(data.message || 'Version deletion failed');
-    }
-    showNotification(data.message, 'success');
-    if (data.domain_deleted) {
-        window.location.href = '/';
-        return;
-    }
-    await loadVersionsList();
+    if (!ran) await runDelete();
 }
 
 async function loadVersionFromList(version, triggerButton = null) {

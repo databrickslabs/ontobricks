@@ -105,30 +105,37 @@ async function deleteRegistryDomain(domainName) {
         ...githubDomainDeleteExtras(registryGithubEnabled),
         ...buildGraphObjectDeleteExtras(graphObjects)
     };
+    let ran = false;
+    const runDelete = async () => {
+        ran = true;
+        try {
+            const resp = await fetch(
+                '/settings/registry/domains/' + encodeURIComponent(domainName) +
+                    deleteGithubQuery(options),
+                { method: 'DELETE', credentials: 'same-origin' }
+            );
+            const data = await resp.json();
+            if (data.success) {
+                showNotification(data.message, 'success');
+                if (typeof invalidateRegistryBridges === 'function') {
+                    invalidateRegistryBridges();
+                }
+                if (typeof loadRegistryDomains === 'function') {
+                    loadRegistryDomains(true);
+                }
+            } else {
+                showNotification('Error: ' + data.message, 'error');
+            }
+        } catch (e) {
+            showNotification('Error deleting context: ' + e.message, 'error');
+        }
+    };
+    options.confirmLoadingText = 'Deleting…';
+    options.onConfirm = runDelete;
+
     const confirmed = await showConfirmDialog(options);
     if (!confirmed) return;
-
-    try {
-        const resp = await fetch(
-            '/settings/registry/domains/' + encodeURIComponent(domainName) +
-                deleteGithubQuery(options),
-            { method: 'DELETE', credentials: 'same-origin' }
-        );
-        const data = await resp.json();
-        if (data.success) {
-            showNotification(data.message, 'success');
-            if (typeof invalidateRegistryBridges === 'function') {
-                invalidateRegistryBridges();
-            }
-            if (typeof loadRegistryDomains === 'function') {
-                loadRegistryDomains(true);
-            }
-        } else {
-            showNotification('Error: ' + data.message, 'error');
-        }
-    } catch (e) {
-        showNotification('Error deleting context: ' + e.message, 'error');
-    }
+    if (!ran) await runDelete();
 }
 
 async function deleteRegistryVersion(
@@ -158,30 +165,37 @@ async function deleteRegistryVersion(
         ...githubDomainDeleteExtras(deletesDomain && registryGithubEnabled),
         ...buildGraphObjectDeleteExtras(graphObjects)
     };
+    let ran = false;
+    const runDelete = async () => {
+        ran = true;
+        try {
+            const resp = await fetch(
+                '/settings/registry/domains/' + encodeURIComponent(domainName) +
+                    '/versions/' + encodeURIComponent(version) +
+                    deleteGithubQuery(options),
+                { method: 'DELETE', credentials: 'same-origin' }
+            );
+            const data = await resp.json();
+            if (resp.status === 409) {
+                showNotification(data.message || 'Version deletion is no longer allowed', 'error');
+                refreshDomains(true);
+            } else if (data.success) {
+                showNotification(data.message, 'success');
+                invalidateBridges();
+                refreshDomains(true);
+            } else {
+                showNotification('Error: ' + data.message, 'error');
+            }
+        } catch (e) {
+            showNotification('Error deleting version: ' + e.message, 'error');
+        }
+    };
+    options.confirmLoadingText = 'Deleting…';
+    options.onConfirm = runDelete;
+
     const confirmed = await showConfirmDialog(options);
     if (!confirmed) return;
-
-    try {
-        const resp = await fetch(
-            '/settings/registry/domains/' + encodeURIComponent(domainName) +
-                '/versions/' + encodeURIComponent(version) +
-                deleteGithubQuery(options),
-            { method: 'DELETE', credentials: 'same-origin' }
-        );
-        const data = await resp.json();
-        if (resp.status === 409) {
-            showNotification(data.message || 'Version deletion is no longer allowed', 'error');
-            refreshDomains(true);
-        } else if (data.success) {
-            showNotification(data.message, 'success');
-            invalidateBridges();
-            refreshDomains(true);
-        } else {
-            showNotification('Error: ' + data.message, 'error');
-        }
-    } catch (e) {
-        showNotification('Error deleting version: ' + e.message, 'error');
-    }
+    if (!ran) await runDelete();
 }
 
 document.addEventListener('DOMContentLoaded', function () {

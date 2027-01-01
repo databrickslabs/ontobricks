@@ -119,3 +119,22 @@ No page showed which entities are used across contexts, nor whether two entities
 ## Test Result
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15181 passed, 344 skipped, 10 deselected`.
 - Checked in Chromium on the local app (25 contexts, 648 entities), desktop and mobile widths: no console error.
+
+
+# Context / Version Delete: spinner and frozen confirmation modal while deleting
+
+## Context
+Deleting a context (or its last version) closed the confirmation modal immediately before the `DELETE` request finished, leaving no visual feedback while the backend deleted registry, GitHub, and graph objects. The modal now stays open and frozen with a spinner on the confirm button until the request completes.
+
+## Changes
+1. `src/front/static/global/js/utils.js` - Added optional `onConfirm` async callback and `confirmLoadingText` support to `showConfirmDialog`: while `onConfirm` runs, the modal blocks dismissal (`hide.bs.modal`), disables buttons and inputs/checkboxes, and renders a Bootstrap spinner with the loading label on the confirm button.
+2. `src/front/static/registry/js/registry.js` - Wired `onConfirm` with `confirmLoadingText: 'Deleting…'` into `deleteRegistryDomain` and `deleteRegistryVersion`.
+3. `src/front/static/domain/js/domain-versions.js` - Wired `onConfirm` with `confirmLoadingText: 'Deleting…'` into `deleteVersionFromList`.
+
+## Modified Files
+- `src/front/static/global/js/utils.js`
+- `src/front/static/registry/js/registry.js`
+- `src/front/static/domain/js/domain-versions.js`
+
+## Test Result
+- Full non-scenario test suite (`uv run --frozen pytest -q -m "not scenario"`): `15182 passed, 344 skipped, 10 deselected`.
