@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}{{ brand_page_title('Semantic') }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <div class="sidebar-layout">
+        <!-- Left Sidebar Menu (driven by menu_config.json) -->
+        <div class="sidebar-nav">
+            {% set sidebar_menu = get_menu('semantic') %}
+            {% include "partials/layout/_sidebar_nav.html" %}
+        </div>
+
+        <!-- Right Content Area -->
+        <div class="sidebar-content">
+            <div id="home-section" class="sidebar-section active">
+                {% set workspace_home_menu = get_menu('semantic') %}
+                {% include "partials/layout/_workspace_home.html" %}
+            </div>
+
+            <!-- Code Lists Section (#364) -->
+            <div id="codelists-section" class="sidebar-section">
+                {% include "partials/ontology/_ontology_code_lists.html" %}
+            </div>
+        </div>
+    </div>
+</div>
+
+{% include "partials/ontology/_ontology_code_list_modals.html" %}
+
+<script src="{{ url_for('static', filename='ontology/js/ontology-code-lists.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='semantic/js/semantic-init.js') }}?v={{ asset_version }}"></script>
+{% endblock %}

@@ -93,8 +93,6 @@ function _initSectionByName(section) {
         EvolveModule.init();
     } else if (section === 'axioms' && typeof AxiomsModule !== 'undefined') {
         AxiomsModule.init();
-    } else if (section === 'codelists' && typeof CodeListsModule !== 'undefined') {
-        CodeListsModule.init();
     }
 }
 

@@ -16,6 +16,49 @@
             "groups": []
         },
         {
+            "id": "semantic",
+            "label": "Semantic",
+            "description": "Manage shared vocabularies and reusable code lists",
+            "icon": "bi-tags",
+            "route": "/semantic/",
+            "requires_domain_saved": false,
+            "status_indicator": null,
+            "navbar_actions": [],
+            "groups": [
+                {
+                    "id": "semantic-home",
+                    "title": "",
+                    "icon": "bi-house",
+                    "items": [
+                        {
+                            "id": "home",
+                            "label": "Semantic Home",
+                            "icon": "bi-house",
+                            "default": true,
+                            "requires": null
+                        }
+                    ]
+                },
+                {
+                    "id": "semantic-vocabularies",
+                    "title": "Vocabularies",
+                    "icon": "bi-tags",
+                    "items": [
+                        {
+                            "id": "codelists",
+                            "label": "Code lists",
+                            "icon": "bi-tags",
+                            "default": false,
+                            "requires": null,
+                            "description": "Reusable lists of allowed values that several attributes can share.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
             "id": "domain",
             "label": "Context",
             "description": "Manage versions, Metadata, Publication and collaboration",
@@ -291,16 +334,6 @@
                             "default": false,
                             "requires": null,
                             "description": "Create and edit entity types, attributes, and how entities connect to each other.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
-                            "id": "codelists",
-                            "label": "Code lists",
-                            "icon": "bi-tags",
-                            "default": false,
-                            "requires": null,
-                            "description": "Reusable lists of allowed values that several attributes can share.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         }

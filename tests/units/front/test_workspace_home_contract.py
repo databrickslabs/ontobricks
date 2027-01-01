@@ -85,8 +85,8 @@ def test_workspace_home_partial_groups_by_menu_sections():
 def test_app_switcher_always_opens_workspace_home():
     html = _read(BASE_HTML)
     menu = html[html.index("ob-app-switcher-list") : html.index("userMenuDropdown")]
-    assert menu.count("?section=home") == 3
-    for ns in ("domain_m", "ontology_m", "kg_m"):
+    assert menu.count("?section=home") == 4
+    for ns in ("semantic_m", "domain_m", "ontology_m", "kg_m"):
         assert f"{ns}.v.route" in menu
     assert "intel_m" not in menu
     assert "settings_m.v.route" not in menu

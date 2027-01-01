@@ -51,6 +51,9 @@ SECTION_INVENTORY = {
         "evolve",
         "if-then",
         "axioms",
+    },
+    "semantic.html": {
+        "home",
         "codelists",
     },
     "dtwin.html": {

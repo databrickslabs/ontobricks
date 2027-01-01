@@ -41,3 +41,35 @@ Code list creation previously minted IRIs from the context ontology's `base_uri`
 ## Test Result
 - Targeted code list tests (`uv run --frozen pytest -q tests/units/ontology/test_code_list_service.py tests/units/api/test_code_lists_endpoint.py tests/units/front/test_code_lists_ui.py`): `61 passed`.
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15143 passed, 345 skipped, 10 deselected`.
+
+# 2027-01-01 — Semantic Top-Level Menu in App Switcher & Move Code Lists (#364)
+
+## Context
+Added a new top-level **Semantic** workspace in the app switcher (1st position, before Context, Ontology, and Playground) with its own **Semantic Home** landing and moved **Code lists** from Ontology → Model into Semantic → Vocabularies.
+
+## Changes
+1. `src/front/config/menu_config.json` — Added the `semantic` top-level menu (`route: "/semantic/"`, `Semantic Home` default section + `Vocabularies` group with `Code lists`) and removed `codelists` from `ontology-model`.
+2. `src/front/templates/base.html` — Wired `semantic_m` in the app switcher list in 1st position (before Context, Ontology, Playground), landing on `/semantic/?section=home`.
+3. `src/front/routes/semantic.py` (new) & `src/front/routes/__init__.py` — Added `GET /semantic/` HTML route rendering `semantic.html`.
+4. `src/front/templates/semantic.html` (new) & `src/front/static/semantic/js/semantic-init.js` (new) — Semantic workspace page hosting `_workspace_home.html`, `_ontology_code_lists.html`, and `_ontology_code_list_modals.html`.
+5. `src/front/templates/ontology.html`, `src/front/static/ontology/js/ontology-init.js`, `src/front/static/ontology/js/ontology-shared-panels.js` — Removed `#codelists-section` and the modals from `ontology.html` (kept `ontology-code-lists.js` loaded for the attribute picker) and updated the empty-list notification hint to `Semantic > Code lists`.
+6. `tests/units/front/test_app_switcher_contract.py`, `tests/units/front/test_workspace_home_contract.py`, `tests/units/front/test_sidebar_content_stretch_contract.py`, `tests/e2e/ontology/test_sidebar_flows.py` — Updated app switcher order/count and sidebar section inventories.
+
+## Modified Files
+- `src/front/config/menu_config.json`
+- `src/front/templates/base.html`
+- `src/front/routes/semantic.py` (new)
+- `src/front/routes/__init__.py`
+- `src/front/templates/semantic.html` (new)
+- `src/front/static/semantic/js/semantic-init.js` (new)
+- `src/front/templates/ontology.html`
+- `src/front/static/ontology/js/ontology-init.js`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `tests/units/front/test_app_switcher_contract.py`
+- `tests/units/front/test_workspace_home_contract.py`
+- `tests/units/front/test_sidebar_content_stretch_contract.py`
+- `tests/e2e/ontology/test_sidebar_flows.py`
+
+## Test Result
+- Front contracts (`test_app_switcher_contract.py`, `test_workspace_home_contract.py`, `test_sidebar_content_stretch_contract.py`, `test_code_lists_ui.py`): `144 passed`.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15147 passed, 344 skipped, 10 deselected`.
