@@ -131,6 +131,7 @@ def get_empty_domain() -> Dict[str, Any]:
             "axioms": [],
             "expressions": [],
             "groups": [],
+            "code_lists": [],
         },
         "assignment": {"entities": [], "relationships": []},
         "design_layout": {"current_view": "default", "views": {}, "map": {}},
@@ -153,6 +154,31 @@ def get_empty_domain() -> Dict[str, Any]:
             },
             "registry": {"catalog": "", "schema": "", "volume": "OntoBricksRegistry"},
         },
+    }
+
+
+def _export_ontology(ontology: Dict[str, Any]) -> Dict[str, Any]:
+    """Build the ``ontology`` block of an export payload."""
+    return {
+        "name": ontology.get("name", ""),
+        "base_uri": ontology.get("base_uri", ""),
+        "base_uri_auto": ontology.get("base_uri_auto", False),
+        "identity_scope": ontology.get("identity_scope", "class"),
+        "description": ontology.get("description", ""),
+        "label_lang": ontology.get("label_lang"),
+        "comment_lang": ontology.get("comment_lang"),
+        "rdf_extras": ontology.get("rdf_extras", {}),
+        "classes": ontology.get("classes", []),
+        "properties": ontology.get("properties", []),
+        "constraints": ontology.get("constraints", []),
+        "shacl_shapes": ontology.get("shacl_shapes", []),
+        "if_then_rules": ontology.get("if_then_rules", []),
+        "sparql_rules": ontology.get("sparql_rules", []),
+        "cohort_rules": ontology.get("cohort_rules", []),
+        "axioms": ontology.get("axioms", []),
+        "expressions": ontology.get("expressions", []),
+        "groups": ontology.get("groups", []),
+        "code_lists": ontology.get("code_lists", []),
     }
 
 
@@ -816,6 +842,7 @@ class DomainSession:
                 "axioms": [],
                 "expressions": [],
                 "groups": [],
+                "code_lists": [],
                 "rdf_extras": {},
                 "label_lang": None,
                 "comment_lang": None,
@@ -1117,6 +1144,15 @@ class DomainSession:
         self._data["ontology"]["groups"] = value
 
     @property
+    def code_lists(self) -> List[Dict]:
+        """Get reusable code lists (SKOS concept schemes), context-level (#364)."""
+        return self._data["ontology"].get("code_lists", [])
+
+    @code_lists.setter
+    def code_lists(self, value: List[Dict]):
+        self._data["ontology"]["code_lists"] = value
+
+    @property
     def catalog_metadata(self) -> Dict[str, Any]:
         """Unity Catalog table/column metadata (stored under ``domain``)."""
         return self._data["domain"].setdefault("metadata", {})
@@ -1337,26 +1373,7 @@ class DomainSession:
         # Export info from project.info (without version - version is at versions level)
         info_export = _export_domain_info(self._data["domain"])
 
-        ontology_export = {
-            "name": self._data["ontology"].get("name", ""),
-            "base_uri": self._data["ontology"].get("base_uri", ""),
-            "base_uri_auto": self._data["ontology"].get("base_uri_auto", False),
-            "identity_scope": self._data["ontology"].get("identity_scope", "class"),
-            "description": self._data["ontology"].get("description", ""),
-            "label_lang": self._data["ontology"].get("label_lang"),
-            "comment_lang": self._data["ontology"].get("comment_lang"),
-            "rdf_extras": self._data["ontology"].get("rdf_extras", {}),
-            "classes": self._data["ontology"].get("classes", []),
-            "properties": self._data["ontology"].get("properties", []),
-            "constraints": self._data["ontology"].get("constraints", []),
-            "shacl_shapes": self._data["ontology"].get("shacl_shapes", []),
-            "if_then_rules": self._data["ontology"].get("if_then_rules", []),
-            "sparql_rules": self._data["ontology"].get("sparql_rules", []),
-            "cohort_rules": self._data["ontology"].get("cohort_rules", []),
-            "axioms": self._data["ontology"].get("axioms", []),
-            "expressions": self._data["ontology"].get("expressions", []),
-            "groups": self._data["ontology"].get("groups", []),
-        }
+        ontology_export = _export_ontology(self._data["ontology"])
 
         # Export mapping WITHOUT r2rml_output (R2RML is generated, not saved)
         assignment_export = {

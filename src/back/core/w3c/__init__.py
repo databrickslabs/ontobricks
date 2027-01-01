@@ -26,6 +26,7 @@ from back.core.w3c.shacl import (
 )
 
 from back.core.w3c.rdf_utils import uri_local_name
+from back.core.w3c.skos import SkosCodeListGenerator, SkosCodeListParser
 
 __all__ = [
     "uri_local_name",
@@ -48,4 +49,6 @@ __all__ = [
     "SHACLParser",
     "QUALITY_CATEGORIES",
     "resolve_prop_uri",
+    "SkosCodeListParser",
+    "SkosCodeListGenerator",
 ]

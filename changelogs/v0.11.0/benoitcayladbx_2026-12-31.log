@@ -294,3 +294,34 @@ GitHub issue #261 asks for a first-class enumeration attribute type. Scope of th
 ## Test Result
 - Feature tests (`uv run --frozen pytest -q tests/units/ontology/test_enumeration_model.py tests/units/ontology/test_enumeration_quality.py tests/units/front/test_enumeration_ui.py`): `70 passed`.
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15003 passed, 344 skipped`.
+
+# 2026-12-31 — Code Lists: Reusable Controlled Vocabularies, Model and Persistence (#364, commit 1/4)
+
+## Context
+GitHub issue #364 asks for reusable controlled vocabularies: one SKOS concept scheme (a "code list") that several attributes can share. This first commit adds the flat model, SKOS parse/serialise, and persistence through every path that stores the ontology. It adds no attribute binding, API or UI yet (commits 2 to 4). The key is `code_lists`, not `vocabularies`: in this codebase "vocabulary" already means the W3C catalogue (`VocabularyStore`, `VocabularyCatalogService`). Hierarchy (`skos:broader`) is kept on each concept but not displayed.
+
+## Changes
+1. `src/back/objects/ontology/CodeList.py` (new) — Pure helpers over the `code_lists` collection: `normalize` (strips text, mints scheme URI `<base>CodeList/<label>` and concept URIs `<scheme>/<notation or label>` when absent), `validate` (http(s) URIs, unique URIs, a label per list, a label or notation per concept), `find`, `upsert`, `remove`.
+2. `src/back/core/w3c/skos/SkosCodeListParser.py` (new) — Parses `skos:ConceptScheme` resources into flat lists. Membership via `skos:inScheme`, `skos:topConceptOf` or `skos:hasTopConcept`. Preferred label is untagged, then English, then any language. Concepts with neither label nor notation are skipped and counted.
+3. `src/back/core/w3c/skos/SkosCodeListGenerator.py` (new) — Serialises code lists as SKOS Turtle/RDF-XML/N3/N-Triples/JSON-LD. Concepts without `broader` are linked with `skos:hasTopConcept`.
+4. `src/back/core/w3c/skos/__init__.py` (new), `src/back/core/w3c/__init__.py` — Package exports.
+5. `src/back/objects/ontology/__init__.py` — Export `CodeList`.
+6. `src/back/objects/session/DomainSession.py` — `code_lists` default in the registry template and in the content reset; `code_lists` property; the ontology export block moved out of the class into `_export_ontology` (module function) to keep `DomainSession` within the architecture size budget, which forbids baseline growth.
+7. `src/back/objects/registry/gitsync/DomainRepoLayout.py` — `code_lists` split to `ontology/code_lists.json`; layout docstring updated. Repositories without the file merge without the key.
+
+Not changed on purpose: `Editor.py` bulk save uses `ontology.update({...})` (merge semantics), so `code_lists` is preserved; `DomainCloner` and `DomainRename` keep the key, and rename rewrites code list URIs under the old base through the generic string rewrite.
+
+## Modified Files
+- `src/back/objects/ontology/CodeList.py` (new), `__init__.py`
+- `src/back/core/w3c/skos/SkosCodeListParser.py` (new), `SkosCodeListGenerator.py` (new), `__init__.py` (new)
+- `src/back/core/w3c/__init__.py`
+- `src/back/objects/session/DomainSession.py`
+- `src/back/objects/registry/gitsync/DomainRepoLayout.py`
+- `tests/units/ontology/test_code_list_model.py` (new)
+- `tests/units/ontology/test_skos_code_lists.py` (new)
+- `tests/units/ontology/test_code_list_persistence.py` (new)
+
+## Test Result
+- Feature tests (`uv run --frozen pytest -q tests/units/ontology/test_code_list_model.py tests/units/ontology/test_skos_code_lists.py tests/units/ontology/test_code_list_persistence.py`): `43 passed`.
+- Architecture and session tests (`tests/units/architecture`, `tests/units/domain/test_domain_session.py`): `79 passed` after extracting `_export_ontology`. The first run failed the size budget (`DomainSession` 1247 → 1258), which was fixed by the extraction.
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15046 passed, 344 skipped`.

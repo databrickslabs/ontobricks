@@ -9,6 +9,7 @@ Repository layout (relative to the configured base path)::
         ontology/ontology.json                   # classes, properties, groups, ...
         ontology/{constraints,axioms,expressions,shacl_shapes}.json
         ontology/rules/{if_then,sparql,cohort}.json
+        ontology/code_lists.json             # reusable code lists (SKOS schemes)
         ontology/<Folder>.owl.ttl                # generated OWL (Turtle)
         ontology/shacl.ttl                       # generated SHACL (when shapes exist)
         mapping/assignment.json
@@ -50,6 +51,7 @@ class DomainRepoLayout:
         "if_then_rules": "ontology/rules/if_then.json",
         "sparql_rules": "ontology/rules/sparql.json",
         "cohort_rules": "ontology/rules/cohort.json",
+        "code_lists": "ontology/code_lists.json",
     }
     # Repositories written before the rename keep their IF-THEN rules here.
     LEGACY_ONTOLOGY_SPLIT: Dict[str, str] = {
