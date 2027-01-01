@@ -3,8 +3,7 @@
 import pytest
 
 from back.core.errors import ConflictError, NotFoundError, ValidationError
-from back.objects.ontology.CodeList import CodeList
-from back.objects.ontology.CodeListService import CodeListService
+from back.objects.semantic import CodeList, CodeListService
 from back.objects.session.DomainSession import DomainSession
 
 BASE = "http://test.org/ontology#"
@@ -151,7 +150,7 @@ class TestImport:
         import importlib
 
         # The package exports the class under the module's name, so import the module explicitly.
-        module = importlib.import_module("back.objects.ontology.CodeListService")
+        module = importlib.import_module("back.objects.semantic.CodeListService")
         original = module.MAX_IMPORT_CHARS
         module.MAX_IMPORT_CHARS = 10
         try:

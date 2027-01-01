@@ -18,7 +18,7 @@ from back.core.logging import get_logger
 from back.core.w3c.owl import ConflictReport, OntologyConflictDetector
 from shared.config.constants import DEFAULT_BASE_URI
 from back.objects.ontology.ClassModel import ClassModel
-from back.objects.ontology.CodeList import CodeList
+from back.objects.semantic import CodeList
 from back.objects.ontology.Enumeration import Enumeration
 from back.objects.ontology.Owl import Owl
 

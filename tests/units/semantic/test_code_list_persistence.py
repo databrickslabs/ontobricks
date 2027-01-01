@@ -2,7 +2,7 @@
 
 import json
 
-from back.objects.ontology.CodeList import CodeList
+from back.objects.semantic import CodeList
 from back.objects.registry.DomainRename import DomainRename
 from back.objects.registry.gitsync import DomainRepoLayout
 from back.objects.session.DomainSession import DomainSession, get_empty_domain

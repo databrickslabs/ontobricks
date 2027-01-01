@@ -242,6 +242,7 @@ _PERM_ADMIN_ONLY_PREFIX_EXCEPTIONS = {
 # to access these.
 _DOMAIN_SCOPED_PREFIXES = (
     "/domain/",
+    "/semantic/",
     "/ontology/",
     "/mapping/",
     "/dtwin/",

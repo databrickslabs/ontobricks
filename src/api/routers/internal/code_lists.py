@@ -1,14 +1,14 @@
 """
 Internal API -- reusable code lists (#364).
 
-Thin HTTP layer over :class:`back.objects.ontology.CodeListService`.
+Thin HTTP layer over :class:`back.objects.semantic.CodeListService`.
 """
 
 from fastapi import APIRouter, Depends, Request
 
 from api.routers.internal._helpers import map_route_errors
 from back.core.helpers import resolve_default_base_uri
-from back.objects.ontology.CodeListService import CodeListService
+from back.objects.semantic import CodeListService
 from back.objects.session import SessionManager, get_session_manager
 from back.objects.session import get_domain
 from back.core.logging import get_logger

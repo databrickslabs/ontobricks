@@ -57,7 +57,7 @@ def _concepts_of(graph: Graph, scheme: URIRef) -> List[URIRef]:
 class SkosCodeListParser:
     """Turn SKOS concept schemes into code-list dicts.
 
-    The output shape matches :meth:`back.objects.ontology.CodeList.CodeList.normalize`.
+    The output shape matches :meth:`back.objects.semantic.CodeList.CodeList.normalize`.
     Only the flat list is kept: ``skos:broader`` links are stored on each
     concept but the hierarchy is not displayed in 0.11.0. Language tags are
     dropped; the preferred label is untagged, then English, then any language.

@@ -255,9 +255,9 @@ How the list is used:
 
 A code list is a named set of values that several attributes can share, for example an *Order status* list used by `Order.status` and `Invoice.status`. Changing the list updates every attribute that uses it.
 
-Open **Ontology → Model → Code lists** to manage them:
+Open **Semantic → Vocabularies → Code lists** from the app switcher to manage them:
 
-1. Click **New list**, enter a **name**, then add concepts. Each concept has a **label**, a **notation** and an optional **definition**. A concept needs a label or a notation.
+1. Click **New list** and enter a **name**. The **IRI** is filled in from the global Base URI (Settings) and the name; you can change it until the list is saved. Then add concepts. Each concept has a **label**, a **notation** and an optional **definition**. A concept needs a label or a notation.
 2. On an attribute, open the list button, choose **Code list**, then pick the list and whether the attribute reads the **Notation** or the **Label** of each concept. A preview shows the values it accepts.
 3. **Edit** changes a list. **Delete** is refused while an attribute still uses the list; the row shows which attributes use it.
 

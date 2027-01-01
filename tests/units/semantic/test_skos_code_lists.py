@@ -4,7 +4,7 @@ import pytest
 
 from back.core.errors import ValidationError
 from back.core.w3c.skos import SkosCodeListGenerator, SkosCodeListParser
-from back.objects.ontology.CodeList import CodeList
+from back.objects.semantic import CodeList
 
 PREFIXES = """
 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .

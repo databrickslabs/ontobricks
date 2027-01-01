@@ -73,3 +73,26 @@ Added a new top-level **Semantic** workspace in the app switcher (1st position, 
 ## Test Result
 - Front contracts (`test_app_switcher_contract.py`, `test_workspace_home_contract.py`, `test_sidebar_content_stretch_contract.py`, `test_code_lists_ui.py`): `144 passed`.
 - Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15147 passed, 344 skipped, 10 deselected`.
+
+
+# Semantic domain package: back/objects/semantic (#364)
+
+## Context
+Code lists moved to the Semantic workspace in the UI while their domain classes still lived in `back/objects/ontology`. They now have their own domain package, like Ontology and Mapping. The API path (`/ontology/code-lists`) and the storage key (`ontology["code_lists"]`) are unchanged.
+
+## Changes
+1. `src/back/objects/semantic/` (new) - Holds `CodeList` and `CodeListService`, moved from `back/objects/ontology`. Ontology imports semantic, never the reverse.
+2. `src/back/objects/ontology/{__init__,Enumeration,Import}.py`, `src/api/routers/internal/code_lists.py`, `src/back/core/w3c/skos/SkosCodeListParser.py` - Use the new package.
+3. `src/shared/fastapi/main.py` - Added `/semantic/` to the context-scoped prefixes. The page added with the Semantic workspace was not subject to the per-context role check.
+4. `tests/units/semantic/` (new) - Code list tests moved here, plus `test_semantic_package.py` (exports, no import of another domain package, role check). `test_ui_rendering.py` covers the Semantic page.
+5. `docs/`, `.cursor/03,04,07,13`, `help_modal.html` - New package, and the current location of Code lists (Semantic > Vocabularies).
+
+## Modified Files
+- `src/back/objects/semantic/` (new), `src/back/objects/ontology/`, `src/back/core/w3c/skos/SkosCodeListParser.py`
+- `src/api/routers/internal/code_lists.py`, `src/shared/fastapi/main.py`
+- `src/front/templates/partials/layout/help_modal.html`
+- `docs/architecture.md`, `docs/development.md`, `docs/getting-started.md`, `docs/user-guide.md`, `.cursor/*.mdc`
+- `tests/units/semantic/`, `tests/units/api/test_code_lists_endpoint.py`, `tests/units/api/test_ui_rendering.py`
+
+## Test Result
+- Full non-scenario suite (`uv run --frozen pytest -q -m "not scenario"`): `15152 passed, 344 skipped, 10 deselected`.

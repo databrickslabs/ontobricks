@@ -8,8 +8,6 @@ from back.objects.ontology.JsonViews import (
 )
 from back.objects.ontology.Ontology import IndustryKind, Ontology, QUALITY_CATEGORIES
 from back.objects.ontology.ClassModel import ClassModel
-from back.objects.ontology.CodeList import CodeList
-from back.objects.ontology.CodeListService import CodeListService
 from back.objects.ontology.DesignChecks import DesignChecks
 from back.objects.ontology.DesignAutofix import DesignAutofix
 from back.objects.ontology.Editor import Editor
@@ -40,8 +38,6 @@ __all__ = [
     "IndustryKind",
     "Ontology",
     "ClassModel",
-    "CodeList",
-    "CodeListService",
     "DesignChecks",
     "DesignAutofix",
     "Editor",

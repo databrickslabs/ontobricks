@@ -10,6 +10,7 @@ scope:
 - **Frontend:** Jinja2 templates in `src/front/templates/`, served by HTML route files in `src/front/routes/`. Static assets (CSS, JS, images) in `src/front/static/`.
 - **Backend:** FastAPI with a layered architecture: routes → domain classes → core infrastructure.
 - **Domain Classes:** Business logic lives in `back/objects/` (not in route handlers). Current classes:
+  - `CodeListService` — reusable code lists of a context (`back/objects/semantic/`).
   - `Ontology` — OWL/RDFS/SHACL operations, class/property CRUD, URI management.
   - `Mapping` — entity/relationship mapping CRUD, R2RML, SQL validation, auto-assign.
   - `DigitalTwin` — graph viewer build, sync, query, quality.

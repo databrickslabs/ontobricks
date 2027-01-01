@@ -80,7 +80,7 @@ scope:
 - `DomainSession.py` — session-scoped in-memory domain data (ontology, mapping, triplestore metadata, caches).
 - `global_config.py` — instance-wide configuration in registry volume.
 
-**`back/objects/ontology/`, `mapping/`, `digitaltwin/`** — Routes delegate here directly, no `service.py` intermediary.
+**`back/objects/semantic/`, `ontology/`, `mapping/`, `digitaltwin/`** — Routes delegate here directly, no `service.py` intermediary.
 
 **`triplestore/`** — Strategy pattern with factory:
 - `TripleStoreBackend.py` — abstract interface.

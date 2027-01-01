@@ -7,7 +7,7 @@ from rdflib.compare import isomorphic
 from back.core.errors import ValidationError
 from back.core.w3c.skos import SkosCodeListParser
 from back.objects.ontology.ClassModel import ClassModel
-from back.objects.ontology.CodeList import CodeList
+from back.objects.semantic import CodeList
 from back.objects.ontology.DesignChecks import DesignChecks
 from back.objects.ontology.Enumeration import Enumeration
 from back.objects.ontology.Owl import Owl

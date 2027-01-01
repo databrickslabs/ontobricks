@@ -3,7 +3,7 @@
 import pytest
 
 from back.core.errors import ValidationError
-from back.objects.ontology.CodeList import CodeList
+from back.objects.semantic import CodeList
 
 BASE = "http://test.org/ontology#"
 

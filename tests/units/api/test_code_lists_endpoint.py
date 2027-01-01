@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.routers.internal import code_lists as module
-from back.objects.ontology.CodeList import CodeList
+from back.objects.semantic import CodeList
 from shared.fastapi.main import app
 
 pytestmark = pytest.mark.unit

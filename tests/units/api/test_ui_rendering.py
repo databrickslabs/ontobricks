@@ -30,6 +30,7 @@ class _TagCollector(HTMLParser):
 
 
 _WORKSPACE_PAGE_PREFIXES = (
+    "/semantic",
     "/ontology",
     "/mapping",
     "/domain",
@@ -751,6 +752,26 @@ class TestDigitalTwinPage:
     def test_sigma_script_loaded(self, client):
         html = _html(client, "/dtwin/")
         assert any("sigma" in src.lower() for src in _script_srcs(html))
+
+
+# =====================================================
+# SEMANTIC PAGE
+# =====================================================
+
+
+class TestSemanticPage:
+    def test_hosts_home_and_code_lists(self, client):
+        html = _html(client, "/semantic/")
+        tags = _tags(html)
+        for id_ in ("home-section", "codelists-section", "codeListModal", "codeListImportModal"):
+            assert _find(tags, id_=id_) is not None, id_
+        assert any("ontology-code-lists.js" in src for src in _script_srcs(html))
+        assert any("semantic-init.js" in src for src in _script_srcs(html))
+
+    def test_ontology_keeps_the_lookup_but_not_the_section(self, client):
+        html = _html(client, "/ontology/")
+        assert _find(_tags(html), id_="codelists-section") is None
+        assert any("ontology-code-lists.js" in src for src in _script_srcs(html))
 
 
 # =====================================================

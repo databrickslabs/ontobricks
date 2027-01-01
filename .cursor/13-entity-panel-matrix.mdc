@@ -33,7 +33,7 @@ under `tests/units/front/` green.
 
 Allowed values of an attribute come from one source: its own list (`enumValues`) or a shared code list (`codeListUri` + `codeListValueField`, #364). The picker switches between them (`setSharedAttributeSource`) and the two are never stored together. The attribute only shows the list's values; it does not copy them. Write controls follow `_canEditOntologyPanel()`.
 
-**Code lists section** (Ontology → Model → Code lists, `ontology-code-lists.js`, `CodeListsModule`)
+**Code lists section** (Semantic → Vocabularies → Code lists, `ontology-code-lists.js`, `CodeListsModule`)
 
 | Control | Available | Rule |
 |---------|-----------|------|

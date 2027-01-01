@@ -20,7 +20,7 @@ from back.core.w3c.enum_values import (
     enum_values_error,
 )
 from back.objects.ontology.ClassModel import ClassModel
-from back.objects.ontology.CodeList import CodeList
+from back.objects.semantic import CodeList
 from shared.config.constants import DEFAULT_BASE_URI
 
 _MESSAGE_VALUES = 5

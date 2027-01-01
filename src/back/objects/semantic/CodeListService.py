@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from back.core.errors import ConflictError, NotFoundError, ValidationError
 from back.core.w3c.skos import SkosCodeListGenerator, SkosCodeListParser
-from back.objects.ontology.CodeList import CodeList
+from back.objects.semantic.CodeList import CodeList
 
 MAX_IMPORT_CHARS = 5 * 1024 * 1024
 
