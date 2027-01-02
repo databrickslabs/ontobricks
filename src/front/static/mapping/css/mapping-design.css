@@ -306,6 +306,11 @@
 }
 
 /* Legend */
+/* "Jump to concept" box at the end of the canvas toolbar */
+.mapping-jump-input {
+    width: 14rem;
+}
+
 .mapping-design-legend {
     display: flex;
     gap: 20px;

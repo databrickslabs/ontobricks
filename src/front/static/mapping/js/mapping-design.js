@@ -132,6 +132,22 @@ async function loadMapLayout() {
     return null;
 }
 
+/** True for a relationship (ObjectProperty), false for an attribute (DatatypeProperty). */
+function isRelationshipProperty(prop) {
+    if (prop.type) {
+        return prop.type === 'ObjectProperty' || prop.type === 'owl:ObjectProperty';
+    }
+    if (prop.range) {
+        const range = prop.range.toLowerCase();
+        if (range.startsWith('xsd:') || range.includes('string') || range.includes('integer') ||
+            range.includes('decimal') || range.includes('date') || range.includes('boolean') ||
+            range.includes('float') || range.includes('double') || range.includes('time')) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /**
  * Initialize the mapping designer (D3.js Designer)
  */
@@ -204,20 +220,7 @@ async function initMappingDesigner(opts) {
         const allProperties = MappingState.loadedOntology.properties || [];
         
         // Filter to only show ObjectProperties (relationships), not DatatypeProperties (attributes)
-        const properties = allProperties.filter(prop => {
-            if (prop.type) {
-                return prop.type === 'ObjectProperty' || prop.type === 'owl:ObjectProperty';
-            }
-            if (prop.range) {
-                const range = prop.range.toLowerCase();
-                if (range.startsWith('xsd:') || range.includes('string') || range.includes('integer') || 
-                    range.includes('decimal') || range.includes('date') || range.includes('boolean') ||
-                    range.includes('float') || range.includes('double') || range.includes('time')) {
-                    return false;
-                }
-            }
-            return true;
-        });
+        const properties = allProperties.filter(isRelationshipProperty);
         
         if (classes.length === 0) {
             container.innerHTML += `
@@ -1611,6 +1614,91 @@ function centerMappingItem(type, uri) {
         d3.zoomIdentity.translate(width / 2 - midX * scale, height / 2 - midY * scale).scale(scale)
     );
 }
+
+/**
+ * "Jump to concept" box of the canvas toolbar: find an entity or relationship
+ * by label, name or IRI, then show it with focusMappingItem().
+ */
+const MappingJump = {
+    /** What can be found. `value` is the text of the suggestion. */
+    _items: function () {
+        const ontology = MappingState.loadedOntology || {};
+        const toItem = type => item => ({
+            type,
+            uri: item.uri,
+            name: item.name || item.localName || '',
+            label: item.label || item.name || item.localName || item.uri,
+        });
+        const items = (ontology.classes || []).map(toItem('entity'))
+            .concat((ontology.properties || []).filter(isRelationshipProperty).map(toItem('relationship')))
+            .filter(item => item.uri);
+        const uses = new Map();
+        items.forEach(item => uses.set(item.label, (uses.get(item.label) || 0) + 1));
+        items.forEach(item => {
+            item.value = uses.get(item.label) > 1 ? `${item.label} (${item.uri})` : item.label;
+        });
+        return items;
+    },
+
+    /**
+     * Best match: the whole text first, as typed and then in any case, then its
+     * start, then any part of it. Part of an IRI only counts when the text looks
+     * like one, because items share their namespace: "exam" would match all of
+     * https://example.org/.
+     */
+    _find: function (text) {
+        const typed = text.trim();
+        if (!typed) return null;
+        const term = typed.toLowerCase();
+        const items = MappingJump._items();
+        const wholeKeys = ['label', 'name', 'value', 'uri'];
+        const match = (keys, test) => items.find(item => keys.some(key => test(item[key].toLowerCase())));
+        const partKeys = /[:/#]/.test(term) ? ['label', 'name', 'uri'] : ['label', 'name'];
+        return items.find(item => wholeKeys.some(key => item[key] === typed))
+            || match(wholeKeys, field => field === term)
+            || match(partKeys, field => field.startsWith(term))
+            || match(partKeys, field => field.includes(term))
+            || null;
+    },
+
+    _jump: function (input, item) {
+        focusMappingItem(item.type, item.uri, item.label);
+        input.select();
+    },
+
+    bind: function () {
+        const input = document.getElementById('mappingJumpInput');
+        const list = document.getElementById('mappingJumpOptions');
+        if (!input || !list) return;
+        // Filled on focus, so it always follows the loaded ontology.
+        input.addEventListener('focus', () => {
+            list.replaceChildren(...MappingJump._items().map(item => {
+                const option = document.createElement('option');
+                option.value = item.value;
+                // Firefox shows the label instead of the value, so it needs the name too.
+                option.label = `${item.label} · ${item.type === 'entity' ? 'Entity' : 'Relationship'} · ${item.uri}`;
+                return option;
+            }));
+        });
+        input.addEventListener('input', e => {
+            // A picked suggestion is a replacement (Safari gives no type). Typed text waits for Enter.
+            if (e.inputType && e.inputType !== 'insertReplacementText') return;
+            const item = MappingJump._items().find(i => i.value === input.value);
+            if (item) MappingJump._jump(input, item);
+        });
+        input.addEventListener('keydown', e => {
+            if (e.key !== 'Enter' || !input.value.trim()) return;
+            e.preventDefault();
+            const item = MappingJump._find(input.value);
+            if (item) {
+                MappingJump._jump(input, item);
+            } else {
+                showNotification(`No entity or relationship matches "${input.value.trim()}"`, 'warning');
+            }
+        });
+    },
+};
+MappingJump.bind();
 
 /**
  * Resize the map SVG to fit its container

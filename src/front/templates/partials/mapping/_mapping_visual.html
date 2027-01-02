@@ -45,6 +45,10 @@
         <button class="btn btn-sm btn-outline-secondary" id="mappingIncludeExcluded" title="Include all excluded entities and relationships" onclick="includeAllExcluded()">
             <i class="bi bi-eye me-1"></i> Include excluded
         </button>
+        <input type="search" class="form-control form-control-sm mapping-jump-input ms-auto" id="mappingJumpInput"
+               list="mappingJumpOptions" autocomplete="off" placeholder="Jump to concept…"
+               aria-label="Jump to concept" title="Find an entity or relationship by label, name or IRI">
+        <datalist id="mappingJumpOptions"></datalist>
     </div>
 
     <div class="flex-grow-1 min-h-0 d-flex flex-column" id="mappingMapCard">
