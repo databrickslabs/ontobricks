@@ -161,6 +161,21 @@ class TestPanelEditing:
         assert out[0]["enumValues"] == STATUS["enumValues"]
         assert "uri" not in out[0] and "label" not in out[0]
 
+    def test_details_are_collapsed_by_default_and_not_persisted(self):
+        out = _panel(
+            [STATUS],
+            """toggleSharedAttributeValues('own', 0);
+            const collapsed = html();
+            toggleSharedAttributeValueDetails(0, 0);
+            const expanded = html();
+            emit({ collapsed, expanded, stored: stored() });""",
+        )
+        assert 'class="panel-enum-details"' not in out["collapsed"]
+        assert "panel-enum-summary" in out["collapsed"]
+        assert 'class="panel-enum-details"' in out["expanded"]
+        assert "panel-enum-summary" not in out["expanded"]
+        assert out["stored"] == [STATUS]
+
     def test_opening_the_list_is_not_stored(self):
         out = _panel(
             [STATUS],

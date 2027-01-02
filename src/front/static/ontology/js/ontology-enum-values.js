@@ -176,11 +176,30 @@ window.EnumValues = {
     },
 
     _editRow(row, idx, valueIdx) {
-        const input = (field, text) => `<input type="text" class="form-control form-control-sm" value="${escapeHtml(row[field] || '')}" placeholder="${text}" aria-label="${text}" onchange="updateSharedAttributeValue(${idx}, ${valueIdx}, '${field}', this.value)">`;
+        const meta = this.FIELDS.slice(1).map(f => (row[f] || '').trim()).filter(Boolean);
+        const hasMeta = meta.length > 0;
+        const isOpen = !!row._detailsOpen;
+        const fieldRow = (field, label, placeholder) => `<label class="panel-enum-field">
+            <span>${label}</span>
+            <input type="text" class="form-control form-control-sm" value="${escapeHtml(row[field] || '')}" placeholder="${placeholder}" aria-label="${label}" onchange="updateSharedAttributeValue(${idx}, ${valueIdx}, '${field}', this.value)">
+        </label>`;
+        const summary = !isOpen && hasMeta
+            ? `<div class="panel-enum-summary" title="${escapeHtml(meta.join(' · '))}">${escapeHtml(meta.join(' · '))}</div>`
+            : '';
+        const details = isOpen
+            ? `<div class="panel-enum-details">
+                ${fieldRow('label', 'Label', 'Human-readable label')}
+                ${fieldRow('notation', 'Notation', 'Short code (e.g. ISO)')}
+                ${fieldRow('definition', 'Definition', 'Meaning or business rule')}
+            </div>`
+            : '';
         return `<div class="panel-enum-row">
-            ${input('value', 'Value')}${input('label', 'Label')}
-            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeSharedAttributeValue(${idx}, ${valueIdx})" title="Remove value" aria-label="Remove value"><i class="bi bi-x"></i></button>
-            ${input('notation', 'Notation')}${input('definition', 'Definition')}
+            <div class="panel-enum-main">
+                <input type="text" class="form-control form-control-sm panel-enum-value-input" value="${escapeHtml(row.value || '')}" placeholder="Value (required)" aria-label="Value" onchange="updateSharedAttributeValue(${idx}, ${valueIdx}, 'value', this.value)">
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 panel-enum-details-toggle${hasMeta ? ' has-meta' : ''}${isOpen ? ' active' : ''}" onclick="toggleSharedAttributeValueDetails(${idx}, ${valueIdx})" title="${isOpen ? 'Hide details' : 'Edit label, notation & definition'}" aria-label="Toggle value details" aria-expanded="${isOpen}" data-panel-passive><i class="bi bi-${isOpen ? 'chevron-up' : 'sliders'}"></i></button>
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeSharedAttributeValue(${idx}, ${valueIdx})" title="Remove value" aria-label="Remove value"><i class="bi bi-x"></i></button>
+            </div>
+            ${summary}${details}
         </div>`;
     },
 };

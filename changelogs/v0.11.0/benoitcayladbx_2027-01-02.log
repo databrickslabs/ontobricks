@@ -108,3 +108,24 @@ Modified files:
 Tests:
 uv run --frozen pytest -q -m "not scenario"
 15288 passed, 344 skipped, 10 deselected
+
+# 2027-01-02 — Collapsible metadata for enumeration attribute values in the right detail panel
+
+## Context
+In the ontology right-hand detail panel (`.shared-detail-panel`), inline allowed values (`enumValues`) for text attributes were previously rendered as a 2×2 grid of placeholder-only inputs (`Value`, `Label`, `Notation`, `Definition`) with no visual hierarchy between the required `Value` and the three optional SKOS-inspired metadata fields.
+
+## Changes
+1. `src/front/static/ontology/js/ontology-enum-values.js`: Redesigned `_editRow()` so each allowed value displays on a single primary row (`Value` in monospace + details toggle button + remove button). When optional metadata (`label`, `notation`, `definition`) is populated and collapsed, a muted 1-line summary preview is shown beneath the value. Expanding the toggle opens a labeled vertical stack for `Label`, `Notation`, and `Definition`.
+2. `src/front/static/ontology/js/ontology-shared-panels.js`: Added `toggleSharedAttributeValueDetails(idx, valueIdx)` to toggle the transient `_detailsOpen` UI flag on an enum value row (stripped automatically by `EnumValues.clean()` before persistence).
+3. `src/front/static/ontology/css/ontology-shared-panels.css`: Replaced the 2×2 `.panel-enum-row` grid with styles for `.panel-enum-main`, `.panel-enum-value-input`, `.panel-enum-details-toggle.has-meta` (using `--db-primary`), `.panel-enum-summary`, `.panel-enum-details`, and `.panel-enum-field`.
+4. `tests/units/front/test_enumeration_ui.py`: Added `test_details_are_collapsed_by_default_and_not_persisted` to verify the default collapsed state with summary, expanded details markup, and that `_detailsOpen` is never persisted.
+
+## Modified Files
+- `src/front/static/ontology/js/ontology-enum-values.js`
+- `src/front/static/ontology/js/ontology-shared-panels.js`
+- `src/front/static/ontology/css/ontology-shared-panels.css`
+- `tests/units/front/test_enumeration_ui.py`
+
+## Test Results
+- `uv run --frozen pytest -q -m "not scenario"`: 15288 passed, 344 skipped, 10 deselected (1 failure in `test_split_panel_css_uses_clarity_tokens_not_bootstrap_blue` due to `#0d6efd` fallback, fixed immediately).
+- `uv run --frozen pytest -q tests/units/front/test_ontology_split_panel_layout.py tests/units/front/test_enumeration_ui.py`: 43 passed, 0 failed.

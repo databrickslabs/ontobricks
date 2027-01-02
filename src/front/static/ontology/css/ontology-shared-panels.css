@@ -544,12 +544,16 @@
 }
 
 .shared-detail-panel .panel-enum-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr auto;
-    gap: 0.25rem;
     padding-bottom: 0.4rem;
     margin-bottom: 0.4rem;
     border-bottom: 1px solid var(--db-border-light);
+}
+
+.shared-detail-panel .panel-enum-main {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 0.25rem;
+    align-items: center;
 }
 
 .shared-detail-panel .panel-enum-row .form-control {
@@ -558,9 +562,47 @@
     font-size: 0.75rem;
 }
 
-/* The definition is the longest text: it also takes the button column. */
-.shared-detail-panel .panel-enum-row .form-control:last-child {
-    grid-column: 2 / -1;
+.shared-detail-panel .panel-enum-value-input {
+    font-family: var(--bs-font-monospace, monospace);
+    font-weight: 500;
+}
+
+.shared-detail-panel .panel-enum-details-toggle.has-meta {
+    color: var(--db-primary);
+    border-color: var(--db-primary);
+}
+
+.shared-detail-panel .panel-enum-summary {
+    color: var(--db-text-muted);
+    font-size: 0.7rem;
+    padding: 0.15rem 0.25rem 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.shared-detail-panel .panel-enum-details {
+    margin-top: 0.3rem;
+    padding: 0.35rem 0.45rem;
+    background: var(--db-bg-subtle, rgba(0, 0, 0, 0.025));
+    border-left: 2px solid var(--db-border-light);
+    border-radius: 0.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.shared-detail-panel .panel-enum-field {
+    display: grid;
+    grid-template-columns: 4.5rem 1fr;
+    gap: 0.35rem;
+    align-items: center;
+    margin: 0;
+}
+
+.shared-detail-panel .panel-enum-field > span {
+    color: var(--db-text-muted);
+    font-size: 0.7rem;
 }
 
 .shared-detail-panel .panel-enum-view {

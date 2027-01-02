@@ -1669,6 +1669,13 @@ function removeSharedAttributeValue(idx, valueIdx) {
     _commitSharedAttributeValues(true);
 }
 
+function toggleSharedAttributeValueDetails(idx, valueIdx) {
+    const row = sharedPanelOwnAttributes[idx]?.enumValues?.[valueIdx];
+    if (!row) return;
+    row._detailsOpen = !row._detailsOpen;
+    renderSharedEntityAttributes(false);
+}
+
 function renderSharedInheritedRelations(cls) {
     const box = panelGetById('sharedEntityInheritedRelations');
     if (!box) return;
