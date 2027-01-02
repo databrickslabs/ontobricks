@@ -1,0 +1,28 @@
+================================================================================
+Align IRIs and context clone: code lists included (#364)
+================================================================================
+
+Context:
+Code lists minted under an older Base URI kept their IRI when a context was
+cloned or when "Align IRIs on Base URI" was used. Lists under the current base of
+the source context were already handled by the clone.
+
+Changes:
+1. src/back/objects/ontology/IriAlignment.py - minted code lists
+   ({base}CodeList/{slug}) move with their concepts; attribute references follow.
+   External lists, lists of an imported source context and lists whose new IRI is
+   taken are kept. The result reports the number of code lists.
+2. src/front/static/ontology/js/ontology-information.js,
+   src/front/templates/partials/ontology/_ontology_information.html - the preview
+   and the button tooltip mention the code lists.
+3. src/api/routers/internal/ontology.py, docs/user-guide.md - description updated.
+
+Modified files:
+- The files above
+- tests/units/ontology/test_iri_alignment.py
+- tests/units/registry/test_domain_cloner.py (clone with code lists)
+- tests/units/front/test_align_iris_ui.py
+
+Tests:
+uv run --frozen pytest -q -m "not scenario"
+15212 passed, 344 skipped, 10 deselected

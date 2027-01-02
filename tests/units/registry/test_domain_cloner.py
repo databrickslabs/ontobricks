@@ -245,3 +245,33 @@ def test_clone_re_homes_iris_minted_outside_the_source_base():
         NEW + "Claim", NEW + "Payment",
     ]
     assert out["iris_aligned"] == 2
+
+
+@pytest.mark.parametrize("source_base", [OLD, "https://ontobricks.com/ontology#"])
+def test_clone_keeps_code_lists_bound_to_their_attributes(source_base):
+    """Lists under the source base, or an older one, follow the clone with their values."""
+    old = source_base + "CodeList/Status"
+    external = "https://example.org/iso/countries"
+    doc = _doc()
+    ontology = doc["versions"]["3"]["ontology"]
+    ontology["code_lists"] = [
+        {"uri": old, "label": "Status",
+         "concepts": [{"uri": old + "/O", "label": "Open", "notation": "O"}]},
+        {"uri": external, "label": "Countries",
+         "concepts": [{"uri": external + "/FR", "label": "France", "notation": "FR"}]},
+    ]
+    ontology["classes"][0]["dataProperties"] = [
+        {"name": "status", "codeListUri": old},
+        {"name": "country", "codeListUri": external},
+    ]
+    reg = _registry(doc=doc)
+    DomainCloner(reg).clone("claims", "3", "ClaimsCopy", NEW)
+
+    written = reg.write_version.call_args.args[2]["versions"]["1"]["ontology"]
+    status, countries = written["code_lists"]
+    assert status["uri"] == NEW + "CodeList/Status"
+    assert status["concepts"][0]["uri"] == NEW + "CodeList/Status/O"
+    assert countries == ontology["code_lists"][1]
+    assert [a["codeListUri"] for a in written["classes"][0]["dataProperties"]] == [
+        NEW + "CodeList/Status", external,
+    ]

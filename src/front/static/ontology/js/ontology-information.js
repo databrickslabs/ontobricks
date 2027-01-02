@@ -28,7 +28,7 @@ document.getElementById('alignIrisBtn')?.addEventListener('click', async functio
     try {
         const preview = await postAlignIris(true);
         if (!preview.renamed) {
-            showNotification('All entity and relationship IRIs already use the Base URI.', 'info');
+            showNotification('All entity, relationship and code list IRIs already use the Base URI.', 'info');
             return;
         }
         const rows = Object.entries(preview.uri_renames)
@@ -36,7 +36,7 @@ document.getElementById('alignIrisBtn')?.addEventListener('click', async functio
             .join('<hr class="my-1">');
         const confirmed = await showConfirmDialog({
             title: 'Align IRIs on Base URI',
-            messageHtml: `${preview.classes} entities and ${preview.properties} relationships/attributes will move under <code>${escapeHtml(preview.base_uri)}</code>. Mappings and rules are updated; rebuild the graph afterwards.`,
+            messageHtml: `${preview.classes} entities, ${preview.properties} relationships/attributes and ${preview.code_lists} code lists (with their values) will move under <code>${escapeHtml(preview.base_uri)}</code>. Mappings and rules are updated; rebuild the graph afterwards.`,
             detailHtml: rows,
             confirmText: 'Align',
             icon: 'link-45deg'

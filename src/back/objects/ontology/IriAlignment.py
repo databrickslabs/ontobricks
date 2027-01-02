@@ -5,7 +5,8 @@ A context's own classes and relationships must live under its Base URI
 them in a namespace that belongs to another context or to an older default
 (``https://ontobricks.com/ontology#``). :class:`IriAlignment` plans the moves,
 then rewrites every reference (ontology, mappings, design layout) by exact
-value. A virtual entity gets back the IRI of its source class. External
+value. Code lists minted as ``{base}CodeList/{slug}`` move with their concepts.
+A virtual entity gets back the IRI of its source class. External
 vocabularies (FIBO, schema.org...), copied entities and relationships imported
 from another context are never touched.
 """
@@ -31,6 +32,8 @@ _OWNED_HOSTS = (
     "ontobricks.com",
 )
 _MAX_REPORTED = 200
+# Path of the code lists minted by ``CodeList.mint_scheme_uri``.
+_CODE_LIST_PATH = "CodeList/"
 
 
 def _is_absolute(uri: Any) -> bool:
@@ -67,8 +70,8 @@ class IriAlignment:
     ) -> Dict[str, str]:
         """Return ``{old_iri: new_iri}`` for the items that must move.
 
-        Own classes and relationships move under *base_uri*; a virtual entity
-        takes back the IRI of its source class (``importedFrom.uri``).
+        Own classes, relationships and code lists move under *base_uri*; a
+        virtual entity takes back the IRI of its source class (``importedFrom.uri``).
 
         ``extra_hosts`` are Base URIs (or hosts) that also count as minted by
         this context, e.g. the one it was cloned from.
@@ -112,6 +115,44 @@ class IriAlignment:
             if new == target or new in taken or new in renames.values():
                 continue
             renames[old] = new
+        renames.update(
+            IriAlignment._plan_code_lists(
+                ontology.get("code_lists") or [], target, hosts, foreign
+            )
+        )
+        return renames
+
+    @staticmethod
+    def _plan_code_lists(
+        code_lists: Iterable[Dict[str, Any]],
+        target: str,
+        hosts: Set[str],
+        foreign: Set[str],
+    ) -> Dict[str, str]:
+        """Moves of the minted code lists, each with the concepts under its IRI.
+
+        A list moves whole or not at all, so its values never end up split
+        between two namespaces.
+        """
+        code_lists = list(code_lists)
+        taken = {entry.get("uri") for entry in code_lists}
+        renames: Dict[str, str] = {}
+        for entry in code_lists:
+            old = entry.get("uri")
+            if not _is_absolute(old) or _host(old) not in hosts:
+                continue
+            namespace, marker, slug = old.rpartition(_CODE_LIST_PATH)
+            if not marker or not slug or not namespace.endswith(("#", "/")):
+                continue
+            new = f"{target}{_CODE_LIST_PATH}{slug}"
+            if namespace == target or namespace in foreign or new in taken:
+                continue
+            taken.add(new)
+            renames[old] = new
+            for concept in entry.get("concepts") or []:
+                uri = concept.get("uri")
+                if _is_absolute(uri) and uri.startswith(old + "/"):
+                    renames[uri] = new + uri[len(old):]
         return renames
 
     # ------------------------------------------------------------------
@@ -157,6 +198,9 @@ class IriAlignment:
             "classes": sum(1 for c in s.get_classes() if c.get("uri") in moved),
             "properties": sum(
                 1 for p in s.ontology.get("properties") or [] if p.get("uri") in moved
+            ),
+            "code_lists": sum(
+                1 for c in s.ontology.get("code_lists") or [] if c.get("uri") in moved
             ),
             "uri_renames": dict(list(renames.items())[:_MAX_REPORTED]),
         }

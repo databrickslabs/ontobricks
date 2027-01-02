@@ -2411,7 +2411,7 @@ async def align_iris(
     request: Request,
     session_mgr: SessionManager = Depends(get_session_manager),
 ):
-    """Re-home the context's own class/relationship IRIs under its Base URI.
+    """Re-home the context's own class, relationship and code list IRIs under its Base URI.
 
     Body ``{"dry_run": true}`` only reports what would move.
     """

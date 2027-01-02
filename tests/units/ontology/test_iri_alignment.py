@@ -96,6 +96,57 @@ class TestPlan:
         assert IriAlignment.plan({"classes": [], "properties": []}, BASE) == {}
 
 
+def _code_list(scheme, *codes, broader=()):
+    return {"uri": scheme, "label": "Status", "description": "", "concepts": [
+        {"uri": f"{scheme}/{c}", "label": c, "notation": c, "altLabels": [],
+         "definition": "", "broader": list(broader)} for c in codes
+    ]}
+
+
+class TestCodeLists:
+    """Lists minted as ``{base}CodeList/{slug}`` move with their concepts (#364)."""
+
+    def _plan(self, *lists, base=BASE, **kwargs):
+        return IriAlignment.plan({"code_lists": list(lists)}, base, **kwargs)
+
+    def test_minted_list_moves_with_its_concepts(self):
+        assert self._plan(_code_list(f"{OLD_CTX}CodeList/Status", "O", "C")) == {
+            f"{OLD_CTX}CodeList/Status": f"{BASE}CodeList/Status",
+            f"{OLD_CTX}CodeList/Status/O": f"{BASE}CodeList/Status/O",
+            f"{OLD_CTX}CodeList/Status/C": f"{BASE}CodeList/Status/C",
+        }
+
+    def test_slash_form_of_the_same_base_moves_to_the_hash_namespace(self):
+        old = "https://ontology.databricks.com/Finance/CodeList/Status"
+        assert self._plan(_code_list(old))[old] == f"{BASE}CodeList/Status"
+
+    def test_aligned_external_and_hand_written_lists_are_kept(self):
+        assert self._plan(
+            _code_list(f"{BASE}CodeList/Status", "O"),
+            _code_list("https://example.org/CodeList/Status", "O"),
+            _code_list("https://ontology.databricks.com/shared/countries", "FR"),
+        ) == {}
+
+    def test_list_of_an_imported_source_namespace_is_kept(self):
+        onto = _ontology()
+        uri = "https://ontology.databricks.com/Other#CodeList/Status"
+        onto["code_lists"] = [_code_list(uri, "O")]
+        assert uri not in IriAlignment.plan(onto, BASE)
+
+    def test_list_stays_whole_when_the_new_iri_is_taken(self):
+        assert self._plan(
+            _code_list(f"{BASE}CodeList/Status", "O"),
+            _code_list(f"{OLD_CTX}CodeList/Status", "C"),
+        ) == {}
+
+    def test_external_concepts_of_a_minted_list_are_kept(self):
+        entry = _code_list(f"{OLD_CTX}CodeList/Status")
+        entry["concepts"] = [{"uri": "https://example.org/iso/FR", "label": "France"}]
+        assert self._plan(entry) == {
+            f"{OLD_CTX}CodeList/Status": f"{BASE}CodeList/Status"
+        }
+
+
 class TestReplaceExactUris:
     def test_only_whole_values_match_and_provenance_is_kept(self):
         node = {"a": "x", "b": ["x", "SELECT 'x'"], "importedFrom": {"uri": "x"}}
@@ -143,6 +194,23 @@ class TestSessionAlign:
         assert saved == [1]
         assert events[0][0][0] == "iris_aligned"
         assert events[0][1]["meta"]["renamed"] == 5
+
+    def test_attributes_follow_their_code_list(self, session, monkeypatch):
+        monkeypatch.setattr(session, "save", lambda: None)
+        old = f"{OLD_CTX}CodeList/Status"
+        session.ontology["code_lists"] = [_code_list(old, "O", broader=[f"{old}/O"])]
+        session.ontology["classes"][0]["dataProperties"] = [
+            {"name": "status", "codeListUri": old}
+        ]
+        result = IriAlignment(session).align()
+        new = f"{BASE}CodeList/Status"
+        assert result["code_lists"] == 1
+        entry = session.ontology["code_lists"][0]
+        assert entry["uri"] == new
+        assert entry["concepts"][0]["uri"] == f"{new}/O"
+        assert entry["concepts"][0]["broader"] == [f"{new}/O"]
+        assert session.ontology["classes"][0]["dataProperties"][0]["codeListUri"] == new
+        assert IriAlignment(session).align()["renamed"] == 0
 
     def test_second_run_is_a_no_op(self, session, monkeypatch):
         monkeypatch.setattr(session, "save", lambda: None)

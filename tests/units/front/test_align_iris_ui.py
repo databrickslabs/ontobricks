@@ -22,3 +22,7 @@ def test_action_previews_then_confirms_then_applies_and_escapes_iris():
     )
     assert "'/ontology/align-iris'" in JS
     assert "escapeHtml(from)" in JS and "escapeHtml(to)" in JS
+
+
+def test_preview_counts_the_code_lists():
+    assert "${preview.code_lists} code lists" in JS
