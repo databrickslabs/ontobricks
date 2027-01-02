@@ -68,7 +68,7 @@ jobs:
 
       - name: Install Databricks CLI
         # Pin to v1.10.0 commit SHA — never @main next to DATABRICKS_TOKEN
-        uses: databricks/setup-cli@29d6ef6fff8633171b332ddf59dcf0989cb3c42f # v1.33.0
+        uses: databricks/setup-cli@50445f58300e35bc0d52e91cd1831ee3c7a0e17b # v1.34.0
         with:
           version: "1.10.0"
 
