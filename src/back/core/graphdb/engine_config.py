@@ -345,7 +345,7 @@ def resolve_lakehouse_use_sea(cfg: Optional[Mapping[str, Any]]) -> bool:
 
 
 # Serve overrides that only steer the Serve pipeline, never a store's config.
-_SERVE_PIPELINE_ONLY_OVERRIDES = frozenset({"search_cache"})
+_SERVE_PIPELINE_ONLY_OVERRIDES = frozenset({"search_cache", "sync_refresh"})
 
 
 def apply_serve_overrides(
@@ -365,7 +365,8 @@ def apply_serve_overrides(
       resolve time by the factory;
     * ``lakehouse`` — the Lakehouse bucket plus ``warehouse_id`` / ``use_sea``.
 
-    ``search_cache`` is a pipeline switch, not a store setting, and is skipped.
+    ``search_cache`` and ``sync_refresh`` are pipeline switches, not store
+    settings, and are skipped.
     """
     backend = (backend or "").strip().lower()
     if backend == "lakebase":
@@ -383,3 +384,22 @@ def apply_serve_overrides(
             continue
         section[key] = value
     return section
+
+
+# Per-Serve refresh of an incremental (``triggered``) Lakebase managed sync.
+SYNC_REFRESH_AUTO = "auto"
+SYNC_REFRESH_INCREMENTAL = "incremental"
+SYNC_REFRESH_FULL = "full"
+SYNC_REFRESH_CHOICES = (SYNC_REFRESH_AUTO, SYNC_REFRESH_INCREMENTAL, SYNC_REFRESH_FULL)
+
+
+def normalize_sync_refresh(value: Any) -> str:
+    """Return a valid Serve refresh choice; ``None`` / empty means ``auto``."""
+    from back.core.errors import ValidationError
+
+    choice = str(value or SYNC_REFRESH_AUTO).strip().lower()
+    if choice not in SYNC_REFRESH_CHOICES:
+        raise ValidationError(
+            f"sync_refresh must be one of {', '.join(SYNC_REFRESH_CHOICES)}, got {value!r}"
+        )
+    return choice

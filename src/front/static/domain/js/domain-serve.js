@@ -150,13 +150,89 @@
         }
     }
 
+    /**
+     * Previous Serve counts of an incremental Lakebase sync, or null when the
+     * refresh choice does not apply (other backends, Snapshot sync) or the plan
+     * cannot be read; the Serve then runs with the server default (auto).
+     */
+    async function loadRefreshPlan() {
+        try {
+            const r = await fetch(reviewUrl('serve-refresh-plan'), { credentials: 'same-origin' });
+            if (!r.ok) return null;
+            const plan = await r.json();
+            return (plan && plan.success && plan.incremental) ? plan : null;
+        } catch (e) {
+            console.warn('Serve refresh plan unavailable:', e);
+            return null;
+        }
+    }
+
+    function refreshHintsHtml(plan) {
+        if (plan.first_load) {
+            return '<li>First incremental serve: every triple is copied to Lakebase once.</li>';
+        }
+        const last = plan.last;
+        if (!last) return '';
+        const pct = (100 * (last.ratio || 0)).toFixed(2) + '%';
+        return '<li>Last serve changed <span class="font-monospace">+' +
+            Number(last.inserted || 0).toLocaleString() + ' / -' +
+            Number(last.deleted || 0).toLocaleString() + ' (' + esc(pct) + ')</span> of ' +
+            Number(last.rows || 0).toLocaleString() + ' triples.</li>';
+    }
+
+    /** Resolve to 'auto' | 'incremental' | 'full', or null when cancelled. */
+    function askRefreshChoice(plan) {
+        const modalEl = el('serveRefreshModal');
+        if (!modalEl || !window.bootstrap) return Promise.resolve('auto');
+        el('serveRefreshHints').innerHTML = refreshHintsHtml(plan);
+        el('serveRefreshAuto').checked = true;
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        return new Promise((resolve) => {
+            let choice = null;
+            const start = el('serveRefreshStart');
+            const onStart = () => {
+                const picked = modalEl.querySelector('input[name="serveRefreshChoice"]:checked');
+                choice = picked ? picked.value : 'auto';
+                modal.hide();
+            };
+            start.addEventListener('click', onStart);
+            modalEl.addEventListener('hidden.bs.modal', () => {
+                start.removeEventListener('click', onStart);
+                resolve(choice);
+            }, { once: true });
+            modal.show();
+        });
+    }
+
+    function setRefreshBusy(btn, busy) {
+        if (!btn) return;
+        btn.disabled = busy;
+        if (busy) {
+            btn.dataset.label = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Checking changes…';
+        } else if (btn.dataset.label) {
+            btn.innerHTML = btn.dataset.label;
+        }
+    }
+
     async function refreshServe() {
         const btn = el('btnServePageRefresh');
+        // The plan runs warehouse queries (slow on a cold warehouse): keep the
+        // button busy so a second click cannot start another Serve.
+        setRefreshBusy(btn, true);
+        const plan = await loadRefreshPlan();
+        setRefreshBusy(btn, false);
+        let syncRefresh = 'auto';
+        if (plan) {
+            syncRefresh = await askRefreshChoice(plan);
+            if (!syncRefresh) return;
+        }
         if (btn) btn.disabled = true;
         try {
             const r = await fetch(reviewUrl('serve-refresh'), {
                 method: 'POST', credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' }, body: '{}',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sync_refresh: syncRefresh }),
             });
             const d = await r.json();
             if (!r.ok || !d.success) throw new Error(d.message || 'Refresh failed');

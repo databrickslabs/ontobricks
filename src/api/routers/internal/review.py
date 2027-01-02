@@ -227,7 +227,11 @@ async def serve_refresh(
     session_mgr: SessionManager = Depends(get_session_manager),
     settings: Settings = Depends(get_settings),
 ):
-    """Re-serve a PUBLISHED version from its current Lakehouse graph."""
+    """Re-serve a PUBLISHED version from its current Lakehouse graph.
+
+    Optional ``sync_refresh`` (``auto`` / ``incremental`` / ``full``) picks how
+    an incremental Lakebase synced table refreshes for this Serve only.
+    """
     data = await _body(request)
     business_rules = data.get("business_rules")
     if business_rules is not None and not isinstance(business_rules, dict):
@@ -243,6 +247,30 @@ async def serve_refresh(
             user_role=user_role,
             user_domain_role=domain_role,
             business_rules=business_rules,
+            sync_refresh=data.get("sync_refresh"),
+        )
+    )
+
+
+@router.get("/{folder}/{version}/serve-refresh-plan")
+async def serve_refresh_plan(
+    folder: str,
+    version: str,
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """What a Refresh serve would sync: the previous MERGE counts (incremental Lakebase only)."""
+    user_role, domain_role = _roles(request, folder, settings)
+    # Warehouse metadata queries (DESCRIBE HISTORY, COUNT): blocking I/O.
+    return await run_blocking(
+        lambda: ReviewService.serve_refresh_plan(
+            session_mgr,
+            settings,
+            folder,
+            version,
+            user_role=user_role,
+            user_domain_role=domain_role,
         )
     )
 
