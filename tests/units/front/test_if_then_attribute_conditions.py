@@ -108,3 +108,27 @@ def test_editor_reseeds_raw_classes_with_virtual_attributes():
     assert "get-loaded-ontology?rules=true" in _method_body("_fetchRuleOntology"), (
         "the rules view asks for the virtual attributes explicitly"
     )
+
+
+def test_enum_and_codelist_values_are_resolved_for_conditions_and_assignments():
+    body = _method_body("_allowedValuesForAttr")
+    assert "_classChain(nodeId)" in body, (
+        "allowed values lookup must walk the inheritance chain"
+    )
+    assert "attrDef.codeListUri" in body and "attrDef.enumValues" in body, (
+        "allowed values lookup must support both code lists and inline enumValues"
+    )
+
+    cond_body = _method_body("_renderConditions")
+    assert "_allowedValuesForAttr(c.subjectNodeId, c.property)" in cond_body
+    assert "_renderValueControl(allowed, c.value" in cond_body
+
+    assign_body = _method_body("_renderAssignments")
+    assert "_allowedValuesForAttr(a.subjectNodeId, a.property)" in assign_body
+    assert "_renderValueControl(allowed, a.value" in assign_body
+
+
+def test_enum_condition_defaults_operator_to_equal():
+    body = _method_body("_onConditionChange")
+    assert "_allowedValuesForAttr(c.subjectNodeId, value)" in body
+    assert "c.op = 'equal'" in body

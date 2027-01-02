@@ -129,3 +129,24 @@ In the ontology right-hand detail panel (`.shared-detail-panel`), inline allowed
 ## Test Results
 - `uv run --frozen pytest -q -m "not scenario"`: 15288 passed, 344 skipped, 10 deselected (1 failure in `test_split_panel_css_uses_clarity_tokens_not_bootstrap_blue` due to `#0d6efd` fallback, fixed immediately).
 - `uv run --frozen pytest -q tests/units/front/test_ontology_split_panel_layout.py tests/units/front/test_enumeration_ui.py`: 43 passed, 0 failed.
+
+# 2027-01-02 — Enum and code-list support in the IF-THEN business rule editor
+
+## Context
+In the simple business rule editor (`/ontology/?section=if-then`), both **Attribute conditions** and **Set attributes** always rendered a free-text `<input>` for values, ignoring inline `enumValues` and referenced SKOS code lists (`codeListUri`).
+
+## Changes
+1. `src/front/static/ontology/js/ontology-if-then.js`:
+   - Added `_rawCodeLists` state seeded in `loadOntologyItems()` and `_openEditor()`.
+   - Added `_allowedValuesForAttr(nodeId, propName)` to resolve allowed values (walking the inheritance chain via `_classChain`) from either inline `enumValues` or referenced `codeListUri` (`notation` / `label`).
+   - Added `_renderValueControl(allowed, currentValue, onchangeExpr, dis)` to render a `<select>` populated with allowed values (showing `value (label)` when a distinct label exists, and preserving any out-of-list legacy value with `(not in list)`) instead of a free-text input when an attribute is constrained.
+   - Updated `_renderConditions()` and `_onConditionChange()` to use `_renderValueControl`, restrict operators to `=` / `≠` for enumerated attributes, and default the operator to `equal` when selecting an enum attribute.
+   - Updated `_renderAssignments()` and `_onAssignmentChange()` to use `_renderValueControl` and clear out-of-list values when switching to an enum attribute.
+2. `tests/units/front/test_if_then_attribute_conditions.py`: Added tests covering enum/code-list resolution in conditions and assignments and the default `equal` operator for enum conditions.
+
+## Modified Files
+- `src/front/static/ontology/js/ontology-if-then.js`
+- `tests/units/front/test_if_then_attribute_conditions.py`
+
+## Test Results
+- `uv run --frozen pytest -q tests/units/front/test_if_then_attribute_conditions.py tests/units/front/test_if_then_text_pane.py tests/units/front/test_if_then_retraction_ui.py tests/units/front/test_if_then_remove_editor.py`: 32 passed, 0 failed.

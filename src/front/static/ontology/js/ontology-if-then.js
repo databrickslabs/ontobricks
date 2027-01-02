@@ -16,6 +16,7 @@ window.IfThenModule = {
     properties: [],
     _rawClasses: [],
     _rawProperties: [],
+    _rawCodeLists: [],
 
     // ── Graph editor state ───────────────────────────────
     _svg: null,
@@ -99,6 +100,7 @@ window.IfThenModule = {
             if (d.success && d.ontology) {
                 this._rawClasses = d.ontology.classes || [];
                 this._rawProperties = d.ontology.properties || [];
+                this._rawCodeLists = d.ontology.code_lists || [];
                 this.classes = this._rawClasses.map(c => c.name || c.uri);
                 this.properties = this._rawProperties.map(p => p.name || p.uri);
             }
@@ -246,6 +248,9 @@ window.IfThenModule = {
             if (source && Array.isArray(source.classes)) {
                 this._rawClasses = source.classes;
                 this._rawProperties = source.properties || [];
+                if (Array.isArray(source.code_lists)) {
+                    this._rawCodeLists = source.code_lists;
+                }
             }
 
             container.querySelector('.if-then-graph-loading')?.remove();
@@ -1161,6 +1166,72 @@ window.IfThenModule = {
         return [...names];
     },
 
+    // Resolve allowed values (inline enumValues or referenced SKOS code list) for an attribute.
+    _allowedValuesForAttr(nodeId, propName) {
+        if (!nodeId || !propName) return [];
+        const target = String(propName);
+        let attrDef = null;
+        for (const { name, cls } of this._classChain(nodeId)) {
+            if (cls && Array.isArray(cls.dataProperties)) {
+                const dp = cls.dataProperties.find(
+                    p => (p.name || p.localName) === target && (p.codeListUri || (Array.isArray(p.enumValues) && p.enumValues.length))
+                );
+                if (dp) { attrDef = dp; break; }
+            }
+            const gp = (this._rawProperties || []).find(
+                p => String(p.domain || '').toLowerCase() === String(name).toLowerCase()
+                    && (p.name || p.localName) === target
+                    && (p.codeListUri || (Array.isArray(p.enumValues) && p.enumValues.length))
+            );
+            if (gp) { attrDef = gp; break; }
+        }
+        if (!attrDef) return [];
+
+        const seen = new Set();
+        const out = [];
+        if (attrDef.codeListUri) {
+            const lists = (Array.isArray(this._rawCodeLists) && this._rawCodeLists.length)
+                ? this._rawCodeLists
+                : (typeof CodeLists !== 'undefined' ? CodeLists.cached() : []);
+            const list = lists.find(entry => entry.uri === attrDef.codeListUri);
+            const key = attrDef.codeListValueField === 'label' ? 'label' : 'notation';
+            (list?.concepts || []).forEach(concept => {
+                const value = String(concept[key] ?? '').trim();
+                if (!value || seen.has(value)) return;
+                seen.add(value);
+                const label = String(concept.label ?? '').trim();
+                out.push({ value, label: label && label !== value ? label : '' });
+            });
+            return out;
+        }
+        (attrDef.enumValues || []).forEach(item => {
+            const entry = typeof item === 'string' ? { value: item } : (item || {});
+            const value = String(entry.value ?? '').trim();
+            if (!value || seen.has(value)) return;
+            seen.add(value);
+            const label = String(entry.label ?? '').trim();
+            out.push({ value, label: label && label !== value ? label : '' });
+        });
+        return out;
+    },
+
+    _renderValueControl(allowed, currentValue, onchangeExpr, dis) {
+        if (!allowed.length) {
+            return `<input type="text" class="form-control form-control-sm" style="max-width:6rem" placeholder="value" value="${this._esc(currentValue)}"${dis} onchange="${onchangeExpr}">`;
+        }
+        const opts = ['<option value="">value\u2026</option>'];
+        const hasCurrent = currentValue !== '' && currentValue != null;
+        if (hasCurrent && !allowed.some(item => item.value === String(currentValue))) {
+            opts.push(`<option value="${this._esc(currentValue)}" selected>${this._esc(currentValue)} (not in list)</option>`);
+        }
+        allowed.forEach(item => {
+            const sel = String(currentValue) === item.value ? ' selected' : '';
+            const text = item.label ? `${item.value} (${item.label})` : item.value;
+            opts.push(`<option value="${this._esc(item.value)}"${sel}>${this._esc(text)}</option>`);
+        });
+        return `<select class="form-select form-select-sm" style="max-width:8rem"${dis} onchange="${onchangeExpr}">${opts.join('')}</select>`;
+    },
+
     _formatLiteral(value) {
         const s = String(value == null ? '' : value).trim();
         if (/^-?\d+(\.\d+)?$/.test(s)) return s;
@@ -1214,8 +1285,15 @@ window.IfThenModule = {
     _onConditionChange(index, field, value) {
         const c = this.conditions[index];
         if (!c) return;
-        if (field === 'subject') { c.subjectNodeId = value; c.property = ''; }
-        else if (field === 'property') c.property = value;
+        if (field === 'subject') { c.subjectNodeId = value; c.property = ''; c.value = ''; }
+        else if (field === 'property') {
+            c.property = value;
+            const allowed = this._allowedValuesForAttr(c.subjectNodeId, value);
+            if (allowed.length) {
+                if (c.op !== 'equal' && c.op !== 'notEqual') c.op = 'equal';
+                if (c.value && !allowed.some(item => item.value === String(c.value))) c.value = '';
+            }
+        }
         else if (field === 'op') c.op = value;
         else if (field === 'value') c.value = value;
         this._updateRulePane();
@@ -1254,19 +1332,23 @@ window.IfThenModule = {
                 props.map(p => `<option value="${this._esc(p)}"${p === c.property ? ' selected' : ''}>${this._esc(p)}</option>`)
             ).join('');
 
-            const builtins = this.IF_THEN_BUILTINS.slice();
+            const allowed = this._allowedValuesForAttr(c.subjectNodeId, c.property);
+            const builtins = allowed.length
+                ? this.IF_THEN_BUILTINS.filter(b => b.op === 'equal' || b.op === 'notEqual')
+                : this.IF_THEN_BUILTINS.slice();
             if (c.op && !builtins.some(b => b.op === c.op)) builtins.unshift({ op: c.op, label: c.op });
             const opOpts = builtins.map(b =>
                 `<option value="${this._esc(b.op)}"${b.op === c.op ? ' selected' : ''}>${this._esc(b.label)}</option>`
             ).join('');
 
             const dis = ro ? ' disabled' : '';
+            const valCtrl = this._renderValueControl(allowed, c.value, `IfThenModule._onConditionChange(${i},'value',this.value)`, dis);
             html +=
                 `<div class="if-then-condition-row d-flex align-items-center gap-1 mb-1">` +
                 `<select class="form-select form-select-sm"${dis} onchange="IfThenModule._onConditionChange(${i},'subject',this.value)">${entOpts}</select>` +
                 `<select class="form-select form-select-sm"${dis} onchange="IfThenModule._onConditionChange(${i},'property',this.value)">${propOpts}</select>` +
                 `<select class="form-select form-select-sm" style="max-width:5.5rem"${dis} onchange="IfThenModule._onConditionChange(${i},'op',this.value)">${opOpts}</select>` +
-                `<input type="text" class="form-control form-control-sm" style="max-width:6rem" placeholder="value" value="${this._esc(c.value)}"${dis} onchange="IfThenModule._onConditionChange(${i},'value',this.value)">` +
+                valCtrl +
                 (ro ? '' : `<button type="button" class="btn btn-sm btn-link text-danger p-0 px-1" onclick="IfThenModule._removeCondition(${i})" title="Remove"><i class="bi bi-x-lg"></i></button>`) +
                 `</div>`;
         });
@@ -1306,8 +1388,14 @@ window.IfThenModule = {
     _onAssignmentChange(index, field, value) {
         const a = this.assignments[index];
         if (!a) return;
-        if (field === 'subject') { a.subjectNodeId = value; a.property = ''; }
-        else if (field === 'property') a.property = value;
+        if (field === 'subject') { a.subjectNodeId = value; a.property = ''; a.value = ''; }
+        else if (field === 'property') {
+            a.property = value;
+            const allowed = this._allowedValuesForAttr(a.subjectNodeId, value);
+            if (allowed.length && a.value && !allowed.some(item => item.value === String(a.value))) {
+                a.value = '';
+            }
+        }
         else if (field === 'value') a.value = value;
         this._updateRulePane();
     },
@@ -1343,12 +1431,14 @@ window.IfThenModule = {
             ).join('');
 
             const dis = ro ? ' disabled' : '';
+            const allowed = this._allowedValuesForAttr(a.subjectNodeId, a.property);
+            const valCtrl = this._renderValueControl(allowed, a.value, `IfThenModule._onAssignmentChange(${i},'value',this.value)`, dis);
             html +=
                 `<div class="if-then-condition-row d-flex align-items-center gap-1 mb-1">` +
                 `<select class="form-select form-select-sm"${dis} onchange="IfThenModule._onAssignmentChange(${i},'subject',this.value)">${entOpts}</select>` +
                 `<select class="form-select form-select-sm"${dis} onchange="IfThenModule._onAssignmentChange(${i},'property',this.value)">${propOpts}</select>` +
                 `<span class="small text-muted px-1">=</span>` +
-                `<input type="text" class="form-control form-control-sm" style="max-width:6rem" placeholder="value" value="${this._esc(a.value)}"${dis} onchange="IfThenModule._onAssignmentChange(${i},'value',this.value)">` +
+                valCtrl +
                 (ro ? '' : `<button type="button" class="btn btn-sm btn-link text-danger p-0 px-1" onclick="IfThenModule._removeAssignment(${i})" title="Remove"><i class="bi bi-x-lg"></i></button>`) +
                 `</div>`;
         });
