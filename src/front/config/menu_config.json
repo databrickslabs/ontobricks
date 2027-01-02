@@ -44,12 +44,12 @@
                 {
                     "id": "semantic-import",
                     "title": "Import",
-                    "icon": "bi-upload",
+                    "icon": "bi-box-arrow-in-down",
                     "items": [
                         {
                             "id": "import",
                             "label": "Import",
-                            "icon": "bi-upload",
+                            "icon": "bi-box-arrow-in-down",
                             "default": false,
                             "requires": null,
                             "description": "Merge SKOS concept schemes into the context's code lists. Lists with the same URI are updated, others are added, nothing is deleted.",
@@ -81,22 +81,22 @@
                     "icon": "bi-tags",
                     "items": [
                         {
-                            "id": "codelists",
-                            "label": "Code lists",
-                            "icon": "bi-tags",
-                            "default": false,
-                            "requires": null,
-                            "description": "Reusable lists of allowed values that several attributes can share.",
-                            "help_jump": "docs",
-                            "help_doc": "user-guide"
-                        },
-                        {
                             "id": "glossary",
                             "label": "Business Glossary",
                             "icon": "bi-book",
                             "default": false,
                             "requires": null,
                             "description": "Shared business terms, definitions, and synonyms across contexts.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
+                        },
+                        {
+                            "id": "codelists",
+                            "label": "Code lists",
+                            "icon": "bi-tags",
+                            "default": false,
+                            "requires": null,
+                            "description": "Reusable lists of allowed values that several attributes can share.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         }
