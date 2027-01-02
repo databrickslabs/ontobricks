@@ -13,7 +13,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-from databricks.sdk.errors import PermissionDenied
 from databricks.sdk.service.sql import StatementState
 
 from back.core.errors import (
@@ -76,19 +75,11 @@ class TestPrepare:
             == _WAREHOUSE
         )
 
-    def test_grants_the_service_principal_can_manage_on_the_app(self):
+    def test_never_calls_the_apps_api_as_the_user(self):
+        """Can Manage is granted by hand at install; the user token has no `apps` scope."""
         w = _client()
         _service(w).prepare("main", "ontobricks")
-        acl = w.apps.update_permissions.call_args.kwargs["access_control_list"]
-        assert [(a.service_principal_name, a.permission_level.value) for a in acl] == [
-            (_SP, "CAN_MANAGE")
-        ]
-
-    def test_app_grant_failure_is_a_warning_not_an_error(self):
-        w = _client()
-        w.apps.update_permissions.side_effect = PermissionDenied("no apps scope")
-        result = _service(w).prepare("main", "ontobricks")
-        assert len(_statements(w)) == 3 and "Can Manage" in result["warnings"][0]
+        assert w.apps.method_calls == []
 
     def test_use_catalog_grant_refused_is_a_warning_and_the_schema_grant_still_runs(
         self,

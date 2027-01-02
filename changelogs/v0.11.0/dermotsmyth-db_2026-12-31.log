@@ -1,0 +1,133 @@
+## Marketplace: drop the `apps` user scope
+
+Context: The Marketplace review (Jianyu Zhou, #marketplace, 2026-11-30) flagged
+the `apps` user scope in marketplace/manifest.yaml. A user scope can't be
+limited to one app, so it let OntoBricks call the Apps API as the signed-in
+user on every app that user can manage. OntoBricks only used it at bootstrap:
+to read its own ACL as the installer, and to give its service principal Can
+Manage on the app from Settings → Registry → Set up the registry. The manifest
+now asks for `sql` only. The installer grants the service principal Can Manage
+by hand once, as `app-permissions.sh` does on a bundle deploy, and the
+access-denied page shows exactly what to grant.
+
+Changes:
+
+1. marketplace/manifest.yaml, marketplace/app.yaml
+   `user_api_scopes` (and the mirrored app.yaml scopes) are `sql` only; the
+   manifest comment explains why `apps` is not requested.
+2. src/back/objects/registry/RegistrySetupService.py
+   Setup no longer grants Can Manage on the app, and Check prerequisites no
+   longer reads the app's ACL with the user's token (both needed `apps`).
+   Reaching this admin-only service already proves the grant exists.
+3. src/back/objects/registry/PermissionService.py
+   `is_admin` reads the app ACL as the service principal only (SDK, then
+   REST); the forwarded user token still resolves groups. An undetermined
+   admin check and a 403 from the ACL listing are no longer cached, so the
+   installer's manual grant applies on the next reload instead of after the
+   1- and 10-minute cache TTLs.
+4. src/front/routes/home.py, src/front/templates/access_denied.html
+   The first-deploy page gives Marketplace installers three steps: open
+   Apps → <app> → Permissions, add the service principal (its application ID
+   is shown, copyable) with Can Manage, reload. It no longer points them at
+   Settings, which nobody can reach before the grant.
+5. src/front/templates/partials/registry/_registry_configuration.html
+   Troubleshooting drops the `apps` scope item and says the Can Manage grant
+   is made at install.
+6. src/shared/fastapi/main.py
+   The bootstrap warning names the actual fix instead of a script path that
+   no longer exists.
+7. marketplace/LISTING.md, marketplace/README.md, docs/deployment.md
+   Post-install step 1 is the manual Can Manage grant; setup is step 2. The
+   security note on the `apps` scope is replaced, and the 2026-11-24 result
+   that relied on `apps` is marked superseded.
+8. Tests
+   tests/units/scripts/test_marketplace_package.py: the manifest scopes equal
+   the template scopes and never include `apps`.
+   tests/units/registry/test_registry_setup.py, test_registry_setup_preflight.py:
+   setup and preflight make no Apps API calls as the user.
+   tests/units/auth/test_permissions.py: the user token never reads the ACL;
+   undetermined and 403 results are not cached.
+   tests/units/front/test_settings_registry_setup_form.py: the bootstrap page
+   names the service principal and doesn't send installers to Settings.
+   tests/units/architecture/baseline.json: tightened for PermissionService
+   and PermissionMiddleware.dispatch.
+9. Rebased onto 0.11.0: marketplace/manifest.yaml, marketplace/app.yaml,
+   marketplace/README.md, scripts/marketplace/publish.py,
+   .github/workflows/marketplace-publish.yml
+   Header comments say 0.11.x, and the test-listing examples use
+   v0.11.0-rc1: publish.py refuses a label that doesn't match pyproject.toml,
+   so the old v0.10.0-rc1 example would now fail. The 0.11.0 commits
+   (version bump, design autofix, deploy defaults) touch none of these files
+   or the permission code.
+
+Modified files:
+- marketplace/manifest.yaml
+- marketplace/app.yaml
+- marketplace/LISTING.md
+- marketplace/README.md
+- docs/deployment.md
+- src/back/objects/registry/RegistrySetupService.py
+- src/back/objects/registry/PermissionService.py
+- src/front/routes/home.py
+- src/front/templates/access_denied.html
+- src/front/templates/partials/registry/_registry_configuration.html
+- src/shared/fastapi/main.py
+- tests/units/scripts/test_marketplace_package.py
+- tests/units/registry/test_registry_setup.py
+- tests/units/registry/test_registry_setup_preflight.py
+- tests/units/auth/test_permissions.py
+- tests/units/front/test_settings_registry_setup_form.py
+- tests/units/architecture/baseline.json
+- scripts/marketplace/publish.py
+- .github/workflows/marketplace-publish.yml
+
+Tests: uv run --frozen pytest -q -m "not scenario" (rebased on 0.11.0) → 14707 passed, 340 skipped, 10 deselected in 990s.
+Publish dry run from the rebased tree, --version v0.11.0-rc1: builds the
+marketplace commit with a manifest requesting `sql` only; nothing pushed, no
+local tag or branch left.
+Live, E2 dogfood (ontobricks-mp-test-016, scope `sql` only, no self-grant):
+the installer lands on the bootstrap page naming the service principal; after
+the manual Can Manage grant a reload 18 s later resolves them as admin;
+Check prerequisites is all ok; Set up the registry succeeds; readiness shows
+0 errors (2 expected warnings). Recorded in marketplace/README.md.
+
+## Marketplace: install guidance from the first real listing install
+
+Context: The first install from the dogfood Marketplace listing (app
+`ontobricks`, tag marketplace-v0.11.0-rc1) worked, but showed two gaps in the
+in-app guidance. The app page has a Share button, not a Permissions tab, so
+"Apps → app → Permissions" sent the installer looking for the wrong control.
+The installer also picked a Lakebase project already used by another
+OntoBricks app; that app's service principal owns the registry tables there,
+so a second app cannot initialize it. Nothing told the installer to use one
+project and one UC schema per app.
+
+Changes:
+
+1. src/front/templates/access_denied.html — bootstrap step 1 now says
+   Compute → Apps → app → Share (top right); adds a paragraph that each
+   OntoBricks app needs its own Lakebase project and UC schema, and how to
+   repoint the `postgres` resource. The generic "no permission" hint also
+   says Share.
+2. src/front/templates/partials/registry/_registry_configuration.html — the
+   setup form says to use a schema and Lakebase project no other OntoBricks
+   app uses; Troubleshooting gains a "must be owner / permission denied for
+   schema" entry for a shared Lakebase project; the access-denied entry says
+   Share.
+3. marketplace/LISTING.md — "Before installing" asks for one Lakebase project
+   per app; post-install steps say Share and a schema no other app uses.
+4. marketplace/README.md, docs/deployment.md — Permissions → Share wording.
+5. tests/units/front/test_settings_registry_setup_form.py — the bootstrap page
+   points to the Share dialog; the setup form warns against sharing a project.
+
+Modified files:
+- src/front/templates/access_denied.html
+- src/front/templates/partials/registry/_registry_configuration.html
+- marketplace/LISTING.md
+- marketplace/README.md
+- docs/deployment.md
+- tests/units/front/test_settings_registry_setup_form.py
+
+Tests: uv run --frozen pytest -q tests/units/front/test_settings_registry_setup_form.py tests/units/architecture → 28 passed;
+uv run --frozen pytest -q -m "not scenario" tests/units/front tests/units/registry tests/units/auth tests/units/scripts → 4965 passed, 1 skipped.
+Published as marketplace-v0.11.0-rc2.

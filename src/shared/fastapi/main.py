@@ -509,8 +509,7 @@ class PermissionMiddleware(BaseHTTPMiddleware):
                 reason = "bootstrap"
                 logger.warning(
                     "PermissionMiddleware: first-deploy bootstrap detected "
-                    "(app SP cannot read its own ACL). Run "
-                    "scripts/bootstrap-app-permissions.sh to fix."
+                    "(app SP cannot read its own ACL): grant it Can Manage on the app."
                 )
             if self._wants_json(request):
                 return self._forbidden_json(request, "Access denied")

@@ -1,10 +1,13 @@
 """Frontend HTML routes -- Home, About, Settings page, Access Denied."""
 
-from fastapi import APIRouter, Request
+import os
+
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from front.fastapi.dependencies import templates
 from shared.config.constants import APP_VERSION
+from shared.config.settings import Settings, get_settings
 
 router = APIRouter(tags=["Home"])
 
@@ -40,7 +43,9 @@ async def settings_page(request: Request):
 
 
 @router.get("/access-denied", response_class=HTMLResponse, include_in_schema=False)
-async def access_denied_page(request: Request):
+async def access_denied_page(
+    request: Request, settings: Settings = Depends(get_settings)
+):
     """Access denied page shown when user has no permission.
 
     Accepts a ``reason`` query parameter that tailors the wording:
@@ -50,8 +55,9 @@ async def access_denied_page(request: Request):
     - ``domain`` — user is signed in but lacks a team entry on the current
       domain; point them at the OntoBricks admin (Settings → Admin → Teams).
     - ``bootstrap`` — first-deploy chicken-and-egg: the app's service
-      principal cannot read its own ACL yet.  Instruct the deployer to run
-      ``scripts/bootstrap-app-permissions.sh`` (or ``make bootstrap-perms``).
+      principal cannot read its own ACL yet.  Name the service principal to
+      grant Can Manage by hand (Marketplace), or point at
+      ``make bootstrap-perms`` (repository deploy).
     """
     email = getattr(request.state, "user_email", "") or request.headers.get(
         "x-forwarded-email", ""
@@ -69,5 +75,7 @@ async def access_denied_page(request: Request):
             "reason": reason,
             "user_role": user_role,
             "user_domain_role": user_domain_role,
+            "app_name": settings.ontobricks_app_name,
+            "sp_client_id": os.getenv("DATABRICKS_CLIENT_ID", ""),
         },
     )

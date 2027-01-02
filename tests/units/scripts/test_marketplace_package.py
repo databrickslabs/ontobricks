@@ -52,11 +52,6 @@ DEPLOY_ONLY_ENV = {
 }
 
 
-#: User scopes only Marketplace installs need: they can't run the
-#: app-permissions.sh grant, so the first-run setup does it as the admin (Q4).
-MARKETPLACE_ONLY_SCOPES = {"apps"}
-
-
 def _load(path: Path) -> dict:
     return yaml.safe_load(path.read_text())
 
@@ -120,10 +115,15 @@ def _scopes(app_yaml: dict) -> set:
     return set(app_yaml["authorization"]["user"]["scopes"])
 
 
-def test_manifest_user_scopes_are_the_template_scopes_plus_marketplace_only():
+def test_manifest_user_scopes_are_the_template_scopes():
     """Marketplace installs take user scopes from the manifest, not app.yaml."""
     manifest_scopes = set(_load(MARKETPLACE / "manifest.yaml")["user_api_scopes"])
-    assert manifest_scopes == _scopes(_load(TEMPLATE)) | MARKETPLACE_ONLY_SCOPES
+    assert manifest_scopes == _scopes(_load(TEMPLATE))
+
+
+def test_manifest_does_not_request_the_apps_user_scope():
+    """`apps` would let the app manage every app the signed-in user can manage."""
+    assert "apps" not in _load(MARKETPLACE / "manifest.yaml")["user_api_scopes"]
 
 
 def test_app_yaml_scopes_mirror_the_manifest():

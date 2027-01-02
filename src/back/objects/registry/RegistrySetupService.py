@@ -7,7 +7,6 @@ import time
 from typing import Any, Dict, List
 
 from databricks.sdk.errors import DatabricksError
-from databricks.sdk.service.apps import AppAccessControlRequest, AppPermissionLevel
 from databricks.sdk.service.sql import StatementState
 
 from back.core.errors import AuthorizationError, InfrastructureError, ValidationError
@@ -34,8 +33,10 @@ class RegistrySetupService:
 
     A Marketplace install has no deploy step to run the bootstrap scripts, and
     the service principal cannot grant itself anything, so the first admin does
-    it from Settings → Registry. Every call uses the admin's forwarded token:
-    the ``apps`` user scope for the app grant, the ``sql`` scope for the DDL.
+    it from Settings → Registry, as SQL on the admin's forwarded token (``sql``
+    user scope). The service principal's Can Manage on the app is granted by
+    hand at install: without it nobody resolves as admin, so reaching this
+    service already proves it.
     """
 
     _NO_WAREHOUSE = (
@@ -91,8 +92,8 @@ class RegistrySetupService:
     def prepare(self, catalog: str, schema: str) -> Dict[str, List[str]]:
         """Create ``catalog.schema`` and grant the service principal what it needs.
 
-        Returns ``{"granted": [...], "warnings": [...]}``. A failed app grant
-        is a warning (the admin can do it by hand); a failed SQL step raises.
+        Returns ``{"granted": [...], "warnings": [...]}``. A refused catalog
+        grant is a warning (its owner can run it); any other failed step raises.
         """
         if not self._warehouse_id:
             raise ValidationError(self._NO_WAREHOUSE)
@@ -101,7 +102,6 @@ class RegistrySetupService:
         sp_q = SQLHelpers.quote_uc_identifier(self._sp, role="service principal")
         granted: List[str] = []
         warnings: List[str] = []
-        self._grant_app_manage(granted, warnings)
         self._run_sql(f"CREATE SCHEMA IF NOT EXISTS {catalog_q}.{schema_q}")
         granted.append(f"Schema {catalog}.{schema} is ready")
         # Granting on the catalog needs its owner or MANAGE; the caller owns the
@@ -133,9 +133,8 @@ class RegistrySetupService:
         Each check is ``{name, label, status, detail, fix}`` with status
         ``ok`` / ``warning`` / ``error`` / ``skipped``.
         """
-        checks = self._check_app_permissions()
         warehouse = self._check_warehouse()
-        checks.append(warehouse)
+        checks = [warehouse]
         if warehouse["status"] != "ok":
             reason = "Skipped: you can't run SQL on the app's warehouse yet."
             checks.append(
@@ -185,58 +184,6 @@ class RegistrySetupService:
             return checks
         checks.append(self._check_schema(catalog, schema, f"{catalog_q}.{schema_q}"))
         return checks
-
-    def _check_app_permissions(self) -> List[Dict[str, str]]:
-        """Can the caller read the app's ACL, and does the SP have Can Manage on it?"""
-        label = "You can read this app's permissions (`apps` user scope)"
-        manage_label = "App service principal has Can Manage on this app"
-        try:
-            acl = self._w.apps.get_permissions(self._app_name)
-        except DatabricksError as exc:
-            return [
-                self._check(
-                    "you.app_permissions",
-                    label,
-                    "error",
-                    str(exc),
-                    f"The app needs the `apps` user scope, and you need Can Manage on {self._app_name}. "
-                    f"Or add the app's service principal ({self._sp}) yourself under Apps → "
-                    f"{self._app_name} → Permissions → Can Manage.",
-                ),
-                self._check(
-                    "app.can_manage",
-                    manage_label,
-                    "skipped",
-                    "Skipped: the app's permissions are unreadable.",
-                ),
-            ]
-        has_manage = any(
-            (entry.service_principal_name or "") == self._sp
-            and any(
-                getattr(p.permission_level, "value", p.permission_level) == "CAN_MANAGE"
-                for p in (entry.all_permissions or [])
-            )
-            for entry in (acl.access_control_list or [])
-        )
-        manage = (
-            self._check(
-                "app.can_manage", manage_label, "ok", f"{self._sp} has Can Manage."
-            )
-            if has_manage
-            else self._check(
-                "app.can_manage",
-                manage_label,
-                "warning",
-                f"{self._sp} doesn't have Can Manage yet, so non-admin users are denied.",
-                f"Setup grants it. Or add it yourself under Apps → {self._app_name} → Permissions.",
-            )
-        )
-        return [
-            self._check(
-                "you.app_permissions", label, "ok", "Readable with your token."
-            ),
-            manage,
-        ]
 
     def _check_warehouse(self) -> Dict[str, str]:
         label = "You can run SQL on the app's warehouse (`sql` user scope)"
@@ -352,31 +299,6 @@ class RegistrySetupService:
         return False, self._error_message(resp), []
 
     # -- statement execution ---------------------------------------------
-
-    def _grant_app_manage(self, granted: List[str], warnings: List[str]) -> None:
-        """Give the service principal Can Manage on its own app (PLAN.md Q4)."""
-        try:
-            self._w.apps.update_permissions(
-                self._app_name,
-                access_control_list=[
-                    AppAccessControlRequest(
-                        service_principal_name=self._sp,
-                        permission_level=AppPermissionLevel.CAN_MANAGE,
-                    )
-                ],
-            )
-        except DatabricksError as exc:
-            logger.warning(
-                "Could not grant the app service principal Can Manage on %s: %s",
-                self._app_name,
-                exc,
-            )
-            warnings.append(
-                f"Could not give the app's service principal Can Manage on {self._app_name} ({exc}). "
-                "Add it under Apps → Permissions, or non-admin users will be denied."
-            )
-            return
-        granted.append(f"App service principal: Can Manage on {self._app_name}")
 
     def _execute(self, statement: str) -> Any:
         """Run *statement* on the app's warehouse as the caller and wait for a final state."""

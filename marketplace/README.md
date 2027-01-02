@@ -48,14 +48,14 @@ principal has to create and own the `ontobricks_registry` schema, and it can't
 take over one another principal created.
 
 Then check:
-1. The app starts, and `/health` does not report `status: error`.
+1. The app starts, and `/health` does not report `status: error`. Opening it shows the access-denied page with the service principal's application ID; grant it Can Manage in the app's Share dialog (LISTING step 1) and reload.
 2. **Settings → Registry → Check prerequisites** reports nothing blocking, then **Set up the registry** succeeds as you (an admin), and readiness shows 0 errors.
 3. A second, **non-admin** user with `CAN_USE` can open the app.
 4. `POST /settings/save` with `{"token": "x"}` returns 400. The app never accepts a PAT in Apps mode.
 
 ## Security notes
 
-- **`apps` user scope.** It lets the app call the Apps API as the signed-in user. Only the admin-only `/settings/registry/setup` and `/setup/check` routes use it, to read and update the app's own permissions. A security note on FEIP-2484 is required before the listing ships.
+- **No `apps` user scope (since 2026-12-31).** The scope can't be limited to one app, so it would let OntoBricks manage every app the signed-in user can manage (Marketplace review, 2026-11-30). The installer grants the service principal Can Manage by hand instead, and only `sql` is requested.
 - **`/api/v1` and the service principal.** In Apps mode these routes run as the app's service principal and ignore any caller-supplied host or token. Because `/api/` skips the role middleware, `get_credentials` checks the forwarded identity itself and answers 403 unless the caller is an admin or app user of this app. Anonymous or machine callers without a forwarded user identity are refused.
 - **Registry setup.** One setup runs at a time per process (a second attempt gets 409). If the caller is not the catalog's owner or lacks `MANAGE`, `GRANT USE CATALOG` becomes a warning and the catalog's owner runs it by hand.
 
@@ -71,11 +71,20 @@ Then check:
 - **Startup fix.** 0.10.0 imports `httpx` at runtime but only listed it in the dev group. This branch moves it to the runtime dependencies (`pyproject.toml` + two lines in `uv.lock`; no download URLs changed).
   - Re-run `uv lock --no-config --default-index https://pypi.org/simple` somewhere with network before merging, to regenerate the lock properly.
 
+### Results: E2 dogfood, 2026-12-31 (`ontobricks-mp-test-016`, no `apps` scope, on 0.11.0)
+
+Fresh install with the warehouse and Lakebase bound, user scope `sql` only (effective: `sql` + the two `iam` defaults), no bootstrap scripts, no self-grant.
+
+- **Before the grant:** the installer (Can Manage) resolves as `none` and lands on `/access-denied?reason=bootstrap`, which names the app and the service principal's application ID.
+- **Manual grant (LISTING step 1):** Can Manage for the service principal under Apps → Permissions. A reload 18 s later resolves the installer as `admin` and `/settings` returns 200, so the undetermined result was not cached.
+- **Check prerequisites:** warehouse, catalog and schema all ok; no Apps API call as the user.
+- **Set up the registry** (`dermot_smyth` / `ontobricks_mp_test_016`) succeeds with no warnings. Readiness: 0 errors, 2 expected warnings (no graph built yet; Accelerated Sync is not available in dogfood).
+
 ### Results: E2 dogfood, 2026-11-24 (`ontobricks-mp-test-013`, first-run registry setup)
 
 Fresh install with the warehouse and Lakebase bound, user scopes `sql` + `apps`, no bootstrap scripts, no registry env vars.
 
-- **Q4 is fixed by the `apps` scope.** Without any self-grant, the installer resolves as admin, because their forwarded token can read the app's permissions. On 2026-11-12 everyone was locked out.
+- **Q4 is fixed by the `apps` scope.** Without any self-grant, the installer resolves as admin, because their forwarded token can read the app's permissions. On 2026-11-12 everyone was locked out. *Superseded 2026-12-31: `apps` is dropped, and LISTING step 1 is a manual Can Manage grant again.*
 - **Q7 is fixed by Settings → Registry → Set up the registry.** With `dermot_smyth` / `ontobricks_mp_test_013`, it did three things as the installer, with no warnings:
   - granted the service principal Can Manage on the app;
   - created the schema;
@@ -136,10 +145,10 @@ Installed fresh, the Marketplace way: warehouse + `sql` scope, Lakebase bound (t
 A listing points at a **`marketplace-v<version>` tag** and the **`ontobricks/`** subfolder. The `marketplace` branch holds only that folder and a short README, one commit per published version. `scripts/marketplace/publish.py` builds the folder (`assemble.py`), commits it on top of the branch, and tags it. Existing tags are never moved or overwritten, because a listing pins its tag.
 
 - **Releases:** publishing the GitHub release `vX.Y.Z` runs `.github/workflows/marketplace-publish.yml`, which pushes `marketplace-vX.Y.Z`.
-- **A test listing before a release:** package the release branch under a pre-release label. Either run the workflow from the Actions tab (`ref` = `0.10.0`, `version` = `v0.10.0-rc1`, tick `push`), or run it locally from that checkout:
+- **A test listing before a release:** package the release branch under a pre-release label. Either run the workflow from the Actions tab (`ref` = `0.11.0`, `version` = `v0.11.0-rc1`, tick `push`), or run it locally from that checkout:
   ```bash
-  python3 scripts/marketplace/publish.py --version v0.10.0-rc1          # dry run: shows the commit, pushes nothing
-  python3 scripts/marketplace/publish.py --version v0.10.0-rc1 --push   # needs push access to the repo
+  python3 scripts/marketplace/publish.py --version v0.11.0-rc1          # dry run: shows the commit, pushes nothing
+  python3 scripts/marketplace/publish.py --version v0.11.0-rc1 --push   # needs push access to the repo
   ```
   The version (without the `-rc` suffix) must match the checkout's `pyproject.toml`.
 

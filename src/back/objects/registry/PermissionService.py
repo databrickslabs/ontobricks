@@ -257,11 +257,10 @@ class PermissionService:
         CAN_MANAGE granted to a **group** makes every member of that group an
         admin, exactly as if it had been granted to them individually.
 
-        Tries every available auth path until one gives a definitive answer.
-        A ``None`` return from a check means "could not determine" (timeout,
-        403, network error) and the next path is attempted.
-
-        Order: user token REST → SDK (SP) → SP token REST.
+        The ACL is read as the app's service principal (SDK, then REST): no
+        install declares the ``apps`` user scope, so *user_token* only
+        resolves groups. If no path answers (``None``), the result is not
+        cached, so a Can Manage grant made by hand applies on reload.
         """
         if not email or not app_name:
             logger.debug("is_admin: skipped (email=%r, app_name=%r)", email, app_name)
@@ -272,21 +271,15 @@ class PermissionService:
         if cached and (now - cached[1]) < _CACHE_TTL_ADMIN:
             return cached[0]
 
-        managers: Optional[List[str]] = None
-
-        if user_token:
-            managers = self._can_manage_principals_rest(host, user_token, app_name)
-
-        if managers is None:
-            managers = self._can_manage_principals_sdk(app_name)
-
+        managers = self._can_manage_principals_sdk(app_name)
         if managers is None and token:
             managers = self._can_manage_principals_rest(host, token, app_name)
 
         final = self._matches_principal(
             email, managers or [], host, token, user_token=user_token
         )
-        self._admin_cache[email] = (final, now)
+        if managers is not None:
+            self._admin_cache[email] = (final, now)
         logger.info(
             "Admin check for %s: %s (CAN_MANAGE principals=%s)",
             email,
@@ -920,6 +913,9 @@ class PermissionService:
         result = client.list_app_principals(app_name)
         status = getattr(client, "last_app_permissions_status", 0)
         self._app_principals_forbidden = status == 403
+        if status == 403:
+            # Not cached: the installer's manual grant must apply on reload.
+            return result
         self._app_users_cache = result.get("users", [])
         self._app_groups_cache = result.get("groups", [])
         self._app_principals_ts = now
