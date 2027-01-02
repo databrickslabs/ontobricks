@@ -6,8 +6,8 @@
  * with its original IRI. Used by Studio "Add Entity" and "Add Relationship".
  *
  * Reusing a term never mints a new IRI: the caller either points at the existing
- * item or creates one carrying the term's IRI. A relationship is bound to a single
- * source/target pair; binding it to a second pair (issue #286) is refused here.
+ * item or creates one carrying the term's IRI. A relationship may link several
+ * source/target pairs (#286, see global/js/property-pairs.js).
  */
 (function () {
     'use strict';
@@ -131,6 +131,7 @@
                 duplicates: 0,
                 domain: fields.domain || '',
                 range: fields.range || '',
+                endpoints: kind === 'relationship' && item ? PropertyPairs.describe(item) : '',
                 item: item || null,
             };
             byIri.set(iri, entry);
@@ -218,15 +219,14 @@
      * Whether an existing relationship may serve source -> target:
      * 'bind'     unbound (or bound on matching sides only): set the missing sides in place;
      * 'exists'   it already links this exact pair;
-     * 'conflict' it is bound to another pair. Reusing one relationship across several
-     *            pairs is issue #286 and is not done here.
+     * 'add'      it links other pairs: add this one.
      */
     function relationshipReuse(prop, domain, range) {
-        const d = (prop && prop.domain) || '';
-        const r = (prop && prop.range) || '';
-        if (d === domain && r === range) return 'exists';
-        if ((!d || d === domain) && (!r || r === range)) return 'bind';
-        return 'conflict';
+        const pairs = PropertyPairs.of(prop || {});
+        if (pairs.some(p => p.domain === domain && p.range === range)) return 'exists';
+        const [first = { domain: '', range: '' }] = pairs;
+        const fits = (!first.domain || first.domain === domain) && (!first.range || first.range === range);
+        return pairs.length < 2 && fits ? 'bind' : 'add';
     }
 
     // ------------------------------------------------------------------
@@ -257,8 +257,8 @@
         const ambiguous = entry.ambiguous
             ? '<span class="small text-warning-emphasis"><i class="bi bi-exclamation-triangle me-1"></i>Same name as another term: check the IRI</span>'
             : '';
-        const endpoints = entry.kind === 'relationship' && (entry.domain || entry.range)
-            ? `<span class="small term-picker-meta">${esc(entry.domain || '?')} → ${esc(entry.range || '?')}</span>`
+        const endpoints = entry.endpoints
+            ? `<span class="small term-picker-meta">${esc(entry.endpoints)}</span>`
             : '';
         return `
             <button type="button" class="list-group-item list-group-item-action term-picker-option${active ? ' active' : ''}"

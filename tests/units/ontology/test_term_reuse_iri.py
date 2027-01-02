@@ -98,12 +98,12 @@ def test_generated_owl_uses_reused_relationship_iri():
     assert (URIRef(FIBO_HAS_PARTY), RDFS.domain, URIRef(f"{BASE}Contract")) in g
 
 
-def test_generator_drops_stored_iri_when_name_differs_from_local_name():
-    """Why the picker locks the name: a renamed term gets a <base><name> IRI."""
+def test_generator_keeps_a_reused_iri_under_another_name():
+    """A reused IRI survives a rename (#286); only context-minted ones follow the name."""
     renamed = {"name": "Actor", "label": "Actor", "uri": FOAF_AGENT}
     g = _graph([renamed], [])
-    assert (URIRef(f"{BASE}Actor"), RDF.type, OWL.Class) in g
-    assert (URIRef(FOAF_AGENT), RDF.type, OWL.Class) not in g
+    assert (URIRef(FOAF_AGENT), RDF.type, OWL.Class) in g
+    assert (URIRef(f"{BASE}Actor"), RDF.type, OWL.Class) not in g
 
 
 async def test_load_returns_imported_prefix_bindings(monkeypatch):

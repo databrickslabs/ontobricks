@@ -49,6 +49,7 @@ async function importR2rmlContent(content, filename) {
                 }
                 if (result.relationships) {
                     MappingState.config.relationships = result.relationships;
+                    PropertyPairs.sync(MappingState);
                 }
                 if (entityCount > 0) {
                     MappingState.mappingValidated = true;

@@ -37,7 +37,7 @@ function ancestorClassNames(classes, className) {
 function outgoingRelationsForClass(classes, properties, className) {
     const declaring = new Set([className, ...ancestorClassNames(classes, className)]);
     const out = [];
-    (properties || []).forEach(prop => {
+    PropertyPairs.expand(properties).forEach(prop => {
         const domain = prop.domain || '';
         if (!declaring.has(domain) || !prop.range) return;
         if (!_isOutgoingObjectProperty(prop)) return;

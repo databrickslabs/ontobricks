@@ -5,6 +5,8 @@ from typing import Any
 from rdflib import BNode, Graph, Literal, URIRef
 from rdflib.namespace import RDF, RDFS, SKOS
 
+from back.core.w3c.owl.PropertyUsagesRdf import PropertyUsagesRdf
+
 
 class OntologyRdfExtras:
     """Extract and restore unmodeled RDF annotations for live ontology entities."""
@@ -39,6 +41,7 @@ class OntologyRdfExtras:
             if prefix not in self._BUILTIN_PREFIXES
         }
         triples = []
+        usages = PropertyUsagesRdf(graph)
 
         for subject, predicate, obj in graph:
             predicate_uri = str(predicate)
@@ -47,6 +50,7 @@ class OntologyRdfExtras:
                 or isinstance(obj, BNode)
                 or str(subject) not in known_subjects
                 or self._is_consumed(predicate_uri)
+                or (predicate_uri in usages.HINTS and usages.pairs(subject))
             ):
                 continue
 
@@ -77,6 +81,7 @@ class OntologyRdfExtras:
         for prefix, namespace in (extras.get("prefixes") or {}).items():
             graph.bind(prefix, namespace)
 
+        usages = PropertyUsagesRdf(graph)
         for triple in extras.get("triples") or []:
             subject = triple.get("s")
             predicate = triple.get("p")
@@ -84,6 +89,7 @@ class OntologyRdfExtras:
                 subject not in live_subjects
                 or not predicate
                 or self._is_consumed(predicate)
+                or (predicate in usages.HINTS and usages.is_annotated(subject))
             ):
                 continue
 

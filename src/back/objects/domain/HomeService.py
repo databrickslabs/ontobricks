@@ -7,6 +7,7 @@ from typing import Any, Dict
 
 from back.core.helpers import run_blocking
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import PropertyUsages
 
 logger = get_logger(__name__)
 
@@ -58,7 +59,7 @@ class HomeService:
                     excluded_names.add(c["localName"])
 
         object_properties = [
-            p for p in all_properties if p.get("type") == "ObjectProperty"
+            p for p in PropertyUsages.expand(all_properties) if p.get("type") == "ObjectProperty"
         ]
         active_props = [
             p

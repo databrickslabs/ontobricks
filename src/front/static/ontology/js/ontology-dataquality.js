@@ -481,7 +481,7 @@ window.DataQualityModule = {
                 add(dp.uri || dp.name || dp.localName,
                     dp.name || dp.localName || this._localName(dp.uri), false);
             });
-            this.ontologyProperties.forEach(p => {
+            PropertyPairs.expand(this.ontologyProperties).forEach(p => {
                 if (!this._classOwnsProperty(p, entry)) return;
                 add(p.uri || p.name, p.name, this._isObjectProperty(p));
             });

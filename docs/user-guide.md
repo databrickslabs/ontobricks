@@ -472,7 +472,9 @@ The loaded files stay in your session only: they are not exported and not saved 
 **Reuse an existing relationship IRI.** The **Add Relationship** panel and the canvas **Create Relationship** dialog (drag from one entity to another) both have a **Reuse an existing relationship** search. It works like the Add Entity term search: it finds object properties of this ontology, including imported ones, by label, local name, IRI or prefix. Picking one locks its ID (the IRI stays the same while the ID equals the IRI's local name) and binds it to the source and target you choose. The relationship is updated in place, so no copy is made and no new IRI is created.
 
 - A relationship with no source and target yet, or with only the matching side set, can be reused.
-- A relationship that already links another pair of entities is not offered. Reusing one relationship between several source/target pairs is not supported yet.
+- A relationship that already links two entities can be reused between two others, for example `dcterms:creator` on Document → Person and on Dataset → Agent. It stays one relationship, with one ID, one label and one IRI.
+- To add or remove pairs later, open the relationship and use **Also links** in the **General** tab. Deleting a link on the canvas, or one of its entities, only removes the pairs concerned.
+- In Mapping, each pair has its own row and its own SQL query. Auto-Map only handles the first pair: map the others by hand. Excluding the relationship excludes all its pairs.
 
 **Example Relationships:**
 - worksIn (Person → Department)

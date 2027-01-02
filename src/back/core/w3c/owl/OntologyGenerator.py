@@ -10,7 +10,9 @@ from typing import List, Dict
 from back.core.logging import get_logger
 from back.core.w3c.owl.OntologyEnumRdf import OntologyEnumRdf
 from back.core.w3c.owl.OntologyRdfExtras import OntologyRdfExtras
+from back.core.w3c.owl.PropertyUsagesRdf import PropertyUsagesRdf
 from back.core.w3c.owl.iri import serialize_graph
+from back.core.w3c.rdf_utils import is_reused_iri
 from shared.config.constants import ONTOBRICKS_NS
 
 logger = get_logger(__name__)
@@ -133,7 +135,7 @@ class OntologyGenerator:
         for cls in self.classes:
             name = (cls.get("name") or "").strip()
             if name:
-                uri = self._effective_uri(name, str(cls.get("uri") or ""))
+                uri = self._effective_uri(name, cls)
                 self._add_class_attributes(cls, uri, inherited=True)
 
         # Add properties (object properties and explicit datatype properties)
@@ -203,13 +205,17 @@ class OntologyGenerator:
                     index.setdefault(key, set()).update(attrs)
         return index
 
-    def _effective_uri(self, name: str, stored_uri: str = "") -> URIRef:
-        """Resolve an entity URI without reusing an IRI made stale by a rename."""
+    def _effective_uri(self, name: str, item: Dict) -> URIRef:
+        """Resolve an entity URI without reusing an IRI made stale by a rename.
+
+        A reused IRI identifies a shared term: it is kept whatever *item* is
+        called here (#286).
+        """
         clean_name = (name or "").strip()
-        clean_stored_uri = (stored_uri or "").strip()
-        if (
-            clean_stored_uri.startswith(("http://", "https://"))
-            and self._local_name(clean_stored_uri) == clean_name
+        clean_stored_uri = str(item.get("uri") or "").strip()
+        if clean_stored_uri.startswith(("http://", "https://")) and (
+            self._local_name(clean_stored_uri) == clean_name
+            or is_reused_iri(item, self.base_uri)
         ):
             return URIRef(clean_stored_uri)
         return URIRef(self.base_uri + clean_name)
@@ -220,7 +226,7 @@ class OntologyGenerator:
         for entity in [*self.classes, *self.properties]:
             name = (entity.get("name") or "").strip()
             if name:
-                index[name] = self._effective_uri(name, str(entity.get("uri") or ""))
+                index[name] = self._effective_uri(name, entity)
         for cls in self.classes:
             for data_prop in cls.get("dataProperties", []) or []:
                 if not isinstance(data_prop, dict):
@@ -230,7 +236,7 @@ class OntologyGenerator:
                 ).strip()
                 if name:
                     index[name] = self._effective_uri(
-                        self._sanitize_name(name), str(data_prop.get("uri") or "")
+                        self._sanitize_name(name), data_prop
                     )
         return index
 
@@ -590,7 +596,7 @@ class OntologyGenerator:
             "Processing class: %s, parent: %s", class_name, cls.get("parent", "NONE")
         )
 
-        class_uri = self._effective_uri(class_name, str(cls.get("uri") or ""))
+        class_uri = self._effective_uri(class_name, cls)
 
         # Define as OWL Class
         self.graph.add((class_uri, RDF.type, OWL.Class))
@@ -690,15 +696,7 @@ class OntologyGenerator:
 
         # Add parent class (subClassOf)
         parent = cls.get("parent", "").strip() if cls.get("parent") else ""
-        stored_parent_uri = str(cls.get("parent_uri") or "").strip()
-        parent_ref = (
-            stored_parent_uri
-            if (
-                stored_parent_uri.startswith(("http://", "https://"))
-                and self._local_name(stored_parent_uri) == self._local_name(parent)
-            )
-            else parent
-        )
+        parent_ref = self._current_ref(parent, cls.get("parent_uri"))
         if parent_ref:
             logger.debug("Adding subClassOf: %s -> %s", class_name, parent_ref)
             parent_uri = self._resolve_uri(parent_ref)
@@ -764,10 +762,9 @@ class OntologyGenerator:
 
         # Create a unique property name to avoid conflicts
         # Use format: className_propertyName or just propertyName
-        stored_prop_uri = (
-            str(data_prop.get("uri", "")) if isinstance(data_prop, dict) else ""
+        prop_uri = self._effective_uri(
+            prop_name, data_prop if isinstance(data_prop, dict) else {}
         )
-        prop_uri = self._effective_uri(prop_name, stored_prop_uri)
 
         if (prop_uri, RDF.type, OWL.DatatypeProperty) in self.graph:
             return
@@ -836,7 +833,7 @@ class OntologyGenerator:
             )
             return
 
-        prop_uri = self._effective_uri(prop_name, str(prop.get("uri") or ""))
+        prop_uri = self._effective_uri(prop_name, prop)
 
         # Classes are written first and own their attributes' allowed values.
         declared_by_class = (prop_uri, RDF.type, OWL.DatatypeProperty) in self.graph
@@ -861,6 +858,9 @@ class OntologyGenerator:
         direction = prop.get("direction", "forward")
         if direction:
             self.graph.add((prop_uri, ONTOBRICKS_NS.direction, Literal(direction)))
+
+        if PropertyUsagesRdf(self.graph).write(prop_uri, prop, self._resolve_uri):
+            return
 
         # Add domain
         domain = prop.get("domain", "")

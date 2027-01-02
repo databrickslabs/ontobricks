@@ -58,3 +58,53 @@ Modified files:
 Tests:
 uv run --frozen pytest -q -m "not scenario"
 15224 passed, 344 skipped, 10 deselected
+
+================================================================================
+One relationship over several source/target pairs (#286, part 2)
+================================================================================
+
+Context:
+A relationship had a single source and target, so a shared property such as
+dcterms:creator could not be used on Document -> Person and Dataset -> Agent in
+the same context.
+
+Changes:
+1. src/back/core/w3c/PropertyUsages.py (new) - the optional `usages` list of
+   pairs on a relationship; domain/range mirror the first pair.
+2. src/back/core/w3c/owl/PropertyUsagesRdf.py (new), OntologyGenerator.py,
+   OntologyParser.py, OntologyRdfExtras.py - several pairs are written as
+   schema:domainIncludes / rangeIncludes plus an annotation with the exact pairs.
+3. OntologyGenerator.py, src/back/core/w3c/rdf_utils.py - fix: a renamed reused
+   term was exported under a new IRI in the Base URI.
+4. src/back/objects/mapping/RelationshipMappings.py (new), Mapping.py,
+   MappingDiagnostics.py, src/api/routers/internal/mapping.py - one mapping per
+   pair; Auto-Map results go to the first pair.
+5. R2RMLGenerator.py, TwinMapping.py, GraphQLSchemaBuilder.py, SHACLService.py -
+   read every pair. GraphQL uses the local name of the IRI as predicate.
+6. ClassModel.py, Editor.py, Ontology.py, DesignChecks.py, JsonViews.py,
+   EntityImport.py, autofix_apply.py - renames and deletes follow each pair.
+7. HomeService.py, Domain.py, src/api/routers/domains.py - progress counts pairs.
+8. src/front/static/global/js/property-pairs.js (new) - same rules in the
+   browser; mapping screens show one row per pair.
+9. ontology-shared-panels.js, ontology-map.js, ontology-term-picker.js,
+   ontology-entities.js, ontology-relationships.js, ontology-information.js -
+   "Also links" list, reuse adds a pair, deletes only remove the pairs concerned.
+   Editing a relationship no longer drops its provenance.
+10. Mapping, rules, data quality, cohort and ontology viewer scripts - read
+    every pair.
+11. docs/user-guide.md - reuse over several pairs.
+
+Modified files:
+- The files above
+- src/front/templates/ontology.html, dtwin.html, intelligence.html
+- tests/units/ontology/test_property_usages.py, test_property_usages_owl.py,
+  test_property_usages_editor.py (new)
+- tests/units/mapping/test_relationship_usages_mapping.py (new)
+- tests/units/front/test_property_pairs_ui.py (new)
+- Existing tests updated: test_owl_generator.py, test_term_reuse_iri.py,
+  test_term_picker_ui.py, test_schema_drift_ui.py, test_dq_property_resolver.py,
+  test_mapping_*.py (front), architecture/baseline.json
+
+Tests:
+uv run --frozen pytest -q -m "not scenario"
+15288 passed, 344 skipped, 10 deselected

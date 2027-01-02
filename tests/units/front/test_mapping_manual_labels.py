@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+PAIRS_JS = REPO_ROOT / "src/front/static/global/js/property-pairs.js"
 STATIC = REPO_ROOT / "src/front/static"
 SCRIPTS = [
     STATIC / "global/js/utils.js",
@@ -53,7 +54,7 @@ def _rows(classes, properties=()):
     script = "\n".join(
         [
             _PRELUDE,
-            *(f"load({json.dumps(str(path))});" for path in SCRIPTS),
+            *(f"load({json.dumps(str(path))});" for path in (PAIRS_JS, *SCRIPTS)),
             f"MappingState.loadedOntology = {json.dumps(ontology)};",
             "MappingState.config = { entities: [], relationships: [] };",
             "window.ManualModule.buildTree();",

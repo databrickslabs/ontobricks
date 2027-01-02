@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional,
 
 from back.core.errors import NotFoundError, ValidationError
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import REUSED_KEY, PropertyUsages
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from back.core.w3c.r2rml.R2RMLGenerator import R2RMLGenerator
 from back.objects.ontology.ClassModel import ClassModel
@@ -123,7 +124,7 @@ def _normalized(source: Dict[str, Any]) -> Dict[str, Any]:
 def _relationships(ontology: Dict[str, Any]) -> List[Dict[str, Any]]:
     names = {c.get("name") for c in ontology.get("classes") or [] if c.get("name")}
     return [
-        p for p in ontology.get("properties") or []
+        p for p in PropertyUsages.expand(ontology.get("properties") or [])
         if p.get("name") and p.get("domain") in names and p.get("range") in names
     ]
 
@@ -754,11 +755,17 @@ class EntityImport:
             range_, range_new = resolve(prop["range"])
             if not domain or not range_ or not (domain_new or range_new):
                 continue
+            uri = _imported_uri(prop.get("uri", ""), prop["name"], prop["name"], source, base)
+            shared = next((p for p in properties if uri and p.get("uri") == uri), None)
+            if shared and prop.get(REUSED_KEY):
+                if PropertyUsages.add(shared, domain, range_) and prop["name"] not in relationships:
+                    relationships.append(prop["name"])
+                continue
             if prop["name"] in used_names:
                 skipped_relationships.append({"name": prop["name"], "reason": "name_exists"})
                 continue
-            uri = _imported_uri(prop.get("uri", ""), prop["name"], prop["name"], source, base)
             new_prop = copy.deepcopy(prop)
+            new_prop.pop(REUSED_KEY, None)
             new_prop.update(domain=domain, range=range_, uri=uri)
             properties.append(new_prop)
             used_names.add(prop["name"])

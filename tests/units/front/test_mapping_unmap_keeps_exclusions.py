@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+PAIRS_JS = REPO_ROOT / "src/front/static/global/js/property-pairs.js"
 CORE_JS = REPO_ROOT / "src/front/static/global/js/mapping-core.js"
 INFO_JS = REPO_ROOT / "src/front/static/global/js/mapping-information.js"
 MAPPING_JS_DIR = REPO_ROOT / "src/front/static/mapping/js"
@@ -46,7 +47,7 @@ console.warn = () => {};
 
 
 def _run(body: str, *sources: Path) -> dict:
-    loads = "\n".join(f"load({json.dumps(str(p))});" for p in sources)
+    loads = "\n".join(f"load({json.dumps(str(p))});" for p in [PAIRS_JS, *sources])
     script = f"{_PRELUDE}\n{loads}\n(async () => {{\n{body}\n}})().catch(e => {{ process.stderr.write(String(e && e.stack || e)); process.exit(1); }});"
     completed = subprocess.run(
         ["node", "-e", script], capture_output=True, text=True, timeout=30

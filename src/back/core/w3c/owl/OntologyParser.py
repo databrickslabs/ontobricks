@@ -9,6 +9,7 @@ from back.core.logging import get_logger
 from back.core.errors import ValidationError
 from back.core.w3c.owl.OntologyEnumRdf import OntologyEnumRdf
 from back.core.w3c.owl.OntologyRdfExtras import OntologyRdfExtras
+from back.core.w3c.owl.PropertyUsagesRdf import PropertyUsagesRdf
 from shared.config.constants import DEFAULT_BASE_URI, ONTOBRICKS_NS
 
 logger = get_logger(__name__)
@@ -585,7 +586,6 @@ class OntologyParser:
                     label_lang = getattr(lbl, "language", None)
                     break
 
-                # Get comment
                 comment, comment_lang = _description(self.graph, prop)
 
                 # Get domain - extract local name
@@ -613,6 +613,7 @@ class OntologyParser:
                         "range": self._extract_local_name(range_uri),
                         "range_uri": range_uri,
                         **OntologyEnumRdf(self.graph).read(prop),
+                        **PropertyUsagesRdf(self.graph).read(prop),
                     }
                 )
 

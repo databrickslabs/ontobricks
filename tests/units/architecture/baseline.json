@@ -137,7 +137,6 @@
     "back/core/w3c/owl/OntologyParser.py::OntologyParser.get_constraints": 158,
     "back/core/w3c/r2rml/R2RMLGenerator.py::R2RMLGenerator._add_entity_mapping": 139,
     "back/core/w3c/r2rml/R2RMLGenerator.py::R2RMLGenerator._add_relationship_mapping": 210,
-    "back/core/w3c/r2rml/R2RMLGenerator.py::R2RMLGenerator.generate_mapping": 102,
     "back/core/w3c/r2rml/R2RMLParser.py::R2RMLParser._extract_triples_map": 104,
     "back/core/w3c/rdfs/RDFSParser.py::RDFSParser._extract_property_info": 125,
     "back/core/w3c/shacl/SHACLService.py::SHACLService.suggest_from_ontology": 321,

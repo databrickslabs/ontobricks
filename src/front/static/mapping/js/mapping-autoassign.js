@@ -276,6 +276,7 @@ window.AutoAssignModule = {
                 console.error('[AutoAssign] Error loading mappings:', e);
             }
         }
+        PropertyPairs.sync(window.MappingState);
         window.MappingState.initialized = true;
     },
     
@@ -926,10 +927,14 @@ window.AutoAssignModule = {
         
         // Only send unassigned entities and relationships to the backend
         const unassignedClasses = activeClasses.filter(c => !assignedEntityUris.has(c.uri));
-        const unassignedProperties = activeProperties.filter(p => !assignedRelUris.has(p.uri));
+        // Auto-Map handles the first pair of a reused relationship; the others are mapped by hand.
+        const openProperties = activeProperties.filter(p => !assignedRelUris.has(p.uri));
+        const unassignedProperties = openProperties.filter(p => !PropertyPairs.isExtra(p.uri));
         
         if (unassignedClasses.length === 0 && unassignedProperties.length === 0) {
-            showNotification('All entities and relationships are already assigned', 'info');
+            showNotification(openProperties.length
+                ? `Only extra pairs of reused relationships are left (${openProperties.length}). Map them by hand.`
+                : 'All entities and relationships are already assigned', 'info');
             return false;
         }
         

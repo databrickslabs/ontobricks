@@ -17,6 +17,7 @@ from back.core.errors import (
     NotFoundError,
 )
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import PropertyUsages
 from back.objects.digitaltwin import DigitalTwin
 from back.objects.digitaltwin.node.NodeBridgeRegistry import NodeBridgeRegistry
 from back.objects.digitaltwin.node.NodeContextService import NodeContextService
@@ -403,7 +404,7 @@ async def get_domain_design_status(
 
     obj_properties = [
         p
-        for p in properties
+        for p in PropertyUsages.expand(properties)
         if p.get("type") in ("ObjectProperty", "owl:ObjectProperty")
         or (
             not p.get("type")
@@ -436,9 +437,8 @@ async def get_domain_design_status(
             entity_mapped += 1
             mapping_by_class[uri] = m
 
-    active_prop_uris = {p.get("uri") for p in active_properties if p.get("uri")}
     relationship_mapped = sum(
-        1 for r in all_relationships if r.get("property") in active_prop_uris
+        1 for p in active_properties if PropertyUsages.mapping_of(p, all_relationships, classes)
     )
 
     attribute_total = 0

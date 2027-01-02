@@ -399,7 +399,8 @@ function renderSummaryDetailLists(mappingByClass, objectProperties, excludedClas
             (MappingState.config.relationships || []).map(m => m.property)
         );
         const rows = objectProperties.map((prop, idx) => {
-            const name = prop.label || prop.name || prop.localName || prop.uri;
+            const name = (prop.label || prop.name || prop.localName || prop.uri)
+                + (prop.reused ? ` (${prop.domain} → ${prop.range})` : '');
             const isParentExcluded = excludedClassNames.has(prop.domain) || excludedClassNames.has(prop.range);
             const isExcluded = !!prop.excluded || isParentExcluded;
 

@@ -12,6 +12,7 @@ from typing import Any, Dict, Set
 from back.core.errors import InfrastructureError, ValidationError
 from back.core.helpers import extract_local_name
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import PropertyUsages
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 
 logger = get_logger(__name__)
@@ -523,12 +524,8 @@ class TwinMapping:
         )
         excluded_prop_uris = {m.get("property") for m in all_rm if m.get("excluded")}
         for p in ontology_config.get("properties", []):
-            if (
-                p.get("domain") in excluded_class_names
-                or p.get("range") in excluded_class_names
-            ):
-                if p.get("uri"):
-                    excluded_prop_uris.add(p["uri"])
+            if p.get("uri") and PropertyUsages.is_cut_off(p, excluded_class_names):
+                excluded_prop_uris.add(p["uri"])
 
         rel_configs = mapping_config.get(
             "relationships", mapping_config.get("relationship_mappings", [])
@@ -592,7 +589,9 @@ class TwinMapping:
             if not sql_query or not source_column or not target_column:
                 continue
 
-            if predicate_uri in excluded_prop_uris:
+            if predicate_uri in excluded_prop_uris or excluded_entity_uris & {
+                source_class, target_class
+            }:
                 continue
 
             if predicate_uri and predicate_uri.startswith(("http://", "https://")):

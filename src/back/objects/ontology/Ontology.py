@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
+from back.core.w3c.PropertyUsages import PropertyUsages
 from shared.config.constants import DEFAULT_BASE_URI
 from back.objects.ontology.ClassModel import ClassModel
 from back.objects.ontology.Editor import Editor
@@ -105,7 +106,7 @@ class Ontology:
                 "domain": p.get("domain", ""),
                 "range": p.get("range", ""),
             }
-            for p in properties
+            for p in PropertyUsages.expand(properties)
             if p.get("type") in ("ObjectProperty", "owl:ObjectProperty", None)
         ]
 

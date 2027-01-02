@@ -1261,7 +1261,7 @@ async function initOntologyMap() {
 
     // Add relationship links (only if both domain and range exist as classes)
     let mapSkipped = 0;
-    properties.forEach(prop => {
+    PropertyPairs.expand(properties).forEach(prop => {
         if (prop.domain && prop.range) {
             if (PRIMITIVE_TYPES.has((prop.range || '').toLowerCase())) return;
             const source = resolveNodeId(prop.domain);
@@ -3480,9 +3480,8 @@ async function deleteEntityFromMap(entityName) {
                 OntologyState.config.classes.splice(classIndex, 1);
                 
                 // Remove any relationships (properties) connected to this entity
-                OntologyState.config.properties = (OntologyState.config.properties || []).filter(p => 
-                    p.domain !== entityName && p.range !== entityName
-                );
+                OntologyState.config.properties = PropertyPairs.withoutClasses(
+                    OntologyState.config.properties, new Set([entityName]));
                 
                 // Remove parent references in child classes
                 OntologyState.config.classes.forEach(c => {
@@ -3555,9 +3554,8 @@ async function deleteEntitiesFromMap(names) {
             }
             return;
         }
-        OntologyState.config.properties = (OntologyState.config.properties || []).filter(
-            p => !namesSet.has(p.domain) && !namesSet.has(p.range)
-        );
+        OntologyState.config.properties = PropertyPairs.withoutClasses(
+            OntologyState.config.properties, namesSet);
         OntologyState.config.classes.forEach(c => {
             if (namesSet.has(c.parent)) {
                 delete c.parent;
@@ -3615,7 +3613,10 @@ function showMapRelationshipActions(linkData, hitareaElement) {
     btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         hideMapRelationshipActions();
-        await deleteRelationshipFromMap(linkData.name);
+        await deleteRelationshipFromMap(linkData.name, {
+            domain: linkData.source?.id || linkData.source,
+            range: linkData.target?.id || linkData.target
+        });
     });
 
     container.appendChild(btn);
@@ -3625,10 +3626,21 @@ function hideMapRelationshipActions() {
     document.getElementById('mapRelActionBtn')?.remove();
 }
 
-async function deleteRelationshipFromMap(propertyName) {
+/**
+ * Delete a relationship, or only the clicked pair when it links several.
+ * @param {string} propertyName
+ * @param {{domain: string, range: string}} [pair] - Endpoints of the clicked link
+ */
+async function deleteRelationshipFromMap(propertyName, pair) {
+    const relationship = (OntologyState?.config?.properties || []).find(p => p.name === propertyName);
+    const pairs = relationship ? PropertyPairs.of(relationship) : [];
+    const keptPairs = pairs.filter(p => !(pair && p.domain === pair.domain && p.range === pair.range));
+    const onlyPair = keptPairs.length > 0 && keptPairs.length < pairs.length;
     const confirmed = await showConfirmDialog({
         title: 'Delete Relationship',
-        message: `Are you sure you want to delete the relationship "${propertyName}"?`,
+        message: onlyPair
+            ? `Remove the link ${pair.domain} → ${pair.range} from "${propertyName}"? Its other links stay.`
+            : `Are you sure you want to delete the relationship "${propertyName}"?`,
         confirmText: 'Delete',
         confirmClass: 'btn-danger',
         icon: 'trash'
@@ -3640,7 +3652,8 @@ async function deleteRelationshipFromMap(propertyName) {
         if (typeof OntologyState !== 'undefined' && OntologyState.config) {
             const idx = (OntologyState.config.properties || []).findIndex(p => p.name === propertyName);
             if (idx >= 0) {
-                OntologyState.config.properties.splice(idx, 1);
+                if (onlyPair) PropertyPairs.set(OntologyState.config.properties[idx], keptPairs);
+                else OntologyState.config.properties.splice(idx, 1);
 
                 if (typeof saveConfigToSession === 'function') {
                     await saveConfigToSession();
@@ -3928,9 +3941,8 @@ async function createRelationshipFromMap(sourceEntity, targetEntity) {
 
 /**
  * Reuse an existing relationship picked in the Create Relationship dialog: set its
- * missing source/target sides in place, keeping its name and IRI. A relationship
- * already bound to another pair is refused: one relationship over several pairs is
- * issue #286, not done here.
+ * missing source/target sides in place, or add this pair to the ones it already
+ * links (#286). Its name and IRI are kept.
  * @param {Object} property - The relationship object from OntologyState.config.properties
  * @param {Object} sourceEntity - The source entity
  * @param {Object} targetEntity - The target entity
@@ -3942,15 +3954,17 @@ async function bindExistingRelationshipFromMap(property, sourceEntity, targetEnt
         return;
     }
     const verdict = OntologyTermPicker.relationshipReuse(property, sourceEntity.name, targetEntity.name);
-    if (verdict !== 'bind') {
-        showNotification(verdict === 'exists'
-            ? `"${property.name}" already links ${sourceEntity.name} to ${targetEntity.name}`
-            : `"${property.name}" already links other entities`, 'warning');
+    if (verdict === 'exists') {
+        showNotification(`"${property.name}" already links ${sourceEntity.name} to ${targetEntity.name}`, 'warning');
         return;
     }
     try {
-        property.domain = property.domain || sourceEntity.name;
-        property.range = property.range || targetEntity.name;
+        if (verdict === 'add') {
+            PropertyPairs.add(property, sourceEntity.name, targetEntity.name);
+        } else {
+            property.domain = property.domain || sourceEntity.name;
+            property.range = property.range || targetEntity.name;
+        }
         if (typeof saveConfigToSession === 'function') await saveConfigToSession();
         initOntologyMap();
         if (typeof updatePropertiesList === 'function') updatePropertiesList();
@@ -4414,22 +4428,20 @@ function showMapRelationshipDialog(sourceEntity, targetEntity) {
             const verdict = OntologyTermPicker.relationshipReuse(prop, sourceEntity.name, targetEntity.name);
             const label = `<strong>${escapeHtml(entry.label)}</strong>`;
             const iri = `<code class="d-block small text-break mt-1">${escapeHtml(entry.iri)}</code>`;
-            if (verdict === 'bind') {
+            if (verdict !== 'exists') {
                 reused = prop;
                 labelInput.value = prop.label || prop.name;
                 nameInput.value = prop.name;
                 nameInput.readOnly = true;
                 labelInput.readOnly = true;
                 nameInput.classList.remove('is-invalid');
-                showTermInfo('alert-info', `<span class="small">Reuses ${label} with its IRI, from ${escapeHtml(sourceEntity.name)} to ${escapeHtml(targetEntity.name)}.</span>${iri}`);
+                showTermInfo('alert-info', `<span class="small">Reuses ${label} with its IRI, from ${escapeHtml(sourceEntity.name)} to ${escapeHtml(targetEntity.name)}.${
+                    verdict === 'add' ? ` It also links ${escapeHtml(PropertyPairs.describe(prop))}.` : ''}</span>${iri}`);
                 return;
             }
             reuseBlocked = true;
             createBtn.disabled = true;
-            const message = verdict === 'exists'
-                ? `${label} already links ${escapeHtml(sourceEntity.name)} to ${escapeHtml(targetEntity.name)}.`
-                : `${label} already links ${escapeHtml(prop.domain || '?')} to ${escapeHtml(prop.range || '?')}. `
-                  + 'Reusing one relationship between several pairs of entities is not supported yet.';
+            const message = `${label} already links ${escapeHtml(sourceEntity.name)} to ${escapeHtml(targetEntity.name)}.`;
             showTermInfo('alert-warning', `<span class="small">${message}</span>${iri}`);
         };
 

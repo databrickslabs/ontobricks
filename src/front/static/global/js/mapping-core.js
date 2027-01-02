@@ -90,7 +90,7 @@ async function autoSaveMappings() {
         const response = await fetch('/mapping/save', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(MappingState.config),
+            body: JSON.stringify(PropertyPairs.configToServer(MappingState)),
             credentials: 'same-origin'
         });
         
@@ -223,15 +223,16 @@ async function autoValidateMappings() {
 function _stampExcludedFlags() {
     const ont = MappingState.loadedOntology;
     if (!ont) return;
+    PropertyPairs.sync(MappingState);
     const cfg = MappingState.config;
     const exEntities = new Set(
         (cfg.entities || []).filter(m => m.excluded).map(m => m.ontology_class)
     );
     const exRels = new Set(
-        (cfg.relationships || []).filter(m => m.excluded).map(m => m.property)
+        (cfg.relationships || []).filter(m => m.excluded).map(m => PropertyPairs.plainUri(m.property))
     );
     (ont.classes || []).forEach(c => { c.excluded = exEntities.has(c.uri); });
-    (ont.properties || []).forEach(p => { p.excluded = exRels.has(p.uri); });
+    (ont.properties || []).forEach(p => { p.excluded = exRels.has(PropertyPairs.plainUri(p.uri)); });
 }
 
 /**
@@ -252,8 +253,10 @@ function markExcludedLocally(entityUris, relationshipUris) {
         if (entry) { entry.excluded = true; } else { entities.push({ ontology_class: uri, excluded: true }); }
     });
     (relationshipUris || []).forEach(uri => {
-        const entry = relationships.find(m => m.property === uri);
-        if (entry) { entry.excluded = true; } else { relationships.push({ property: uri, excluded: true }); }
+        // Excluding covers every pair of a reused relationship.
+        const own = relationships.filter(m => PropertyPairs.plainUri(m.property) === uri);
+        own.forEach(m => { m.excluded = true; });
+        if (!own.length) relationships.push({ property: uri, excluded: true });
     });
 
     _stampExcludedFlags();
@@ -326,6 +329,13 @@ function unmapMappingEntry(entries, keyField, uri, labelField) {
     return true;
 }
 
+/** URIs of the relationships whose every live pair matches isTarget. */
+function _relationshipsToExclude(rows, isTarget) {
+    const spared = new Set(rows.filter(r => !isTarget(r)).map(r => PropertyPairs.plainUri(r.uri)));
+    const uris = rows.map(r => PropertyPairs.plainUri(r.uri));
+    return [...new Set(uris)].filter(uri => !spared.has(uri));
+}
+
 /**
  * Select the items a bulk "Exclude unmapped" action should hide.
  *
@@ -374,11 +384,10 @@ function computeUnmappedExcludeTargets(classes, objectProperties, entityMappings
 
     return {
         entityUris: unmappedClasses.map(cls => cls.uri),
-        relationshipUris: (objectProperties || [])
-            .filter(prop => prop.uri && !prop.excluded
-                && !touches(prop, excludedNames)
-                && touches(prop, unmappedNames))
-            .map(prop => prop.uri),
+        relationshipUris: _relationshipsToExclude(
+            (objectProperties || []).filter(prop => prop.uri && !prop.excluded
+                && !touches(prop, excludedNames)),
+            prop => touches(prop, unmappedNames)),
     };
 }
 

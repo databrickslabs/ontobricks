@@ -118,12 +118,7 @@ function updatePropertiesList() {
             
             let connectionDisplay = '';
             if (prop.domain && prop.range) {
-                const dir = prop.direction || 'forward';
-                if (dir === 'reverse') {
-                    connectionDisplay = `<small class="text-muted ms-2">(${prop.range} → ${prop.domain})</small>`;
-                } else {
-                    connectionDisplay = `<small class="text-muted ms-2">(${prop.domain} → ${prop.range})</small>`;
-                }
+                connectionDisplay = `<small class="text-muted ms-2">(${esc(PropertyPairs.describe(prop))})</small>`;
             }
             
             const toggleBtn = canEdit ? 

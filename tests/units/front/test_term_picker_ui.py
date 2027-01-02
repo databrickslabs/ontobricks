@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+PAIRS_JS = REPO_ROOT / "src/front/static/global/js/property-pairs.js"
 STATIC = REPO_ROOT / "src/front/static/ontology"
 PICKER_JS = STATIC / "js/ontology-term-picker.js"
 ENTITY_JS = STATIC / "js/ontology-entity-import.js"
@@ -64,6 +65,7 @@ def _node(script):
 _PURE = """
 const fs = require('fs');
 global.window = global;
+eval(fs.readFileSync(__PAIRS__, 'utf8'));
 eval(fs.readFileSync(__PICKER__, 'utf8'));
 const TP = OntologyTermPicker;
 const config = __CONFIG__;
@@ -77,6 +79,7 @@ process.stdout.write(JSON.stringify((() => { __BODY__ })()));
 def _pure(body):
     return _node(
         _PURE.replace("__PICKER__", json.dumps(str(PICKER_JS)))
+        .replace("__PAIRS__", json.dumps(str(PAIRS_JS)))
         .replace("__CONFIG__", json.dumps(CONFIG))
         .replace("__BODY__", body)
     )
@@ -103,6 +106,7 @@ def test_non_string_labels_do_not_break_search():
     }
     script = (
         _PURE.replace("__PICKER__", json.dumps(str(PICKER_JS)))
+        .replace("__PAIRS__", json.dumps(str(PAIRS_JS)))
         .replace("__CONFIG__", json.dumps(config))
         .replace(
             "__BODY__",
@@ -202,8 +206,8 @@ def test_class_reuse_verdicts():
 
 
 @needs_node
-def test_relationship_reuse_never_binds_a_second_pair():
-    """Binding a relationship to another pair is #286: always 'conflict' here."""
+def test_relationship_reuse_adds_a_second_pair():
+    """Another pair is added to the ones the relationship already links (#286)."""
     got = _pure("""
         const [places, hasParty, hasRole] = config.properties;
         return [TP.relationshipReuse(hasParty, 'Customer', 'Order'),
@@ -213,7 +217,7 @@ def test_relationship_reuse_never_binds_a_second_pair():
                 TP.relationshipReuse(hasRole, 'Person', 'Order'),
                 TP.relationshipReuse(hasRole, 'Customer', 'Order')];
     """)
-    assert got == ["bind", "exists", "conflict", "conflict", "bind", "conflict"]
+    assert got == ["bind", "exists", "add", "add", "bind", "add"]
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +281,7 @@ function extract(path, name) {
     if (src.slice(start - 6, start) === 'async ') start -= 6;
     return src.slice(start, src.indexOf('\\n}\\n', start) + 2);
 }
+eval(fs.readFileSync(__PAIRS__, 'utf8'));
 eval(fs.readFileSync(__PICKER__, 'utf8'));
 """
 
@@ -284,6 +289,7 @@ eval(fs.readFileSync(__PICKER__, 'utf8'));
 def _dom(body):
     script = (
         _FAKE_DOM.replace("__PICKER__", json.dumps(str(PICKER_JS)))
+        .replace("__PAIRS__", json.dumps(str(PAIRS_JS)))
         .replace("__CONFIG__", json.dumps(CONFIG))
         + "(async () => { " + body + " })()"
         + ".then(r => process.stdout.write(JSON.stringify(r)))"
@@ -408,25 +414,31 @@ def test_map_dialog_reuse_binds_unbound_relationship_in_place():
 
 
 @needs_node
-def test_map_dialog_reuse_refuses_a_second_pair():
+def test_map_dialog_reuse_adds_a_second_pair():
     got = _dom(_MAP_SETUP + """
-        await bindExistingRelationshipFromMap(props[0], { name: 'Person' }, { name: 'Order' });
-        return Object.assign(snapshot(props[0]), { warned: notes.some(n => n[1] === 'warning') });
+        const pair = [{ name: 'Person' }, { name: 'Order' }];
+        await bindExistingRelationshipFromMap(props[0], ...pair);
+        await bindExistingRelationshipFromMap(props[0], ...pair);
+        return Object.assign(snapshot(props[0]), { usages: props[0].usages,
+            warned: notes.some(n => n[1] === 'warning') });
     """)
     assert got == {"uri": f"{BASE}places", "domain": "Customer", "range": "Order",
-                   "count": 4, "saves": 0, "warned": True}
+                   "count": 4, "saves": 1, "warned": True,
+                   "usages": [{"domain": "Customer", "range": "Order"},
+                              {"domain": "Person", "range": "Order"}]}
 
 
 _PANEL_SETUP = f"""
 var sharedRelReuse = null, sharedPanelEditIndex = -1, sharedPanelOriginalName = null;
-var sharedPanelOnSaveCallback = null;
+var sharedPanelOnSaveCallback = null, sharedRelExtraPairs = [], constraintSaves = 0;
+global.setSharedRelDirection = value => {{ $('sharedRelDirection').value = value; }};
 global.panelGetById = id => $(id);
 global.refreshSharedRelDirectionLabels = () => {{}};
-global.saveRelationshipConstraintsToServer = async () => {{}};
+global.saveRelationshipConstraintsToServer = async () => {{ constraintSaves += 1; }};
 global.autoGenerateOwl = async () => {{}};
 global.closeSharedPanel = () => {{}};
 for (const name of ['_clearSharedRelReuse', '_showSharedRelTermInfo', '_onSharedRelTermSelected',
-                    'saveSharedRelationship']) {{
+                    '_takePendingSharedRelPair', 'saveSharedRelationship']) {{
     eval(extract({json.dumps(str(PANELS_JS))}, name));
 }}
 const props = OntologyState.config.properties;
@@ -464,26 +476,53 @@ def test_panel_clearing_a_reuse_empties_the_filled_fields():
 
 
 @needs_node
-def test_panel_bound_relationship_is_not_offered_for_reuse():
+def test_panel_reuse_adds_a_pair_and_keeps_the_constraints():
     got = _dom(_PANEL_SETUP + """
+        props[0].direction = 'reverse';
         _onSharedRelTermSelected(entry('places'));
-        return { reuse: sharedRelReuse, index: sharedPanelEditIndex, name: $('sharedRelName').value,
-                 warned: $('sharedRelTermInfo').cls.has('alert-warning') };
+        const blank = [$('sharedRelDomain').value, $('sharedRelRange').value];
+        $('sharedRelDomain').value = 'Person';
+        $('sharedRelRange').value = 'Order';
+        await saveSharedRelationship();
+        const p = props[0];
+        return { blank, count: props.length, uri: p.uri, direction: p.direction, usages: p.usages, constraintSaves };
     """)
-    assert got == {"reuse": None, "index": -1, "name": "", "warned": True}
+    assert got == {"blank": ["", ""], "count": 4, "uri": f"{BASE}places", "direction": "reverse",
+                   "usages": [{"domain": "Customer", "range": "Order"},
+                              {"domain": "Person", "range": "Order"}],
+                   "constraintSaves": 0}
 
 
 @needs_node
-def test_panel_reuse_refuses_a_conflicting_pair_on_save():
+def test_panel_reuse_refuses_a_pair_already_linked():
     got = _dom(_PANEL_SETUP + """
-        _onSharedRelTermSelected(entry('hasRole'));
+        _onSharedRelTermSelected(entry('places'));
         $('sharedRelDomain').value = 'Customer';
         $('sharedRelRange').value = 'Order';
         await saveSharedRelationship();
-        const p = props[2];
-        return { domain: p.domain, range: p.range, saves, warned: notes.some(n => n[1] === 'warning') };
+        return { saves, warned: notes.some(n => n[1] === 'warning') };
     """)
-    assert got == {"domain": "Person", "range": "", "saves": 0, "warned": True}
+    assert got == {"saves": 0, "warned": True}
+
+
+@needs_node
+def test_panel_edit_saves_listed_and_pending_pairs_and_keeps_provenance():
+    got = _dom(_PANEL_SETUP + """
+        const p = props[0];
+        p.importedFrom = { domain: 'FIBO' };
+        sharedPanelEditIndex = 0; sharedPanelOriginalName = p.name;
+        $('sharedRelName').value = p.name;
+        $('sharedRelDomain').value = p.domain; $('sharedRelRange').value = p.range;
+        sharedRelExtraPairs = [{ domain: 'Person', range: 'Order' }];
+        $('sharedRelPairDomain').value = 'Person'; $('sharedRelPairRange').value = 'Customer';
+        await saveSharedRelationship();
+        const many = props[0].usages.length;
+        sharedRelExtraPairs = [];
+        $('sharedRelPairDomain').value = ''; $('sharedRelPairRange').value = '';
+        await saveSharedRelationship();
+        return { many, left: 'usages' in props[0], from: props[0].importedFrom };
+    """)
+    assert got == {"many": 3, "left": False, "from": {"domain": "FIBO"}}
 
 
 # ---------------------------------------------------------------------------

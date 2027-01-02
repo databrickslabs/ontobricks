@@ -6,6 +6,7 @@ import copy
 from typing import Any, Callable, Dict, List, Optional
 
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import USAGES_KEY, PropertyUsages
 from back.objects.ontology.ClassModel import ClassModel
 from back.objects.ontology.Editor import Editor
 from back.objects.ontology.autofix_ops import ALLOWED_OPS
@@ -321,10 +322,7 @@ def _rewrite_name_refs(
                 if "localName" in attr:
                     attr["localName"] = new
     for prop in properties:
-        if prop.get("domain") == old:
-            prop["domain"] = new
-        if prop.get("range") == old:
-            prop["range"] = new
+        PropertyUsages.rename_class(prop, old, new)
     for group in groups:
         members = group.get("members") or []
         group["members"] = [new if m == old else m for m in members]
@@ -350,12 +348,33 @@ def _op_set_parent(op, classes, properties, groups) -> None:
     cls["parent"] = parent
 
 
+def _set_endpoint(
+    prop: Dict[str, Any], side: str, value: str, classes: List[Dict[str, Any]]
+) -> None:
+    """Set or clear one end of a relationship.
+
+    When it links several pairs, the edit targets the first pair whose end is
+    missing or unknown; clearing that end drops the pair and keeps the others.
+    """
+    pairs = prop.get(USAGES_KEY)
+    if not pairs:
+        prop[side] = value
+        return
+    broken = next((p for p in pairs if not _find_by_name(classes, p[side])), pairs[0])
+    kept = [p for p in pairs if value or p is not broken]
+    if value:
+        broken[side] = value
+    prop.update(kept[0])
+    prop[USAGES_KEY] = kept
+    PropertyUsages.normalize(prop)
+
+
 def _op_clear_domain(op, classes, properties, groups) -> None:
     name = _target_name(op)
     prop = _find_by_name(properties, name)
     if not prop:
         raise _ApplyError(f"{_prop_noun(op)} '{name}' not found.")
-    prop["domain"] = ""
+    _set_endpoint(prop, "domain", "", classes)
 
 
 def _is_attribute(prop: Dict[str, Any]) -> bool:
@@ -398,7 +417,7 @@ def _op_set_domain(op, classes, properties, groups) -> None:
         raise _ApplyError(f"{_prop_noun(op)} '{name}' not found.")
     if domain_name and not _find_by_name(classes, domain_name):
         raise _ApplyError(f"Entity '{domain_name}' not found.")
-    prop["domain"] = domain_name
+    _set_endpoint(prop, "domain", domain_name, classes)
     if _is_attribute(prop):
         _sync_attribute_owner(prop, domain_name, classes)
 
@@ -408,7 +427,7 @@ def _op_clear_range(op, classes, properties, groups) -> None:
     prop = _find_by_name(properties, name)
     if not prop:
         raise _ApplyError(f"{_prop_noun(op)} '{name}' not found.")
-    prop["range"] = ""
+    _set_endpoint(prop, "range", "", classes)
 
 
 def _op_set_range(op, classes, properties, groups) -> None:
@@ -417,7 +436,7 @@ def _op_set_range(op, classes, properties, groups) -> None:
     prop = _find_by_name(properties, name)
     if not prop:
         raise _ApplyError(f"{_prop_noun(op)} '{name}' not found.")
-    prop["range"] = range_name
+    _set_endpoint(prop, "range", range_name, classes)
 
 
 def _op_remove_group_member(op, classes, properties, groups) -> None:
@@ -591,8 +610,9 @@ def _set_relationship_mapping(op, classes, properties, relationships) -> None:
         "target_id_column": str(params["target_id_column"]),
         "direction": "forward",
     }
+    reused = PropertyUsages.reused_uris(properties)
     relationships[:] = [
-        r for r in relationships if r.get("property") != mapping["property"]
+        r for r in relationships if not PropertyUsages.same_mapping(r, mapping, reused)
     ]
     relationships.append(mapping)
 

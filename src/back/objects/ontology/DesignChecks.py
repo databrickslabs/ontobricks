@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from back.core.w3c.PropertyUsages import PropertyUsages
 from back.core.w3c.enum_values import CODE_LIST_KEY
 from back.objects.ontology.Enumeration import Enumeration
 
@@ -77,14 +78,15 @@ class DesignChecks:
         code_lists = list(code_lists or [])
         findings: List[Dict[str, Any]] = []
         index = _ClassIndex(classes)
+        links = PropertyUsages.expand(properties)
 
         DesignChecks._check_broken_parents(classes, index, findings)
-        DesignChecks._check_property_refs(properties, index, findings)
+        DesignChecks._check_property_refs(links, index, findings)
         DesignChecks._check_group_members(groups, index, findings)
         DesignChecks._check_cycles(classes, index, findings)
         DesignChecks._check_duplicate_uris(classes, KIND_CLASS, findings)
         DesignChecks._check_duplicate_uris(properties, KIND_PROPERTY, findings)
-        DesignChecks._check_orphans(classes, properties, groups, index, findings)
+        DesignChecks._check_orphans(classes, links, groups, index, findings)
         DesignChecks._check_missing_labels(classes, KIND_CLASS, findings)
         DesignChecks._check_missing_labels(properties, KIND_PROPERTY, findings)
         DesignChecks._check_missing_descriptions(classes, KIND_CLASS, findings)

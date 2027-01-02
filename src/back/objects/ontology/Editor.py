@@ -5,10 +5,12 @@ Fowler Extract Class. ``Ontology`` keeps one-line delegators.
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 
 from back.core.errors import NotFoundError, ValidationError
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import USAGES_KEY, PropertyUsages
 from back.objects.ontology.ClassModel import ClassModel
 from back.objects.ontology.Enumeration import Enumeration
 from back.objects.ontology.Owl import Owl
@@ -277,11 +279,16 @@ class Editor:
             p.get("uri") for p in ontology_config.get("properties", []) if p.get("uri")
         }
         entity_before = s.get_entity_mappings()
+        removed_pairs = self._prune_mappings_of_removed_pairs(
+            s.get_properties(),
+            ontology_config.get("properties", []),
+            ontology_config.get("classes", []),
+        )
         removed_counts = self.prune_mappings_to_ontology_uris(
             new_class_uris, new_property_uris
         )
         removed_entity = removed_counts["entity_mappings_removed"]
-        removed_rel = removed_counts["relationship_mappings_removed"]
+        removed_rel = removed_counts["relationship_mappings_removed"] + removed_pairs
         if removed_entity > 0 or removed_rel > 0:
             orphaned_uris = [
                 m.get("ontology_class")
@@ -297,6 +304,19 @@ class Editor:
                 list(new_class_uris)[:10],
             )
         return removed_entity, removed_rel
+
+    def _prune_mappings_of_removed_pairs(
+        self,
+        old_props: List[Dict[str, Any]],
+        new_props: List[Dict[str, Any]],
+        classes: List[Dict[str, Any]],
+    ) -> int:
+        """Drop the mappings of pairs a reused relationship no longer links (#286)."""
+        mappings = self._domain.get_relationship_mappings()
+        kept = PropertyUsages.live_mappings(mappings, old_props, new_props, classes)
+        if len(kept) < len(mappings):
+            self._domain._data["assignment"]["relationships"] = kept
+        return len(mappings) - len(kept)
 
     def remap_mapping_uris(
         self,
@@ -378,7 +398,7 @@ class Editor:
         # Ontology object properties as {name, frozenset(domain, range)} for
         # orientation-agnostic matching against view relationships.
         object_prop_keys: Set[Tuple[str, frozenset]] = set()
-        for prop in s.get_properties():
+        for prop in PropertyUsages.expand(s.get_properties()):
             is_object = prop.get("type") == "ObjectProperty" or (
                 prop.get("domain") and prop.get("range")
             )
@@ -584,6 +604,11 @@ class Editor:
         removed_name = (removed or {}).get("name") or class_uri
         s.ontology["classes"] = classes
         self._clear_parents_of(classes, [removed] if removed else [])
+        old_props = copy.deepcopy(s.get_properties())
+        for prop in s.get_properties():
+            if prop.get(USAGES_KEY):
+                PropertyUsages.remove_class(prop, removed_name)
+        self._prune_mappings_of_removed_pairs(old_props, s.get_properties(), classes)
         self._sync_groups_with_classes()
         entity_mappings = s.get_entity_mappings()
         original_mapping_len = len(entity_mappings)
@@ -702,10 +727,16 @@ class Editor:
         raise NotFoundError("Class not found")
 
     def add_property(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Build a property from *data*, append if unique URI and name, clear cache and save."""
+        """Build a property from *data*, append if unique URI and name, clear cache and save.
+
+        Adding a reused relationship again with other endpoints adds a pair to it.
+        """
         s = self._domain
         properties = list(s.get_properties())
         new_property = ClassModel.build_property_from_data(data)
+        extended = self._with_added_pair(properties, new_property)
+        if extended:
+            return self.update_property(extended)
         if any(p.get("uri") == new_property["uri"] for p in properties):
             raise ValidationError("Property with this URI already exists")
         if self._name_taken(properties, new_property["name"]):
@@ -721,6 +752,24 @@ class Editor:
         )
         s.save()
         return {"success": True, "property": new_property}
+
+    def _with_added_pair(
+        self, properties: List[Dict[str, Any]], new: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """The reused relationship *new* repeats, extended with its pair; else ``None``."""
+        existing = next((p for p in properties if p.get("uri") == new["uri"]), {})
+        if (
+            not (new["domain"] and new["range"])
+            or "ObjectProperty" not in str(existing.get("type") or "")
+            or "ObjectProperty" not in str(new["type"] or "")
+            or not ClassModel.is_iri_locked(
+                existing, self._domain.ontology.get("base_uri") or ""
+            )
+        ):
+            return None
+        extended = copy.deepcopy(existing)
+        added = PropertyUsages.add(extended, new["domain"], new["range"])
+        return extended if added else None
 
     def update_property(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Find property by *uri* in data, merge updates, clear cache and save."""

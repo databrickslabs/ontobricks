@@ -162,7 +162,7 @@ window.BusinessRulesModule = {
                 });
             }
 
-            for (const p of this._ontologyProperties) {
+            for (const p of PropertyPairs.expand(this._ontologyProperties)) {
                 const dom = (p.domain || '').toLowerCase();
                 const domLocal = this._localName(dom).toLowerCase();
                 if (dom === clsLower || domLocal === clsLower) {
@@ -170,7 +170,7 @@ window.BusinessRulesModule = {
                 }
             }
         } else {
-            for (const p of this._ontologyProperties) {
+            for (const p of PropertyPairs.expand(this._ontologyProperties)) {
                 addProp(p.name || p.label || '', p.type || '');
             }
         }
@@ -200,7 +200,7 @@ window.BusinessRulesModule = {
             });
         }
 
-        for (const p of this._ontologyProperties) {
+        for (const p of PropertyPairs.expand(this._ontologyProperties)) {
             const dom = (p.domain || '').toLowerCase();
             const domLocal = this._localName(dom).toLowerCase();
             if (dom === clsLower || domLocal === clsLower) {

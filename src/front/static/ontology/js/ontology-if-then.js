@@ -391,7 +391,7 @@ window.IfThenModule = {
         };
         let links = [];
 
-        properties.forEach(prop => {
+        PropertyPairs.expand(properties).forEach(prop => {
             const src = resolveId(prop.domain);
             const tgt = resolveId(prop.range);
             if (src && tgt) {

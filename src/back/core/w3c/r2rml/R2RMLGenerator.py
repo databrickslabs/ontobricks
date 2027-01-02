@@ -7,6 +7,7 @@ from rdflib.namespace import RDF, RDFS, XSD
 import re
 
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import PropertyUsages
 from back.core.helpers.SQLHelpers import SQLHelpers
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from shared.config.constants import DEFAULT_BASE_URI
@@ -124,12 +125,8 @@ class R2RMLGenerator:
         excluded_prop_uris = {m.get("property") for m in all_rm if m.get("excluded")}
         if ontology_config:
             for p in ontology_config.get("properties", []):
-                if (
-                    p.get("domain") in excluded_class_names
-                    or p.get("range") in excluded_class_names
-                ):
-                    if p.get("uri"):
-                        excluded_prop_uris.add(p["uri"])
+                if p.get("uri") and PropertyUsages.is_cut_off(p, excluded_class_names):
+                    excluded_prop_uris.add(p["uri"])
 
         data_source_mappings = self._local_entity_mappings(all_dsm, ontology_config)
         relationship_mappings = [

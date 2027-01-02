@@ -79,7 +79,7 @@ const CohortModule = {
                 const data = await r.json();
                 const ont = data?.ontology || data || {};
                 this.classes = ont.classes || [];
-                this.properties = ont.properties || [];
+                this.properties = PropertyPairs.expand(ont.properties);
             }
         } catch {
             this.classes = [];
@@ -90,7 +90,7 @@ const CohortModule = {
             try {
                 const ont = window.__ontology__ || {};
                 this.classes = ont.classes || [];
-                this.properties = ont.properties || [];
+                this.properties = PropertyPairs.expand(ont.properties);
             } catch { /* noop */ }
         }
         this.objectProperties = (this.properties || []).filter(p =>
@@ -169,6 +169,13 @@ const CohortModule = {
     },
 
     _compatibleViaProperties(sourceUri, targetUri) {
+        const found = this._viaPropertiesBetween(sourceUri, targetUri);
+        // A reused relationship has one row per pair: offer it once.
+        const keyOf = p => p.uri || p.iri || p.id || p.name;
+        return found.filter((p, i) => found.findIndex(q => keyOf(q) === keyOf(p)) === i);
+    },
+
+    _viaPropertiesBetween(sourceUri, targetUri) {
         const props = this._objectPropsForSource(sourceUri);
         if (!targetUri) return props;
         const targetName = this._classNameByUri(targetUri);

@@ -107,7 +107,7 @@ const OntologyViewer = (() => {
         const validIds = new Set(nodes.map(n => n.id));
         const links = [];
 
-        properties.forEach(prop => {
+        PropertyPairs.expand(properties).forEach(prop => {
             if (prop.domain && prop.range && validIds.has(prop.domain) && validIds.has(prop.range)) {
                 links.push({ source: prop.domain, target: prop.range, name: prop.name, label: prop.label || prop.name, type: 'relationship', direction: prop.direction || 'forward' });
             }

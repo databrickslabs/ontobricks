@@ -36,6 +36,20 @@
             '<i class="bi bi-crosshair me-1"></i>Open in Studio</button>';
     }
 
+    /** The canvas URI of this row: a reused relationship has one per pair. */
+    function _pairUri(rel) {
+        var ontology = (window.MappingState || {}).loadedOntology || {};
+        var isClass = function (name, shown) {
+            var cls = (ontology.classes || []).find(function (c) { return c.name === name; }) || {};
+            return [name, cls.label, cls.uri].includes(shown);
+        };
+        var row = (ontology.properties || []).find(function (p) {
+            return p.reused && PropertyPairs.plainUri(p.uri) === rel.property
+                && isClass(p.domain, rel.source_class) && isClass(p.range, rel.target_class);
+        });
+        return row ? row.uri : rel.property;
+    }
+
     /** Close the dialog, then show the item once it is gone. */
     function _jumpToItem(btn) {
         var modalEl = document.getElementById('mappingDiagnosticsModal');
@@ -171,7 +185,7 @@
     }
 
     function _renderRelRow(rel) {
-        var id = _safeId('diag-rel-', rel.property);
+        var id = _safeId('diag-rel-', [rel.property, rel.source_class, rel.target_class].join('-'));
 
         return '<div class="diag-item diag-item-' + rel.status + '">' +
             '<div class="diag-item-row">' +
@@ -185,7 +199,7 @@
                 _countBadge(rel.row_count) +
                 '<i class="bi bi-chevron-down diag-chevron ms-auto"></i>' +
             '</div>' +
-            _jumpButton('relationship', rel.property, rel.label) +
+            _jumpButton('relationship', _pairUri(rel), rel.label) +
             '</div>' +
             '<div id="' + id + '" class="collapse diag-item-body">' +
                 '<div class="diag-detail-row"><strong>Property URI:</strong> ' + _escapeHtml(rel.property) + '</div>' +

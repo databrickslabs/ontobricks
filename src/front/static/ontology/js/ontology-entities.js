@@ -245,9 +245,10 @@ async function findAffectedItems(className) {
     // Find relationships where this entity is domain or range
     const properties = OntologyState.config.properties || [];
     properties.forEach(prop => {
-        if (prop.domain === className || prop.range === className) {
-            affected.relationships.push(prop);
-        }
+        // A reused relationship only loses the pairs of the deleted entity.
+        PropertyPairs.of(prop)
+            .filter(pair => pair.domain === className || pair.range === className)
+            .forEach(pair => affected.relationships.push({ ...prop, ...pair }));
     });
     
     // Load mappings from session to check for affected mappings
@@ -271,17 +272,14 @@ async function findAffectedItems(className) {
             
             // Find relationship mappings for affected relationships
             const relationshipMappings = mappingConfig.relationships || [];
-            const affectedRelNames = affected.relationships.map(r => r.name);
+            const classUri = (OntologyState.config.classes || []).find(c => c.name === className)?.uri;
             relationshipMappings.forEach(mapping => {
                 const propUri = mapping.property || '';
-                // Check if mapping references any affected relationship
-                affectedRelNames.forEach(relName => {
-                    if (propUri === relName || 
-                        propUri.endsWith('#' + relName) || 
-                        propUri.endsWith('/' + relName)) {
-                        affected.relationshipMappings.push(mapping);
-                    }
-                });
+                const isAffected = affected.relationships.some(rel =>
+                    (propUri === rel.uri || propUri === rel.name
+                        || propUri.endsWith('#' + rel.name) || propUri.endsWith('/' + rel.name))
+                    && (!rel.usages || [mapping.source_class, mapping.target_class].includes(classUri)));
+                if (isAffected) affected.relationshipMappings.push(mapping);
             });
         }
     } catch (error) {
@@ -446,10 +444,8 @@ async function removeClass(idx) {
     
     // Delete affected relationships from ontology
     if (affected.relationships.length > 0) {
-        const relNamesToDelete = affected.relationships.map(r => r.name);
-        OntologyState.config.properties = OntologyState.config.properties.filter(
-            prop => !relNamesToDelete.includes(prop.name)
-        );
+        OntologyState.config.properties = PropertyPairs.withoutClasses(
+            OntologyState.config.properties, new Set([className]));
     }
     
     // Delete the entity
@@ -489,15 +485,10 @@ async function removeClass(idx) {
                 
                 // Remove affected relationship mappings
                 if (affected.relationshipMappings.length > 0) {
-                    const affectedRelNames = affected.relationships.map(r => r.name);
-                    mappingConfig.relationships = (mappingConfig.relationships || []).filter(m => {
-                        const propUri = m.property || '';
-                        return !affectedRelNames.some(name => 
-                            propUri === name || 
-                            propUri.endsWith('#' + name) || 
-                            propUri.endsWith('/' + name)
-                        );
-                    });
+                    const keyOf = m => [m.property, m.source_class, m.target_class].join('|');
+                    const affectedKeys = new Set(affected.relationshipMappings.map(keyOf));
+                    mappingConfig.relationships = (mappingConfig.relationships || [])
+                        .filter(m => !affectedKeys.has(keyOf(m)));
                 }
                 
                 // Save updated mapping config

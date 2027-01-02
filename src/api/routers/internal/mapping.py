@@ -153,7 +153,9 @@ async def delete_relationship_mapping(
     domain = get_domain(session_mgr)
     property_uri = data.get("property")
 
-    if Mapping(domain).delete_relationship_mapping(property_uri):
+    if Mapping(domain).delete_relationship_mapping(
+        property_uri, data.get("source_class") or "", data.get("target_class") or ""
+    ):
         return {"success": True}
     raise NotFoundError("Mapping not found")
 

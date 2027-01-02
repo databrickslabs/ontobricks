@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from back.core.errors import InfrastructureError
 from back.core.helpers import sql_escape
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import PropertyUsages
 from back.core.w3c.rdf_utils import uri_local_name
 from back.core.graphdb.constants import RDF_TYPE
 from back.core.w3c.shacl.constants import (
@@ -990,7 +991,7 @@ class SHACLService:
             )
 
         # ── 3. Relationship: ObjectProperty with domain + range ──
-        for prop in properties:
+        for prop in PropertyUsages.single_range_links(properties):
             ptype = prop.get("type", "")
             if ptype not in ("ObjectProperty", "owl:ObjectProperty"):
                 continue

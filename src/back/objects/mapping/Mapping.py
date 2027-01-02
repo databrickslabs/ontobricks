@@ -20,6 +20,8 @@ from shared.config.constants import (
 from back.core.databricks import DocumentParseService
 from back.core.helpers.SQLHelpers import SQLHelpers
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import PropertyUsages
+from back.objects.mapping.RelationshipMappings import RelationshipMappings
 from back.core.w3c.rdf_utils import uri_local_name
 from back.core.errors import InfrastructureError, ValidationError
 from back.objects.session import is_valid_session_id
@@ -791,57 +793,12 @@ class Mapping:
     def add_or_update_relationship_mapping(
         self, data: Dict[str, Any]
     ) -> Tuple[bool, Dict[str, Any]]:
-        domain = self._domain
-        mappings = domain.get_relationship_mappings()
-        new_mapping = Mapping.build_relationship_mapping(data)
+        return RelationshipMappings(self._domain).upsert(Mapping.build_relationship_mapping(data))
 
-        was_update = False
-        old_mapping = None
-        for i, m in enumerate(mappings):
-            if m.get("property") == new_mapping["property"]:
-                if m.get("excluded") and "excluded" not in new_mapping:
-                    new_mapping["excluded"] = True
-                old_mapping = dict(m)
-                mappings[i] = new_mapping
-                was_update = True
-                break
-
-        if not was_update:
-            mappings.append(new_mapping)
-
-        domain.assignment["relationships"] = mappings
-        domain.clear_generated_content()
-        meta = domain.diff_meta(old_mapping if was_update else {}, new_mapping)
-        if not was_update or meta:
-            domain.record_change(
-                "mapping_relationship_updated" if was_update
-                else "mapping_relationship_added",
-                entity_type="mapping_relationship",
-                entity_ref=new_mapping.get("property", ""),
-                summary=new_mapping.get("property", ""),
-                meta=meta,
-            )
-        domain.save()
-
-        return was_update, new_mapping
-
-    def delete_relationship_mapping(self, property_uri: str) -> bool:
-        domain = self._domain
-        mappings = domain.get_relationship_mappings()
-        original_len = len(mappings)
-        mappings = [m for m in mappings if m.get("property") != property_uri]
-
-        if len(mappings) < original_len:
-            domain.assignment["relationships"] = mappings
-            domain.clear_generated_content()
-            domain.record_change(
-                "mapping_relationship_removed",
-                entity_type="mapping_relationship",
-                entity_ref=property_uri, summary=property_uri,
-            )
-            domain.save()
-            return True
-        return False
+    def delete_relationship_mapping(
+        self, property_uri: str, source_class: str = "", target_class: str = ""
+    ) -> bool:
+        return RelationshipMappings(self._domain).delete(property_uri, source_class, target_class)
 
     def save_mapping_config(self, mapping_config: Dict[str, Any]) -> Dict[str, int]:
         domain = self._domain
@@ -867,42 +824,29 @@ class Mapping:
             "relationships": len(domain.get_relationship_mappings()),
         }
 
-    @staticmethod
-    def _diff_mappings(
-        old_list: list, new_list: list, key: str
-    ) -> Tuple[list, list, list]:
-        """Return (added, updated, removed) keys for mappings keyed by *key*."""
-        old_map = {m.get(key): m for m in (old_list or []) if m.get(key)}
-        new_map = {m.get(key): m for m in (new_list or []) if m.get(key)}
-        added = [k for k in new_map if k not in old_map]
-        removed = [k for k in old_map if k not in new_map]
-        updated = [k for k in new_map if k in old_map and new_map[k] != old_map[k]]
-        return added, updated, removed
-
     def _record_mapping_diff(
         self, old_entities: list, new_entities: list, old_rels: list, new_rels: list
     ) -> None:
         """Buffer per-mapping change events for a bulk mapping replacement."""
         domain = self._domain
-        for entity_type, key, old, new in (
-            ("mapping_entity", "ontology_class", old_entities, new_entities),
-            ("mapping_relationship", "property", old_rels, new_rels),
+        by_ref = RelationshipMappings(domain).by_ref
+
+        def by_class(mappings: list) -> Dict[str, Dict[str, Any]]:
+            return {m["ontology_class"]: m for m in mappings or [] if m.get("ontology_class")}
+
+        for entity_type, old, new in (
+            ("mapping_entity", by_class(old_entities), by_class(new_entities)),
+            ("mapping_relationship", by_ref(old_rels), by_ref(new_rels)),
         ):
-            added, updated, removed = self._diff_mappings(old, new, key)
-            old_map = {m.get(key): m for m in (old or []) if m.get(key)}
-            new_map = {m.get(key): m for m in (new or []) if m.get(key)}
-            for verb, refs in (("added", added), ("updated", updated),
-                               ("removed", removed)):
+            for verb, refs in (
+                ("added", [k for k in new if k not in old]),
+                ("updated", [k for k in new if k in old and new[k] != old[k]]),
+                ("removed", [k for k in old if k not in new]),
+            ):
                 for ref in refs:
-                    meta = {}
-                    if verb == "updated":
-                        meta = domain.diff_meta(old_map.get(ref), new_map.get(ref))
-                        if not meta:
-                            continue
-                    elif verb == "added":
-                        meta = domain.diff_meta({}, new_map.get(ref))
-                    elif verb == "removed":
-                        meta = domain.diff_meta(old_map.get(ref), {})
+                    meta = domain.diff_meta(old.get(ref) or {}, new.get(ref) or {})
+                    if verb == "updated" and not meta:
+                        continue
                     domain.record_change(
                         f"{entity_type}_{verb}",
                         entity_type=entity_type,
@@ -1221,27 +1165,7 @@ class Mapping:
                 merged.append(new_m)
         return merged
 
-    @staticmethod
-    def _merge_relationship_mappings(
-        existing: List[Dict[str, Any]], incoming: List[Dict[str, Any]]
-    ) -> List[Dict[str, Any]]:
-        """Upsert *incoming* relationship mappings into *existing* (keyed by
-        ``property``), preserving an existing ``excluded`` flag.
-        """
-        merged = list(existing)
-        for new_m in incoming:
-            uri = new_m.get("property", "")
-            idx = next(
-                (i for i, m in enumerate(merged) if m.get("property") == uri),
-                None,
-            )
-            if idx is not None:
-                if merged[idx].get("excluded") and "excluded" not in new_m:
-                    new_m["excluded"] = True
-                merged[idx] = new_m
-            else:
-                merged.append(new_m)
-        return merged
+    _merge_relationship_mappings = staticmethod(RelationshipMappings.merge)
 
     @staticmethod
     def _resolve_session_path(session_id: Optional[str], *, ctx: str) -> Optional[Path]:
@@ -1385,7 +1309,9 @@ class Mapping:
             if relationship_mappings is not None:
                 if existing_relationship_mappings is not None:
                     assignment["relationships"] = Mapping._merge_relationship_mappings(
-                        existing_relationship_mappings, relationship_mappings
+                        existing_relationship_mappings,
+                        relationship_mappings,
+                        bucket.get("ontology"),
                     )
                 else:
                     assignment["relationships"] = relationship_mappings
@@ -1505,17 +1431,8 @@ class Mapping:
                     entries.append({"ontology_class": uri, "excluded": True})
                 changed += 1
         else:
-            entries = assignment.setdefault("relationships", [])
-            existing = {m.get("property"): m for m in entries}
-            for uri in uri_set:
-                if uri in existing:
-                    if excluded:
-                        existing[uri]["excluded"] = True
-                    else:
-                        existing[uri].pop("excluded", None)
-                elif excluded:
-                    entries.append({"property": uri, "excluded": True})
-                changed += 1
+            RelationshipMappings(domain).set_excluded(uri_set, excluded)
+            changed = len(uri_set)
 
         if item_type == "entity":
             for cls in domain.ontology.get("classes", []):
@@ -1572,8 +1489,7 @@ class Mapping:
 
         unmapped_relationships = []
         for prop in active_props:
-            uri = prop.get("uri") or prop.get("name")
-            if uri not in mapped_property_uris:
+            if not PropertyUsages.mapping_of(prop, active_rel_mappings, active_classes):
                 unmapped_relationships.append(
                     {
                         "name": prop.get("name", ""),
@@ -2125,9 +2041,11 @@ class Mapping:
                 continue
             checks = self._relationship_drift_checks(rel, live_columns)
             if checks:
-                relationships[rel.get("property", "")] = {
-                    "label": rel.get("property_label")
-                    or uri_local_name(rel.get("property", "")),
+                # A reused relationship has one mapping per pair: keep them all.
+                uri = rel.get("property", "")
+                checks = [*relationships.get(uri, {}).get("checks", []), *checks]
+                relationships[uri] = {
+                    "label": rel.get("property_label") or uri_local_name(uri),
                     "columns": _columns(checks),
                     "checks": checks,
                 }

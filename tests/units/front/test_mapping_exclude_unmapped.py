@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+PAIRS_JS = REPO_ROOT / "src/front/static/global/js/property-pairs.js"
 CORE_JS = REPO_ROOT / "src/front/static/global/js/mapping-core.js"
 DESIGN_JS = REPO_ROOT / "src/front/static/mapping/js/mapping-design.js"
 MANUAL_JS = REPO_ROOT / "src/front/static/mapping/js/mapping-manual.js"
@@ -49,7 +50,7 @@ console.warn = () => {};
 
 def _run_core(body: str):
     """Load mapping-core.js under node and run an async body against it."""
-    loads = f"load({json.dumps(str(CORE_JS))});"
+    loads = "".join(f"load({json.dumps(str(p))});" for p in (PAIRS_JS, CORE_JS))
     script = (
         f"{_PRELUDE}\n{loads}\n(async () => {{\n{body}\n}})()"
         ".catch(e => { process.stderr.write(String(e && e.stack || e));"

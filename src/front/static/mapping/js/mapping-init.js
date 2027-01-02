@@ -51,14 +51,8 @@ async function initializeMappingPage() {
             }
             const relSource = savedConfig.relationships || savedConfig.relationship_mappings;
             if (relSource) {
-                // Deduplicate relationship mappings by property URI
-                const relMap = new Map();
-                relSource.forEach(m => {
-                    if (m.property) {
-                        relMap.set(m.property, m);
-                    }
-                });
-                MappingState.config.relationships = Array.from(relMap.values());
+                // PropertyPairs.sync deduplicates them once the ontology is loaded.
+                MappingState.config.relationships = relSource.filter(m => m.property);
             }
         }
         console.log('Mapping Page: Entity mappings:', MappingState.config.entities.length);
@@ -75,6 +69,7 @@ async function initializeMappingPage() {
         
         if (result.success && result.ontology) {
             MappingState.loadedOntology = result.ontology;
+            PropertyPairs.sync(MappingState);
             console.log('Mapping Page: Ontology classes:', result.ontology.classes?.length);
             console.log('Mapping Page: Ontology properties:', result.ontology.properties?.length);
             

@@ -24,6 +24,7 @@
 
 {% block content %}
 <!-- Ontology Core Module (shared state across all partials) -->
+<script src="{{ url_for('static', filename='global/js/property-pairs.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='global/js/ontology-core.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='global/js/ontology-inheritance.js') }}?v={{ asset_version }}"></script>
 

@@ -132,7 +132,7 @@ class TestPanelBanners:
     def test_relationship_panel_banner_lists_missing_columns(self):
         source = _design()
         assert (
-            "MappingDriftState.relationships[ontologyProperty.uri]?.columns || []"
+            "MappingDriftState.relationships[PropertyPairs.plainUri(ontologyProperty.uri)]?.columns || []"
             in source
         )
         assert "rpDrift.length ?" in source

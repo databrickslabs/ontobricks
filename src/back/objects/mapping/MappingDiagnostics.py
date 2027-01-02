@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 
 from back.core.helpers.SQLHelpers import SQLHelpers
+from back.core.w3c.PropertyUsages import PropertyUsages
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from back.core.w3c.rdf_utils import uri_local_name
 from back.objects.mapping.AllowedValueProbe import AllowedValueProbe
@@ -456,6 +457,23 @@ class MappingDiagnostics:
                     "detail": f"Property '{prop_uri}' not found in ontology",
                 }
             ]
+
+        def _names(entity: Optional[Dict[str, Any]]) -> Set[str]:
+            uri = (entity or {}).get("ontology_class", "")
+            label = (entity or {}).get("ontology_class_label") or ""
+            return {label.lower(), uri.lower(), uri_local_name(uri).lower()}
+
+        # A reused relationship is checked against the pair this mapping fills.
+        sources, targets = _names(resolved_src), _names(resolved_tgt)
+        ont_prop = next(
+            (
+                row
+                for row in PropertyUsages.expand([ont_prop])
+                if row.get("domain", "").lower() in sources
+                and row.get("range", "").lower() in targets
+            ),
+            ont_prop,
+        )
 
         checks: List[Dict[str, str]] = [
             {

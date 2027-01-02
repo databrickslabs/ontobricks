@@ -360,7 +360,9 @@ async function parseAndLoadOwl(content, filename) {
                 description: prop.comment || '',
                 type: 'ObjectProperty',
                 domain: prop.domain || '',
-                range: prop.range || ''
+                range: prop.range || '',
+                ...(prop.uri && { uri: prop.uri }),
+                ...(prop.usages && { usages: prop.usages })
             }));
             
             document.getElementById('ontologyName').value = OntologyState.config.name;
@@ -759,7 +761,9 @@ async function parseAndLoadRdfs(content, filename) {
                 description: prop.description || prop.comment || '',
                 type: 'ObjectProperty',
                 domain: prop.domain || '',
-                range: prop.range || ''
+                range: prop.range || '',
+                ...(prop.uri && { uri: prop.uri }),
+                ...(prop.usages && { usages: prop.usages })
             }));
             
             document.getElementById('ontologyName').value = OntologyState.config.name;

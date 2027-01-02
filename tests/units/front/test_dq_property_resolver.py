@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+PAIRS_JS = REPO_ROOT / "src/front/static/global/js/property-pairs.js"
 DATAQUALITY_JS = REPO_ROOT / "src/front/static/ontology/js/ontology-dataquality.js"
 
 pytestmark = pytest.mark.skipif(
@@ -107,6 +108,8 @@ const elements = {
     dqPropertyLabel: { textContent: '' },
 };
 global.document = { getElementById: (id) => elements[id] || null };
+eval(fs.readFileSync(__PAIRS__, 'utf8'));
+global.PropertyPairs = window.PropertyPairs;
 eval(fs.readFileSync(__SOURCE__, 'utf8'));
 const dq = window.DataQualityModule;
 dq.ontologyClasses = __CLASSES__;
@@ -124,6 +127,7 @@ def _evaluate(body: str, category: str = "conformance"):
     """
     script = (
         _HARNESS.replace("__SOURCE__", json.dumps(str(DATAQUALITY_JS)))
+        .replace("__PAIRS__", json.dumps(str(PAIRS_JS)))
         .replace("__CATEGORY__", json.dumps(category))
         .replace("__CLASSES__", json.dumps(CLASSES))
         .replace("__PROPERTIES__", json.dumps(PROPERTIES))

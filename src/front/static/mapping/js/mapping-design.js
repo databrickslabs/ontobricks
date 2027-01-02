@@ -179,6 +179,7 @@ async function initMappingDesigner(opts) {
                 const data = await resp.json();
                 if (data.success && data.ontology) {
                     MappingState.loadedOntology = data.ontology;
+                    PropertyPairs.sync(MappingState);
                     console.log('Mapping Designer: Fetched ontology on-demand —', data.ontology.classes?.length, 'classes');
                 }
             } catch (e) {
@@ -2042,7 +2043,7 @@ function loadRelationshipPanelContent(ontologyProperty, targetPanelBody = null) 
         </tr>`;
     }).join('');
 
-    const rpDrift = MappingDriftState.relationships[ontologyProperty.uri]?.columns || [];
+    const rpDrift = MappingDriftState.relationships[PropertyPairs.plainUri(ontologyProperty.uri)]?.columns || [];
 
     panelBody.innerHTML = `
         <input type="hidden" id="panelPropertyUri" value="${ontologyProperty.uri}" />
@@ -3720,6 +3721,10 @@ async function autoMapPanel() {
         ? _buildAgentEntityItem(targetUri)
         : _buildAgentRelItem(targetUri);
     if (!item) { showNotification('Item not found in ontology', 'warning'); return; }
+    if (PropertyPairs.isExtra(targetUri)) {
+        showNotification('Auto-Map only handles the first pair of a reused relationship. Map this one by hand.', 'info', 5000);
+        return;
+    }
 
     _autoMapRunning.add(targetUri);
     _renderAutoMapPanelButton();
@@ -4056,7 +4061,7 @@ async function toggleEntityExclusion(uri, excluded, itemType) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                uris: [uri],
+                uris: [PropertyPairs.plainUri(uri)],
                 excluded: excluded,
                 item_type: itemType
             }),
@@ -4073,11 +4078,12 @@ async function toggleEntityExclusion(uri, excluded, itemType) {
             ? (MappingState.config.entities || [])
             : (MappingState.config.relationships || []);
         const key = itemType === 'entity' ? 'ontology_class' : 'property';
-        let entry = entries.find(m => m[key] === uri);
-        if (entry) {
-            if (excluded) { entry.excluded = true; } else { delete entry.excluded; }
-        } else if (excluded) {
-            entries.push({ [key]: uri, excluded: true });
+        // Excluding covers every pair of a reused relationship.
+        const isTarget = other => PropertyPairs.plainUri(other) === PropertyPairs.plainUri(uri);
+        const own = entries.filter(m => isTarget(m[key]));
+        own.forEach(m => { if (excluded) { m.excluded = true; } else { delete m.excluded; } });
+        if (!own.length && excluded) {
+            entries.push({ [key]: PropertyPairs.plainUri(uri), excluded: true });
         }
 
         // Stamp excluded flag onto ontology object so UI reads work
@@ -4085,7 +4091,7 @@ async function toggleEntityExclusion(uri, excluded, itemType) {
             ? (MappingState.loadedOntology?.classes || [])
             : (MappingState.loadedOntology?.properties || []);
         const item = collection.find(c => c.uri === uri);
-        if (item) item.excluded = excluded;
+        collection.filter(c => isTarget(c.uri)).forEach(c => { c.excluded = excluded; });
 
         showNotification(
             excluded ? `"${item?.label || item?.name || uri}" excluded from mapping` : `"${item?.label || item?.name || uri}" included in mapping`,
@@ -4249,7 +4255,8 @@ async function includeAllExcluded() {
     const properties = MappingState.loadedOntology?.properties || [];
 
     const excludedEntityUris = classes.filter(c => c.excluded).map(c => c.uri);
-    const excludedRelUris = properties.filter(p => p.excluded).map(p => p.uri);
+    const excludedRelUris = [...new Set(
+        properties.filter(p => p.excluded).map(p => PropertyPairs.plainUri(p.uri)))];
 
     if (excludedEntityUris.length === 0 && excludedRelUris.length === 0) {
         showNotification('No excluded items to include', 'info', 2000);
@@ -4289,10 +4296,11 @@ async function includeAllExcluded() {
             if (cls) delete cls.excluded;
         });
         excludedRelUris.forEach(uri => {
-            const entry = (MappingState.config.relationships || []).find(m => m.property === uri);
-            if (entry) delete entry.excluded;
-            const prop = properties.find(p => p.uri === uri);
-            if (prop) delete prop.excluded;
+            (MappingState.config.relationships || [])
+                .filter(m => PropertyPairs.plainUri(m.property) === uri)
+                .forEach(m => { delete m.excluded; });
+            properties.filter(p => PropertyPairs.plainUri(p.uri) === uri)
+                .forEach(p => { delete p.excluded; });
         });
 
         const total = excludedEntityUris.length + excludedRelUris.length;

@@ -1,6 +1,6 @@
 """Shared RDF parsing utilities."""
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from rdflib import Graph
 
@@ -10,7 +10,39 @@ logger = get_logger(__name__)
 
 _DEFAULT_FORMATS = ("turtle", "xml", "n3", "nt", "json-ld")
 
-__all__ = ["parse_rdf_flexible", "replace_exact_uris", "uri_local_name"]
+__all__ = [
+    "is_reused_iri",
+    "parse_rdf_flexible",
+    "replace_exact_uris",
+    "uri_local_name",
+    "uri_namespace",
+]
+
+
+def uri_namespace(uri: str) -> Optional[str]:
+    """Return *uri* up to and including its last ``#`` or ``/``."""
+    idx = max(uri.rfind("#"), uri.rfind("/"))
+    return uri[: idx + 1] if idx >= 0 else None
+
+
+def is_reused_iri(item: Dict[str, Any], base_uri: str) -> bool:
+    """True when *item* carries an IRI this context did not mint (#286).
+
+    Either its provenance (``importedFrom.uri``) holds that very IRI, or its
+    namespace is not the context's *base_uri*. Such an IRI identifies a shared
+    term: renaming the item here must not change it. Mirrored by
+    ``isIriLocked`` in ``ontology-shared-panels.js``.
+    """
+    uri = str(item.get("uri") or "")
+    if not uri:
+        return False
+    origin = item.get("importedFrom")
+    if isinstance(origin, dict) and origin.get("uri") == uri:
+        return True
+    namespace = uri_namespace(uri)
+    if not base_uri or namespace is None:
+        return False
+    return namespace.rstrip("#/") != base_uri.rstrip("#/")
 
 
 def uri_local_name(uri: str) -> str:

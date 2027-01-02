@@ -14,6 +14,9 @@ from back.core.w3c.enum_values import (
     ENUM_KEY,
     code_list_ref,
 )
+from back.core.w3c.PropertyUsages import USAGES_KEY, PropertyUsages
+from back.core.w3c.rdf_utils import is_reused_iri, uri_namespace
+
 
 class ClassModel:
     """URI hygiene, class/property builders, completeness checks."""
@@ -22,30 +25,9 @@ class ClassModel:
     PROVENANCE_FIELDS = ("importedFrom", "reference")
 
     @staticmethod
-    def _uri_namespace(uri: str) -> Optional[str]:
-        """Return *uri* up to and including its last ``#`` or ``/``."""
-        idx = max(uri.rfind("#"), uri.rfind("/"))
-        return uri[: idx + 1] if idx >= 0 else None
-
-    @staticmethod
     def is_iri_locked(item: Dict[str, Any], base_uri: str) -> bool:
-        """True when *item* reuses an IRI this context did not mint (#286).
-
-        Either its provenance (``importedFrom.uri``) holds that very IRI, or its
-        namespace is not the context's *base_uri*. Such an IRI identifies a
-        shared term: renaming the item here must not change it. Mirrored by
-        ``isIriLocked`` in ``ontology-shared-panels.js``.
-        """
-        uri = item.get("uri") or ""
-        if not uri:
-            return False
-        origin = item.get("importedFrom")
-        if isinstance(origin, dict) and origin.get("uri") == uri:
-            return True
-        namespace = ClassModel._uri_namespace(uri)
-        if not base_uri or namespace is None:
-            return False
-        return namespace.rstrip("#/") != base_uri.rstrip("#/")
+        """True when renaming *item* must keep its IRI (see :func:`is_reused_iri`)."""
+        return is_reused_iri(item, base_uri)
 
     @staticmethod
     def _rederive_renamed_uris(
@@ -79,7 +61,7 @@ class ClassModel:
                 continue
             if name in old_names[uri] or ClassModel.is_iri_locked(item, base_uri):
                 continue
-            namespace = ClassModel._uri_namespace(uri)
+            namespace = uri_namespace(uri)
             if namespace is None:
                 continue
             new_uri = namespace + name
@@ -337,7 +319,7 @@ class ClassModel:
         properties = config.get("properties") or []
         declaring = {class_name, *ClassModel.ancestor_names(classes, class_name)}
         out: List[Dict[str, Any]] = []
-        for prop in properties:
+        for prop in PropertyUsages.expand(properties):
             domain = prop.get("domain") or ""
             if domain not in declaring:
                 continue
@@ -373,15 +355,18 @@ class ClassModel:
         }
         modified = False
         for prop in properties:
-            for field in ("domain", "range"):
-                val = prop.get(field, "")
-                if val and val not in class_name_lookup.values():
-                    canonical = class_name_lookup.get(str(val).lower())
-                    if canonical:
-                        if on_replace is not None:
-                            on_replace(prop, field, val, canonical)
-                        prop[field] = canonical
-                        modified = True
+            PropertyUsages.normalize(prop)
+            for holder in [prop, *prop.get(USAGES_KEY, [])]:
+                for field in ("domain", "range"):
+                    val = holder.get(field, "")
+                    if val and val not in class_name_lookup.values():
+                        canonical = class_name_lookup.get(str(val).lower())
+                        if canonical:
+                            if on_replace is not None:
+                                on_replace(prop, field, val, canonical)
+                            holder[field] = canonical
+                            modified = True
+            PropertyUsages.normalize(prop)
         return modified
 
     @staticmethod
@@ -507,7 +492,7 @@ class ClassModel:
             dict: Built property
         """
         existing = existing or {}
-        return {
+        built = {
             **ClassModel.enum_fields(
                 data if ENUM_KEY in data or CODE_LIST_KEY in data else existing
             ),
@@ -521,6 +506,11 @@ class ClassModel:
             "direction": data.get("direction", existing.get("direction", "forward")),
             "properties": data.get("properties", existing.get("properties", [])),
         }
+        for field in (*ClassModel.PROVENANCE_FIELDS, USAGES_KEY):
+            if field in data or field in existing:
+                built[field] = copy.deepcopy(data.get(field, existing.get(field)))
+        PropertyUsages.normalize(built)
+        return built
 
     @staticmethod
     def validate_classes(classes: List[Dict[str, Any]]) -> tuple:

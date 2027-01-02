@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from back.core.w3c.PropertyUsages import PropertyUsages
 from back.objects.domain.payload import resolve_domain_slice
 
 
@@ -59,7 +60,7 @@ class JsonViews:
                 "domain": prop.get("domain", ""),
                 "range": prop.get("range", ""),
             }
-            for prop in properties
+            for prop in PropertyUsages.expand(properties)
         ]
 
 

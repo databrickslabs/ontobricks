@@ -817,7 +817,7 @@ window.ManualModule = {
                 const response = await fetch('/mapping/relationship/add', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(mapping),
+                    body: JSON.stringify(PropertyPairs.toServer(mapping, MappingState.loadedOntology)),
                     credentials: 'same-origin'
                 });
                 
@@ -827,11 +827,12 @@ window.ManualModule = {
                 }
                 
                 // Update local state
+                const saved = { ...(result.mapping || mapping), property: uri };
                 const existingIdx = MappingState.config.relationships.findIndex(m => m.property === uri);
                 if (existingIdx >= 0) {
-                    MappingState.config.relationships[existingIdx] = result.mapping || mapping;
+                    MappingState.config.relationships[existingIdx] = saved;
                 } else {
-                    MappingState.config.relationships.push(result.mapping || mapping);
+                    MappingState.config.relationships.push(saved);
                 }
             }
             

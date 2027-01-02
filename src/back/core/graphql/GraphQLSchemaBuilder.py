@@ -23,6 +23,7 @@ from back.core.graphql.ResolverFactory import ResolverFactory
 from back.core.graphql.SchemaMetadata import SchemaMetadata
 from back.core.graphql.models import TypeInfo
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import PropertyUsages
 
 logger = get_logger(__name__)
 
@@ -261,14 +262,16 @@ class GraphQLSchemaBuilder:
         dep_graph: Dict[str, Set[str]] = defaultdict(set)
         norm = self.normalize_base(base_uri)
 
-        for prop in properties:
+        for prop in PropertyUsages.expand(properties):
             domain_uri = prop.get("domain", "")
             range_uri = prop.get("range", "")
             prop_name = prop.get("name", self.extract_local(prop.get("uri", "")))
             prop_uri = prop.get("uri", "")
             if not prop_uri or not prop_uri.startswith(norm):
-                if prop_name:
-                    prop_uri = self._ensure_uri(prop_name, base_uri)
+                # The graph names the predicate after the IRI, not the (renamed) name.
+                local = self.extract_local(prop_uri) or prop_name
+                if local:
+                    prop_uri = self._ensure_uri(local, base_uri)
 
             domain_name = uri_to_name.get(domain_uri) or self.extract_local(domain_uri)
             range_name = uri_to_name.get(range_uri) or self.extract_local(range_uri)
@@ -366,7 +369,7 @@ class GraphQLSchemaBuilder:
             rel_info: Dict[str, Tuple[str, str]] = {}
             for prop_name, range_name, prop_uri in rel_by_domain.get(name, []):
                 safe = self.safe_name(prop_name)
-                if range_name in gql_types:
+                if range_name in gql_types and safe not in rel_info:
                     pred_to_field[prop_uri] = safe
                     field_to_pred[safe] = prop_uri
                     rel_info[safe] = (prop_uri, range_name)

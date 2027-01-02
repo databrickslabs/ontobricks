@@ -53,6 +53,7 @@ from back.core.graphdb.serve_config import (
     serve_materialization,
 )
 from back.core.logging import get_logger
+from back.core.w3c.PropertyUsages import PropertyUsages
 from back.core.w3c.r2rml.InstanceIdentity import InstanceIdentity
 from back.core.mcp_tools import (
     MCP_CONTEXT_FEATURES,
@@ -385,7 +386,7 @@ class Domain:
 
         active_props = [
             p
-            for p in all_properties
+            for p in PropertyUsages.expand(all_properties)
             if p.get("type") == "ObjectProperty"
             and p.get("uri") not in excluded_rel_uris
             and p.get("domain") not in excluded_names
@@ -393,7 +394,6 @@ class Domain:
         ]
 
         active_class_uris = {c.get("uri") for c in active_classes}
-        active_prop_uris = {p.get("uri") for p in active_props}
 
         entity_mappings = [
             m
@@ -401,9 +401,9 @@ class Domain:
             if (m.get("ontology_class") or m.get("class_uri")) in active_class_uris
         ]
         relationship_mappings = [
-            m
-            for m in self._s.get_relationship_mappings()
-            if m.get("property") in active_prop_uris
+            p
+            for p in active_props
+            if PropertyUsages.mapping_of(p, self._s.get_relationship_mappings(), all_classes)
         ]
 
         return {

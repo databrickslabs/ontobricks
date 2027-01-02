@@ -86,13 +86,13 @@ class TestClassGeneration:
         classes = [
             {
                 "name": "Client",
-                "uri": "http://example.org/onto#Customer",
+                "uri": "http://test.org/ontology#Customer",
                 "parent": "Party",
             },
             {
                 "name": "PriorityClient",
                 "parent": "Client",
-                "parent_uri": "http://example.org/onto#Customer",
+                "parent_uri": "http://test.org/ontology#Customer",
             },
         ]
         graph = Graph()
@@ -105,7 +105,7 @@ class TestClassGeneration:
             client_uri,
         ) in graph
         assert (
-            URIRef("http://example.org/onto#Customer"),
+            URIRef("http://test.org/ontology#Customer"),
             RDF.type,
             OWL.Class,
         ) not in graph
@@ -424,12 +424,12 @@ class TestPropertyGeneration:
         props = [
             {
                 "name": "serves",
-                "uri": "http://example.org/onto#hasParty",
+                "uri": "http://test.org/ontology#hasParty",
                 "type": "ObjectProperty",
                 "domain": "Client",
-                "domain_uri": "http://example.org/onto#Account",
+                "domain_uri": "http://test.org/ontology#Account",
                 "range": "Organization",
-                "range_uri": "http://example.org/onto#Party",
+                "range_uri": "http://test.org/ontology#Party",
             }
         ]
         graph = Graph()
@@ -521,13 +521,13 @@ class TestConstraintGeneration:
             base_uri="http://test.org/ontology#",
             ontology_name="Renamed entities",
             classes=[
-                {"name": "Client", "uri": "http://old.example#Customer"},
+                {"name": "Client", "uri": "http://test.org/ontology#Customer"},
                 {"name": "Party"},
             ],
             properties=[
                 {
                     "name": "serves",
-                    "uri": "http://old.example#hasCustomer",
+                    "uri": "http://test.org/ontology#hasCustomer",
                     "type": "ObjectProperty",
                 }
             ],
