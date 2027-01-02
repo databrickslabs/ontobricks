@@ -760,12 +760,14 @@ class TestDigitalTwinPage:
 
 
 class TestSemanticPage:
-    def test_hosts_home_and_code_lists(self, client):
+    def test_hosts_home_code_lists_and_import(self, client):
         html = _html(client, "/semantic/")
         tags = _tags(html)
-        for id_ in ("home-section", "entities-section", "semEntMap", "codelists-section", "codeListModal", "codeListImportModal"):
+        for id_ in ("home-section", "entities-section", "semEntMap", "codelists-section", "codeListModal", "import-section", "skosImportFile", "skosImportRun"):
             assert _find(tags, id_=id_) is not None, id_
+        assert _find(tags, id_="codeListImportModal") is None
         assert any("ontology-code-lists.js" in src for src in _script_srcs(html))
+        assert any("semantic-import.js" in src for src in _script_srcs(html))
         assert any("semantic-init.js" in src for src in _script_srcs(html))
 
     def test_opens_without_a_context_like_settings(self, client):
@@ -774,7 +776,9 @@ class TestSemanticPage:
         tags = _tags(resp.text)
         assert _find(tags, id_="semEntMap") is not None
         assert _find(tags, id_="codeListNoContext") is not None
+        assert _find(tags, id_="skosImportNoContext") is not None
         assert _find(tags, id_="codeListRows") is None
+        assert _find(tags, id_="skosImportFile") is None
 
     def test_ontology_keeps_the_lookup_but_not_the_section(self, client):
         html = _html(client, "/ontology/")

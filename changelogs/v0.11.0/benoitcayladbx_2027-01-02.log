@@ -150,3 +150,117 @@ In the simple business rule editor (`/ontology/?section=if-then`), both **Attrib
 
 ## Test Results
 - `uv run --frozen pytest -q tests/units/front/test_if_then_attribute_conditions.py tests/units/front/test_if_then_text_pane.py tests/units/front/test_if_then_retraction_ui.py tests/units/front/test_if_then_remove_editor.py`: 32 passed, 0 failed.
+
+# 2027-01-02 — Load code list from Unity Catalog table wizard
+
+## Context
+Users editing or creating a SKOS code list in `/semantic/?section=codelists` needed a guided way to populate or merge concepts from distinct values of an existing Unity Catalog table without fetching the full table.
+
+## Changes
+1. `src/back/objects/semantic/CodeListTableLoader.py` (new) and `src/back/objects/semantic/__init__.py`: Added `CodeListTableLoader` with `build_preview_sql()` (single aggregated `GROUP BY` query with `COUNT(*)` and `LIMIT max_values + 1`), `preview()` (default cap 100, user-configurable up to 5000, case-variant and whitespace warnings), and `merge_concepts()` (preserves existing concept URIs/definitions, adds new ones, and keeps missing concepts while reporting them in `missing_from_table`).
+2. `src/api/routers/internal/code_lists.py`: Added `POST /ontology/code-lists/preview-from-table` wired through `get_data_plane_client` and `run_blocking`.
+3. `src/front/templates/partials/ontology/_ontology_code_list_modals.html`: Added the **Load from Unity Catalog** button in `#codeListModal` and the 4-step `#codeListUcWizardModal` (Source → Columns → Preview → Review).
+4. `src/front/static/ontology/js/ontology-code-lists.js`: Added `window.CodeListUcWizard` driving catalog/schema/table/column selection, distinct-value preview with checkboxes and warnings, merge review (keeping missing concepts with a warning), and applying to `CodeListsModule.draft` without persisting until Save.
+5. `tests/units/semantic/test_code_list_table_loader.py` (new): Added 7 unit tests covering SQL generation, preview limits/warnings, and merge semantics.
+
+## Modified Files
+- `src/back/objects/semantic/CodeListTableLoader.py`
+- `src/back/objects/semantic/__init__.py`
+- `src/api/routers/internal/code_lists.py`
+- `src/front/templates/partials/ontology/_ontology_code_list_modals.html`
+- `src/front/static/ontology/js/ontology-code-lists.js`
+- `tests/units/semantic/test_code_list_table_loader.py`
+
+## Test Results
+- `uv run --frozen pytest -q tests/units/semantic/test_code_list_table_loader.py tests/units/front/test_code_lists_ui.py tests/units/api/test_code_lists_endpoint.py tests/units/api/test_ui_rendering.py`: 171 passed, 0 failed.
+
+## Semantic > Import page (move SKOS import out of Code lists)
+
+### Context
+The SKOS import lived inside the Code lists section (an "Import SKOS" button and modal). It now has its own Semantic sidebar page, "SKOS import", so that all SKOS imports happen in one place. Code lists keep create, edit, load-from-Unity-Catalog and export.
+
+### Changes
+1. `src/front/config/menu_config.json`: Added the `semantic-import` group (title "Import") with the `import` item (label "SKOS import"), placed right after Semantic Home in the Semantic sidebar.
+2. `src/front/templates/partials/semantic/_semantic_import.html` (new): File picker (`skosImportFile`), Run button (`skosImportRun`) and report area (`skosImportReport`). Shows an "open a context" card when no context is loaded.
+3. `src/front/templates/semantic.html`: Added the `import-section` sidebar section and loaded `semantic/js/semantic-import.js`.
+4. `src/front/static/semantic/js/semantic-import.js` (new): `SkosImportPage` with `init`, `applyWriteGate`, file-format detection and `run`, which posts to `/ontology/code-lists/import` and refreshes the code lists.
+5. `src/front/static/semantic/js/semantic-init.js`: Initializes `SkosImportPage` when the `import` section opens.
+6. `src/front/static/ontology/js/ontology-code-lists.js`: Removed `openImport`, `runImport`, `_formatFor` and the import listener. The write gate now only covers the New button.
+7. `src/front/templates/partials/ontology/_ontology_code_lists.html`: Removed the "Import SKOS" button; the empty-state text points to the Import page.
+8. `src/front/templates/partials/ontology/_ontology_code_list_modals.html`: Removed `#codeListImportModal`. The Load-from-UC wizard table no longer uses the legacy `table-sm` variant (Work-List template).
+9. `src/back/objects/semantic/CodeListTableLoader.py`: Split `preview` into `_cap`, `_parse_rows` and `_warnings` helpers to keep the function under the 100-line budget. Behaviour unchanged.
+10. `src/back/objects/semantic/__init__.py`: Exports `CodeListTableLoader`.
+11. `docs/user-guide.md`: The SKOS import paragraph now points to Semantic > Import.
+12. `tests/units/front/test_code_lists_ui.py`, `tests/units/api/test_ui_rendering.py`: Updated for the Import page (`SkosImportPage.formatFor`, `import-section`, `skosImportFile`, `skosImportRun`, no `codeListImportModal`).
+13. `tests/units/semantic/test_semantic_package.py`: Expected `__all__` now includes `CodeListTableLoader`.
+14. Fixed a JS syntax error left in `ontology-code-lists.js` after removing the import code (it made the whole code-lists script fail to load).
+
+## Modified Files
+- `changelogs/v0.11.0/benoitcayladbx_2027-01-02.log`
+- `docs/user-guide.md`
+- `src/back/objects/semantic/CodeListTableLoader.py`
+- `src/back/objects/semantic/__init__.py`
+- `src/front/config/menu_config.json`
+- `src/front/static/ontology/js/ontology-code-lists.js`
+- `src/front/static/semantic/js/semantic-import.js` (new)
+- `src/front/static/semantic/js/semantic-init.js`
+- `src/front/templates/partials/ontology/_ontology_code_list_modals.html`
+- `src/front/templates/partials/ontology/_ontology_code_lists.html`
+- `src/front/templates/partials/semantic/_semantic_import.html` (new)
+- `src/front/templates/semantic.html`
+- `tests/units/api/test_ui_rendering.py`
+- `tests/units/front/test_code_lists_ui.py`
+- `tests/units/semantic/test_semantic_package.py`
+- `tests/units/front/test_sidebar_content_stretch_contract.py`
+
+## Test Results
+- Targeted (`tests/units/front/test_code_lists_ui.py`, `tests/units/api/test_ui_rendering.py`, `tests/units/semantic`, `tests/units/architecture`, `tests/units/front/test_worklist_style_contract.py`, `tests/units/front/test_navbar_open_context.py`): 791 passed, 1 skipped, 0 failed.
+- Full suite (`uv run --frozen pytest -q -m "not scenario"`): 15320 passed, 344 skipped, 0 failed.
+- Also added `"import"` to the `semantic.html` section inventory in `tests/units/front/test_sidebar_content_stretch_contract.py` (the new page was missing from the contract).
+
+## Semantic > Entity usage rename
+
+### Context
+Renamed the Semantic `?section=entities` page label and title from "Entities" to "Entity usage" (keeping the `entities` section ID and URL unchanged).
+
+### Changes
+1. `src/front/config/menu_config.json`: Renamed the `entities` sidebar item label to `"Entity usage"`.
+2. `src/front/templates/partials/semantic/_semantic_entities.html`: Updated the section heading to `Entity usage`.
+3. `src/front/static/semantic/js/semantic-init.js`, `src/front/static/semantic/js/semantic-entities.js`, `src/front/static/semantic/css/semantic-entities.css`: Updated header comments.
+4. `docs/user-guide.md`, `docs/development.md`: Updated references to **Entity usage**.
+
+## Modified Files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/semantic/_semantic_entities.html`
+- `src/front/static/semantic/js/semantic-init.js`
+- `src/front/static/semantic/js/semantic-entities.js`
+- `src/front/static/semantic/css/semantic-entities.css`
+- `docs/user-guide.md`
+- `docs/development.md`
+- `changelogs/v0.11.0/benoitcayladbx_2027-01-02.log`
+
+## Test Results
+- `uv run --frozen pytest -q tests/units/front/test_code_lists_ui.py tests/units/api/test_ui_rendering.py tests/units/front/test_sidebar_content_stretch_contract.py`: 251 passed, 0 failed.
+
+## Semantic: Rename Import, top-right Import button, add Business Glossary page
+
+### Context
+Renamed "SKOS import" to "Import", moved the Import action button to the top-right header, and added a new "Business Glossary" page under Semantic > Vocabularies.
+
+### Changes
+1. `src/front/config/menu_config.json`: Renamed `import` label to `"Import"` and added `glossary` ("Business Glossary") under `semantic-vocabularies`.
+2. `src/front/templates/partials/semantic/_semantic_import.html`: Updated heading to `Import` and moved `#skosImportRun` to the top-right of `.section-header`.
+3. `src/front/templates/partials/semantic/_semantic_glossary.html` (new): Added the Business Glossary page partial.
+4. `src/front/templates/semantic.html`: Added `#glossary-section` including `_semantic_glossary.html`.
+5. `tests/units/front/test_sidebar_content_stretch_contract.py`: Added `"glossary"` to `SECTION_INVENTORY["semantic.html"]`.
+
+## Modified Files
+- `src/front/config/menu_config.json`
+- `src/front/templates/partials/semantic/_semantic_import.html`
+- `src/front/templates/partials/semantic/_semantic_glossary.html` (new)
+- `src/front/templates/semantic.html`
+- `tests/units/front/test_sidebar_content_stretch_contract.py`
+- `changelogs/v0.11.0/benoitcayladbx_2027-01-02.log`
+
+## Test Results
+- `uv run --frozen pytest -q tests/units/front/test_code_lists_ui.py tests/units/api/test_ui_rendering.py tests/units/front/test_sidebar_content_stretch_contract.py`: 251 passed, 0 failed.

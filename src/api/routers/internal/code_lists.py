@@ -7,8 +7,10 @@ Thin HTTP layer over :class:`back.objects.semantic.CodeListService`.
 from fastapi import APIRouter, Depends, Request
 
 from api.routers.internal._helpers import map_route_errors
-from back.core.helpers import resolve_default_base_uri
-from back.objects.semantic import CodeListService
+from back.core.errors import ValidationError
+from back.core.helpers import get_data_plane_client, resolve_default_base_uri, run_blocking
+from back.objects.semantic import CodeListService, CodeListTableLoader
+from back.objects.semantic.CodeListTableLoader import DEFAULT_MAX_VALUES
 from back.objects.session import SessionManager, get_session_manager
 from back.objects.session import get_domain
 from back.core.logging import get_logger
@@ -89,3 +91,31 @@ async def export_code_lists(
     with map_route_errors("Code list export failed", logger):
         content = service.export_skos(format)
         return {"success": True, "content": content, "format": format}
+
+
+@router.post("/preview-from-table")
+async def preview_code_list_from_table(
+    request: Request,
+    session_mgr: SessionManager = Depends(get_session_manager),
+    settings: Settings = Depends(get_settings),
+):
+    """Preview distinct values from a Unity Catalog table for a code list."""
+    data = await request.json()
+    domain = get_domain(session_mgr)
+    with map_route_errors("Code list table preview failed", logger):
+        client = get_data_plane_client(domain, settings)
+        if not client:
+            raise ValidationError("Databricks is not configured.")
+        result = await run_blocking(
+            CodeListTableLoader.preview,
+            client,
+            catalog=str(data.get("catalog") or ""),
+            schema=str(data.get("schema") or ""),
+            table=str(data.get("table") or ""),
+            value_column=str(data.get("value_column") or ""),
+            label_column=str(data.get("label_column") or ""),
+            definition_column=str(data.get("definition_column") or ""),
+            max_values=data.get("max_values", DEFAULT_MAX_VALUES),
+            existing_concepts=data.get("existing_concepts"),
+        )
+        return {"success": True, **result}

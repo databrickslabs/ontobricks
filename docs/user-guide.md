@@ -253,7 +253,7 @@ How the list is used:
 
 #### Entities across contexts
 
-Administrators open **Semantic** from the user menu (under **My Tasks**), then **Across contexts → Entities**, to see the entities of every context. The **Version** filter picks what is read: the latest **Published version** of each context (default; contexts never published are left out), its **Latest version** whatever the status, or **All** versions grouped by context. Unsaved changes do not appear. Entities whose names differ only by case or separators (`Order_Item`, `OrderItem`) count as the same entity.
+Administrators open **Semantic** from the user menu (under **My Tasks**), then **Across contexts → Entity usage**, to see the entities of every context. The **Version** filter picks what is read: the latest **Published version** of each context (default; contexts never published are left out), its **Latest version** whatever the status, or **All** versions grouped by context. Unsaved changes do not appear. Entities whose names differ only by case or separators (`Order_Item`, `OrderItem`) count as the same entity.
 
 - **Constellation**: contexts sit on the outer ring and each entity is pulled towards the contexts that use it. Click an entity to compare its definitions and attributes, or a context to list its entities. Above 60 entities, those used in a single context are not drawn; each context shows how many it has.
 - **Matrix**: one row per entity and one column per context, showing how each context uses the entity. The entity names and the headers stay in view while you scroll.
@@ -287,7 +287,7 @@ Administrators manage them with a context open, in **Semantic → Vocabularies �
 2. On an attribute, open the list button, choose **Code list**, then pick the list and whether the attribute reads the **Notation** or the **Label** of each concept. A preview shows the values it accepts.
 3. **Edit** changes a list. **Delete** is refused while an attribute still uses the list; the row shows which attributes use it.
 
-Import and export use SKOS (`skos:ConceptScheme` and `skos:Concept`). **Import SKOS** merges a file into the context: lists with the same URI are updated, others are added, nothing is deleted. **Export** downloads every list in Turtle, RDF/XML or JSON-LD. Lists are local to the context; a list is not shared with another context.
+Import and export use SKOS (`skos:ConceptScheme` and `skos:Concept`). The **Semantic > Import** page (SKOS import) merges a file into the context: lists with the same URI are updated, others are added, nothing is deleted. **Export** downloads every list in Turtle, RDF/XML or JSON-LD. Lists are local to the context; a list is not shared with another context.
 
 Notes:
 

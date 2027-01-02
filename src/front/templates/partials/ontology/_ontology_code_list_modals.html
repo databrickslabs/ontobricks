@@ -27,7 +27,12 @@
                         </div>
                     </div>
                 </div>
-                <label class="form-label">Concepts</label>
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <label class="form-label mb-0">Concepts</label>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="codeListLoadFromUc">
+                        <i class="bi bi-database me-1"></i>Load from Unity Catalog
+                    </button>
+                </div>
                 <div class="table-responsive">
                     <table class="table align-middle ob-runs-table">
                         <thead>
@@ -57,25 +62,133 @@
     </div>
 </div>
 
-<div class="modal fade" id="codeListImportModal" tabindex="-1" aria-labelledby="codeListImportTitle" aria-hidden="true">
-    <div class="modal-dialog">
+<div class="modal fade" id="codeListUcWizardModal" tabindex="-1" aria-labelledby="codeListUcWizardTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="codeListImportTitle">Import SKOS code lists</h5>
+                <h5 class="modal-title" id="codeListUcWizardTitle">
+                    <i class="bi bi-database me-2"></i>Load code list from Unity Catalog
+                </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <p class="small text-muted">
-                    Each <code>skos:ConceptScheme</code> becomes a code list; its <code>skos:Concept</code> entries become the values.
-                    Lists with the same URI are updated, others are added. Nothing is deleted.
-                </p>
-                <input type="file" class="form-control" id="codeListFile"
-                       accept=".ttl,.rdf,.xml,.jsonld,.json,.nt,.n3" aria-label="SKOS file">
-                <div id="codeListImportReport" class="alert small mt-3 mb-0" role="status" hidden></div>
+                <nav class="wizard-stepper mb-3" aria-label="Load from Unity Catalog steps">
+                    <ol class="wizard-stepper-list" id="ucWizStepper">
+                        <li class="wizard-step active" data-uc-step="1" aria-current="step">
+                            <span class="wizard-step-icon"><i class="bi bi-1-circle-fill" aria-hidden="true"></i></span>
+                            <span class="wizard-step-label">Source</span>
+                        </li>
+                        <li class="wizard-step" data-uc-step="2">
+                            <span class="wizard-step-icon"><i class="bi bi-2-circle-fill" aria-hidden="true"></i></span>
+                            <span class="wizard-step-label">Columns</span>
+                        </li>
+                        <li class="wizard-step" data-uc-step="3">
+                            <span class="wizard-step-icon"><i class="bi bi-3-circle-fill" aria-hidden="true"></i></span>
+                            <span class="wizard-step-label">Preview</span>
+                        </li>
+                        <li class="wizard-step" data-uc-step="4">
+                            <span class="wizard-step-icon"><i class="bi bi-4-circle-fill" aria-hidden="true"></i></span>
+                            <span class="wizard-step-label">Review</span>
+                        </li>
+                    </ol>
+                </nav>
+
+                <div id="ucWizError" class="alert alert-danger small py-2" role="alert" hidden></div>
+
+                <!-- Step 1: Source -->
+                <div id="ucWizPane1">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="ucWizCatalog">Catalog <span class="text-danger">*</span></label>
+                            <select class="form-select form-select-sm" id="ucWizCatalog">
+                                <option value="">Loading…</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="ucWizSchema">Schema <span class="text-danger">*</span></label>
+                            <select class="form-select form-select-sm" id="ucWizSchema" disabled>
+                                <option value="">Select catalog first…</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="ucWizTable">Table or view <span class="text-danger">*</span></label>
+                            <select class="form-select form-select-sm" id="ucWizTable" disabled>
+                                <option value="">Select schema first…</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 2: Columns -->
+                <div id="ucWizPane2" hidden>
+                    <p class="small text-muted mb-2" id="ucWizTableSummary"></p>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="ucWizValCol">Value column (Notation) <span class="text-danger">*</span></label>
+                            <select class="form-select form-select-sm" id="ucWizValCol"></select>
+                            <div class="form-text">Distinct non-empty values become the concept notations.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="ucWizMaxValues">Max distinct values</label>
+                            <input type="number" class="form-control form-control-sm" id="ucWizMaxValues" value="100" min="1" max="5000">
+                            <div class="form-text">Refuses the column if it has more distinct values than this limit.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="ucWizLabelCol">Label column <span class="text-muted">(optional)</span></label>
+                            <select class="form-select form-select-sm" id="ucWizLabelCol"></select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="ucWizDefCol">Definition column <span class="text-muted">(optional)</span></label>
+                            <select class="form-select form-select-sm" id="ucWizDefCol"></select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 3: Preview -->
+                <div id="ucWizPane3" hidden>
+                    <div id="ucWizPreviewLoading" class="text-muted small py-3" hidden>
+                        <span class="spinner-border spinner-border-sm me-2" role="status"></span>Querying distinct values…
+                    </div>
+                    <div id="ucWizPreviewWarnings" class="alert alert-warning small py-2" role="alert" hidden></div>
+                    <div id="ucWizPreviewWrap" hidden>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="small text-muted" id="ucWizPreviewCount"></span>
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-secondary" id="ucWizSelectAll">Select all</button>
+                                <button type="button" class="btn btn-outline-secondary" id="ucWizSelectNone">None</button>
+                            </div>
+                        </div>
+                        <div class="table-responsive" style="max-height: 280px; overflow-y: auto;">
+                            <table class="table align-middle ob-runs-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th style="width:2rem;"></th>
+                                        <th>Value (Notation)</th>
+                                        <th>Label</th>
+                                        <th>Definition</th>
+                                        <th class="text-end">Rows</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ucWizPreviewBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 4: Review -->
+                <div id="ucWizPane4" hidden>
+                    <div id="ucWizReviewSummary" class="small mb-2"></div>
+                    <div id="ucWizMissingWarning" class="alert alert-warning small py-2" role="alert" hidden></div>
+                    <p class="small text-muted mb-0">
+                        Nothing is saved yet. Clicking <strong>Apply to code list</strong> updates the editor draft so you can review and save.
+                    </p>
+                </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn btn-primary" id="codeListImportRun">Import</button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-outline-secondary" id="ucWizBack" hidden>Back</button>
+                <button type="button" class="btn btn-primary" id="ucWizNext">Next</button>
+                <button type="button" class="btn btn-primary" id="ucWizApply" hidden>Apply to code list</button>
             </div>
         </div>
     </div>

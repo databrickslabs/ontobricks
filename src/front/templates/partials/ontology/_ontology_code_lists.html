@@ -15,9 +15,6 @@
         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="CodeListsModule.exportLists()">
             <i class="bi bi-download me-1"></i> Export
         </button>
-        <button type="button" class="btn btn-sm btn-outline-secondary ontology-edit-btn" id="codeListImportBtn" onclick="CodeListsModule.openImport()">
-            <i class="bi bi-upload me-1"></i> Import SKOS
-        </button>
         <button type="button" class="btn btn-sm btn-primary ontology-edit-btn" id="codeListNewBtn" onclick="CodeListsModule.openNew()">
             <i class="bi bi-plus-lg me-1"></i> New list
         </button>
@@ -54,7 +51,7 @@
         <div id="codeListEmpty" class="text-center py-4 text-muted" hidden>
             <i class="bi bi-tags fs-4"></i>
             <p class="mt-2 mb-0 small">No code list yet</p>
-            <small>Create one, or import a SKOS concept scheme. Attributes can then read their allowed values from it.</small>
+            <small>Create one, or import a SKOS concept scheme from the Import page. Attributes can then read their allowed values from it.</small>
         </div>
     </div>
 </div>

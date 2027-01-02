@@ -42,13 +42,30 @@
                     ]
                 },
                 {
+                    "id": "semantic-import",
+                    "title": "Import",
+                    "icon": "bi-upload",
+                    "items": [
+                        {
+                            "id": "import",
+                            "label": "Import",
+                            "icon": "bi-upload",
+                            "default": false,
+                            "requires": null,
+                            "description": "Merge SKOS concept schemes into the context's code lists. Lists with the same URI are updated, others are added, nothing is deleted.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
+                        }
+                    ]
+                },
+                {
                     "id": "semantic-explore",
                     "title": "Across contexts",
                     "icon": "bi-list-nested",
                     "items": [
                         {
                             "id": "entities",
-                            "label": "Entities",
+                            "label": "Entity usage",
                             "icon": "bi-list-nested",
                             "default": false,
                             "requires": null,
@@ -70,6 +87,16 @@
                             "default": false,
                             "requires": null,
                             "description": "Reusable lists of allowed values that several attributes can share.",
+                            "help_jump": "docs",
+                            "help_doc": "user-guide"
+                        },
+                        {
+                            "id": "glossary",
+                            "label": "Business Glossary",
+                            "icon": "bi-book",
+                            "default": false,
+                            "requires": null,
+                            "description": "Shared business terms, definitions, and synonyms across contexts.",
                             "help_jump": "docs",
                             "help_doc": "user-guide"
                         }

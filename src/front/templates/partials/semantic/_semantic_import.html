@@ -1,0 +1,45 @@
+<!-- SKOS import page. Moved out of the Code lists section. JS: /static/semantic/js/semantic-import.js -->
+{% if context_loaded %}
+<div class="content-section">
+    <div class="section-header d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1"><i class="bi bi-upload me-2"></i>Import</h4>
+            <p class="text-muted mb-0 small">Merge SKOS concept schemes into the context's code lists</p>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-primary btn-sm ontology-edit-btn" id="skosImportRun">
+                <i class="bi bi-upload me-1"></i> Import
+            </button>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-body">
+            <p class="small text-muted">
+                Each <code>skos:ConceptScheme</code> becomes a code list; its <code>skos:Concept</code> entries become the values.
+                Lists with the same URI are updated, others are added. Nothing is deleted.
+            </p>
+            <div>
+                <label class="form-label" for="skosImportFile">SKOS file</label>
+                <input type="file" class="form-control" id="skosImportFile"
+                       accept=".ttl,.rdf,.xml,.jsonld,.json,.nt,.n3" aria-label="SKOS file">
+                <div class="form-text">Turtle, RDF/XML, JSON-LD, N-Triples or N3. The format follows the file extension.</div>
+            </div>
+            <div id="skosImportReport" class="alert small mt-3 mb-0" role="status" hidden></div>
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="content-section">
+    <div class="section-header mb-4">
+        <h4 class="mb-1"><i class="bi bi-upload me-2"></i>Import</h4>
+        <p class="text-muted mb-0 small">Merge SKOS concept schemes into the context's code lists</p>
+    </div>
+    <div class="card">
+        <div class="card-body text-center py-5 text-muted" id="skosImportNoContext">
+            <i class="bi bi-box fs-4" aria-hidden="true"></i>
+            <p class="mt-2 mb-2 small">Open a context to import code lists into it</p>
+            <a class="btn btn-sm btn-primary" href="/?section=domains">Open a context</a>
+        </div>
+    </div>
+</div>
+{% endif %}

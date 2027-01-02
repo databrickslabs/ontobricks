@@ -1,6 +1,6 @@
 /**
  * OntoBricks — semantic-init.js
- * Initializes the Semantic workspace sidebar and its sections (Home, Entities, Code lists).
+ * Initializes the Semantic workspace sidebar and its sections (Home, SKOS import, Entity usage, Code lists).
  */
 window.SIDEBAR_NAV_MANUAL_INIT = true;
 
@@ -8,6 +8,9 @@ window.SIDEBAR_NAV_MANUAL_INIT = true;
     function initSection(section) {
         if (section === 'codelists' && typeof CodeListsModule !== 'undefined') {
             CodeListsModule.init();
+        }
+        if (section === 'import' && typeof SkosImportPage !== 'undefined') {
+            SkosImportPage.init();
         }
         if (section === 'entities') SemanticEntities.init();
     }

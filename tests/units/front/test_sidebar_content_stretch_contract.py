@@ -56,6 +56,8 @@ SECTION_INVENTORY = {
         "home",
         "entities",
         "codelists",
+        "import",
+        "glossary",
     },
     "dtwin.html": {
         "home",

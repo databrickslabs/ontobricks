@@ -48,6 +48,16 @@
                 </div>
                 {% endif %}
             </div>
+
+            <!-- SKOS import (moved out of Code lists) -->
+            <div id="import-section" class="sidebar-section">
+                {% include "partials/semantic/_semantic_import.html" %}
+            </div>
+
+            <!-- Business Glossary -->
+            <div id="glossary-section" class="sidebar-section">
+                {% include "partials/semantic/_semantic_glossary.html" %}
+            </div>
         </div>
     </div>
 </div>
@@ -55,6 +65,7 @@
 {% include "partials/ontology/_ontology_code_list_modals.html" %}
 
 <script src="{{ url_for('static', filename='ontology/js/ontology-code-lists.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='semantic/js/semantic-import.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='semantic/js/semantic-entities.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='semantic/js/semantic-init.js') }}?v={{ asset_version }}"></script>
 {% endblock %}

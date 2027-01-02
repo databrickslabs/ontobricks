@@ -121,7 +121,7 @@ window.CodeListsModule = {
     /** Write controls follow the same gate as the rest of the Studio. */
     applyWriteGate() {
         const editable = this._canEdit();
-        ['codeListNewBtn', 'codeListImportBtn'].forEach(id => {
+        ['codeListNewBtn'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.disabled = !editable;
         });
@@ -158,6 +158,9 @@ window.CodeListsModule = {
                 this.renderDraftConcepts();
             });
         }
+        document.getElementById('codeListLoadFromUc')?.addEventListener('click', () => {
+            if (window.CodeListUcWizard) window.CodeListUcWizard.open();
+        });
         document.getElementById('codeListLabel')?.addEventListener('input', event => {
             if (!this.draft) return;
             this.draft.label = event.target.value;
@@ -177,7 +180,6 @@ window.CodeListsModule = {
             this.renderDraftConcepts();
         });
         document.getElementById('codeListSave')?.addEventListener('click', () => this.save());
-        document.getElementById('codeListImportRun')?.addEventListener('click', () => this.runImport());
     },
 
     async refresh() {
@@ -339,49 +341,6 @@ window.CodeListsModule = {
         await this.refresh();
     },
 
-    openImport() {
-        if (!this._canEdit()) return;
-        const file = document.getElementById('codeListFile');
-        if (file) file.value = '';
-        document.getElementById('codeListImportReport').hidden = true;
-        bootstrap.Modal.getOrCreateInstance(document.getElementById('codeListImportModal')).show();
-    },
-
-    /** Read the chosen SKOS file and merge it into the context. */
-    async runImport() {
-        const file = document.getElementById('codeListFile')?.files?.[0];
-        if (!file) {
-            showNotification('Choose a SKOS file first', 'warning');
-            return;
-        }
-        const format = this._formatFor(file.name);
-        const content = await file.text();
-        const result = await this._post('/ontology/code-lists/import', { content, format });
-        const report = document.getElementById('codeListImportReport');
-        if (!result.ok) {
-            report.className = 'alert alert-danger small';
-            report.textContent = result.message;
-            report.hidden = false;
-            return;
-        }
-        const r = result.data.report || {};
-        report.className = 'alert alert-success small';
-        report.textContent = `Imported ${r.code_lists || 0} code list(s) and ${r.concepts || 0} concept(s)`
-            + (r.skipped_concepts ? `, ${r.skipped_concepts} concept(s) skipped (no label or notation)` : '') + '.';
-        report.hidden = false;
-        CodeLists.invalidate();
-        await this.refresh();
-    },
-
-    _formatFor(name) {
-        const lower = String(name || '').toLowerCase();
-        if (lower.endsWith('.rdf') || lower.endsWith('.xml')) return 'xml';
-        if (lower.endsWith('.jsonld') || lower.endsWith('.json')) return 'json-ld';
-        if (lower.endsWith('.nt')) return 'nt';
-        if (lower.endsWith('.n3')) return 'n3';
-        return 'turtle';
-    },
-
     /** Download every list as SKOS. The format comes from the section's select. */
     async exportLists() {
         const format = document.getElementById('codeListExportFormat')?.value || 'turtle';
@@ -420,5 +379,366 @@ window.CodeListsModule = {
         } catch (error) {
             return { ok: false, message: error.message || 'Network error', data: {} };
         }
+    },
+};
+
+/**
+ * 4-step wizard to load distinct values from a Unity Catalog table into the
+ * currently open code list draft (create or merge).
+ */
+window.CodeListUcWizard = {
+    _bound: false,
+    step: 1,
+    columns: [],
+    previewRows: [],
+    exceeded: false,
+    selected: new Set(),
+
+    open() {
+        if (!CodeListsModule._canEdit() || !CodeListsModule.draft) return;
+        this._bindOnce();
+        this.step = 1;
+        this.columns = [];
+        this.previewRows = [];
+        this.exceeded = false;
+        this.selected = new Set();
+        this._showError('');
+        this._renderStep();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('codeListUcWizardModal')).show();
+        this._loadCatalogs();
+    },
+
+    _bindOnce() {
+        if (this._bound) return;
+        this._bound = true;
+        document.getElementById('ucWizCatalog')?.addEventListener('change', e => this._loadSchemas(e.target.value));
+        document.getElementById('ucWizSchema')?.addEventListener('change', e => this._loadTables(e.target.value));
+        document.getElementById('ucWizBack')?.addEventListener('click', () => this._goStep(this.step - 1));
+        document.getElementById('ucWizNext')?.addEventListener('click', () => this._next());
+        document.getElementById('ucWizApply')?.addEventListener('click', () => this._apply());
+        document.getElementById('ucWizSelectAll')?.addEventListener('click', () => this._toggleAll(true));
+        document.getElementById('ucWizSelectNone')?.addEventListener('click', () => this._toggleAll(false));
+        document.getElementById('ucWizPreviewBody')?.addEventListener('change', e => {
+            const cb = e.target.closest('input[type="checkbox"][data-idx]');
+            if (!cb) return;
+            const idx = Number(cb.dataset.idx);
+            if (cb.checked) this.selected.add(idx);
+            else this.selected.delete(idx);
+            this._updatePreviewCount();
+        });
+    },
+
+    _showError(msg) {
+        const el = document.getElementById('ucWizError');
+        if (!el) return;
+        el.textContent = msg || '';
+        el.hidden = !msg;
+    },
+
+    _goStep(n) {
+        this.step = Math.max(1, Math.min(4, n));
+        this._showError('');
+        this._renderStep();
+    },
+
+    _renderStep() {
+        for (let i = 1; i <= 4; i++) {
+            const pane = document.getElementById(`ucWizPane${i}`);
+            if (pane) pane.hidden = i !== this.step;
+        }
+        document.querySelectorAll('#ucWizStepper [data-uc-step]').forEach(li => {
+            const idx = Number(li.dataset.ucStep);
+            li.classList.toggle('active', idx === this.step);
+            li.classList.toggle('completed', idx < this.step);
+            if (idx === this.step) li.setAttribute('aria-current', 'step');
+            else li.removeAttribute('aria-current');
+        });
+        const back = document.getElementById('ucWizBack');
+        const next = document.getElementById('ucWizNext');
+        const apply = document.getElementById('ucWizApply');
+        if (back) back.hidden = this.step === 1;
+        if (next) {
+            next.hidden = this.step === 4;
+            next.disabled = this.step === 3 && (this.exceeded || !this.previewRows.length);
+        }
+        if (apply) apply.hidden = this.step !== 4;
+    },
+
+    async _loadCatalogs() {
+        const sel = document.getElementById('ucWizCatalog');
+        const sch = document.getElementById('ucWizSchema');
+        const tbl = document.getElementById('ucWizTable');
+        if (!sel) return;
+        sel.innerHTML = '<option value="">Loading…</option>';
+        sel.disabled = true;
+        if (sch) { sch.innerHTML = '<option value="">Select catalog first…</option>'; sch.disabled = true; }
+        if (tbl) { tbl.innerHTML = '<option value="">Select schema first…</option>'; tbl.disabled = true; }
+        try {
+            const resp = await fetch('/settings/catalogs', { credentials: 'same-origin' });
+            const data = await resp.json().catch(() => ({}));
+            const catalogs = data.catalogs || [];
+            sel.innerHTML = '<option value="">Select catalog…</option>' +
+                catalogs.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+            sel.disabled = false;
+        } catch (err) {
+            this._showError(err.message || 'Could not load catalogs.');
+            sel.innerHTML = '<option value="">Unavailable</option>';
+        }
+    },
+
+    async _loadSchemas(catalog) {
+        const sch = document.getElementById('ucWizSchema');
+        const tbl = document.getElementById('ucWizTable');
+        if (!sch) return;
+        if (tbl) { tbl.innerHTML = '<option value="">Select schema first…</option>'; tbl.disabled = true; }
+        if (!catalog) {
+            sch.innerHTML = '<option value="">Select catalog first…</option>';
+            sch.disabled = true;
+            return;
+        }
+        sch.innerHTML = '<option value="">Loading…</option>';
+        sch.disabled = true;
+        try {
+            const resp = await fetch(`/settings/schemas/${encodeURIComponent(catalog)}`, { credentials: 'same-origin' });
+            const data = await resp.json().catch(() => ({}));
+            const schemas = data.schemas || [];
+            sch.innerHTML = '<option value="">Select schema…</option>' +
+                schemas.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+            sch.disabled = false;
+        } catch (err) {
+            this._showError(err.message || 'Could not load schemas.');
+        }
+    },
+
+    async _loadTables(schema) {
+        const catalog = document.getElementById('ucWizCatalog')?.value || '';
+        const tbl = document.getElementById('ucWizTable');
+        if (!tbl) return;
+        if (!catalog || !schema) {
+            tbl.innerHTML = '<option value="">Select schema first…</option>';
+            tbl.disabled = true;
+            return;
+        }
+        tbl.innerHTML = '<option value="">Loading…</option>';
+        tbl.disabled = true;
+        const res = await CodeListsModule._post('/mapping/tables', { catalog, schema });
+        if (!res.ok) {
+            this._showError(res.message);
+            tbl.innerHTML = '<option value="">Unavailable</option>';
+            return;
+        }
+        const tables = res.data.tables || [];
+        tbl.innerHTML = '<option value="">Select table or view…</option>' +
+            tables.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+        tbl.disabled = false;
+    },
+
+    async _next() {
+        this._showError('');
+        if (this.step === 1) {
+            const catalog = document.getElementById('ucWizCatalog')?.value || '';
+            const schema = document.getElementById('ucWizSchema')?.value || '';
+            const table = document.getElementById('ucWizTable')?.value || '';
+            if (!catalog || !schema || !table) {
+                this._showError('Select a catalog, schema, and table first.');
+                return;
+            }
+            const res = await CodeListsModule._post('/mapping/table-columns', { catalog, schema, table });
+            if (!res.ok) {
+                this._showError(res.message);
+                return;
+            }
+            this.columns = res.data.columns || [];
+            if (!this.columns.length) {
+                this._showError('No columns found for this table.');
+                return;
+            }
+            const summary = document.getElementById('ucWizTableSummary');
+            if (summary) summary.textContent = `Source: ${catalog}.${schema}.${table} (${this.columns.length} columns)`;
+            const opts = this.columns.map(c => {
+                const typeLabel = c.type ? ` (${c.type})` : '';
+                return `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name + typeLabel)}</option>`;
+            }).join('');
+            const valSel = document.getElementById('ucWizValCol');
+            const lblSel = document.getElementById('ucWizLabelCol');
+            const defSel = document.getElementById('ucWizDefCol');
+            if (valSel) valSel.innerHTML = opts;
+            if (lblSel) lblSel.innerHTML = '<option value="">— None (reuse value) —</option>' + opts;
+            if (defSel) defSel.innerHTML = '<option value="">— None —</option>' + opts;
+            this._goStep(2);
+            return;
+        }
+        if (this.step === 2) {
+            const valueCol = document.getElementById('ucWizValCol')?.value || '';
+            const maxVal = Number(document.getElementById('ucWizMaxValues')?.value || 100);
+            if (!valueCol) {
+                this._showError('Select a Value column.');
+                return;
+            }
+            if (!Number.isInteger(maxVal) || maxVal < 1 || maxVal > 5000) {
+                this._showError('Max distinct values must be between 1 and 5000.');
+                return;
+            }
+            this._goStep(3);
+            await this._loadPreview();
+            return;
+        }
+        if (this.step === 3) {
+            if (this.exceeded || !this.selected.size) {
+                this._showError(this.exceeded ? 'Column exceeds the distinct-value limit.' : 'Select at least one value.');
+                return;
+            }
+            this._buildReview();
+            this._goStep(4);
+        }
+    },
+
+    async _loadPreview() {
+        const loading = document.getElementById('ucWizPreviewLoading');
+        const wrap = document.getElementById('ucWizPreviewWrap');
+        const warn = document.getElementById('ucWizPreviewWarnings');
+        if (loading) loading.hidden = false;
+        if (wrap) wrap.hidden = true;
+        if (warn) warn.hidden = true;
+
+        const payload = {
+            catalog: document.getElementById('ucWizCatalog')?.value || '',
+            schema: document.getElementById('ucWizSchema')?.value || '',
+            table: document.getElementById('ucWizTable')?.value || '',
+            value_column: document.getElementById('ucWizValCol')?.value || '',
+            label_column: document.getElementById('ucWizLabelCol')?.value || '',
+            definition_column: document.getElementById('ucWizDefCol')?.value || '',
+            max_values: Number(document.getElementById('ucWizMaxValues')?.value || 100),
+            existing_concepts: CodeListsModule.draft?.concepts || [],
+        };
+        const res = await CodeListsModule._post('/ontology/code-lists/preview-from-table', payload);
+        if (loading) loading.hidden = true;
+        if (!res.ok) {
+            this._showError(res.message);
+            return;
+        }
+        this.previewRows = res.data.values || [];
+        this.exceeded = !!res.data.exceeded;
+        this.selected = new Set(this.previewRows.map((_, i) => i));
+
+        const warnings = res.data.warnings || [];
+        if (warn && warnings.length) {
+            warn.innerHTML = warnings.map(w => `<div>${escapeHtml(w)}</div>`).join('');
+            warn.hidden = false;
+        }
+        const body = document.getElementById('ucWizPreviewBody');
+        if (body) {
+            body.innerHTML = this.previewRows.map((row, idx) => `
+                <tr>
+                    <td><input type="checkbox" class="form-check-input" data-idx="${idx}" checked></td>
+                    <td class="font-monospace">${escapeHtml(row.value)}</td>
+                    <td>${escapeHtml(row.label || row.value)}</td>
+                    <td class="text-muted small">${escapeHtml(row.definition || '')}</td>
+                    <td class="text-end text-muted small">${row.count}</td>
+                </tr>`).join('');
+        }
+        if (wrap) wrap.hidden = !this.previewRows.length;
+        this._updatePreviewCount();
+        this._renderStep();
+    },
+
+    _toggleAll(checked) {
+        this.selected = checked ? new Set(this.previewRows.map((_, i) => i)) : new Set();
+        document.querySelectorAll('#ucWizPreviewBody input[type="checkbox"][data-idx]').forEach(cb => {
+            cb.checked = checked;
+        });
+        this._updatePreviewCount();
+    },
+
+    _updatePreviewCount() {
+        const el = document.getElementById('ucWizPreviewCount');
+        if (el) el.textContent = `${this.selected.size} of ${this.previewRows.length} distinct value(s) selected`;
+        const next = document.getElementById('ucWizNext');
+        if (next && this.step === 3) next.disabled = this.exceeded || !this.selected.size;
+    },
+
+    _computeMerge() {
+        const existing = (CodeListsModule.draft?.concepts || []).map(c => ({ ...c }));
+        const byKey = new Map();
+        existing.forEach(c => {
+            const k = String(c.notation || c.label || '').trim();
+            if (k) byKey.set(k, c);
+        });
+        const matched = new Set();
+        const added = [];
+        let updated = 0;
+
+        this.previewRows.forEach((row, idx) => {
+            if (!this.selected.has(idx)) return;
+            const val = String(row.value || '').trim();
+            if (!val) return;
+            const lbl = String(row.label || '').trim();
+            const defn = String(row.definition || '').trim();
+            if (byKey.has(val)) {
+                matched.add(val);
+                const target = byKey.get(val);
+                let changed = false;
+                if (lbl && lbl !== String(target.label || '').trim()) { target.label = lbl; changed = true; }
+                if (defn && defn !== String(target.definition || '').trim()) { target.definition = defn; changed = true; }
+                if (changed) updated++;
+            } else {
+                matched.add(val);
+                added.push({ notation: val, label: lbl || val, definition: defn });
+            }
+        });
+
+        const missing = existing
+            .map(c => String(c.notation || c.label || '').trim())
+            .filter(k => k && !matched.has(k));
+
+        return {
+            concepts: [...existing, ...added],
+            addedCount: added.length,
+            updatedCount: updated,
+            keptCount: existing.length - missing.length,
+            missing,
+        };
+    },
+
+    _buildReview() {
+        const merge = this._computeMerge();
+        const summary = document.getElementById('ucWizReviewSummary');
+        const warn = document.getElementById('ucWizMissingWarning');
+        if (summary) {
+            summary.innerHTML =
+                `<strong>${merge.addedCount}</strong> new concept(s) will be added` +
+                (merge.updatedCount ? `, <strong>${merge.updatedCount}</strong> updated` : '') +
+                (merge.keptCount ? `, <strong>${merge.keptCount}</strong> unchanged` : '') +
+                ` (<strong>${merge.concepts.length}</strong> total).`;
+        }
+        if (warn) {
+            if (merge.missing.length) {
+                const shown = merge.missing.slice(0, 8).map(v => `<code>${escapeHtml(v)}</code>`).join(', ');
+                const extra = merge.missing.length > 8 ? ` and ${merge.missing.length - 8} more` : '';
+                warn.innerHTML = `<strong>${merge.missing.length} existing concept(s) are missing from the table</strong> and will be kept: ${shown}${extra}.`;
+                warn.hidden = false;
+            } else {
+                warn.hidden = true;
+            }
+        }
+    },
+
+    _apply() {
+        if (!CodeListsModule.draft) return;
+        const merge = this._computeMerge();
+        CodeListsModule.draft.concepts = merge.concepts;
+        if (CodeListsModule.draftIsNew && !(CodeListsModule.draft.label || '').trim()) {
+            const table = document.getElementById('ucWizTable')?.value || '';
+            const col = document.getElementById('ucWizValCol')?.value || '';
+            const suggested = [table, col].filter(Boolean).join('_');
+            if (suggested) {
+                CodeListsModule.draft.label = suggested;
+                const labelInput = document.getElementById('codeListLabel');
+                if (labelInput) labelInput.value = suggested;
+                CodeListsModule._syncAutoUri();
+            }
+        }
+        CodeListsModule.renderDraftConcepts();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('codeListUcWizardModal')).hide();
     },
 };

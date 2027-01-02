@@ -444,5 +444,8 @@ class TestSection:
          ("e.nt", "nt"), ("f.n3", "n3"), ("g.txt", "turtle")],
     )
     def test_the_import_format_follows_the_file_extension(self, name, expected):
-        out = _run(_SCRIPTS, f"emit(CodeListsModule._formatFor({json.dumps(name)}));")
+        out = _run(
+            _SCRIPTS + ["semantic/js/semantic-import.js"],
+            f"emit(SkosImportPage.formatFor({json.dumps(name)}));",
+        )
         assert out == expected

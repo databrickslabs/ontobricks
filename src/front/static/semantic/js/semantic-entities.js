@@ -1,6 +1,6 @@
 /**
  * OntoBricks — semantic-entities.js
- * Semantic > Entities: the entities of every context.
+ * Semantic > Entity usage: the entities of every context.
  *
  * `EntityConstellation` computes positions (no DOM). Contexts sit on an outer
  * orbit and each entity is pulled towards the contexts that use it, so widely
