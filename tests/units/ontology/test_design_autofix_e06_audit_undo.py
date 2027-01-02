@@ -87,6 +87,30 @@ def test_e06_disambiguates_duplicate_property_and_attribute_uris():
     assert attr_plan["operations"][0]["params"]["new_name"] == "skuCode_2"
 
 
+def test_e06_never_renames_an_item_whose_iri_is_reused():
+    """#286: a rename would not change a reused IRI, so it cannot fix the duplicate."""
+    uri = "http://purl.org/dc/terms/Agent"
+    finding = {"rule": "DC-E06", "kind": "class", "name": "Agent", "uri": uri}
+    plan = propose_rule_fix(
+        finding, [{"name": "Agent", "uri": uri}, {"name": "Actor", "uri": uri}], [], [],
+        base_uri=BASE,
+    )
+    assert plan["operations"] == []
+    assert "reused" in plan["summary"]
+
+
+def test_e06_renames_the_local_duplicate_not_the_imported_one():
+    uri = BASE + "Agent"
+    finding = {"rule": "DC-E06", "kind": "class", "name": "Actor", "uri": uri}
+    plan = propose_rule_fix(
+        finding,
+        [{"name": "Actor", "uri": uri},
+         {"name": "Agent", "uri": uri, "importedFrom": {"domain": "hr", "uri": uri}}],
+        [], [], base_uri=BASE,
+    )
+    assert [o["target"]["name"] for o in plan["operations"]] == ["Actor"]
+
+
 def test_e06_missing_uri_or_single_item_returns_empty_plan():
     no_uri = propose_rule_fix({"rule": "DC-E06", "kind": "class", "name": "A"}, [], [], [])
     assert no_uri["operations"] == []

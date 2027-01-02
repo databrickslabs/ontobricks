@@ -28,15 +28,38 @@ class ClassModel:
         return uri[: idx + 1] if idx >= 0 else None
 
     @staticmethod
+    def is_iri_locked(item: Dict[str, Any], base_uri: str) -> bool:
+        """True when *item* reuses an IRI this context did not mint (#286).
+
+        Either its provenance (``importedFrom.uri``) holds that very IRI, or its
+        namespace is not the context's *base_uri*. Such an IRI identifies a
+        shared term: renaming the item here must not change it. Mirrored by
+        ``isIriLocked`` in ``ontology-shared-panels.js``.
+        """
+        uri = item.get("uri") or ""
+        if not uri:
+            return False
+        origin = item.get("importedFrom")
+        if isinstance(origin, dict) and origin.get("uri") == uri:
+            return True
+        namespace = ClassModel._uri_namespace(uri)
+        if not base_uri or namespace is None:
+            return False
+        return namespace.rstrip("#/") != base_uri.rstrip("#/")
+
+    @staticmethod
     def _rederive_renamed_uris(
-        old_items: List[Dict[str, Any]], new_items: List[Dict[str, Any]]
+        old_items: List[Dict[str, Any]],
+        new_items: List[Dict[str, Any]],
+        base_uri: str = "",
     ) -> Dict[str, str]:
         """Move the URI of renamed items to ``<namespace><new name>``.
 
         An item is renamed when its URI was owned, in the previous state, by
         items carrying a different name. The editor keeps the URI on rename so
         the item stays identifiable; without this step the freed name could be
-        reused and produce two items with the same URI (DC-E06).
+        reused and produce two items with the same URI (DC-E06). A reused IRI
+        (:meth:`is_iri_locked`) never moves.
 
         Mutates ``uri`` on *new_items* and returns ``{old_uri: new_uri}`` for
         URIs owned by a single previous name. A URI shared by several previous
@@ -54,7 +77,7 @@ class ClassModel:
             uri, name = item.get("uri"), item.get("name")
             if not uri or not name or uri not in old_names:
                 continue
-            if name in old_names[uri]:
+            if name in old_names[uri] or ClassModel.is_iri_locked(item, base_uri):
                 continue
             namespace = ClassModel._uri_namespace(uri)
             if namespace is None:
@@ -71,6 +94,7 @@ class ClassModel:
         new_classes: List[Dict[str, Any]],
         old_properties: List[Dict[str, Any]],
         new_properties: List[Dict[str, Any]],
+        base_uri: str = "",
     ) -> Tuple[Dict[str, str], Dict[str, str]]:
         """Re-derive URIs of renamed classes, relationships and attributes.
 
@@ -83,10 +107,10 @@ class ClassModel:
         """
         old_attrs = [a for c in old_classes for a in (c.get("dataProperties") or [])]
         new_attrs = [a for c in new_classes for a in (c.get("dataProperties") or [])]
-        ClassModel._rederive_renamed_uris(old_attrs, new_attrs)
+        ClassModel._rederive_renamed_uris(old_attrs, new_attrs, base_uri)
         return (
-            ClassModel._rederive_renamed_uris(old_classes, new_classes),
-            ClassModel._rederive_renamed_uris(old_properties, new_properties),
+            ClassModel._rederive_renamed_uris(old_classes, new_classes, base_uri),
+            ClassModel._rederive_renamed_uris(old_properties, new_properties, base_uri),
         )
 
     @staticmethod

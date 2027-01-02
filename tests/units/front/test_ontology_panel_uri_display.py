@@ -13,7 +13,7 @@ def test_panel_header_includes_uri_slot():
     js = PANELS_JS.read_text(encoding="utf-8")
     assert 'id="sharedPanelUri"' in js
     assert "class=\"panel-header-uri\"" in js
-    assert "function setSharedPanelHeader(panel, titleHtml, uri)" in js
+    assert "function setSharedPanelHeader(panel, titleHtml, uri, item)" in js
 
 
 def test_entity_and_relationship_openers_pass_uri_to_header():

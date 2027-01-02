@@ -169,6 +169,7 @@ async def propose_design_autofix(
             domain.groups,
             llm_available=llm_available,
             llm_runner=llm_runner,
+            base_uri=domain.ontology.get("base_uri") or "",
         )
         status = 200 if result.get("success") else 400
         return JSONResponse(result, status_code=status)

@@ -330,6 +330,7 @@ class Ontology:
             ontology_config["classes"],
             old_props,
             ontology_config["properties"],
+            base_uri,
         )
         Editor(self._domain).remap_mapping_uris(class_renames, property_renames)
 

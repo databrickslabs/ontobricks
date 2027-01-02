@@ -222,7 +222,7 @@ Open **Ontology → Studio** for the interactive ontology canvas. Use the toolba
 4. **Add attributes** using the + button on the entity
 5. **Move entities** by dragging them around the canvas
 
-An entity or relationship **ID** is also the local part of its URI. Renaming one updates its URI to the new ID and keeps its mappings attached; the URI is then used by the triples built afterwards, so run a build again after a rename. The freed ID can be reused without creating a duplicate URI.
+An entity or relationship **ID** is also the local part of its URI. Renaming one updates its URI to the new ID and keeps its mappings attached; the URI is then used by the triples built afterwards, so run a build again after a rename. The freed ID can be reused without creating a duplicate URI. A **reused** IRI, one imported from another context or vocabulary or any IRI outside the context Base URI, never changes: a lock next to the IRI in the detail panel shows it, and renaming only changes the ID and label here.
 
 #### Customizing Entities
 

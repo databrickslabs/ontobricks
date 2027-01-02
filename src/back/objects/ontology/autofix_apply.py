@@ -51,7 +51,11 @@ def apply_operations(
         return {"success": False, "error": str(exc), "applied": 0}
 
     class_renames, property_renames = ClassModel.rewrite_renamed_uris(
-        old_classes, classes, old_properties, properties
+        old_classes,
+        classes,
+        old_properties,
+        properties,
+        (domain._data.get("ontology") or {}).get("base_uri") or "",
     )
 
     domain._data["autofix_undo_snapshot"] = snapshot

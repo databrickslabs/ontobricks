@@ -33,6 +33,7 @@ class DesignAutofix:
         *,
         llm_available: bool = False,
         llm_runner: Optional[Callable[..., Any]] = None,
+        base_uri: str = "",
     ) -> Dict[str, Any]:
         """Build a FixPlan for one or more findings of the same rule."""
         if not findings:
@@ -61,7 +62,7 @@ class DesignAutofix:
 
         if planner == "rule" or rule in RULE_RULES:
             return DesignAutofix._propose_rule(
-                findings, classes, properties, groups, llm_available
+                findings, classes, properties, groups, llm_available, base_uri
             )
 
         if planner == "ai" or rule in AI_RULES:
@@ -97,12 +98,15 @@ class DesignAutofix:
         properties: List[Dict[str, Any]],
         groups: List[Dict[str, Any]],
         llm_available: bool,
+        base_uri: str,
     ) -> Dict[str, Any]:
         rule = findings[0].get("rule") or ""
         merged = empty_plan(rule, f"Apply mechanical fixes for {rule}.")
         summaries: List[str] = []
         for finding in findings:
-            plan = propose_rule_fix(finding, classes, properties, groups)
+            plan = propose_rule_fix(
+                finding, classes, properties, groups, base_uri=base_uri
+            )
             summaries.append(plan.get("summary") or "")
             merged["operations"].extend(plan.get("operations") or [])
         if summaries:

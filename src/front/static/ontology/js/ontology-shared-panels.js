@@ -366,12 +366,27 @@ function ensureDetailPanels() {
 }
 
 /**
+ * True when the item reuses an IRI this context did not mint: a rename keeps it.
+ * Mirrors ClassModel.is_iri_locked.
+ */
+function isIriLocked(item, baseUri) {
+    const uri = (item && item.uri) || '';
+    if (!uri) return false;
+    if (item.importedFrom && item.importedFrom.uri === uri) return true;
+    const end = Math.max(uri.lastIndexOf('#'), uri.lastIndexOf('/'));
+    if (!baseUri || end < 0) return false;
+    const trim = value => value.replace(/[#/]+$/, '');
+    return trim(uri.slice(0, end + 1)) !== trim(baseUri);
+}
+
+/**
  * Set the side-panel title and optional URI subtitle under it.
  * @param {Element} panel
  * @param {string} titleHtml - Trusted HTML for ``#sharedPanelTitle``
  * @param {string} [uri]
+ * @param {Object} [item] - Entity or relationship, to flag a reused (locked) IRI
  */
-function setSharedPanelHeader(panel, titleHtml, uri) {
+function setSharedPanelHeader(panel, titleHtml, uri, item) {
     if (!panel) return;
     const heading = panel.querySelector('#sharedPanelTitle');
     if (heading) heading.innerHTML = titleHtml;
@@ -381,6 +396,10 @@ function setSharedPanelHeader(panel, titleHtml, uri) {
     if (value) {
         uriEl.textContent = value;
         uriEl.hidden = false;
+        if (isIriLocked(item, OntologyState.config?.base_uri)) {
+            uriEl.insertAdjacentHTML('afterbegin',
+                '<i class="bi bi-lock me-1" title="Reused IRI: it stays the same when you rename this item" role="img" aria-label="Reused IRI, kept on rename"></i>');
+        }
     } else {
         uriEl.textContent = '';
         uriEl.hidden = true;
@@ -1088,7 +1107,8 @@ async function openEntityPanelForEdit(idx, options = {}) {
     setSharedPanelHeader(
         panel,
         `${emoji} <span id="sharedPanelItemName">${escapeHtml(cls.name)}</span>`,
-        cls.uri || ''
+        cls.uri || '',
+        cls
     );
     await renderEntityForm(panel, cls);
     attachDirtyTracking();
@@ -1160,7 +1180,8 @@ async function openEntityPanelForView(idx, options = {}) {
     setSharedPanelHeader(
         panel,
         `<i class="bi bi-eye"></i> ${emoji} <span id="sharedPanelItemName">${escapeHtml(cls.name)}</span>`,
-        cls.uri || ''
+        cls.uri || '',
+        cls
     );
     await renderEntityForm(panel, cls, true);
 }
@@ -4086,7 +4107,7 @@ async function saveSharedEntity(options = {}) {
     const parentChanged = !isNew && (existingEntity?.parent || undefined) !== classData.parent;
     
     if (sharedPanelEditIndex >= 0) {
-        // Keep the current URI: the backend identifies the item by it and re-derives it from the new name on rename (see applyStoredUris).
+        // Keep the current URI: the backend identifies the item by it and re-derives it from the new name on rename, unless it is a reused IRI (see applyStoredUris).
         if (existingEntity.uri) classData.uri = existingEntity.uri;
         OntologyState.config.classes[sharedPanelEditIndex] = classData;
         if (oldName !== name) {
@@ -4264,7 +4285,8 @@ async function openRelationshipPanelForEdit(idx, options = {}) {
     setSharedPanelHeader(
         panel,
         `<span id="sharedPanelItemName">${escapeHtml(prop.name)}</span>`,
-        prop.uri || ''
+        prop.uri || '',
+        prop
     );
     await renderRelationshipForm(panel, prop);
     attachDirtyTracking();
@@ -4291,7 +4313,8 @@ async function openRelationshipPanelForView(idx, options = {}) {
     setSharedPanelHeader(
         panel,
         `<i class="bi bi-eye"></i> <span id="sharedPanelItemName">${escapeHtml(prop.name)}</span>`,
-        prop.uri || ''
+        prop.uri || '',
+        prop
     );
     await renderRelationshipForm(panel, prop, true);
 }
@@ -4673,7 +4696,7 @@ async function saveSharedRelationship(options = {}) {
         && (existingProperty.domain !== domain || existingProperty.range !== range);
     
     if (sharedPanelEditIndex >= 0) {
-        // Keep the current URI: the backend identifies the item by it and re-derives it from the new name on rename (see applyStoredUris).
+        // Keep the current URI: the backend identifies the item by it and re-derives it from the new name on rename, unless it is a reused IRI (see applyStoredUris).
         if (existingProperty.uri) propertyData.uri = existingProperty.uri;
         // A reused relationship keeps every field it already had (provenance included).
         OntologyState.config.properties[sharedPanelEditIndex] = sharedRelReuse

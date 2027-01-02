@@ -260,6 +260,7 @@ class Editor:
             ontology_config.get("classes", []),
             old_props,
             ontology_config.get("properties", []),
+            ontology_config.get("base_uri") or self._domain.ontology.get("base_uri") or "",
         )
         self.remap_mapping_uris(class_renames, property_renames)
         return class_renames, property_renames
