@@ -1,0 +1,36 @@
+================================================================================
+## Jump to concept on the Mapping canvas (#212)
+================================================================================
+
+Context: on a large ontology the user had to look for an entity or relationship
+on the canvas by eye. This is the second part of #212; the first one (#396)
+added "Open in Studio" to Mapping Diagnostics.
+
+Changes:
+
+1. src/front/templates/partials/mapping/_mapping_visual.html, mapping-design.css
+   "Jump to concept" search box at the end of the canvas toolbar, with
+   suggestions.
+2. src/front/static/mapping/js/mapping-design.js
+   `MappingJump` finds an entity or relationship by label, name or IRI: the
+   exact text first, then its start, then any part of it. Part of an IRI only
+   counts when the text contains ":", "/" or "#". The match is shown
+   with `focusMappingItem()`, as from Mapping Diagnostics. When two items share
+   a label, the suggestions add the IRI. Attributes are not searched.
+   The relationship / attribute test moved to `isRelationshipProperty()`, so the
+   canvas and the search box use the same rule.
+3. docs/user-guide.md
+   Describes the box.
+
+Modified files:
+- src/front/static/mapping/js/mapping-design.js
+- src/front/static/mapping/css/mapping-design.css
+- src/front/templates/partials/mapping/_mapping_visual.html
+- docs/user-guide.md
+- tests/units/front/test_mapping_jump_to_concept.py (new)
+
+Tests:
+- pytest -q tests/units/front, on Windows with PYTHONUTF8=1, run in parts
+  → 3324 passed, 1 skipped, including 16 new tests
+- Checked in a browser with the real toolbar, canvas script and d3 and sample
+  data, not against a live Databricks workspace.

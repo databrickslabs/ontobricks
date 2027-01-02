@@ -1041,6 +1041,8 @@ Mapping and Status share the same bottom mapping panel, which sticks to the bott
 - **Orange nodes**: Partially assigned entities (some attributes missing)
 - **Red nodes**: Unassigned entities
 
+**Jump to concept** in the canvas toolbar finds an entity or relationship by label, name or IRI. Pick a suggestion, or type part of the name and press Enter: the canvas is centred on the best match and its mapping panel opens.
+
 #### Mapping Entities
 
 1. Click on any entity node in the graph to open the mapping panel
