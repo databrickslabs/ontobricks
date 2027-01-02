@@ -1631,26 +1631,30 @@ const MappingJump = {
         const items = (ontology.classes || []).map(toItem('entity'))
             .concat((ontology.properties || []).filter(isRelationshipProperty).map(toItem('relationship')))
             .filter(item => item.uri);
-        const uses = {};
-        items.forEach(item => { uses[item.label] = (uses[item.label] || 0) + 1; });
+        const uses = new Map();
+        items.forEach(item => uses.set(item.label, (uses.get(item.label) || 0) + 1));
         items.forEach(item => {
-            item.value = uses[item.label] > 1 ? `${item.label} (${item.uri})` : item.label;
+            item.value = uses.get(item.label) > 1 ? `${item.label} (${item.uri})` : item.label;
         });
         return items;
     },
 
     /**
-     * Best match: the whole text first, then its start, then any part of it.
-     * Part of an IRI only counts when the text looks like one, because items
-     * share their namespace: "exam" would match all of https://example.org/.
+     * Best match: the whole text first, as typed and then in any case, then its
+     * start, then any part of it. Part of an IRI only counts when the text looks
+     * like one, because items share their namespace: "exam" would match all of
+     * https://example.org/.
      */
     _find: function (text) {
-        const term = text.trim().toLowerCase();
-        if (!term) return null;
+        const typed = text.trim();
+        if (!typed) return null;
+        const term = typed.toLowerCase();
         const items = MappingJump._items();
+        const wholeKeys = ['label', 'name', 'value', 'uri'];
         const match = (keys, test) => items.find(item => keys.some(key => test(item[key].toLowerCase())));
         const partKeys = /[:/#]/.test(term) ? ['label', 'name', 'uri'] : ['label', 'name'];
-        return match(['label', 'name', 'value', 'uri'], field => field === term)
+        return items.find(item => wholeKeys.some(key => item[key] === typed))
+            || match(wholeKeys, field => field === term)
             || match(partKeys, field => field.startsWith(term))
             || match(partKeys, field => field.includes(term))
             || null;
@@ -1670,7 +1674,8 @@ const MappingJump = {
             list.replaceChildren(...MappingJump._items().map(item => {
                 const option = document.createElement('option');
                 option.value = item.value;
-                option.label = `${item.type === 'entity' ? 'Entity' : 'Relationship'} · ${item.uri}`;
+                // Firefox shows the label instead of the value, so it needs the name too.
+                option.label = `${item.label} · ${item.type === 'entity' ? 'Entity' : 'Relationship'} · ${item.uri}`;
                 return option;
             }));
         });

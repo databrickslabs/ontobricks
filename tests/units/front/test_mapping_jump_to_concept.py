@@ -127,16 +127,17 @@ def test_toolbar_has_a_labelled_search_box_with_suggestions():
 
 
 def test_suggestions_are_the_entities_and_relationships_of_the_ontology():
+    # Firefox shows only the second text of a suggestion, so it has the name too.
     assert _box("emit(options());") == [
-        ["Order line", f"Entity · {NS}OrderLine"],
-        ["Order", f"Entity · {NS}Order"],
-        ["Client", f"Entity · {NS}Customer"],
+        ["Order line", f"Order line · Entity · {NS}OrderLine"],
+        ["Order", f"Order · Entity · {NS}Order"],
+        ["Client", f"Client · Entity · {NS}Customer"],
         # The same name in two namespaces: the IRI tells them apart.
-        [f"Activity ({NS}Activity)", f"Entity · {NS}Activity"],
-        [f"Activity ({OTHER}Activity)", f"Entity · {OTHER}Activity"],
-        ["orders", f"Relationship · {NS}orders"],
-        ["places", f"Relationship · {NS}places"],
-        ["ships", f"Relationship · {NS}ships"],
+        [f"Activity ({NS}Activity)", f"Activity · Entity · {NS}Activity"],
+        [f"Activity ({OTHER}Activity)", f"Activity · Entity · {OTHER}Activity"],
+        ["orders", f"orders · Relationship · {NS}orders"],
+        ["places", f"places · Relationship · {NS}places"],
+        ["ships", f"ships · Relationship · {NS}ships"],
     ]
 
 
@@ -172,6 +173,33 @@ def test_enter_jumps_to_the_best_match(text, target):
 def test_enter_without_a_match_says_so():
     log = _box("enter('orderDate'); enter('   '); emit(log);")
     assert log == [["notify", 'No entity or relationship matches "orderDate"']]
+
+
+def test_items_that_differ_only_in_case_are_told_apart():
+    upper, lower = NS + "Case/Activity", NS + "case/Activity"
+    ontology = {
+        "classes": [
+            {"uri": upper, "name": "Activity"},
+            {"uri": lower, "name": "Activity"},
+            {"uri": NS + "Payment", "name": "Payment"},
+        ],
+        "properties": [{"uri": NS + "payment", "name": "payment"}],
+    }
+    texts = [lower, f" Activity ({lower}) ", "payment", "PAYMENT"]
+    log = _box(f"{json.dumps(texts)}.forEach(enter); emit(log);", ontology)
+    assert log == [
+        ["entity", lower],
+        ["entity", lower],
+        ["relationship", NS + "payment"],
+        ["entity", NS + "Payment"],  # no exact match: case is ignored
+    ]
+
+
+def test_items_named_like_a_javascript_property_are_told_apart():
+    uris = [NS + "constructor", OTHER + "constructor"]
+    ontology = {"classes": [{"uri": uri, "name": "constructor"} for uri in uris]}
+    values = _box("emit(options().map(o => o[0]));", ontology)
+    assert values == [f"constructor ({uri})" for uri in uris]
 
 
 def test_part_of_the_shared_namespace_is_not_a_match():

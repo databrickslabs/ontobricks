@@ -13,10 +13,11 @@ Changes:
    suggestions.
 2. src/front/static/mapping/js/mapping-design.js
    `MappingJump` finds an entity or relationship by label, name or IRI: the
-   exact text first, then its start, then any part of it. Part of an IRI only
-   counts when the text contains ":", "/" or "#". The match is shown
-   with `focusMappingItem()`, as from Mapping Diagnostics. When two items share
-   a label, the suggestions add the IRI. Attributes are not searched.
+   exact text first (as typed, then in any case), then its start, then any part
+   of it. Part of an IRI only counts when the text contains ":", "/" or "#".
+   The match is shown with `focusMappingItem()`, as from Mapping Diagnostics.
+   When two items share a label, the suggestions add the IRI. Attributes are not
+   searched.
    The relationship / attribute test moved to `isRelationshipProperty()`, so the
    canvas and the search box use the same rule.
 3. docs/user-guide.md
@@ -31,6 +32,6 @@ Modified files:
 
 Tests:
 - pytest -q tests/units/front, on Windows with PYTHONUTF8=1, run in parts
-  → 3324 passed, 1 skipped, including 16 new tests
+  → 3326 passed, 1 skipped, including 18 new tests
 - Checked in a browser with the real toolbar, canvas script and d3 and sample
   data, not against a live Databricks workspace.
